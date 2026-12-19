@@ -11,7 +11,7 @@ describe('what a window may send', () => {
   });
 
   it.each<[Command, unknown]>([
-    ['look.find', { link: '' }], ['look.find', { link: 'acme-1' }], ['signIn.start', undefined], ['consent.answer', { version: 'c1', answer: 'accept' }],
+    ['look.find', { link: '' }], ['look.find', { link: 'acme-1' }], ['signIn.start', undefined], ['consent.answer', { version: 'c1', answer: 'accept', name: '' }],
     ['record.start', { project: null, task: null, note: '' }], ['record.start', { project: 'p1', task: 't1', note: 'x' }], ['presence.set', { state: 'lunch', note: '' }],
     ['timeZone.set', { timeZone: '' }], ['time.days', { from: '2026-09-01', to: '2026-09-30' }], ['shot.delete', { id: ID }],
     ['claims.add', { id: ID, day: '2026-09-21', from: '14:30', minutes: 45, reason: 'meeting', project: null, task: null, note: 'Visit' }], ['messages.send', { id: ID, text: 'Hello' }],
@@ -21,7 +21,7 @@ describe('what a window may send', () => {
   });
 
   it.each<[Command, unknown]>([
-    ['look.find', { link: '../x' }], ['look.find', {}], ['signIn.start', { anything: 1 }], ['record.start', { project: null, task: null }], ['record.start', { project: null, task: null, note: 5 }],
+    ['look.find', { link: '../x' }], ['look.find', {}], ['consent.answer', { version: 'c1', answer: 'accept', name: 'x'.repeat(121) }], ['signIn.start', { anything: 1 }], ['record.start', { project: null, task: null }], ['record.start', { project: null, task: null, note: 5 }],
     ['record.start', { project: null, task: null, note: 'x'.repeat(501) }], ['record.start', { project: null, task: null, note: '', typed: 'abc' }], ['time.day', { day: '2026-09-21/../..' }],
     ['shot.delete', { id: '../../x' }], ['claims.add', { id: ID, day: '2026-09-21', from: '25:00', minutes: 45, reason: 'meeting', project: null, task: null, note: 'Visit' }],
     ['claims.add', { id: ID, day: '2026-09-21', from: '', minutes: '45', reason: 'meeting', project: null, task: null, note: 'Visit' }], ['messages.send', { id: ID, text: '' }],
@@ -57,6 +57,8 @@ describe('forms', () => {
     expect(problems(forms.link(), { link: 'a b' })).toEqual(['link']);
     expect(problems(forms.work(), { note: 'x'.repeat(501) })).toEqual(['note']);
     expect(problems(forms.presence(), { state: 'working', note: 'x'.repeat(141) })).toEqual(['note']);
+    expect(problems(forms.consent(false), { name: '' })).toEqual([]);
+    for (const name of ['', ' A ', 'x'.repeat(121)]) expect(problems(forms.consent(true), { name })).toEqual(['name']);
     expect(problems(forms.message(), { text: '   ' })).toEqual(['text']);
     expect(problems(forms.message(), { text: 'x'.repeat(2001) })).toEqual(['text']);
   });

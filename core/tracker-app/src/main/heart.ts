@@ -15,7 +15,7 @@ type Kept = {
   /** When a heartbeat last said that this computer may record. */
   allowedAt: number;
   consent: ConsentText | null;
-  projects: { version: string; list: Project[] };
+  projects: { version: string; list: Project[]; defaultProject?: string | null };
 };
 
 const EMPTY: Kept = { answer: null, allowedAt: 0, consent: null, projects: { version: '', list: [] } };
@@ -59,6 +59,10 @@ export class Heart {
 
   get projects(): Project[] {
     return this.#kept.value.projects.list;
+  }
+
+  get defaultProject(): string | null {
+    return this.#kept.value.projects.defaultProject ?? null;
   }
 
   /** Whether the app may record now: the server allowed it, the text is accepted, and that is not older than a day. */
@@ -162,8 +166,8 @@ export class Heart {
   async #refresh({ projectsVersion, consent }: HeartbeatAnswer): Promise<void> {
     if (this.consent?.version !== consent.version) await this.loadConsent();
     if (this.#kept.value.projects.version !== projectsVersion) {
-      const { version, projects } = await this.#deps.api.projects();
-      this.#kept.set({ projects: { version, list: projects } });
+      const { version, projects, defaultProject } = await this.#deps.api.projects();
+      this.#kept.set({ projects: { version, list: projects, defaultProject } });
     }
   }
 

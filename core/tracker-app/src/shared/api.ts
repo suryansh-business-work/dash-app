@@ -43,6 +43,8 @@ export type Settings = {
   location: { enabled: boolean; everyMinutes: number; minMeters: number };
   offComputer: { enabled: boolean; maxDaysBack: number; reasons: { value: string; label: string }[] };
   deleteScreenshots: { allowed: boolean; withinMinutes: number };
+  /** A yes to the text needs the person's full name. The same as `nameRequired` of the text, and never out of date. */
+  consentName: boolean;
 };
 
 export type Today = {
@@ -98,8 +100,11 @@ export type ShotAnswer = { id: string; partBytes: number; missing: number[]; don
 
 export type Place = { id: string; at: number; latitude: number; longitude: number; accuracy: number };
 
-export type Project = { id: string; name: string; code: string; client: string; color: string; tasks: { id: string; title: string }[] };
-export type Projects = { version: string; projects: Project[] };
+export type Project = { id: string; name: string; code: string; client: string; color: string; tasks: Task[] };
+/** `mine`: it is this person's own. Those come first, and so do the projects that have one. */
+export type Task = { id: string; title: string; mine: boolean };
+/** Time without a project counts for `defaultProject`, when there is one. */
+export type Projects = { version: string; projects: Project[]; defaultProject: string | null };
 
 export type DayStatus = 'done' | 'short' | 'today' | 'leave' | 'holiday' | 'weekly' | 'none' | 'future';
 export type Day = {

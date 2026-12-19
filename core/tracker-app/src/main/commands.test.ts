@@ -83,7 +83,7 @@ describe('what a window may ask', () => {
     for (const [command, payload, value] of asks) expect(await call(command, payload)).toEqual({ ok: true, value });
     const orders: Ask[] = [
       ['claims.add', claimOf(id)], ['claims.withdraw', { id }], ['shot.delete', { id }], ['messages.send', { id, text: 'Hello' }], ['messages.read', { upTo: 5 }], ['presence.set', { state: 'lunch', note: '' }],
-      ['timeZone.set', { timeZone: 'Asia/Kolkata' }], ['consent.answer', { version: 'c1', answer: 'accept' }],
+      ['timeZone.set', { timeZone: 'Asia/Kolkata' }], ['consent.answer', { version: 'c1', answer: 'accept', name: 'Ana Silva' }],
     ];
     for (const [command, payload] of orders) expect(await call(command, payload)).toEqual(done);
     const asked = server.calls.map(({ path }) => path);

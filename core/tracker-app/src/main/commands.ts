@@ -36,7 +36,7 @@ function handlers({ tracker, machine, shell, trackerUrl }: CommandDeps): Handler
     'signIn.cancel': () => signIn.cancel(),
     'signIn.openAgain': () => signIn.openAgain(),
     'signOut': () => tracker.signOut(),
-    'consent.answer': ({ version, answer }) => tracker.answerConsent(version, answer),
+    'consent.answer': ({ version, answer, name }) => tracker.answerConsent(version, answer, name),
     'record.start': (work) => tracker.desk.start(work),
     'record.pause': () => tracker.desk.recorder.pause('person'),
     'record.resume': () => tracker.desk.resume(),

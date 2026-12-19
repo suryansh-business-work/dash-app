@@ -75,7 +75,7 @@ describe('the calls of the device API', () => {
     await api.token('p', 'v');
     await api.heartbeat({ clientNow: 1, state: 'stopped', waiting: { intervals: 0, screenshots: 0 } });
     await api.consent();
-    await api.answerConsent('c1', 'accept');
+    await api.answerConsent('c1', 'accept', '');
     await api.sync(1, [], []);
     await api.shot(1, { id: 's', session: 'a', takenAt: 1, screen: 1, width: 1, height: 1, size: 1, sha256: 'x', blurred: false, webcam: false });
     await api.shotPart('s', 2, new Uint8Array([1, 2]));

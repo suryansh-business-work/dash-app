@@ -12,10 +12,10 @@ const settings = {
   version: 1, intervalMinutes: 0.1, syncMinutes: 0.02, screenshots: { perInterval: 1, random: false, blur: false, maxWidth: 800, quality: 70, sound: false },
   windowTitles: true, webcam: { enabled: false, corner: 'bottom-right' }, idle: { afterSeconds: 300, pauseMinutes: 15 },
   schedule: { enabled: false, days: ['mon', 'tue', 'wed', 'thu', 'fri'], start: '09:00', stop: '18:00' }, location: { enabled: false, everyMinutes: 15, minMeters: 200 },
-  offComputer: { enabled: true, maxDaysBack: 30, reasons: [{ value: 'meeting', label: 'Meeting' }, { value: 'visit', label: 'Visit' }] }, deleteScreenshots: { allowed: true, withinMinutes: 60 },
+  offComputer: { enabled: true, maxDaysBack: 30, reasons: [{ value: 'meeting', label: 'Meeting' }, { value: 'visit', label: 'Visit' }] }, deleteScreenshots: { allowed: true, withinMinutes: 60 }, consentName: true,
 };
 const projects = [
-  { id: 'p1', name: 'Website', code: 'WEB', client: 'Globex', color: '#1565c0', tasks: [{ id: 't1', title: 'Homepage' }, { id: 't2', title: 'Search' }] },
+  { id: 'p1', name: 'Website', code: 'WEB', client: 'Globex', color: '#1565c0', tasks: [{ id: 't1', title: 'Homepage', mine: true }, { id: 't2', title: 'Search', mine: false }] },
   { id: 'p2', name: 'Support', code: 'SUP', client: '', color: '#067647', tasks: [] },
 ];
 const facts = [
@@ -25,7 +25,7 @@ const facts = [
 ];
 
 export async function fakeServer() {
-  const seen = { calls: [], challenge: '', token: '', sessions: new Map(), intervals: new Map(), shots: new Map(), accepted: false, signedOut: false };
+  const seen = { calls: [], challenge: '', token: '', sessions: new Map(), intervals: new Map(), shots: new Map(), accepted: false, name: '', signedOut: false };
   const state = { presence: { state: 'working', note: '', since: Date.now() }, messages: [], claims: [], notices: [], unread: 0, allowed: true, settings };
   const person = { email: 'ana@acme.example', name: 'Ana Silva', timeZone: 'UTC' };
   const org = { slug: 'acme', name: 'Acme', login: 'acme' };
@@ -75,12 +75,13 @@ export async function fakeServer() {
         projectsVersion: 'v1', notices: state.notices, unreadMessages: state.unread, update: { available: false, required: false, version: null },
       };
     },
-    'GET consent': () => ({ version: 'c1', title: 'Before you track time with Acme', text: 'We use tracked time to bill projects.\n\nAsk Lee if something is unclear.', facts, accepted: seen.accepted, acceptedAt: null }),
-    'POST consent': ({ answer }) => {
+    'GET consent': () => ({ version: 'c1', title: 'Before you track time with Acme', text: 'We use tracked time to bill projects.\n\nAsk Lee if something is unclear.', facts, accepted: seen.accepted, acceptedAt: null, nameRequired: true }),
+    'POST consent': ({ answer, name }) => {
       seen.accepted = answer === 'accept';
+      seen.name = name;
       return { accepted: seen.accepted, acceptedAt: seen.accepted ? Date.now() : null };
     },
-    'GET projects': () => ({ version: 'v1', projects }),
+    'GET projects': () => ({ version: 'v1', projects, defaultProject: 'p2' }),
     'POST sync': ({ clientNow, sessions, intervals }) => ({ clockOffsetMs: Date.now() - clientNow, sessions: settle(seen.sessions, sessions), intervals: settle(seen.intervals, intervals), today: today() }),
     'POST screenshots': (body) => {
       if (!seen.shots.has(body.id)) seen.shots.set(body.id, { facts: body, parts: new Map() });

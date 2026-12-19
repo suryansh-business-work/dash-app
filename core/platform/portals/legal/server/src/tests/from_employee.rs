@@ -26,6 +26,11 @@ impl World {
         self.did(source, org, kind, "e1", values).await;
     }
 
+    async fn tracks(&self, source: &str, org: &str, id: &str, values: &Value) {
+        let kind = "tracker.policy-acceptances.created";
+        self.did(source, org, kind, id, values).await;
+    }
+
     async fn signs(&self, org: &str, id: &str, values: &Value) {
         let kind = "employee.paper-signatures.created";
         self.did("employee", org, kind, id, values).await;
@@ -156,6 +161,49 @@ async fn a_policy_accepted_in_the_employee_portal_is_accepted_here() {
     w.accepts("employee", ORG, &yes).await;
     assert_eq!(w.request(NISHA).await.values["status"], "signed");
     assert_eq!(w.all("acceptances").await[0].version, all[0].version);
+    w.h.drop().await;
+}
+
+#[tokio::test]
+async fn a_policy_agreed_to_before_time_is_tracked_is_accepted_here() {
+    let w = world_with(true).await;
+    w.h.send(org_event("globex", 1, "Globex")).await;
+    let first = "We record working time.";
+    let id = w
+        .policy(json!({ "title": "Monitoring", "category": "other", "content": first }))
+        .await;
+    w.asks("policies", &id, json!({ "email": NISHA })).await;
+    let yes = |words: &str| json!({ "employee": NISHA, "policy": id, "revision": "1", "contentHash": content_hash(words), "signedName": "Nisha Rao", "acceptedAt": "2026-01-05T10:00:00Z" });
+
+    // Only the Tracker says what was agreed to there, and only of the organization's own policy and wording.
+    w.tracks("employee", ORG, "t1", &yes(first)).await;
+    w.accepts("tracker", ORG, &yes(first)).await;
+    w.tracks("tracker", "globex", "t2", &yes(first)).await;
+    w.tracks("tracker", ORG, "t3", &yes("Made up.")).await;
+    assert!(w.all("acceptances").await.is_empty());
+
+    // On two computers, and in the Employee portal as well: once.
+    w.tracks("tracker", ORG, "t4", &yes(first)).await;
+    w.tracks("tracker", ORG, "t5", &yes(first)).await;
+    w.accepts("employee", ORG, &yes(first)).await;
+    let all = w.all("acceptances").await;
+    assert_eq!(all.len(), 1, "once per person and wording");
+    let v = &all[0].values;
+    assert_eq!(
+        json!([v["email"], v["signedName"], v["policy"], v["contentHash"]]),
+        json!([NISHA, "Nisha Rao", id, content_hash(first)])
+    );
+    let r = w.request(NISHA).await.values;
+    assert_eq!(
+        json!([r["status"], r["userAgent"]]),
+        json!(["signed", "Time Tracker"])
+    );
+
+    // Another wording is another yes.
+    let second = "We record working time and breaks.";
+    w.change(&id, json!({ "content": second })).await;
+    w.tracks("tracker", ORG, "t6", &yes(second)).await;
+    assert_eq!(w.all("acceptances").await.len(), 2);
     w.h.drop().await;
 }
 
@@ -442,6 +490,12 @@ async fn a_portal_that_starts_hears_what_it_missed() {
         ]),
         json!([policy, "Leave", "Ask first.", "published"])
     );
+
+    w.forget().await;
+    w.starts("tracker").await;
+    let (kinds, mine) = told().await;
+    assert_eq!(kinds, ["policies"], "nothing about people");
+    assert_eq!(mine[0].data["values"], p.data["values"]);
 
     w.forget().await;
     for _ in 0..2 {

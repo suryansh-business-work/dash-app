@@ -25,6 +25,7 @@ export const NOTE_MAX = 500;
 export const MESSAGE_MAX = 2000;
 export const PRESENCE_MAX = 140;
 export const CLAIM_MINUTES = 960;
+export const NAME_MAX = 120;
 export const OPACITIES = [100, 90, 80, 70] as const;
 
 export const OPEN = ['verify', 'portal', 'myTime', 'downloads', 'support'] as const;
@@ -36,7 +37,7 @@ export const schemas = {
   'signIn.cancel': nothing,
   'signIn.openAgain': nothing,
   'signOut': nothing,
-  'consent.answer': object({ version: id(), answer: pick(['accept', 'decline', 'withdraw']) }),
+  'consent.answer': object({ version: id(), answer: pick(['accept', 'decline', 'withdraw']), name: text(NAME_MAX).defined() }),
   'record.start': object({ project: id().nullable().defined(), task: id().nullable().defined(), note: text(NOTE_MAX).defined() }),
   'record.pause': nothing,
   'record.resume': nothing,
@@ -113,6 +114,7 @@ export const isCommand = (value: unknown): value is Command => typeof value === 
 export const forms = {
   link: () => y.object({ link: y.string().trim().lowercase().matches(LINK, { message: t('signIn.linkWrong'), excludeEmptyString: true }).default('') }),
   work: () => y.object({ project: y.string().default(''), task: y.string().default(''), note: y.string().trim().max(NOTE_MAX, t('record.noteLong')).default('') }),
+  consent: (named: boolean) => y.object({ name: y.string().trim().min(named ? 2 : 0, t('consent.nameMissing')).max(NAME_MAX, t('consent.nameLong')).default('') }),
   presence: () => y.object({ state: pick(PRESENCES), note: y.string().trim().max(PRESENCE_MAX, t('presence.noteLong')).default('') }),
   message: () => y.object({ text: y.string().trim().required(t('messages.empty')).max(MESSAGE_MAX, t('messages.long')) }),
   claim: (from: string, to: string, shownFrom: string, shownTo: string) => y.object({

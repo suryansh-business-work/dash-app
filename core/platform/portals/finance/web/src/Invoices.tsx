@@ -3,8 +3,8 @@
  * its links. Anyone prepares drafts; owners and admins issue, send, remind, take payments and cancel.
  */
 import {
-  DetailDrawer, errorMessage, formatDateTime, FormDate, formatMoney, FormDialog, FormMoney, FormSelect, FormSwitch, FormText, ModuleDataTable, notifyError, notifySuccess, PanelSection, recordApi, request,
-  SectionHeader, useApi, useConfirm, usePortal, useSchemaForm, withQuery, dates, type PortalRecord,
+  ApiError, DetailDrawer, errorMessage, formatDateTime, FormDate, formatMoney, FormDialog, FormMoney, FormSelect, FormSwitch, FormText, ModuleDataTable, notifyError, notifySuccess, PanelSection, recordApi, request,
+  SectionHeader, useApi, useConfirm, useParam, usePortal, useSchemaForm, withQuery, dates, type PortalRecord,
 } from '@dashapp/platform-ui';
 import Alert from '@mui/material/Alert';
 import Button from '@mui/material/Button';
@@ -28,7 +28,8 @@ export function Invoices({ title }: Readonly<{ title: string }>) {
   const { definition } = usePortal();
   const settings = useDocSettings();
   const [creating, setCreating] = useState(false);
-  const [open, setOpen] = useState<string | null>(null);
+  // Other portals link to an invoice by its id: `?invoice=<id>`.
+  const [open, setOpen] = useParam('invoice');
   const refetch = useRef<(() => void) | null>(null);
   return (
     <Stack spacing={2}>
@@ -60,7 +61,14 @@ export function InvoiceDrawer({ id, settings, onClose, onChange, onOpen }: Reado
   const [link, setLink] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   if (!loaded.data) {
-    return <DetailDrawer open onClose={onClose} title="Invoice">{loaded.error ? <Problem error={loaded.error} retry={loaded.reload} /> : <Loading />}</DetailDrawer>;
+    const missing = loaded.error instanceof ApiError && loaded.error.status === 404;
+    return (
+      <DetailDrawer open onClose={onClose} title="Invoice">
+        {missing && <Alert severity="info">This invoice is not here. It was deleted, or it belongs to another organization.</Alert>}
+        {loaded.error && !missing && <Problem error={loaded.error} retry={loaded.reload} />}
+        {!loaded.error && <Loading />}
+      </DetailDrawer>
+    );
   }
   const { record, paper, payments, messages, links } = loaded.data;
   const v = record.values;
