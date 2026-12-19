@@ -17,14 +17,14 @@ These rules are in the server, not only on the pages.
 - Every look at somebody's screenshots or places is written down, and the person sees who looked and when.
 - Screenshots are in a bucket of their own (`_shot_images`), not in the engine's file storage, because that one tells the
   other portals about each file. They are never in events, MCP, reports or other portals.
-- Camera pictures, window titles and places are off until an organization turns them on.
+- Camera pictures, window titles, places and the length of breaks are off until an organization turns them on.
 - After the days an organization chose, a sweep deletes screenshots, counts, apps and places. The hours of a day stay.
 
 ## Every organization configures its own
 
 The page Settings has all of it: pieces and screenshots, consent text, idle time and automatic start, working days and
 target, recording on days off, attendance (by the first session, or marked by the person before the app records, with the
-organization's own marks), a typed full name with the consent, own pictures in the app, off-computer time, places, emails, currency, how long things are kept, and the login page of the app.
+organization's own marks), a policy of Legal and a typed full name with the consent, how long breaks take, the project of time without one, own pictures in the app, off-computer time, places, emails, currency, how long things are kept, and the login page of the app.
 Rates and budgets are on Billing, projects, tasks and reasons on their own pages. A new organization starts with one
 screenshot in ten minutes, no camera, no places and no window titles; the Overview leads its owner through the first
 steps (settings, consent text, people, app) until they are done or hidden.
@@ -32,6 +32,26 @@ steps (settings, consent text, people, app) until they are done or hidden.
 The app signs in through the browser: the organization's own login page (`Sign-in of the app` in the settings) opens,
 then `/connect` asks the person to check the computer and the code. The app gets a token for one person, one
 organization and one computer; only its hash is kept, and it is checked again on every call.
+
+## Breaks, meetings, time away
+
+People say what they are doing (`working`, `lunch`, `break`, `meeting`, `away`) in the app, on My time or by MCP. Managers see
+it on Live. How long it took is kept only after the organization turned it on in Settings, which adds a fact to the consent
+text, and only for who accepted that text (`server/src/breaks.rs`). My time, Reports, the PDF and the CSV and Excel files show
+it on its own; it is never work. A state that nobody ended on its own day is dropped. It is deleted with the other details.
+
+## A policy of Legal as the consent text
+
+Settings offers the published policies Legal told of (`server/src/policies.rs`). The chosen one is read after the
+organization's own words: formatted in the portal, as plain text in the app. It is always signed with the full name. Another
+wording is another text and asks everybody again; a policy that is taken back leaves the organization's own words. Each yes is
+kept here with the hash of the wording and told to Legal.
+
+## Tasks and the default project
+
+A task can name whose it is: that person gets it first, in the app and in claims, and the others can still choose it. The app
+hears only which ones are its person's own. The default project of the Settings gets the time nobody chose an open project for,
+if the person may work on it.
 
 ## Pages
 
@@ -59,12 +79,18 @@ app's files, without signing in.
 | `tracker.daily-totals.*` | a day changed | employee, day, hours, target, status; no details |
 | `tracker.notices.created` | an email is due (access, claim, report) | recipient and text, for Communications |
 | `tracker.invoice-requests.created` | an owner asks for a draft invoice | client, project, days, hours, amount, currency, for Finance |
+| `tracker.policy-acceptances.created` | somebody accepted the policy in the consent text | employee, policy, revision, contentHash, signedName, acceptedAt, for Legal |
 
-It listens to `hr.holidays.*`, `hr.leave.*` and `communications.messages.updated`.
+It listens to `hr.holidays.*`, `hr.leave.*`, `communications.messages.updated`, and to:
+
+- `finance.invoices.*` whose `source` is `tracker.invoice-requests:<id>`: Invoice drafts shows the state, the number and a link
+  (`/o/<org>/invoices?invoice=<id>` in Finance). What is older than the last word is skipped. A cancelled or deleted invoice
+  lets the same days be asked for again (`server/src/invoices.rs`).
+- `legal.policies.*`: the published ones are copied.
 
 ## AI apps (MCP)
 
-People read their own hours and projects and make or withdraw claims; managers read and decide for the people they
+People read their own hours and projects, set their status and make or withdraw claims; managers read and decide for the people they
 manage. No tool gives screenshots, or the window titles or places of somebody else.
 
 ## Development

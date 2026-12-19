@@ -61,7 +61,7 @@ test('reports for a period and a person, down to one person’s month', async ()
   expect(Object.fromEntries(sent('GET reports/hours')[0]!.query)).toEqual({ from: '2026-03-01', to: '2026-03-31' });
   showTables();
   expect(screen.getByRole('row', { name: 'No project 2 h' })).toBeInTheDocument();
-  expect(await exported()).toMatch(/Ben Roy,8,8,0,0,0,89/);
+  expect(await exported('Lunch')).toMatch(/Ben Roy,8,8,0,0,0,0,89/);
   click('Excel');
   await waitFor(() => expect(sent('GET reports/hours/xlsx')[0]?.query.get('to')).toBe('2026-03-31'));
   fireEvent.mouseDown(screen.getByRole('combobox', { name: 'Person' }));

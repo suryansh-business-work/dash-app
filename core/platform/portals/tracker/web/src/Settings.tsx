@@ -14,7 +14,7 @@ import Stack from '@mui/material/Stack';
 import Typography from '@mui/material/Typography';
 import { useState, type ReactNode } from 'react';
 import { Link as To } from 'react-router-dom';
-import { api, previewSettings, saveSettings, type ConsentText, type SavedSettings, type Settings as Values } from './api.ts';
+import { api, previewSettings, saveSettings, type ConsentText, type Named, type SavedSettings, type Settings as Values } from './api.ts';
 import { Frame, Loaded, WEEK, weekOptions, While } from './common.tsx';
 import { ConsentWords } from './Consent.tsx';
 
@@ -49,8 +49,14 @@ export const SETTINGS = y.object({
   ownReport: y.object({ daily: on(), weekly: on(), monthly: on(), hour: rules.whole(0, 23) }),
   billing: y.object({ currency: y.string().trim().uppercase().matches(/^[A-Z]{3}$/, { message: msg('Use three letters, such as EUR'), excludeEmptyString: true }).default('') }),
   loginLink: rules.text(300),
-  consentText: rules.text(5000), consentName: on(),
+  consentText: rules.text(5000), consentName: on(), consentPolicy: y.string().default(''),
+  breaks: on(), defaultProject: y.string().default(''),
 });
+
+/** What can be chosen, with what was chosen before and is gone, so that the field does not look empty. */
+const offered = (list: readonly Named[], chosen: string, gone: string) => [
+  ...list.map(({ id, name }) => ({ value: id, label: name })), ...(chosen && !list.some((p) => p.id === chosen) ? [{ value: chosen, label: gone }] : []),
+];
 
 const Pair = ({ children }: Readonly<{ children: ReactNode }>) => <Box sx={{ display: 'grid', gap: 2, gridTemplateColumns: { sm: '1fr 1fr' }, alignItems: 'start' }}>{children}</Box>;
 const Group = ({ children }: Readonly<{ children: ReactNode }>) => <Stack spacing={2}>{children}</Stack>;
@@ -106,23 +112,28 @@ function sections(org: string, saved: SavedSettings, preview: ReactNode, login: 
       ),
     },
     {
-      id: 'consent', title: t('Consent text'), description: t('Nothing is recorded before a person accepted it. A new text asks everybody again.'), fields: ['consentText', 'consentName'],
+      id: 'consent', title: t('Consent text'), description: t('Nothing is recorded before a person accepted it. A new text asks everybody again.'), fields: ['consentText', 'consentPolicy', 'consentName'],
       content: (
         <Group>
           <FormText name="consentText" label={t('Your own words')} multiline minRows={4} hint={t('Why you track time, and whom to ask. The facts about what is recorded are added by themselves and cannot be removed.')} />
-          <FormSwitch name="consentName" label={t('Ask for the full name')} hint={t('People type it when they accept, and it is kept with their consent.')} />
+          <FormSelect
+            name="consentPolicy" label={t('Policy')} none={t('No policy')} options={offered(saved.policies, saved.settings.consentPolicy, t('A policy that is no longer published'))} sx={{ maxWidth: 420 }}
+            hint={t('A published policy of your Legal portal. People read it after your own words and sign it with their full name; a new wording asks them again.')}
+          />
+          <FormSwitch name="consentName" label={t('Ask for the full name')} hint={t('People type it when they accept, and it is kept with their consent. With a policy it is always asked for.')} />
           {preview}
         </Group>
       ),
     },
     {
-      id: 'idle', title: t('Pauses and automatic start'), fields: ['idle', 'schedule'],
+      id: 'idle', title: t('Pauses and automatic start'), fields: ['idle', 'breaks', 'schedule'],
       content: (
         <Group>
           <Pair>
             <FormNumber name="idle.afterSeconds" label={t('Idle after … seconds without keyboard and mouse')} />
             <FormNumber name="idle.pauseMinutes" label={t('Stop after … idle minutes')} hint={t('0: never stop by itself.')} />
           </Pair>
+          <FormSwitch name="breaks" label={t('Keep how long lunch, breaks, meetings and absences take')} hint={t('As people say it themselves with their status. Reports show it on its own; it never counts as work.')} />
           <FormSwitch name="schedule.enabled" label={t('Start and stop by itself')} hint={t('In each person’s own time zone. Only for people who accepted the consent text.')} />
           <While name="schedule.enabled">
             <FormCheckboxes name="schedule.days" label={t('On')} options={weekOptions()} />
@@ -182,10 +193,14 @@ function sections(org: string, saved: SavedSettings, preview: ReactNode, login: 
       ),
     },
     {
-      id: 'billing', title: t('Billing and projects'), fields: ['billing'],
+      id: 'billing', title: t('Billing and projects'), fields: ['billing', 'defaultProject'],
       content: (
         <Group>
           <FormAutocomplete name="billing.currency" label={t('Currency')} options={Intl.supportedValuesOf('currency').map((value) => ({ value, label: value }))} hint={t('Empty: the currency of your organization, {{currency}}.', { currency: saved.currency })} />
+          <FormSelect
+            name="defaultProject" label={t('Project for time without one')} none={t('No project')} options={offered(saved.projects, saved.settings.defaultProject, t('A project that is no longer open'))} sx={{ maxWidth: 420 }}
+            hint={t('When somebody chose no project, the time counts for this one, if they may work on it.')}
+          />
           <Typography variant="body2">
             <Link component={To} to={sectionPath(org, 'billing')}>{t('Rates and budgets')}</Link> · <Link component={To} to={sectionPath(org, 'projects')}>{t('Projects')}</Link> · <Link component={To} to={sectionPath(org, 'tasks')}>{t('Tasks')}</Link>
           </Typography>
@@ -207,7 +222,7 @@ function sections(org: string, saved: SavedSettings, preview: ReactNode, login: 
 
 const LABELS: Readonly<Record<string, string>> = {
   'schedule.days': msg('Days of the automatic start'), 'schedule.stop': msg('Stop'), 'schedule.start': msg('Start'), 'keep.activityDays': msg('Days to keep counts, apps and places'), loginLink: msg('Link of your login page'),
-  'billing.currency': msg('Currency'), 'digest.to': msg('To'), consentText: msg('Your own words'),
+  'billing.currency': msg('Currency'), consentPolicy: msg('Policy'), defaultProject: msg('Project for time without one'), 'digest.to': msg('To'), consentText: msg('Your own words'),
 };
 
 function SettingsForm({ saved, onSaved }: Readonly<{ saved: SavedSettings; onSaved: (next: SavedSettings | null) => void }>) {

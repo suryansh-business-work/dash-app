@@ -6,8 +6,8 @@ use crate::pair::{self, CALL_LIMIT, Caller, PART_LIMIT};
 use crate::refusal::{Answer, invalid, read, refuse};
 use crate::store::{DEVICES, SESSIONS, coll, key, now, opt_int, text};
 use crate::{
-    attend, billing, claims, hours, messages, people, places, projects, releases, settings, shots,
-    sync, team, zone,
+    attend, billing, breaks, claims, hours, messages, people, places, projects, releases, settings,
+    shots, sync, team, zone,
 };
 use axum::body::Bytes;
 use axum::extract::{Path, Query, Request, State};
@@ -216,6 +216,7 @@ async fn heartbeat(State(s): State<AppState>, headers: HeaderMap, body: Bytes) -
             now(),
         )
         .await?;
+        breaks::end(records, doc! { "org": &c.org, "email": c.email() }).await?;
     }
     let (platform, app) = (text(&c.device, "platform"), text(&c.device, "appVersion"));
     let old = releases::required(records, &platform, &app).await?;
@@ -273,7 +274,7 @@ async fn consent_text(State(s): State<AppState>, headers: HeaderMap) -> Answer {
     let mut out = t.json();
     out["accepted"] = json!(yes.is_some());
     out["acceptedAt"] = json!(yes);
-    out["nameRequired"] = json!(settings::read(&s.records, &c.org).await?.0.consent_name);
+    out["nameRequired"] = json!(settings::read(&s.records, &c.org).await?.0.asks_name());
     Ok(Json(out))
 }
 

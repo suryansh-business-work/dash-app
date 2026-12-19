@@ -4,8 +4,8 @@
 use crate::people;
 use crate::settings;
 use crate::store::{
-    DAY, DAYS, DEVICES, INTERVALS, LOCATIONS, LOOKS, MARKS, SESSIONS, coll, delete_shots, int, key,
-    now, text,
+    BREAKS, DAY, DAYS, DEVICES, INTERVALS, LOCATIONS, LOOKS, MARKS, SESSIONS, coll, delete_shots,
+    int, key, now, text,
 };
 use futures::TryStreamExt;
 use mongodb::bson::{Bson, Document, doc};
@@ -24,7 +24,7 @@ async fn old_shots(records: &Records, org: &str, days: i64) -> ApiResult<u64> {
     Ok(unfinished + delete_shots(&records.db, gone).await?)
 }
 
-/// Deletes the intervals, sessions, places, marks and looks of old days. Their sums per day and project stay: hours are
+/// Deletes the intervals, sessions, places, marks, breaks and looks of old days. Their sums per day and project stay: hours are
 /// needed for pay and bills, the details are not.
 async fn old_activity(records: &Records, org: &str, days: i64) -> ApiResult<()> {
     let db = &records.db;
@@ -38,7 +38,7 @@ async fn old_activity(records: &Records, org: &str, days: i64) -> ApiResult<()> 
     let mut with_details = old.clone();
     with_details.insert("detailsGone", doc! { "$ne": true });
     coll(db, DAYS).update_many(with_details, sums).await?;
-    for name in [INTERVALS, SESSIONS, LOCATIONS, MARKS] {
+    for name in [INTERVALS, SESSIONS, LOCATIONS, MARKS, BREAKS] {
         coll(db, name).delete_many(old.clone()).await?;
     }
     coll(db, LOOKS)

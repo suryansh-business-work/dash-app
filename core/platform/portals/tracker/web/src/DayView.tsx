@@ -24,7 +24,7 @@ import TableRow from '@mui/material/TableRow';
 import Typography from '@mui/material/Typography';
 import { useState } from 'react';
 import { api, deleteShot, shotPath, thumbPath, type AppTime, type Claim, type Day, type Interval, type Mark, type Place, type Session, type Shot } from './api.ts';
-import { ClaimStatus, clock, DAY_STATUS, HOUR, hours, Loaded, MINUTE, percent, wall, word } from './common.tsx';
+import { BreakStats, ClaimStatus, clock, DAY_STATUS, HOUR, hours, Loaded, MINUTE, percent, wall, word } from './common.tsx';
 
 type Who = Readonly<{ person: string; zone: string }>;
 
@@ -226,6 +226,7 @@ function Details({ data, who, own, onDeleted }: Readonly<{ data: Day; who: Who; 
         <Stat label={t('Away from the computer')} value={hours(line.offComputerMs)} />
         <Stat label={t('Idle')} value={hours(line.idleMs)} />
         <Stat label={t('Activity')} value={percent(line.activity)} hint={line.name || word(DAY_STATUS, line.status)[0]} />
+        <BreakStats breaks={line.breaks} />
       </Box>
       {data.detailsGone && <Alert severity="info">{t('The details of this day were deleted after the time your organization keeps them. The hours stay.')}</Alert>}
       {data.attendance && <PanelSection title={t('Attendance')}><Marked mark={data.attendance} zone={who.zone} /></PanelSection>}

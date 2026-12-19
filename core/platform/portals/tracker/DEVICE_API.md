@@ -279,7 +279,9 @@ reword the facts. Changing a setting that a fact mentions makes a new version.
 }
 ```
 
-`text` is plain text (empty when the organization wrote nothing); blank lines part paragraphs. Show **all** facts, in this
+`text` is plain text (empty when the organization wrote nothing); blank lines part paragraphs. With a policy of the organization it
+holds the whole wording of that too, so `text` and the facts are all the app has to show. `own` and `policy`
+(`{ "id", "title", "revision", "content" }` or `null`, `content` may be HTML) are its two parts, for the portal. Show **all** facts, in this
 order, as they are, without a way to skip them.
 
 ### `POST /api/device/consent`
@@ -288,7 +290,7 @@ order, as they are, without a way to skip them.
 `{ "accepted": true, "acceptedAt": 1790000000000 }`.
 
 `name` is the person's full name as they typed it, at most 120 characters; it is kept with the consent. It is optional unless
-`nameRequired` (the same as `settings.consentName`): then `422 invalid` with `fields.name` without it. Somebody who accepted the text in
+`nameRequired` (the same as `settings.consentName`; always with a policy): then `422 invalid` with `fields.name` without it. Somebody who accepted the text in
 force before the organization asked for names is not asked again.
 
 `409 consent-changed`: the text changed while the person read it; get it again and show the new one. `decline` and `withdraw` end
@@ -444,12 +446,17 @@ already. `403 not-allowed` when the organization does not allow it or the time i
 {
   "version": "p_19",
   "projects": [
-    { "id": "665f…", "name": "Website", "code": "WEB", "client": "Globex", "color": "#1565c0", "tasks": [{ "id": "6660…", "title": "Homepage" }] }
-  ]
+    { "id": "665f…", "name": "Website", "code": "WEB", "client": "Globex", "color": "#1565c0", "tasks": [{ "id": "6660…", "title": "Homepage", "mine": true }] }
+  ],
+  "defaultProject": null
 }
 ```
 
-Open projects this person may pick (those without a list of people are for everyone) with their open tasks.
+Open projects this person may pick (those without a list of people are for everyone) with their open tasks. Keep the order: the
+person's own tasks (`mine`) come first in their project, and projects with one come before the others.
+
+`defaultProject` is the id of the project that gets time sent without one, also when the chosen one was closed meanwhile; `null`: such
+time has no project. Send `project: null` all the same when the person chose none.
 
 ## 9. My time
 
@@ -462,10 +469,12 @@ At most 62 days. What the person's own page shows:
   "days": [
     {
       "day": "2026-09-21", "status": "short", "targetMs": 28800000, "activeMs": 7200000, "offComputerMs": 0, "workedMs": 7200000,
-      "idleMs": 600000, "activity": 92, "name": null
+      "idleMs": 600000, "activity": 92, "name": null,
+      "breaks": { "lunch": 1800000, "break": 0, "meeting": 0, "away": 0 }
     }
   ],
-  "total": { "targetMs": 0, "activeMs": 0, "offComputerMs": 0, "workedMs": 0, "idleMs": 0, "missingMs": 0, "overMs": 0, "activity": null }
+  "total": { "targetMs": 0, "activeMs": 0, "offComputerMs": 0, "workedMs": 0, "idleMs": 0, "missingMs": 0, "overMs": 0, "activity": null,
+             "breaks": { "lunch": 0, "break": 0, "meeting": 0, "away": 0 } }
 }
 ```
 
@@ -521,7 +530,8 @@ Time away from the computer (a meeting, a visit) that counts once somebody appro
 
 `POST /api/device/presence` `{ "state": "lunch", "note": "Back at 14:00" }` → `200 { "presence": { "state", "note", "since" } }`. States: `working`, `lunch`,
 `break`, `meeting`, `away`. `note` at most 140 characters. Any state but `working` pauses recording in the app; going back to `working`
-resumes it.
+resumes it. An organization may keep how long each state took (the consent text says so): send the change at once, and `working` when the
+person is back. A state nobody ended on its day is not counted.
 
 ## 11a. Attendance
 

@@ -20,16 +20,17 @@ test('what a claim needs', () => {
 test('a person claims time once, also when the answer got lost', async () => {
   const { api, sent } = show(tracked(), {
     'GET me/claims': myClaims([]), 'POST me/claims': { status: 500, body: { error: 'Not now' } },
-    'GET me/projects': { projects: [{ id: 'p1', name: 'Website', code: '', client: 'Globex', color: '', tasks: [{ id: 't1', title: 'Homepage' }] }, { id: 'p2', name: 'Inside', code: '', client: '', color: '', tasks: [] }] },
+    'GET me/projects': { projects: [{ id: 'p1', name: 'Website', code: '', client: 'Globex', color: '', tasks: [{ id: 't1', title: 'Homepage', mine: true }, { id: 't2', title: 'Footer', mine: false }] }, { id: 'p2', name: 'Inside', code: '', client: '', color: '', tasks: [] }], defaultProject: 'p2' },
   });
   expect(await screen.findByText('You have not claimed any time yet.')).toBeInTheDocument();
   click('New claim');
   await screen.findByRole('combobox', { name: 'Project' });
+  expect(screen.getByText('Without one it counts for Inside.')).toBeInTheDocument();
   type(/^Minutes/, '45');
   await pick(/^Reason/, 'Visit to a client');
   expect(screen.queryByRole('combobox', { name: 'Task' })).toBeNull();
   await pick('Project', 'Website (Globex)');
-  await pick('Task', 'Homepage');
+  await pick('Task', 'Homepage (yours)');
   type(/^What did you do/, 'Visit at Globex');
   click('Send');
   expect(await screen.findByText('Not now')).toBeInTheDocument();
