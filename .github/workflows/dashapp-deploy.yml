@@ -611,12 +611,30 @@ jobs:
     needs: result
     if: ${{ !cancelled() && needs.result.result == 'success' && github.event_name != 'pull_request' && github.ref == 'refs/heads/main' }}
     runs-on: ubuntu-latest
-    environment:
+    environment: &production
       name: production
       url: https://dashapp.cloud
-    steps:
+    outputs:
+      reached: ${{ steps.reach.outputs.reached }}
+    steps: &deploy-steps
+      # Some runners get no connection to the server at all. Nothing is deployed from there; another one does it, and has to.
+      - id: reach
+        name: Can this runner reach the server
+        env:
+          DEPLOY_HOST: ${{ secrets.DEPLOY_HOST }}
+          LAST: ${{ github.job == 'deploy-again' }}
+        run: |
+          for try in 1 2 3 4; do
+            if timeout 15 bash -c '</dev/tcp/$DEPLOY_HOST/22' 2>/dev/null; then echo "reached=true" >> "$GITHUB_OUTPUT"; exit 0; fi
+            sleep 10
+          done
+          echo "reached=false" >> "$GITHUB_OUTPUT"
+          [ "$LAST" != true ] || { echo "::error::No connection to the server from two runners. Nothing was deployed."; exit 1; }
+          echo "::warning::No connection to the server from this runner. Another one deploys."
       - uses: actions/checkout@v4
+        if: steps.reach.outputs.reached == 'true'
       - name: Bundle deployment files
+        if: steps.reach.outputs.reached == 'true'
         working-directory: core/dashapp/deploy
         env:
           PORTAL_ALLOWED_EMAILS: ${{ secrets.PORTAL_ALLOWED_EMAILS }}
@@ -624,6 +642,7 @@ jobs:
           printf '%s\n' "$PORTAL_ALLOWED_EMAILS" > portal-allowed-emails
           tar -czf "$RUNNER_TEMP/deploy.tgz" docker-compose.yml deploy.sh ci-deploy.sh mail-tls.sh nginx/bootstrap.conf nginx/dashapp.conf nginx/tls.conf nginx/platform.conf mongo/init.js portal-allowed-emails
       - name: Deploy over the restricted key
+        if: steps.reach.outputs.reached == 'true'
         env:
           DEPLOY_HOST: ${{ secrets.DEPLOY_HOST }}
           DEPLOY_SSH_KEY: ${{ secrets.DEPLOY_SSH_KEY }}
@@ -637,10 +656,18 @@ jobs:
             "root@$DEPLOY_HOST" "deploy $GITHUB_SHA" < "$RUNNER_TEMP/deploy.tgz"
           rm -f ~/.ssh/deploy_key
 
+  deploy-again:
+    name: Deploy to production from another runner
+    needs: deploy
+    if: ${{ !cancelled() && needs.deploy.result == 'success' && needs.deploy.outputs.reached == 'false' }}
+    runs-on: ubuntu-latest
+    environment: *production
+    steps: *deploy-steps
+
   sanity:
     name: Production sanity
-    needs: deploy
-    if: ${{ !cancelled() && needs.deploy.result == 'success' }}
+    needs: [deploy, deploy-again]
+    if: ${{ !cancelled() && needs.deploy.result == 'success' && (needs.deploy.outputs.reached == 'true' || needs.deploy-again.result == 'success') }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
