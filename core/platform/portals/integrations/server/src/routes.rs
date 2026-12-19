@@ -4,10 +4,11 @@ use crate::Integrations;
 use crate::adapters::{self, Options, Outbound};
 use crate::dispatch;
 use crate::inbound;
+use crate::mailbox_work;
 use crate::oauth;
 use crate::providers::{self, AuthKind, Category, SOURCE};
 use crate::store::{self, Conn, Status};
-use crate::{ai_catalogue, health, receipts, requests, sends, templates, transfer, vault};
+use crate::{ai_catalogue, health, receipts, requests, sends, templates, transfer};
 use axum::extract::{Path, Query, State};
 use axum::http::{HeaderMap, StatusCode, header};
 use axum::response::{IntoResponse, Redirect, Response};
@@ -55,11 +56,7 @@ pub fn router(ext: Arc<Integrations>) -> Router<AppState> {
 }
 
 fn redirect_uri(state: &AppState) -> String {
-    format!(
-        "{}{}",
-        state.cfg.public_origin.trim_end_matches('/'),
-        providers::registry().redirect_path
-    )
+    oauth::redirect_uri(&state.cfg.public_origin)
 }
 
 pub fn can_manage(user: &User, access: &OrgAccess) -> bool {
@@ -822,43 +819,32 @@ async fn authorize(
 ) -> ApiResult<Json<Value>> {
     let (user, _) = manager(&state, &headers, &org).await?;
     let (_, conn) = opened(&ext, &state, &org, &id).await?;
-    let spec = oauth::spec(&conn).map_err(ApiError::bad_request)?;
-    let st = vault::token(32);
-    let verifier = spec.pkce.then(|| vault::token(48));
-    let url = oauth::authorize_url(&conn, &redirect_uri(&state), &st, verifier.as_deref())
+    let start = oauth::Start {
+        by: &user.email,
+        redirect: &redirect_uri(&state),
+        from: "",
+    };
+    let url = oauth::begin(&ext.vault, &state.records.db, &conn, &start)
+        .await
         .map_err(ApiError::bad_request)?;
-    let mut pending = doc! { "state": hex::encode(Sha256::digest(st.as_bytes())), "by": &user.email, "at": store::now() };
-    if let Some(v) = verifier {
-        let mut m = Map::new();
-        m.insert("verifier".into(), json!(v));
-        pending.insert(
-            "verifier",
-            store::binary(
-                ext.vault
-                    .seal(&m, &format!("oauth|{id}"))
-                    .map_err(|e| ApiError::internal(&e))?,
-            ),
-        );
-    }
-    store::coll(&state.records.db)
-        .update_one(
-            doc! { "_id": &id, "org": &org },
-            doc! { "$set": { "oauth": pending } },
-        )
-        .await?;
     Ok(Json(json!({ "url": url })))
 }
 
-fn back(state: &AppState, org: &str, query: &[(&str, &str)]) -> Response {
+/// Where a sign-in ends: here, or in Communications when a person began it there.
+fn home(state: &AppState, pending: &Document) -> (String, &'static str) {
+    if pending.get_str("from") == Ok(mailbox_work::FROM) {
+        let there = portal_engine::config::portal_url(mailbox_work::FROM);
+        return (there, mailbox_work::PAGE);
+    }
+    (state.cfg.public_origin.clone(), "connections")
+}
+
+fn back((origin, page): &(String, &'static str), org: &str, query: &[(&str, &str)]) -> Response {
     let q = url::form_urlencoded::Serializer::new(String::new())
         .extend_pairs(query)
         .finish();
-    Redirect::to(&format!(
-        "{}/o/{}/connections?{q}",
-        state.cfg.public_origin.trim_end_matches('/'),
-        org
-    ))
-    .into_response()
+    let origin = origin.trim_end_matches('/');
+    Redirect::to(&format!("{origin}/o/{org}/{page}?{q}")).into_response()
 }
 
 /// The provider sends the browser back here.
@@ -885,6 +871,7 @@ async fn callback(
     let org = d.get_str("org").unwrap_or_default().to_owned();
     let id = d.get_str("_id").unwrap_or_default().to_owned();
     let pending = d.get_document("oauth").cloned().unwrap_or_default();
+    let home = home(&state, &pending);
     let _ = store::coll(&state.records.db)
         .update_one(doc! { "_id": &id }, doc! { "$unset": { "oauth": "" } })
         .await;
@@ -896,7 +883,7 @@ async fn callback(
         .is_ok_and(|u| Some(u.email.as_str()) == pending.get_str("by").ok());
     if !fresh || !same_person {
         return back(
-            &state,
+            &home,
             &org,
             &[(
                 "error",
@@ -909,33 +896,43 @@ async fn callback(
             .get("error_description")
             .map_or(e.as_str(), String::as_str);
         return back(
-            &state,
+            &home,
             &org,
             &[("error", &format!("The provider said: {why}"))],
         );
     }
     let Some(code) = q.get("code") else {
-        return back(&state, &org, &[("error", "The provider sent no code.")]);
+        return back(&home, &org, &[("error", "The provider sent no code.")]);
     };
     let verifier = store::sealed_bytes(&pending, "verifier")
         .and_then(|b| ext.vault.open(&b, &format!("oauth|{id}")).ok())
         .and_then(|m| m.get("verifier").and_then(Value::as_str).map(str::to_owned));
     let mut conn = match store::open(&ext.vault, &d) {
         Ok(c) => c,
-        Err(e) => return back(&state, &org, &[("error", &e)]),
+        Err(e) => return back(&home, &org, &[("error", &e)]),
     };
     let result = oauth::complete(&ext.ctx, &mut conn, code, &redirect_uri(&state), verifier).await;
     match result {
         Ok(()) => {
-            if let Err(e) = store::save_secrets(&state.records.db, &ext.vault, &conn).await {
-                return back(&state, &org, &[("error", &e.to_string())]);
+            if pending.get_str("from") == Ok(mailbox_work::FROM)
+                && let Some(e) = mailbox_work::twin(&state.records.db, &conn).await
+            {
+                return back(&home, &org, &[("error", &e)]);
             }
-            let _ = store::coll(&state.records.db).update_one(doc! { "_id": &id }, doc! { "$set": { "status": Status::Connected.as_str(), "statusMessage": Bson::Null } }).await;
-            back(&state, &org, &[("connected", &id)])
+            if let Err(e) = store::save_secrets(&state.records.db, &ext.vault, &conn).await {
+                return back(&home, &org, &[("error", &e.to_string())]);
+            }
+            let _ = store::coll(&state.records.db)
+                .update_one(
+                    doc! { "_id": &id },
+                    mailbox_work::signed_in(&d, &conn, &pending),
+                )
+                .await;
+            back(&home, &org, &[("connected", &id)])
         }
         Err(e) => {
             let _ = store::coll(&state.records.db).update_one(doc! { "_id": &id }, doc! { "$set": { "status": Status::Error.as_str(), "statusMessage": crate::http::truncate(&e, 300) } }).await;
-            back(&state, &org, &[("error", &e)])
+            back(&home, &org, &[("error", &e)])
         }
     }
 }

@@ -74,6 +74,10 @@ pub struct PostExtra {
     pub media: Vec<String>,
     /// Written under the post once it is out.
     pub first_comment: String,
+    /// What the first picture shows, for people who cannot see it.
+    pub alt_text: String,
+    /// Instagram accounts the post is shared with.
+    pub collaborators: Vec<String>,
 }
 
 /// What a portal asked to send.

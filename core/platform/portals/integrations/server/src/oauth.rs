@@ -2,11 +2,13 @@
 //! provider needs after the exchange (Facebook Page token, long-lived Instagram/Threads tokens, account ids).
 
 use crate::http::{Ctx, json_or_error};
-use crate::providers::{OAuth, TokenAuth};
-use crate::store::Conn;
+use crate::providers::{self, OAuth, TokenAuth};
+use crate::store::{self, Conn};
+use crate::vault::{self, Vault};
 use base64::Engine;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
-use serde_json::{Value, json};
+use mongodb::bson::doc;
+use serde_json::{Map, Value, json};
 use sha2::{Digest, Sha256};
 
 pub const META: &str = "v27.0";
@@ -58,6 +60,49 @@ pub fn authorize_url(
         }
     }
     Ok(url.into())
+}
+
+/// The address every provider sends the browser back to.
+pub fn redirect_uri(origin: &str) -> String {
+    let origin = origin.trim_end_matches('/');
+    format!("{origin}{}", providers::registry().redirect_path)
+}
+
+/// A sign-in somebody begins.
+pub struct Start<'a> {
+    /// Only this person can end it.
+    pub by: &'a str,
+    pub redirect: &'a str,
+    /// The portal it began in, when that is another one.
+    pub from: &'a str,
+}
+
+/// Remembers the sign-in of a connection (only the hash of its state, and its verifier sealed) and gives the address
+/// of the provider's page. A sign-in that began before can no longer be ended.
+pub async fn begin(
+    vault: &Vault,
+    db: &mongodb::Database,
+    conn: &Conn,
+    start: &Start<'_>,
+) -> Result<String, String> {
+    let state = vault::token(32);
+    let verifier = spec(conn)?.pkce.then(|| vault::token(48));
+    let url = authorize_url(conn, start.redirect, &state, verifier.as_deref())?;
+    let mut pending = doc! { "state": hex::encode(Sha256::digest(state.as_bytes())), "by": start.by, "from": start.from, "at": store::now() };
+    if let Some(v) = verifier {
+        let mut m = Map::new();
+        m.insert("verifier".into(), json!(v));
+        let sealed = vault.seal(&m, &format!("oauth|{}", conn.id))?;
+        pending.insert("verifier", store::binary(sealed));
+    }
+    store::coll(db)
+        .update_one(
+            doc! { "_id": &conn.id, "org": &conn.org },
+            doc! { "$set": { "oauth": pending } },
+        )
+        .await
+        .map_err(|e| e.to_string())?;
+    Ok(url)
 }
 
 async fn token_call(ctx: &Ctx, conn: &Conn, params: Vec<(&str, String)>) -> Result<Value, String> {

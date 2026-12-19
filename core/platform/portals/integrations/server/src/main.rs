@@ -13,7 +13,11 @@ mod ai_limits_tests;
 #[cfg(test)]
 mod ai_tests;
 mod ai_tools;
+mod aisensy;
 mod analytics;
+mod asks;
+#[cfg(test)]
+mod asks_tests;
 mod attachments;
 mod calls;
 mod carrier;
@@ -21,6 +25,9 @@ mod carrier;
 mod carrier_tests;
 mod chat;
 mod code;
+mod codes;
+#[cfg(test)]
+mod codes_tests;
 mod dispatch;
 mod domains;
 mod email;
@@ -40,6 +47,9 @@ mod lookups_tests;
 mod mailbox;
 #[cfg(test)]
 mod mailbox_tests;
+mod mailbox_work;
+#[cfg(test)]
+mod mailbox_work_tests;
 mod maps;
 mod messaging;
 #[cfg(test)]
@@ -84,6 +94,7 @@ mod shipping_tools;
 mod shiprocket;
 mod signatures;
 mod slack;
+mod slack_work;
 mod social;
 mod social_read;
 mod social_sync;
@@ -96,6 +107,7 @@ mod storage;
 mod store;
 mod stores;
 mod stripe;
+mod template_new;
 mod template_shape;
 mod templates;
 #[cfg(test)]
@@ -108,6 +120,9 @@ mod vault;
 mod voice;
 mod webhooks;
 mod whatsapp;
+mod whatsapp_work;
+#[cfg(test)]
+mod whatsapp_work_tests;
 #[cfg(test)]
 mod workspace_tests;
 
@@ -155,6 +170,8 @@ impl Extension for Integrations {
             payments::init(db).await.map_err(|e| e.to_string())?;
             mailbox::init(db).await.map_err(|e| e.to_string())?;
             social_sync::init(db).await.map_err(|e| e.to_string())?;
+            asks::init(db).await.map_err(|e| e.to_string())?;
+            codes::init(db).await.map_err(|e| e.to_string())?;
             sends::init(db).await.map_err(|e| e.to_string())
         })
     }
@@ -220,6 +237,16 @@ impl Extension for Integrations {
                 });
                 return Ok(());
             }
+            if ev.kind == asks::REQUESTS {
+                // A person waits for it, and Slack may take a few calls.
+                let (ext, records, ev) = (self.clone(), records.clone(), ev.clone());
+                tokio::spawn(async move {
+                    if let Err(e) = asks::on_request(&ext, &records, &ev).await {
+                        tracing::error!(org = %ev.org_id, request = %ev.id, error = %e, "answering a provider request failed");
+                    }
+                });
+                return Ok(());
+            }
             if payments::is_request(ev) {
                 // A gateway may take a minute. What breaks off here is taken up again by the schedule.
                 let (ext, records, ev) = (self.clone(), records.clone(), ev.clone());
@@ -274,6 +301,11 @@ impl Extension for Integrations {
         webhooks::public_routes(self)
     }
 
+    /// Where a person types the code that was sent to them.
+    fn public_pages(self: Arc<Self>) -> Vec<portal_engine::links::PublicPage> {
+        vec![codes::page(self)]
+    }
+
     fn mcp_tools(self: Arc<Self>) -> Vec<McpTool> {
         tools::tools(&self)
     }
@@ -296,6 +328,11 @@ impl Extension for Integrations {
                 let ext = sending.clone();
                 async move { sends::sweep(&ext, &records).await }
             }),
+            Schedule::every(
+                "codes.expire",
+                Duration::from_secs(60),
+                |records| async move { codes::sweep(&records).await },
+            ),
             Schedule::every("templates.sync", Duration::from_secs(300), move |records| {
                 let ext = reading.clone();
                 async move { templates::sweep(&ext, &records).await }

@@ -31,8 +31,18 @@ fn post(format: &str, media: &[&str], comment: &str) -> Outbound {
             format: format.into(),
             media: media.iter().map(|m| (*m).to_owned()).collect(),
             first_comment: comment.into(),
+            ..PostExtra::default()
         }),
     }
+}
+
+/// The same post, with what its picture shows and the accounts it is shared with.
+fn described(mut out: Outbound, alt: &str, with: &[&str]) -> Outbound {
+    if let Outbound::Post { extra, .. } = &mut out {
+        extra.alt_text = alt.into();
+        extra.collaborators = with.iter().map(|w| (*w).to_owned()).collect();
+    }
+    out
 }
 
 fn account(id: &str) -> Conn {
@@ -212,16 +222,18 @@ async fn threads_takes_carousels_videos_and_answers_itself() {
     );
 }
 
-#[tokio::test]
-async fn linkedin_gets_pictures_as_files() {
-    let (ctx, seen, _) = mock_live(vec![
+/// LinkedIn taking a picture as a file and then the post.
+fn linkedin() -> Vec<(&'static str, Reply)> {
+    vec![
         (
             "/a.jpg",
             crate::mock_tests::text(200, "PICTURE", "image/jpeg"),
         ),
         (
             "/rest/images",
-            ok(json!({ "value": { "uploadUrl": "https://www.linkedin.com/dms-uploads/1", "image": "urn:li:image:1" } })),
+            ok(
+                json!({ "value": { "uploadUrl": "https://www.linkedin.com/dms-uploads/1", "image": "urn:li:image:1" } }),
+            ),
         ),
         ("/dms-uploads/1", ok(json!({}))),
         (
@@ -232,8 +244,12 @@ async fn linkedin_gets_pictures_as_files() {
             "/rest/socialActions/urn%3Ali%3Ashare%3A5/comments",
             ok(json!({})),
         ),
-    ])
-    .await;
+    ]
+}
+
+#[tokio::test]
+async fn linkedin_gets_pictures_as_files() {
+    let (ctx, seen, _) = mock_live(linkedin()).await;
     let a = format!("{}/a.jpg", ctx.base.clone().unwrap());
     let mut c = account("linkedin");
     let done = adapters::send(&ctx, &mut c, &post("", &[&a], COMMENT)).await;
@@ -334,9 +350,133 @@ fn the_event_says_the_format() {
         PostExtra {
             format: "carousel".into(),
             media: vec![A.into(), B.into()],
-            first_comment: COMMENT.into()
+            first_comment: COMMENT.into(),
+            ..PostExtra::default()
         }
     );
+    let v = json!({ "network": "instagram", "mediaUrl": A, "altText": " Our shop ", "collaborators": ["@ben", "cafe.one", ""] });
+    let p = dispatch::plan("marketing", "posts", v.as_object().unwrap()).unwrap();
+    let Outbound::Post { extra, .. } = p.outbound else {
+        panic!("a post")
+    };
+    assert_eq!(
+        (extra.alt_text.as_str(), extra.collaborators.as_slice()),
+        (
+            "Our shop",
+            ["ben".to_owned(), "cafe.one".to_owned()].as_slice()
+        )
+    );
+}
+
+const ALT: &str = "Our shop at night";
+
+#[tokio::test]
+async fn instagram_hears_what_a_picture_shows_and_who_shares_the_post() {
+    let replies = || {
+        vec![
+            ("/v27.0/9/media", ok(json!({ "id": "box" }))),
+            ("/v27.0/box", ok(json!({ "status_code": "FINISHED" }))),
+            ("/v27.0/9/media_publish", ok(json!({ "id": "ig1" }))),
+        ]
+    };
+    let made = |seen: &[Seen]| -> Vec<Value> {
+        let at = seen.iter().filter(|s| s.path == "/v27.0/9/media");
+        at.map(form).collect()
+    };
+    let with = ["ben", "cafe.one"];
+    let names = json!(r#"["ben","cafe.one"]"#);
+    let out = described(post("", &[A], ""), ALT, &with);
+    let (_, seen) = go("instagram", &out, replies()).await;
+    let one = &made(&seen)[0];
+    assert_eq!(
+        (&one["alt_text"], &one["collaborators"]),
+        (&json!(ALT), &names)
+    );
+    // The words are about the first picture; the accounts share the whole post, not each part.
+    let out = described(post("carousel", &[A, B], ""), ALT, &with);
+    let (_, seen) = go("instagram", &out, replies()).await;
+    let all = made(&seen);
+    assert_eq!(
+        (
+            &all[0]["alt_text"],
+            &all[1]["alt_text"],
+            &all[2]["alt_text"]
+        ),
+        (&json!(ALT), &Value::Null, &Value::Null)
+    );
+    assert_eq!(
+        (&all[0]["collaborators"], &all[2]["collaborators"]),
+        (&Value::Null, &names)
+    );
+    // A reel is shared too, but Instagram takes no words about a video.
+    let out = described(post("reel", &[CLIP], ""), ALT, &with);
+    let (_, seen) = go("instagram", &out, replies()).await;
+    let reel = &made(&seen)[0];
+    assert_eq!(
+        (&reel["alt_text"], &reel["collaborators"]),
+        (&Value::Null, &names)
+    );
+}
+
+#[tokio::test]
+async fn the_other_networks_hear_what_a_picture_shows() {
+    let words = |out| described(out, ALT, &[]);
+    let photo = ("/v27.0/9/photos", ok(json!({ "id": "p1" })));
+    let (_, seen) = go("facebook", &words(post("", &[A], "")), vec![photo.clone()]).await;
+    assert_eq!(form(&seen[0])["alt_text_custom"], ALT);
+    let feed = ("/v27.0/9/feed", ok(json!({ "id": "9_8" })));
+    let out = words(post("carousel", &[A, B], ""));
+    let (_, seen) = go("facebook", &out, vec![photo, feed]).await;
+    assert_eq!(form(&seen[0])["alt_text_custom"], ALT);
+    assert_eq!(form(&seen[1])["alt_text_custom"], Value::Null);
+
+    let replies = || {
+        vec![
+            ("/v1.0/9/threads", ok(json!({ "id": "box" }))),
+            ("/v1.0/box", ok(json!({ "status": "FINISHED" }))),
+            ("/v1.0/9/threads_publish", ok(json!({ "id": "th1" }))),
+        ]
+    };
+    for media in [&[A][..], &[A, B]] {
+        let (_, seen) = go("threads", &words(post("", media, "")), replies()).await;
+        assert_eq!(form(&seen[0])["alt_text"], ALT);
+    }
+
+    let (ctx, seen, _) = mock_live(linkedin()).await;
+    let a = format!("{}/a.jpg", ctx.base.clone().unwrap());
+    let mut c = account("linkedin");
+    let picture = json!({ "id": "urn:li:image:1", "altText": ALT });
+    for (media, content) in [
+        (vec![a.as_str()], json!({ "media": picture })),
+        (
+            vec![a.as_str(), a.as_str()],
+            json!({ "multiImage": { "images": [picture, { "id": "urn:li:image:1" }] } }),
+        ),
+    ] {
+        let out = words(post("", &media, ""));
+        adapters::send(&ctx, &mut c, &out).await.unwrap();
+        let last = seen.lock().unwrap().last().unwrap().json();
+        assert_eq!(last["content"], content);
+    }
+}
+
+#[tokio::test]
+async fn a_post_nobody_can_share_is_refused_before_it_is_sent() {
+    let four = ["a", "b", "c", "d"];
+    for (network, format, with, says) in [
+        ("facebook", "", &["ben"][..], "shares no post"),
+        ("instagram", "story", &["ben"], "shares no story"),
+        ("instagram", "", &four, "up to 3"),
+        ("instagram", "", &["not a name"], "up to 3"),
+    ] {
+        let out = described(post(format, &[A], ""), "", with);
+        let (no, seen) = sent_through(&mut account(network), &out, vec![]).await;
+        let why = no.unwrap_err();
+        assert!(why.contains(says) && seen.is_empty(), "{network}: {why}");
+    }
+    let out = described(post("", &[A], ""), &"a".repeat(1001), &[]);
+    let (no, _) = sent_through(&mut account("instagram"), &out, vec![]).await;
+    assert!(no.unwrap_err().contains("1,000"));
 }
 
 #[test]

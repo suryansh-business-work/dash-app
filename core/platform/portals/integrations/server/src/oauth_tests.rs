@@ -243,7 +243,7 @@ async fn a_lasting_token_is_renewed_in_its_last_week() {
 /* -------------------------------- the routes ------------------------------- */
 
 /// A Gmail connection waiting for its sign-in; its id.
-async fn waiting(h: &Harness, provider: &str) -> String {
+pub async fn waiting(h: &Harness, provider: &str) -> String {
     let (s, c) = h
         .post(
             "/api/o/demo/connections",
@@ -256,7 +256,7 @@ async fn waiting(h: &Harness, provider: &str) -> String {
 }
 
 /// Presses Authorize; the state the provider gives back.
-async fn start(h: &Harness, id: &str) -> String {
+pub async fn start(h: &Harness, id: &str) -> String {
     let (s, v) = h
         .post(
             &format!("/api/o/demo/connections/{id}/authorize"),
@@ -273,7 +273,7 @@ async fn start(h: &Harness, id: &str) -> String {
 }
 
 /// Comes back from the provider; where the browser is sent.
-async fn come_back(h: &Harness, query: &str) -> (StatusCode, String) {
+pub async fn come_back(h: &Harness, query: &str) -> (StatusCode, String) {
     let path = format!("/api/oauth/callback?{query}");
     let none = axum::body::Body::empty();
     let res = h

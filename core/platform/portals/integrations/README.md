@@ -12,12 +12,13 @@ A portal saves a request record with status `queued`. Integrations listens for t
 | --- | --- | --- |
 | `<portal>.messages` (communications, workflows, agents) | email, sms, whatsapp | The connection kept for the asking portal, else the slot's default. |
 | `communications.slack-messages` | slack | The Slack connection; the message's channel, else the connection's default channel. `title` and `link` make it an alert: in Slack a header and an **Open** button, elsewhere lines of text. |
-| `communications.otp-logs` | otp | The MSG91 OTP connection only. |
+| `communications.otp-logs` | otp, else sms, whatsapp or email | The MSG91 OTP connection for a phone when there is one, else the ordinary connection of the channel with a code made here (`codes.rs`, below). WhatsApp needs the approved template named in the request. |
 | `crm.calls` | call | A calling connection: the agent's phone rings first, then the customer. It is recorded when the connection's **Record calls** is yes (Twilio, Plivo, Vobiz, Exotel); tell people that it is. |
 | `marketing.posts` | post | The connection of the post's network. |
 | `marketing.customer-notifications` | push | App push (`fcm`) for device tokens, Browser push (`web-push`) for browser subscriptions. |
 | `marketing.post-removals` | post | The connection that published the post. |
 | `marketing.social-requests` | social | The connection it names. |
+| `communications.provider-requests` | per provider | What a person waits for at a provider (`asks.rs`): `slack.*` on the Slack connection (`slack_work.rs`), `whatsapp.*` on the WhatsApp connections (`whatsapp_work.rs`: how they stand, what became of messages, reading templates, sending one for approval, deleting one), `mailbox.*` on the mailboxes (`mailbox_work.rs`). Only connections shared with every portal or with Communications. Done once, answered with `integrations.provider-answers.created`. |
 | `<portal>.ai-requests` | ai | The model chosen for the kind of question, else the default AI connection usable by the portal (OpenAI, Claude, Gemini and the others in `ai.rs`). With `values.ask` (`prompt`, `model`, `images`) a person picked the model, which must be one the connection offers, or sent pictures along. |
 | `<portal>.lookup-requests` | lookup | The default connection of the kind's slot usable by the portal (`lookups.rs`, `services.rs`). |
 | `<portal>.shipping-requests` | shipping | The default courier connection usable by the portal (`shipping.rs`). |
@@ -47,6 +48,21 @@ Every send writes a `deliveries` record whose `source` is the request; the reque
 result back. `deliveries` is `"writes": "extension"`: only the dispatcher writes it, the generic records API and MCP
 answer 403 to writes, so the delivery log cannot be forged. Providers that send one thing only (`msg91-otp`) are never picked for a plain message of their category.
 
+### One-time codes (`codes.rs`)
+
+`communications.otp-logs` (status queued) asks to prove that a number or address is somebody's. The code is made here (random
+digits) and goes out by the organization's email, SMS or WhatsApp connection; a phone goes through its MSG91 OTP connection
+instead when it has one, which makes and checks the code itself. The person types it on this portal's public page `/s/<token>`
+(`PublicCode.tsx`, no sign-in); its address is the `link` of the delivery.
+
+- Kept is an HMAC of the code under a key made from `INTEGRATIONS_KEY`, in `_codes`, until the request ends (a day at most). The
+  code is in no event, record, log or answer, and is compared in constant time.
+- The request's `rules` say how many digits, minutes, tries and resends and how long the wait is, within fixed limits. A try is
+  counted before the code is compared. A newer code for the same person and purpose ends the older one.
+- `returnUrl` must be a page of this platform.
+- `integrations.otp-results.created` says how it stands, with the request as `source`: `{ status: sent | verified | failed | expired,
+  tries, resends, by, why, at }`.
+
 ### What a message may carry
 
 Every field is optional and read from the request record's values:
@@ -64,6 +80,8 @@ Every field is optional and read from the request record's values:
 | `format` | post | `post`, `carousel`, `reel` or `story`. Blank is a post, or a carousel when there are several media and the network takes one. |
 | `mediaUrls` | post | The pictures and videos in order, as a list, JSON text or one address per line. `mediaUrl` alone still works and leads when it is not in the list. |
 | `firstComment` | post | Written under the post once it is out. |
+| `altText` | post | What the first picture shows, at most 1,000 characters: Facebook, Instagram (not on a story or reel), Threads and LinkedIn take it; X and YouTube get no picture from here. |
+| `collaborators` | post | Up to three Instagram user names the post is shared with, as a list or with commas; each has to accept in the app. Not for a story, and no other network: such a post fails before it is sent. |
 
 What each network takes (`social.rs`); anything else fails with the reason before something is sent:
 
@@ -239,6 +257,14 @@ answer one by itself), `attachments` (`name`, `type`, `size`; not their content)
 Nothing in the mailbox is changed, and no mail is kept here. Mails that were there before, that the mailbox sent itself, and
 drafts, spam and trash are not told. SMTP connections cannot be read: IMAP would need a new library.
 
+Communications shows and manages the mailboxes it may use (`mailbox.accounts`, `connect`, `add`, `read`, `stop`, `disconnect`). It gets
+the address of the provider's sign-in page and never a token. The sign-in is the same as **Authorize**: a state that works once and
+only for who started it, with PKCE; the browser goes back to Communications when it began there. Reading is switched on only
+after the consent. `add` makes a connection through the developer app of another one and refuses an account that is there already.
+Disconnecting gives Google's access back, deletes the tokens, and deletes a connection that was added from Communications.
+
+Gmail's permission to read is a restricted one: Google wants the app verified before people outside its test users can agree.
+
 ## Delivery reports and incoming messages
 
 `POST /api/inbound/{connection}/{token}` takes both. The address is under More → **Receive messages and reports** (or
@@ -273,6 +299,8 @@ numbers, queries or bodies.
 
 A report can get lost. Every 30 minutes the messages and calls that are still "sent" or "started" are asked about at Twilio,
 Plivo (SMS), Exotel and Resend, once after two hours and once after a day (`reconcile.rs`); **Ask what was delivered** does it now.
+AiSensy is asked too (`aisensy.rs`): it knows only who of a campaign got or read a message, so one is found by campaign (the
+delivery's `template`), number and time. Meta, Gupshup, WATI and Interakt have no way to ask later; there only the webhook tells.
 
 ## Events for other portals
 
@@ -286,7 +314,8 @@ Plivo (SMS), Exotel and Resend, once after two hours and once after a day (`reco
 | `integrations.payments.updated`, `.refunds.updated`, `.payouts.updated`, `.account-checks.updated`, `.settlements.created`, `.payment-answers.created` | See Payments | See Payments |
 | `integrations.push-tokens.expired` | A push service no longer knows a device | `device`, `reason`; `source` is `marketing.push-devices:<id>` |
 
-Templates are read every 6 hours, when Meta says one changed, and on **Read templates now**. A message naming a template
+Templates are read every 6 hours, when Meta says one changed, and on **Read templates now**. Communications can send a new one for
+approval or delete one (`template_new.rs`) at Meta, WAPI, Gupshup and AiSensy; at Meta the token needs `whatsapp_business_management`. A message naming a template
 that is refused, paused, still in review, missing its file or given too few values fails with that reason before WhatsApp is
 asked; a template not in the list is sent as it is.
 
@@ -370,6 +399,8 @@ into the connection's folder, stay private, and the link is their page in the Dr
 what was made through the connection.
 
 ## Web (`web/src`)
+
+`/s/<token>` is the public page for a one-time code (`PublicCode.tsx`); everything else is the portal.
 
 Connections with what needs attention, the connect form, Send a test (`SendTestDialog.tsx`: a channel for Slack, a phone
 and then the code for an OTP widget, a token for push), where to enter the address for reports (`ReceiveDialog.tsx`) and the
