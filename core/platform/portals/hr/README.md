@@ -20,7 +20,7 @@ The HR desk: people, pay, leave and payroll. Only the organization's owners and 
 | trainings | Trainings given to someone: category (the organization's own list), must be done or not, due day, status and certificate. |
 | documents | What is kept for a person, in three areas: `document` (with the day it ends), `benefit` (provider, number, what it covers) and `equipment` (given on, returned on). `shared` off keeps it from the person. |
 | attendance | One mark a day for each person (the marks are the organization's own list), with the first and last time and the hours a time tracker saw, and who made it (`markedFrom`). |
-| settings | Employee codes, notice and probation defaults, departments and locations, weekly offs, leave-year start, backdating, pay timing and pay day, whether runs are drafted on their own (`autoDraft`, off by default), whether a manager's answer decides leave (`managerDecides`, off by default), the time zone "today" is in, the reminders of targets (on or off, how many days before and after the due day) and the salary template. |
+| settings | Employee codes, notice and probation defaults, departments and locations, weekly offs, leave-year start, backdating, pay timing and pay day, whether runs are drafted on their own (`autoDraft`, off by default), whether a manager's answer decides leave (`managerDecides`, off by default), the time zone "today" is in, the reminders of targets (on or off, how many days before and after the due day), which of Legal's policy categories everyone accepts (`staffPolicies`) and the salary template. |
 
 Modules whose records follow the rules below are `"writes": "extension"`: employees, employee-history,
 compensation, leave, leave-adjustments, payroll-runs, payroll-lines, bank-requests and settings. The generic records
@@ -40,6 +40,13 @@ collections of its own:
 | `_people_details` | One document per employee: position, team, grade, shift, working time, hours a day, work days, place, photo, bio and links |
 | `_exit_cases` | One case per person who leaves, with its stages, interview notes and settlement |
 | `_notices` | What HR sent to people |
+| `_pay_rules`, `_pay_choices` | The payroll rules: pay types, what attendance marks count, deductions, income tax and its tables, with who changed what; and what was decided for one person (tax table, own percentage, exempt, deductions left out) |
+| `_mails`, `_mail_files` | Every email HR asked for and what became of it; the PDF of a mail for a few days, under a random address |
+| `_email_checks` | Which address of a person is confirmed; a code only hashed |
+| `_access_asks`, `_past_accounts` | What HR asked Admin about an account, the answer and what became of it; and the people Admin blocked or removed, with what they could open |
+| `_staff_requests` | The state of the requests on the Employee portal, for the report |
+| `_legal_papers`, `_legal_asks` | The papers of Legal in use, and who was asked to sign which |
+| `_letters` | The letter templates |
 
 Departments and locations that so far were only names in the settings or on an employee become entries the first time
 the lists are read. Renaming an entry renames it on the employees too; an entry that is in use is not deleted.
@@ -66,6 +73,11 @@ It also listens to the leave-request events and refreshes that person's `leaveBa
 `finance.payroll.updated`: when Finance releases the payroll of an approved run, its payslips are published as if HR had
 pressed Release; a release or return by Finance is written in the run's history.
 
+`communications.messages.updated` says whether an email went out, `admin.approvals.updated` what Admin answered about an
+account and then what became of the change (`accessStatus`, `accessAnswer`), `admin.member-profiles.*` who is blocked or
+was removed, `employee.requests.*` what people ask for, `employee.policy-acceptances.created` that somebody accepted a policy there (a request to sign it is then signed), and `legal.documents`, `legal.contracts`, `legal.policies` and `legal.signature-requests` which papers there are to
+sign and how far each one is.
+
 ## Events out
 
 Beside the records' own events:
@@ -77,6 +89,10 @@ Beside the records' own events:
 | `hr.work-arrangements.updated` | `employee`, `targetMinutes` a day (null when nobody set any), `days` (`mon` to `sun`; empty for the company's week), `workFrom`, `workTime` and `timeZone` of their location; for a portal that plans or counts hours, such as the Time Tracker |
 | `hr.exits.updated` | `employee`, `stage`, `resignedOn`, `lastDay`; never the interview notes or the settlement |
 | `hr.notices.created` | `kind`, `title`, `text`, `link` and `to` (the emails of who gets it) |
+| `hr.mails.created` | An email for Communications to send: `status` queued, `email`, `category`, `subject`, `body`, `attachments`, `kind`. Always `secret`: it can hold a code, a payslip's address or a sign-in link |
+| `hr.approval-requests.asked`, `.closed` | `type` access, for Admin: the request with `access` (`action` invite, access, suspend, restore or remove, `email`, `name`, `role`, `portals`) and `dueDate` (the joining or last working day) |
+| `hr.legal-assignments.created` | For Legal: `kind`, `paper`, `signerName`, `signerEmail`, `designation`, `message` |
+| `hr.legal-assignments.updated` | For Legal: HR takes the request back (`status` cancelled) |
 
 It also listens to `employee.about-me.updated`: the photo, bio and links a person changed themselves.
 
@@ -110,7 +126,14 @@ Hourly, on one replica at a time (`portal_engine::schedule`), in every organizat
 | Bank requests | `POST bank-requests/{id}/decision`<br>`POST bank-requests/{id}/proof`: the proof's address; who opened it and when is kept on the request and in the history |
 | Bank numbers (owners and admins) | `POST employees/{id}/bank/reveal`<br>`POST bank-requests/{id}/reveal` |
 | Payroll runs | `GET payroll/plan?month`: who would be paid, how much, and who not and why<br>`GET` and `POST payroll/runs` (`month`, `employees` for only some)<br>`GET` and `DELETE payroll/runs/{id}`<br>`POST payroll/runs/{id}/{recompute, approve, return, release}` |
-| Payroll lines | `GET payroll/lines/{id}/payslip` (the payslip as a PDF, marked "Draft, not released" until it is)<br>`POST payroll/lines/{id}/adjustments`<br>`DELETE payroll/lines/{id}/adjustments/{index}`<br>`POST payroll/lines/{id}/{hold, unhold}` |
+| Payroll rules | `GET pay-rules`: all of them with the log of changes<br>`POST pay-rules/{part}`, `PUT` and `DELETE pay-rules/{part}/{id}` (`version`, `value`; parts pay-types, deductions, tax-tables, tax, marks)<br>`POST pay-rules/try`: a made-up salary, nothing is saved<br>`GET` and `PUT employees/{id}/pay-rules`: the choices for one person, with this month as it would be now |
+| Payslips by email | `GET` and `POST payroll/runs/{id}/payslips/email` (`lines`, `again`): how many are on their way, and who was left out and why; one that fails stops no other |
+| Emails | `GET` and `POST mails` (`employees`, `subject`, `message`, `personal`)<br>`POST employees/{id}/emails/{work, personal}/{code, verify}`: five codes an hour, each for fifteen minutes and five tries |
+| Accounts | `GET access?department`: portals, the usual ones of a department, and members without an employee record<br>`GET`, `POST` and `DELETE employees/{id}/access`: the account, and what Admin is asked; `DELETE` (`?request=` for one) also takes back what Admin approved for a later day<br>`POST employees/{id}/access/mail`: how to sign in and choose a new password; HR never sees or sets one |
+| Papers to sign | `GET` and `POST legal` (`employees`, `papers`, `message`), `GET employees/{id}/legal`<br>`POST legal/{id}/withdraw`: takes back one that HR asked and nobody answered |
+| Letters | `GET letters`; `POST letter-templates`, `PUT` and `DELETE letter-templates/{id}`<br>`POST letters/draft` (`employee`, `template`), `POST letters/preview` (PDF), `POST letters` (`share`, `email`): a PDF on the person's documents |
+| Reports | `GET reports`, `GET reports/{id}?from&to&department` (the first 50 rows; `format=csv` for all). Salaries are in none |
+| Payroll lines | `POST payroll/lines/{id}/units`: the time worked, instead of the attendance<br>`GET payroll/lines/{id}/payslip` (the payslip as a PDF, marked "Draft, not released" until it is)<br>`POST payroll/lines/{id}/adjustments`<br>`DELETE payroll/lines/{id}/adjustments/{index}`<br>`POST payroll/lines/{id}/{hold, unhold}` |
 
 Nobody in HR decides about themselves: their own bank change or account, pay, leave, leave balance and salary line (adjustments, hold) answer 403 and wait for another owner or admin. When the organization has no other owner or admin, they may.
 
@@ -135,6 +158,9 @@ Beside the generic record tools, with the same rules as the routes. Writes take 
 | Leave | `decide_leave_request`*, `cancel_leave_request`*, `adjust_leave_balance`* |
 | Company | `get_company_setup`, `save_company_setup`, `delete_company_setup`*, `get_reporting_lines`, `change_work_arrangement`, `send_staff_notice`*, `list_staff_notices` |
 | Exits | `list_exits`, `start_exit`, `move_exit`* |
+| Payroll rules | `get_payroll_rules`, `try_payroll_rules`, `save_payroll_rule`*, `delete_payroll_rule`*, `set_person_payroll_rules`, `set_worked_time` |
+| Emails and accounts | `list_sent_emails`, `email_employees`*, `email_payslips`*, `send_email_code`, `confirm_email_code`, `get_employee_access`, `request_employee_access`*, `withdraw_access_request`, `send_sign_in_help` |
+| Letters, papers and reports | `list_letter_templates`, `save_letter_template`, `delete_letter_template`*, `issue_letter`*, `list_papers_to_sign`, `request_signatures`*, `withdraw_signature_request`*, `list_reports`, `get_report` |
 | Payroll | `get_payroll_plan` (no amounts), `prepare_payroll_run`, `recompute_payroll_run`, `approve_payroll_run`*, `return_payroll_run`*, `release_payroll_run`*, `delete_payroll_draft`*, `hold_salary`*, `release_salary_hold`* |
 
 Their answers hold only listed fields: no amounts, account numbers, PAN, UAN or home details (`hasPay` and
@@ -178,12 +204,18 @@ The calculation rules are pure functions, each with unit tests that use the refe
   - Pending days are left out of the closing balance.
   - Weekly offs and holidays are skipped: the person's own work days when HR set any, and only the holidays kept where they work (`rules/place.rs`). Working-day helpers live in `portal_engine::calendar`.
   - The leave terms of a country replace the quota and carry over of a leave type for people who work there, or say that it is not offered.
+- **Payroll rules** (nothing of one country is in the code; a new organization has pay types and no deduction or tax):
+  - A pay type has one of four bases: a monthly salary (less for days not employed and unpaid leave), a fixed amount a month, a rate a day, a rate an hour.
+  - A deduction is a percentage, an amount or a wage band, with a share of the employee and one of the employer, on the gross pay, the basic or named earnings. It can have a ceiling, a wage limit, countries, employment types and months.
+  - Income tax is off, one percentage, or a table for each tax year (slabs, an amount taken off first, a rebate, a surcharge). The tax of the year, less what was withheld, is spread over the months that are left.
+  - Sums are exact fractions and are rounded once, half up, in `rules/amount.rs`: to two decimals, a whole amount, or up to one.
+  - Releasing a run emails the payslips when `settings.emailPayslips` is on.
 - **Payroll:**
   - Pay is prorated by the days someone is employed in the month, at the revision in force each day.
   - Unpaid leave is taken out.
   - Target-linked pay is paid only after the target is reviewed.
   - Adjustments are added to a line.
-  - Issues: `no-compensation`, `no-bank`, `negative-net` and `unsupported-currency` (pay set in another currency than the organization's) block payment. `pending-leave` and `target-not-reviewed` are warnings.
+  - Issues: `no-compensation`, `no-units` (a rate, and no time worked), `no-bank`, `negative-net` and `unsupported-currency` (pay set in another currency than the organization's) block payment. `pending-leave`, `target-not-reviewed` and `no-tax-table` are warnings.
   - The pay date depends on the pay timing and pay day. The drafting window opens a set number of days before the pay day.
   - A run is prepared at most one month ahead, and not before `settings.runFromDay` of its month when that is set.
   - It pays everyone whose employment type is paid in payroll, or the people picked; someone who already has a line for that month is never paid twice.
@@ -214,7 +246,10 @@ The custom sections are:
 - checklists (open and finished onboarding and exit checklists, their steps, templates)
 - attendance month (a grid of people and days; `?month=2026-11` opens a month; a click on a day marks it)
 - leave and leave balances
-- payroll (runs, run page, line drawer)
+- payroll (runs, run page with payslips by email, line drawer)
+- payroll rules (pay types, deductions, income tax, a try-out, changes)
+- letters (write one from a template, templates), emails (write, and what was sent), reports (preview and CSV)
+- on a profile: the account, papers to sign, confirmed addresses, tax and deductions
 - bank requests
 - settings
 

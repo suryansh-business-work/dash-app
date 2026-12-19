@@ -11,6 +11,7 @@ use crate::routes::{
     check, every, log_line, not_own, obj, one, one_error, opt_text, save, status_of, view,
 };
 use crate::rules::{self, flag, number, text};
+use crate::wallets;
 use futures::TryStreamExt;
 use mongodb::Collection;
 use mongodb::bson::{Document, doc};
@@ -155,6 +156,8 @@ struct Payee {
     asked: i64,
     to_pay: i64,
     paid: i64,
+    /// What stands in their wallet and nobody asked for yet.
+    wallet: i64,
     items: Vec<Value>,
     account: Option<RecordView>,
 }
@@ -170,7 +173,9 @@ impl Payee {
         let asked = minor(number(v, "amountRequested"));
         let approved = minor(number(v, "approvedAmount"));
         let status = status_of(&r);
+        self.wallet += wallets::moves(module, &r);
         let amount = match status.as_str() {
+            wallets::IN_WALLET => approved,
             "pending" => {
                 self.asked += asked;
                 asked
@@ -226,15 +231,16 @@ pub async fn list(records: &Records, org: &str, today: &str) -> ApiResult<Value>
     let sum = |pick: &dyn Fn(&Payee) -> i64| major(all.values().map(pick).sum());
     let totals = json!({
         "asked": sum(&|p| p.asked), "toPay": sum(&|p| p.to_pay), "paid": sum(&|p| p.paid),
+        "wallet": sum(&|p| p.wallet.max(0)),
     });
     let mut rows: Vec<(i64, Value)> = all
         .iter()
         .map(|(key, p)| {
             let cycle = own.get(key);
-            let balance = p.asked + p.to_pay;
+            let balance = p.asked + p.to_pay + p.wallet.max(0);
             let row = json!({
                 "key": key, "name": p.name, "email": p.email, "kind": p.kind, "asked": major(p.asked),
-                "toPay": major(p.to_pay), "paid": major(p.paid), "balance": major(balance), "items": p.items,
+                "toPay": major(p.to_pay), "paid": major(p.paid), "wallet": major(p.wallet.max(0)), "balance": major(balance), "items": p.items,
                 "account": p.account.as_ref().map(account_of),
                 "cycle": cycle.map_or("default", |d| word(d, "cycle")),
                 "day": cycle.map_or("", |d| word(d, "day")),
@@ -324,6 +330,24 @@ pub async fn check_account(
     let coll: Collection<Document> = records.db.collection(CHECKS);
     coll.insert_one(line).await?;
     Ok(json!({ "record": view(&saved), "match": score }))
+}
+
+/// What the last check of each of these withdrawals' accounts said: verified or failed.
+pub async fn last_checks(
+    records: &Records,
+    org: &str,
+    withdrawals: &[&str],
+) -> ApiResult<HashMap<String, String>> {
+    let coll: Collection<Document> = records.db.collection(CHECKS);
+    let mine = doc! { "orgId": org, "withdrawal": { "$in": withdrawals } };
+    let made: Vec<Document> = coll
+        .find(mine)
+        .sort(doc! { "at": 1 })
+        .await?
+        .try_collect()
+        .await?;
+    let said = |d: &Document| (word(d, "withdrawal").into(), word(d, "outcome").into());
+    Ok(made.iter().map(said).collect())
 }
 
 /// `GET …/bank-checks`: the accounts money is to go to that nobody checked, and the checks made, the latest first.

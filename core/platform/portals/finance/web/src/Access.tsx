@@ -1,6 +1,5 @@
 /** Read-only people: a member who may see every page and figure of Finance and change nothing, like an analyst or an auditor. */
 import { Card, formatDateTime, notifySuccess, SectionHeader, StatusChip, useApi, usePortal } from '@dashapp/platform-ui';
-import Alert from '@mui/material/Alert';
 import Button from '@mui/material/Button';
 import Stack from '@mui/material/Stack';
 import { useState } from 'react';
@@ -27,7 +26,6 @@ export function Access({ title }: Readonly<{ title: string }>) {
       <Loaded from={access}>
         {(d) => (
           <>
-            {d.readOnly && <Alert severity="info">You can read Finance but not change it. Ask an owner or admin for more.</Alert>}
             <Card title="People with Finance">
               <Rows label="People with Finance" rows={d.people} columns={COLUMNS} keyOf={(p) => p.email} empty="Nobody has this portal yet."
                 action={(p) => manager && p.role === 'member' && <Button size="small" aria-label={`Change ${p.email}`} onClick={() => setChanging(p)}>Change</Button>} />

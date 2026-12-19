@@ -15,7 +15,8 @@ import { Link as RouterLink, useNavigate } from 'react-router-dom';
 import { Choice, Row, Toggle } from '../common.tsx';
 import { newKey, NOBODY, PLACE_PARTS, placeOf, post, useStore, type Account, type Contact, type Place } from './api.ts';
 import { Filled, useForm, useKeepCart, useQuote } from './forms.tsx';
-import { Nothing, Sums, Title, To, useTitle } from './parts.tsx';
+import { useTitle } from './head.ts';
+import { Nothing, Sums, Title, To } from './parts.tsx';
 
 /** Label, what a browser may fill in, and whether it may stay empty. */
 const PLACE: Record<(typeof PLACE_PARTS)[number], [string, string, boolean]> = {
@@ -66,7 +67,7 @@ function knownAs(account: Account | null, contact: Contact | null): Contact {
 
 export function CheckoutPage() {
   const { account, asking, cart, facts } = useStore();
-  useTitle('Checkout');
+  useTitle('Checkout', { hidden: true });
   if (!cart.length) return <Nothing title="Your cart is empty" text="Put something in it first." />;
   if (asking) return <Loading />;
   if (!account && !facts.guestCheckout) {
@@ -81,7 +82,7 @@ export function CheckoutPage() {
 }
 
 function Form() {
-  const { api, account, cart, contact, coupon, facts, money, ordered, setAccount } = useStore();
+  const { api, account, cart, contact, coupon, facts, money, ordered, setAccount, subscription } = useStore();
   const navigate = useNavigate();
   const [who, setWho] = useState(() => knownAs(account, contact));
   const [useCredit, setUseCredit] = useState(false);
@@ -115,7 +116,7 @@ function Form() {
   const place = submit(async () => {
     try {
       const order = await post<{ number: string }>(`${api}/orders`, {
-        key, lines: cart, coupon, ...asked, shippingRate: chosen, name: who.name, billing, note, total: quote.total, due: quote.due, saveAddress, website,
+        key, lines: cart, coupon, ...(subscription && { subscription }), ...asked, shippingRate: chosen, name: who.name, billing, note, total: quote.total, due: quote.due, saveAddress, website,
       });
       ordered({ number: order.number, key }, who);
       // The order took credit, and may have left an address.

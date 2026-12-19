@@ -1,6 +1,7 @@
 /** Exit cases: what the HR extension answers (`exits.rs`), the calls of the page and the rules of its forms. */
 import { dates, rules, y, type FormOption, type Tone } from '@dashapp/platform-ui';
 import { hrPost, hrPut } from '../api.ts';
+import type { AccessAnswer } from '../people/access.ts';
 
 export type Exit = {
   id: string; employeeId: string; employee: string; employeeName: string; stage: string; open: boolean; exitType: string; resignedOn: string;
@@ -8,7 +9,7 @@ export type Exit = {
   settlement: number | null; log: Array<{ stage: string; at: string; by: string; note: string | null }>; version: number;
   /** Equipment they still have, and how far their leaving checklist is. */
   held: Array<{ id: string; title: string }>; checklist: { id: string; done: number; total: number } | null;
-};
+} & AccessAnswer;
 export type Exits = { exits: Exit[] };
 
 const at = (id: string, more = '') => `exits/${encodeURIComponent(id)}${more}`;
@@ -47,6 +48,7 @@ export const moveSchema = (stage: string, exit: Exit, hasReports: boolean) => y.
   ...(stage === 'approved' && !exit.lastDay ? {
     exitDate: rules.day().required('Enter the last working day.').test('after', 'The last day is before they resigned', (day) => !dates.isDay(day) || day >= exit.resignedOn),
     eligibleForRehire: y.boolean().required(),
+    removeAccess: y.boolean(),
     handOverTo: hasReports ? y.string().required('Choose who their reports go to.') : y.string(),
   } : {}),
 });

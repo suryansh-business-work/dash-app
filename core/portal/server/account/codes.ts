@@ -1,7 +1,8 @@
 /**
- * Short-lived things that wait for a code: the second step of a sign-in, a new email address, a phone number. The
- * person holds a random token, the database only its hash; codes are stored as keyed hashes. A challenge takes a few
- * tries, belongs to one purpose and one account, and is gone after use, after any password change, and when it expires.
+ * Short-lived things that wait for a code: the second step of a sign-in, a new email address, a phone number, the new
+ * account of a partner. The person holds a random token, the database only its hash; codes are stored as keyed hashes.
+ * A challenge takes a few tries, belongs to one purpose and one account, and is gone after use, after any password
+ * change, and when it expires.
  */
 import { randomBytes, randomInt, timingSafeEqual } from 'node:crypto';
 import type { ObjectId } from 'mongodb';
@@ -11,7 +12,7 @@ import { keyedHash } from '../secrets.ts';
 import { HttpError } from '../validate.ts';
 import { CHALLENGE_MINUTES } from './schemas.ts';
 
-export type Purpose = 'sign-in' | 'app' | 'confirm' | 'message' | 'email' | 'phone';
+export type Purpose = 'sign-in' | 'app' | 'confirm' | 'message' | 'email' | 'phone' | 'sign-up';
 export type ChallengeDoc = {
   _id: string; purpose: Purpose; userId: ObjectId;
   /** The hash of the password hash it was made under, so a new password ends it. */
@@ -21,6 +22,8 @@ export type ChallengeDoc = {
   codes: Record<string, string>;
   /** What becomes true when the codes are right: the new address, number or channel. */
   value: string;
+  /** The account that is made when the code is right (signUp.ts). It is nowhere else until then. */
+  account?: UserDoc;
   /** The line in the sign-in history that this sign-in finishes. */
   eventId?: ObjectId;
   createdAt: Date; expiresAt: Date;
@@ -37,7 +40,7 @@ export const expired = () => new HttpError(400, 'This took too long or was alrea
 export const newCode = (): string => String(randomInt(1_000_000)).padStart(6, '0');
 const hashOf = (id: string, name: string, code: string) => keyedHash(`code ${name} ${id}`, code);
 
-export async function open(purpose: Purpose, user: UserDoc, extra: Partial<Pick<ChallengeDoc, 'value' | 'eventId'>> = {}): Promise<{ token: string; id: string }> {
+export async function open(purpose: Purpose, user: UserDoc, extra: Partial<Pick<ChallengeDoc, 'value' | 'eventId' | 'account'>> = {}): Promise<{ token: string; id: string }> {
   const token = randomBytes(32).toString('base64url');
   const now = Date.now();
   const id = sha256(token);
@@ -84,7 +87,7 @@ export async function finish(token: string, purpose: Purpose, user: UserDoc, typ
   if (!doc) throw expired();
   const right = Object.entries(typed).map(([name, code]) => codeMatches(doc, name, code)).every(Boolean);
   if (!right) {
-    if (doc.triesLeft > 0) throw new HttpError(400, 'The codes are not right. Check both and try again.');
+    if (doc.triesLeft > 0) throw new HttpError(400, Object.keys(typed).length === 1 ? WRONG_CODE : 'The codes are not right. Check both and try again.');
     await close(doc._id);
     throw expired();
   }

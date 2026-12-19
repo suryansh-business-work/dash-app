@@ -578,7 +578,7 @@ async fn exercise_module(h: &Harness, m: &Module, ctx: &Ctx) {
     }
     for f in m.fields.iter().filter(|f| f.pattern.is_some()) {
         // A pattern may only cap the length, so one candidate is longer than any field allows.
-        let long = "x".repeat(300);
+        let long = "x".repeat(1_100);
         let bad = ["Not valid!", "#", "zz zz", "@@", long.as_str()]
             .into_iter()
             .find(|c| normalize_value(f, json!(c)).is_err())

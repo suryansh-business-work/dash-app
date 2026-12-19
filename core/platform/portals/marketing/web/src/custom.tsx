@@ -13,11 +13,15 @@ import { CustomerInbox } from './CustomerInbox.tsx';
 import { Enrollments } from './Enrollments.tsx';
 import { Inbox } from './Inbox.tsx';
 import { Links } from './Links.tsx';
+import { Media } from './media/Media.tsx';
 import { Notifications } from './Notifications.tsx';
 import { Posts } from './planner/Posts.tsx';
 import { Preferences } from './Preferences.tsx';
 import { PushDevices } from './PushDevices.tsx';
 import { Sequences } from './Sequences.tsx';
+import { Automation } from './social/Automation.tsx';
+import { Chats } from './social/Chats.tsx';
+import { Mentions } from './social/Mentions.tsx';
 import { Tasks } from './Tasks.tsx';
 import { Website } from './website/Website.tsx';
 
@@ -37,10 +41,14 @@ export const custom: CustomSections = {
   coupons: Coupons,
   posts: Posts,
   inbox: Inbox,
+  chats: Chats,
+  mentions: Mentions,
+  'social-automation': Automation,
   notifications: Notifications,
   'customer-notifications': CustomerInbox,
   'push-devices': PushDevices,
   banners: Banners,
+  media: Media,
   website: Website,
   competitors: Competitors,
   analytics: Analytics,

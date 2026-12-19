@@ -7,7 +7,7 @@ import { PublicPage } from './PublicPage.tsx';
 const BASE = '/api/public/o/acme/support';
 const CHATS = `POST ${BASE}/chats`;
 const KEPT = 'dashapp.chat.acme';
-const info = { org: 'Acme Corp', extras: ['chat'], chatWelcome: 'Hi! How can we help?', problem: { categories: [], question: '', hint: '', minLength: 10 } };
+const info = { org: 'Acme Corp', extras: ['chat'], chatWelcome: 'Hi! How can we help?', files: { maxMb: 10, screenshots: 5 }, problem: { categories: [], question: '', hint: '', minLength: 10 } };
 const you = (body: string, at = '2026-12-10T10:00:00Z') => ({ id: `y-${body}`, who: 'you', name: null, body, files: 0, at });
 const said = (who: string, name: string | null, body: string) => ({ id: `${who}-${body}`, who, name, body, files: 0, at: '2026-12-10T10:01:00Z' });
 const view = (over: object = {}) => ({ chatNo: 'CH-1', status: 'waiting', agent: null, withAi: false, typing: false, readAt: null, rating: null, mayReply: true, welcome: 'Welcome to Acme', messages: [you('Where is my order?')], ...over });
@@ -123,7 +123,7 @@ describe('A chat going on', () => {
     expect(screen.getByText(/ · Read$/)).toBeInTheDocument();
     const box = screen.getByLabelText('Message');
     fireEvent.keyDown(box, { key: 'Enter' });
-    expect(await screen.findByText('Write a message')).toBeInTheDocument();
+    expect(await screen.findByText('Write a message or add a file')).toBeInTheDocument();
     write('Thanks');
     fireEvent.keyDown(box, { key: 'Enter', shiftKey: true });
     fireEvent.keyDown(box, { key: 'a' });
@@ -140,7 +140,7 @@ describe('A chat going on', () => {
     expect(await screen.findByText('Ravi is typing…')).toBeInTheDocument();
     expect(box).toHaveValue('');
     expect(api.to(`${CHATS}/messages`)).toHaveLength(2);
-    expect(api.to(`${CHATS}/messages`)[1]?.body).toEqual({ key: 'k1', message: 'Thanks' });
+    expect(api.to(`${CHATS}/messages`)[1]?.body).toEqual({ key: 'k1', message: 'Thanks', files: [] });
     expect(screen.queryByText(/ · Read$/)).not.toBeInTheDocument();
   });
 

@@ -5,7 +5,7 @@ import type { Contact, Profile, QualitySummary } from '../api.ts';
 
 const enc = encodeURIComponent;
 
-export type HistoryEntry = { from: string; to: string; at: string; by: string; lostReason?: string | null };
+export type HistoryEntry = { from: string; to: string; at: string; by: string; lostReason?: string | null; why?: string };
 
 export type LeadView = {
   lead: PortalRecord;

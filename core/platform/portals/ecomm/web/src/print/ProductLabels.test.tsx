@@ -1,6 +1,6 @@
 import { formatDate } from '@dashapp/platform-ui';
-import { fireEvent, screen } from '@testing-library/react';
-import { click, jar, level, open, type } from '../test/fixtures.tsx';
+import { fireEvent, screen, within } from '@testing-library/react';
+import { choose, click, jar, level, open, type } from '../test/fixtures.tsx';
 import { ProductLabels } from './ProductLabels.tsx';
 
 const codes = () => screen.queryAllByRole('img', { name: /^Barcode of/ }).map((c) => c.getAttribute('aria-label'));
@@ -27,6 +27,20 @@ test('as many labels as asked for, or one for every piece', () => {
   expect(codes()).toHaveLength(4);
   click('Close');
   expect(close).toHaveBeenCalled();
+});
+
+test('the code is a barcode, a QR code or both', async () => {
+  open(<ProductLabels goods={[level(), { ...jar, barcode: '' }]} onClose={() => undefined} />, '/o/acme/stock');
+  const squares = () => screen.queryAllByRole('img', { name: /^QR code for/ }).map((c) => c.getAttribute('aria-label'));
+  expect(squares()).toEqual([]);
+  await choose('Code on the label', 'QR code');
+  expect(squares()).toEqual(['QR code for 890', 'QR code for SKU-2']);
+  expect(codes()).toEqual([]);
+  // Whoever has no scanner types it.
+  expect(within(screen.getByRole('group', { name: 'Glass jar' })).getByText('SKU-2')).toBeInTheDocument();
+  await choose('Code on the label', 'Barcode and QR code');
+  expect(squares()).toHaveLength(2);
+  expect(codes()).toEqual(['Barcode of 890', 'Barcode of SKU-2']);
 });
 
 test('a whole warehouse is too much for one print', () => {

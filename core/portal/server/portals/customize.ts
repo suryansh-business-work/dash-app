@@ -1,9 +1,7 @@
 import { z } from 'zod';
-import { CUSTOM_FIELD_TYPES, isChoice, SYSTEM_KEYS, type FieldOption, type ModuleDef, type ModuleField } from './types.ts';
+import { CUSTOM_FIELD_TYPES, EMPTY_CUSTOMIZATION, isChoice, SYSTEM_KEYS, type ModuleCustomization, type ModuleDef, type ModuleField } from './types.ts';
 
-/** Per-app changes to one module: extra fields, and edited options for built-in select fields (for example CRM stages). */
-export type ModuleCustomization = { fields: ModuleField[]; options: Record<string, FieldOption[]> };
-export const EMPTY_CUSTOMIZATION: ModuleCustomization = { fields: [], options: {} };
+export { EMPTY_CUSTOMIZATION, type ModuleCustomization } from './types.ts';
 
 const optionSchema = z.object({
   value: z.string().trim().regex(/^[a-z0-9][a-z0-9-]{0,39}$/, 'Option values use lowercase letters, numbers and hyphens'),

@@ -302,6 +302,10 @@ pub fn check(conn: &Conn, p: &Post) -> Signature {
         "meta-whatsapp" | "wapi" => when(&conn.secret("app_secret"), |k| {
             hub(k, p.header("x-hub-signature-256"), p.body)
         }),
+        // What people write to a Page is answered, so it has to be proven.
+        "facebook" | "instagram" => must(&conn.secret("client_secret"), |k| {
+            hub(k, p.header("x-hub-signature-256"), p.body)
+        }),
         "interakt" => when(&conn.secret("webhook_secret"), |k| {
             hub(k, p.header("interakt-signature"), p.body)
         }),
@@ -345,6 +349,7 @@ pub fn configured(conn: &Conn) -> Option<bool> {
         }
         "twilio-sms" | "twilio-voice" | "plivo-sms" => ("auth_token", true),
         "vonage" => ("signature_secret", true),
+        "facebook" | "instagram" => ("client_secret", true),
         "mailgun" => ("webhook_signing_key", true),
         "sendgrid" | "postal" => ("webhook_key", false),
         _ => return None,

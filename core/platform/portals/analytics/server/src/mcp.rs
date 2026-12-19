@@ -4,7 +4,7 @@
 use crate::period::PeriodQuery;
 use crate::routes::{self, ElementQuery, FunnelBody, RetentionQuery, SearchQuery, SessionQuery};
 use crate::settings::{self, Settings};
-use crate::{alerts, live, store, traffic};
+use crate::{alerts, heatmap, live, store, traffic};
 use portal_engine::error::{ApiError, ApiResult};
 use portal_engine::mcp::schemars::{self, JsonSchema};
 use portal_engine::mcp::{McpTool, ToolCall};
@@ -126,7 +126,8 @@ struct PeopleArgs {
 #[derive(Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 struct BoardArgs {
-    /// product, growth, revenue, costs or tracker.
+    /// product, growth, revenue, costs, installs, payments, payouts, support, people, staff, legal, forms, links or
+    /// tracker.
     dashboard: String,
     #[serde(default)]
     period: Span,
@@ -154,10 +155,14 @@ struct SettingsArgs {
     utc_offset_minutes: Option<i64>,
     /// Days events are kept, 30 to 1095: older ones are deleted for good. 0 keeps everything.
     retention_days: Option<i64>,
+    /// Days visits are kept when that differs from events, 30 to 1095. 0 keeps every visit, -1 is as long as events.
+    visit_retention_days: Option<i64>,
     /// false closes single people, visits and events to plain members without a grant (give_data_access).
     members_see_people: Option<bool>,
     /// true asks whoever opens one person's page for a reason, which the audit trail keeps.
     reason_to_open_people: Option<bool>,
+    /// true keeps the names, email addresses and phone numbers the apps send, to find people by; false deletes them.
+    keep_names: Option<bool>,
 }
 
 impl SettingsArgs {
@@ -174,12 +179,32 @@ impl SettingsArgs {
                 Some(d) => Some(d),
                 None => s.retention_days,
             },
+            visit_retention_days: match self.visit_retention_days {
+                Some(-1) => None,
+                Some(d) => Some(d),
+                None => s.visit_retention_days,
+            },
             members_see_people: self.members_see_people.unwrap_or(s.members_see_people),
             reason_to_open_people: self
                 .reason_to_open_people
                 .unwrap_or(s.reason_to_open_people),
+            keep_names: self.keep_names.unwrap_or(s.keep_names),
         }
     }
+}
+
+#[derive(Default, Deserialize, JsonSchema)]
+#[serde(default, deny_unknown_fields)]
+struct HeatArgs {
+    period: Span,
+    /// The screen's name, or a website's path like /shop.
+    screen: String,
+    /// Only this app version.
+    version: String,
+    /// before (the compared period), platform or version; nothing for one heatmap.
+    compare_by: String,
+    /// The other platform or version.
+    against: String,
 }
 
 #[derive(Deserialize, JsonSchema)]
@@ -203,8 +228,10 @@ async fn check_alert(call: &ToolCall, id: &str) -> ApiResult<Value> {
 
 pub fn tools() -> Vec<McpTool> {
     let mut all = crate::mcp_data::tools();
+    all.extend(crate::mcp_control::tools());
     all.extend(crate::mcp_plan::tools());
     all.extend(crate::mcp_boards::tools());
+    all.extend(crate::mcp_targets::tools());
     all.extend(reports());
     all
 }
@@ -301,6 +328,20 @@ fn reports() -> Vec<McpTool> {
             },
         ),
         McpTool::read(
+            "get_heatmap",
+            "Where people click on a screen (a grid of 10 columns and 20 rows over the page) and how far down they scroll, alone or beside the period before, another platform or another version. Without a screen: the one seen most.",
+            |call: ToolCall, a: HeatArgs| async move {
+                let asked = heatmap::Asked {
+                    screen: a.screen,
+                    by: a.compare_by,
+                    against: a.against,
+                };
+                let mut q = a.period.query();
+                q.app_version = Some(a.version).filter(|v| !v.is_empty());
+                heatmap::heatmap_of(&call.state.records.db, &call.org, &q, &asked).await
+            },
+        ),
+        McpTool::read(
             "get_time_spent",
             "Time people spend in a period: per person, day and session, by platform, and who spends the most.",
             |call: ToolCall, a: SpanArgs| async move {
@@ -309,7 +350,7 @@ fn reports() -> Vec<McpTool> {
         ),
         McpTool::read(
             "list_active_people",
-            "The people and signed-out visitors seen in a period, with their events, sessions and when they were last seen.",
+            "The people and signed-out visitors seen in a period, with their events, sessions and when they were last seen; found by id, or by name, email or phone number where the organization keeps those.",
             |call: ToolCall, a: PeopleArgs| async move {
                 let s = SearchQuery { q: a.search };
                 routes::users_of(&call.state.records.db, &call.org, &a.period.query(), s).await
@@ -317,7 +358,7 @@ fn reports() -> Vec<McpTool> {
         ),
         McpTool::read(
             "get_business_dashboard",
-            "One dashboard's figures, trends and breakdowns against the compared period: product, growth (sign-up to repeat purchase), revenue, costs or tracker (everybody's working time from the Time Tracker).",
+            "One dashboard's figures, trends and breakdowns against the compared period: product, growth (sign-up to repeat purchase), revenue, costs, installs (app downloads and first starts to sign-up), tracker (everybody's working time from the Time Tracker), and what the other portals told: payments (failures, reasons, retries), payouts, support (first reply, per agent), people (joiners and leavers), staff (targets per team), legal (acceptances per policy), forms (view to submit) and links (short links and coupons). `since` is when Analytics first heard of those records: nothing earlier is known.",
             |call: ToolCall, a: BoardArgs| async move {
                 // Test runs are the platform team's, as on the page.
                 if a.dashboard == "testing" {

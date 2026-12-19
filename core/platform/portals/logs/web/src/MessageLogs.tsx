@@ -10,7 +10,7 @@ import type { PaymentTotal } from './api.ts';
 import { LogsTable } from './LogsTable.tsx';
 
 const MESSAGE_TABS = { field: 'channel', all: 'All channels' };
-const MESSAGE_COLUMNS = ['summary', 'channel', 'status', 'recipient', 'provider', 'sentAt'];
+const MESSAGE_COLUMNS = ['summary', 'channel', 'status', 'recipient', 'provider', 'cost', 'sentAt'];
 const PAYMENT_TABS = { field: 'status', all: 'All' };
 const PAYMENT_COLUMNS = ['summary', 'status', 'amount', 'method', 'gateway', 'reference', 'occurredAt'];
 

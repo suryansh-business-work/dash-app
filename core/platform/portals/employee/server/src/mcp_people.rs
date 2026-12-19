@@ -339,7 +339,7 @@ fn days() -> Vec<McpTool> {
 }
 
 /// The team without the private values of its records.
-fn strip_all(me: &Me<'_>, module: &str, list: &mut Value) {
+pub fn strip_all(me: &Me<'_>, module: &str, list: &mut Value) {
     for r in list.as_array_mut().into_iter().flatten() {
         strip(me, module, r);
     }

@@ -8,13 +8,14 @@ use crate::schedule::{Schedule, parse_offset, parse_time_of_day};
 use portal_engine::values::FieldErrors;
 use serde_json::{Map, Value, json};
 
-pub const SECTIONS: [&str; 6] = [
+pub const SECTIONS: [&str; 7] = [
     "rate-limits",
     "authentication",
     "deletions",
     "sign-ins",
     "backups",
     "status-page",
+    "releases",
 ];
 /// The sections about what dashapp runs for everyone: only its platform team sees and changes them.
 pub const PLATFORM: [&str; 3] = ["rate-limits", "authentication", "backups"];
@@ -56,7 +57,7 @@ pub fn defaults() -> Map<String, Value> {
     );
     m.insert(
         "deletions".into(),
-        json!({ "retentionDays": RETENTION_DEFAULT, "places": [], "autoComplete": false }),
+        json!({ "retentionDays": RETENTION_DEFAULT, "places": [], "autoComplete": false, "pageTitle": "Delete your account", "pageIntro": "" }),
     );
     m.insert(
         "sign-ins".into(),
@@ -68,7 +69,11 @@ pub fn defaults() -> Map<String, Value> {
     );
     m.insert(
         "status-page".into(),
-        json!({ "title": "Service status", "intro": "", "acceptReports": true }),
+        json!({ "title": "Service status", "intro": "", "acceptReports": true, "acceptSubscribers": true }),
+    );
+    m.insert(
+        "releases".into(),
+        json!({ "recipients": [], "auto": false }),
     );
     m
 }
@@ -138,6 +143,28 @@ fn string(o: &Map<String, Value>, key: &str) -> String {
         .unwrap_or("")
         .trim()
         .to_owned()
+}
+
+/// The title and the words above a public page. A title that was not sent is `title.1`.
+fn words(
+    o: &Map<String, Value>,
+    title: (&str, &str),
+    intro: &str,
+    errors: &mut FieldErrors,
+) -> (String, String) {
+    let heading = if o.contains_key(title.0) {
+        string(o, title.0)
+    } else {
+        title.1.to_owned()
+    };
+    let text = string(o, intro);
+    if heading.is_empty() || heading.chars().count() > 80 {
+        errors.insert(title.0.into(), "Use from 1 to 80 characters.".into());
+    }
+    if text.chars().count() > 400 {
+        errors.insert(intro.into(), "Use at most 400 characters.".into());
+    }
+    (heading, text)
 }
 
 /// The places customers are kept in: each once, short names, in the order typed.
@@ -252,6 +279,8 @@ pub fn check(section: &str, input: &Value) -> Result<Value, FieldErrors> {
         }
         "deletions" => {
             let places = places(o, &mut e);
+            let (title, intro) =
+                words(o, ("pageTitle", "Delete your account"), "pageIntro", &mut e);
             let auto = boolean(o, "autoComplete", &mut e);
             if auto && places.is_empty() {
                 e.insert(
@@ -264,6 +293,8 @@ pub fn check(section: &str, input: &Value) -> Result<Value, FieldErrors> {
                 "retentionDays": whole(o, "retentionDays", RETENTION_MIN, RETENTION_MAX, "Use a whole number of days from 1 to 365.", &mut e),
                 "places": places,
                 "autoComplete": auto,
+                "pageTitle": title,
+                "pageIntro": intro,
             })
         }
         "sign-ins" => json!({
@@ -300,14 +331,22 @@ pub fn check(section: &str, input: &Value) -> Result<Value, FieldErrors> {
             })
         }
         "status-page" => {
-            let (title, intro) = (string(o, "title"), string(o, "intro"));
-            if title.is_empty() || title.chars().count() > 80 {
-                e.insert("title".into(), "Use from 1 to 80 characters.".into());
+            let (title, intro) = words(o, ("title", ""), "intro", &mut e);
+            json!({ "title": title, "intro": intro, "acceptReports": boolean(o, "acceptReports", &mut e),
+                "acceptSubscribers": boolean(o, "acceptSubscribers", &mut e) })
+        }
+        "releases" => {
+            let auto = boolean(o, "auto", &mut e);
+            let to = crate::clock::list(o, "recipients");
+            let to = crate::changelog::addresses(&to).unwrap_or_else(|why| {
+                e.insert("recipients".into(), why);
+                Vec::new()
+            });
+            if auto && to.is_empty() {
+                e.entry("recipients".into())
+                    .or_insert_with(|| "Choose who gets the notes first.".into());
             }
-            if intro.chars().count() > 400 {
-                e.insert("intro".into(), "Use at most 400 characters.".into());
-            }
-            json!({ "title": title, "intro": intro, "acceptReports": boolean(o, "acceptReports", &mut e) })
+            json!({ "recipients": to, "auto": auto })
         }
         _ => {
             e.insert(

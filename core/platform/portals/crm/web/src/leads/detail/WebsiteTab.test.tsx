@@ -57,7 +57,7 @@ describe('Website tab', () => {
     await userEvent.click(within(dialog).getByRole('button', { name: 'Close' }));
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
 
-    await userEvent.click(screen.getByRole('button', { name: 'Delete https://blue.in/' }));
+    await userEvent.click(await screen.findByRole('button', { name: 'Delete https://blue.in/' }));
     await userEvent.click(within(await screen.findByRole('dialog', { name: 'Delete page?' })).getByRole('button', { name: 'Cancel' }));
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
     expect(api.to(`DELETE ${CRM}/website-pages/p1`)).toHaveLength(0);
@@ -83,7 +83,7 @@ describe('Website tab', () => {
     let dialog = await screen.findByRole('dialog', { name: 'Scrape website pages' });
     await userEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }));
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
-    await userEvent.click(screen.getByRole('button', { name: 'Scrape pages' }));
+    await userEvent.click(await screen.findByRole('button', { name: 'Scrape pages' }));
     dialog = await screen.findByRole('dialog', { name: 'Scrape website pages' });
     await userEvent.click(within(dialog).getByRole('button', { name: 'Scrape pages' }));
     await toasted('Found 1 page, 1 new.');

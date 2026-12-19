@@ -8,6 +8,7 @@ import Typography from '@mui/material/Typography';
 import { monitoringPath, saveMonitoring, str, type MonitoringView } from './api.ts';
 import { AdminsOnly, Loading, Problem, useIsAdmin } from './common.tsx';
 import { monitoringSchema } from './schemas.ts';
+import { NoticeWords } from './UploadNotice.tsx';
 
 function valuesOf(v: MonitoringView) {
   const x = v.values;
@@ -33,9 +34,7 @@ function Preview({ form }: Readonly<{ form: ReturnType<typeof valuesOf> }>) {
       {form.chipEnabled ? <Chip label={form.chipLabel || 'AI checks uploads'} size="small" sx={{ alignSelf: 'flex-start' }} /> : <Typography variant="body2" color="text.secondary">The notice is hidden.</Typography>}
       <Paper variant="outlined" sx={{ p: 1.5 }}>
         <Typography variant="h2" component="h3" gutterBottom>{form.dialogTitle || 'How uploaded images are checked'}</Typography>
-        {form.dialogIntro && <Typography variant="body2" gutterBottom>{form.dialogIntro}</Typography>}
-        {points.length > 0 && <Box component="ul" sx={{ m: 0, pl: 2.5 }}>{points.map((p) => <li key={p}><Typography variant="body2">{p}</Typography></li>)}</Box>}
-        {form.dialogFootnote && <Typography variant="caption" color="text.secondary" component="p" sx={{ mt: 1 }}>{form.dialogFootnote}</Typography>}
+        <NoticeWords notice={{ intro: form.dialogIntro, points, footnote: form.dialogFootnote }} />
         <Button size="small" variant="contained" sx={{ mt: 1 }} tabIndex={-1}>{form.dismissLabel || 'Got it'}</Button>
       </Paper>
     </Stack>

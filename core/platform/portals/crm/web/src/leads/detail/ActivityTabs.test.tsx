@@ -195,11 +195,11 @@ describe('Reminders tab', () => {
     await userEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }));
     await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Edit reminder' })).not.toBeInTheDocument());
 
-    await userEvent.click(screen.getByRole('button', { name: 'Delete "Call back"' }));
+    await userEvent.click(await screen.findByRole('button', { name: 'Delete "Call back"' }));
     await userEvent.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Cancel' }));
     expect(api.to(`DELETE ${CRM}/reminders/r1`)).toHaveLength(0);
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
-    await userEvent.click(screen.getByRole('button', { name: 'Delete "Call back"' }));
+    await userEvent.click(await screen.findByRole('button', { name: 'Delete "Call back"' }));
     expect(await screen.findByText('"Call back" will be removed.')).toBeInTheDocument();
     await userEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Delete' }));
     await waitFor(() => expect(api.to(`DELETE ${CRM}/reminders/r1`)).toHaveLength(1));

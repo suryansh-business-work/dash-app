@@ -41,6 +41,12 @@ pub struct ReleaseRow {
     /// What the work this pays for brought in, when it is known.
     pub collected: Option<f64>,
     pub amount: f64,
+    /// What was earned before anything was kept back, when it is known. Less `commission` and `tax` it is the amount.
+    pub gross: Option<f64>,
+    /// What the organization keeps of it.
+    pub commission: Option<f64>,
+    /// The tax kept back.
+    pub tax: Option<f64>,
     /// How the amount is made up; the parts add up to it. May be empty.
     pub breakdown: Vec<Part>,
 }
@@ -69,6 +75,10 @@ fn row_problem(r: &ReleaseRow) -> Option<(&'static str, &'static str)> {
     }
     if r.breakdown.len() > PARTS || r.breakdown.iter().any(|p| p.label.trim().is_empty()) {
         return Some(("breakdown", "Name each part, 20 at most."));
+    }
+    let split = obj(json!({ "gross": r.gross, "commission": r.commission, "tax": r.tax }));
+    if let Some(problem) = rules::split_problem(&split, r.amount) {
+        return Some(problem);
     }
     let parts: i64 = r.breakdown.iter().map(|p| minor(p.amount)).sum();
     (!r.breakdown.is_empty() && parts != minor(r.amount))
@@ -126,6 +136,7 @@ pub async fn create(records: &Records, org: &str, by: &str, n: &NewRelease) -> A
             let values = obj(json!({
                 "payee": r.payee.trim(), "payeeEmail": opt_text(&r.payee_email), "kind": kind,
                 "description": opt_text(&r.description), "collected": r.collected, "amountRequested": r.amount,
+                "gross": r.gross, "commission": r.commission, "tax": r.tax,
                 "periodStart": opt_text(&n.period_start), "periodEnd": opt_text(&n.period_end), "status": "pending",
                 "request": request, "requestTitle": n.title.trim(), "terms": opt_text(&n.terms),
                 "breakdown": (!r.breakdown.is_empty()).then(|| json!(r.breakdown).to_string()),
@@ -199,6 +210,7 @@ pub async fn page(records: &Records, org: &str, id: &str) -> ApiResult<Value> {
         "totals": {
             "asked": asked, "approved": total(&approved),
             "paid": total(&|r| if is(r, "paid") { approved(r) } else { 0 }),
+            "inWallet": total(&|r| if is(r, crate::wallets::IN_WALLET) { approved(r) } else { 0 }),
             "toPay": total(&|r| if ["approved", "processing", "failed"].iter().any(|s| is(r, s)) { approved(r) } else { 0 }),
         },
         "rows": rows.iter().map(|r| json!({

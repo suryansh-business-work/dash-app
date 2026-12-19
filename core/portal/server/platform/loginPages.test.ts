@@ -111,7 +111,13 @@ test('organizations set up their own login page, and people sign in through it',
     assert.deepEqual(shown.body, {
       name: 'Acme & Sons', heading: 'Welcome to Acme', text: 'Sign in with your work email.', imageUrl: shown.body.imageUrl, imageDarkUrl: null, imageAlt: 'Our workshop',
       imageSide: 'right', panelTitle: 'Made by hand', panelText: 'In the same street since 1990.', brandColor: '#ffd400', logoUrl: null, support: 'mailto:help@acme.com', showSignUp: true,
+      termsUrl: '', privacyUrl: '',
     });
+    const legal = { termsUrl: 'https://acme.com/terms', privacyUrl: 'https://acme.com/privacy' };
+    await db.collection<{ _id: string }>('platformOrgs').updateOne({ _id: 'acme' }, { $set: { legal: { ...legal, at: new Date() } } });
+    const { body: linked } = await call('GET', '/api/login-pages/acme-team');
+    assert.deepEqual([linked.termsUrl, linked.privacyUrl, linked.at], [legal.termsUrl, legal.privacyUrl, undefined]);
+    assert.equal((await call('GET', page('acme'), { as: owner })).body.org.termsUrl, legal.termsUrl, 'the preview shows them too');
 
     const image = await call('GET', shown.body.imageUrl);
     assert.equal(image.status, 200);
@@ -173,7 +179,7 @@ test('organizations set up their own login page, and people sign in through it',
 
     const before = await db.collection('platformMembers').countDocuments();
     const stranger = await signIn('owner@beta.com');
-    assert.deepEqual((await call('GET', '/api/login-pages/acme-sons/access', { as: stranger })).body, { member: false, name: 'Acme & Sons' });
+    assert.deepEqual((await call('GET', '/api/login-pages/acme-sons/access', { as: stranger })).body, { member: false, name: 'Acme & Sons', partner: false });
     assert.equal(await db.collection('platformMembers').countDocuments(), before);
     const mine = (await call('GET', '/api/platform/me', { as: stranger })).body.orgs.map((o: { slug: string }) => o.slug);
     assert.deepEqual(mine, ['beta']);

@@ -43,6 +43,7 @@ fn kept_away(id: &str, c: &WebCampaign, v: &Visit, now: i64) -> Option<String> {
     if state != "live" {
         return Some(match (state, c.days(now).0) {
             ("draft", _) => "It is a draft".into(),
+            ("waiting", _) => "It waits for approval".into(),
             ("paused", _) => "It is paused".into(),
             ("scheduled", Some(_)) => "Its first day is still to come".into(),
             _ => "Its last day is over".into(),

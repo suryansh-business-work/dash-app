@@ -4,16 +4,20 @@
 
 mod calls;
 mod connections;
+mod coverage;
 mod mcp;
 mod oauth;
+mod prices;
+mod prompts;
 mod rules;
 mod store;
 #[cfg(test)]
 mod tests;
 mod tools;
 
+use portal_engine::error::ApiResult;
 use portal_engine::events::Envelope;
-use portal_engine::extension::{BoxFuture, Extension};
+use portal_engine::extension::{BoxFuture, Draft, Extension};
 use portal_engine::mcp::McpTool;
 use portal_engine::mcp_access::Signer;
 use portal_engine::records::Records;
@@ -90,6 +94,19 @@ impl Extension for Mcp {
         ]
     }
 
+    fn before_write<'a>(
+        &'a self,
+        records: &'a Records,
+        draft: &'a mut Draft,
+    ) -> BoxFuture<'a, ApiResult<()>> {
+        Box::pin(async move {
+            if draft.module == prompts::MODULE {
+                prompts::before_write(records, draft).await?;
+            }
+            Ok(())
+        })
+    }
+
     fn on_event<'a>(
         &'a self,
         records: &'a Records,
@@ -125,6 +142,9 @@ impl Extension for Mcp {
             .merge(rules::routes())
             .merge(tools::routes())
             .merge(calls::routes())
+            .merge(prompts::routes())
+            .merge(coverage::routes())
+            .merge(prices::routes())
     }
 
     fn public_routes(self: Arc<Self>) -> axum::Router<portal_engine::http::AppState> {

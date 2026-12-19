@@ -24,8 +24,9 @@ if (has('ecomm')) {
       await page.goto(`${url('products')}/new`);
       await settled(signed);
       await page.getByRole('button', { name: 'Add the product' }).click();
-      await expect(page.getByText('Some fields need another look.')).toBeVisible();
       await expect(page.getByRole('textbox', { name: /^Name/ }).first()).toHaveAttribute('aria-invalid', 'true');
+      await expect(page.getByText('Name is required')).toBeVisible();
+      await expect(page.getByRole('textbox', { name: /^Price/ })).toHaveAttribute('aria-invalid', 'true');
     });
 
     await test.step('it goes on sale with a photo and a category, three in stock', async () => {
@@ -104,7 +105,7 @@ if (has('support')) {
       await dialog.getByLabel('Subject').fill('The blue mug arrived broken');
       await dialog.getByLabel('Customer name').fill('Meera Nair');
       await dialog.getByLabel('Customer email').fill('meera@customer.test');
-      await dialog.getByLabel('Message').fill('It was in two pieces when I opened the box.');
+      await dialog.getByRole('textbox', { name: 'Message' }).fill('It was in two pieces when I opened the box.');
       await dialog.getByRole('button', { name: 'Open ticket' }).click();
       await expect(page.getByRole('heading', { name: /The blue mug arrived broken/ })).toBeVisible();
     });
@@ -114,7 +115,7 @@ if (has('support')) {
       await expect(page.getByRole('textbox', { name: 'Reply' })).toHaveAttribute('aria-invalid', 'true');
       await page.getByRole('textbox', { name: 'Reply' }).fill('We are sending a new one today.');
       await page.getByRole('button', { name: 'Send reply' }).click();
-      await expect(page.getByRole('textbox', { name: 'Reply' })).toHaveValue('');
+      await expect(page.getByRole('textbox', { name: 'Reply' })).toHaveText('');
       await expect(page.getByText('We are sending a new one today.')).toBeVisible();
       await page.getByRole('button', { name: 'Internal note' }).click();
       await expect(page.getByText('Only your team sees notes.')).toBeVisible();

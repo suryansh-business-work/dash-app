@@ -116,7 +116,7 @@ async fn answer(
             ticket,
             "customer",
             author,
-            &input.body,
+            &input.body.as_str().into(),
             &[],
             email,
         )

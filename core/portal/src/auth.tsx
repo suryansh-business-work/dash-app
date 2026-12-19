@@ -3,13 +3,14 @@ import type { RuleFor } from '../server/account/orgSecurity.ts';
 import { api, UNAUTHORIZED_EVENT, type DbStatus, type PublicUser } from './api.ts';
 
 /**
- * `admin` is a platform administrator; everyone else is an invited member who only sees their organizations. `setup`:
- * an organization waits for this person's second step, and nothing else opens until then.
+ * `admin` is a platform administrator; `partner` an account that only has a partner page; everyone else is an invited
+ * member who only sees their organizations. `setup`: an organization waits for this person's second step, and nothing
+ * else opens until then.
  */
 type AuthState =
   | { status: 'loading' }
   | { status: 'signedOut'; db: DbStatus | null }
-  | { status: 'signedIn'; user: PublicUser; admin: boolean; setup?: RuleFor | undefined };
+  | { status: 'signedIn'; user: PublicUser; admin: boolean; partner: boolean; setup?: RuleFor | undefined };
 
 type AuthContextValue = {
   state: AuthState;
@@ -25,8 +26,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   const refresh = useCallback(async () => {
     try {
-      const me = await api<{ user: PublicUser | null; admin?: boolean; setup?: RuleFor; db: DbStatus }>('/auth/me');
-      setState(me.user ? { status: 'signedIn', user: me.user, admin: me.admin === true, setup: me.setup } : { status: 'signedOut', db: me.db });
+      const me = await api<{ user: PublicUser | null; admin?: boolean; partner?: boolean; setup?: RuleFor; db: DbStatus }>('/auth/me');
+      setState(me.user ? { status: 'signedIn', user: me.user, admin: me.admin === true, partner: me.partner === true, setup: me.setup } : { status: 'signedOut', db: me.db });
     } catch {
       setState({ status: 'signedOut', db: null });
     }
@@ -43,7 +44,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     state,
     refresh,
     // Profile edits: keep the known role. (Sign-in and sign-up call refresh() to learn the role.)
-    setUser: (user) => setState((current) => ({ status: 'signedIn', user, admin: current.status === 'signedIn' && current.admin })),
+    setUser: (user) => setState((current) => {
+      const known = current.status === 'signedIn' ? current : { admin: false, partner: false };
+      return { status: 'signedIn', user, admin: known.admin, partner: known.partner };
+    }),
     signOut: async () => {
       await api('/auth/signout', { method: 'POST' }).catch(() => undefined);
       setState({ status: 'signedOut', db: null });
@@ -63,6 +67,12 @@ export function useAuth(): AuthContextValue {
 export function useIsAdmin(): boolean {
   const { state } = useAuth();
   return state.status === 'signedIn' && state.admin;
+}
+
+/** True for an account that belongs to no organization and is a partner of one. */
+export function useIsOnlyPartner(): boolean {
+  const { state } = useAuth();
+  return state.status === 'signedIn' && state.partner;
 }
 
 /**

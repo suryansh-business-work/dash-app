@@ -1,7 +1,7 @@
 import { Box, CssBaseline, Drawer, LinearProgress, ThemeProvider, Typography, useMediaQuery } from '@mui/material';
 import { lazy, Suspense, useCallback, useEffect, useMemo, useState, type ReactNode } from 'react';
 import { Navigate, Route, Routes, useLocation, useMatch } from 'react-router-dom';
-import { AuthProvider, useAuth, useIsAdmin } from './auth.tsx';
+import { AuthProvider, useAuth, useIsAdmin, useIsOnlyPartner } from './auth.tsx';
 import { AfterSignIn } from './components/AfterSignIn.tsx';
 import { ErrorBoundary } from './components/ErrorBoundary.tsx';
 import { Sidebar, SIDEBAR_WIDTH, type SidebarMode } from './components/Sidebar.tsx';
@@ -45,6 +45,11 @@ export const MEMBER_HOME = '/my-organizations';
 /** Platform-admin pages: members are sent to their organizations instead (the API answers them 403 anyway). */
 function AdminOnly({ children }: Readonly<{ children: ReactNode }>) {
   return useIsAdmin() ? children : <Navigate to={MEMBER_HOME} replace />;
+}
+
+/** Pages for people of an organization: someone who is only its partner goes to the way to the partner page. */
+function MembersOnly({ children }: Readonly<{ children: ReactNode }>) {
+  return useIsOnlyPartner() ? <Navigate to={MEMBER_HOME} replace /> : children;
 }
 
 /** Signed out: remember where the person was going. */
@@ -137,7 +142,7 @@ function SignedInLayout({ mode, onToggleMode }: Readonly<{ mode: ThemeMode; onTo
                 <Route path={`${MEMBER_HOME}/:slug/login-page`} element={<LoginPageSetupPage back={MEMBER_HOME} />} />
                 <Route path={`${MEMBER_HOME}/:slug/login-page/portals`} element={<PortalLooksPage back={MEMBER_HOME} />} />
                 <Route path={`${MEMBER_HOME}/:slug/security`} element={<OrgSecurityPage back={MEMBER_HOME} />} />
-                <Route path="/apps" element={<AppsPage />} />
+                <Route path="/apps" element={<MembersOnly><AppsPage /></MembersOnly>} />
                 <Route path="/super-admins" element={<AdminOnly><SuperAdminsPage /></AdminOnly>} />
                 <Route path="/profile" element={<ProfilePage />} />
                 <Route path="/signin" element={<AfterSignIn />} />

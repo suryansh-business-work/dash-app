@@ -70,6 +70,7 @@ impl AppState {
         .ok_or_else(|| {
             ApiError::forbidden("You do not have access to this organization in this portal.")
         })?;
+        self.records.presence.here(slug, &user.email);
         Ok((user, access))
     }
 
@@ -189,6 +190,7 @@ pub fn router(state: AppState) -> Router {
         .merge(crate::sheets::routes())
         .merge(crate::sender::routes())
         .merge(crate::links::routes())
+        .merge(crate::boards::routes())
         .merge(crate::media::routes())
         .merge(crate::setup::routes())
         .merge(crate::screen_errors::routes())
@@ -234,6 +236,7 @@ pub fn router(state: AppState) -> Router {
     Router::new()
         .route("/health", get(health))
         .merge(crate::mcp_access::routes())
+        .merge(crate::brand::routes())
         .merge(at_root)
         .nest("/api", api)
         .with_state(state)
@@ -324,7 +327,7 @@ async fn health(State(s): State<AppState>) -> impl IntoResponse {
     (
         code,
         Json(
-            json!({ "status": if db { "ok" } else { "degraded" }, "database": if db { "ok" } else { "down" }, "events": s.status.get(), "cache": s.records.cache.health(), "portal": s.records.def.id }),
+            json!({ "status": if db { "ok" } else { "degraded" }, "database": if db { "ok" } else { "down" }, "events": s.status.get(), "cache": s.records.cache.health(), "portal": s.records.def.id, "mode": s.records.mode.name() }),
         ),
     )
 }
@@ -335,6 +338,7 @@ async fn session(State(s): State<AppState>, headers: HeaderMap) -> ApiResult<Jso
     let orgs = tenancy::orgs_for(&s.records.db, &user, &s.records.def.id, &s.portals()).await?;
     let slugs: Vec<String> = orgs.iter().map(|o| o.slug.clone()).collect();
     let languages = crate::i18n::for_session(&s.records, &user, &slugs).await?;
+    let brands = crate::brand::all(&s.records.db, &slugs).await?;
     let mut limits = HashMap::new();
     for slug in &slugs {
         if let Some(l) = crate::access::of(&s.records, &user, slug).await? {
@@ -348,6 +352,7 @@ async fn session(State(s): State<AppState>, headers: HeaderMap) -> ApiResult<Jso
             v["limits"] = json!(limits.get(&o.slug));
             v["setup"] = crate::setup::for_session(&s.records, &o.slug);
             v["i18n"] = json!(languages.get(&o.slug));
+            v["brand"] = json!(brands.get(&o.slug).map(crate::brand::Brand::json));
             v
         })
         .collect();
@@ -358,7 +363,7 @@ async fn session(State(s): State<AppState>, headers: HeaderMap) -> ApiResult<Jso
         .collect();
     Ok(Json(json!({
         "user": { "email": user.email, "name": user.name, "admin": user.admin },
-        "portal": { "id": s.records.def.id, "name": s.records.def.name },
+        "portal": { "id": s.records.def.id, "name": s.records.def.name, "closed": s.records.mode.closed().map(|c| c.json()) },
         "orgs": orgs,
         "apps": apps,
         "superadmin": { "name": catalog().superadmin.name, "url": s.cfg.superadmin_url },

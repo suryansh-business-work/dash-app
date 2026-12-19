@@ -22,33 +22,62 @@ use std::time::Duration;
 /// Marketing asks to take a published post down.
 pub const REMOVALS: &str = "marketing.post-removals.created";
 pub const REMOVAL_ANSWER: &str = "integrations.post-removal-answers.created";
-/// The setting that asks for the permission to comment on and delete posts.
-const SETTING: &str = "manage_posts";
+/// The setting that asks for the permission to comment, reply, hide and delete.
+pub const SETTING: &str = "manage_posts";
+/// The settings that tell Marketing of figures and comments, of chats, and of mentions.
+pub const READ: &str = "read_social";
+pub const MESSAGES: &str = "direct_messages";
+pub const MENTIONS: &str = "read_mentions";
 /// LinkedIn takes pictures as files.
 const PICTURE_BYTES: usize = 10 * 1024 * 1024;
 
-/// The permissions a connection needs for comments and removals, when that is switched on.
-pub fn scopes(conn: &Conn) -> &'static [&'static str] {
-    if conn.cfg(SETTING) != "yes" {
-        return &[];
+/// The permissions a connection needs for what is switched on in it, each once.
+pub fn scopes(conn: &Conn) -> Vec<&'static str> {
+    let mut all = Vec::new();
+    for setting in [SETTING, READ, MESSAGES, MENTIONS] {
+        if !on(conn, setting) {
+            continue;
+        }
+        let more: &[&str] = match (conn.provider.id.as_str(), setting) {
+            ("facebook", SETTING) => &["pages_manage_engagement"],
+            ("facebook", READ) => &["pages_read_user_content", "pages_manage_metadata"],
+            ("facebook", MESSAGES) => &["pages_messaging", "pages_manage_metadata"],
+            ("facebook", MENTIONS) => &[
+                "instagram_basic",
+                "instagram_manage_comments",
+                "pages_read_user_content",
+            ],
+            ("instagram", SETTING | READ) => &["instagram_business_manage_comments"],
+            ("instagram", MESSAGES) => &["instagram_business_manage_messages"],
+            ("threads", SETTING) => &["threads_manage_replies", "threads_delete"],
+            ("threads", READ) => &["threads_read_replies", "threads_manage_insights"],
+            ("threads", MENTIONS) => &["threads_manage_mentions"],
+            ("youtube", SETTING | READ) => &["https://www.googleapis.com/auth/youtube.force-ssl"],
+            ("x", SETTING) => &["tweet.moderate.write"],
+            _ => &[],
+        };
+        for s in more {
+            if !all.contains(s) {
+                all.push(*s);
+            }
+        }
     }
-    match conn.provider.id.as_str() {
-        "facebook" => &["pages_manage_engagement"],
-        "instagram" => &["instagram_business_manage_comments"],
-        "threads" => &["threads_manage_replies", "threads_delete"],
-        "youtube" => &["https://www.googleapis.com/auth/youtube.force-ssl"],
-        _ => &[],
-    }
+    all
+}
+
+/// Is one of these settings switched on, and does the provider have it?
+pub fn on(conn: &Conn, setting: &str) -> bool {
+    conn.provider.field(setting).is_some() && conn.cfg(setting) == "yes"
 }
 
 /* ----------------------------------- calls --------------------------------- */
 
-async fn sent(req: crate::http::Req) -> Result<Value, String> {
+pub async fn sent(req: crate::http::Req) -> Result<Value, String> {
     json_or_error(req.send().await.map_err(|e| e.to_string())?).await
 }
 
 /// A form to one of Meta's networks.
-async fn form(
+pub async fn form(
     ctx: &Ctx,
     url: &str,
     token: &str,
@@ -428,10 +457,10 @@ fn tries(video: bool) -> u32 {
     if video { 80 } else { 20 }
 }
 
-const THREADS: &str = "https://graph.threads.com/v1.0";
+pub const THREADS: &str = "https://graph.threads.com/v1.0";
 
 /// Publishes one container of Threads.
-async fn thread(
+pub async fn thread(
     ctx: &Ctx,
     conn: &Conn,
     token: &str,
@@ -485,7 +514,7 @@ async fn threads(ctx: &Ctx, conn: &Conn, token: &str, p: &Post<'_>) -> Result<Se
     Ok(published(id, None))
 }
 
-fn linked(conn: &Conn, req: crate::http::Req, token: &str) -> crate::http::Req {
+pub fn linked(conn: &Conn, req: crate::http::Req, token: &str) -> crate::http::Req {
     req.bearer_auth(token)
         .header("Linkedin-Version", conn.cfg("linkedin_version"))
         .header("X-Restli-Protocol-Version", "2.0.0")
@@ -570,7 +599,7 @@ async fn linkedin(ctx: &Ctx, conn: &mut Conn, p: &Post<'_>) -> Result<Sent, Stri
     Ok(published(urn, link))
 }
 
-async fn tweet(ctx: &Ctx, conn: &mut Conn, body: &Value) -> Result<Sent, String> {
+pub async fn tweet(ctx: &Ctx, conn: &mut Conn, body: &Value) -> Result<Sent, String> {
     let (token, _) = oauth::access_token(ctx, conn).await?;
     let url = ctx.url("https://api.x.com/2/tweets");
     let v = sent(ctx.http.post(url).bearer_auth(token).json(body)).await?;

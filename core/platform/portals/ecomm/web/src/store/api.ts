@@ -7,15 +7,20 @@ import type { StoredState } from './stored.ts';
 
 export type Category = { id: string; slug: string; name: string; parent: string | null; description: string | null; image: string | null; menu: boolean };
 export type Group = { slug: string; name: string; description: string | null; image: string | null };
+export type ShopLink = { label: string; link: string };
+/** Links the shop chose itself, besides what its categories and pages say. */
+export type ShopLinks = { header: ShopLink[]; footer: Array<{ title: string; links: ShopLink[] }> };
 export type Option = { value: string; label: string };
 export type Facts = {
   name: string; logo: string | null; open: boolean; currency: string; tagline: string; announcement: string; email: string; phone: string; address: string;
   legalName: string; taxNumber: string; whatsapp: string; socialLinks: string[]; categories: Category[]; brands: Group[]; collections: Group[];
   pages: Array<{ slug: string; title: string; footer: boolean }>; productTypes: Option[]; returnReasons: Option[]; pricesIncludeTax: boolean; minOrder: number;
   maxPerLine: number; returnsOn: boolean; returnDays: number; codOn: boolean; payLaterOn: boolean; payNote: string; reviewsOn: boolean; alertsOn: boolean;
-  accountsOn: boolean; guestCheckout: boolean; creditOn: boolean; giftCardsOn: boolean; cartsOn: boolean; referralsOn: boolean;
+  accountsOn: boolean; guestCheckout: boolean; creditOn: boolean; giftCardsOn: boolean; cartsOn: boolean; referralsOn: boolean; subscriptionsOn: boolean;
+  /** Something is reduced. */
+  dealsOn: boolean;
   /** Orders are only for trying the shop out. */
-  testOn: boolean; occasion: Occasion | null;
+  testOn: boolean; occasion: Occasion | null; links: ShopLinks;
   /** After how many quiet minutes a note about the cart shows, and for how many seconds. */
   nudge: { minutes: number; seconds: number } | null;
 };
@@ -30,6 +35,20 @@ export type ProductCard = {
   reviewCount: number | null; brand: string | null; soldOut: boolean; variant: string | null; from: boolean;
 };
 export type HomeRow = { title: string; text: string | null; more: Record<string, string>; products: ProductCard[] };
+/** One slide, banner or point of a section; `icon` is a name of Sections.tsx. */
+export type ShownItem = { eyebrow: string; title: string; text: string; picture: string | null; phonePicture: string | null; icon: string; button: string; link: string };
+export type SectionKind = 'slider' | 'banners' | 'products' | 'sale' | 'categories' | 'brands' | 'points' | 'text' | 'delivery';
+/** A section of the first page or of the deals, with what its kind shows. `empty`: nothing is in it, so only the preview has it. */
+export type ShownSection = {
+  id: string; kind: SectionKind; title: string; text: string; button: string; link: string; look: 'grid' | 'row'; items: ShownItem[]; empty: boolean;
+  /** Of products; `more` is the query of the whole list. */
+  products?: ProductCard[]; more?: Record<string, string> | null;
+  /** Of a sale: what is reduced by at least `off` percent, and when it ends. */
+  tabs?: Array<{ off: number; products: ProductCard[] }>; until?: string | null;
+  groups?: Array<{ slug: string; name: string; image: string | null }>;
+  /** Of the delivery: free from this amount, and whether that holds wherever it goes. */
+  amount?: number | null; everywhere?: boolean;
+};
 type Count = Option & { count: number };
 export type Listing = {
   items: ProductCard[]; total: number; page: number; pages: number; price: { min: number | null; max: number | null };
@@ -48,6 +67,10 @@ export type Item = {
   options: Array<{ name: string; values: string[] }>; variants: ItemVariant[]; content: Content; facts: Pair[]; brand: { slug: string; name: string } | null;
   path: Array<{ slug: string; name: string }>; returnable: boolean; returnDays: number; rating: number | null; reviewCount: number | null;
   seoTitle: string | null; seoDescription: string | null; related: ProductCard[];
+  /** What search engines read, as schema.org has it. */
+  structured: unknown[];
+  /** How often (in weeks) it can come again, and whole percent off. */
+  subscribe: { weeks: number[]; percent: number } | null;
 };
 export type Reviews = {
   items: Array<{ id: string; name: string; rating: number; comment: string | null; verified: boolean; reply: string | null; at: string }>;
@@ -59,6 +82,8 @@ export type DeliveryAnswer = { delivers: boolean; rates: Rate[]; cod: boolean; p
 export type CartLine = {
   variant: string; quantity: number; gone: boolean; problem: string | null;
   slug?: string; title?: string; image?: string | null; price?: number; total?: number; least?: number; most?: number;
+  /** Percent off because of a subscription. */
+  subscribed?: number | null;
 };
 /** The cart as the server works it out. What depends on prices is missing while nothing in it can be ordered. */
 export type Quote = {
@@ -67,21 +92,32 @@ export type Quote = {
   cod?: { ok: boolean; why: string | null; fee: number };
   /** The shopper's store credit, what of it is used, and what is left to pay. */
   credit?: number; creditUsed?: number; due?: number; deliveryDays?: number | null;
+  /** From which amount delivery is free, what is missing, and whether that holds wherever the shop sends to. */
+  freeDelivery?: { from: number; left: number; everywhere: boolean } | null;
 };
 
 export type OrderLine = {
   product: string; variant: string; title: string; slug: string | null; image: string | null; quantity: number; price: number; total: number; returnable: number; review: boolean;
 };
+/** A return of an order. `parcel`: the courier that fetches it at the customer, once one is booked. */
+export type OrderReturn = {
+  number: string; status: string; items: string; refundAmount: number | null;
+  parcel: { status: string; courier: string; trackingNumber: string; trackingUrl: string; labelUrl: string; pickupAt: string; eta: string; steps: ParcelStep[] } | null;
+};
 export type Order = {
   number: string; status: string; paymentStatus: string; placedAt: string; lines: OrderLine[]; events: Array<{ at: string; kind: string; text: string }>; full: boolean;
   subtotal: number; discount: number; code: string | null; shipping: number; shippingName: string; fee: number; tax: number; pricesIncludeTax: boolean; total: number; due: number;
   payOnDelivery: boolean; payNote: string | null; courier: string | null; trackingNumber: string | null; trackingUrl: string | null; email: string; city: string;
-  canCancel: boolean; canReturn: boolean; returns: Array<{ number: string; status: string; items: string; refundAmount: number | null }>;
+  canCancel: boolean; canReturn: boolean; returns: OrderReturn[];
   name?: string; phone?: string; delivery?: Place; creditUsed: number; test: boolean;
   /** A refund can become store credit. */
   toCredit: boolean;
   /** The parcel, once a courier has it booked. */
   parcel: { status: string; courier: string; eta: string; steps: ParcelStep[]; /** The order is cancelled as soon as the courier keeps it. */ cancelling: boolean } | null;
+  /** Each parcel of an order that goes out in several; empty for one. */
+  parcels: Array<{
+    number: string; status: string; courier: string; eta: string; steps: ParcelStep[]; cancelling: boolean; trackingNumber: string; trackingUrl: string; lines: Array<{ title: string; quantity: number }>;
+  }>;
 };
 
 /** Who is signed in to the shop. `points` is null in a shop without points. */
@@ -122,6 +158,8 @@ export const post = <T>(path: string, body: unknown): Promise<T> => request<T>(p
 export type Shop = StoredState & { org: string; api: string; facts: Facts; money: (amount: number) => string; image: (id: string) => string;
   /** Who is signed in, null for a guest; `asking` until that is known. */
   account: Account | null; asking: boolean; setAccount: (account: Account | null) => void;
+  /** The cart at the side of the page. */
+  cartOpen: boolean; openCart: (open: boolean) => void;
 };
 export const ShopContext = createContext<Shop | null>(null);
 export const useStore = (): Shop => useContext(ShopContext)!;

@@ -21,6 +21,10 @@ const RESULTS: Record<string, string[]> = {
 };
 
 function resultsOf(step: Step): string[] {
+  if (step.kind === 'agent') {
+    const named = keysOf(step.config.shape);
+    return named.length ? named.map((k) => `data.${k}`) : ['text'];
+  }
   if (step.kind !== 'ai_write') return RESULTS[step.kind] ?? [];
   return step.config.format === 'json' ? keysOf(step.config.shape).map((k) => `data.${k}`) : ['text'];
 }

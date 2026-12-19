@@ -1,10 +1,10 @@
 /** Website campaigns: top bars, pop-ups and corner cards, the seasonal looks, their leads, and the script with its safety switch. */
-import { canManage, DataTable, EventCalendar, SectionHeader, UrlTabs, useApi, useParam, usePortal, type CalEvent, type DataColumn } from '@dashapp/platform-ui';
+import { DataTable, EventCalendar, SectionHeader, UrlTabs, useApi, useParam, usePortal, type CalEvent, type DataColumn } from '@dashapp/platform-ui';
 import Button from '@mui/material/Button';
 import Stack from '@mui/material/Stack';
 import { useState } from 'react';
 import { Loading, Problem, Status } from '../common.tsx';
-import { campaignsPath, KINDS, type WebCampaign } from './api.ts';
+import { campaignsPath, KINDS, shownState, type WebCampaign } from './api.ts';
 import { CampaignDialog } from './CampaignDialog.tsx';
 import { CampaignPage } from './CampaignPage.tsx';
 import { Leads } from './Leads.tsx';
@@ -13,12 +13,12 @@ import { ToFix } from './ToFix.tsx';
 import { TryIt } from './TryIt.tsx';
 
 const STATES = [
-  { value: 'draft', label: 'Draft' }, { value: 'scheduled', label: 'Scheduled' }, { value: 'live', label: 'Live' }, { value: 'paused', label: 'Paused' }, { value: 'ended', label: 'Ended' },
+  { value: 'draft', label: 'Draft' }, { value: 'waiting', label: 'Waiting for approval' }, { value: 'scheduled', label: 'Scheduled' }, { value: 'live', label: 'Live' }, { value: 'paused', label: 'Paused' }, { value: 'ended', label: 'Ended' },
 ];
 const COLUMNS: DataColumn<WebCampaign>[] = [
   { field: 'name', header: 'Name', hideable: false },
   { field: 'kind', header: 'What it is', type: 'enum', options: Object.entries(KINDS).map(([value, label]) => ({ value, label })) },
-  { field: 'state', header: 'State', type: 'enum', options: STATES, render: (c) => <Status value={c.state} /> },
+  { field: 'state', header: 'State', type: 'enum', options: STATES, render: (c) => <Status value={shownState(c.state)} /> },
   { field: 'from', header: 'From', type: 'datetime' },
   { field: 'until', header: 'Until', type: 'datetime' },
   { field: 'priority', header: 'Priority', type: 'number', align: 'right', hidden: true },
@@ -35,8 +35,7 @@ export const daysOf = (items: WebCampaign[]): CalEvent[] => items.flatMap((c) =>
 ]);
 
 export function Website({ title }: Readonly<{ title: string }>) {
-  const { org, session } = usePortal();
-  const manager = canManage(session, org);
+  const { org } = usePortal();
   const list = useApi<{ items: WebCampaign[] }>(campaignsPath(org.slug));
   const [open, setOpen] = useParam('web');
   const [adding, setAdding] = useState<string | null>(null);
@@ -73,8 +72,8 @@ export function Website({ title }: Readonly<{ title: string }>) {
       <SectionHeader
         title={title}
         description="Top bars, pop-ups, corner cards and seasonal looks on your own website. One script shows them and counts what people do."
-        actions={manager && (
-          <Stack direction="row" spacing={1}>
+        actions={(
+          <Stack direction="row" spacing={1} useFlexGap sx={{ flexWrap: 'wrap' }}>
             <Button color="inherit" variant="outlined" onClick={() => setAdding('look')}>New seasonal look</Button>
             <Button variant="contained" onClick={() => setAdding('popup')}>New campaign</Button>
           </Stack>

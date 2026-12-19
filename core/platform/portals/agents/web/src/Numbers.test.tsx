@@ -63,7 +63,7 @@ describe('the numbers', () => {
     expect(api.to(SAVE)[1]!.body).toEqual({ bots: ['b2'], defaultBot: 'b2' });
     await waitFor(() => expect(api.to(LIST)).toHaveLength(2));
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
-    await userEvent.click(screen.getByRole('button', { name: 'Choose bots' }));
+    await userEvent.click(await screen.findByRole('button', { name: 'Choose bots' }));
     await userEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Cancel' }));
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
   });

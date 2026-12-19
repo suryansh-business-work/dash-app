@@ -8,7 +8,7 @@ use crate::receipts;
 use crate::routes::{Ext, find, manager};
 use crate::signatures::{self, Post, Signature, same};
 use crate::store::{self, Conn};
-use crate::{Integrations, payments, templates};
+use crate::{Integrations, payments, social_sync, templates};
 use axum::body::Bytes;
 use axum::extract::{Path, Query, State};
 use axum::http::{HeaderMap, Method, StatusCode};
@@ -144,6 +144,8 @@ struct Handled {
     templates: bool,
     /// News of a payment gateway.
     payments: usize,
+    /// Comments, chats and mentions of a social account.
+    social: usize,
     /// Messages were left alone: the connection is switched off.
     off: bool,
     items: Vec<Value>,
@@ -159,13 +161,15 @@ impl Handled {
             "templates"
         } else if self.payments > 0 {
             "payments"
+        } else if self.social > 0 {
+            "social"
         } else {
             "other"
         }
     }
 
     fn result(&self) -> &'static str {
-        if self.off && self.messages > 0 {
+        if self.off && self.messages + self.social > 0 {
             "off"
         } else if self.kind() == "other" {
             "ignored"
@@ -180,6 +184,7 @@ impl Handled {
 /// Handles a post. Doing it twice changes nothing: a message has the same event id again, and a delivery only moves
 /// forward.
 async fn process(
+    ext: &Integrations,
     records: &Records,
     conn: &Conn,
     active: bool,
@@ -213,6 +218,10 @@ async fn process(
         h.items
             .push(json!({ "what": "payment", "reference": news.reference, "state": news.state, "who": "" }));
     }
+    let heard = social_sync::hear(ext, records, conn, active, posted).await;
+    let heard = heard.map_err(ApiError::bad_request)?;
+    h.social = heard.len();
+    h.items.extend(heard);
     h.items.truncate(20);
     Ok(h)
 }
@@ -342,7 +351,7 @@ async fn receive(
     // Switched off, a connection neither sends nor receives. What was sent before still gets its reports, and the
     // provider its 200, or it would post again.
     let active = d.get_bool("active").unwrap_or(true);
-    let end = process(records, &conn, active, &posted).await;
+    let end = process(&ext, records, &conn, active, &posted).await;
     let row = row(&conn, sign, body.len(), &end);
     let key = row.get_str("_id").unwrap_or_default().to_owned();
     let mut kept = Map::new();
@@ -470,7 +479,7 @@ pub async fn again(
     let c = find(state, org, d.get_str("connection").unwrap_or_default()).await?;
     let conn = store::open(&ext.vault, &c).map_err(ApiError::bad_request)?;
     let active = c.get_bool("active").unwrap_or(true);
-    let end = process(&state.records, &conn, active, &posted).await;
+    let end = process(ext, &state.records, &conn, active, &posted).await;
     let mut set = ended(&end);
     set.insert("replayedAt", store::now());
     set.insert("replayedBy", by);

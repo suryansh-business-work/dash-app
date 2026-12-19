@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import { t } from './i18n/texts.ts';
-import type { FileValue, Sort } from './types.ts';
+import type { Closed, FileValue, Sort } from './types.ts';
 
 /** A failed request. `fields` maps field keys to messages; `body` is the parsed error body (409 carries `current`). */
 export class ApiError extends Error {
@@ -71,8 +71,17 @@ function parsed(text: string): unknown {
   }
 }
 
-/** The error of an answer; a 401 that names the sign-in page also sends the browser there. */
+const closedListeners = new Set<(closed: Closed) => void>();
+
+/** Tells `listener` each time the server answers that the portal is closed; returns how to stop. */
+export function onClosed(listener: (closed: Closed) => void): () => void {
+  closedListeners.add(listener);
+  return () => void closedListeners.delete(listener);
+}
+
+/** The error of an answer; a 401 that names the sign-in page also sends the browser there, a closed portal is told. */
 function refused(status: number, data: unknown): ApiError {
+  if (status === 503 && isObject(data) && isObject(data.closed)) for (const listener of closedListeners) listener(data.closed as Closed);
   if (status === 401 && isObject(data) && typeof data.login === 'string') {
     window.location.assign(loginUrl(data.login, window.location.href));
   }
@@ -148,21 +157,15 @@ export function uploadFile(org: string, file: File, target: UploadTarget | null,
       if (event.lengthComputable && event.total > 0) onProgress?.(event.loaded / event.total);
     };
     xhr.onload = () => {
-      let data: unknown = null;
-      try {
-        data = xhr.responseText ? JSON.parse(xhr.responseText) : null;
-      } catch {
-        data = null;
-      }
+      const data = parsed(xhr.responseText);
       if (xhr.status >= 200 && xhr.status < 300) {
         onProgress?.(1);
         resolve(data as FileValue);
         return;
       }
-      if (xhr.status === 401 && isObject(data) && typeof data.login === 'string') window.location.assign(loginUrl(data.login, window.location.href));
       if (xhr.status === 413 && !isObject(data)) reject(new ApiError(413, t('This file is too large.')));
       else {
-        const error = toApiError(xhr.status, data);
+        const error = refused(xhr.status, data);
         reject(error.fields.file ? new ApiError(error.status, error.fields.file, error.fields, error.body) : error);
       }
     };

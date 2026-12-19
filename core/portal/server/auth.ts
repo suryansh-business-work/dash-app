@@ -1,18 +1,17 @@
 import { createHash, randomBytes } from 'node:crypto';
 import type { IncomingMessage, ServerResponse } from 'node:http';
-import { MongoServerError, ObjectId, type WithId } from 'mongodb';
-import { passwordChangeSchema, signInSchema, signUpSchema } from './authSchemas.ts';
+import { ObjectId, type WithId } from 'mongodb';
+import { passwordChangeSchema, signInSchema } from './authSchemas.ts';
 import { getDb } from './db.ts';
 import { DUMMY_HASH, hashPassword, verifyPassword } from './password.ts';
-import { cookieSecurity, PUBLIC_MODE, requestIp, signupAllowed } from './publicMode.ts';
+import { cookieSecurity, PUBLIC_MODE, requestIp } from './publicMode.ts';
 import { describeDevice } from './userAgent.ts';
 import { setupNeeded } from './account/orgSecurity.ts';
-import { checkSignUp, recordConsent } from './account/policy.ts';
 import { endSessions } from './account/sessions.ts';
 import { checkCurrentPassword } from './account/twoFactor.ts';
 import { seenSoon } from './platform/seen.ts';
 import { clearSso, issueSso, type SsoUser } from './platform/sso.ts';
-import { invited, isPlatformAdmin } from './platform/tenants.ts';
+import { isPlatformAdmin } from './platform/tenants.ts';
 import { HttpError, parseInput } from './validate.ts';
 
 export type PublicUser = { id: string; name: string; email: string; phone: string | null; dob: string | null; photoVersion: number | null; createdAt: number };
@@ -146,24 +145,6 @@ export async function refreshSso(res: ServerResponse, user: UserDoc, session: Ob
     seenSoon(user.email);
   }
   return setup;
-}
-
-export async function signUp(req: IncomingMessage, res: ServerResponse, body: unknown): Promise<PublicUser> {
-  const input = parseInput(signUpSchema, body);
-  if (!signupAllowed(PUBLIC_MODE, input.email) && !isPlatformAdmin(input.email) && !(await invited(input.email))) throw new HttpError(403, 'email: Sign-up on this portal is by invitation only');
-  await checkSignUp(input.email, input.dob ?? '');
-  const now = new Date();
-  const doc: UserDoc = { _id: new ObjectId(), name: input.name, email: input.email, passwordHash: await hashPassword(input.password), createdAt: now, updatedAt: now, dob: input.dob || null, photoUpdatedAt: null };
-  try {
-    await users().insertOne(doc);
-  } catch (error) {
-    if (error instanceof MongoServerError && error.code === 11000) throw new HttpError(409, 'email: An account with this email already exists');
-    throw error;
-  }
-  await recordConsent(doc._id, clientIp(req), 'sign-up');
-  await recordLogin(req, doc._id, 'signup');
-  await startSession(req, res, doc);
-  return toPublic(doc);
 }
 
 /** Checks an email and password (rate limited, timing-safe for unknown emails); answers the account. The caller writes the history line. */

@@ -11,6 +11,7 @@ import { at, flowAt, flowPage, runPage, type Catalog, type Flow } from './api.ts
 import { Builder } from './Builder.tsx';
 import { Status, useAct, useOpened, when } from './common.tsx';
 import { Details, Insights, Versions } from './FlowTabs.tsx';
+import { Ideas } from './Ideas.tsx';
 import { RunDialog } from './Inputs.tsx';
 import { RunList } from './Runs.tsx';
 
@@ -82,7 +83,7 @@ function Page({ flow, catalog, org, onSaved }: Props) {
             {/* Kept while other tabs are open, so what is not saved yet is not lost. */}
             <Box hidden={tab !== 'drawing'}><Builder key={flow.revision} flow={flow} catalog={catalog} org={org} onSaved={onSaved} onDirty={setDirty} /></Box>
             {tab === 'runs' && <RunList workflow={w.id} />}
-            {tab === 'figures' && <Insights flow={flow} catalog={catalog} org={org} />}
+            {tab === 'figures' && <Stack spacing={1.5}><Insights flow={flow} catalog={catalog} org={org} /><Ideas flow={flow} org={org} onSaved={onSaved} /></Stack>}
             {tab === 'versions' && <Versions flow={flow} catalog={catalog} org={org} onSaved={onSaved} />}
             {tab === 'about' && <Details flow={flow} catalog={catalog} org={org} onSaved={onSaved} />}
           </>

@@ -1,5 +1,5 @@
 import { jsonResponse, renderPage, sessionAs } from '@dashapp/platform-ui/testing';
-import { screen } from '@testing-library/react';
+import { screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { useLocation } from 'react-router-dom';
 import { describe, expect, it, vi } from 'vitest';
@@ -45,7 +45,7 @@ describe('client screens', () => {
     renderPage(<><Dashboard title="Dashboard" /><Address /></>, { session: sessionAs('client', 'owner'), path: '/o/acme/dashboard' });
     expect(await screen.findByRole('heading', { name: 'Welcome back, Asha' })).toBeInTheDocument();
     expect(fetch).toHaveBeenCalledWith('/api/o/acme/client/signals', expect.anything());
-    expect(document.title).toBe('Dashboard · DashApp Client');
+    await waitFor(() => expect(document.title).toBe('Dashboard · DashApp Client'));
     await userEvent.click(screen.getByRole('button', { name: /Open tickets/ }));
     expect(address()).toBe('/o/acme/support?r=ticket%2Ft1');
   });

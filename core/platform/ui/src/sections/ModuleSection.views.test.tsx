@@ -135,7 +135,7 @@ describe('ModuleSection', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Cancel' }));
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
 
-    await userEvent.click(screen.getByRole('button', { name: 'Delete deal' }));
+    await userEvent.click(await screen.findByRole('button', { name: 'Delete deal' }));
     expect(await screen.findByText('Deleted “Acme”.')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Undo' })).toBeInTheDocument();
     await act(async () => { await new Promise((resolve) => setTimeout(resolve, 10)); });
@@ -143,5 +143,29 @@ describe('ModuleSection', () => {
     expect(screen.getByText('Deleted “Acme”.')).toBeInTheDocument();
     fireEvent.keyDown(document, { key: 'Escape' });
     await waitFor(() => expect(screen.queryByText('Deleted “Acme”.')).not.toBeInTheDocument());
+  });
+
+  it('gives every notice its whole time, also right after another one', async () => {
+    const api = mockApi({ 'GET /api/o/acme/m/deals': page(), 'POST /api/o/acme/m/deals/r1/restore': { status: 204 } });
+    renderPage(<ModuleSection module={deals} title="Deals" />);
+    await userEvent.click(await screen.findByRole('button', { name: 'Show deleted' }));
+    const again = async (times: number) => {
+      fireEvent.click(await screen.findByRole('button', { name: 'Restore deal' }));
+      await waitFor(() => expect(api.to('POST /api/o/acme/m/deals/r1/restore')).toHaveLength(times));
+      await act(() => vi.advanceTimersByTimeAsync(100));
+      expect(screen.getByText('Restored “Acme”.')).toBeInTheDocument();
+    };
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      await again(1);
+      await act(() => vi.advanceTimersByTimeAsync(3000));
+      await again(2);
+      await act(() => vi.advanceTimersByTimeAsync(2500));
+      expect(screen.getByText('Restored “Acme”.')).toBeInTheDocument();
+      await act(() => vi.advanceTimersByTimeAsync(3000));
+      expect(screen.queryByText('Restored “Acme”.')).not.toBeInTheDocument();
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });

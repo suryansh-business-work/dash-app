@@ -11,20 +11,12 @@ import Paper from '@mui/material/Paper';
 import Rating from '@mui/material/Rating';
 import Stack from '@mui/material/Stack';
 import Typography from '@mui/material/Typography';
-import { useEffect, type ReactNode } from 'react';
-import { Link as RouterLink, useNavigate } from 'react-router-dom';
+import type { ReactNode } from 'react';
+import { Link as RouterLink } from 'react-router-dom';
 import { useStore, type ProductCard } from './api.ts';
 
-/** The browser's title and what search engines show under it. */
-export function useTitle(title: string, description?: string | null): void {
-  const { facts } = useStore();
-  const full = title ? `${title} | ${facts.name}` : facts.name;
-  const text = description || facts.tagline;
-  useEffect(() => {
-    document.title = full;
-    document.querySelector('meta[name="description"]')?.setAttribute('content', text);
-  }, [full, text]);
-}
+/** What makes a link of something: a page of the shop, or another website in a new tab. */
+export const leading = (to: string) => (to.startsWith('/') ? { component: RouterLink, to } : { component: 'a', href: to, target: '_blank', rel: 'noopener noreferrer' });
 
 export function Title({ children, text }: Readonly<{ children: ReactNode; text?: string | null }>) {
   return (
@@ -107,11 +99,10 @@ export function SaveButton({ slug, name }: Readonly<{ slug: string; name: string
 
 /** Puts something in the cart and says so. */
 export function useAdd() {
-  const { add } = useStore();
-  const navigate = useNavigate();
+  const { add, openCart } = useStore();
   return (variant: string, name: string, quantity = 1) => {
     add(variant, quantity);
-    notifySuccess(`${name} is in the cart.`, { action: { label: 'Open the cart', onClick: () => void navigate('/cart') } });
+    notifySuccess(`${name} is in the cart.`, { action: { label: 'Open the cart', onClick: () => openCart(true) } });
   };
 }
 

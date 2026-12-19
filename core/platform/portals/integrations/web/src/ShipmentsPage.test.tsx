@@ -34,6 +34,7 @@ describe('Parcels', () => {
     expect(drawer().getByText('Quick · AWB1')).toBeInTheDocument();
     expect(drawer().getByText('No pickup yet')).toBeInTheDocument();
     expect(drawer().getByText(/301/)).toBeInTheDocument();
+    expect(drawer().getByText('To the customer')).toBeInTheDocument();
     expect(drawer().getByRole('link', { name: 'Open' })).toHaveAttribute('href', 'https://track.example/AWB1');
     const before = api.to(LIST).length;
     await userEvent.click(drawer().getByRole('button', { name: 'Where is it now' }));
@@ -50,10 +51,11 @@ describe('Parcels', () => {
   });
 
   it('calls a parcel back after asking, and says why it could not', async () => {
-    const api = mockApi({ [LIST]: pageOf([parcel({ cod: 0 })]), [post('cancel')]: { status: 400, body: { error: 'The courier already has the parcel.' } } });
+    const api = mockApi({ [LIST]: pageOf([parcel({ cod: 0, direction: 'return' })]), [post('cancel')]: { status: 400, body: { error: 'The courier already has the parcel.' } } });
     show();
     await open();
     expect(drawer().getByText('Nothing, it is paid')).toBeInTheDocument();
+    expect(drawer().getByText('Back from the customer')).toBeInTheDocument();
     const back = async (answer: string) => {
       await userEvent.click(drawer().getByRole('button', { name: 'Call it back' }));
       await userEvent.click(within(await screen.findByRole('dialog', { name: 'Call back the parcel of A-1?' })).getByRole('button', { name: answer }));

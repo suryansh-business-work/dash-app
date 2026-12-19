@@ -9,7 +9,7 @@ import Typography from '@mui/material/Typography';
 import { useRef, useState } from 'react';
 import { Link as RouterLink } from 'react-router-dom';
 import { listOf, useStore, type Category } from './api.ts';
-import { Picture, To } from './parts.tsx';
+import { leading, Picture, To } from './parts.tsx';
 
 const LIST = { listStyle: 'none', m: 0, p: 0 };
 const MOST = { menu: 8, collections: 8 };
@@ -40,13 +40,13 @@ function Panel({ category, inside }: Readonly<{ category: Category; inside: (par
 }
 
 export function MegaMenu() {
-  const { categories } = useStore().facts;
+  const { categories, links: { header } } = useStore().facts;
   const [open, setOpen] = useState<string | null>(null);
   const nav = useRef<HTMLElement>(null);
   const menu = categories.filter((c) => c.menu).slice(0, MOST.menu);
   const inside = (parent: string) => categories.filter((c) => c.parent === parent);
   const shown = menu.find((c) => c.id === open);
-  if (!menu.length) return null;
+  if (!menu.length && !header.length) return null;
   const close = () => setOpen(null);
   return (
     <Box component="nav" ref={nav} aria-label="Main categories" onMouseLeave={close}
@@ -69,6 +69,7 @@ export function MegaMenu() {
             </Box>
           );
         })}
+        {header.map((l) => <Button key={`${l.label} ${l.link}`} {...leading(l.link)} onMouseEnter={close}>{l.label}</Button>)}
       </Stack>
       {shown && <Panel category={shown} inside={inside} />}
     </Box>

@@ -53,10 +53,10 @@ describe('Keys for the apps of the organization', () => {
     await userEvent.click(screen.getByRole('button', { name: 'New key' }));
     await userEvent.click(dialog().getByRole('button', { name: 'Cancel' }));
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
-    await userEvent.click(screen.getByRole('button', { name: 'Revoke Shop app' }));
+    await userEvent.click(await screen.findByRole('button', { name: 'Revoke Shop app' }));
     await userEvent.click(dialog().getByRole('button', { name: 'Cancel' }));
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
-    await userEvent.click(screen.getByRole('button', { name: 'Revoke Shop app' }));
+    await userEvent.click(await screen.findByRole('button', { name: 'Revoke Shop app' }));
     api.set(`GET ${KEYS}`, { keys: [] });
     await userEvent.click(dialog().getByRole('button', { name: 'Revoke' }));
     expect(await screen.findByText('No keys yet.')).toBeInTheDocument();

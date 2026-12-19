@@ -2,7 +2,10 @@
 //!
 //! - `POST /api/tech/v1/flags`: which feature flags a visitor gets (a key for `flags`; it may sit in a web page, it
 //!   only reads whether flags are on);
-//! - `POST /api/tech/v1/releases`: a deploy reports its release (a key for `releases`; keep it in the CI's secrets);
+//! - `POST /api/tech/v1/releases`: a deploy reports its release, and `POST /api/tech/v1/builds` a build of an app (a key
+//!   for `releases`; keep it in the CI's secrets; `apps.rs`);
+//! - `POST /api/tech/v1/apps/check-in`: an app says which version it is and hears of a newer one (a key for `installs`,
+//!   which may sit inside the app; `installs.rs`);
 //! - `POST /api/tech/v1/sign-ins...`: an app reports who signed in (a key for `sign-ins`, server side only; `signins.rs`);
 //! - `POST /api/tech/v1/limits/check`: a server asks whether a request may pass (a key for `limits`, which only
 //!   dashapp's platform team makes; `limits.rs`).
@@ -31,7 +34,7 @@ use serde_json::{Map, Value, json};
 
 const KEYS: &str = "tech_api_keys";
 const PREFIX: &str = "dtk_";
-const USES: [&str; 4] = ["flags", "releases", "sign-ins", "limits"];
+const USES: [&str; 5] = ["flags", "releases", "installs", "sign-ins", "limits"];
 const MAX_WORKING: u64 = 20;
 const PER_ADDRESS: Limit = Limit::per_minute(120, u32::MAX);
 const PER_ORG: Limit = Limit::per_minute(u32::MAX, 3000);
@@ -233,6 +236,9 @@ struct Shipped {
     name: Option<String>,
     #[serde(default)]
     notes: Option<String>,
+    /// The commits it holds: they make the notes when there are none.
+    #[serde(default)]
+    commits: Vec<String>,
     #[serde(default)]
     release_date: Option<String>,
 }
@@ -266,7 +272,9 @@ async fn report_release(
         "releaseDate".into(),
         json!(s.release_date.clone().unwrap_or_else(today)),
     );
-    for (field, value) in [("name", &s.name), ("notes", &s.notes)] {
+    let drafted = crate::changelog::by_rules(&s.commits.join("\n"));
+    let notes = s.notes.clone().or(Some(drafted).filter(|n| !n.is_empty()));
+    for (field, value) in [("name", &s.name), ("notes", &notes)] {
         if let Some(v) = value {
             values.insert(field.into(), json!(v.trim()));
         }
@@ -285,10 +293,11 @@ async fn report_release(
             (StatusCode::CREATED, made)
         }
     };
+    let emailed = crate::changelog::shipped(&state.records, &org, &saved, &by).await?;
     Ok((
         code,
         Json(
-            json!({ "id": saved.id, "release": release, "environment": environment, "new": old.is_none() }),
+            json!({ "id": saved.id, "release": release, "environment": environment, "new": old.is_none(), "emailed": emailed }),
         ),
     ))
 }

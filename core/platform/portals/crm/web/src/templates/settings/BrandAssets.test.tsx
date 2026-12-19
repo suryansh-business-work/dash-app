@@ -152,7 +152,7 @@ describe('Logos & Images, every path', () => {
     fireEvent.click(within(dialog).getByRole('button', { name: 'Close preview' }));
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
 
-    fireEvent.click(screen.getByRole('button', { name: 'Preview Untitled image' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Preview Untitled image' }));
     dialog = await screen.findByRole('dialog', { name: 'Untitled image' });
     fireEvent.keyDown(dialog, { key: 'Escape' });
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());

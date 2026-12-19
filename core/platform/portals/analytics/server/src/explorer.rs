@@ -6,8 +6,10 @@ use crate::access::{self, Right, holder};
 use crate::audit;
 use crate::boards;
 use crate::ingest::{ELEMENT_CLICK, ERROR_EVENTS, FRUSTRATION_EVENTS, SCREEN_VIEW};
+use crate::metrics::Viewer;
 use crate::period::{PeriodQuery, iso};
 use crate::product::{self, Ev};
+use crate::readers;
 use crate::routes::{self, PEOPLE, person_filter, scope, window_json};
 use crate::store::{self, EVENTS, SESSIONS, ms, s};
 use axum::extract::{Path, Query, State};
@@ -441,6 +443,11 @@ async fn export(
     } else {
         holder(&state, &headers, &org, Right::Export, EXPORT).await?
     };
+    if boards::AREAS.iter().any(|(a, _)| *a == what) {
+        let (user, access) = state.org(&headers, &org).await?;
+        let viewer = Viewer::of(&user, &access);
+        readers::allow(&state.records.db, &org, &viewer, &what).await?;
+    }
     let sheet = sheet_of(&state.records.db, &org, &what, &q, &e).await?;
     let about = (what.as_str(), format!("Export of {what}"));
     let by = (org.as_str(), user.email.as_str());

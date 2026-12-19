@@ -1090,7 +1090,10 @@ async fn notices_and_home_are_the_persons_own() {
     let (s, mine) = w.call(&w.asha, Method::GET, "/me/notices", None).await;
     assert_eq!(s, StatusCode::OK);
     assert_eq!(mine["unread"], 2);
-    assert!(!mine.to_string().contains("45000"), "no amounts in notices");
+    assert!(
+        !portal_engine::testing::said(&mine).contains("45000"),
+        "no amounts in notices"
+    );
     let first = &mine["items"][0]["values"];
     assert_eq!(
         (&first["channel"], &first["status"]),
@@ -1176,14 +1179,13 @@ async fn ai_apps_do_a_persons_own_work_and_see_no_salary() {
     let slips = asha
         .call("list_my_payslips", json!({ "org": ORG }))
         .await
-        .unwrap()
-        .to_string();
+        .unwrap();
     let home = asha
         .call("get_my_home", json!({ "org": ORG }))
         .await
-        .unwrap()
-        .to_string();
-    for text in [slips, home] {
+        .unwrap();
+    for answer in [slips, home] {
+        let text = portal_engine::testing::said(&answer);
         assert!(
             text.contains("2026-11") && !text.contains("45123") && !text.contains(" 9012"),
             "{text}"

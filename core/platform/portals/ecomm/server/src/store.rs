@@ -5,13 +5,15 @@
 
 mod account;
 mod catalogue;
-mod checkout;
+pub mod checkout;
+pub mod head;
 mod mine;
+pub mod sections;
 
 use crate::notices::{SHOPPER, shop_name};
 use crate::settings::Settings;
 use crate::util::{now_iso, opt, s, yes};
-use crate::{alerts, collections, giftcards, money};
+use crate::{alerts, collections, giftcards, menus, money, pictures, products};
 use axum::body::{Body, Bytes};
 use axum::extract::{Path, State};
 use axum::http::{HeaderMap, HeaderValue, header};
@@ -20,6 +22,7 @@ use axum::routing::{get, post};
 use axum::{Json, Router};
 use futures::AsyncReadExt;
 use mongodb::bson::{Bson, Document, doc};
+use mongodb::gridfs::GridFsBucket;
 use portal_engine::error::{ApiError, ApiResult};
 use portal_engine::files;
 use portal_engine::http::AppState;
@@ -37,6 +40,8 @@ const READS: (&str, Limit) = ("shop.read", Limit::per_minute(120, 6000));
 const IMAGES: (&str, Limit) = ("shop.image", Limit::per_minute(600, 30_000));
 /// Whatever writes, and whatever asks who somebody is.
 const FORMS: (&str, Limit) = ("shop.form", Limit::per_minute(10, 600));
+/// Photos of what comes back.
+const PHOTOS: (&str, Limit) = ("shop.photo", Limit::per_minute(20, 600));
 const CLOSED: &str = "This shop is not open.";
 
 pub fn router() -> Router<AppState> {
@@ -47,6 +52,7 @@ pub fn router() -> Router<AppState> {
         .route("/public/shop/{org}/pages/{slug}", get(page))
         .route("/public/shop/{org}/home", get(catalogue::home))
         .route("/public/shop/{org}/products", get(catalogue::list))
+        .route("/public/shop/{org}/deals", get(catalogue::deals))
         .route("/public/shop/{org}/suggest", get(catalogue::suggest))
         .route(
             "/public/shop/{org}/products/{slug}",
@@ -61,6 +67,8 @@ pub fn router() -> Router<AppState> {
         .route("/public/shop/{org}/orders", post(checkout::place))
         .route("/public/shop/{org}/orders/find", post(mine::find))
         .route("/public/shop/{org}/orders/cancel", post(mine::cancel))
+        .route("/public/shop/{org}/orders/invoice", post(mine::invoice))
+        .route("/public/shop/{org}/orders/photo", post(mine::photo))
         .route("/public/shop/{org}/orders/return", post(mine::send_back))
         .route("/public/shop/{org}/orders/review", post(mine::review))
         .route("/public/shop/{org}/alerts", post(alert))
@@ -85,7 +93,19 @@ pub fn router() -> Router<AppState> {
             "/public/shop/{org}/account/returns",
             get(account::my_returns),
         )
+        .route(
+            "/public/shop/{org}/account/bag",
+            get(account::my_bag).post(account::keep_bag),
+        )
         .route("/public/shop/{org}/account/credit", get(account::my_credit))
+        .route(
+            "/public/shop/{org}/account/subscriptions",
+            get(account::my_subscriptions).post(account::subscribe),
+        )
+        .route(
+            "/public/shop/{org}/account/subscriptions/change",
+            post(account::change_subscription),
+        )
         .route("/public/shop/{org}/account/redeem", post(account::redeem))
         .route(
             "/public/shop/{org}/gift-cards",
@@ -132,7 +152,7 @@ fn read<T: DeserializeOwned>(body: Value) -> ApiResult<T> {
     })
 }
 
-fn shopper() -> Actor {
+pub fn shopper() -> Actor {
     Actor::person(SHOPPER)
 }
 
@@ -195,6 +215,9 @@ async fn facts(State(st): State<AppState>, Path(org): Path<String>, h: HeaderMap
     };
     let brands = named(active(records, &org, "brands").await?, "logo");
     let collections = named(shown_collections(records, &org).await?, "image");
+    let mut cheaper = catalogue::on_sale(&org);
+    cheaper.extend(collections::cheaper_by(0));
+    let cheaper = records.coll(products::MODULE).find_one(cheaper).await?;
     let pages: Vec<Value> = active(records, &org, "pages")
         .await?
         .iter()
@@ -228,7 +251,8 @@ async fn facts(State(st): State<AppState>, Path(org): Path<String>, h: HeaderMap
         "cartsOn": settings.carts.on && !p.test,
         "nudge": settings.carts.nudge.then(|| json!({ "minutes": settings.carts.nudge_minutes, "seconds": settings.carts.nudge_seconds })),
         "referralsOn": settings.referrals.on,
-        "testOn": p.test, "occasion": occasion(records, &org).await?,
+        "subscriptionsOn": settings.subscriptions.on && !p.test,
+        "testOn": p.test, "dealsOn": cheaper.is_some(), "links": menus::shown(records, &org).await?, "occasion": occasion(records, &org).await?,
     })))
 }
 
@@ -293,6 +317,10 @@ async fn image(
         return Err(missing());
     }
     let records = &st.records;
+    // What a section of the page shows is kept apart from the files of records.
+    if let Some(mime) = pictures::kind(records, &org, &id).await? {
+        return Ok(sent(pictures::bucket(records), id, &mime).await?);
+    }
     let mut used = false;
     for (module, field, on) in [
         ("products", "images", ("status", json!("active"))),
@@ -312,9 +340,16 @@ async fn image(
     let Some(meta) = meta.filter(|m| used && m.mime.starts_with("image/")) else {
         return Err(missing());
     };
-    let reader = files::bucket(&records.db)
-        .open_download_stream(Bson::String(id))
-        .await?;
+    Ok(sent(files::bucket(&records.db), id, &meta.mime).await?)
+}
+
+/// A stored picture, part by part.
+pub async fn sent(
+    from: GridFsBucket,
+    id: String,
+    mime: &str,
+) -> Result<Response, mongodb::error::Error> {
+    let reader = from.open_download_stream(Bson::String(id)).await?;
     let stream = futures::stream::try_unfold(reader, |mut r| async move {
         let mut part = vec![0_u8; 64 * 1024];
         let n = r.read(&mut part).await?;
@@ -322,7 +357,7 @@ async fn image(
         Ok::<_, std::io::Error>((n > 0).then(|| (Bytes::from(part), r)))
     });
     // A file never changes under its id.
-    Ok((kept(&meta.mime, 604_800), Body::from_stream(stream)).into_response())
+    Ok((kept(mime, 604_800), Body::from_stream(stream)).into_response())
 }
 
 /// A page of the shop, such as About us.

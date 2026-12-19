@@ -1,4 +1,4 @@
-/** API keys: what an app uses to ask for its feature flags, and a build server to add releases. A key shows once. */
+/** API keys: what an app uses to ask for its feature flags and updates, and a build server to add releases and builds. A key shows once. */
 import { Card, CodeBlock, formatDateTime, FormDialog, FormSelect, FormText, SectionHeader, StatusChip, useConfirm, usePortal, useSchemaForm } from '@dashapp/platform-ui';
 import Alert from '@mui/material/Alert';
 import Button from '@mui/material/Button';
@@ -23,6 +23,8 @@ export function ApiKeys({ title }: Readonly<{ title: string }>) {
           <CodeBlock label={KEY_USES.flags!} text={example('flags', { email: 'ana@example.com', environment: 'production' })} />
           <CodeBlock label={KEY_USES['sign-ins']!} text={example('sign-ins', { email: 'ana@example.com', outcome: 'failed', method: 'location', app: 'Web shop', ip: '203.0.113.7', locationError: 'Outside the office' })} />
           <CodeBlock label={KEY_USES.releases!} text={example('releases', { release: '1.4.0', environment: 'production' })} />
+          <CodeBlock label={`${KEY_USES.releases}: a build`} text={example('builds', { platform: 'android', app: 'com.example.shop', version: '1.4.0', number: 140, environment: 'production' })} />
+          <CodeBlock label={KEY_USES.installs!} text={example('apps/check-in', { platform: 'android', app: 'com.example.shop', version: '1.4.0', device: 'an-id-you-make-up', os: 'Android 16' })} />
           {session.user.admin && <CodeBlock label={KEY_USES.limits!} text={example('limits/check', { channel: 'rest', surface: 'website', app: 'shop', method: 'POST', path: '/login', ip: '203.0.113.7', userId: 'ana@example.com' })} />}
         </Stack>
       </Card>

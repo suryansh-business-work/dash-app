@@ -30,7 +30,7 @@ describe('Reported content', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Report content' }));
     await press('Cancel');
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
-    await userEvent.click(screen.getByRole('button', { name: 'Report content' }));
+    await userEvent.click(await screen.findByRole('button', { name: 'Report content' }));
     type('Their email', 'x');
     await press('Report');
     expect(await screen.findByText('Say which content it is about')).toBeInTheDocument();

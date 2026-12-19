@@ -12,6 +12,8 @@ import { createRecord, num, str, updateRecord, type Page } from '../api.ts';
 import { instant, Loading, localInput, plural, Problem } from '../common.tsx';
 import { campaignSchema } from '../schemas.ts';
 import { TemplateField } from '../WhatsApp.tsx';
+import { EmailBlocks } from './EmailBlocks.tsx';
+import { ownFieldsPath, readDesign, type OwnFields } from './email.ts';
 import { peoplePath, saveHand, sends, type AudienceCheck, type Hand } from './api.ts';
 
 /** The contact's values a message can use, as `{{field|text when empty}}`. */
@@ -19,7 +21,7 @@ export const FIELDS: ReadonlyArray<[string, string]> = [
   ['first_name', 'First name'], ['name', 'Full name'], ['last_name', 'Last name'], ['company', 'Company'], ['city', 'City'],
   ['email', 'Email'], ['phone', 'Phone'], ['handle', 'Social handle'], ['organization', 'Your organization'],
 ];
-const FORMATS = [['text', 'Plain text'], ['rich', 'Formatted text'], ['html', 'HTML']] as const;
+const FORMATS = [['text', 'Plain text'], ['rich', 'Formatted text'], ['blocks', 'Blocks, in your look'], ['html', 'HTML']] as const;
 const NOBODY: Hand = { exclude: [], include: [], leaveOut: [] };
 
 export function CampaignWizard({ id, onCancel, onDone }: Readonly<{ id: string; onCancel: () => void; onDone: (id: string) => void }>) {
@@ -43,12 +45,13 @@ function Form({ campaign, hand, lists, onCancel, onDone }: FormProps) {
     defaultValues: {
       name: str(v.name), goal: str(v.goal), channel: sends(v.channel) ? str(v.channel) : 'email', audience: str(v.audience), exclude: hand.exclude, subject: str(v.subject),
       preheader: str(v.preheader), bodyMode: str(v.bodyMode) || 'text', body: str(v.body), template: str(v.template), params: str(v.params), mediaUrl: str(v.mediaUrl),
-      scheduledAt: localInput(str(v.scheduledAt)),
+      scheduledAt: localInput(str(v.scheduledAt)), ...readDesign(str(v.design)),
     },
-    onSubmit: async ({ exclude, ...c }) => {
+    onSubmit: async ({ exclude, blocks, noLogo, ...c }) => {
       const mail = c.channel === 'email';
+      const made = mail && c.bodyMode === 'blocks';
       const values = {
-        ...c, subject: mail ? c.subject : null, preheader: mail ? c.preheader : null, bodyMode: mail ? c.bodyMode : null, body: mail ? c.body : null,
+        ...c, subject: mail ? c.subject : null, preheader: mail ? c.preheader : null, bodyMode: mail ? c.bodyMode : null, body: mail && !made ? c.body : null, design: made ? JSON.stringify({ noLogo, blocks }) : null,
         template: mail ? null : c.template, params: mail ? null : c.params, mediaUrl: (!mail && c.mediaUrl) || null, scheduledAt: instant(String(c.scheduledAt)) || null,
       };
       // A second try, after the excluded lists failed to save, changes the campaign the first try made.
@@ -62,7 +65,12 @@ function Form({ campaign, hand, lists, onCancel, onDone }: FormProps) {
   const now = form.watch();
   const email = now.channel === 'email';
   const listName = (x: string) => str(lists.find((l) => l.id === x)?.values.name) || 'A deleted list';
-  const add = (name: 'body' | 'params', text: string) => form.setValue(name, text, { shouldDirty: true });
+  const add = (name: string, value: unknown) => form.setValue(name as never, value as never, { shouldDirty: true });
+  /** In an email of blocks a personal field goes to the end of the last words. */
+  const toBlocks = (field: string) => {
+    const last = now.blocks.findLastIndex((b) => b.kind === 'text' || b.kind === 'beside');
+    if (last >= 0) add(`blocks.${last}.text`, now.blocks[last]!.text + field);
+  };
   const known = [...new Set([...lists.map((l) => l.id), ...hand.exclude])];
 
   const steps = [
@@ -95,7 +103,7 @@ function Form({ campaign, hand, lists, onCancel, onDone }: FormProps) {
     },
     {
       label: 'Message',
-      fields: ['subject', 'preheader', 'body', 'template', 'params', 'mediaUrl'],
+      fields: ['subject', 'preheader', 'body', 'blocks', 'template', 'params', 'mediaUrl'],
       content: email ? (
         <Stack spacing={2}>
           <FormText name="subject" label="Subject" />
@@ -109,7 +117,8 @@ function Form({ campaign, hand, lists, onCancel, onDone }: FormProps) {
               <HtmlPreview html={now.body} title="As written" height={320} />
             </>
           )}
-          <Personal onPick={(f) => add('body', now.bodyMode === 'rich' ? now.body.replace(/(<\/p>)?$/, (end) => f + end) : now.body + f)} />
+          {now.bodyMode === 'blocks' && <EmailBlocks design={{ noLogo: now.noLogo, blocks: now.blocks }} set={add} />}
+          <Personal onPick={(f) => (now.bodyMode === 'blocks' ? toBlocks(f) : add('body', now.bodyMode === 'rich' ? now.body.replace(/(<\/p>)?$/, (end) => f + end) : now.body + f))} />
         </Stack>
       ) : (
         <Stack spacing={2}>
@@ -155,10 +164,13 @@ function Form({ campaign, hand, lists, onCancel, onDone }: FormProps) {
 }
 
 function Personal({ onPick }: Readonly<{ onPick: (field: string) => void }>) {
+  const { org } = usePortal();
+  const own = useApi<OwnFields>(ownFieldsPath(org.slug));
+  const all = [...FIELDS, ...(own.data?.items ?? []).map((f): [string, string] => [f.key, f.label])];
   return (
     <div>
       <Typography variant="body2" color="text.secondary">Add something personal at the end. Text after | is used when it is empty: {'{{first_name|there}}'}.</Typography>
-      {FIELDS.map(([key, label]) => <Button key={key} size="small" onClick={() => onPick(`{{${key}}}`)}>{label}</Button>)}
+      {all.map(([key, label]) => <Button key={key} size="small" onClick={() => onPick(`{{${key}}}`)}>{label}</Button>)}
     </div>
   );
 }

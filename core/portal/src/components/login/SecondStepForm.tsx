@@ -1,8 +1,9 @@
 import { Alert, Box, Button, Stack } from '@mui/material';
 import { useState } from 'react';
-import { secondStepSchema, type Method } from '../../../server/account/schemas.ts';
+import type { Method } from '../../../server/account/schemas.ts';
 import type { SecondStep } from '../../../server/account/signIn.ts';
 import { api, ApiError } from '../../api.ts';
+import { secondStepForm } from '../../forms/account.ts';
 import { useAccountForm } from '../account/useAccountForm.ts';
 import { AuthField, FormError, SubmitButton, TAP } from './fields.tsx';
 
@@ -19,7 +20,7 @@ export function SecondStepForm({ step, color, onDone, onBack }: Props) {
   const [method, setMethod] = useState<Method>(step.methods[0] ?? 'recovery');
   const [sentTo, setSentTo] = useState<string | null>(null);
   const [sending, setSending] = useState(false);
-  const form = useAccountForm(secondStepSchema, { challenge: step.challenge, method, code: '' }, async (values) => {
+  const form = useAccountForm(secondStepForm, { challenge: step.challenge, method, code: '' }, async (values) => {
     await api('/auth/two-factor', { method: 'POST', body: { ...values, method } });
     await onDone();
   });

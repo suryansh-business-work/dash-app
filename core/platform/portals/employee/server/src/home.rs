@@ -6,7 +6,7 @@ use crate::notices;
 use crate::pay;
 use crate::rules::{self, ContactInput, same_email, text};
 use crate::store::{self, Me, changed_under_you, status_is, view, views};
-use crate::{checklists, growth, news, people, targets, team};
+use crate::{checklists, growth, news, people, policies, targets, team};
 use portal_engine::calendar::add_days;
 use portal_engine::error::{ApiError, ApiResult};
 use portal_engine::records::RecordView;
@@ -84,7 +84,7 @@ pub async fn save_contact(me: &Me<'_>, input: &ContactInput) -> ApiResult<Value>
     Ok(own_view(&me.save("profiles", &profile, set).await?))
 }
 
-/// What the person still has to do: trainings, their part of a review, steps of a checklist.
+/// What the person still has to do: trainings, their part of a review, steps of a checklist, policies and papers.
 async fn to_do(me: &Me<'_>, today: &str) -> ApiResult<Vec<Value>> {
     let row = |kind: &str, id: &str, title: Option<String>, date: Option<String>| {
         let late = date.as_deref().is_some_and(|d| d < today);
@@ -113,6 +113,9 @@ async fn to_do(me: &Me<'_>, today: &str) -> ApiResult<Vec<Value>> {
         let id = format!("{}:{}", list.id, s.key);
         row("step", &id, Some(s.label), Some(s.due))
     }));
+    for (kind, id, title, until) in policies::to_do(me).await? {
+        out.push(row(kind, &id, Some(title), until));
+    }
     // Without a day last.
     out.sort_by_key(|v| v["date"].as_str().unwrap_or("9999").to_owned());
     Ok(out)

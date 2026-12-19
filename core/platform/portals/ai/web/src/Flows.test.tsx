@@ -155,7 +155,7 @@ describe('Automation flows', () => {
     await userEvent.click(await screen.findByRole('button', { name: 'New flow' }));
     await userEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Cancel' }));
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
-    await userEvent.click(screen.getByRole('button', { name: 'New flow' }));
+    await userEvent.click(await screen.findByRole('button', { name: 'New flow' }));
     const dialog = screen.getByRole('dialog');
     await userEvent.type(within(dialog).getByLabelText(/Name/), 'Price questions');
     await userEvent.type(within(dialog).getByLabelText('What it is for'), 'Answers price questions');
@@ -231,7 +231,7 @@ describe('Automation flows', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Test' }));
     await userEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Cancel' }));
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
-    await userEvent.click(screen.getByRole('button', { name: 'Test' }));
+    await userEvent.click(await screen.findByRole('button', { name: 'Test' }));
     const dialog = screen.getByRole('dialog', { name: 'Test Refunds' });
     expect(within(dialog).queryByLabelText('Replies')).not.toBeInTheDocument();
     await userEvent.type(within(dialog).getByLabelText('Contact email'), 'ravi@acme.com');

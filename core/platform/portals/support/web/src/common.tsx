@@ -1,11 +1,14 @@
 /** Pieces every Support page shares: loading and error states, the `?id=` detail parameter, labels and chips. */
-import { type Field, fileUrl, type FileValue, FormRecordInput, FormText, StatusChip, type Tone, usePortal } from '@dashapp/platform-ui';
+import {
+  dates, type Field, fileUrl, type FileValue, formatDate, FormRecordInput, FormText, RichTextEditor, RichTextView, StatusChip, type Tone, useFormField, usePortal,
+} from '@dashapp/platform-ui';
 import Box from '@mui/material/Box';
 import Link from '@mui/material/Link';
 import MenuItem from '@mui/material/MenuItem';
 import Stack from '@mui/material/Stack';
 import TextField from '@mui/material/TextField';
 import Typography from '@mui/material/Typography';
+import { Fragment, type ReactNode } from 'react';
 
 // Loading, error and empty states are the shared kit's; re-exported so the pages keep importing them from here.
 import { Empty, Loading, Problem, useParam } from '@dashapp/platform-ui';
@@ -89,6 +92,16 @@ const ATTACHMENTS: Field = { key: 'attachments', label: 'Files', type: 'file', m
 /** The files of a message of `module` (`attachments` in its form), uploaded as soon as they are picked. */
 export const Attach = ({ module }: Readonly<{ module: string }>) => <FormRecordInput field={ATTACHMENTS} module={module} />;
 
+const PHOTOS: Field = { key: 'photos', label: 'Pictures', type: 'file', multiple: true, accept: ['image/*'], help: 'Up to 5 pictures.' };
+/** The pictures of an urgent alert. */
+export const AttachPhotos = () => <FormRecordInput field={PHOTOS} module="sos-alerts" />;
+
+/** A message with formatting in a form; its value is HTML, which the server cleans. */
+export function FormRich({ name, label, hint, disabled }: Readonly<{ name: string; label: string; hint?: string; disabled?: boolean }>) {
+  const { value, onChange, error } = useFormField<string>(name);
+  return <RichTextEditor label={label} value={value} onChange={onChange} maxLength={10000} disabled={disabled} error={Boolean(error)} helperText={error ?? hint} />;
+}
+
 /** The files a record's field holds. */
 export const filesOf = (v: unknown): FileValue[] =>
   Array.isArray(v) ? v.filter((f): f is FileValue => typeof f === 'object' && f !== null && typeof (f as FileValue).id === 'string') : [];
@@ -110,18 +123,50 @@ export function Files({ files }: Readonly<{ files: FileValue[] }>) {
   );
 }
 
+/** The words of a message: with their formatting when it has any. */
+export function Words({ body, html }: Readonly<{ body: string; html?: string | null }>) {
+  if (html) return <Box sx={{ typography: 'body2', overflowWrap: 'anywhere' }}><RichTextView html={html} /></Box>;
+  return <Typography variant="body2" sx={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>{body}</Typography>;
+}
+
+function dayName(key: string, at: string): string {
+  const today = dates.todayKey();
+  if (key === today) return 'Today';
+  return key === dates.addDays(today, -1) ? 'Yesterday' : formatDate(at);
+}
+
+/** A conversation with the day above the first message of each day, in the reader's own time. */
+export function ByDay<T extends { id: string }>({ items, at, children }: Readonly<{ items: readonly T[]; at: (item: T) => string; children: (item: T) => ReactNode }>) {
+  let last = '';
+  return items.map((item) => {
+    const key = dates.todayKey(new Date(at(item)));
+    const first = key !== last;
+    last = key;
+    return (
+      <Fragment key={item.id}>
+        {first && (
+          <Box role="separator" aria-label={dayName(key, at(item))} sx={{ display: 'flex', alignItems: 'center', gap: 1, typography: 'caption', color: 'text.secondary', '&::before, &::after': { content: '""', flex: 1, borderTop: 1, borderColor: 'divider' } }}>
+            {dayName(key, at(item))}
+          </Box>
+        )}
+        {children(item)}
+      </Fragment>
+    );
+  });
+}
+
 /** Whether what was written at `at` was on screen when the other side last looked (`seen`). */
 export const wasRead = (at: string, seen: unknown): boolean => typeof seen === 'string' && Date.parse(at) <= Date.parse(seen);
 
 /** One message of a thread: who, when, what, its files and whether the other side opened it, with notes and system lines set apart. */
-export function Message({ who, when, body, kind, files = [], read = false }: Readonly<{ who: string; when: string; body: string; kind: 'mine' | 'theirs' | 'note' | 'system'; files?: FileValue[]; read?: boolean }>) {
+export function Message({ who, when, body, html, kind, files = [], read = false }: Readonly<{ who: string; when: string; body: string; html?: string; kind: 'mine' | 'theirs' | 'note' | 'system'; files?: FileValue[]; read?: boolean }>) {
   const bg = { mine: 'action.selected', theirs: 'background.paper', note: 'warning.light', system: 'action.hover' }[kind];
   return (
     <Box sx={{ alignSelf: kind === 'mine' ? 'flex-end' : kind === 'system' ? 'center' : 'flex-start', maxWidth: '85%', bgcolor: bg, border: 1, borderColor: 'divider', borderRadius: 1, px: 1.5, py: 1 }}>
       <Typography variant="caption" color="text.secondary" component="div">
         {who}{kind === 'note' ? ' · internal note' : ''} · {when}{read ? ' · Read' : ''}
       </Typography>
-      <Typography variant="body2" sx={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>{body}</Typography>
+      <Words body={body} html={html} />
       <Files files={files} />
     </Box>
   );

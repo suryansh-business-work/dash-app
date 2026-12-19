@@ -1,6 +1,7 @@
 /** Money the bank sent back (payment releases, withdrawals or transfers): why, how often it was tried, and trying once more. */
 import { errorMessage, formatMoney, notifyError, notifySuccess, useConfirm, type PortalRecord } from '@dashapp/platform-ui';
 import Button from '@mui/material/Button';
+import Stack from '@mui/material/Stack';
 import { num, str } from './api.ts';
 import { Queue, useManager, type Column } from './common.tsx';
 
@@ -13,8 +14,8 @@ const COLUMNS: Column[] = [
   { label: 'Amount', value: amountOf, align: 'right' },
 ];
 
-export function FailedList({ module, tick, retryLabel, retry, onDone }: Readonly<{
-  module: 'payouts' | 'withdrawals' | 'transfers'; tick: number; retryLabel: string; retry: (r: PortalRecord) => Promise<unknown>; onDone: () => void;
+export function FailedList({ module, tick, retryLabel, retry, other, onDone }: Readonly<{
+  module: 'payouts' | 'withdrawals' | 'transfers'; tick: number; retryLabel: string; retry: (r: PortalRecord) => Promise<unknown>; other?: { label: string; act: (r: PortalRecord) => void }; onDone: () => void;
 }>) {
   const manager = useManager();
   const confirm = useConfirm();
@@ -30,6 +31,11 @@ export function FailedList({ module, tick, retryLabel, retry, onDone }: Readonly
   };
   return (
     <Queue title="Failed" module={module} status="failed" columns={COLUMNS} empty="Nothing failed." tick={tick}
-      action={(r) => manager && <Button size="small" onClick={() => void again(r)}>{retryLabel}</Button>} />
+      action={(r) => manager && (
+        <Stack direction="row" spacing={1} sx={{ justifyContent: 'flex-end' }}>
+          {other && <Button size="small" color="inherit" onClick={() => other.act(r)}>{other.label}</Button>}
+          <Button size="small" onClick={() => void again(r)}>{retryLabel}</Button>
+        </Stack>
+      )} />
   );
 }

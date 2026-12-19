@@ -1,5 +1,5 @@
 /** Tasks: what waits for the person who looks, with the post or profile it is about, and everybody's under the second tab. */
-import { FormDialog, formatDate, FormText, listQuery, moduleApi, ModuleSection, notifySuccess, notifyWarning, sectionPath, useApi, usePortal, useSchemaForm, withQuery, type PortalRecord } from '@dashapp/platform-ui';
+import { FormDialog, formatDate, FormText, listQuery, moduleApi, ModuleSection, notifySuccess, notifyWarning, SectionHeader, sectionPath, useApi, usePortal, useSchemaForm, withQuery, type PortalRecord } from '@dashapp/platform-ui';
 import Box from '@mui/material/Box';
 import Button from '@mui/material/Button';
 import Checkbox from '@mui/material/Checkbox';
@@ -22,11 +22,12 @@ export function Tasks({ title }: Readonly<{ title: string }>) {
   const me = session.user.email;
   return (
     <Stack spacing={2}>
+      <SectionHeader title={title} description={module.description} />
       <Tabs value={tab} onChange={(_, v: string) => setTab(v)} aria-label="Whose tasks">
         <Tab value="mine" label="My tasks" />
         <Tab value="all" label="All tasks" />
       </Tabs>
-      {tab === 'all' ? <ModuleSection module={module} title={title} /> : (
+      {tab === 'all' ? <ModuleSection module={module} title="All tasks" /> : (
         <OpenTasks filters={{ status: 'open' }} assignee={me} empty="Nothing waits for you. A task given to you shows up here." />
       )}
     </Stack>

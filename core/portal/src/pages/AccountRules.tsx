@@ -1,13 +1,14 @@
 import { Alert, Box, Button, Card, CardContent, Chip, FormControlLabel, Skeleton, Stack, Switch, TextField, Typography } from '@mui/material';
 import { Controller } from 'react-hook-form';
 import type { DeletionList } from '../../server/account/deletion.ts';
-import { policySchema, type PolicyInput } from '../../server/account/schemas.ts';
+import type { PolicyInput } from '../../server/account/schemas.ts';
 import { api, useApi } from '../api.ts';
 import { BackLink } from '../components/account/BackLink.tsx';
 import { useAccountForm } from '../components/account/useAccountForm.ts';
 import { FormError } from '../components/login/fields.tsx';
 import { Page } from '../components/Page.tsx';
 import { formatDate, formatDateTime } from '../dates.tsx';
+import { policyForm } from '../forms/account.ts';
 
 const STATUS = {
   waiting: { label: 'Waiting', color: 'warning' }, working: { label: 'Being deleted', color: 'warning' }, blocked: { label: 'Held back', color: 'error' },
@@ -30,9 +31,14 @@ export function AccountRulesPage() {
 }
 
 function PolicyForm({ policy, onSaved }: Readonly<{ policy: PolicyInput; onSaved: (policy: PolicyInput) => void }>) {
-  const form = useAccountForm<PolicyInput>(policySchema, policy, async (values) => onSaved(await api<PolicyInput>('/platform/accounts/policy', { method: 'PUT', body: values })));
+  const form = useAccountForm<PolicyInput>(policyForm, policy, async (values) => onSaved(await api<PolicyInput>('/platform/accounts/policy', { method: 'PUT', body: values })));
   const on = form.form.watch('deletionOn');
   const numbers = (name: 'minAge' | 'deletionDays', hint: string) => ({ ...form.form.register(name, { valueAsNumber: true }), type: 'number', error: !!form.errorOf(name), helperText: form.errorOf(name) ?? hint });
+  // Switching off hides the waiting days: a wrong number there would stop the form without being seen.
+  const toggle = (next: boolean, change: (value: boolean) => void) => {
+    change(next);
+    if (!next) void form.form.trigger('deletionDays').then((fine) => fine || form.form.resetField('deletionDays'));
+  };
   return (
     <Card>
       <CardContent>
@@ -46,7 +52,7 @@ function PolicyForm({ policy, onSaved }: Readonly<{ policy: PolicyInput; onSaved
             <TextField label="Version" placeholder="2026-01" slotProps={{ inputLabel: { shrink: true } }} {...form.field('termsVersion', 'Change it when the text changes: everyone is asked again.')} />
             <Typography variant="h6" component="h3">Deleting an account</Typography>
             <Controller control={form.form.control} name="deletionOn" render={({ field }) => (
-              <FormControlLabel control={<Switch checked={field.value} onChange={field.onChange} onBlur={field.onBlur} name={field.name} />} label="People can delete their own account" sx={{ minHeight: 44 }} />
+              <FormControlLabel control={<Switch checked={field.value} onChange={(event) => toggle(event.target.checked, field.onChange)} onBlur={field.onBlur} name={field.name} />} label="People can delete their own account" sx={{ minHeight: 44 }} />
             )} />
             {on && <TextField label="Waiting days" {...numbers('deletionDays', 'They can change their mind until then. We remind them 3 days before.')} />}
             <FormError>{form.problem}</FormError>

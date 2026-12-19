@@ -83,6 +83,12 @@ const STATUS: Record<string, { label: string; tone: Tone }> = {
   'in-progress': { label: 'In progress', tone: 'info' },
   open: { label: 'Open', tone: 'warn' },
   done: { label: 'Done', tone: 'good' },
+  resolved: { label: 'Resolved', tone: 'good' },
+  closed: { label: 'Closed', tone: 'neutral' },
+  sent: { label: 'To sign', tone: 'warn' },
+  opened: { label: 'To sign', tone: 'warn' },
+  signed: { label: 'Signed', tone: 'good' },
+  expired: { label: 'Too late', tone: 'bad' },
 };
 
 export function Status({ value, rejected = 'Declined' }: Readonly<{ value: unknown; rejected?: string }>) {

@@ -1,6 +1,7 @@
 /** Starts an exit, and moves one to another stage. */
 import { dates, FormAutocomplete, FormDate, FormDialog, FormSelect, FormSwitch, FormText, useChoices, useSchemaForm } from '@dashapp/platform-ui';
 import { num, text, type Rec } from '../api.ts';
+import { tellAccess } from '../people/access.ts';
 import { peopleOptions, Row } from '../common.tsx';
 import { moveExit, moveSchema, stageName, startExit, startSchema, WITHDRAWN, type Exit } from './api.ts';
 
@@ -41,8 +42,12 @@ export function MoveDialog({ org, exit, stage, people, onClose, onDone }: MovePr
   const approving = stage === 'approved' && !exit.lastDay;
   const form = useSchemaForm(moveSchema(stage, exit, reports > 0), {
     // The notice period gives the last working day, until someone chooses another one.
-    defaultValues: { note: '', exitDate: dates.addDays(exit.resignedOn, num(person, 'noticePeriodDays') ?? 0), eligibleForRehire: true, handOverTo: '' },
-    onSubmit: async (values) => onDone(await moveExit(org, exit, { stage, ...values })),
+    defaultValues: { note: '', exitDate: dates.addDays(exit.resignedOn, num(person, 'noticePeriodDays') ?? 0), eligibleForRehire: true, handOverTo: '', removeAccess: true },
+    onSubmit: async (values) => {
+      const moved = await moveExit(org, exit, { stage, ...values });
+      tellAccess(moved);
+      onDone(moved);
+    },
   });
   const withdrawing = stage === WITHDRAWN;
   return (
@@ -55,6 +60,7 @@ export function MoveDialog({ org, exit, stage, people, onClose, onDone }: MovePr
           <FormDate name="exitDate" label="Last working day" required min={exit.resignedOn} hint="Worked out from the notice period. A day before today ends the employment now." />
           {reports > 0 && <FormAutocomplete name="handOverTo" label="Their reports go to" required options={peopleOptions(others)} hint={`Direct reports of ${exit.employeeName}: ${reports}.`} />}
           <FormSwitch name="eligibleForRehire" label="Can be hired again" />
+          <FormSwitch name="removeAccess" label="Ask Admin to remove their account" hint="On the last working day. Admin decides." />
         </>
       )}
       <FormText name="note" label={withdrawing ? 'Why they stay' : 'Note'} required={withdrawing} multiline minRows={2} />

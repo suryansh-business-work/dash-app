@@ -53,6 +53,22 @@ pub fn mongodb_uri() -> String {
     })
 }
 
+/// The text of an answer without its random ids. Ask this one whether some digits leaked: an id can have any four digits
+/// in it by chance.
+pub fn said(answer: &Value) -> String {
+    let text = answer.to_string();
+    let mut out = String::with_capacity(text.len());
+    for word in text.split_inclusive(|c: char| !c.is_ascii_hexdigit()) {
+        let id = word.trim_end_matches(|c: char| !c.is_ascii_hexdigit());
+        out += if id.len() >= 24 {
+            &word[id.len()..]
+        } else {
+            word
+        };
+    }
+    out
+}
+
 /// `superadmin.org.upserted` for organization `slug`.
 pub fn org_event(slug: &str, version: i64, name: &str) -> Envelope {
     Envelope::new(
@@ -573,5 +589,21 @@ impl McpClient {
             return Err(text.to_owned());
         }
         Ok(serde_json::from_str(text).unwrap_or_else(|_| Value::String(text.to_owned())))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn ids_are_not_what_an_answer_says() {
+        let answer = json!({ "id": "2d0297bd306c4bd9bedd86ae5901214c", "bank": "50100123459012" });
+        let text = said(&answer);
+        assert!(
+            text.contains(r#""id":"""#) && text.contains(r#""bank":"50100123459012""#),
+            "{text}"
+        );
+        assert!(!said(&json!(["2d0297bd306c4bd9bedd86ae5901214c"])).contains("9012"));
     }
 }

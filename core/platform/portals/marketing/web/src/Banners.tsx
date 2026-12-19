@@ -4,7 +4,7 @@
  * JSON in `design` so it can be opened and changed later.
  */
 import {
-  fileUrl, FormDialog, FormSelect, FormText, listQuery, moduleApi, SectionHeader, uploadFile, useApi, usePortal, useSchemaForm, withQuery,
+  fileUrl, FormDialog, FormSelect, FormText, listQuery, moduleApi, SectionHeader, uploadFile, useApi, useParam, usePortal, useSchemaForm, withQuery,
   type FileValue, type PortalRecord,
 } from '@dashapp/platform-ui';
 import Box from '@mui/material/Box';
@@ -14,6 +14,7 @@ import Stack from '@mui/material/Stack';
 import Typography from '@mui/material/Typography';
 import { useMemo, useState } from 'react';
 import { createRecord, deleteRecord, str, updateRecord, type Page } from './api.ts';
+import { BannerDrawer } from './BannerDrawer.tsx';
 import { choices, Empty, Loading, Problem, Status } from './common.tsx';
 import { bannerSchema, SIZES } from './schemas.ts';
 
@@ -112,6 +113,7 @@ export function Banners({ title }: Readonly<{ title: string }>) {
     () => (mediaList.data?.items ?? []).map((m) => ({ id: m.id, name: str(m.values.name), kind: str(m.values.kind), file: asFile(m.values.file) })).filter(isImage),
     [mediaList.data],
   );
+  const [opened, setOpened] = useParam('banner');
   const [editing, setEditing] = useState<PortalRecord | 'new' | null>(null);
   const [removing, setRemoving] = useState<PortalRecord | null>(null);
 
@@ -143,7 +145,8 @@ export function Banners({ title }: Readonly<{ title: string }>) {
                   <Status value={r.values.status} />
                   <Typography variant="caption" color="text.secondary">{size.label} {size.width}×{size.height}</Typography>
                 </Stack>
-                <Stack direction="row" spacing={1} sx={{ mt: 1 }}>
+                <Stack direction="row" sx={{ mt: 1, flexWrap: 'wrap' }}>
+                  <Button size="small" aria-label={`Open ${str(r.values.name)}`} onClick={() => setOpened(r.id)}>Open</Button>
                   <Button size="small" onClick={() => setEditing(r)}>Edit</Button>
                   {image && <Button size="small" component="a" href={fileUrl(org.slug, image.id)} download={`${str(r.values.name) || 'banner'}.png`}>Download</Button>}
                   <Button size="small" color="error" onClick={() => setRemoving(r)}>Delete</Button>
@@ -153,6 +156,7 @@ export function Banners({ title }: Readonly<{ title: string }>) {
           })}
         </Box>
       )}
+      {opened && !editing && <BannerDrawer id={opened} onClose={() => setOpened(null)} onEdit={setEditing} />}
       {editing && (
         <Editor
           banner={editing === 'new' ? null : editing}

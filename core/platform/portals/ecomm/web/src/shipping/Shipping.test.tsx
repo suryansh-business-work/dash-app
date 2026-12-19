@@ -14,7 +14,7 @@ describe('parcels that need somebody', () => {
   const BOOK = `POST ${SHOP}/shipping/book`;
   const step = (id: string, what: string) => `POST ${SHOP}/orders/${id}/parcel/${what}`;
   const need = (id: string, change: Partial<Need> = {}): Need => ({
-    id, number: `ORD-${id}`, customerName: 'Asha Rao', phone: '98765', city: 'Pune', total: 190, payOnDelivery: true, orderStatus: 'shipped', case: 'delivery', status: 'failed-delivery', text: 'Nobody home', error: '',
+    id, order: id, n: 1, number: `ORD-${id}`, customerName: 'Asha Rao', phone: '98765', city: 'Pune', total: 190, payOnDelivery: true, orderStatus: 'shipped', case: 'delivery', status: 'failed-delivery', text: 'Nobody home', error: '',
     courier: 'Steady', awb: 'AWB1', trackingUrl: 'https://track.example/1', since: Date.parse(AT), waiting: null, ...change,
   });
   const needs = (...items: Need[]): Needs => ({ ...page(items), counts: { booking: 1, pickup: 0, delivery: 7, back: 0 } });
@@ -45,6 +45,7 @@ describe('parcels that need somebody', () => {
     click('Try again', box);
     expect(await screen.findByText('The courier was asked to try again.')).toBeInTheDocument();
     expect(api.to(step('1', 'retry'))[0]!.body).toEqual({ date: '2026-12-21', note: 'Gate 3' });
+    expect(api.to(step('1', 'retry'))[0]!.query.get('n')).toBe('1');
     await waitFor(() => expect(api.to(GET)).toHaveLength(2));
     await gone();
     click('Bring it back: ORD-1');
@@ -76,7 +77,7 @@ describe('parcels that need somebody', () => {
     const sure = await dialog();
     expect(within(sure).getByText(/for these 2 orders\?/)).toBeInTheDocument();
     click('Book the courier again', sure);
-    expect(await screen.findByText('Couriers were asked for 2 orders. They answer in a moment.')).toBeInTheDocument();
+    expect(await screen.findByText('Couriers were asked for 2 parcels. They answer in a moment.')).toBeInTheDocument();
     expect(api.to(BOOK)[1]!.body).toEqual({ orders: ['1', '2'] });
     await gone();
     fireEvent.click(await screen.findByRole('checkbox', { name: 'Select ORD-1' }));

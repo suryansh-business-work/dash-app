@@ -10,6 +10,7 @@ use mongodb::bson::{Bson, DateTime, Document, doc};
 use mongodb::options::IndexOptions;
 use mongodb::{Database, IndexModel};
 use std::collections::{HashMap, HashSet};
+use std::time::Duration;
 
 pub const EVENTS: &str = "_product_events";
 pub const SESSIONS: &str = "_product_sessions";
@@ -32,6 +33,16 @@ pub fn index(keys: Document, unique: bool) -> IndexModel {
     IndexModel::builder()
         .keys(keys)
         .options(IndexOptions::builder().unique(unique).build())
+        .build()
+}
+
+/// Documents go by themselves this long after their `field`.
+pub fn gone_after(field: &str, kept: Duration) -> IndexModel {
+    let mut keys = Document::new();
+    keys.insert(field, 1);
+    IndexModel::builder()
+        .keys(keys)
+        .options(IndexOptions::builder().expire_after(kept).build())
         .build()
 }
 
@@ -75,6 +86,14 @@ pub async fn ensure_indexes(db: &Database) -> Result<(), mongodb::error::Error> 
     crate::activity::ensure_indexes(db).await?;
     crate::worktime::ensure_indexes(db).await?;
     crate::dashboards::ensure_indexes(db).await?;
+    crate::team_targets::ensure_indexes(db).await?;
+    crate::planner::ensure_indexes(db).await?;
+    crate::known::ensure_indexes(db).await?;
+    crate::jobs::ensure_indexes(db).await?;
+    crate::storage::ensure_indexes(db).await?;
+    crate::installs::ensure_indexes(db).await?;
+    crate::facts::ensure_indexes(db).await?;
+    crate::link_clicks::ensure_indexes(db).await?;
     coll(db, crate::history::VERSIONS)
         .create_index(index(doc! { "orgId": 1, "version": 1 }, true))
         .await?;

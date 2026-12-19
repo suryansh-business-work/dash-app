@@ -31,7 +31,8 @@ export type RowAction =
   | 'status'
   | 'models'
   | 'rates'
-  | 'mail';
+  | 'mail'
+  | 'social';
 
 /** The menu's extra lines, each for providers that can do it. */
 const EXTRAS: { action: RowAction; label: string; needs: Ability[] }[] = [
@@ -44,9 +45,14 @@ const EXTRAS: { action: RowAction; label: string; needs: Ability[] }[] = [
   { action: 'balance', label: 'Check credit', needs: ['balance'] },
   { action: 'records', label: 'Call records', needs: ['records'] },
   { action: 'mail', label: 'Read new mail now', needs: ['mail'] },
+  { action: 'social', label: 'Read the account now', needs: ['social'] },
   { action: 'status', label: 'Ask what was delivered', needs: ['status'] },
-  { action: 'webhooks', label: 'Webhook log', needs: ['messages', 'reports'] },
+  { action: 'webhooks', label: 'Webhook log', needs: ['messages', 'reports', 'hooks'] },
 ];
+
+/** The setting that has to be on before a line of the menu does something. */
+const NEEDS_ON: Partial<Record<RowAction, string[]>> = { mail: ['read_mail'], social: ['read_social', 'direct_messages', 'read_mentions'] };
+const switchedOn = (c: Connection, action: RowAction) => !NEEDS_ON[action] || NEEDS_ON[action].some((k) => c.config[k] === 'yes');
 
 const STATUS: Record<Connection['status'], { label: string; color: 'success' | 'warning' | 'error' }> = {
   connected: { label: 'Connected', color: 'success' },
@@ -77,6 +83,7 @@ export const creditText = (b: { amount: number; currency: string }): string => (
 /** What its provider posts to us. */
 export function receives(p: Provider): string {
   if (p.category === 'payments') return 'Receive payment news';
+  if (p.can?.includes('hooks')) return 'Receive comments and chats';
   return p.can?.includes('messages') ? 'Receive messages and reports' : 'Receive reports';
 }
 
@@ -127,6 +134,7 @@ export function ConnectionRow({ c, provider, canManage, busy, act }: Readonly<{ 
           {c.portals.length > 0 ? ` · ${count(c.portals.length, 'portal')}` : ' · every portal'}
           {c.templates && ` · ${count(c.templates.count, 'template')}`}
           {c.mail && (c.mail.error ? ' · inbox not read' : ' · inbox read every 2 minutes')}
+          {c.social && (c.social.error ? ` · not fully read: ${c.social.error}` : ' · read by itself')}
           {c.balance && ` · ${creditText(c.balance)} left`}
           {detail && c.status !== 'connected' && ` · ${detail}`}
         </Typography>
@@ -168,8 +176,8 @@ export function ConnectionRow({ c, provider, canManage, busy, act }: Readonly<{ 
             <MenuItem onClick={pick('edit')}>Edit</MenuItem>
             {!c.isDefault && <MenuItem onClick={pick('default')}>Make default</MenuItem>}
             {primary && <MenuItem onClick={pick(primary.action)}>{primary.label}</MenuItem>}
-            {can('messages', 'reports') && <MenuItem onClick={pick('receive')}>{receives(provider)}</MenuItem>}
-            {EXTRAS.filter((e) => can(...e.needs) && (e.action !== 'mail' || c.config.read_mail === 'yes')).map((e) => (
+            {can('messages', 'reports', 'hooks') && <MenuItem onClick={pick('receive')}>{receives(provider)}</MenuItem>}
+            {EXTRAS.filter((e) => can(...e.needs) && switchedOn(c, e.action)).map((e) => (
               <MenuItem key={e.action} onClick={pick(e.action)}>
                 {e.label}
               </MenuItem>

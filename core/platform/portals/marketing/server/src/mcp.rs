@@ -343,7 +343,7 @@ fn writes() -> Vec<McpTool> {
         ),
         McpTool::write(
             "launch_campaign",
-            "Launches a planned email or WhatsApp campaign: now, or at its send time. Messages to real people cannot be taken back: show the user the audience check and the preview first.",
+            "Launches a planned email or WhatsApp campaign: now, or at its send time. A social campaign puts its posts on their way, each at its time. Messages to real people cannot be taken back: show the user the audience check and the preview first.",
             |c: ToolCall, a: CampaignId| async move {
                 campaigns::launch(&c.state.records, &c.org, &c.state.cfg.public_origin, &a.campaign_id, &c.actor.email).await
             },
@@ -386,7 +386,7 @@ fn writes() -> Vec<McpTool> {
         .confirmed(),
         McpTool::write(
             "decide_approval",
-            "Approves, rejects or asks for changes to a social post or campaign. Approving a campaign launches it; approving a post schedules or publishes it.",
+            "Approves, rejects or asks for changes to a social post, campaign, website campaign or answer of the social inbox. Approving a campaign launches it, a website campaign goes on the website, an answer is sent, a post is scheduled or published.",
             |c: ToolCall, a: DecideArgs| async move {
                 crate::api_social::settle(&c.state.records, &c.org, &c.state.cfg.public_origin, &a.approval_id, &a.decision, &a.note, &c.actor.email).await
             },

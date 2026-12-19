@@ -50,6 +50,8 @@ describe('Hiring with settings left at their defaults', () => {
     await userEvent.type(screen.getByLabelText('Work location'), 'Remote');
     setDate(screen.getByLabelText(/Date of joining/), '2026-12-01');
     await userEvent.click(screen.getByRole('button', { name: 'Next' }));
+    await screen.findByRole('checkbox', { name: 'Ask Admin for an account' });
+    await userEvent.click(screen.getByRole('button', { name: 'Next' }));
 
     expect(await screen.findByLabelText('Currency')).toHaveValue('INR');
     expect(screen.queryByRole('button', { name: 'Apply salary template' })).not.toBeInTheDocument();
@@ -100,6 +102,8 @@ describe('Hiring a candidate', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Next' }));
     expect(await screen.findByLabelText(/Job title/)).toHaveValue('Designer');
     setDate(screen.getByLabelText(/Date of joining/), '2026-12-01');
+    await userEvent.click(screen.getByRole('button', { name: 'Next' }));
+    await screen.findByRole('checkbox', { name: 'Ask Admin for an account' });
     await userEvent.click(screen.getByRole('button', { name: 'Next' }));
     await userEvent.click(await screen.findByRole('checkbox', { name: 'Add pay now' }));
     await userEvent.click(screen.getByRole('button', { name: 'Next' }));
@@ -221,7 +225,7 @@ describe('Profile dialogs', () => {
     await save('Rehire');
     await vi.waitFor(() => expect(api.to(`POST ${HR}/employees/e1/rehire`)).toHaveLength(1));
     expect(api.to(`POST ${HR}/employees/e1/rehire`)[0]!.body).toEqual({
-      joinDate: '2020-01-01', jobTitle: 'Engineer', department: '', location: '', managerId: '', employmentType: 'full-time', noticePeriodDays: 30, reason: 'Coming back',
+      joinDate: '2020-01-01', jobTitle: 'Engineer', department: '', location: '', managerId: '', employmentType: 'full-time', noticePeriodDays: 30, reason: 'Coming back', restoreAccess: true,
     });
   });
 
@@ -295,7 +299,7 @@ describe('Profile dialogs', () => {
     expect(within(dialog()).getByText('Say more')).toBeInTheDocument();
     expect(api.to(`POST ${HR}/employees/e1/rehire`)[0]!.body).toEqual({
       joinDate: '2026-12-01', jobTitle: 'Engineer', department: 'Tech', location: '', managerId: 'e2', employmentType: 'full-time', probationEndDate: '2027-03-01', noticePeriodDays: 30,
-      reason: 'Coming back',
+      reason: 'Coming back', restoreAccess: true,
     });
     unmount();
     api.set(`GET ${HR}/employees/e1/profile`, profile(exited('e9')));

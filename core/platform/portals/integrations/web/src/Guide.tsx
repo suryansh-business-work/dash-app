@@ -18,6 +18,11 @@ const FLOWS = [
     how: 'Set a post to Queued. It is published to the chosen network and the post link is saved on it.',
   },
   {
+    portal: 'Marketing',
+    what: 'Comments, chats and followers',
+    how: 'Switch on Read figures and comments, Direct messages or Mentions on a social connection and authorize it again. Facebook and Instagram can also post news at once: More → Receive comments and chats.',
+  },
+  {
     portal: 'Any portal',
     what: 'Incoming email',
     how: 'Switch on Read incoming email on a Gmail or Microsoft 365 connection and authorize it again. Portals then hear of each new mail in its inbox.',

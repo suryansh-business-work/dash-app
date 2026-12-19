@@ -6,7 +6,7 @@ use crate::error::{ApiError, ApiResult};
 use base64::Engine;
 use futures::TryStreamExt;
 use mongodb::Database;
-use mongodb::bson::{Binary, Bson, Document, doc, spec::BinarySubtype};
+use mongodb::bson::{Binary, Bson, DateTime, Document, doc, spec::BinarySubtype};
 use mongodb::error::{Error, ErrorKind, WriteFailure};
 use serde::Serialize;
 use serde_json::Value;
@@ -119,6 +119,15 @@ pub async fn delete_org(db: &Database, slug: &str) -> Result<(), Error> {
 
 /// `superadmin.member.upserted`
 pub async fn apply_member(db: &Database, data: &Value) -> Result<(), String> {
+    apply_member_told(db, data, DateTime::now()).await
+}
+
+/// [`apply_member`], said at `told`.
+pub(crate) async fn apply_member_told(
+    db: &Database,
+    data: &Value,
+    told: DateTime,
+) -> Result<(), String> {
     let org = str_field(data, "org")?;
     let email = str_field(data, "email")?.to_lowercase();
     let role = str_field(data, "role")?;
@@ -139,8 +148,9 @@ pub async fn apply_member(db: &Database, data: &Value) -> Result<(), String> {
                 .collect()
         })
         .unwrap_or_default();
-    let set =
-        doc! { "org": org, "email": &email, "role": role, "portals": portals, "version": version };
+    let set = doc! {
+        "org": org, "email": &email, "role": role, "portals": portals, "version": version, "toldAt": told,
+    };
     upsert_versioned(db, MEMBERS, &format!("{org}|{email}"), version, set)
         .await
         .map_err(|e| e.to_string())
@@ -148,8 +158,20 @@ pub async fn apply_member(db: &Database, data: &Value) -> Result<(), String> {
 
 /// `superadmin.member.removed`
 pub async fn remove_member(db: &Database, org: &str, email: &str) -> Result<(), Error> {
+    remove_member_told(db, org, email, DateTime::now()).await
+}
+
+/// [`remove_member`], said at `told`: somebody invited again after that stays.
+pub(crate) async fn remove_member_told(
+    db: &Database,
+    org: &str,
+    email: &str,
+    told: DateTime,
+) -> Result<(), Error> {
     db.collection::<Document>(MEMBERS)
-        .delete_one(doc! { "_id": format!("{org}|{}", email.to_lowercase()) })
+        .delete_one(doc! {
+            "_id": format!("{org}|{}", email.to_lowercase()), "toldAt": { "$not": { "$gt": told } },
+        })
         .await
         .map(|_| ())
 }

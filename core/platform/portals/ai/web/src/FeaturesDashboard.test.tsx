@@ -76,7 +76,7 @@ describe('AI features dashboard', () => {
     await userEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Close' }));
     expect(api.to(`GET ${API}/calls`)[0]?.query.get('feature')).toBe('f1');
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
-    await userEvent.click(screen.getByRole('button', { name: 'Back to all features' }));
+    await userEvent.click(await screen.findByRole('button', { name: 'Back to all features' }));
     expect(await screen.findByRole('table', { name: 'Features' })).toBeInTheDocument();
   });
 

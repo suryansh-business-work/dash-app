@@ -8,6 +8,7 @@ import { agree, readPolicy, savePolicy, signUpRules } from './policy.ts';
 import { exportMyData, getPrivacy } from './privacy.ts';
 import { listDevices, signOutDevice, signOutEverywhere, signOutOthers } from './sessions.ts';
 import { finishSignIn, issueAppToken, sendSignInCode, signIn } from './signIn.ts';
+import { confirmSignUp, resendSignUpCode, signUp } from './signUp.ts';
 import { confirmApp, confirmMessage, getTwoFactor, renewRecovery, sendConfirmCode, startApp, startMessage, turnOff } from './twoFactor.ts';
 
 const ORG = '([a-z0-9][a-z0-9-]{0,38}[a-z0-9])';
@@ -19,6 +20,9 @@ export const accountRoutes: Route[] = [
   { method: 'POST', pattern: /^\/api\/auth\/two-factor$/, public: true, handler: async ({ req, res, body }) => finishSignIn(req, res, body) },
   { method: 'POST', pattern: /^\/api\/auth\/two-factor\/send$/, public: true, handler: async ({ body }) => sendSignInCode(body) },
   { method: 'POST', pattern: /^\/api\/auth\/token$/, public: true, handler: async ({ req, body }) => issueAppToken(req, body) },
+  { method: 'POST', pattern: /^\/api\/auth\/signup$/, public: true, handler: async ({ req, res, body }) => signUp(req, res, body) },
+  { method: 'POST', pattern: /^\/api\/auth\/signup\/send$/, public: true, handler: async ({ req, body }) => resendSignUpCode(req, body) },
+  { method: 'POST', pattern: /^\/api\/auth\/signup\/confirm$/, public: true, handler: async ({ req, res, body }) => confirmSignUp(req, res, body) },
   { method: 'GET', pattern: /^\/api\/auth\/signup-rules$/, public: true, handler: async () => signUpRules() },
 
   { ...own, method: 'GET', pattern: /^\/api\/profile\/two-factor$/, handler: async ({ req }) => getTwoFactor(req) },

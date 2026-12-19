@@ -44,7 +44,7 @@ it('can change a verdict back, or leave it', async () => {
   const dialog = () => within(screen.getByRole('dialog', { name: 'Was it right?' }));
   await userEvent.click(dialog().getByRole('button', { name: 'Cancel' }));
   await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Was it right?' })).not.toBeInTheDocument());
-  await userEvent.click(screen.getByRole('button', { name: 'Was it right?' }));
+  await userEvent.click(await screen.findByRole('button', { name: 'Was it right?' }));
   await pick('Better', 'maybe');
   await userEvent.click(dialog().getByRole('radio', { name: 'Right' }));
   await userEvent.click(dialog().getByRole('button', { name: 'Save' }));

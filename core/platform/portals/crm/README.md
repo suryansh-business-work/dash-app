@@ -130,8 +130,11 @@ from a copy of the shared stages, and can go back to them.
 | `GET calendar`, `GET/POST reminders`, `PUT/DELETE reminders/:id`, `POST reminders/:id/toggle` | Reminders (`from`, `to`, `status`, `entityType`, `lead`): the calendar adds every lead's next follow-up (read-only, id `f-<lead>`); a reminder without a lead is general. |
 | `GET/POST leads/:id/media`, `PUT/DELETE leads/:id/media/:item` | Logos & Images: two groups (logo ≤10, image ≤50, PNG/JPEG/GIF/WebP ≤8 MB); upload and replace go through the engine media routes; add by file id or URL; rename or move; removed with the lead. |
 | `GET/POST/DELETE leads/:id/ai`, `GET leads/:id/ai/context`, `POST leads/:id/ai/:message/actions/:action` | Ask AI: one thread per lead and user (prompt `crm.lead_assistant`, last 20 turns, per-source budgets), up to 3 proposals (email draft, create or update a reminder) marked done or dismissed. |
-| `GET leads/:id/social`, `GET leads/:id/social/:thread`, `GET leads/:id/form-responses` | Social chats and form responses mirrored from the marketing inbox, website forms and website campaign forms events, matched by marketing lead, handle, phone or email. Read only. |
+| `GET leads/:id/social`, `GET leads/:id/social/:thread`, `GET leads/:id/form-responses` | Social chats (and, in `passedOn`, the chats Marketing passed on) and form responses mirrored from the marketing inbox, website forms and website campaign forms events, matched by marketing lead, handle, phone or email. Read only. |
 | `GET/POST leads/:id/surveys`, `POST leads/:id/surveys/link`, `POST survey-entries/:entry/revoke`, `DELETE survey-entries/:entry`, `GET/POST surveys`, `PUT/DELETE surveys/:id` | Lead surveys: fill manually, a one-use public link (`/s/<token>`, shown once), revoke, delete; survey settings (Settings → Lead surveys) for owners and admins. |
+| `PUT/DELETE surveys/:id/share` | One link to a survey for everybody (`mode` `anonymous` or `verified`, `thanks`), and stopping it. Owners and admins. See Open surveys. |
+| `GET survey-dashboard`, `GET surveys/:id/insights` | What the open links brought in for a period (`range` today, week, month, year, all or custom with `from`/`to`, `utcOffset`): the funnel, sources, devices, the trend; for one survey also where people stop and each question's numbers. |
+| `GET surveys/:id/responses`, `DELETE survey-responses/:id` | The responses (`state` done, waiting or started, part of an `email`, `page`, 25 a page); erasing one, on its lead too (owners and admins). |
 | `GET/POST leads/:id/website-pages`, `POST website-pages/:page/fetch`, `DELETE website-pages/:page` | Website pages: discover from the sitemap or the homepage links (same site only, 1–200), read a page as text (≤50 000 chars) for Ask AI. |
 | `GET my-activity` | Your recent activity (`from`, `to`, `utcOffset`; at most 731 days): the calls the signed-in person placed and to how many people, the stages they moved, the manual logs they added, edited and deleted, per day (≤62 days) or month. Only ever their own. |
 | `GET home`, `GET leads-dashboard`, `GET lead-funnel`, `POST lead-funnel/insights` | CRM home (range `today`…`custom` with `from`/`to` and `tz`), the leads dashboard (type, dates, source, city, assignee, priority) and the funnel with stale, win rate, expected wins and the bottleneck; insights are AI advice (prompt `crm.funnel.insights`). |
@@ -155,10 +158,27 @@ Read: `crm_search_leads`, `crm_get_lead`, `crm_lead_status`, `crm_list_staff`, `
 Lead page read: `crm_get_lead_detail`, `crm_lead_campaigns`, `crm_list_lead_notes`, `crm_list_communications`, `crm_get_communication`, `crm_lead_email_options`, `crm_render_template`, `crm_call_setup`, `crm_call_status`, `crm_active_call` (`crm_get_lead` also answers the page under `detail`).
 Lead page write: `crm_add_lead_note`, `crm_update_lead_note`, `crm_request_transcript`, `crm_save_call_transcript`, `crm_summarize_communication`, `crm_control_call`; also `confirm: true`: `crm_delete_lead_note`, `crm_send_lead_email`, `crm_start_call`.
 Write (with a reason): `crm_create_lead`, `crm_update_lead`, `crm_assign_lead`, `crm_recalculate_scores`, `crm_save_custom_field`, `crm_reorder_custom_fields`, `crm_set_lead_custom_values`, `crm_save_lead_form`; also `confirm: true`: `crm_move_lead_stage`, `crm_save_stages`, `crm_share_stages`, `crm_delete_lead`, `crm_delete_custom_field`, `crm_replace_lead_choice`, `crm_save_incoming_mail` (owners and admins).
-Lead tabs read: `crm_calendar`, `crm_list_reminders`, `crm_list_lead_media`, `crm_lead_context`, `crm_lead_ai_thread`, `crm_lead_social_threads`, `crm_lead_social_thread`, `crm_lead_form_responses`, `crm_list_surveys`, `crm_list_lead_surveys`, `crm_list_website_pages`.
-Lead tabs write (with a reason): `crm_create_reminder`, `crm_update_reminder`, `crm_toggle_reminder`, `crm_add_lead_media`, `crm_update_lead_media`, `crm_ask_lead_ai`, `crm_set_lead_ai_action_status`, `crm_save_survey`, `crm_save_survey_response`, `crm_revoke_survey_link`, `crm_scrape_website`, `crm_fetch_page_content`; also `confirm: true`: `crm_delete_reminder`, `crm_delete_lead_media`, `crm_clear_lead_ai`, `crm_create_survey_link`, `crm_delete_survey_entry`, `crm_delete_website_page`.
+Lead tabs read: `crm_calendar`, `crm_list_reminders`, `crm_list_lead_media`, `crm_lead_context`, `crm_lead_ai_thread`, `crm_lead_social_threads`, `crm_lead_social_thread`, `crm_lead_form_responses`, `crm_list_surveys`, `crm_list_lead_surveys`, `crm_survey_dashboard`, `crm_survey_insights`, `crm_list_survey_responses`, `crm_list_website_pages`.
+Lead tabs write (with a reason): `crm_create_reminder`, `crm_update_reminder`, `crm_toggle_reminder`, `crm_add_lead_media`, `crm_update_lead_media`, `crm_ask_lead_ai`, `crm_set_lead_ai_action_status`, `crm_save_survey`, `crm_save_survey_response`, `crm_revoke_survey_link`, `crm_scrape_website`, `crm_fetch_page_content`; also `confirm: true`: `crm_delete_reminder`, `crm_delete_lead_media`, `crm_clear_lead_ai`, `crm_create_survey_link`, `crm_delete_survey_entry`, `crm_share_survey`, `crm_stop_survey`, `crm_delete_survey_response`, `crm_delete_website_page`.
 Reports and audience read: `crm_home_summary`, `crm_my_activity`, `crm_leads_dashboard`, `crm_lead_funnel`, `crm_lead_funnel_insights`, `crm_audience_stats`, `crm_audience_fields`, `crm_count_audience`, `crm_list_audience`, `crm_export_audience`, `crm_list_lists`, `crm_ai_filter`, `crm_ai_suggest_lists`, `crm_get_broadcast`, `crm_preview_broadcast`, `crm_broadcast_recipients`, `crm_get_safety`, `crm_write_broadcast_message`, `crm_lead_import_fields`, `crm_export_leads`, `crm_parse_leads_from_text`.
 Audience, bulk sends and import write (with a reason): `crm_save_list`, `crm_bulk_update_leads`, `crm_audience_insight`, `crm_start_ai_tagging`, `crm_set_recipient_outcome`, `crm_save_safety`, `crm_pause_all_broadcasts`, `crm_import_leads`; also `confirm: true`: `crm_delete_list`, `crm_bulk_delete_leads`, `crm_clean_audience`, `crm_set_broadcast_status`.
+
+## Open surveys
+
+`server/src/leads/open_surveys.rs` and `survey_numbers.rs`; pages in `web/src/leads/surveys` (Settings → Survey results).
+
+- A survey can have one link for everybody next to the one-use links of a lead. The public page (`/s/<token>`, engine
+  page `open-survey`) sends `{ action }` to `POST /api/t/:token`: `open` (with `source` from `?source=` or
+  `?utm_source=`, and the device), `save` while somebody types, `finish`, and for proven answers `verify` and `resend`.
+- Each visit is a row of `crm_survey_visits`: seen, started, waiting (for its code), done. The browser tab holds its key,
+  the server only the hash. Only done responses count in a question's numbers; a rate is `null` while nothing came before it.
+- `verified`: six digits by email, good for 10 minutes and 5 tries, a new one after a minute, 5 an hour for an address. Then
+  a copy of the answers goes to that address, and the first lead with it gets the answers on its Survey tab (source
+  OPEN). Nobody is matched by an address that was not proven.
+- The emails are `survey-mails` records (`kind` `code` or `copy`). What they say is only in the event
+  `crm.survey-mails.created` (`secret: true` for a code), never in the record; `communications.messages.updated`
+  brings back whether they were sent.
+- A rating (1 to 5) has an average; "recommend us" (0 to 10) an NPS: the share of 9 and 10 less the share of 0 to 6.
 
 ## Data: call prompts, services offered, option lists
 
@@ -204,6 +224,13 @@ reaction there on `crm.broadcast-messages.created` turns each into a message. Th
 - **Forms of Marketing's website campaigns** (`marketing.website-leads.created` and `.updated`) become leads with the
   source `website`, unless a lead has the address. What was written shows under the lead's form responses, until
   Marketing removes it (`.deleted`); the lead stays.
+- **Chats passed on by Marketing** (`marketing.chat-leads.created`) belong to one lead each: the one with the person's email,
+  else with their phone, else a new one with the network as its source (`social` when there is none), priority from how keen
+  Marketing's AI found them, and the chat's assignee. Network, handle, need and score stay with the chat and show on the
+  lead's Social chats, also when the lead came from somewhere else; its own quality score is not touched. A deleted lead
+  does not come back with its chat.
+- **Who became a partner** (`admin.partner-joined.created`): the open lead with their email moves to the won stage of its
+  pipeline, once per application, and the stage history says why. Without an open lead nothing happens.
 
 The same event twice changes nothing.
 

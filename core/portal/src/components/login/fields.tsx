@@ -3,7 +3,7 @@ import VisibilityOff from '@mui/icons-material/VisibilityOffOutlined';
 import { Alert, Box, Button, FormHelperText, FormLabel, IconButton, InputAdornment, Link as MuiLink, OutlinedInput, type OutlinedInputProps } from '@mui/material';
 import { useId, useState, type ReactNode } from 'react';
 import { Link } from 'react-router-dom';
-import { textOn } from '../../../server/platform/loginPageSchemas.ts';
+import { textOn } from '../../../server/platform/loginPageRules.ts';
 
 /** The smallest side of anything you can tap on these pages. */
 export const TAP = 44;

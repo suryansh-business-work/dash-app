@@ -3,7 +3,8 @@
 import { expect, test, type Page } from '@playwright/test';
 
 const PAGES: [path: string, h1: RegExp][] = [
-  ['/', /AI Makes Building Apps Easy/],
+  ['/', /AI Agents Build Your App/],
+  ['/ai', /agents on the team/],
   ['/platform', /./],
   ['/mvp-development', /./],
   ['/market-validation', /./],
@@ -60,6 +61,16 @@ test.describe('website', () => {
     await expect(tabs.nth(3)).toBeFocused();
     await page.keyboard.press('Home');
     await expect(tabs.nth(0)).toHaveAttribute('aria-selected', 'true');
+  });
+
+  test('the agent demo shows one example at a time', async ({ page }) => {
+    await page.goto('/ai');
+    const tabs = page.getByRole('tablist', { name: 'Agents at work' }).getByRole('tab');
+    await expect(tabs).toHaveCount(4);
+    await expect(page.getByRole('tabpanel', { name: 'WhatsApp agent' })).toBeVisible();
+    await tabs.nth(1).click();
+    await expect(page.getByRole('tabpanel', { name: 'Workflow decision' })).toContainText('a person');
+    await expect(page.getByRole('tabpanel', { name: 'WhatsApp agent' })).toBeHidden();
   });
 
   test('theme toggle switches and remembers the colour theme', async ({ page }) => {

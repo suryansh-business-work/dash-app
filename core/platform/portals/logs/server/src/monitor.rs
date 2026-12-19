@@ -54,6 +54,7 @@ pub struct Message {
     pub day: String,
     pub channel: String,
     pub status: String,
+    pub cost: f64,
     pub count: u64,
 }
 
@@ -142,6 +143,8 @@ pub struct ChannelFigures {
     pub sent: u64,
     pub delivered: u64,
     pub failed: u64,
+    /// What these messages cost, of those with a price.
+    pub cost: f64,
     /// delivered ÷ sent; null when nothing was sent.
     pub rate: Option<f64>,
 }
@@ -338,6 +341,7 @@ fn messages(rows: &[&Message]) -> Vec<ChannelFigures> {
                 sent,
                 delivered,
                 failed: count(NOT_ARRIVED),
+                cost: of.iter().map(|m| m.cost).sum(),
                 rate: ratio(delivered, sent),
             }
         })
@@ -582,6 +586,7 @@ mod tests {
             day: "2026-12-12".into(),
             channel: channel.into(),
             status: status.into(),
+            cost: 0.25,
             count: 1,
         };
         let input = Input {
@@ -596,6 +601,7 @@ mod tests {
                     day: "2026-01-01".into(),
                     channel: "sms".into(),
                     status: "delivered".into(),
+                    cost: 9.0,
                     count: 1,
                 },
             ],
@@ -607,7 +613,7 @@ mod tests {
             (email.total, email.sent, email.delivered, email.failed),
             (5, 4, 2, 1)
         );
-        assert_eq!(email.rate, Some(0.5));
+        assert_eq!((email.rate, email.cost), (Some(0.5), 1.25));
         assert_eq!(s.messages[1].rate, Some(0.0));
         assert_eq!(s.messages[2].rate, None, "no OTP sent");
         assert_eq!(s.messages.len(), 4);
@@ -700,6 +706,7 @@ mod tests {
             channel: "email".into(),
             status: status.into(),
             count,
+            ..Message::default()
         };
         let input = Input {
             logs: vec![

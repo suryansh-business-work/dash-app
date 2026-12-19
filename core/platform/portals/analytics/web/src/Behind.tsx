@@ -11,6 +11,7 @@ import { useState } from 'react';
 import { analyticsApi, type BehindAnswer, type Metric, type Tile } from './api.ts';
 import { Explain } from './Explain.tsx';
 import { FigureBody, PartsTable } from './Figure.tsx';
+import { WithImage } from './PageChart.tsx';
 import { usePosted } from './posted.ts';
 import { Loaded, useModule } from './Shared.tsx';
 import { WatchDialog, type Watched } from './Watch.tsx';
@@ -30,7 +31,7 @@ export function Behind({ title, metric, query, watched, onClose }: Props) {
         <Loaded state={state}>
           {(d) => (
             <Stack spacing={3}>
-              <FigureBody title={title} reading={d.reading} chart={d.reading.series.length > 1 ? 'line' : 'number'} window={d.window} />
+              <WithImage name={title}><FigureBody title={title} reading={d.reading} chart={d.reading.series.length > 1 ? 'line' : 'number'} window={d.window} /></WithImage>
               <Explain path={`${analyticsApi(org.slug, 'metrics/explain')}?${query}`} body={metric} label="Explain the change" />
               {d.splits.length === 0 && <Typography variant="body2" color="text.secondary">This figure is not kept in parts, so there is nothing to take apart.</Typography>}
               {d.splits.map((s) => (

@@ -4,7 +4,7 @@
  * alert's page (`?alert=<id>`): how to reach the person, where they are, taking it, and writing down how it ended.
  */
 import {
-  Card, errorMessage, formatDateTime, FormDialog, FormText, KeyValues, type PortalRecord, recordApi, type RecordPage, SectionHeader, sectionPath, useApi, useOrgStream, usePortal,
+  Card, errorMessage, type FileValue, formatDateTime, FormDialog, FormText, KeyValues, type PortalRecord, recordApi, type RecordPage, SectionHeader, sectionPath, useApi, useOrgStream, usePortal,
   useSchemaForm,
 } from '@dashapp/platform-ui';
 import Alert from '@mui/material/Alert';
@@ -15,11 +15,11 @@ import Stack from '@mui/material/Stack';
 import { useEffect, useState } from 'react';
 import { Link as RouterLink } from 'react-router-dom';
 import { alertToTicket, listPath, num, raiseAlert, resolveAlert, str, takeAlert } from './api.ts';
-import { CallerFields, Chip, labelOf, Loading, Problem, useParam } from './common.tsx';
+import { AttachPhotos, CallerFields, Chip, Files, filesOf, labelOf, Loading, Problem, useParam } from './common.tsx';
 import { CustomerCard } from './Customers.tsx';
 import { chime, useLiveReload } from './live.ts';
 import { QueueTable, type Cells } from './QueueTable.tsx';
-import { resolutionSchema, urgentSchema } from './schemas.ts';
+import { loggedAlertSchema, resolutionSchema } from './schemas.ts';
 
 const STATUSES = [
   { value: 'open', label: 'Open' },
@@ -105,8 +105,8 @@ function AlertQueue({ title, onOpen }: Readonly<{ title: string; onOpen: (id: st
 
 function LogDialog({ onClose, onDone }: Readonly<{ onClose: () => void; onDone: (id: string) => void }>) {
   const { org } = usePortal();
-  const form = useSchemaForm(urgentSchema, {
-    defaultValues: { name: '', phone: '', email: '', message: '', place: '' },
+  const form = useSchemaForm(loggedAlertSchema, {
+    defaultValues: { name: '', phone: '', email: '', message: '', place: '', photos: [] as FileValue[] },
     onSubmit: async (values) => onDone((await raiseAlert(org.slug, values)).alert.id),
   });
   return (
@@ -114,6 +114,7 @@ function LogDialog({ onClose, onDone }: Readonly<{ onClose: () => void; onDone: 
       <CallerFields />
       <FormText name="place" label="Where they are" size="small" />
       <FormText name="message" label="What happened" size="small" multiline minRows={3} />
+      <AttachPhotos />
     </FormDialog>
   );
 }
@@ -145,6 +146,7 @@ function AlertPage({ id, onBack }: Readonly<{ id: string; onBack: () => void }>)
   if (!alert) return loaded.error && !loaded.loading ? <Problem error={loaded.error} retry={loaded.reload} /> : <Loading />;
   const v = alert.values;
   const status = str(v.status);
+  const photos = filesOf(v.photos);
   const time = (key: string) => (str(v[key]) ? formatDateTime(str(v[key])) : '—');
 
   const act = async (run: () => Promise<{ alert: PortalRecord }>) => {
@@ -190,6 +192,7 @@ function AlertPage({ id, onBack }: Readonly<{ id: string; onBack: () => void }>)
             ]}
           />
         </Card>
+        {photos.length > 0 && <Card title="Pictures"><Files files={photos} /></Card>}
         <Card title="What we did">
           <KeyValues
             columns={1}

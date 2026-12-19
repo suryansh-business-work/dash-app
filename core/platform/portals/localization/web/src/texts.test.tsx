@@ -56,7 +56,7 @@ describe('Texts', () => {
     await userEvent.click(screen.getByRole('menuitem', { name: 'Table (CSV)' }));
     await waitFor(() => expect(screen.queryByRole('menu')).toBeNull());
 
-    await userEvent.click(screen.getByRole('combobox', { name: 'Language' }));
+    await userEvent.click(await screen.findByRole('combobox', { name: 'Language' }));
     await userEvent.click(await screen.findByRole('option', { name: 'Arabic (العربية)' }));
     expect(await screen.findByText(/This language is switched off/)).toBeInTheDocument();
     await waitFor(() => expect(api.to(TEXTS).at(-1)!.query.get('language')).toBe('ar'));

@@ -90,6 +90,85 @@ pub async fn add<T: Kept>(records: &Records, org: &str, data: T, by: &str) -> Ap
     Ok(row)
 }
 
+/// The id of a document that is there once for what it is about: the portal's own name for a thing of another system.
+pub fn key(org: &str, about: &str) -> String {
+    format!("{org}:{about}")
+}
+
+/// Adds a document under [`key`]; `None` when it is there already.
+pub async fn once<T: Kept>(
+    records: &Records,
+    org: &str,
+    about: &str,
+    data: T,
+    by: &str,
+) -> ApiResult<Option<Row<T>>> {
+    let now = now_ms();
+    let row = Row {
+        id: key(org, about),
+        org: org.to_owned(),
+        rev: 1,
+        by: by.to_owned(),
+        at: now,
+        updated: now,
+        data,
+    };
+    match coll::<T>(records).insert_one(&row).await {
+        Err(e) if e.to_string().contains("E11000") => Ok(None),
+        r => {
+            r?;
+            Ok(Some(row))
+        }
+    }
+}
+
+/// One document if it is there.
+pub async fn seek<T: Kept>(records: &Records, org: &str, id: &str) -> ApiResult<Option<Row<T>>> {
+    let filter = doc! { "_id": id, "orgId": org };
+    Ok(coll::<T>(records).find_one(filter).await?)
+}
+
+/// Changes a document whoever else changes it at the same moment: `with` runs again on what is there then.
+pub async fn change<T: Kept>(
+    records: &Records,
+    org: &str,
+    id: &str,
+    with: impl Fn(&mut T) + Send + Sync,
+) -> ApiResult<Row<T>> {
+    let mut tries = 0;
+    loop {
+        let mut row = get::<T>(records, org, id).await?;
+        with(&mut row.data);
+        match put(records, &row).await {
+            Err(e) if e.status == axum::http::StatusCode::CONFLICT && tries < 20 => tries += 1,
+            r => return r,
+        }
+    }
+}
+
+/// A part of the documents that match, in the order of `sort`.
+pub async fn some<T: Kept>(
+    records: &Records,
+    org: &str,
+    filter: Document,
+    sort: Document,
+    skip: u64,
+    limit: i64,
+) -> ApiResult<Vec<Row<T>>> {
+    let mut f = filter;
+    f.insert("orgId", org);
+    let coll = coll::<T>(records);
+    let found = coll.find(f).sort(sort).skip(skip).limit(limit);
+    Ok(found.await?.try_collect().await?)
+}
+
+pub async fn count<T: Kept>(records: &Records, org: &str, filter: Document) -> ApiResult<i64> {
+    let mut f = filter;
+    f.insert("orgId", org);
+    let n = coll::<T>(records).count_documents(f).await?;
+    Ok(i64::try_from(n).unwrap_or(i64::MAX))
+}
+
 /// Writes a row back; 409 when someone else changed it since it was read.
 pub async fn put<T: Kept>(records: &Records, row: &Row<T>) -> ApiResult<Row<T>> {
     let next = Row {

@@ -46,7 +46,7 @@ describe('Overview tab', () => {
       { name: 'Run Club', leadType: 'community', pipelineStage: 'converted', value: 25000, website: 'https://run.club', socialProfile: 'https://instagram.com/run' },
       {
         assignee: { email: 'sam@acme.com', name: '' },
-        history: [{ from: 'new', to: 'gone', at: '2026-12-02T10:00:00Z', by: '' }],
+        history: [{ from: 'new', to: 'gone', at: '2026-12-02T10:00:00Z', by: '' }, { from: 'gone', to: 'won', at: '2026-12-03T10:00:00Z', by: 'boss@acme.com', why: 'Became a partner: Blue Cafe' }],
         labels: { leadType: 'Community', priority: 'Medium', leadSource: 'Referral', platform: 'Meetup', lostReason: '' },
       },
       { communityType: 'Running', members: 1200, meetupFrequency: 'Weekly', communityLink: 'run.club/join', interests: ['Fitness'], partnershipInterests: ['Venues'], socialLinks: [{ name: '', url: 'https://t.me/run' }] },

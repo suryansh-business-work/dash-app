@@ -89,3 +89,17 @@ export function describeEvent(e: EventItem): string {
 export function personLabel(actor: string): string {
   return actor.startsWith('d:') ? `Visitor ${actor.slice(2, 10)}` : actor;
 }
+
+/** "2026-11" as "November 2026". */
+export const monthName = (month: string): string => new Intl.DateTimeFormat(undefined, { month: 'long', year: 'numeric', timeZone: 'UTC' }).format(new Date(`${month}-01T00:00:00Z`));
+
+/** The month it is here, as `YYYY-MM`. */
+export function thisMonth(now = new Date()): string {
+  return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`;
+}
+
+/** A figure of the growth planner. Percentages arrive as 0–100; money without a currency is a plain figure. */
+export function formatUnit(value: number | null | undefined, unit: 'number' | 'money' | 'percent', currency: string): string {
+  if (unit === 'percent') return formatFigure(value, 'percent');
+  return formatValue(value, unit === 'money' && currency ? 'currency' : 'number', currency);
+}

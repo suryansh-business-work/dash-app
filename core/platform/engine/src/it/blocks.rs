@@ -261,17 +261,24 @@ impl Stream {
         if status != StatusCode::OK {
             return (status, None);
         }
+        (status, Some(Self::of(res)))
+    }
+
+    pub(super) fn of(res: axum::response::Response) -> Self {
         assert_eq!(
             res.headers()["content-type"].to_str().unwrap(),
             "text/event-stream"
         );
-        (
-            status,
-            Some(Self {
-                body: res.into_body(),
-                buf: String::new(),
-            }),
-        )
+        Self {
+            body: res.into_body(),
+            buf: String::new(),
+        }
+    }
+
+    /// Does the server end the stream? Waits for it.
+    pub(super) async fn over(&mut self) -> bool {
+        let end = tokio::time::timeout(Duration::from_secs(30), self.body.frame()).await;
+        matches!(end, Ok(None))
     }
 
     /// The next event `(name, data)`, or None when none comes within a second.

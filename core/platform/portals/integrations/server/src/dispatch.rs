@@ -59,6 +59,7 @@ pub fn bindings() -> Vec<String> {
             crate::shipping::REQUESTS.to_owned(),
             crate::payments::REQUESTS.to_owned(),
             crate::social::REMOVALS.to_owned(),
+            crate::social_work::REQUESTS.to_owned(),
             crate::inbound::SNAPSHOT.to_owned(),
         ])
         .collect()
@@ -1006,6 +1007,6 @@ mod tests {
         assert_eq!((otp.channel, otp.slot), ("otp", "otp"));
         assert_eq!(otp.recipient, "+91 98765 43210");
         assert!(plan("communications", "otp-logs", &v(json!({}))).is_err());
-        assert_eq!(bindings().len(), 27);
+        assert_eq!(bindings().len(), 28);
     }
 }

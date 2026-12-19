@@ -1,10 +1,12 @@
-import { zodResolver } from '@hookform/resolvers/zod';
 import { Alert, Box, Button, Card, CardContent, Stack, TextField, Typography } from '@mui/material';
 import { useState } from 'react';
 import { Controller, useForm } from 'react-hook-form';
-import { releaseConfigSchema, type ReleaseConfigInput } from '../../../server/integrationSchemas.ts';
+import type { ReleaseConfigInput } from '../../../server/integrationSchemas.ts';
 import type { ReleaseView } from '../../../server/releases.ts';
-import { api, ApiError } from '../../api.ts';
+import { api } from '../../api.ts';
+import { checkWith } from '../../forms/check.ts';
+import { releaseForm } from '../../forms/release.ts';
+import { fieldErrors } from '../login/submitError.ts';
 import { SlackChannelField } from '../SlackChannelField.tsx';
 
 type Props = Readonly<{ projectId: string; view: ReleaseView; onSaved: (view: ReleaseView) => void }>;
@@ -14,7 +16,7 @@ export function ReleaseSettings({ projectId, view, onSaved }: Props) {
   const [status, setStatus] = useState<{ ok: boolean; message: string } | null>(null);
   const [syncing, setSyncing] = useState(false);
   const { register, control, handleSubmit, setError, formState: { errors, isSubmitting } } = useForm<ReleaseConfigInput>({
-    resolver: zodResolver(releaseConfigSchema),
+    resolver: checkWith(releaseForm),
     values: view.config ?? view.defaults,
   });
 
@@ -24,9 +26,8 @@ export function ReleaseSettings({ projectId, view, onSaved }: Props) {
       onSaved(await api<ReleaseView>(`/projects/${projectId}/release`, { method: 'PUT', body: values }));
       setStatus({ ok: true, message: 'Release settings saved.' });
     } catch (error) {
-      if (error instanceof ApiError && Object.keys(error.fields).length > 0) {
-        for (const [field, message] of Object.entries(error.fields)) setError(field as keyof ReleaseConfigInput, { message });
-      } else setStatus({ ok: false, message: error instanceof Error ? error.message : 'Save failed' });
+      const fields = ['iosBundleId', 'androidPackage', 'githubRepo', 'branch', 'slackChannelId'] as const;
+      if (!fieldErrors(error, fields, setError)) setStatus({ ok: false, message: error instanceof Error ? error.message : 'Save failed' });
     }
   });
 
@@ -58,7 +59,7 @@ export function ReleaseSettings({ projectId, view, onSaved }: Props) {
             <TextField label="Release branch" {...register('branch')} error={!!errors.branch} helperText={errors.branch?.message ?? 'The portal commits the app here; pushes run CI and test builds.'} />
             <Box sx={{ gridColumn: '1 / -1' }}>
               <Controller name="slackChannelId" control={control} render={({ field }) => (
-                <SlackChannelField value={field.value} onChange={field.onChange} error={errors.slackChannelId?.message} />
+                <SlackChannelField inputRef={field.ref} value={field.value} onChange={field.onChange} error={errors.slackChannelId?.message} />
               )} />
             </Box>
           </Box>

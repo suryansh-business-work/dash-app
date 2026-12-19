@@ -23,6 +23,9 @@ export const HISTORY: Labels = {
   'exit-cancelled': 'Exit cancelled',
   exited: 'Exited',
   rehired: 'Rehired',
+  'pay-rules-changed': 'Tax and deductions changed',
+  'email-verified': 'Email address confirmed',
+  'access-asked': 'Account and access',
 };
 
 export const LEAVE_STATUS: Labels = { pending: 'Waiting', approved: 'Approved', rejected: 'Declined', cancelled: 'Cancelled' };
@@ -36,6 +39,8 @@ export const PAYMENT: Labels = { waiting: 'To pay', held: 'Held by Finance', pro
 export const PAYMENT_TONE: Record<string, Tone> = { held: 'warn', processing: 'info', paid: 'good', failed: 'bad' };
 export const ISSUE: Labels = {
   'no-compensation': 'No pay revision',
+  'no-units': 'No time worked recorded',
+  'no-tax-table': 'No tax table for this year',
   'no-bank': 'No bank account',
   'negative-net': 'Deductions exceed earnings',
   'unsupported-currency': 'Not in the organization’s currency',
@@ -43,7 +48,7 @@ export const ISSUE: Labels = {
   'target-not-reviewed': 'Target not reviewed yet',
 };
 /** Issues that stop a run from being approved until the salary is fixed or held. */
-export const BLOCKING = new Set(['no-compensation', 'no-bank', 'negative-net', 'unsupported-currency']);
+export const BLOCKING = new Set(['no-compensation', 'no-units', 'no-bank', 'negative-net', 'unsupported-currency']);
 export const RUN_EVENT: Labels = {
   drafted: 'Prepared',
   recomputed: 'Worked out again',

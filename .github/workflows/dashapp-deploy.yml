@@ -347,11 +347,17 @@ jobs:
         with:
           path: ~/.sonar-cache
           key: sonar-${{ runner.os }}
+      - name: Reach the server
+        # Some runners get no connection to it for a moment; the scanner itself asks only once.
+        run: curl -fsS -o /dev/null --connect-timeout 10 --max-time 20 --retry 12 --retry-delay 15 --retry-all-errors "$SONAR_HOST_URL/api/system/status"
       - name: Scan
         run: |
           mkdir -p "$REPORT_DIR" ~/.sonar-cache && chmod 777 ~/.sonar-cache
-          docker run --rm -u "$(id -u):$(id -g)" -e SONAR_HOST_URL -e SONAR_TOKEN -e SONAR_USER_HOME=/cache -v ~/.sonar-cache:/cache -v "$PWD:/usr/src" \
-            sonarsource/sonar-scanner-cli:11 -Dsonar.working.directory=/usr/src/.scannerwork -Dsonar.projectVersion="${GITHUB_SHA::12}"
+          scan() {
+            docker run --rm -u "$(id -u):$(id -g)" -e SONAR_HOST_URL -e SONAR_TOKEN -e SONAR_USER_HOME=/cache -v ~/.sonar-cache:/cache -v "$PWD:/usr/src" \
+              sonarsource/sonar-scanner-cli:11 -Dsonar.working.directory=/usr/src/.scannerwork -Dsonar.projectVersion="${GITHUB_SHA::12}"
+          }
+          scan || { sleep 20; scan; } || { sleep 40; scan; }
       - name: Quality gate and counts
         run: node core/ci/sonar.mjs
       - uses: actions/upload-artifact@v4
@@ -459,6 +465,23 @@ jobs:
           PORTALS: ${{ steps.todo.outputs.portals }}
           DOCKERFILE: Dockerfile.ci
         run: docker buildx bake -f docker-bake.hcl --push
+      # Fetched once here: Docker Hub counts every pull, and each group of browser tests needs every portal.
+      - name: Files for the browser tests
+        if: needs.plan.outputs.portal_e2e != ''
+        working-directory: core/platform
+        env:
+          PORTAL_IMAGES: suryanshbusiness/dashapp-portal-{id}:${{ github.sha }}
+          IDS: ${{ needs.plan.outputs.portal_e2e }}
+        run: |
+          bash e2e/unpack.sh "$PWD/out" $IDS
+          tar --zstd -cf "$RUNNER_TEMP/portals.tar.zst" -C out $IDS
+      - if: needs.plan.outputs.portal_e2e != ''
+        uses: actions/upload-artifact@v4
+        with:
+          name: portals-under-test
+          path: ${{ runner.temp }}/portals.tar.zst
+          compression-level: 0
+          retention-days: 3
 
   e2e:
     name: E2E and stress on the built images
@@ -491,10 +514,11 @@ jobs:
         shard: ${{ fromJSON(needs.plan.outputs.portal_e2e_shards) }}
     steps:
       - uses: actions/checkout@v4
-      - uses: docker/login-action@v3
+      - uses: actions/download-artifact@v4
         with:
-          username: ${{ secrets.DOCKERHUB_USERNAME }}
-          password: ${{ secrets.DOCKERHUB_TOKEN }}
+          name: portals-under-test
+          path: ${{ runner.temp }}
+      - run: mkdir -p core/platform/out && tar --zstd -xf "$RUNNER_TEMP/portals.tar.zst" -C core/platform/out
       - uses: actions/setup-node@v4
         with:
           node-version: 24
@@ -502,7 +526,6 @@ jobs:
           cache-dependency-path: core/platform/e2e/package-lock.json
       - name: "Every page of: ${{ needs.plan.outputs.portal_e2e }}"
         env:
-          PORTAL_IMAGES: suryanshbusiness/dashapp-portal-{id}:${{ github.sha }}
           E2E_PORTALS: ${{ needs.plan.outputs.portal_e2e }}
           REPORT_DIR: ${{ github.workspace }}/ci-report
         run: bash core/platform/e2e/ci.sh "${{ matrix.shard }}"

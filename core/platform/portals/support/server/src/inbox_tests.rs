@@ -472,3 +472,61 @@ async fn a_question_the_assistant_handed_over_is_a_ticket() {
     );
     w.h.drop().await;
 }
+
+#[tokio::test]
+async fn a_mailbox_knows_whether_its_email_account_works() {
+    let w = world_with(false).await;
+    w.mailbox(json!({})).await;
+    let news = |connection: &str, kind: &str, at: &str, org: &str| {
+        let values = json!({ "kind": kind, "connection": connection, "message": format!("{kind}: sign in again"), "title": "Email" });
+        let data = json!({ "id": format!("{kind}{at}"), "title": "Email", "values": values });
+        let mut ev = Envelope::new(
+            inbox::HEALTH,
+            "integrations",
+            org,
+            "integrations@events",
+            0,
+            data,
+        );
+        ev.occurred_at = at.into();
+        w.h.send(ev)
+    };
+    let state = async || {
+        let (_, v) = w.get("/mail/addresses").await;
+        let one = &v["inboxes"][0];
+        (one["state"].clone(), one["why"].clone())
+    };
+    // News that came before the first mail counts too; another organization's and another connection's do not.
+    news("c1", "expiring", "2020-01-02T10:00:00.000Z", ORG).await;
+    news("c1", "failed", "2020-01-02T12:00:00.000Z", "other").await;
+    news("c9", "failed", "2020-01-02T12:00:00.000Z", ORG).await;
+    news("c1", "low-balance", "2020-01-02T13:00:00.000Z", ORG).await;
+    w.told("m1", json!({})).await;
+    assert_eq!(
+        state().await,
+        (json!("expiring"), json!("expiring: sign in again"))
+    );
+    news("c1", "failed", "2099-01-03T10:00:00.000Z", ORG).await;
+    news("c1", "recovered", "2020-01-03T09:00:00.000Z", ORG).await;
+    assert_eq!(
+        state().await.0,
+        "failed",
+        "an older one that comes late changes nothing"
+    );
+    news("c1", "recovered", "2099-01-03T11:00:00.000Z", ORG).await;
+    assert_eq!(state().await, (json!("connected"), Value::Null));
+    // A mail that comes through says that it works again.
+    w.h.records
+        .db
+        .collection::<Document>("_connections")
+        .update_many(
+            doc! {},
+            doc! { "$set": { "kind": "failed", "at": "2020-01-01T00:00:00.000Z" } },
+        )
+        .await
+        .unwrap();
+    assert_eq!(state().await.0, "failed");
+    w.told("m2", json!({})).await;
+    assert_eq!(state().await.0, "connected");
+    w.h.drop().await;
+}

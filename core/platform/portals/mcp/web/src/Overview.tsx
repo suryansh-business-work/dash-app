@@ -1,5 +1,5 @@
 /** Overview: how much AI apps are used, by whom, for what, and what fails. */
-import { Card, Empty, Loading, numberText, Problem, ScrollBox, SectionHeader, sectionPath, Stat, t, TrendChart, useApi, usePortal } from '@dashapp/platform-ui';
+import { Card, Empty, formatMoney, Loading, numberText, Problem, ScrollBox, SectionHeader, sectionPath, Stat, t, TrendChart, useApi, usePortal } from '@dashapp/platform-ui';
 import Alert from '@mui/material/Alert';
 import Box from '@mui/material/Box';
 import Button from '@mui/material/Button';
@@ -75,6 +75,12 @@ export function Overview({ title }: Readonly<{ title: string }>) {
             <Stat label={t('Failed')} value={numberText(u.total.failed)} hint={u.total.calls ? t('{{percent}}% of the calls', { percent: Math.round((u.total.failed / u.total.calls) * 100) }) : undefined} />
             <Stat label={t('A call takes')} value={took(u.total.ms)} />
             {u.all && <Stat label={t('People')} value={numberText(u.total.people)} />}
+            {u.total.cost !== null && u.total.measured > 0 && (
+              <Stat
+                label={t('Cost of the AI tokens')} value={u.total.cost > 0 && u.total.cost < 0.01 ? t('Under {{amount}}', { amount: formatMoney(0.01, u.currency) }) : formatMoney(u.total.cost, u.currency)}
+                hint={t('An estimate: about {{read}} tokens read and {{written}} written', { read: numberText(u.total.read), written: numberText(u.total.written) })}
+              />
+            )}
             <Stat label={t('Working connections')} value={active ? numberText(active.total) : '—'} />
           </Box>
           {u.total.calls === 0 ? (

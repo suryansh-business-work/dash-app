@@ -33,14 +33,15 @@ describe('HR settings', () => {
     await userEvent.type(line(2).getByLabelText(/^Name/), 'Incentive');
     await userEvent.type(line(2).getByLabelText('Amount'), '5000');
     await userEvent.click(screen.getAllByRole('checkbox', { name: 'Linked to targets' })[1]!);
+    await userEvent.click(screen.getByRole('checkbox', { name: 'Security' }));
     await userEvent.click(screen.getByRole('checkbox', { name: 'Prepare the run automatically' }));
     await userEvent.click(screen.getByRole('button', { name: 'Save settings' }));
     expect(await screen.findByText('Settings saved.')).toBeInTheDocument();
     expect(api.to(`PUT ${HR}/settings`)[0]!.body).toEqual({
       values: {
         codePrefix: 'ACM', codeDigits: 4, nextCode: 3, defaultNoticeDays: 30, probationMonths: 6, hoursPerDay: null, country: '', runFromDay: null,
-        weeklyOffDays: ['sun'], leaveYearStartMonth: '1', backdateDays: 30, trackingStartYear: null, payTiming: 'same-month', payDay: 30, draftLeadDays: 5, autoDraft: true, managerDecides: false,
-        timeZone: '', targetReminders: true, targetRemindBefore: 3, targetRemindAfter: 3,
+        weeklyOffDays: ['sun'], leaveYearStartMonth: '1', backdateDays: 30, trackingStartYear: null, payTiming: 'same-month', payDay: 30, draftLeadDays: 5, autoDraft: true, managerDecides: false, emailPayslips: false,
+        timeZone: '', staffPolicies: ['security'], targetReminders: true, targetRemindBefore: 3, targetRemindAfter: 3,
         salaryTemplate: JSON.stringify([{ label: 'Basic', kind: 'earning', amount: 0 }, { label: 'Incentive', kind: 'earning', amount: 5000, targetLinked: true }]),
       },
     });

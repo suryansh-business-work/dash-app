@@ -20,7 +20,7 @@ function Pages({ pages, label }: Readonly<{ pages: HelpPage[]; label: string }>)
     <List disablePadding aria-label={label}>
       {pages.map((p) => (
         <ListItem key={p.url} disableGutters sx={{ display: 'block', py: 1 }}>
-          <Link href={p.url} sx={{ fontWeight: 600, display: 'inline-flex', alignItems: 'center', minHeight: 44 }}>{p.label === p.portalName ? p.label : `${p.portalName}: ${p.label}`}</Link>
+          <Link href={p.url} sx={{ fontWeight: 600, display: 'inline-flex', alignItems: 'center', minWidth: 44, minHeight: 44 }}>{p.label === p.portalName ? p.label : `${p.portalName}: ${p.label}`}</Link>
           {p.about && <Typography variant="body2" color="text.secondary" sx={{ overflowWrap: 'anywhere' }}>{p.about}</Typography>}
         </ListItem>
       ))}

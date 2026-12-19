@@ -299,7 +299,7 @@ describe('MJML pane', () => {
     await userEvent.click(within(dialog).getByRole('button', { name: 'Close' }));
     await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Image library' })).not.toBeInTheDocument());
 
-    await userEvent.click(screen.getByRole('button', { name: 'Image library' }));
+    await userEvent.click(await screen.findByRole('button', { name: 'Image library' }));
     await screen.findByRole('dialog', { name: 'Image library' });
     await userEvent.keyboard('{Escape}');
     await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Image library' })).not.toBeInTheDocument());

@@ -10,6 +10,7 @@ use crate::routes::{
 };
 use crate::rules::{self, AcceptanceInput, CleanSignature, Signatory, SignatureInput, text};
 use crate::settings::{self, Settings};
+use crate::snapshots;
 use axum::extract::{Path, State};
 use axum::http::{HeaderMap, StatusCode, header};
 use axum::routing::{get, post};
@@ -94,8 +95,13 @@ fn get_text(r: &RecordView, key: &str) -> String {
 }
 
 /// Whether the person can still answer.
-fn waiting(request: &RecordView) -> bool {
+pub fn waiting(request: &RecordView) -> bool {
     matches!(get_text(request, "status").as_str(), "sent" | "opened")
+}
+
+/// Not answered, and not taken back: one whose time is up can still be reminded.
+pub fn unanswered(request: &RecordView) -> bool {
+    waiting(request) || get_text(request, "status") == "expired"
 }
 
 fn one(key: &str, value: Value) -> Map<String, Value> {
@@ -128,6 +134,9 @@ pub struct AskInput {
     pub message: String,
     /// Days they have; the organization's setting when left out.
     pub expires_in_days: Option<i64>,
+    /// The record of another portal that asks (`<portal>.<module>:<id>`), for one person.
+    #[serde(skip)]
+    pub source: Option<String>,
 }
 
 /// The people asked, checked: a name and an address each, nobody twice.
@@ -177,6 +186,7 @@ struct Round<'a> {
     target: &'a RecordView,
     message: &'a str,
     days: i64,
+    source: Option<&'a String>,
 }
 
 impl Round<'_> {
@@ -201,9 +211,10 @@ impl Round<'_> {
         ]);
         let actor = Actor::person(self.by);
         let request = records
-            .create(self.org, REQUESTS, &values, None, &actor)
+            .create(self.org, REQUESTS, &values, self.source.cloned(), &actor)
             .await?;
         invite(records, self.org, &request, self.by, false).await?;
+        snapshots::offer(records, self.org, &request, self.module, self.target).await?;
         Ok(request)
     }
 }
@@ -327,6 +338,7 @@ pub async fn ask(
         target: &target,
         message: &input.message,
         days,
+        source: input.source.as_ref(),
     };
     for person in &people {
         round.ask(records, person).await?;
@@ -575,7 +587,7 @@ pub async fn withdraw(
         return Ok(());
     }
     for r in requests_of(records, org, module, id).await? {
-        if waiting(&r) || get_text(&r, "status") == "expired" {
+        if unanswered(&r) {
             close(records, org, by, &r, "cancelled").await?;
         }
     }
@@ -634,7 +646,7 @@ fn completed(module: &str, target: &RecordView) -> Map<String, Value> {
 }
 
 /// Puts one signature on the record. Two people signing at once both count: the second reads the record again.
-async fn put_signature(
+pub async fn put_signature(
     records: &Records,
     org: &str,
     module: &str,
@@ -702,7 +714,7 @@ async fn finished(
     copies::send(records, org, by, module, target, &people, "").await
 }
 
-fn allowed(chosen: &Settings, method: &str) -> ApiResult<()> {
+pub fn allowed(chosen: &Settings, method: &str) -> ApiResult<()> {
     if chosen.methods().contains(&method) {
         Ok(())
     } else {
@@ -738,7 +750,7 @@ async fn sign(
 }
 
 /// How a request was answered, kept with it.
-struct Evidence {
+pub struct Evidence {
     ip: String,
     agent: String,
     method: String,
@@ -759,7 +771,17 @@ impl Evidence {
         }
     }
 
-    fn values(self) -> Map<String, Value> {
+    /// In another portal, whose people are signed in: there is no address to keep.
+    pub fn at(place: &str, method: &str, name: &str) -> Self {
+        Self {
+            ip: String::new(),
+            agent: place.to_owned(),
+            method: method.to_owned(),
+            name: name.to_owned(),
+        }
+    }
+
+    pub fn values(self) -> Map<String, Value> {
         Map::from_iter([
             ("ip".to_owned(), json!(self.ip)),
             ("userAgent".to_owned(), json!(self.agent)),
@@ -769,7 +791,7 @@ impl Evidence {
     }
 }
 
-async fn answered(
+pub async fn answered(
     records: &Records,
     org: &str,
     request: &RecordView,
@@ -936,7 +958,11 @@ async fn answer_route(
         return Err(clash(ALREADY_ANSWERED));
     }
     if input.action == "decline" {
-        return decline(records, &headers, &v.org, &request, &input).await;
+        let proof = Evidence::of(&headers, "", "");
+        let saved = declined(records, &v.org, &request, &input.reason, proof).await?;
+        return Ok(Json(json!({
+            "status": "declined", "closedAt": text(&saved.values, "closedAt"),
+        })));
     }
     if input.fingerprint != copies::fingerprint(module, &target) {
         return Err(clash(WORDING_CHANGED));
@@ -990,18 +1016,18 @@ async fn answer_route(
 }
 
 /// The person says no: whoever asked is told why.
-async fn decline(
+pub async fn declined(
     records: &Records,
-    headers: &HeaderMap,
     org: &str,
     request: &RecordView,
-    input: &AnswerInput,
-) -> ApiResult<Json<Value>> {
-    let reason = input.reason.trim();
+    reason: &str,
+    proof: Evidence,
+) -> ApiResult<RecordView> {
+    let reason = reason.trim();
     if reason.is_empty() || reason.chars().count() > rules::NOTE_MAX {
         return Err(field_error("reason", "Say why, in at most 1000 characters"));
     }
-    let mut set = Evidence::of(headers, "", "").values();
+    let mut set = proof.values();
     set.remove("method");
     set.insert("declineReason".into(), json!(reason));
     let saved = answered(records, org, request, "declined", set).await?;
@@ -1020,9 +1046,7 @@ async fn decline(
     }
     .send(records, org, &request.created_by, &[], &who)
     .await?;
-    Ok(Json(json!({
-        "status": "declined", "closedAt": text(&saved.values, "closedAt"),
-    })))
+    Ok(saved)
 }
 
 // ---- The clock ----

@@ -63,7 +63,9 @@ async fn desk(State(s): State<AppState>, h: HeaderMap, Path(org): Place) -> Answ
 
 async fn publish(State(s): State<AppState>, h: HeaderMap, Path(org): Place) -> Answer {
     let user = manager(&s, &h, &org).await?;
-    Ok(Json(status::publish(&s.records, &org, &user.email).await?))
+    Ok(Json(
+        status::PAGE.publish(&s.records, &org, &user.email).await?,
+    ))
 }
 
 async fn withdraw(
@@ -72,7 +74,7 @@ async fn withdraw(
     Path(org): Place,
 ) -> ApiResult<StatusCode> {
     manager(&s, &h, &org).await?;
-    status::withdraw(&s.records, &org).await?;
+    status::PAGE.withdraw(&s.records, &org).await?;
     Ok(StatusCode::NO_CONTENT)
 }
 

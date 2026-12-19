@@ -45,8 +45,10 @@ pub async fn ensure_indexes(db: &Database) -> Result<(), mongodb::error::Error> 
     crate::leads::website::ensure_indexes(db).await?;
     crate::leads::ai::ensure_indexes(db).await?;
     crate::leads::social::ensure_indexes(db).await?;
+    crate::leads::chats::ensure_indexes(db).await?;
     crate::leads::campaigns::ensure_indexes(db).await?;
     crate::leads::surveys::ensure_indexes(db).await?;
+    crate::leads::open_surveys::ensure_indexes(db).await?;
     crate::leads::activity::ensure_indexes(db).await?;
     Ok(())
 }
@@ -365,7 +367,7 @@ pub async fn history_by(db: &Database, org: &str, lead: &str) -> ApiResult<Vec<V
         .iter()
         .map(|d| {
             let at = bson::DateTime::from_millis(int(d, "at")).try_to_rfc3339_string().unwrap_or_default();
-            serde_json::json!({ "from": d.get_str("from").unwrap_or_default(), "to": d.get_str("to").unwrap_or_default(), "at": at, "by": d.get_str("by").unwrap_or_default() })
+            serde_json::json!({ "from": d.get_str("from").unwrap_or_default(), "to": d.get_str("to").unwrap_or_default(), "at": at, "by": d.get_str("by").unwrap_or_default(), "why": d.get_str("why").unwrap_or_default() })
         })
         .collect())
 }

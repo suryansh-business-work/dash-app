@@ -127,7 +127,7 @@ export function OverviewTab({ view, values, onOpenUser }: Readonly<{ view: LeadV
           <Stack component="ol" spacing={0.75} sx={{ m: 0, pl: 2.5 }}>
             {view.history.map((h) => (
               <Typography component="li" variant="body2" key={`${h.at}-${h.to}`}>
-                {h.from ? `${stageName(h.from)} → ${stageName(h.to)}` : stageName(h.to)} · {formatDateTime(h.at)}{h.by ? ` · ${h.by}` : ''}
+                {h.from ? `${stageName(h.from)} → ${stageName(h.to)}` : stageName(h.to)} · {formatDateTime(h.at)}{h.by ? ` · ${h.by}` : ''}{h.why ? ` · ${h.why}` : ''}
               </Typography>
             ))}
           </Stack>

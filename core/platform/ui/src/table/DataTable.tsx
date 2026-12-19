@@ -79,6 +79,8 @@ export type DataTableProps<T> = Readonly<{
   searchPlaceholder?: string;
   /** Filters from controls outside the table (tabs, a type select): not shown as chips, part of every query. */
   externalFilters?: readonly ColumnFilter[];
+  /** The column filters it opens with; they win over the person's default view. */
+  initialFilters?: readonly ColumnFilter[];
   /** Filled with a reload function, for the page to call after a change it made. */
   refetchRef?: MutableRefObject<(() => void) | null>;
   /** The query on screen and the server's total, whenever either changes. */
@@ -123,7 +125,7 @@ export function DataTable<T>(props: DataTableProps<T>) {
   const {
     tableId, ariaLabel, columns, rows, fetchRows, getRowId, rowLabel, onRowClick, rowTone, toolbarActions, bulkActions = [],
     onSelectionChange, emptyText = t('Nothing to show.'), defaultSort, defaultPageSize = 25, searchable = true,
-    searchPlaceholder = t('Search'), externalFilters, refetchRef, onQueryChange, savedViews = true,
+    searchPlaceholder = t('Search'), externalFilters, initialFilters = [], refetchRef, onQueryChange, savedViews = true,
     exportFormats = ['csv', 'xlsx'], exportName, maxExportRows = 10_000,
   } = props;
   const selectable = props.selectable || bulkActions.length > 0;
@@ -135,7 +137,7 @@ export function DataTable<T>(props: DataTableProps<T>) {
   const defaultHidden = useMemo(() => columns.filter((c) => c.hidden).map((c) => c.field), [columns]);
   const [search, setSearch] = useState('');
   const debounced = useDebounced(search, 300);
-  const [filters, setFilters] = useState<ColumnFilter[]>([]);
+  const [filters, setFilters] = useState<ColumnFilter[]>([...initialFilters]);
   const [sort, setSort] = useState<Sort | null>(defaultSort ?? null);
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(() => pageSizeOf(local.pageSize, pageSizeOf(defaultPageSize, 25)));
@@ -277,7 +279,7 @@ export function DataTable<T>(props: DataTableProps<T>) {
     setPage(1);
   };
   // The default view opens once, when the views first load.
-  const openedDefault = useRef(false);
+  const openedDefault = useRef(initialFilters.length > 0);
   useEffect(() => {
     if (openedDefault.current || stored.loading) return;
     openedDefault.current = true;

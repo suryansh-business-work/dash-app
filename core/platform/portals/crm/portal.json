@@ -1310,6 +1310,116 @@
       ]
     },
     {
+      "id": "survey-mails",
+      "name": "Survey emails",
+      "singular": "Survey email",
+      "description": "The codes and copies of answers that open surveys send. What they say is not kept here.",
+      "titleField": "subject",
+      "writes": "extension",
+      "defaultSort": {
+        "field": "createdAt",
+        "dir": "desc"
+      },
+      "fields": [
+        {
+          "key": "subject",
+          "label": "Subject",
+          "type": "text",
+          "required": true,
+          "list": true,
+          "search": true
+        },
+        {
+          "key": "email",
+          "label": "To",
+          "type": "email",
+          "required": true,
+          "list": true,
+          "search": true
+        },
+        {
+          "key": "kind",
+          "label": "Kind",
+          "type": "select",
+          "required": true,
+          "list": true,
+          "filter": true,
+          "options": [
+            {
+              "value": "code",
+              "label": "Code"
+            },
+            {
+              "value": "copy",
+              "label": "Copy of the answers"
+            }
+          ]
+        },
+        {
+          "key": "survey",
+          "label": "Survey",
+          "type": "text",
+          "list": true,
+          "search": true
+        },
+        {
+          "key": "status",
+          "label": "Status",
+          "type": "select",
+          "required": true,
+          "list": true,
+          "filter": true,
+          "defaultValue": "queued",
+          "options": [
+            {
+              "value": "draft",
+              "label": "Draft"
+            },
+            {
+              "value": "queued",
+              "label": "Queued"
+            },
+            {
+              "value": "sent",
+              "label": "Sent"
+            },
+            {
+              "value": "delivered",
+              "label": "Delivered"
+            },
+            {
+              "value": "read",
+              "label": "Read"
+            },
+            {
+              "value": "skipped",
+              "label": "Skipped"
+            },
+            {
+              "value": "failed",
+              "label": "Failed"
+            }
+          ]
+        },
+        {
+          "key": "sentAt",
+          "label": "Sent",
+          "type": "datetime",
+          "list": true
+        },
+        {
+          "key": "error",
+          "label": "Why it failed",
+          "type": "longtext"
+        },
+        {
+          "key": "body",
+          "label": "Text",
+          "type": "longtext"
+        }
+      ]
+    },
+    {
       "id": "lead-research",
       "name": "Lead research",
       "singular": "Candidate",
@@ -2149,6 +2259,19 @@
       "group": "Leads › Settings"
     },
     {
+      "id": "survey-results",
+      "label": "Survey results",
+      "kind": "custom",
+      "group": "Leads › Settings"
+    },
+    {
+      "id": "survey-mails",
+      "label": "Survey emails",
+      "kind": "module",
+      "module": "survey-mails",
+      "group": "Leads › Settings"
+    },
+    {
       "id": "audience",
       "label": "Audience",
       "kind": "custom",
@@ -2321,6 +2444,45 @@
       ],
       "action": "update",
       "module": "calls",
+      "set": {
+        "status": "$values.status",
+        "error": "$values.error",
+        "sentAt": "$values.sentAt"
+      }
+    },
+    {
+      "on": "communications.messages.created",
+      "when": [
+        {
+          "field": "status",
+          "op": "eq",
+          "value": "skipped"
+        }
+      ],
+      "action": "update",
+      "module": "survey-mails",
+      "set": {
+        "status": "$values.status",
+        "error": "$values.error"
+      }
+    },
+    {
+      "on": "communications.messages.updated",
+      "when": [
+        {
+          "field": "status",
+          "op": "in",
+          "value": [
+            "sent",
+            "delivered",
+            "read",
+            "failed",
+            "skipped"
+          ]
+        }
+      ],
+      "action": "update",
+      "module": "survey-mails",
       "set": {
         "status": "$values.status",
         "error": "$values.error",

@@ -58,6 +58,27 @@
         { "key": "endedBy", "label": "Removed by", "type": "text" },
         { "key": "endedWhy", "label": "Why it ended", "type": "text" }
       ]
+    },
+    {
+      "id": "prompts",
+      "name": "Prompts",
+      "singular": "Prompt",
+      "description": "Instructions your organization wrote for AI apps. Everybody can use them; owners and admins write them.",
+      "titleField": "name",
+      "defaultSort": { "field": "name", "dir": "asc" },
+      "unique": [["name"]],
+      "fields": [
+        { "key": "name", "label": "Name", "type": "text", "required": true, "list": true, "search": true, "help": "What it does, such as \"Prepare the weekly report\"." },
+        { "key": "about", "label": "About", "type": "text", "list": true, "search": true, "help": "One line: when to use it." },
+        {
+          "key": "text",
+          "label": "Instruction",
+          "type": "longtext",
+          "required": true,
+          "search": true,
+          "help": "What the AI app should do, step by step. {{customer}} is asked for each time; {{period|last week}} is last week when nobody fills it in."
+        }
+      ]
     }
   ],
   "kpis": [
@@ -128,8 +149,11 @@
     { "id": "connect", "label": "Connect an AI app", "kind": "custom", "group": "Connect" },
     { "id": "connections", "label": "Connected apps", "kind": "custom", "group": "Connect", "module": "connections" },
     { "id": "tokens", "label": "Personal tokens", "kind": "custom", "group": "Connect" },
+    { "id": "ready", "label": "Ready-made prompts", "kind": "custom", "group": "Use" },
     { "id": "tools", "label": "Tools", "kind": "custom", "group": "Use" },
+    { "id": "coverage", "label": "Coverage", "kind": "custom", "group": "Use" },
     { "id": "calls", "label": "Calls", "kind": "custom", "group": "Use" },
+    { "id": "prompts", "label": "Your prompts", "kind": "module", "module": "prompts", "group": "Rules" },
     { "id": "settings", "label": "Settings", "kind": "custom", "group": "Rules" }
   ],
   "reactions": []

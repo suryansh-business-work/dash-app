@@ -8,10 +8,10 @@ import TableCell from '@mui/material/TableCell';
 import TableHead from '@mui/material/TableHead';
 import TableRow from '@mui/material/TableRow';
 import Typography from '@mui/material/Typography';
-import { num, text, type Address, type Order, type OrderLine } from '../api.ts';
+import { num, text, type Address, type Figures, type Order, type OrderLine } from '../api.ts';
 import { AddressText } from '../common.tsx';
 import { PrintDialog } from '../print/PrintDialog.tsx';
-import { Totals } from './Totals.tsx';
+import { Totals, type Money } from './Totals.tsx';
 
 function Party({ label, address, name }: Readonly<{ label: string; address: Address; name: string }>) {
   return (
@@ -22,7 +22,7 @@ function Party({ label, address, name }: Readonly<{ label: string; address: Addr
   );
 }
 
-function Lines({ lines, prices }: Readonly<{ lines: OrderLine[]; prices: boolean }>) {
+function Lines({ lines, prices, money }: Readonly<{ lines: readonly OrderLine[]; prices: boolean; money: Money }>) {
   const codes = prices && lines.some((l) => l.taxCode);
   return (
     <ScrollBox label="Products">
@@ -41,7 +41,7 @@ function Lines({ lines, prices }: Readonly<{ lines: OrderLine[]; prices: boolean
               <TableCell>{l.title}<Typography variant="caption" color="text.secondary" component="div">{l.sku}</Typography></TableCell>
               {codes && <TableCell>{l.taxCode}</TableCell>}
               <TableCell align="right">{l.quantity}</TableCell>
-              {prices && <><TableCell align="right">{formatMoney(l.price)}</TableCell><TableCell align="right">{l.taxRate}%</TableCell><TableCell align="right">{formatMoney(l.gross)}</TableCell></>}
+              {prices && <><TableCell align="right">{money(l.price)}</TableCell><TableCell align="right">{l.taxRate}%</TableCell><TableCell align="right">{money(l.gross)}</TableCell></>}
             </TableRow>
           ))}
         </TableBody>
@@ -55,8 +55,11 @@ const TITLES: Record<SheetKind, string> = { invoice: 'Invoice', slip: 'Packing s
 
 export const shopName = ({ shop }: Pick<Order, 'shop'>): string => shop.legalName || shop.shopName || 'Your shop';
 
+/** What a sheet shows of an order. The customer's own copy has no more than this. */
+export type Printed = Pick<Order, 'lines' | 'delivery' | 'billing' | 'shop'> & Omit<Figures, 'pointsEarned' | 'shippingTax' | 'tax'> & { record: Pick<Order['record'], 'createdAt' | 'values'> };
+
 /** One order on one sheet. */
-export function Sheet({ order, kind }: Readonly<{ order: Order; kind: SheetKind }>) {
+export function Sheet({ order, kind, money = (amount) => formatMoney(amount) }: Readonly<{ order: Printed; kind: SheetKind; money?: Money }>) {
   const { record, shop } = order;
   const prices = kind === 'invoice';
   const contact = [shop.address, shop.email, shop.phone, shop.website, shop.taxNumber && `Tax number: ${shop.taxNumber}`].filter(Boolean).join('\n');
@@ -77,10 +80,10 @@ export function Sheet({ order, kind }: Readonly<{ order: Order; kind: SheetKind 
         <Party label="Deliver to" address={order.delivery} name={text(record, 'customerName')} />
         {prices && <Party label="Bill to" address={order.billing ?? order.delivery} name={text(record, 'customerName')} />}
       </Stack>
-      <Lines lines={order.lines} prices={prices} />
+      <Lines lines={order.lines} prices={prices} money={money} />
       {prices && (
         <Box sx={{ alignSelf: 'flex-end', width: '100%', maxWidth: 300 }}>
-          <Totals of={order} paid={num(record, 'paid')} refunded={num(record, 'refunded')} due={num(record, 'due')} />
+          <Totals of={order} money={money} paid={num(record, 'paid')} refunded={num(record, 'refunded')} due={num(record, 'due')} />
         </Box>
       )}
       {text(record, 'note') && <Typography variant="body2" sx={{ whiteSpace: 'pre-line' }}>Note: {text(record, 'note')}</Typography>}

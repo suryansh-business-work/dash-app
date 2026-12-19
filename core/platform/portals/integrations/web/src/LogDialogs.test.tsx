@@ -84,7 +84,7 @@ describe('Webhook log', () => {
     mockApi({
       [WEBHOOKS]: {
         webhooks: [
-          post({ id: 'a', times: 3, replays: 2, items: [{ what: 'report', reference: 'wamid.1', state: 'delivered', who: '+919•••10' }, { what: 'message', reference: 'wamid.2', state: 'text', who: '+918•••11' }, { what: 'payment', reference: 'pay_1', state: 'captured', who: '' }] }),
+          post({ id: 'a', times: 3, replays: 2, items: [{ what: 'report', reference: 'wamid.1', state: 'delivered', who: '+919•••10' }, { what: 'message', reference: 'wamid.2', state: 'text', who: '+918•••11' }, { what: 'payment', reference: 'pay_1', state: 'captured', who: '' }, { what: 'comment', reference: '178', state: 'told', who: 'ravi' }] }),
           post({ id: 'b', result: 'refused', signature: 'bad', error: 'The signature does not match.' }),
         ],
       },
@@ -93,6 +93,7 @@ describe('Webhook log', () => {
     expect(await screen.findByText('Report: delivered · +919•••10 · wamid.1')).toBeInTheDocument();
     expect(screen.getByText('Message: text · +918•••11 · wamid.2')).toBeInTheDocument();
     expect(screen.getByText('Payment news: captured · pay_1')).toBeInTheDocument();
+    expect(screen.getByText('Comment: told · ravi · 178')).toBeInTheDocument();
     expect(screen.getByText(/signature checked · posted 3 times · read again 2 times$/)).toBeInTheDocument();
     expect(screen.getByText('Wrong signature')).toBeInTheDocument();
     expect(screen.getByText('The signature does not match.')).toBeInTheDocument();

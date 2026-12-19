@@ -15,8 +15,10 @@ const check = (values: Record<string, unknown> = {}, id = 'c1') => record({
 const bare = check({ fileName: 'old.png', image: null, uploadedBy: '', status: 'pending', risk: 'pending', action: 'none', summary: '', model: '', durationMs: null, checkedAt: null, folder: '' }, 'c2');
 const broken = check({ fileName: 'odd.png', uploadedBy: 'ravi@acme.com', status: 'failed', risk: 'pending', action: 'none', error: 'The model did not give a verdict.' }, 'c3');
 const LIST = `GET ${API}/m/checks`;
+const NOTICE = `GET ${API}/monitoring/notice`;
+const notice = { shown: true, label: 'Checked by AI', title: 'How we check', intro: 'A model looks first.', points: ['Low risk goes through.'], footnote: 'A person decides.', close: 'Understood' };
 const open = (more: Parameters<typeof mockApi>[0] = {}, session?: typeof member) => {
-  const api = mockApi({ [LIST]: pageOf([check(), bare, broken]), [`GET ${API}/staff`]: { items: [{ email: 'asha@acme.com', name: 'Asha Rao', role: 'member' }, { email: 'ravi@acme.com', name: '', role: 'member' }] }, ...more });
+  const api = mockApi({ [LIST]: pageOf([check(), bare, broken]), [`GET ${API}/staff`]: { items: [{ email: 'asha@acme.com', name: 'Asha Rao', role: 'member' }, { email: 'ravi@acme.com', name: '', role: 'member' }] }, [NOTICE]: notice, ...more });
   show(<Checks title="Upload checks" />, session ? { session } : {});
   return api;
 };
@@ -117,6 +119,30 @@ describe('Upload checks', () => {
     await userEvent.click(drawer.getByRole('button', { name: 'Close' }));
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
     expect(screen.queryByRole('button', { name: 'Check a picture' })).not.toBeInTheDocument();
+  });
+
+  it('tells who uploads that AI looks at the picture, unless the organization hides it', async () => {
+    const api = open();
+    await userEvent.click(await screen.findByRole('button', { name: 'Check a picture' }));
+    await userEvent.click(await screen.findByRole('button', { name: 'Checked by AI' }));
+    const words = within(await screen.findByRole('dialog', { name: 'How we check' }));
+    expect(words.getByText('A model looks first.')).toBeInTheDocument();
+    expect(words.getByText('Low risk goes through.')).toBeInTheDocument();
+    expect(words.getByText('A person decides.')).toBeInTheDocument();
+    await userEvent.click(words.getByRole('button', { name: 'Understood' }));
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'How we check' })).not.toBeInTheDocument());
+    await userEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    // It cannot be read: the usual words, not none.
+    api.set(NOTICE, { status: 500, body: { error: 'Down' } });
+    await userEvent.click(await screen.findByRole('button', { name: 'Check a picture' }));
+    await userEvent.click(await screen.findByRole('button', { name: 'AI checks uploads' }));
+    await userEvent.keyboard('{Escape}');
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'How uploaded images are checked' })).not.toBeInTheDocument());
+    await userEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    api.set(NOTICE, { ...notice, shown: false });
+    await userEvent.click(await screen.findByRole('button', { name: 'Check a picture' }));
+    await waitFor(() => expect(api.to(NOTICE)).toHaveLength(3));
+    expect(screen.queryByRole('button', { name: /AI/ })).not.toBeInTheDocument();
   });
 
   it('has a picture of your own checked', async () => {

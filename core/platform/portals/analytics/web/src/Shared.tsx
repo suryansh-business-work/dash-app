@@ -15,6 +15,7 @@ import Typography from '@mui/material/Typography';
 import { useState, type ReactNode } from 'react';
 import type { Board, Breakdown, Compare, Count, FigureFormat, Table as RankedRows, Tile, Trend } from './api.ts';
 import { changeLine, formatFigure } from './format.ts';
+import { WithImage } from './PageChart.tsx';
 import { TargetButton, TargetLine } from './Targets.tsx';
 
 /** What `useApi` answers. */
@@ -172,8 +173,8 @@ export function BoardView({ board, compare }: Readonly<{ board: Board; compare?:
     <>
       <TileGrid tiles={board.tiles} compare={compare} />
       <Box sx={halves}>
-        {board.trends.map((t) => <TrendCard key={t.key} trend={t} />)}
-        {board.breakdowns.map((b) => <BreakdownChart key={b.key} breakdown={b} />)}
+        {board.trends.map((t) => <WithImage key={t.key} name={t.title}><TrendCard trend={t} /></WithImage>)}
+        {board.breakdowns.map((b) => <WithImage key={b.key} name={b.title}><BreakdownChart breakdown={b} /></WithImage>)}
       </Box>
       {board.table && board.table.rows.length > 0 && <Card title={board.table.title}><RankedTable table={board.table} /></Card>}
     </>

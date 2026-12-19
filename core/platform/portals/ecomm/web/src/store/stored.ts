@@ -1,9 +1,12 @@
-/** What the shop page keeps in the browser: the cart, what is saved for later, the keys of orders and the shopper's details. Nothing of it is sent until they order. */
+/** What the shop page keeps in the browser: the cart, what is saved for later, the keys of orders and the shopper's details. Nothing of it is sent until they sign in or order. */
 import { useCallback, useMemo, useSyncExternalStore } from 'react';
 import type { Contact } from './api.ts';
 
 export type Want = { variant: string; quantity: number };
 export type OwnOrder = { number: string; key: string };
+export type Bag = { saved: string[]; cart: Want[] };
+/** What the account of `of` (an email) had when it was last in step with this browser: a bag as text, to compare. */
+export type Synced = { of: string; bag: string };
 
 // Also where a browser that blocks storage keeps it, until the page closes.
 const memory = new Map<string, string>();
@@ -71,7 +74,14 @@ export type StoredState = {
   /** How many of a variant; 0 takes it out. */
   setQuantity: (variant: string, quantity: number) => void;
   setCoupon: (code: string) => void;
+  /** The subscription the cart is ordered for, '' for none. */
+  subscription: string; setSubscription: (id: string) => void;
   toggleSaved: (slug: string) => void;
+  synced: Synced | null; setSynced: (synced: Synced) => void;
+  /** What the account has takes the place of what is here. */
+  takeBag: (of: string, bag: Bag) => void;
+  /** Somebody signed out: the next person finds nothing of theirs. */
+  emptyBag: () => void;
   /** An order was placed: the cart empties, its key and the shopper's details stay. */
   ordered: (order: OwnOrder, contact: Contact) => void;
 };
@@ -82,12 +92,27 @@ export function useStored(org: string): StoredState {
   const [saved, setSaved] = useKept(org, 'saved', NO_SLUGS);
   const [orders, setOrders] = useKept(org, 'orders', NO_ORDERS);
   const [contact, setContact] = useKept<Contact | null>(org, 'contact', null);
+  const [subscription, changeSubscription] = useKept(org, 'subscription', '');
   const [friend, changeFriend] = useKept(org, 'friend', '');
+  const [synced, changeSynced] = useKept<Synced | null>(org, 'synced', null);
+  const fill = (bag: Bag, next: Synced | null) => {
+    setSaved(() => bag.saved);
+    setCart(() => bag.cart);
+    changeSynced(() => next);
+  };
   const setQuantity = (variant: string, quantity: number) => setCart((now) => (quantity > 0
     ? now.map((l) => (l.variant === variant ? { variant, quantity } : l))
     : now.filter((l) => l.variant !== variant)));
   return {
-    cart, coupon, saved, orders, contact, friend, setQuantity,
+    cart, coupon, saved, orders, contact, friend, subscription, synced, setQuantity,
+    setSynced: (next) => changeSynced(() => next),
+    takeBag: (of, { saved: slugs, cart: lines }) => fill({ saved: slugs, cart: lines }, { of, bag: JSON.stringify({ saved: slugs, cart: lines }) }),
+    emptyBag: () => {
+      fill({ saved: NO_SLUGS, cart: NO_LINES }, null);
+      changeCoupon(() => '');
+      changeSubscription(() => '');
+    },
+    setSubscription: (id) => changeSubscription(() => id),
     setFriend: (code) => changeFriend(() => code),
     refill: (lines) => setCart((now) => [...lines, ...now.filter((l) => !lines.some((b) => b.variant === l.variant))]),
     pieces: cart.reduce((sum, l) => sum + l.quantity, 0),
@@ -99,6 +124,7 @@ export function useStored(org: string): StoredState {
     ordered: (order, details) => {
       setCart(() => NO_LINES);
       changeCoupon(() => '');
+      changeSubscription(() => '');
       setOrders((now) => [order, ...now].slice(0, 50));
       setContact(() => details);
     },

@@ -1,7 +1,7 @@
 import { Alert, Box, Button, Card, CardContent, FormControlLabel, MenuItem, Skeleton, Stack, Switch, TextField, Typography } from '@mui/material';
 import { useState } from 'react';
 import { useParams, useSearchParams } from 'react-router-dom';
-import { LOGIN_IMAGE_MAX_BYTES, portalLookSchema, type PortalLookSettings } from '../../server/platform/loginPageSchemas.ts';
+import { LOGIN_IMAGE_MAX_BYTES, type PortalLookSettings } from '../../server/platform/loginPageRules.ts';
 import type { LoginPageView } from '../../server/platform/loginPages.ts';
 import type { PortalLooksView, PortalLookView } from '../../server/platform/portalLooks.ts';
 import { api, useApi } from '../api.ts';
@@ -13,6 +13,7 @@ import { previewOf, toForm } from '../components/platform/loginPage/previewOf.ts
 import { SetupActions } from '../components/platform/loginPage/SetupActions.tsx';
 import { SetupLayout } from '../components/platform/loginPage/SetupLayout.tsx';
 import { useSetupForm } from '../components/platform/loginPage/useSetupForm.ts';
+import { portalLookForm } from '../forms/loginPage.ts';
 
 const BACKGROUND = { maxBytes: LOGIN_IMAGE_MAX_BYTES, maxSide: 1920, keepAlpha: false };
 
@@ -79,7 +80,7 @@ function FromPortals({ base, view, onView }: Readonly<{ base: string; view: Port
 }
 
 function LookForm({ base, page, view, onView }: Readonly<{ base: string; page: LoginPageView; view: PortalLookView; onView: (view: PortalLookView) => void }>) {
-  const setup = useSetupForm<PortalLookSettings, PortalLookView>({ path: `${base}/portals/${view.portal.id}`, view, onView, schema: portalLookSchema, saved: () => 'Saved.' });
+  const setup = useSetupForm<PortalLookSettings, PortalLookView>({ path: `${base}/portals/${view.portal.id}`, view, onView, schema: portalLookForm, saved: () => 'Saved.' });
   const { register, formState: { errors } } = setup.form;
   const { values, images, imageErrors, setImage } = setup;
   const standard = toForm(page.settings);

@@ -1,4 +1,4 @@
-/** The sending rules every campaign follows: quiet hours, speed, how much one person gets, test addresses, what counts as a result, and the usual media of WhatsApp templates. */
+/** The sending rules every campaign follows: quiet hours, speed, how much one person gets, test addresses, what counts as a result, the usual media of WhatsApp templates, own contact fields and the look of emails. */
 import {
   canManage, Card, Form, FormCheckboxes, FormNumber, FormSelect, FormSubmit, FormSwitch, FormText, notifySuccess, useApi, usePortal, useSchemaForm,
 } from '@dashapp/platform-ui';
@@ -8,6 +8,7 @@ import Stack from '@mui/material/Stack';
 import { Loading, Problem } from '../common.tsx';
 import { sendingSchema } from '../schemas.ts';
 import { DefaultMedia } from '../WhatsApp.tsx';
+import { EmailLook, OwnFields } from './EmailLook.tsx';
 import { addresses, saveSettings, settingsPath, type Settings } from './api.ts';
 
 const HOURS = Array.from({ length: 24 }, (_, h) => ({ value: String(h), label: `${h}:00` }));
@@ -21,15 +22,30 @@ export const clock = (m: number): string => {
 export const SOURCES: Record<string, string> = { orders: 'Orders', payments: 'Payments', leads: 'Converted leads' };
 const two = { display: 'grid', gap: 2, gridTemplateColumns: { xs: '1fr', sm: '1fr 1fr' } };
 
+/** From when until when nothing goes out, and by which clock. */
+export function QuietHours({ offset, locked, off }: Readonly<{ offset: number; locked: boolean; off: boolean }>) {
+  const night = { disabled: locked || off };
+  const clocks = CLOCKS.includes(offset) ? CLOCKS : [...CLOCKS, offset];
+  return (
+    <Box sx={{ ...two, gridTemplateColumns: { xs: '1fr', sm: 'repeat(3, 1fr)' } }}>
+      <FormSelect name="quietFrom" label="From" options={HOURS} {...night} />
+      <FormSelect name="quietTo" label="Until" options={HOURS} {...night} />
+      <FormSelect name="offset" label="Clock" options={clocks.map((m) => ({ value: String(m), label: clock(m) }))} disabled={locked} />
+    </Box>
+  );
+}
+
 export function CampaignSettings() {
   const { org } = usePortal();
   const settings = useApi<Settings>(settingsPath(org.slug));
   if (settings.error) return <Problem error={settings.error} retry={settings.reload} />;
   if (!settings.data) return <Loading />;
   return (
-    <Stack spacing={2} sx={{ maxWidth: 720 }}>
+    <Stack spacing={2} sx={{ maxWidth: 1080 }}>
       <Rules key={settings.data.version} settings={settings.data} reload={settings.reload} />
       <DefaultMedia />
+      <OwnFields />
+      <EmailLook />
     </Stack>
   );
 }
@@ -49,8 +65,6 @@ function Rules({ settings: s, reload }: Readonly<{ settings: Settings; reload: (
     },
   });
   const locked = { disabled: !manager };
-  const night = { disabled: !manager || !form.watch('quietOn') };
-  const clocks = CLOCKS.includes(s.offset) ? CLOCKS : [...CLOCKS, s.offset];
 
   return (
     <Form form={form} label="Sending rules">
@@ -58,11 +72,7 @@ function Rules({ settings: s, reload }: Readonly<{ settings: Settings; reload: (
       <Card title="Quiet hours">
         <Stack spacing={2}>
           <FormSwitch name="quietOn" label="Hold campaign messages at night; they go out in the morning" {...locked} />
-          <Box sx={{ ...two, gridTemplateColumns: { xs: '1fr', sm: 'repeat(3, 1fr)' } }}>
-            <FormSelect name="quietFrom" label="From" options={HOURS} {...night} />
-            <FormSelect name="quietTo" label="Until" options={HOURS} {...night} />
-            <FormSelect name="offset" label="Clock" options={clocks.map((m) => ({ value: String(m), label: clock(m) }))} {...locked} />
-          </Box>
+          <QuietHours offset={s.offset} locked={!manager} off={!form.watch('quietOn')} />
         </Stack>
       </Card>
       <Card title="Limits">

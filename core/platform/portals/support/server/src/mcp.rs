@@ -8,10 +8,11 @@ use crate::routes::{
 };
 use crate::rules::{TicketInput, text};
 use crate::sos::{self, SosInput};
+use crate::subtitles::{self, Cue, TrackInput};
 use crate::table::{self, Change, Filter, Selection};
 use crate::transcripts::{self, About};
 use crate::visitor_chat::{self, VisitorInput};
-use crate::{alerts, ask, customers, inbox, payments, rating};
+use crate::{alerts, ask, customers, dashboard, inbox, payments, rating};
 use portal_engine::error::{ApiError, ApiResult};
 use portal_engine::mcp::{McpTool, ToolCall, schemars};
 use portal_engine::records::RecordView;
@@ -34,12 +35,48 @@ args!(InboxArgs {
     /// true to take the mails, false to stop.
     on: bool,
 });
+args!(TrackArgs {
+    /// The learning's id.
+    learning: String,
+    /// A language code, such as en or pt-BR.
+    language: String,
+});
+args!(SubtitlesArgs {
+    /// The learning's id.
+    learning: String,
+    /// A language code, such as en or pt-BR.
+    language: String,
+    /// The text of a .vtt or .srt file; without it the lines count.
+    #[serde(default)]
+    file: Option<String>,
+    #[serde(default)]
+    cues: Vec<Cue>,
+    /// The version you read, so that somebody else's change is not lost.
+    #[serde(default)]
+    version: Option<i64>,
+});
+args!(TranslateArgs {
+    /// The learning's id.
+    learning: String,
+    /// The language there are subtitles in.
+    from: String,
+    /// The language to translate to, such as hi or pt-BR.
+    to: String,
+});
+args!(PeriodArgs {
+    /// The first day, YYYY-MM-DD.
+    #[serde(default)]
+    from: String,
+    /// The last day, YYYY-MM-DD; default today.
+    #[serde(default)]
+    to: String,
+});
 args!(TicketArgs {
     /// The ticket's id.
     ticket: String,
 });
 args!(ListArgs {
-    /// tickets, callbacks, problems, chats, faq-submissions, learnings or sos-alerts.
+    /// tickets, callbacks, problems, chats, faq-submissions, learnings, sos-alerts, mailboxes or alert-rules.
     table: String,
     /// Words to search for.
     #[serde(default)]
@@ -60,6 +97,9 @@ args!(OpenArgs {
     subject: String,
     /// What the customer wrote or said.
     description: String,
+    /// The same with simple formatting (p, strong, em, lists, links), when there is any; it then replaces the description.
+    #[serde(default)]
+    description_html: Option<String>,
     #[serde(default)]
     customer: String,
     #[serde(default)]
@@ -80,13 +120,29 @@ args!(OpenArgs {
     assignee: String,
 });
 args!(ReplyArgs {
-    /// The ticket's or chat's id.
+    /// The ticket's id.
     id: String,
+    /// The message in plain text; leave out when `html` has it.
+    #[serde(default)]
     body: String,
-    /// agent (default, the customer gets it), note (the team only, tickets only) or customer (logs what they said;
-    /// visitor for a chat).
+    /// The message with simple formatting: p, br, strong, em, u, s, ul, ol, li, blockquote, pre, code, h3 and a.
+    #[serde(default)]
+    html: Option<String>,
+    /// agent (default, the customer gets it), note (the team only) or customer (logs what they said).
     #[serde(default)]
     role: Option<String>,
+});
+args!(ChatReplyArgs {
+    /// The chat's id.
+    id: String,
+    body: String,
+    /// agent (default, the visitor gets it) or visitor (logs what they said).
+    #[serde(default)]
+    role: Option<String>,
+});
+args!(FindArgs {
+    /// Part of a name, an email or a phone number; at least 2 characters.
+    q: String,
 });
 args!(StatusArgs {
     ticket: String,
@@ -289,7 +345,7 @@ fn ticket_tools() -> Vec<McpTool> {
     vec![
         McpTool::read(
             "support_list",
-            "List tickets, callbacks, problems, chats, questions, learnings or urgent alerts like their page: search, filter by any column (also dates and assignee), sort, 25 a page.",
+            "List tickets, callbacks, problems, chats, questions, learnings, urgent alerts, support mailboxes or alert rules like their page: search, filter by any column (also dates and assignee), sort, 25 a page.",
             |call: ToolCall, a: ListArgs| async move {
                 let q = table::Query {
                     q: a.q,
@@ -325,6 +381,7 @@ fn ticket_tools() -> Vec<McpTool> {
                 let input = TicketInput {
                     subject: a.subject,
                     description: a.description,
+                    description_html: a.description_html,
                     customer: a.customer,
                     email: a.email,
                     phone: a.phone,
@@ -342,7 +399,7 @@ fn ticket_tools() -> Vec<McpTool> {
             "support_reply_to_ticket",
             "Add a message to a ticket. An agent reply is sent to the customer; a note stays inside the team.",
             |call: ToolCall, a: ReplyArgs| async move {
-                let input = ReplyInput { body: a.body, role: a.role, ..ReplyInput::default() };
+                let input = ReplyInput { body: a.body, body_html: a.html, role: a.role, ..ReplyInput::default() };
                 let t = routes::reply_to(&call.state.records, &call.org, &a.id, &input, &call.actor.email).await?;
                 whole(&call, t).await
             },
@@ -407,6 +464,65 @@ fn ticket_tools() -> Vec<McpTool> {
             },
         )
         .confirmed(),
+        McpTool::read(
+            "support_find_customers",
+            "People who wrote or called before, by a part of their name, email or phone number, latest first. Use it before opening a ticket.",
+            |call: ToolCall, a: FindArgs| async move {
+                customers::find(&call.state.records, &call.org, &a.q).await
+            },
+        ),
+        McpTool::read(
+            "support_list_subtitles",
+            "The subtitles of a learning's video, one track per language: the lines with their times in milliseconds, who made them, whether a person checked them, and whether the video changed since.",
+            |call: ToolCall, a: LearningArgs| async move {
+                subtitles::list(&call.state.records, &call.org, &a.learning).await
+            },
+        ),
+        McpTool::write(
+            "support_save_subtitles",
+            "Save the subtitles of a learning in one language, as the text of a .vtt or .srt file or as lines. They replace the ones in that language and count as checked.",
+            |call: ToolCall, a: SubtitlesArgs| async move {
+                let input = TrackInput { file: a.file, cues: a.cues, version: a.version };
+                let records = &call.state.records;
+                subtitles::put_track(records, &call.org, &a.learning, &a.language, input, &call.actor.email).await?;
+                subtitles::list(records, &call.org, &a.learning).await
+            },
+        ),
+        McpTool::write(
+            "support_translate_subtitles",
+            "Translate the subtitles of a learning into another language with AI, keeping the times. A person should check them; checked ones are never replaced.",
+            |call: ToolCall, a: TranslateArgs| async move {
+                let records = &call.state.records;
+                subtitles::translate(records, &call.org, &a.learning, &a.from, &a.to, &call.actor.email).await?;
+                subtitles::list(records, &call.org, &a.learning).await
+            },
+        ),
+        McpTool::write(
+            "support_write_subtitles_from_speech",
+            "Let the speech service connected in Integrations listen to a learning's video and write its first subtitles. The times are a guess to be set right by a person.",
+            |call: ToolCall, a: LearningArgs| async move {
+                let records = &call.state.records;
+                subtitles::listen(records, &call.org, &a.learning, &call.actor.email).await?;
+                subtitles::list(records, &call.org, &a.learning).await
+            },
+        ),
+        McpTool::write(
+            "support_delete_subtitles",
+            "Delete the subtitles of a learning in one language.",
+            |call: ToolCall, a: TrackArgs| async move {
+                let records = &call.state.records;
+                subtitles::delete(records, &call.org, &a.learning, &a.language, &call.actor.email).await?;
+                subtitles::list(records, &call.org, &a.learning).await
+            },
+        )
+        .confirmed(),
+        McpTool::read(
+            "support_dashboard",
+            "Support at a glance: what waits now, and for a period of days (default the last 30, at most 366) tickets opened and resolved, replies on time, satisfaction, what the tickets were about, who resolved the most, with the period before it.",
+            |call: ToolCall, a: PeriodArgs| async move {
+                dashboard::report(&call.state.records, &call.org, &a.from, &a.to).await
+            },
+        ),
         McpTool::read(
             "support_customer_history",
             "Every ticket, callback, chat, problem and question of one customer, by email or phone number, newest first.",
@@ -652,7 +768,7 @@ fn other_tools() -> Vec<McpTool> {
         McpTool::write(
             "support_reply_to_chat",
             "Answer in a live chat, or log what the visitor said (role visitor).",
-            |call: ToolCall, a: ReplyArgs| async move {
+            |call: ToolCall, a: ChatReplyArgs| async move {
                 let input = ReplyInput {
                     body: a.body,
                     role: a.role,

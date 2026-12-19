@@ -16,7 +16,7 @@ import {
   cancelInvoice, closeLink, copyInvoice, downloadPdf, invoicePath, issueInvoice, linkInvoice, matchPayment, newRequestId, remindInvoice, sendInvoice, takePayment, unmatchPayment,
   type DocSettingsAnswer, type InvoiceDetail, type OpenPayment,
 } from './billing.ts';
-import { Empty, Loaded, Loading, Problem, Status, useManager } from './common.tsx';
+import { Empty, Loaded, Loading, Problem, Status, useManager, useMayWrite, WriteButton } from './common.tsx';
 import { NoteDialog } from './Dialogs.tsx';
 import { InvoiceEditor, useDocSettings } from './InvoiceEditor.tsx';
 import { PaperView } from './Paper.tsx';
@@ -39,8 +39,8 @@ export function Invoices({ title }: Readonly<{ title: string }>) {
         refetchRef={refetch}
         rowLabel={(r) => str(r.values.number) || str(r.values.customer)}
         onRowClick={(r) => setOpen(r.id)}
-        toolbarActions={<Button variant="contained" color="inherit" size="small" disabled={!settings} onClick={() => setCreating(true)}>New invoice</Button>}
-        emptyText="No invoice yet. Make the first one with New invoice."
+        toolbarActions={<WriteButton variant="contained" disabled={!settings} onClick={() => setCreating(true)}>New invoice</WriteButton>}
+        emptyText="No invoice yet."
       />
       {creating && settings && (
         <InvoiceEditor record={null} settings={settings} onClose={() => setCreating(false)} onSaved={(r) => { setCreating(false); setOpen(r.id); refetch.current!(); }} />
@@ -53,6 +53,7 @@ export function Invoices({ title }: Readonly<{ title: string }>) {
 export function InvoiceDrawer({ id, settings, onClose, onChange, onOpen }: Readonly<{ id: string; settings: DocSettingsAnswer | null; onClose: () => void; onChange: () => void; onOpen: (id: string) => void }>) {
   const { org } = usePortal();
   const manager = useManager();
+  const writes = useMayWrite();
   const confirm = useConfirm();
   const loaded = useApi<InvoiceDetail>(invoicePath(org.slug, id));
   const [dialog, setDialog] = useState<Dialog>(null);
@@ -102,7 +103,7 @@ export function InvoiceDrawer({ id, settings, onClose, onChange, onOpen }: Reado
       actions={<Status value={status} />}
       footer={(
         <Stack direction="row" useFlexGap spacing={1} sx={{ flexWrap: 'wrap' }}>
-          {status === 'draft' && button('Edit', () => setDialog('edit'))}
+          {status === 'draft' && writes && button('Edit', () => setDialog('edit'))}
           {status === 'draft' && manager && button('Issue', () => setDialog('issue'), 'contained')}
           {status === 'draft' && manager && button('Delete', () => void remove())}
           {unpaid && manager && button('Record payment', () => setDialog('pay'), 'contained')}
@@ -111,7 +112,7 @@ export function InvoiceDrawer({ id, settings, onClose, onChange, onOpen }: Reado
           {(unpaid || status === 'paid') && manager && button('Send', () => setDialog('send'))}
           {(unpaid || status === 'paid') && manager && button('Get a link', () => void act(async () => setLink((await linkInvoice(org.slug, id)).link.url), 'The link is ready.'))}
           {unpaid && manager && button('Cancel invoice', () => setDialog('cancel'))}
-          {button('Copy', copy)}
+          {writes && button('Copy', copy)}
           {button('PDF', () => void downloadPdf(invoicePath(org.slug, id, '/pdf'), `${paper.number || 'draft'}.pdf`.replaceAll('/', '-')).catch((e: unknown) => notifyError(errorMessage(e))))}
         </Stack>
       )}

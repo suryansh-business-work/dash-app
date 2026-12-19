@@ -96,7 +96,7 @@ pub async fn find(records: &Records, org: &str, id: &str) -> ApiResult<RecordVie
         .ok_or_else(|| ApiError::not_found("This workflow does not exist."))
 }
 
-async fn editable(records: &Records, org: &str, who: &Who, id: &str) -> ApiResult<RecordView> {
+pub async fn editable(records: &Records, org: &str, who: &Who, id: &str) -> ApiResult<RecordView> {
     let w = find(records, org, id).await?;
     if !who.may_edit(&w) {
         return Err(ApiError::forbidden(
@@ -439,6 +439,12 @@ pub async fn remove(records: &Records, org: &str, who: &Who, id: &str) -> ApiRes
         return Err(busy("Some of its runs have not ended. Stop them first."));
     }
     s.schedules()
+        .delete_many(doc! { "orgId": org, "workflow": id })
+        .await?;
+    s.trust()
+        .delete_many(doc! { "orgId": org, "workflow": id })
+        .await?;
+    s.ideas()
         .delete_many(doc! { "orgId": org, "workflow": id })
         .await?;
     records

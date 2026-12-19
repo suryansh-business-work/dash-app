@@ -1,6 +1,6 @@
 //! Lead surveys: the organization's surveys (Settings › Lead surveys: questions in sections,
 //! picked by lead type and category), and per lead every generation of one: filled by a teammate (MANUAL), sent as a
-//! public link (LINK) or filled in an app (APP).
+//! public link (LINK), filled in an app (APP), or sent through the survey's open link (OPEN, `open_surveys.rs`).
 //!
 //! - A link is an engine public page (`lead-survey`) good for one submission; the address is shown once, when made.
 //!   Revoking it stops it; an answered or revoked link answers "no longer available".
@@ -8,7 +8,7 @@
 //!   must be one of the options, a single choice is one value.
 
 use crate::leads::comms::{iso, s};
-use crate::leads::service;
+use crate::leads::{open_surveys, service};
 use crate::rules::text;
 use crate::store;
 use futures::TryStreamExt;
@@ -22,7 +22,10 @@ use serde_json::{Map, Value, json};
 pub const SURVEYS: &str = "crm_lead_surveys";
 pub const ENTRIES: &str = "crm_lead_survey_entries";
 pub const PAGE: &str = "lead-survey";
-pub const KINDS: [&str; 4] = ["SECTION", "TEXT", "TEXTAREA", "MCQ"];
+pub const KINDS: [&str; 6] = ["SECTION", "TEXT", "TEXTAREA", "MCQ", "RATING", "NPS"];
+/// A rating goes from 1 to 5; "would you recommend us" (NPS) from 0 to 10.
+const RATING_MAX: i64 = 5;
+pub const NPS_MAX: i64 = 10;
 pub const TITLE_MAX: usize = 200;
 pub const LABEL_MAX: usize = 500;
 pub const ANSWER_MAX: usize = 5000;
@@ -34,7 +37,7 @@ pub const QUESTIONS_MAX: usize = 200;
 pub struct Question {
     /// Stable id; made from the position when left out.
     pub qid: String,
-    /// SECTION, TEXT, TEXTAREA or MCQ.
+    /// SECTION, TEXT, TEXTAREA, MCQ, RATING (1 to 5) or NPS (0 to 10: how likely to recommend).
     #[serde(rename = "type")]
     pub kind: String,
     pub label: String,
@@ -75,6 +78,16 @@ pub async fn ensure_indexes(db: &mongodb::Database) -> Result<(), mongodb::error
     Ok(())
 }
 
+/// What one can pick for a question; nothing for a question answered in words.
+pub fn options_of(q: &Question) -> Vec<String> {
+    match q.kind.as_str() {
+        "MCQ" => q.options.clone(),
+        "RATING" => (1..=RATING_MAX).map(|n| n.to_string()).collect(),
+        "NPS" => (0..=NPS_MAX).map(|n| n.to_string()).collect(),
+        _ => Vec::new(),
+    }
+}
+
 /// Checks and tidies a survey.
 pub fn check(input: &SurveyInput) -> ApiResult<SurveyInput> {
     let mut out = input.clone();
@@ -99,7 +112,7 @@ pub fn check(input: &SurveyInput) -> ApiResult<SurveyInput> {
         q.kind = q.kind.trim().to_uppercase();
         if !KINDS.contains(&q.kind.as_str()) {
             return Err(ApiError::bad_request(format!(
-                "Question {}: pick Section, Text, Long text or Choice.",
+                "Question {}: pick Section, Text, Long text, Choice, Rating or Recommendation.",
                 i + 1
             )));
         }
@@ -165,11 +178,11 @@ pub fn sections(title: &str, questions: &[Question]) -> Vec<Value> {
         let kind = match (q.kind.as_str(), q.multi) {
             ("TEXTAREA", _) => "textarea",
             ("MCQ", true) => "multi",
-            ("MCQ", false) => "single",
+            ("MCQ" | "RATING" | "NPS", _) => "single",
             _ => "text",
         };
         out.last_mut().expect("pushed").2.push(json!({
-            "key": q.qid, "label": q.label, "kind": kind, "required": q.required, "options": q.options,
+            "key": q.qid, "label": q.label, "kind": kind, "required": q.required, "options": options_of(q),
             "hint": if q.help.is_empty() { Value::Null } else { json!(q.help) },
         }));
     }
@@ -211,9 +224,9 @@ pub fn check_answers(
                     json!(list)
                 }
             }
-            ("MCQ", false) => {
+            ("MCQ" | "RATING" | "NPS", _) => {
                 let v = a.as_str().unwrap_or_default().trim().to_owned();
-                if !v.is_empty() && !q.options.contains(&v) {
+                if !v.is_empty() && !options_of(q).contains(&v) {
                     return Err(ApiError::bad_request(format!(
                         "Pick from the options for {}",
                         q.label
@@ -243,7 +256,7 @@ pub fn check_answers(
     Ok(out)
 }
 
-fn questions_of(d: &Document) -> Vec<Question> {
+pub fn questions_of(d: &Document) -> Vec<Question> {
     d.get_array("questions")
         .ok()
         .and_then(|a| serde_json::to_value(a).ok())
@@ -256,7 +269,7 @@ pub fn survey_view(d: &Document) -> Value {
     json!({
         "id": s(d, "_id"), "title": s(d, "title"), "description": s(d, "description"), "category": s(d, "category"),
         "subCategory": s(d, "subCategory"), "active": d.get_bool("active").unwrap_or(true),
-        "questions": qs, "sections": sections(&s(d, "title"), &qs),
+        "questions": qs, "sections": sections(&s(d, "title"), &qs), "share": open_surveys::share_view(d),
         "createdAt": iso(d, "createdAt"), "updatedAt": iso(d, "updatedAt"),
     })
 }
@@ -272,7 +285,7 @@ pub async fn list_surveys(records: &Records, org: &str) -> ApiResult<Value> {
     Ok(json!({ "surveys": docs.iter().map(survey_view).collect::<Vec<_>>() }))
 }
 
-async fn survey_doc(records: &Records, org: &str, id: &str) -> ApiResult<Document> {
+pub async fn survey_doc(records: &Records, org: &str, id: &str) -> ApiResult<Document> {
     coll(records, SURVEYS)
         .find_one(doc! { "_id": id, "org": org })
         .await?
@@ -319,14 +332,13 @@ pub async fn save_survey(
     Ok(survey_view(&survey_doc(records, org, &id).await?))
 }
 
-/// Deletes a survey; what leads answered stays in their logs.
+/// Deletes a survey with its open link and what came in through that; what leads answered stays in their logs.
 pub async fn delete_survey(records: &Records, org: &str, id: &str) -> ApiResult<Value> {
-    let r = coll(records, SURVEYS)
+    let d = survey_doc(records, org, id).await?;
+    open_surveys::forget_survey(records, org, &d).await?;
+    coll(records, SURVEYS)
         .delete_one(doc! { "_id": id, "org": org })
         .await?;
-    if r.deleted_count == 0 {
-        return Err(ApiError::not_found("Survey not found"));
-    }
     Ok(json!({ "ok": true }))
 }
 
@@ -523,7 +535,7 @@ pub async fn forget(records: &Records, org: &str, lead: &str) -> ApiResult<()> {
     coll(records, ENTRIES)
         .delete_many(doc! { "org": org, "lead": lead })
         .await?;
-    Ok(())
+    open_surveys::forget_lead(records, org, lead).await
 }
 
 async fn page_survey(ctx: &PageCtx) -> ApiResult<(Document, Document)> {
@@ -625,6 +637,29 @@ mod unit {
             Value::Object(ok),
             json!({ "q1": "Asha", "q3": "20", "q4": ["Sun"] })
         );
+        let scales = check(&SurveyInput {
+            title: "x".into(),
+            questions: vec![
+                q("rating", "Stars", true, true, &["ignored"]),
+                q("NPS", "Recommend us?", false, false, &[]),
+            ],
+            ..Default::default()
+        })
+        .unwrap()
+        .questions;
+        assert!(!scales[0].multi && scales[0].options.is_empty());
+        let shown = sections("x", &scales);
+        assert_eq!(
+            shown[0]["questions"][0]["options"],
+            json!(["1", "2", "3", "4", "5"])
+        );
+        assert_eq!(shown[0]["questions"][1]["kind"], "single");
+        let given = |stars: &str, nps: &str| {
+            let a = json!({ "q1": stars, "q2": nps });
+            check_answers(&scales, a.as_object().unwrap()).is_ok()
+        };
+        assert!(given("5", "0") && given("1", ""));
+        assert!(!given("6", "0") && !given("5", "11") && !given("", "3"));
         assert!(
             check(&SurveyInput {
                 title: "x".into(),

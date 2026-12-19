@@ -1,21 +1,14 @@
 //! The organization's settings records: branding and app settings. Each is one record of its module; these rules check
 //! what the settings pages send before it is written. (Upload limits and crops belong to the Uploads portal.)
 
+use portal_engine::brand::{READABLE, contrast, is_hex_color};
 use portal_engine::values::FieldErrors;
 use serde_json::{Map, Value};
 
 // ---- Shared ----
 
-fn text<'a>(values: &'a Map<String, Value>, key: &str) -> &'a str {
+pub fn text<'a>(values: &'a Map<String, Value>, key: &str) -> &'a str {
     values.get(key).and_then(Value::as_str).unwrap_or("").trim()
-}
-
-/// `#abc` or `#aabbcc`.
-pub fn is_hex_color(s: &str) -> bool {
-    let Some(hex) = s.strip_prefix('#') else {
-        return false;
-    };
-    (hex.len() == 3 || hex.len() == 6) && hex.chars().all(|c| c.is_ascii_hexdigit())
 }
 
 pub fn is_http_url(s: &str) -> bool {
@@ -32,40 +25,6 @@ const COLORS: [(&str, &str, &str); 4] = [
     ("primaryColorDark", "the main colour", "#121212"),
     ("accentColorDark", "the accent colour", "#121212"),
 ];
-/// The least contrast that normal text needs (WCAG AA).
-const READABLE: f64 = 4.5;
-
-/// The relative luminance of a hex colour (WCAG 2).
-fn luminance(hex: &str) -> f64 {
-    let digits: Vec<u32> = hex.chars().filter_map(|c| c.to_digit(16)).collect();
-    let parts: Vec<f64> = match digits.len() {
-        3 => digits.iter().map(|d| f64::from(d * 17)).collect(),
-        _ => digits
-            .chunks(2)
-            .map(|c| f64::from(c.iter().fold(0, |n, d| n * 16 + d)))
-            .collect(),
-    };
-    let linear = |c: f64| {
-        let c = c / 255.0;
-        if c <= 0.04045 {
-            c / 12.92
-        } else {
-            ((c + 0.055) / 1.055).powf(2.4)
-        }
-    };
-    [0.2126, 0.7152, 0.0722]
-        .iter()
-        .zip(parts)
-        .map(|(weight, c)| weight * linear(c))
-        .sum()
-}
-
-/// How far two hex colours are apart, from 1 (the same) to 21 (black and white).
-pub fn contrast(a: &str, b: &str) -> f64 {
-    let (a, b) = (luminance(a), luminance(b));
-    (a.max(b) + 0.05) / (a.min(b) + 0.05)
-}
-
 /// The other colours of a theme: the key, what it is called, and what it is in the light and the dark theme when the
 /// organization leaves it out (the same as on the Branding page).
 const TOKENS: [(&str, &str, [&str; 2]); 9] = [

@@ -1,5 +1,5 @@
 //! Parcels. A portal asks with a `<portal>.shipping-requests.created` event: what would carriers charge, book a
-//! parcel, its label, where is it, call it back. The answer goes back as `integrations.shipping-answers.created`, and
+//! parcel or the return of one, its label, where is it, call it back, take parcels at this address. The answer goes back as `integrations.shipping-answers.created`, and
 //! each booked parcel is a record of the `shipments` module, so later news of it is heard as
 //! `integrations.shipments.updated` with the booking request as its `source`.
 //!
@@ -43,6 +43,9 @@ pub const ANSWER: &str = "integrations.shipping-answers.created";
 const CLAIMS: &str = "_shipment_claims";
 /// The provider's session, sealed like a key.
 const SESSIONS: &str = "_shipping_sessions";
+/// The request for a return, and the one for an address the courier shall take parcels at.
+const RETURN: &str = "book-return";
+const PICKUP: &str = "pickup";
 /// Nobody waits longer for an answer.
 const STALE_MS: i64 = 15 * 60_000;
 /// A token lives ten days.
@@ -101,15 +104,17 @@ pub struct Item {
     pub tax: f64,
 }
 
-/// What is sent to whom.
+/// What is sent to whom, or fetched from whom.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct Booking {
+    /// A return: the courier fetches it from the customer and brings it to the pickup address.
+    pub back: bool,
     pub parcel: Parcel,
     /// What the courier collects; 0 when it is paid.
     pub cod: f64,
     /// What the parcel is worth.
     pub value: f64,
-    pub to: Person,
+    pub customer: Person,
     pub items: Vec<Item>,
     /// "2026-12-19 10:30"
     pub date: String,
@@ -233,13 +238,12 @@ fn order_of(v: &Values) -> Result<String, String> {
     }
 }
 
-fn booking(v: &Values) -> Result<Booking, String> {
-    let to = nested(v, "to");
-    let t = |key: &str| value_str(&to[key]).trim().to_owned();
+/// Somebody with an address. `whose` starts what is said about a part that is missing.
+fn person(t: impl Fn(&str) -> String, whose: &str) -> Result<Person, String> {
     let need = |key: &str, what: &str| -> Result<String, String> {
         Some(t(key))
             .filter(|x| !x.is_empty())
-            .ok_or_else(|| format!("The customer's {what} is missing."))
+            .ok_or_else(|| format!("{whose} {what} is missing."))
     };
     let country = t("country");
     let person = Person {
@@ -250,7 +254,7 @@ fn booking(v: &Values) -> Result<Booking, String> {
         line2: t("line2"),
         city: need("city", "city")?,
         state: need("state", "state")?,
-        postcode: postcode(&t("postcode"), "of the customer")?,
+        postcode: postcode(&t("postcode"), "of the address")?,
         country: if country.is_empty() {
             "India".into()
         } else {
@@ -258,8 +262,17 @@ fn booking(v: &Values) -> Result<Booking, String> {
         },
     };
     if person.phone.chars().filter(char::is_ascii_digit).count() < 10 {
-        return Err("The customer's phone has too few digits.".into());
+        return Err(format!("{whose} phone has too few digits."));
     }
+    Ok(person)
+}
+
+fn booking(v: &Values, back: bool) -> Result<Booking, String> {
+    let customer = nested(v, if back { "from" } else { "to" });
+    let customer = person(
+        |key| value_str(&customer[key]).trim().to_owned(),
+        "The customer's",
+    )?;
     let items: Vec<Item> = nested(v, "items")
         .as_array()
         .into_iter()
@@ -287,11 +300,13 @@ fn booking(v: &Values) -> Result<Booking, String> {
     let worth: f64 = items.iter().map(|i| i.price * i.quantity as f64).sum();
     let date = s(v, "orderDate");
     let date = if date.len() >= 10 { date } else { now_iso() };
+    let cod = number(v, "cod", "What the courier collects")?.unwrap_or(0.0);
     Ok(Booking {
+        back,
         parcel: parcel(v)?,
-        cod: number(v, "cod", "What the courier collects")?.unwrap_or(0.0),
+        cod: if back { 0.0 } else { cod },
         value: number(v, "value", "The value")?.unwrap_or(worth),
-        to: person,
+        customer,
         items,
         date: date.chars().take(16).collect::<String>().replace('T', " "),
         courier: s(v, "courier"),
@@ -382,27 +397,69 @@ pub async fn rates(
     conn: &Conn,
     v: &Values,
 ) -> Result<Value, String> {
+    let back = v.get("back") == Some(&Value::Bool(true));
     let b = Booking {
+        back,
         parcel: parcel(v)?,
         cod: number(v, "cod", "What the courier collects")?.unwrap_or(0.0),
         value: number(v, "value", "The value")?.unwrap_or(0.0),
         ..Booking::default()
     };
-    let to = postcode(&s(v, "toPostcode"), "it goes to")?;
-    let from = s(v, "fromPostcode");
+    let (from, to) = (
+        ("fromPostcode", "it starts from"),
+        ("toPostcode", "it goes to"),
+    );
+    // The customer's end has to be said; the other one is the pickup address when it is not.
+    let (theirs, ours) = if back { (from, to) } else { (to, from) };
+    let theirs = postcode(&s(v, theirs.0), theirs.1)?;
     let mut api = api(ext, records, conn).await;
     let out = logged(records, conn, "rates", async {
-        let from = if from.is_empty() {
-            api.pickup(&s(v, "pickup")).await?.1
+        let given = s(v, ours.0);
+        let ours = if given.is_empty() {
+            api.pickup(&s(v, "pickup")).await?.at.postcode
         } else {
-            postcode(&from, "it starts from")?
+            postcode(&given, ours.1)?
         };
-        Ok::<_, String>((api.rates(&b, &from, &to).await?, from))
+        let (from, to) = if back { (theirs, ours) } else { (ours, theirs) };
+        Ok::<_, String>((api.rates(&b, &from, &to).await?, from, to))
     })
     .await;
     finish(ext, &records.db, conn, &api, &out).await?;
-    let (all, from) = out?;
+    let (all, from, to) = out?;
     Ok(json!({ "currency": CURRENCY, "fromPostcode": from, "toPostcode": to, "rates": all }))
+}
+
+/// What is left in the courier's wallet.
+pub async fn wallet(ext: &Integrations, records: &Records, conn: &Conn) -> Result<f64, String> {
+    let mut api = api(ext, records, conn).await;
+    let out = api.wallet().await;
+    finish(ext, &records.db, conn, &api, &out).await?;
+    out
+}
+
+/* ------------------------------- pickup address ---------------------------- */
+
+/// Has the courier take parcels at an address. Asked again it says how that stands now.
+async fn register(
+    ext: &Integrations,
+    records: &Records,
+    conn: &Conn,
+    v: &Values,
+) -> Result<Value, String> {
+    let name = s(v, "pickup");
+    if !(1..=60).contains(&name.chars().count()) {
+        return Err("Name the pickup address, in at most 60 letters.".into());
+    }
+    let at = person(|key| s(v, key), "The pickup")?;
+    let mut api = api(ext, records, conn).await;
+    let out = logged(records, conn, "pickup address", api.add_place(&name, &at)).await;
+    finish(ext, &records.db, conn, &api, &out).await?;
+    Ok(if out?.verified {
+        json!({ "status": "ready", "note": "" })
+    } else {
+        let note = "The courier checks the address first. Confirm its phone number in your Shiprocket account, then ask again.";
+        json!({ "status": "waiting", "note": note })
+    })
 }
 
 /* ----------------------------------- book ---------------------------------- */
@@ -418,6 +475,10 @@ pub struct Whose<'a> {
 
 fn key_of(org: &str, portal: &str, order: &str) -> String {
     hex::encode(&Sha256::digest(format!("{org}|{portal}|{order}"))[..16])
+}
+
+fn is_return(claim: &Document) -> bool {
+    claim.get_bool("back").unwrap_or(false)
 }
 
 fn claims(db: &Database) -> mongodb::Collection<Document> {
@@ -556,10 +617,15 @@ pub async fn book(
     source: Option<&str>,
 ) -> Result<Value, String> {
     let order = order_of(v)?;
-    let b = booking(v)?;
+    let b = booking(v, s(v, "kind") == RETURN)?;
     let c = claim(&records.db, w, &order, true).await?;
     let id = c.get_str("_id").unwrap_or_default().to_owned();
     let out = async {
+        if c.get_bool("tried").unwrap_or(false) && is_return(&c) != b.back {
+            return Err(
+                "Another parcel has this number. Give a return a number of its own.".into(),
+            );
+        }
         if c.get_str("awb").is_ok_and(|a| !a.is_empty()) {
             let record = c.get_str("record").unwrap_or_default();
             if let Some(r) = records
@@ -612,7 +678,7 @@ async fn go_on(
         let mut found = None;
         if c.get_bool("tried").unwrap_or(false) {
             // The last try may have got through without us hearing of it.
-            found = api.find(&number).await?;
+            found = api.find(&number, b.back).await?;
             if let Some(f) = &found {
                 let others = doc! { "_id": { "$ne": id }, "org": w.org, "orderId": &f.order };
                 if claims(db)
@@ -628,9 +694,13 @@ async fn go_on(
         made = if let Some(f) = found {
             f
         } else {
-            let (pickup, _) = api.pickup(&b.pickup).await?;
-            note(db, id, doc! { "tried": true }).await?;
-            api.create(&number, &pickup, b).await?
+            let place = api.pickup(&b.pickup).await?;
+            note(db, id, doc! { "tried": true, "back": b.back }).await?;
+            if b.back {
+                api.create_return(&number, &place, b).await?
+            } else {
+                api.create(&number, &place.name, b).await?
+            }
         };
         note(
             db,
@@ -641,6 +711,7 @@ async fn go_on(
     }
     let mut known = vec![
         ("order", json!(order)),
+        ("direction", json!(if b.back { "return" } else { "out" })),
         ("portal", json!(w.portal)),
         ("requestedBy", json!(w.name)),
         ("provider", json!(conn.provider.name)),
@@ -651,7 +722,7 @@ async fn go_on(
         ("cod", json!(b.cod)),
         ("currency", json!(CURRENCY)),
     ];
-    let courier = match api.assign(&made.shipment, &b.courier).await {
+    let courier = match api.assign(&made.shipment, &b.courier, b.back).await {
         Ok(courier) => courier,
         Err(e) => {
             known.push(("status", json!("created")));
@@ -667,8 +738,16 @@ async fn go_on(
     )
     .await?;
     // The parcel is booked; without a pickup or a label it still is, and both can be asked for again.
-    let pickup = api.fetch(&made.shipment).await;
-    let label = api.label(&made.shipment).await;
+    // A return is fetched without asking, and its courier may bring the label along.
+    let (pickup, label) = if b.back {
+        let label = api.label(&made.shipment).await;
+        (Ok(String::new()), Ok(label.unwrap_or_default()))
+    } else {
+        (
+            api.fetch(&made.shipment).await,
+            api.label(&made.shipment).await,
+        )
+    };
     let missing: Vec<String> = [pickup.as_ref().err(), label.as_ref().err()]
         .into_iter()
         .flatten()
@@ -687,7 +766,7 @@ async fn go_on(
             )),
         ),
         ("pickupAt", json!(pickup.unwrap_or_default())),
-        ("labelUrl", json!(label.ok())),
+        ("labelUrl", json!(label.ok().filter(|l| !l.is_empty()))),
         ("bookedAt", json!(now_iso())),
         ("deliveredAt", Value::Null),
         ("eta", Value::Null),
@@ -805,12 +884,15 @@ async fn do_it(
             Ok(parcel_json(&r))
         }
         Act::Retry(ref words) | Act::Return(ref words) => {
+            let back = matches!(act, Act::Return(_));
+            if back && is_return(c) {
+                return Err("This parcel is a return: it is on its way to the shop.".into());
+            }
             if was != "failed-delivery" {
                 return Err(
                     "Only a parcel that could not be delivered is tried again or sent back.".into(),
                 );
             }
-            let back = matches!(act, Act::Return(_));
             api.undelivered(&text("awb"), back, words).await?;
             let (status, said) = if back {
                 ("returning", "Coming back to the shop")
@@ -969,7 +1051,7 @@ pub async fn on_request(
         if let Some(todo) = Act::read(&kind) {
             return act(ext, records, &w, &order_of(&values)?, todo.saying(&values)).await;
         }
-        if !matches!(kind.as_str(), "rates" | "book") {
+        if !["rates", "book", RETURN, PICKUP].contains(&kind.as_str()) {
             return Err(format!("Unknown kind of request \"{kind}\"."));
         }
         let d = pick(records, org, &ev.source, name, Category::Shipping.id()).await?;
@@ -979,15 +1061,15 @@ pub async fn on_request(
             conn.name.clone(),
             conn.id.clone(),
         );
-        if kind == "rates" {
-            rates(ext, records, &conn, &values).await
-        } else {
-            book(ext, records, &conn, &w, &values, Some(&source)).await
+        match kind.as_str() {
+            "rates" => rates(ext, records, &conn, &values).await,
+            PICKUP => register(ext, records, &conn, &values).await,
+            _ => book(ext, records, &conn, &w, &values, Some(&source)).await,
         }
     }
     .await;
     let took = u64::try_from(started.elapsed().as_millis()).unwrap_or(u64::MAX);
-    let order = s(&values, "order");
+    let order = s(&values, if kind == PICKUP { "pickup" } else { "order" });
     let done = if outcome.is_ok() {
         "completed"
     } else {
@@ -1105,13 +1187,15 @@ mod tests {
 
     #[test]
     fn a_booking_is_read_or_says_what_is_missing() {
-        let b = booking(&values(order())).unwrap();
+        let b = booking(&values(order()), false).unwrap();
         assert_eq!((b.value, b.cod, b.parcel.length), (301.0, 0.0, 10.0));
         assert_eq!(
-            (b.date.as_str(), b.to.country.as_str()),
+            (b.date.as_str(), b.customer.country.as_str()),
             ("2026-12-19 10:30", "India")
         );
         assert_eq!(b.items[0].sku, "Mug");
+        let e = booking(&values(order()), true).unwrap_err();
+        assert_eq!(e, "The customer's name is missing.", "a return says `from`");
         for (path, bad, why) in [
             ("/weightKg", json!(0), "weight"),
             ("/weightKg", json!("heavy"), "weight"),
@@ -1127,7 +1211,7 @@ mod tests {
                 v["cod"] = json!(0);
             }
             *v.pointer_mut(path).unwrap() = bad;
-            let e = booking(&values(v)).unwrap_err();
+            let e = booking(&values(v), false).unwrap_err();
             assert!(e.contains(why), "{path}: {e}");
         }
         for bad in ["", "a b", "x".repeat(41).as_str()] {

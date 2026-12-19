@@ -330,6 +330,7 @@ const WITHOUT_ORG: [&str; 2] = ["list_organizations", "whoami"];
 fn every_portals() -> Vec<McpTool> {
     let mut all = crate::jobs::mcp_tools();
     all.extend(crate::access::mcp_tools());
+    all.extend(crate::boards::mcp_tools());
     all
 }
 
@@ -647,6 +648,18 @@ fn failed(answer: &CallToolResponse) -> Option<String> {
         return None;
     };
     (r.is_error == Some(true)).then(|| "The arguments were not valid.".to_owned())
+}
+
+/// How many characters of text an AI app gets to read as the answer.
+fn length(answer: &Result<CallToolResponse, McpError>) -> usize {
+    match answer {
+        Ok(CallToolResponse::Complete(r)) => {
+            let texts = r.content.iter().filter_map(|c| c.as_text());
+            texts.map(|t| t.text.chars().count()).sum()
+        }
+        Ok(_) => 0,
+        Err(e) => e.message.chars().count(),
+    }
 }
 
 fn outcome(o: Outcome) -> Result<RecordView, McpError> {
@@ -1389,6 +1402,8 @@ impl ServerHandler for PortalMcp {
         let me = self.for_request(&context)?;
         let started = Instant::now();
         let name = request.name.to_string();
+        let asked = request.arguments.as_ref();
+        let asked = asked.map_or(0, |a| json!(a).to_string().chars().count());
         let rule = me.rule(&name);
         let admitted = me.admit(rule, &mut request);
         let arg = |k: &str| {
@@ -1421,6 +1436,8 @@ impl ServerHandler for PortalMcp {
                     reason: reason.as_deref().filter(|_| rule.writes),
                     error,
                     took: started.elapsed(),
+                    asked,
+                    answered: length(&answer),
                 },
             )
             .await;

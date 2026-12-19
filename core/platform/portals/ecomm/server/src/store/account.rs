@@ -8,7 +8,7 @@ use crate::own::Find;
 use crate::settings::Settings;
 use crate::tx::Stored;
 use crate::util::{Values, bad_field, int, yes};
-use crate::{carts, credit, giftcards, money, orders, referrals, returns};
+use crate::{bags, carts, credit, giftcards, money, orders, referrals, returns, subscriptions};
 use axum::Json;
 use axum::extract::{Path, Query, State};
 use axum::http::{HeaderMap, HeaderValue, header};
@@ -178,6 +178,23 @@ pub async fn delete_address(
     let c = accounts::book(&st.records, &org, who.id(), Book::Delete(&f.id)).await?;
     let account = shown(&st.records, &org, &settings, &c).await?;
     Ok(Json(json!({ "account": account })))
+}
+
+/// What the shopper saved and has in the cart, as on their other devices.
+pub async fn my_bag(State(st): State<AppState>, Path(org): Path<String>, h: HeaderMap) -> Answer {
+    let (_, who) = signed(&st, &h, &org).await?;
+    Ok(Json(bags::of(&st.records, &org, who.id()).await?))
+}
+
+pub async fn keep_bag(
+    State(st): State<AppState>,
+    Path(org): Path<String>,
+    h: HeaderMap,
+    Json(body): Json<Value>,
+) -> Answer {
+    let (_, who) = signed(&st, &h, &org).await?;
+    let f: bags::Form = read(body)?;
+    Ok(Json(bags::keep(&st.records, &org, who.id(), &f).await?))
 }
 
 #[derive(Deserialize)]
@@ -428,4 +445,52 @@ pub async fn stop_reminders(
     opened(&st, &h, &org, FORMS).await?;
     carts::stop(&st.records, &org, &token(body)?).await?;
     Ok(Json(json!({ "ok": true })))
+}
+
+/// What the shopper gets again every few weeks.
+pub async fn my_subscriptions(
+    State(st): State<AppState>,
+    Path(org): Path<String>,
+    h: HeaderMap,
+) -> Answer {
+    let (settings, who) = signed(&st, &h, &org).await?;
+    Ok(Json(
+        subscriptions::mine(&st.records, &org, &settings, &who).await?,
+    ))
+}
+
+pub async fn subscribe(
+    State(st): State<AppState>,
+    Path(org): Path<String>,
+    h: HeaderMap,
+    Json(body): Json<Value>,
+) -> Answer {
+    // As strict as the checkout: it can place an order.
+    opened(&st, &h, &org, FORMS).await?;
+    let (settings, who) = signed(&st, &h, &org).await?;
+    let f: subscriptions::Input = read(body)?;
+    let made = subscriptions::create(&st.records, &org, &settings, &who, &f).await?;
+    Ok(Json(made))
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct ChangeForm {
+    id: String,
+    change: subscriptions::Change,
+}
+
+pub async fn change_subscription(
+    State(st): State<AppState>,
+    Path(org): Path<String>,
+    h: HeaderMap,
+    Json(body): Json<Value>,
+) -> Answer {
+    let (_, who) = signed(&st, &h, &org).await?;
+    let f: ChangeForm = read(body)?;
+    let by = shopper();
+    let r = &st.records;
+    Ok(Json(
+        subscriptions::change(r, &org, Some(&who), &f.id, &f.change, &by).await?,
+    ))
 }

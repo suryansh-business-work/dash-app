@@ -116,6 +116,31 @@ describe('Payments', () => {
     expect(api.to(ask)[0]?.body).toEqual({ module: 'payments', id: 'p1' });
   });
 
+  it('tries failed steps again, one or all', async () => {
+    const RETRY = `POST ${FIN}/payments/p1/retry`;
+    const steps = [{ step: 'received', state: 'done' }, { step: 'receipt', state: 'failed', why: 'Mailbox full', retry: 'receipt' }, { step: 'refund', state: 'failed', why: 'Balance too low', amount: 300, retry: 'refund:r1' }];
+    const progress = { steps, stuckSince: null };
+    const api = mockApi(routes({ [`GET ${FIN}/payments/p1`]: detail({ progress }), [RETRY]: { tried: 1, failed: [] } }));
+    const first = page();
+    const drawer = await open();
+    await userEvent.click(await within(drawer).findByRole('button', { name: 'Try again: Receipt sent' }));
+    await toast('Tried again. The result shows here when it comes.');
+    expect(api.to(RETRY)[0]?.body).toEqual({ steps: ['receipt'] });
+    expect(api.to(`GET ${FIN}/payments/p1`).length).toBeGreaterThan(1);
+    api.set(RETRY, { tried: 1, failed: [{ step: 'refund:r1', why: 'Refunds through the gateway are switched off.' }] });
+    await userEvent.click(within(drawer).getByRole('button', { name: 'Try all again' }));
+    await toast('Not everything worked: Refunds through the gateway are switched off.');
+    expect(api.to(RETRY)[1]?.body).toEqual({ steps: [] });
+    api.set(RETRY, { status: 422, body: { error: 'There is nothing left to try again here.' } });
+    await userEvent.click(within(drawer).getByRole('button', { name: 'Try again: Refund not sent' }));
+    await toast('There is nothing left to try again here.');
+    first.unmount();
+    // Only an owner or admin tries again.
+    page(member);
+    expect(await within(await open()).findByText('Refund not sent · ₹300.00')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /^Try/ })).not.toBeInTheDocument();
+  });
+
   it('shows the steps of a stuck payment and records what happened to it', async () => {
     const settle = `POST ${FIN}/payments/p1/settle`;
     const steps = [{ step: 'made', state: 'done', at: '2026-12-01T10:00:00Z', by: 'shop', amount: 1180 }, { step: 'received', state: 'stuck', why: 'No answer' }, { step: 'checked', state: 'waiting' }];
@@ -204,7 +229,7 @@ describe('Payments', () => {
     expect(await screen.findByText('This payment is gone.')).toBeInTheDocument();
     await userEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Close' }));
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
-    await userEvent.click(screen.getByRole('tab', { name: 'Add or correct' }));
+    await userEvent.click(await screen.findByRole('tab', { name: 'Add or correct' }));
     expect(await screen.findByText('Payment records')).toBeInTheDocument();
   });
 });

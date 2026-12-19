@@ -1,5 +1,5 @@
 /** The Finance forms' checks, the same limits the server enforces (server/src/rules.rs). */
-import { dates, rules, y } from '@dashapp/platform-ui';
+import { dates, rules, y, type FileValue } from '@dashapp/platform-ui';
 
 /** An amount of at least `min`; `say` when it is missing, no number or too small. */
 export const amount = (min: number, say: string) => rules.money().typeError(say).required(say).min(min, say);
@@ -153,6 +153,17 @@ export const claimReviewSchema = y.object({
 });
 export const claimPaySchema = y.object({ paidOn: day('Pick the day it was paid.'), reference: rules.text(200) });
 
+const cents = (x: number) => Math.round(x * 100);
+type Split = { commission: number | null; tax: number | null; amount?: number | null; breakdown: Array<{ amount: number }> };
+/** Earned, less commission and tax, is the amount; left empty when nobody knows. */
+const earned = () => rules.money().typeError('Enter a number.').test('split', 'This, less commission and tax, is not the amount.', (gross, { parent, createError }) => {
+  const row = parent as Split;
+  const kept = (row.commission ?? 0) + (row.tax ?? 0);
+  if (gross === null || gross === undefined) return kept > 0 ? createError({ message: 'Enter what was earned before commission and tax.' }) : true;
+  const amount = row.breakdown.length > 0 ? row.breakdown.reduce((sum, p) => sum + p.amount, 0) : row.amount;
+  return !amount || cents(gross - kept) === cents(amount);
+});
+
 /** Several payees asked to be paid together; a row with parts asks for what they add up to. */
 export const askSchema = y.object({
   title: words('Name the request (up to 120 characters).', 120),
@@ -165,6 +176,9 @@ export const askSchema = y.object({
     kind: y.string().required(),
     description: rules.text(500),
     collected: rules.money().typeError('Enter a number.'),
+    gross: earned(),
+    commission: rules.money().typeError('Enter a number.'),
+    tax: rules.money().typeError('Enter a number.'),
     breakdown: y.array(y.object({ label: words('Name each part.', 120), amount: y.number().typeError('Enter a number.').required('Enter a number.') })).max(20).required(),
     amount: y.number().when('breakdown', ([parts]) => (parts.length ? gone : amount(0.01, 'Enter an amount greater than 0.'))),
   })).min(1).max(100).required(),
@@ -280,6 +294,7 @@ export const scheduleSchema = y.object({
   supplierPayoutMode: when(),
   payoutDay: choice('mon', 'tue', 'wed', 'thu', 'fri', 'sat', 'sun'),
   payoutTime: y.string().required().matches(/^([01]\d|2[0-3]):[0-5]\d$/, 'Use a 24-hour time, like 18:00.'),
+  payoutsTo: choice('bank', 'wallet'),
 });
 
 export const rentalCloseSchema = y.object({
@@ -287,6 +302,12 @@ export const rentalCloseSchema = y.object({
   damageClaim: y.number().when('outcome', ([outcome]) => (outcome === 'damaged' ? amount(0.01, 'Enter what the damage costs.') : gone)),
   notes: rules.text(2000),
 });
+
+export const rentalPhotosSchema = y.object({
+  files: y.array().of(y.mixed<FileValue>().required()).default([]).min(1, 'Choose at least one photo.'),
+  note: rules.text(500),
+});
+export const rentalPaymentSchema = y.object({ payment: rules.text(64) });
 
 export const rentalSettingsSchema = y.object({
   rentalsEnabled: y.boolean().required(),

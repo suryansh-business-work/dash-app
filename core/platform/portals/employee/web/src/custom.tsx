@@ -10,11 +10,14 @@ import { MyRecord } from './MyRecord.tsx';
 import { Notices, NoticesBell } from './Notices.tsx';
 import { People } from './People.tsx';
 import { Payslips } from './Payslips.tsx';
+import { Policies } from './Policies.tsx';
 import { Requests } from './Requests.tsx';
 import { Salary } from './Salary.tsx';
 import { Targets } from './Targets.tsx';
 import { TeamPage } from './Team.tsx';
 import { TeamCalendar } from './TeamCalendar.tsx';
+import { Tickets } from './Tickets.tsx';
+import { TrackedHours } from './TrackedHours.tsx';
 
 /** Pages for the `custom` sections in portal.json, and the bell in the header. */
 export const custom: CustomSections = {
@@ -22,10 +25,12 @@ export const custom: CustomSections = {
   overview: Home,
   notices: Notices,
   'my-record': MyRecord,
+  policies: Policies,
   leave: Leave,
   calendar: TeamCalendar,
   announcements: Announcements,
   attendance: Attendance,
+  'tracked-hours': TrackedHours,
   records: Records,
   checklists: Checklists,
   targets: Targets,
@@ -36,6 +41,7 @@ export const custom: CustomSections = {
   team: TeamPage,
   'hand-over': HandOver,
   requests: Requests,
+  tickets: Tickets,
   payslips: Payslips,
   salary: Salary,
   bank: Bank,

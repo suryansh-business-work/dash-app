@@ -44,7 +44,7 @@ describe('Keys', () => {
     await userEvent.click(await screen.findByRole('button', { name: 'New key' }));
     await userEvent.click(screen.getByRole('button', { name: 'Cancel' }));
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
-    await userEvent.click(screen.getByRole('button', { name: 'New key' }));
+    await userEvent.click(await screen.findByRole('button', { name: 'New key' }));
     await userEvent.type(screen.getByLabelText('What uses it'), 'Shop');
     await userEvent.type(screen.getByLabelText('Websites it works on (optional)'), 'https://shop.example{enter}https://www.shop.example');
     await userEvent.click(screen.getByRole('button', { name: 'Make the key' }));
@@ -88,7 +88,7 @@ describe('Keys', () => {
     expect(within(panel).queryByRole('button', { name: 'Revoke this key' })).not.toBeInTheDocument();
     await userEvent.click(within(panel).getByRole('button', { name: /close/i }));
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
-    await userEvent.click(screen.getByRole('row', { name: 'Server' }));
+    await userEvent.click(await screen.findByRole('row', { name: 'Server' }));
     expect(await screen.findByRole('dialog')).toHaveTextContent('Every website and server');
   });
 

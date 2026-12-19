@@ -1,5 +1,5 @@
 /** Forms of the shop page: sending one, how many of something, and what the cart costs now. */
-import { ApiError, errorMessage, useDebounced } from '@dashapp/platform-ui';
+import { ApiError, errorMessage, useApi, useDebounced } from '@dashapp/platform-ui';
 import Add from '@mui/icons-material/Add';
 import Remove from '@mui/icons-material/Remove';
 import Alert from '@mui/material/Alert';
@@ -62,6 +62,15 @@ export function Quantity({ label, value, most, least = 1, onChange }: Readonly<{
   );
 }
 
+/** Something of the account; whoever is not signed in any more sees the sign-in again. */
+export function useMine<T>(path: string) {
+  const { api, setAccount } = useStore();
+  const state = useApi<T>(`${api}/account/${path}`);
+  const ended = state.error instanceof ApiError && state.error.status === 401;
+  useEffect(() => { if (ended) setAccount(null); }, [ended]);
+  return state;
+}
+
 /** Lets the shop keep the cart of `email` (the signed-in shopper's, or one typed at the checkout) for a reminder. What goes wrong does not matter to anybody. */
 export function useKeepCart(email: string): void {
   const { api, cart, facts } = useStore();
@@ -71,8 +80,9 @@ export function useKeepCart(email: string): void {
 
 /** What the server says the cart costs now, with whatever else (address, payment) is known. Keeps the last answer while it asks again. */
 export function useQuote(more: Record<string, unknown> = {}) {
-  const { api, cart, coupon } = useStore();
-  const body = useDebounced(JSON.stringify({ lines: cart, coupon, ...more }), 300);
+  const { api, cart, coupon, subscription } = useStore();
+  const wanted = JSON.stringify({ lines: cart, coupon, ...(subscription && { subscription }), ...more });
+  const body = useDebounced(wanted, 300);
   const [answer, setAnswer] = useState<{ body: string; quote: Quote | null; error: Error | null; tick: number } | null>(null);
   const [tick, setTick] = useState(0);
   const empty = cart.length === 0;
@@ -84,6 +94,5 @@ export function useQuote(more: Record<string, unknown> = {}) {
     post<Quote>(`${api}/cart`, JSON.parse(body)).then((quote) => tell(quote, null), (error: Error) => tell(null, error));
     return () => { current = false; };
   }, [api, body, empty, tick]);
-  const wanted = JSON.stringify({ lines: cart, coupon, ...more });
   return { quote: answer?.quote ?? null, error: answer?.error ?? null, fresh: !answer?.error && answer?.body === wanted && answer.tick === tick, reload: () => setTick((n) => n + 1) };
 }

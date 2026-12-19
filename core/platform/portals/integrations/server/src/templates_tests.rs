@@ -284,6 +284,15 @@ async fn messages_use_what_is_known_of_a_template() {
         json!({}),
     )
     .await;
+    // What each is billed as: of the template, else what the portal says, else not known.
+    let more_kind = |n: &str| match n {
+        "m1" => Some(json!("marketing")),
+        "m3" => Some(json!("authentication")),
+        "m4" => Some(Value::Null),
+        "m5" => Some(json!("utility")),
+        "m6" => Some(json!("service")),
+        _ => None,
+    };
     let send = async |n: &str, more: Value| -> Result<Value, String> {
         h.send(event(n, more)).await;
         let d = h
@@ -297,6 +306,9 @@ async fn messages_use_what_is_known_of_a_template() {
             .unwrap()
             .unwrap();
         if d.values["status"] == json!("sent") {
+            if let Some(kind) = more_kind(n) {
+                assert_eq!(json!(d.values)["category"], kind, "{n}");
+            }
             let seen = seen.lock().unwrap();
             let last = seen.iter().rfind(|s| s.path == MESSAGES).unwrap();
             Ok(last.json()["template"].clone())
@@ -346,6 +358,11 @@ async fn messages_use_what_is_known_of_a_template() {
         (&t["name"], &t["language"]["code"]),
         (&json!("brand_new"), &json!("fr"))
     );
+    let known = json!({ "template": "brand_new", "templateLanguage": "fr", "variables": ["x"], "category": "utility" });
+    send("m5", known).await.unwrap();
+    send("m6", json!({ "template": "", "body": "Hi" }))
+        .await
+        .unwrap();
 
     for (n, more, why) in [
         (

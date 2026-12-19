@@ -51,7 +51,7 @@ describe('Ask AI proposals', () => {
     await userEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }));
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
 
-    await userEvent.click(screen.getByRole('button', { name: 'Edit first' }));
+    await userEvent.click(await screen.findByRole('button', { name: 'Edit first' }));
     dialog = await screen.findByRole('dialog', { name: 'Create reminder' });
     fireEvent.change(within(dialog).getByLabelText(/^Title/), { target: { value: 'Call Asha today' } });
     await userEvent.click(within(dialog).getByRole('button', { name: 'Save' }));
@@ -61,7 +61,7 @@ describe('Ask AI proposals', () => {
     expect(changed).toHaveBeenCalledTimes(1);
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
 
-    await userEvent.click(screen.getByRole('button', { name: 'Apply change' }));
+    await userEvent.click(await screen.findByRole('button', { name: 'Apply change' }));
     await waitFor(() => expect(api.to(`PUT ${CRM}/reminders/r1`)).toHaveLength(1));
     expect(api.to(`PUT ${CRM}/reminders/r1`)[0]!.body).toEqual({ title: 'Call Asha', notes: 'Moved', status: 'pending' });
     await toasted('Reminder updated.');
@@ -223,7 +223,7 @@ describe('New conversation', () => {
 
     api.set(`DELETE ${L}/ai`, { status: 500, body: { error: 'Could not clear.' } });
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
-    await userEvent.click(screen.getByRole('button', { name: 'New conversation' }));
+    await userEvent.click(await screen.findByRole('button', { name: 'New conversation' }));
     await userEvent.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Start new' }));
     await toasted('Could not clear.');
     expect(cleared).toHaveBeenCalledTimes(1);

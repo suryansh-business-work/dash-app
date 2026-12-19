@@ -6,6 +6,7 @@ use axum::body::{Body, to_bytes};
 use axum::http::{Method, StatusCode};
 use portal_engine::calendar::add_days;
 use portal_engine::events::Envelope;
+use portal_engine::testing::said;
 use serde_json::{Map, Value, json};
 
 const OK: StatusCode = StatusCode::OK;
@@ -632,7 +633,7 @@ async fn every_change_is_kept_once_with_before_and_after() {
         (&status["from"], &status["to"]),
         (&json!("Queued"), &json!("Paid"))
     );
-    assert!(!h.to_string().contains(" 9012"));
+    assert!(!said(&h).contains(" 9012"));
     let none = format!("/history?from={}", add_days(&today(), 2));
     assert_eq!(w.read(&none).await["total"], 0);
     let second = format!("/history?to={}&page=2&pageSize=1", today());

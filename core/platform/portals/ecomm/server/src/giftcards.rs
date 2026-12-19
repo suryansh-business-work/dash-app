@@ -1,5 +1,6 @@
-//! Digital gift cards. A card has a code only from the moment it is emailed: the shop keeps the code's hash and its last
-//! four characters, so nobody here can read it again. A card is redeemed as a whole, into the store credit of whoever
+//! Gift cards. A digital card has a code only from the moment it is emailed; one to print has it from the start, shown
+//! once, and works only after it was sold. The shop keeps the code's hash and its last four characters, so nobody here
+//! can read it again. A card is redeemed as a whole, into the store credit of whoever
 //! signed in with it, once.
 
 use crate::money::{self, Money};
@@ -26,9 +27,11 @@ pub const COLL: &str = "_shop_gift_cards";
 pub const WRONG: &str = "_shop_wrong_codes";
 pub const DESIGNS: &str = "gift-designs";
 pub const MISSING: &str = "No such gift card.";
-/// Waiting for its payment, paid and to be sent on a day, sent, redeemed, past its day, cancelled.
-const STATUSES: [&str; 6] = [
+/// Waiting for its payment, on paper and not sold yet, paid and to be sent on a day, sent or sold, redeemed, past its
+/// day, cancelled.
+const STATUSES: [&str; 7] = [
     "waiting",
+    "printed",
     "scheduled",
     "active",
     "used",
@@ -38,6 +41,8 @@ const STATUSES: [&str; 6] = [
 const LENGTH: usize = 16;
 /// Codes a customer may try in an hour.
 const TRIES: i64 = 5;
+/// Cards of one purchase, or printed at once.
+const TOGETHER: i64 = 100;
 /// Cards one buyer may leave unpaid.
 const UNPAID: u64 = 20;
 
@@ -154,6 +159,18 @@ pub struct Input {
     pub send_on: Option<String>,
 }
 
+/// Cards to print.
+#[derive(Debug, Clone, Default, Deserialize, JsonSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields, default)]
+pub struct Batch {
+    /// What each card is worth.
+    pub amount: Money,
+    /// 1 to 100.
+    pub quantity: i64,
+    /// What the cards are for, up to 200 characters; only the shop sees it.
+    pub note: String,
+}
+
 /// Is this an amount the shop sells?
 fn sold(g: &Gifts, amount: i64) -> bool {
     g.amounts.contains(&amount) || (g.max > 0 && (g.min.max(1)..=g.max).contains(&amount))
@@ -168,6 +185,7 @@ async fn card(tx: &mut Tx<'_>, settings: &Settings, i: &Input) -> ApiResult<Card
     if !is_email(&to_email) {
         return Err(bad_field("toEmail", "Enter a full email address."));
     }
+    let blank = blank(tx, settings, i.amount.0);
     let from_email = i.from_email.trim().to_lowercase();
     if !from_email.is_empty() && !is_email(&from_email) {
         return Err(bad_field("fromEmail", "Enter a full email address."));
@@ -186,17 +204,7 @@ async fn card(tx: &mut Tx<'_>, settings: &Settings, i: &Input) -> ApiResult<Card
             return Err(bad_field("sendOn", "Choose a day in the next 12 months."));
         }
     }
-    let days = settings.gifts.days;
     Ok(Card {
-        id: new_id(),
-        org_id: tx.org.to_owned(),
-        number: String::new(),
-        purchase: String::new(),
-        key: None,
-        amount: i.amount.0,
-        status: "waiting".into(),
-        hash: None,
-        last4: None,
         design,
         to_name: clean(&i.to_name, 120, "toName")?,
         to_email,
@@ -204,13 +212,42 @@ async fn card(tx: &mut Tx<'_>, settings: &Settings, i: &Input) -> ApiResult<Card
         from_name: clean(&i.from_name, 120, "fromName")?,
         from_email,
         send_on,
-        until: (days > 0).then(|| day_in(days)),
+        ..blank
+    })
+}
+
+/// A card of which only the amount is known.
+fn blank(tx: &Tx<'_>, settings: &Settings, amount: i64) -> Card {
+    Card {
+        id: new_id(),
+        org_id: tx.org.to_owned(),
+        number: String::new(),
+        purchase: String::new(),
+        key: None,
+        amount,
+        status: "waiting".into(),
+        hash: None,
+        last4: None,
+        design: None,
+        to_name: String::new(),
+        to_email: String::new(),
+        message: String::new(),
+        from_name: String::new(),
+        from_email: String::new(),
+        send_on: None,
+        until: last_day(settings),
         method: None,
         events: Vec::new(),
         customer: None,
         customer_name: None,
         created_at: DateTime::now(),
-    })
+    }
+}
+
+/// The last day a card that is paid today can be redeemed.
+fn last_day(settings: &Settings) -> Option<String> {
+    let days = settings.gifts.days;
+    (days > 0).then(|| day_in(days))
 }
 
 /// The number of the next purchase. Taken after the input was checked, so a mistake uses up none.
@@ -260,11 +297,17 @@ async fn keep(tx: &mut Tx<'_>, c: &Card, was: &str) -> ApiResult<()> {
     }
 }
 
+/// Gives the card a new code, which is kept only as its hash.
+fn coded(org: &str, c: &mut Card) -> String {
+    let code = random_code(LENGTH);
+    c.hash = Some(hash(org, &code));
+    c.last4 = Some(code[LENGTH - 4..].to_owned());
+    code
+}
+
 /// Gives the card a new code and emails it. The code is in that email and nowhere else.
 async fn send(tx: &mut Tx<'_>, settings: &Settings, c: &mut Card) -> ApiResult<()> {
-    let code = random_code(LENGTH);
-    c.hash = Some(hash(tx.org, &code));
-    c.last4 = Some(code[LENGTH - 4..].to_owned());
+    let code = coded(tx.org, c);
     c.status = "active".into();
     c.note(tx, format!("Sent to {}", c.to_email));
     let amount = money::shown(c.amount, &tx.records.currency(tx.org));
@@ -510,6 +553,41 @@ pub async fn give(records: &Records, org: &str, i: &Give, actor: &Actor) -> ApiR
     })
 }
 
+/// Makes cards to print. This answer is the only place that ever has their codes; they work once each card was sold.
+pub async fn print(records: &Records, org: &str, i: &Batch, actor: &Actor) -> ApiResult<Value> {
+    let settings = Settings::of(records, org).await?;
+    let note = clean(&i.note, 200, "note")?;
+    if !(1..=TOGETHER).contains(&i.quantity) {
+        let why = format!("Print 1 to {TOGETHER} at once.");
+        return Err(bad_field("quantity", why));
+    }
+    if !(1..=money::MAX / TOGETHER).contains(&i.amount.0) {
+        let why = "Enter an amount above 0 that a card can have.";
+        return Err(bad_field("amount", why));
+    }
+    let cards: ApiResult<Vec<Value>> = in_tx!(records, org, actor, |tx| {
+        let one = blank(tx, &settings, i.amount.0);
+        let number = number(tx).await?;
+        let mut out = Vec::new();
+        let text = match note.as_str() {
+            "" => "Made to print".to_owned(),
+            note => format!("Made to print: {note}"),
+        };
+        for mut c in add(tx, &one, &number, i.quantity, None, &text).await? {
+            let code = grouped(&coded(org, &mut c));
+            c.status = "printed".into();
+            c.until = None;
+            keep(tx, &c, "waiting").await?;
+            out.push(json!({ "id": c.id, "number": c.number, "amount": money::major(c.amount), "code": code }));
+        }
+        Ok(out)
+    });
+    Ok(json!({
+        "cards": cards?, "shop": crate::notices::shop_name(records, org, &settings).await?, "days": settings.gifts.days,
+        "page": settings.page.on.then(|| page_url(org, "/account/credit")),
+    }))
+}
+
 async fn live(tx: &mut Tx<'_>, id: &str) -> ApiResult<Card> {
     let found = tx
         .find_one(COLL, doc! { "_id": id, "orgId": tx.org })
@@ -526,7 +604,8 @@ pub struct Paid {
     pub reference: String,
 }
 
-/// Records the money for a whole purchase; its cards are sent, or wait for their day.
+/// Records the money for a whole purchase; its cards are sent, or wait for their day. A printed card is sold by itself:
+/// from now on its code works.
 pub async fn pay(
     records: &Records,
     org: &str,
@@ -537,9 +616,17 @@ pub async fn pay(
     real_money(records, org, &i.method)?;
     let settings = Settings::of(records, org).await?;
     let done: ApiResult<()> = in_tx!(records, org, actor, |tx| {
-        let c = live(tx, id).await?;
+        let mut c = live(tx, id).await?;
+        if c.status == "printed" {
+            c.status = "active".into();
+            c.until = last_day(&settings);
+            c.method = Some(i.method.clone());
+            c.note(tx, "Sold by the shop");
+            keep(tx, &c, "printed").await?;
+            return record(tx, &c, "payment", c.amount, &i.method, &i.reference).await;
+        }
         let waiting = doc! { "orgId": org, "purchase": &c.purchase, "status": "waiting" };
-        let all = tx.find(COLL, waiting, doc! { "_id": 1 }, 50).await?;
+        let all = tx.find(COLL, waiting, doc! { "_id": 1 }, TOGETHER).await?;
         if c.status != "waiting" {
             return Err(conflict("This gift card does not wait for a payment."));
         }
@@ -587,6 +674,10 @@ pub async fn resend(
         if !email.is_empty() {
             c.to_email.clone_from(&email);
         }
+        if c.to_email.is_empty() {
+            let why = "This card was printed. Say where the new code goes.";
+            return Err(bad_field("email", why));
+        }
         send(tx, &settings, &mut c).await?;
         keep(tx, &c, &was).await
     });
@@ -602,6 +693,14 @@ pub struct Stop {
     /// How the money was given back; empty when none was.
     pub method: String,
     pub reference: String,
+    /// Of a printed card: also the others printed with it that were not sold.
+    pub all: bool,
+}
+
+fn end(tx: &Tx<'_>, c: &mut Card, note: &str) {
+    c.status = "cancelled".into();
+    c.hash = None;
+    c.note(tx, format!("Cancelled: {note}"));
 }
 
 /// Ends a card nobody redeemed, with its money when it was paid.
@@ -629,9 +728,15 @@ pub async fn cancel(
         if back && c.method.is_none() {
             return Err(bad_field("method", "No money was paid for this card."));
         }
-        c.status = "cancelled".into();
-        c.hash = None;
-        c.note(tx, format!("Cancelled: {note}"));
+        if i.all && was == "printed" {
+            let rest = doc! { "orgId": org, "purchase": &c.purchase, "status": "printed", "_id": { "$ne": id } };
+            for d in tx.find(COLL, rest, doc! { "_id": 1 }, TOGETHER).await? {
+                let mut other: Card = read(d)?;
+                end(tx, &mut other, &note);
+                keep(tx, &other, "printed").await?;
+            }
+        }
+        end(tx, &mut c, &note);
         if back {
             c.note(tx, "Money given back");
             record(tx, &c, "refund", c.amount, &i.method, &i.reference).await?;
@@ -648,7 +753,7 @@ pub async fn view(records: &Records, org: &str, id: &str) -> ApiResult<Value> {
     let found = found.into_iter().next();
     let c: Card = read(found.ok_or_else(|| ApiError::not_found(MISSING))?)?;
     let others = doc! { "orgId": org, "purchase": &c.purchase, "_id": { "$ne": id } };
-    let others = own::some(records, COLL, others, 50).await?;
+    let others = own::some(records, COLL, others, TOGETHER).await?;
     let mut out = c.json();
     out["others"] = others
         .into_iter()

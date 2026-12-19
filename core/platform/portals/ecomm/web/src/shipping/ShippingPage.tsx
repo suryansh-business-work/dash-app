@@ -18,9 +18,9 @@ export function ShippingPage({ title }: Readonly<{ title: string }>) {
   const reload = useRef<(() => void) | null>(null);
   const columns = useMemo<Array<DataColumn<Need>>>(() => {
     const changed = () => reload.current?.();
-    const settle = (n: Need) => act(() => request<Order>(`${api}/orders/${n.id}/parcel/done`, { method: 'POST', body: {} }), `${n.number} is off the list.`).then((worked) => worked && changed());
+    const settle = (n: Need) => act(() => request<Order>(`${api}/orders/${n.order}/parcel/done?n=${n.n}`, { method: 'POST', body: {} }), `${n.number} is off the list.`).then((worked) => worked && changed());
     return plain([
-      { field: 'number', header: 'Order', hideable: false, render: (n) => <RecordLink section="orders" id={n.id}>{n.number}</RecordLink> },
+      { field: 'number', header: 'Order', hideable: false, render: (n) => <RecordLink section="orders" id={n.order}>{n.number}</RecordLink> },
       { field: 'case', header: 'What is wrong', render: (n) => <Chip labels={CASE_LABELS} value={n.case} /> },
       { field: 'text', header: 'The courier says', minWidth: 220, value: (n) => n.error || n.text || PARCEL_LABELS[n.status] },
       { field: 'customerName', header: 'Customer', value: (n) => [n.customerName, n.city].filter(Boolean).join(', ') },
@@ -31,8 +31,8 @@ export function ShippingPage({ title }: Readonly<{ title: string }>) {
         field: 'answer', header: 'What to do', type: 'actions', minWidth: 220,
         render: (n) => (n.waiting ? 'Waiting for the courier' : (
           <Stack direction="row" sx={{ gap: 0.5, flexWrap: 'wrap' }}>
-            {n.case === 'delivery' && <AnswerButtons id={n.id} number={n.number} onAnswered={changed} />}
-            {n.case === 'booking' && <Button size="small" variant="outlined" color="inherit" aria-label={`Book again: ${n.number}`} onClick={() => void sendOut(api, [n.id]).catch((error: unknown) => notifyError(errorMessage(error))).then(changed)}>Book again</Button>}
+            {n.case === 'delivery' && <AnswerButtons id={n.order} n={n.n} number={n.number} onAnswered={changed} />}
+            {n.case === 'booking' && <Button size="small" variant="outlined" color="inherit" aria-label={`Book again: ${n.number}`} onClick={() => void sendOut(api, [n.order]).catch((error: unknown) => notifyError(errorMessage(error))).then(changed)}>Book again</Button>}
             <Button size="small" color="inherit" aria-label={`Seen to: ${n.number}`} onClick={() => void settle(n)}>Seen to</Button>
           </Stack>
         )),
@@ -41,7 +41,7 @@ export function ShippingPage({ title }: Readonly<{ title: string }>) {
   }, [api]);
   const bulk = useMemo<Array<BulkAction<Need>>>(() => [{
     id: 'book', label: 'Book the courier again', scopes: ['rows'], confirm: (n) => `Book the recommended courier for ${n === 1 ? 'this order' : `these ${n} orders`}? Each booking costs what the courier asks.`,
-    run: (selection) => sendOut(api, (selection as Extract<typeof selection, { kind: 'rows' }>).ids).finally(() => reload.current?.()),
+    run: (selection) => sendOut(api, (selection as Extract<typeof selection, { kind: 'rows' }>).rows.map((n) => n.order)).finally(() => reload.current?.()),
   }], [api]);
   return (
     <Stack spacing={1.5}>

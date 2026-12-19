@@ -88,12 +88,12 @@ pub fn router() -> Router<AppState> {
 }
 
 /// The signed-in member's email.
-async fn member(state: &AppState, headers: &HeaderMap, org: &str) -> ApiResult<String> {
+pub(super) async fn member(state: &AppState, headers: &HeaderMap, org: &str) -> ApiResult<String> {
     let (user, _) = state.org(headers, org).await?;
     Ok(user.email)
 }
 
-async fn manager(state: &AppState, headers: &HeaderMap, org: &str) -> ApiResult<String> {
+pub(super) async fn manager(state: &AppState, headers: &HeaderMap, org: &str) -> ApiResult<String> {
     let (user, access) = state.org(headers, org).await?;
     if !(user.admin || matches!(access.role.as_str(), "owner" | "admin")) {
         return Err(ApiError::forbidden(

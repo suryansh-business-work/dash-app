@@ -1,7 +1,8 @@
 /**
  * The super-admin's side of the portal events (core/platform/README.md "Events"). Changes to organizations and
  * members are written to `platformOutbox` and published to RabbitMQ with publisher confirms, so nothing is lost while
- * RabbitMQ is down. When a portal starts it asks for a snapshot, and the super-admin republishes everything.
+ * RabbitMQ is down. When a portal starts it asks for a snapshot, and the super-admin republishes everything. When the
+ * super-admin connects it asks the Admin portal for the partners, so it learns what was decided while it was away.
  *
  *   PORTAL_AMQP_URL  amqp://superadmin:…@rabbitmq:5672/%2f — without it events are off (local use)
  */
@@ -13,6 +14,8 @@ export const EXCHANGE = 'dashapp.events';
 export const DLX = 'dashapp.dlx';
 const QUEUE = 'superadmin';
 const SNAPSHOT = 'platform.snapshot.requested';
+/** A key of its own: the super-admin's RabbitMQ user may publish nothing but `superadmin.*`. */
+export const PARTNERS_ASKED = 'superadmin.partners.requested';
 
 type OutboxDoc = { _id: string; routingKey: string; body: string; createdAt: Date };
 export type Envelope = { id: string; type: string; source: 'superadmin'; orgId: string; occurredAt: string; actor: string; hops: number; data: unknown };
@@ -40,23 +43,35 @@ export function receive(routingKey: string, body: unknown): () => Promise<void> 
 }
 
 const ORG_SLUG = /^[a-z0-9][a-z0-9-]{0,38}[a-z0-9]$/;
+export const isOrgSlug = (value: unknown): value is string => typeof value === 'string' && ORG_SLUG.test(value);
 
-/** The parts every record event of a portal has, checked: who sent it, the organization, the record and its values. */
-export function parseRecordEvent(routingKey: string, body: unknown, source: string) {
+/** The parts every event of a portal has, checked: who sent it, when, and its data. `orgId` is as it was sent. */
+export function parseEnvelope(routingKey: string, body: unknown, source: string) {
   if (!body || typeof body !== 'object') throw new Error('not a JSON object');
   const e = body as Record<string, unknown>;
   const text = (value: unknown) => (typeof value === 'string' ? value : '');
   const type = text(e.type);
   if (type !== routingKey) throw new Error(`type ${type} does not match routing key ${routingKey}`);
   if (e.source !== source || !type.startsWith(`${source}.`)) throw new Error(`unexpected source ${text(e.source)}`);
-  const orgId = text(e.orgId);
-  if (!ORG_SLUG.test(orgId)) throw new Error(`invalid orgId ${orgId}`);
   const data = e.data && typeof e.data === 'object' ? (e.data as Record<string, unknown>) : {};
-  const recordId = text(data.id);
-  if (!recordId || recordId.length > 200 || recordId.includes('/')) throw new Error('missing data.id');
   const occurredAt = new Date(text(e.occurredAt));
   if (Number.isNaN(occurredAt.getTime())) throw new Error('invalid occurredAt');
-  return { type, orgId, recordId, occurredAt, actor: text(e.actor), values: data.values && typeof data.values === 'object' ? (data.values as Record<string, unknown>) : {} };
+  return { type, orgId: text(e.orgId), occurredAt, actor: text(e.actor), data };
+}
+
+/** [parseEnvelope] of something that happened in an organization. */
+export function parseEvent(routingKey: string, body: unknown, source: string) {
+  const event = parseEnvelope(routingKey, body, source);
+  if (!isOrgSlug(event.orgId)) throw new Error(`invalid orgId ${event.orgId}`);
+  return event;
+}
+
+/** [parseEvent] of a change to a record: which record, and its values. */
+export function parseRecordEvent(routingKey: string, body: unknown, source: string) {
+  const { data, ...event } = parseEvent(routingKey, body, source);
+  const recordId = typeof data.id === 'string' ? data.id : '';
+  if (!recordId || recordId.length > 200 || recordId.includes('/')) throw new Error('missing data.id');
+  return { ...event, recordId, values: data.values && typeof data.values === 'object' ? (data.values as Record<string, unknown>) : {} };
 }
 
 const outbox = () => getDb().collection<OutboxDoc>('platformOutbox');
@@ -95,6 +110,9 @@ async function drain(channel: amqp.ConfirmChannel): Promise<void> {
   }
 }
 
+/** Asks the Admin portals who may sign in for a partner (partners.ts). They answer with a snapshot of each. */
+export const askForPartners = (): Promise<void> => queueEvent(PARTNERS_ASKED, '', '', {});
+
 async function session(url: string): Promise<void> {
   const connection = await amqp.connect(url);
   try {
@@ -107,7 +125,7 @@ async function session(url: string): Promise<void> {
     await channel.bindQueue(`${QUEUE}.dead`, DLX, QUEUE);
     await channel.assertQueue(QUEUE, { durable: true, arguments: { 'x-dead-letter-exchange': DLX, 'x-dead-letter-routing-key': QUEUE } });
     await channel.bindQueue(QUEUE, EXCHANGE, SNAPSHOT);
-    // What the portals ask for: integration requests (requests.ts), access changes (memberChanges.ts).
+    // What the portals ask for: integration requests (requests.ts), access changes (memberChanges.ts); the legal links of a brand (legalLinks.ts) and the partners (partners.ts).
     for (const key of listeners.flatMap((l) => l.keys)) await channel.bindQueue(QUEUE, EXCHANGE, key);
     await channel.prefetch(5);
     let busy = Promise.resolve();
@@ -152,7 +170,10 @@ async function session(url: string): Promise<void> {
     const tick = setInterval(() => wake?.(), 5_000);
     state = 'ok';
     console.log('Platform events connected');
-    await run(() => drain(channel));
+    await run(async () => {
+      await askForPartners();
+      await drain(channel);
+    });
     await closed;
     clearInterval(tick);
   } finally {

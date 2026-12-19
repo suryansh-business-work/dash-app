@@ -143,6 +143,10 @@ pub struct Records {
     pub(crate) faults: Arc<crate::ratelimit::RateLimiter>,
     /// The rate limits on this portal's own requests (`limits`).
     pub(crate) traffic: Arc<crate::limits::Traffic>,
+    /// Whether this portal is closed for a while (`modes`).
+    pub mode: Arc<crate::modes::Mode>,
+    /// Who used this portal since the last time it was told (`presence`).
+    pub(crate) presence: Arc<crate::presence::Presence>,
 }
 
 /// Runs a MongoDB action inside the session when there is one.

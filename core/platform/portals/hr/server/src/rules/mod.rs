@@ -1,12 +1,16 @@
 //! HR maths and input rules with no database in them. Money is whole paise (`i64`) inside; records keep rupees
 //! with two decimals, the engine's currency fields. Dates are `YYYY-MM-DD` day keys (see `portal_engine::calendar`).
 
+pub mod amount;
+pub mod deductions;
 pub mod employee;
 pub mod input;
 pub mod leave;
 pub mod org;
+pub mod pay_types;
 pub mod payroll;
 pub mod place;
+pub mod tax;
 
 /// Rupees (as sent and stored) to whole paise, without float drift: 1234.56 is 123 456 paise.
 #[allow(clippy::cast_possible_truncation)]

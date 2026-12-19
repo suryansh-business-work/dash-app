@@ -1,4 +1,4 @@
-import { Card, DataTable, SectionHeader, sectionPath, StatusChip, TrendChart, usePortal, useApi, type DataColumn } from '@dashapp/platform-ui';
+import { Card, DataTable, SectionHeader, sectionPath, StatusChip, usePortal, useApi, type DataColumn } from '@dashapp/platform-ui';
 import Alert from '@mui/material/Alert';
 import Box from '@mui/material/Box';
 import Chip from '@mui/material/Chip';
@@ -13,6 +13,7 @@ import { useState } from 'react';
 import { Link as RouterLink } from 'react-router-dom';
 import { analyticsApi, type Dimension, type Group, type TrafficAnswer } from './api.ts';
 import { formatFigure, originLabel } from './format.ts';
+import { PageChart } from './PageChart.tsx';
 import { PeriodBar, usePeriod } from './Period.tsx';
 import { halves, Loaded, TileGrid, Truncated } from './Shared.tsx';
 
@@ -96,7 +97,7 @@ export function Visitors({ title }: Readonly<{ title: string }>) {
             <Truncated truncated={d.truncated} />
             <TileGrid tiles={d.tiles} compare={d.window.compare} />
             <Box sx={halves}>
-              <TrendChart
+              <PageChart
                 title="Visitors and visits"
                 labels={d.series.buckets}
                 series={[
@@ -104,7 +105,7 @@ export function Visitors({ title }: Readonly<{ title: string }>) {
                   { key: 'visits', label: 'Visits', data: d.series.counts },
                 ]}
               />
-              <TrendChart
+              <PageChart
                 title="Visits by channel"
                 type="doughnut"
                 axis="category"

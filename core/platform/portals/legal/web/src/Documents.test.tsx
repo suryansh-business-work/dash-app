@@ -56,7 +56,7 @@ describe('Documents', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Edit Vendor NDA' }));
     await userEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Cancel' }));
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
-    await userEvent.click(screen.getByRole('button', { name: 'Sign Vendor NDA' }));
+    await userEvent.click(await screen.findByRole('button', { name: 'Sign Vendor NDA' }));
     expect(screen.getByRole('dialog')).toHaveTextContent('Sign');
     await userEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Cancel' }));
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());

@@ -109,6 +109,8 @@ export type SocialThread = {
   /** DONE when the AI read the latest message; PENDING until then (the label is the last AI one, or the inbox's). */
   aiStatus?: 'DONE' | 'PENDING'; aiReason?: string; aiSentiment?: string; aiFlagged?: boolean; aiSeverity?: string | null;
 };
+/** What Marketing said when it passed a chat of theirs on as this lead. */
+export type PassedChat = { network: string; handle: string; name: string; need: string; score: number | null; interest: string; by: string; at: string };
 export type SocialMessage = { id: string; fromUs: boolean; text: string; at: string | null; by?: string; label?: ChatLabel; status: string };
 export type SocialThreadDetail = { id: string; network: string; account: string; participant: string; participantHandle: string; label: ChatLabel; score: number | null; messages: SocialMessage[] };
 export const socialPath = (org: string, id: string) => `${lead(org, id)}/social`;
@@ -120,12 +122,14 @@ export const formResponsesPath = (org: string, id: string) => `${lead(org, id)}/
 
 // ---- Surveys ----
 
-export type SurveyQuestionDef = { qid: string; type: 'SECTION' | 'TEXT' | 'TEXTAREA' | 'MCQ'; label: string; help: string; required: boolean; multi: boolean; options: string[] };
+export type SurveyQuestionDef = { qid: string; type: 'SECTION' | 'TEXT' | 'TEXTAREA' | 'MCQ' | 'RATING' | 'NPS'; label: string; help: string; required: boolean; multi: boolean; options: string[] };
 export type StepperSection = { key: string; title: string; questions: Array<{ key: string; label: string; kind: 'text' | 'textarea' | 'single' | 'multi'; required: boolean; options: string[]; hint: string | null }> };
-export type Survey = { id: string; title: string; description: string; category: string; subCategory: string; active: boolean; questions: SurveyQuestionDef[]; sections: StepperSection[]; createdAt: string | null; updatedAt: string | null };
+/** The survey's link for everybody. */
+export type SurveyShare = { state: 'none' | 'live' | 'closed'; mode: 'anonymous' | 'verified'; thanks: string; url: string | null; sharedAt: string | null; closedAt: string | null };
+export type Survey = { id: string; title: string; description: string; category: string; subCategory: string; active: boolean; questions: SurveyQuestionDef[]; sections: StepperSection[]; createdAt: string | null; updatedAt: string | null; share?: SurveyShare };
 export type SurveyInput = { title: string; description: string; category: string; subCategory: string; active: boolean; questions: SurveyQuestionDef[] };
 export type SurveyEntry = {
-  id: string; lead: string; survey: string; surveyTitle: string; source: 'MANUAL' | 'LINK' | 'APP'; status: 'pending' | 'filled' | 'revoked';
+  id: string; lead: string; survey: string; surveyTitle: string; source: 'MANUAL' | 'LINK' | 'APP' | 'OPEN'; status: 'pending' | 'filled' | 'revoked';
   link: string | null; answers: Record<string, string | string[]>; generatedBy: string; generatedAt: string | null;
   submittedBy: string | null; submittedAt: string | null; revokedAt: string | null;
 };

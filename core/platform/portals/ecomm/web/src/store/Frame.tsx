@@ -15,12 +15,13 @@ import Link from '@mui/material/Link';
 import Stack from '@mui/material/Stack';
 import TextField from '@mui/material/TextField';
 import Typography from '@mui/material/Typography';
-import { useState, type ReactNode } from 'react';
-import { Link as RouterLink, useNavigate } from 'react-router-dom';
+import { useState, type MouseEvent, type ReactNode } from 'react';
+import { Link as RouterLink, useLocation, useNavigate } from 'react-router-dom';
 import { listOf, useStore, type Suggestions } from './api.ts';
+import { InstallApp } from './InstallApp.tsx';
 import { MegaMenu } from './MegaMenu.tsx';
 import { onColour } from './Occasion.tsx';
-import { To } from './parts.tsx';
+import { leading, To } from './parts.tsx';
 
 type Hit = { key: string; label: string; kind: string; to: string };
 const KINDS = { category: 'Category', brand: 'Brand' } as const;
@@ -78,7 +79,9 @@ function Browse({ onClose }: Readonly<{ onClose: () => void }>) {
     <Drawer open onClose={onClose} slotProps={{ paper: { 'aria-label': 'Browse the shop', sx: { width: 300, maxWidth: '90vw', p: 2 } } }}>
       <Stack component="nav" aria-label="Everything in the shop" spacing={1.5}>
         <Button component={RouterLink} to="/shop" onClick={onClose} variant="outlined">All products</Button>
+        {facts.dealsOn && <Button component={RouterLink} to="/deals" onClick={onClose} sx={{ justifyContent: 'flex-start' }}>Deals</Button>}
         {facts.giftCardsOn && <Button component={RouterLink} to="/gift-cards" onClick={onClose} sx={{ justifyContent: 'flex-start' }}>Gift cards</Button>}
+        {facts.links.header.map((l) => <Button key={`${l.label} ${l.link}`} {...leading(l.link)} onClick={onClose} sx={{ justifyContent: 'flex-start' }}>{l.label}</Button>)}
         <Tree parent={null} onGo={onClose} />
         {lists.map(([title, key, all]) => (
           <Box key={key}>
@@ -93,8 +96,15 @@ function Browse({ onClose }: Readonly<{ onClose: () => void }>) {
 }
 
 export function Header({ toggle }: Readonly<{ toggle: ReactNode }>) {
-  const { facts, pieces, saved, account, image } = useStore();
+  const { facts, pieces, saved, account, image, openCart } = useStore();
   const [browsing, setBrowsing] = useState(false);
+  const paying = ['/cart', '/checkout'].includes(useLocation().pathname);
+  // The cart opens at the side; in a new tab, and where it is shown already, the link is a link.
+  const peek = (event: MouseEvent) => {
+    if (paying || event.ctrlKey || event.metaKey || event.shiftKey) return;
+    event.preventDefault();
+    openCart(true);
+  };
   const { occasion } = facts;
   const announcement = occasion?.announcement || facts.announcement;
   const logo = occasion?.logo ? image(occasion.logo) : facts.logo;
@@ -102,7 +112,7 @@ export function Header({ toggle }: Readonly<{ toggle: ReactNode }>) {
     ...(facts.accountsOn ? [{ to: '/account', label: account ? `Your account: ${account.name}` : 'Sign in', icon: <AccountCircleOutlined /> }] : []),
     { to: '/track', label: 'Track an order', icon: <LocalShippingOutlined /> },
     { to: '/saved', label: `Saved products (${saved.length})`, icon: <Badge badgeContent={saved.length} color="primary"><FavoriteBorder /></Badge> },
-    { to: '/cart', label: `Cart (${pieces})`, icon: <Badge badgeContent={pieces} color="primary"><ShoppingCartOutlined /></Badge> },
+    { to: '/cart', label: `Cart (${pieces})`, onClick: peek, icon: <Badge badgeContent={pieces} color="primary"><ShoppingCartOutlined /></Badge> },
   ];
   return (
     <Box component="header" sx={{ bgcolor: 'background.paper', borderBottom: 1, borderColor: 'divider' }}>
@@ -115,7 +125,7 @@ export function Header({ toggle }: Readonly<{ toggle: ReactNode }>) {
           <Typography component="span" variant="subtitle1" sx={{ fontWeight: 650, overflowWrap: 'anywhere' }}>{facts.name}</Typography>
         </Link>
         <Box role="search" sx={{ flex: '1 1 260px', order: { xs: 9, md: 0 }, minWidth: 0 }}><Search /></Box>
-        {icons.map((i) => <IconButton key={i.to} component={RouterLink} to={i.to} aria-label={i.label}>{i.icon}</IconButton>)}
+        {icons.map((i) => <IconButton key={i.to} component={RouterLink} to={i.to} onClick={'onClick' in i ? i.onClick : undefined} aria-label={i.label}>{i.icon}</IconButton>)}
         {toggle}
       </Stack>
       <MegaMenu />
@@ -137,10 +147,12 @@ export function Footer() {
           {facts.address && <Typography variant="body2" sx={{ whiteSpace: 'pre-line' }}>{facts.address}</Typography>}
           {facts.legalName && <Typography variant="caption" color="text.secondary">{facts.legalName}</Typography>}
           {facts.taxNumber && <Typography variant="caption" color="text.secondary">Tax number {facts.taxNumber}</Typography>}
+          <InstallApp />
         </Stack>
         <Stack spacing={0.5} sx={{ alignItems: 'flex-start' }}>
           <Typography variant="h3" component="h2">Help</Typography>
           <To to="/track">Where is my order?</To>
+          {facts.dealsOn && <To to="/deals">Deals</To>}
           {facts.giftCardsOn && <To to="/gift-cards">Gift cards</To>}
           {facts.email && <Link href={`mailto:${facts.email}`}>{facts.email}</Link>}
           {facts.phone && <Link href={`tel:${facts.phone.replace(/[^\d+]/g, '')}`}>{facts.phone}</Link>}
@@ -153,6 +165,12 @@ export function Footer() {
             {facts.socialLinks.map((url) => <Link key={url} href={url} target="_blank" rel="noopener noreferrer">{hostOf(url)}</Link>)}
           </Stack>
         )}
+        {facts.links.footer.map((c) => (
+          <Stack key={c.title} spacing={0.5} sx={{ alignItems: 'flex-start' }}>
+            <Typography variant="h3" component="h2">{c.title}</Typography>
+            {c.links.map((l) => <Link key={`${l.label} ${l.link}`} {...leading(l.link)}>{l.label}</Link>)}
+          </Stack>
+        ))}
       </Box>
     </Box>
   );

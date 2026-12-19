@@ -43,6 +43,12 @@ export function regressions(areas, baseline) {
     .sort((a, b) => b.now - b.was - (a.now - a.was));
 }
 
+/** The text without its imports: two files that use the same libraries repeat no code. Every line keeps its number. */
+export function withoutImports(file, text) {
+  const imports = file.endsWith('.rs') ? /^(?:pub(?:\([^)]*\))? )?use [^;]*;/gm : /^import (?:[^;'"]*? from )?['"][^'"\n]*['"];?/gm;
+  return text.replace(imports, (found) => found.replace(/[^\n]/g, ''));
+}
+
 /** The tracked files with LF ends in a folder of their own, so Windows and CI measure the same. */
 function corpus(root) {
   const dir = mkdtempSync(join(tmpdir(), 'dup-src-'));
@@ -55,7 +61,7 @@ function corpus(root) {
       continue; // deleted in the working tree
     }
     mkdirSync(dirname(join(dir, file)), { recursive: true });
-    writeFileSync(join(dir, file), text.replaceAll('\r\n', '\n'));
+    writeFileSync(join(dir, file), withoutImports(file, text.replaceAll('\r\n', '\n')));
   }
   return dir;
 }

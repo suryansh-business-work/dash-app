@@ -44,20 +44,20 @@ describe('Profile', () => {
   it('deletes a person’s data once the reason is given', async () => {
     const api = mockApi({
       ...base,
-      [`GET ${API}/person-data`]: { person: 'u-1', events: 40, sessions: 3, devices: 2 },
+      [`GET ${API}/person-data`]: { person: 'u-1', events: 40, sessions: 3, devices: 2, named: true },
       [`POST ${API}/person-data/delete`]: { person: 'u-1', events: 40, sessions: 3 },
     });
     const closed = vi.fn();
     show(<Profile actor="u-1" onClose={closed} />);
     await userEvent.click(await screen.findByRole('button', { name: 'Delete this person’s data' }));
-    expect(await screen.findByText('40 events and 3 visits from 2 devices.')).toBeInTheDocument();
+    expect(await screen.findByText('40 events and 3 visits from 2 devices, and their name, email and phone number.')).toBeInTheDocument();
     await userEvent.click(screen.getByRole('button', { name: 'Delete for good' }));
     expect(screen.getByText('Say why, in 3 to 500 characters')).toBeInTheDocument();
     expect(api.to(`POST ${API}/person-data/delete`)).toHaveLength(0);
     await userEvent.click(screen.getByRole('button', { name: 'Cancel' }));
     await waitFor(() => expect(screen.queryByRole('button', { name: 'Delete for good' })).not.toBeInTheDocument());
     await userEvent.click(screen.getByRole('button', { name: 'Delete this person’s data' }));
-    await screen.findByText('40 events and 3 visits from 2 devices.');
+    await screen.findByText('40 events and 3 visits from 2 devices, and their name, email and phone number.');
     await userEvent.type(screen.getByRole('textbox', { name: /Reason/ }), 'Asked to be forgotten');
     await userEvent.click(screen.getByRole('button', { name: 'Delete for good' }));
     await toast('The tracking data of u-1 is deleted.');

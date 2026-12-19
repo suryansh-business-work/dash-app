@@ -64,9 +64,10 @@ PORTAL_IMAGES="suryanshbusiness/dashapp-portal-{id}:$GITHUB_SHA" REPORT_DIR="$GI
 bash core/platform/e2e/ci.sh 1/4
 ```
 
-`ci.sh` takes the server and the web app out of the portal images of the commit, starts MongoDB (`core/ci/mongo.sh`),
+`ci.sh` takes the server and the web app out of the portal images of the commit (`unpack.sh`), starts MongoDB (`core/ci/mongo.sh`),
 installs this package and Playwright's Chromium, and runs the tests. Without `PORTAL_IMAGES` it tests the portals in
-`core/platform/out/<id>/{portal,web}`, as the images job leaves them. It ends with an error when a test fails or a page has
+`core/platform/out/<id>/{portal,web}`. That is what the workflow does: its images job puts every portal there once, the ones
+it did not build out of their images, and hands the folder to all shards, because Docker Hub counts every pull. It ends with an error when a test fails or a page has
 a finding, and names them in the log and in the run summary. All portals are about 70 minutes of tests (14 minutes here with
 6 workers), so use several jobs side by side: the argument is the shard, `1/4` to `4/4`. A shard is a part of the tests; a
 portal whose tests fall into two shards starts in both. `E2E_PORTALS` limits a run to the portals a change touches: their

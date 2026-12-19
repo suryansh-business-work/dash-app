@@ -341,3 +341,233 @@ async fn a_website_form_becomes_a_lead_without_doubling_one() {
     assert_eq!(w.leads().await.len(), 3);
     w.h.drop().await;
 }
+
+impl World {
+    async fn chat(&self, org: &str, id: &str, more: Value) {
+        let mut values = json!({
+            "name": "Asha Rao", "email": "Asha@Blue.in", "phone": null, "company": "Blue Cafe", "city": "Pune", "contact": "m1",
+            "network": "instagram", "handle": "@asha.eats", "need": "40 lunches on Friday", "score": 82, "lead": "hot", "assignee": "sam@acme.com",
+        });
+        for (k, v) in more.as_object().unwrap() {
+            values[k] = v.clone();
+        }
+        let data = json!({ "id": id, "title": "Asha Rao", "values": values, "changed": [], "source": null });
+        let kind = super::chats::EVENT;
+        let by = "mo@acme.com";
+        self.h
+            .send(Envelope::new(kind, "marketing", org, by, 0, data))
+            .await;
+    }
+
+    async fn passed(&self, lead: &str) -> Value {
+        let path = format!("/crm/leads/{lead}/social");
+        self.ok(Method::GET, &path, None).await["passedOn"].clone()
+    }
+}
+
+#[tokio::test]
+async fn a_chat_marketing_passed_on_is_one_lead() {
+    let w = world().await;
+    w.chat(ORG, "c1", json!({})).await;
+    w.chat(ORG, "c1", json!({ "score": 90 })).await;
+    let leads = w.leads().await;
+    assert_eq!(leads.len(), 1, "{leads:?}");
+    let v = &leads[0]["values"];
+    for (k, want) in [
+        ("name", "Asha Rao"),
+        ("email", "asha@blue.in"),
+        ("company", "Blue Cafe"),
+        ("city", "Pune"),
+        ("leadSource", "instagram"),
+        ("platform", "instagram"),
+        ("priority", "high"),
+        ("assignee", "sam@acme.com"),
+        (
+            "notes",
+            "From a chat on Instagram (@asha.eats).\n40 lunches on Friday",
+        ),
+    ] {
+        assert_eq!(v[k], want, "{k}: {v}");
+    }
+    let id = leads[0]["id"].as_str().unwrap();
+    let passed = w.passed(id).await;
+    assert_eq!(passed.as_array().unwrap().len(), 1);
+    assert_eq!(passed[0]["score"], 90);
+    assert_eq!(passed[0]["interest"], "hot");
+    assert_eq!(passed[0]["by"], "mo@acme.com");
+    let view = format!("/crm/leads/{id}/view");
+    let view = w.ok(Method::GET, &view, None).await;
+    assert_eq!(view["counts"]["chats"], 1, "{}", view["counts"]);
+
+    // Another chat of the same person belongs to the same lead.
+    let x = json!({ "network": "x", "handle": "asha", "email": " ASHA@blue.in ", "score": 30, "lead": "cold" });
+    w.chat(ORG, "c2", x).await;
+    assert_eq!(w.leads().await.len(), 1);
+    let passed = w.passed(id).await;
+    assert_eq!(passed[0]["network"], "x");
+    assert_eq!(passed.as_array().unwrap().len(), 2);
+    // Somebody deleted the lead: its chat does not bring it back.
+    let version = w.leads().await[0]["version"].clone();
+    let path = format!("/crm/leads/{id}/form?version={version}");
+    w.ok(Method::DELETE, &path, None).await;
+    w.chat(ORG, "c1", json!({})).await;
+    assert!(w.leads().await.is_empty());
+    w.h.drop().await;
+}
+
+#[tokio::test]
+async fn a_chat_finds_the_lead_with_the_same_phone() {
+    let w = world().await;
+    let row = json!([{ "name": "Ravi", "phone": "+91 98765 43210" }]);
+    let ravi = w
+        .lead(
+            "Ravi Cafe",
+            json!({ "contacts": row, "leadSource": "referral" }),
+        )
+        .await;
+    let number = json!({ "name": "Ravi", "email": null, "phone": "(98765) 43210", "score": null, "lead": "warm", "need": "" });
+    w.chat(ORG, "c1", number).await;
+    let leads = w.leads().await;
+    assert_eq!(leads.len(), 1, "{leads:?}");
+    // Where the lead came from first stays; the chat says where this came from.
+    assert_eq!(leads[0]["values"]["leadSource"], "referral");
+    let passed = w.passed(&ravi).await;
+    assert_eq!(passed[0]["network"], "instagram");
+    assert!(passed[0]["score"].is_null());
+    // Their messages are found by the chat's handle, which the lead itself does not have.
+    let dm = json!({ "kind": "dm", "message": "Hello", "network": "instagram", "author": "Ravi", "authorHandle": "asha.eats" });
+    let data = json!({ "id": "i1", "values": dm });
+    w.h.send(Envelope::new(
+        "marketing.inbox.created",
+        "marketing",
+        ORG,
+        "",
+        0,
+        data,
+    ))
+    .await;
+    let path = format!("/crm/leads/{ravi}/social");
+    let social = w.ok(Method::GET, &path, None).await;
+    assert_eq!(social["threads"][0]["matchedOn"], json!(["HANDLE"]));
+
+    // Nobody to call or write to is no lead; a new number is one, also without a name and on a network we do not know.
+    w.chat(ORG, "c3", json!({ "email": "", "phone": "12" }))
+        .await;
+    let new = json!({ "name": "", "email": null, "phone": "040.2233.4455", "network": "mastodon", "handle": "", "lead": "cold", "assignee": "gone@acme.com" });
+    w.chat(ORG, "c4", new).await;
+    let leads = w.leads().await;
+    assert_eq!(leads.len(), 2);
+    let new = leads.iter().find(|l| l["id"] != ravi.as_str()).unwrap();
+    let v = &new["values"];
+    assert_eq!(v["name"], "04022334455");
+    assert_eq!(v["phone"], "04022334455");
+    assert_eq!(v["leadSource"], "social");
+    assert_eq!(v["priority"], "low");
+    assert_eq!(v["notes"], "From a chat.\n40 lunches on Friday");
+    assert!(v["assignee"].is_null() && v["platform"].is_null());
+    w.h.drop().await;
+}
+
+#[tokio::test]
+async fn another_organizations_chats_stay_theirs() {
+    let w = world().await;
+    w.chat("other", "c1", json!({})).await;
+    assert!(w.leads().await.is_empty());
+    // The same chat id and person here is a lead of its own.
+    w.chat(ORG, "c1", json!({ "need": "Ours" })).await;
+    let leads = w.leads().await;
+    assert_eq!(leads.len(), 1);
+    let passed = w.passed(leads[0]["id"].as_str().unwrap()).await;
+    assert_eq!(passed.as_array().unwrap().len(), 1);
+    assert_eq!(passed[0]["need"], "Ours");
+    let theirs = member_event("other", "olga@other.com", "owner", &["crm"], 1);
+    w.h.send(theirs).await;
+    let olga = sso("olga@other.com", false);
+    let (_, list) =
+        w.h.call(Method::GET, "/api/o/other/crm/leads", None, Some(&olga))
+            .await;
+    assert_eq!(list["items"].as_array().unwrap().len(), 1, "{list}");
+    let path = format!(
+        "/api/o/other/crm/leads/{}/social",
+        leads[0]["id"].as_str().unwrap()
+    );
+    let (s, _) = w.h.call(Method::GET, &path, None, Some(&olga)).await;
+    assert_eq!(s, StatusCode::NOT_FOUND);
+    // An event without a chat or values says nothing.
+    for data in [json!({}), json!({ "id": "c9" })] {
+        w.h.send(Envelope::new(
+            super::chats::EVENT,
+            "marketing",
+            ORG,
+            "",
+            0,
+            data,
+        ))
+        .await;
+    }
+    assert_eq!(w.leads().await.len(), 1);
+    w.h.drop().await;
+}
+
+impl World {
+    async fn joined(&self, org: &str, email: &str, application: &str) {
+        let values = json!({ "partner": "p1", "name": "Blue Cafe", "contactName": "Asha", "email": email, "phone": "", "kind": "venue", "application": application, "joinedAt": "2026-12-19T10:00:00Z" });
+        let data = json!({ "id": "p1", "title": "Blue Cafe", "values": values });
+        let kind = super::joined::EVENT;
+        self.h
+            .send(Envelope::new(kind, "admin", org, "boss@acme.com", 0, data))
+            .await;
+    }
+
+    async fn one(&self, lead: &str) -> Value {
+        let path = format!("/crm/leads/{lead}/view");
+        self.ok(Method::GET, &path, None).await
+    }
+}
+
+#[tokio::test]
+async fn who_becomes_a_partner_is_a_lead_that_was_won_once() {
+    let w = world().await;
+    let row = |email: &str| json!({ "contacts": [{ "name": "Asha", "email": email }] });
+    let blue = w.lead("Blue Cafe", row("asha@blue.in")).await;
+    let red = w.lead("Red Cafe", row("ravi@red.in")).await;
+    let path = format!("/crm/leads/{red}/status");
+    let stages = w.ok(Method::GET, &path, None).await["stages"]
+        .as_array()
+        .unwrap()
+        .clone();
+    let of = |outcome: &str| {
+        let s = stages.iter().find(|s| s["outcome"] == outcome);
+        s.unwrap()["key"].as_str().unwrap().to_owned()
+    };
+    let stage = |v: &Value| v["lead"]["values"]["pipelineStage"].clone();
+
+    // Another organization's partner, nobody the CRM knows and no address at all.
+    w.joined("other", "asha@blue.in", "A-1").await;
+    w.joined(ORG, "new@else.in", "A-2").await;
+    w.joined(ORG, "", "A-3").await;
+    let before = w.one(&blue).await;
+    assert_ne!(stage(&before), of("won").as_str(), "{before}");
+    let lines = before["history"].as_array().unwrap().len();
+
+    w.joined(ORG, "Asha@Blue.in", "A-4").await;
+    w.joined(ORG, "asha@blue.in", "A-4").await;
+    let after = w.one(&blue).await;
+    assert_eq!(stage(&after), of("won").as_str(), "{after}");
+    assert_eq!(after["lead"]["values"]["stage"], "converted");
+    let history = after["history"].as_array().unwrap();
+    assert_eq!(history.len(), lines + 1);
+    assert_eq!(
+        history[0]["why"],
+        "Became a partner: Blue Cafe (application A-4)"
+    );
+    assert_eq!(history[0]["by"], "boss@acme.com");
+
+    // A lead that was lost before stays lost.
+    let lost = of("lost");
+    let move_to = json!({ "stage": lost });
+    w.ok(Method::POST, &path, Some(move_to)).await;
+    w.joined(ORG, "ravi@red.in", "").await;
+    assert_eq!(stage(&w.one(&red).await), lost.as_str());
+    w.h.drop().await;
+}

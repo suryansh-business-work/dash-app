@@ -8,6 +8,7 @@ mod accounts;
 mod activity;
 mod ai;
 mod alerts;
+mod bags;
 mod bulk;
 mod carts;
 mod collections;
@@ -19,11 +20,13 @@ mod giftcards;
 mod guard;
 mod links;
 mod mcp;
+mod menus;
 mod money;
 mod notices;
 mod orders;
 mod own;
 mod parcels;
+mod pictures;
 mod postcodes;
 mod pricing;
 mod products;
@@ -32,13 +35,16 @@ mod remittances;
 mod returns;
 mod reviews;
 mod routes;
+mod sections;
 mod settings;
 mod stock;
 mod store;
+mod subscriptions;
 #[cfg(test)]
 mod tests;
 mod tx;
 mod util;
+mod warehouses;
 
 use mongodb::IndexModel;
 use mongodb::bson::{Bson, Document, doc};
@@ -120,6 +126,16 @@ async fn indexes(records: &Records) -> Result<(), mongodb::error::Error> {
         (referrals::COLL, doc! { "orgId": 1, "referrer": 1 }, false),
         (carts::COLL, doc! { "orgId": 1, "email": 1 }, true),
         (carts::COLL, doc! { "orgId": 1, "touchedAt": -1 }, false),
+        (
+            subscriptions::COLL,
+            doc! { "orgId": 1, "status": 1, "nextAt": 1 },
+            false,
+        ),
+        (
+            subscriptions::COLL,
+            doc! { "orgId": 1, "customer": 1 },
+            false,
+        ),
         (postcodes::COLL, doc! { "orgId": 1, "plain": 1 }, true),
         (
             activity::VIEWS,
@@ -131,6 +147,8 @@ async fn indexes(records: &Records) -> Result<(), mongodb::error::Error> {
             doc! { "orgId": 1, "product": 1, "at": -1 },
             false,
         ),
+        (warehouses::COLL, doc! { "orgId": 1, "key": 1 }, true),
+        (parcels::COLL, doc! { "orgId": 1, "orderId": 1 }, false),
         (parcels::COLL, doc! { "orgId": 1, "number": 1 }, true),
         (parcels::COLL, doc! { "orgId": 1, "status": 1 }, false),
         (remittances::COLL, doc! { "orgId": 1, "at": -1 }, false),
@@ -146,11 +164,14 @@ async fn indexes(records: &Records) -> Result<(), mongodb::error::Error> {
             .create_index(index)
             .await?;
     }
-    // Only where there is a value: a purchase's key, a card's code, a reminder's link.
+    // Only where there is a value: a purchase's key, a card's code, a reminder's link, a subscription not cancelled, the main
+    // warehouse.
     for (coll, key) in [
         (giftcards::COLL, "key"),
         (giftcards::COLL, "hash"),
         (carts::COLL, "token"),
+        (subscriptions::COLL, "live"),
+        (warehouses::COLL, "mainOf"),
     ] {
         let index = unique(key, doc! { key: { "$type": "string" } });
         records
@@ -166,6 +187,7 @@ async fn indexes(records: &Records) -> Result<(), mongodb::error::Error> {
         (carts::COLL, "expiresAt", 0),
         (giftcards::WRONG, "until", 0),
         (activity::VIEWS, "at", 100 * 86_400),
+        bags::ages(),
     ] {
         let index = IndexModel::builder()
             .keys(doc! { key: 1 })
@@ -221,6 +243,10 @@ impl Extension for Ecomm {
         store::router()
     }
 
+    fn root_routes(self: Arc<Self>) -> axum::Router<portal_engine::http::AppState> {
+        store::head::router()
+    }
+
     fn schedules(self: Arc<Self>) -> Vec<Schedule> {
         vec![
             Schedule::every(
@@ -244,6 +270,11 @@ impl Extension for Ecomm {
                 giftcards::sweep,
             ),
             Schedule::every("ecomm.carts", Duration::from_secs(900), carts::sweep),
+            Schedule::every(
+                "ecomm.subscriptions",
+                Duration::from_secs(900),
+                subscriptions::sweep,
+            ),
         ]
     }
 

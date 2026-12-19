@@ -1,4 +1,5 @@
 import { canManage, Card, errorMessage, moduleApi, notifyError, notifySuccess, request, ScrollBox, SectionHeader, useConfirm, usePortal, useApi, type PortalRecord, type RecordPage } from '@dashapp/platform-ui';
+import Alert from '@mui/material/Alert';
 import Button from '@mui/material/Button';
 import Dialog from '@mui/material/Dialog';
 import DialogActions from '@mui/material/DialogActions';
@@ -36,6 +37,7 @@ function OpenReport({ report, onClose }: Readonly<{ report: PortalRecord; onClos
               <Typography variant="body2" color="text.secondary">
                 {[d.description, `The last ${d.window.days} days, made ${when(d.madeAt)}`].filter(Boolean).join(' · ')}
               </Typography>
+              {d.closed?.length ? <Alert severity="info">{`Not open to you: ${d.closed.join(', ')}. An owner or admin can change that under Data access.`}</Alert> : null}
               {d.pages.map((p) => (
                 <Stack key={p.area} component="section" spacing={2} aria-label={p.label}>
                   <SectionHeader level={2} title={p.label} actions={<ExportButton what={p.area as ExportWhat} query={periodQuery({ days: d.window.days, platform: 'all' })} />} />

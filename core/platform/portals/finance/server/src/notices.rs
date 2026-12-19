@@ -27,7 +27,8 @@ pub struct Notice<'a> {
 }
 
 /// Queues a notice, unless the same one (record, event and address) went out in the last `again_after` seconds;
-/// without it, unless it ever did. Says whether it was queued.
+/// without it, unless it ever did. One that failed does not stop a person from sending it again; it does stop a job, which
+/// would try forever. Says whether it was queued.
 pub async fn queue(
     records: &Records,
     org: &str,
@@ -46,8 +47,9 @@ pub async fn queue(
             .iter()
             .any(|r| {
                 again_after.is_none_or(|secs| {
-                    DateTime::parse_rfc3339_str(&r.created_at)
-                        .is_ok_and(|at| now - at.timestamp_millis() < secs * 1000)
+                    status_of(r) != "failed"
+                        && DateTime::parse_rfc3339_str(&r.created_at)
+                            .is_ok_and(|at| now - at.timestamp_millis() < secs * 1000)
                 })
             });
         if recent {
@@ -155,6 +157,13 @@ async fn try_payee(
             format!("Your payment of {cash} is approved"),
             vec![format!(
                 "Your payment of {cash} is approved. We will write again when it is sent."
+            )],
+        ),
+        crate::wallets::IN_WALLET => (
+            "payee-wallet",
+            format!("{cash} is in your wallet"),
+            vec![format!(
+                "Your payment of {cash} is approved and in your wallet. You can withdraw it when you like."
             )],
         ),
         "rejected" => (

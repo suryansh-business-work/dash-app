@@ -3,7 +3,7 @@ import { useState } from 'react';
 import { Controller } from 'react-hook-form';
 import { useParams } from 'react-router-dom';
 import type { OrgSecurityView } from '../../server/account/orgSecurity.ts';
-import { orgSecuritySchema, type OrgSecurityInput, type Rule } from '../../server/account/schemas.ts';
+import type { OrgSecurityInput, Rule } from '../../server/account/schemas.ts';
 import { api, useApi } from '../api.ts';
 import { useAuth } from '../auth.tsx';
 import { BackLink } from '../components/account/BackLink.tsx';
@@ -12,6 +12,7 @@ import { useAccountForm } from '../components/account/useAccountForm.ts';
 import { FormError } from '../components/login/fields.tsx';
 import { CardGrid, Page } from '../components/Page.tsx';
 import { formatDateTime } from '../dates.tsx';
+import { orgSecurityForm } from '../forms/account.ts';
 
 const RULE_WORDS: Record<Rule, string> = { off: 'Not required', any: 'Required: app or code by message', app: 'Required: authenticator app' };
 
@@ -41,7 +42,7 @@ type CardProps = Readonly<{ view: OrgSecurityView; path: string; onSaved: (view:
 
 function RulesCard({ view, path, onSaved }: CardProps) {
   const { twoFactor, minAge, version } = view;
-  const form = useAccountForm<OrgSecurityInput>(orgSecuritySchema, { twoFactor, minAge, version }, async (values) => onSaved(await api<OrgSecurityView>(path, { method: 'PUT', body: values })));
+  const form = useAccountForm<OrgSecurityInput>(orgSecurityForm, { twoFactor, minAge, version }, async (values) => onSaved(await api<OrgSecurityView>(path, { method: 'PUT', body: values })));
   const rule = form.form.watch('twoFactor');
   const without = view.people.filter((p) => !(rule === 'app' ? p.app : p.app || p.message)).length;
   return (

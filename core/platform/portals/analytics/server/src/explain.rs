@@ -11,7 +11,7 @@ use axum::http::HeaderMap;
 use axum::routing::post;
 use axum::{Json, Router};
 use portal_engine::ai::{AiAsk, PromptDef};
-use portal_engine::error::ApiResult;
+use portal_engine::error::{ApiError, ApiResult};
 use portal_engine::http::AppState;
 use portal_engine::records::Records;
 use serde::Serialize;
@@ -208,6 +208,9 @@ pub async fn metric_of(
     let (w, _) = scope(&records.db, org, q).await?;
     let mut reader = Reader::new(records, org, viewer, &w).await?;
     let reading = reader.read(m).await?;
+    if reading.state == "hidden" {
+        return Err(ApiError::forbidden("This figure is not open to you."));
+    }
     let splits = reader.behind(m).await?;
     let figures = json!({
         "period": period_json(&w), "figure": figure_json(&reading.label, &reading),

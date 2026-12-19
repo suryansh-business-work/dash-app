@@ -7,14 +7,14 @@ use crate::money;
 use crate::settings::Settings;
 use crate::tx::{self, Save, Stored, Tx, checked, next_number, same_version};
 use crate::util::{Values, bad_field, conflict, int, opt, plural, s, slugify, yes};
-use crate::{activity, in_tx, links, stock};
+use crate::{activity, in_tx, links, stock, warehouses};
 use mongodb::bson::{Bson, doc};
 use portal_engine::error::{ApiError, ApiResult};
 use portal_engine::records::{Actor, Records};
 use portal_engine::values::FieldErrors;
 use serde_json::{Map, Value, json};
-pub use shape::{Content, Detail, Facet, Input, Variant};
-use shape::{clean_content, clean_options, clean_variants};
+pub use shape::{Content, Detail, Facet, Input, Subscribe, Variant};
+use shape::{clean_content, clean_options, clean_subscribe, clean_variants};
 use std::collections::{BTreeSet, HashSet};
 
 pub const MODULE: &str = "products";
@@ -110,8 +110,19 @@ fn measured(v: &Variant) -> bool {
         .all(|n| n.is_some_and(|n| n > 0))
 }
 
-/// What a product still needs before it can go on sale: `{ id, label, ok, needed }`.
-pub fn checks(values: &Values, variants: &[Variant], settings: &Settings) -> Vec<Value> {
+/// The warehouse a product lies in: its own, or the main one.
+pub fn lies_in(p: &Stored, main: &str) -> ApiResult<String> {
+    let own = p.detail::<Detail>()?.warehouse;
+    Ok(if own.is_empty() { main.to_owned() } else { own })
+}
+
+/// What a product still needs before it can go on sale: `{ id, label, ok, needed }`. `housed`: it lies in a warehouse.
+pub fn checks(
+    values: &Values,
+    variants: &[Variant],
+    settings: &Settings,
+    housed: bool,
+) -> Vec<Value> {
     let on_sale = || variants.iter().filter(|v| v.active);
     let has = |k: &str| match values.get(k) {
         Some(Value::Array(a)) => !a.is_empty(),
@@ -137,6 +148,7 @@ pub fn checks(values: &Values, variants: &[Variant], settings: &Settings) -> Vec
             "The weight and size of every variant",
             on_sale().all(measured),
         ),
+        ("warehouse", "A warehouse couriers fetch it from", housed),
     ]
     .into_iter()
     .map(|(id, label, ok)| {
@@ -146,8 +158,13 @@ pub fn checks(values: &Values, variants: &[Variant], settings: &Settings) -> Vec
     .collect()
 }
 
-fn ready(values: &Values, variants: &[Variant], settings: &Settings) -> ApiResult<()> {
-    let missing: Vec<String> = checks(values, variants, settings)
+fn ready(
+    values: &Values,
+    variants: &[Variant],
+    settings: &Settings,
+    housed: bool,
+) -> ApiResult<()> {
+    let missing: Vec<String> = checks(values, variants, settings, housed)
         .iter()
         .filter(|c| c["needed"] == true && c["ok"] == false)
         .map(|c| c["label"].as_str().unwrap_or_default().to_lowercase())
@@ -352,6 +369,10 @@ pub async fn save(
         Some(f) => clean_facets(records, org, f, &mut errors).await?,
         None => old.facets.clone(),
     };
+    let subscribe = input.subscribe.as_ref().map_or_else(
+        || old.subscribe.clone(),
+        |s| clean_subscribe(s, &mut errors),
+    );
     let mut values = before
         .as_ref()
         .map(|b| b.values().clone())
@@ -377,15 +398,34 @@ pub async fn save(
         // A photo that left the product leaves its variants too.
         v.image = v.image.take().filter(|i| photos.contains(&i.as_str()));
     }
+    let warehouse = input
+        .warehouse
+        .clone()
+        .unwrap_or_else(|| old.warehouse.clone());
+    let main = warehouses::main_id(records, org).await?;
     mint(records, org, &settings, &mut variants).await?;
     let detail = Detail {
         options,
         variants,
         content,
         facets,
+        subscribe,
+        warehouse,
     };
+    let has_main = main.is_some();
     in_tx!(records, org, actor, |tx| {
-        write(tx, id, &values, &detail, &settings, input.version).await
+        if detail.warehouse != old.warehouse {
+            warehouses::hold(tx, &detail.warehouse).await?;
+        }
+        write(
+            tx,
+            id,
+            &values,
+            &detail,
+            &settings,
+            (input.version, has_main),
+        )
+        .await
     })
 }
 
@@ -395,7 +435,7 @@ async fn write(
     values: &Values,
     detail: &Detail,
     settings: &Settings,
-    version: Option<i64>,
+    (version, has_main): (Option<i64>, bool),
 ) -> ApiResult<Stored> {
     let mut values = values.clone();
     let mut detail = detail.clone();
@@ -430,7 +470,8 @@ async fn write(
     free_skus(tx, &detail.variants, id).await?;
     figures(&mut values, &detail.variants, settings);
     if s(&values, "status") == "active" {
-        ready(&values, &detail.variants, settings)?;
+        let housed = has_main || !detail.warehouse.is_empty();
+        ready(&values, &detail.variants, settings, housed)?;
     }
     let saved = match &before {
         Some(b) => {
@@ -468,6 +509,7 @@ pub async fn set_status(
         return Err(ApiError::bad_request("Choose 1 to 100 products."));
     }
     let settings = Settings::of(records, org).await?;
+    let has_main = warehouses::main_id(records, org).await?.is_some();
     let mut out = Vec::new();
     for id in ids {
         let one: ApiResult<String> = in_tx!(records, org, actor, |tx| {
@@ -475,7 +517,9 @@ pub async fn set_status(
             let name = s(p.values(), "name").to_owned();
             if s(p.values(), "status") != status {
                 if status == "active" {
-                    ready(p.values(), &p.detail::<Detail>()?.variants, &settings)?;
+                    let d: Detail = p.detail()?;
+                    let housed = has_main || !d.warehouse.is_empty();
+                    ready(p.values(), &d.variants, &settings, housed)?;
                 }
                 let mut values = p.values().clone();
                 values.insert("status".into(), json!(status));
@@ -518,6 +562,8 @@ pub async fn duplicate(records: &Records, org: &str, id: &str, actor: &Actor) ->
         variants: Some(d.variants.into_iter().map(Variant::again).collect()),
         content: Some(d.content),
         facets: Some(d.facets),
+        subscribe: Some(d.subscribe),
+        warehouse: Some(d.warehouse),
     };
     save(records, org, None, &input, actor).await
 }
@@ -563,6 +609,8 @@ pub async fn new_low_level(records: &Records, org: &str, actor: &Actor) -> ApiRe
 pub async fn view(records: &Records, org: &str, p: &Stored) -> ApiResult<Value> {
     let settings = Settings::of(records, org).await?;
     let d: Detail = p.detail()?;
+    let names = warehouses::names(records, org).await?;
+    let housed = !d.warehouse.is_empty() || warehouses::main_id(records, org).await?.is_some();
     let mut record = [p.view.clone()];
     records
         .with_refs(org, records.module(MODULE)?, &mut record)
@@ -572,8 +620,9 @@ pub async fn view(records: &Records, org: &str, p: &Stored) -> ApiResult<Value> 
         "options": d.options,
         "variants": d.variants.iter().map(Variant::json).collect::<Vec<_>>(),
         "content": d.content,
-        "facets": d.facets,
-        "checks": checks(p.values(), &d.variants, &settings),
+        "facets": d.facets, "subscribe": d.subscribe,
+        "warehouse": d.warehouse, "warehouseName": names.get(&d.warehouse),
+        "checks": checks(p.values(), &d.variants, &settings, housed),
         "lowStockAt": low_at(p.values(), &settings),
     }))
 }
@@ -662,7 +711,7 @@ mod tests {
             active: true,
             ..Variant::default()
         };
-        let e = ready(&p, &[free], &Settings::default()).unwrap_err();
+        let e = ready(&p, &[free], &Settings::default(), false).unwrap_err();
         let (_, fields) = e.extra.unwrap();
         assert_eq!(
             fields["status"],

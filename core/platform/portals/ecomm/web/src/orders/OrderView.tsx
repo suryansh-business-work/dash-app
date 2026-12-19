@@ -10,12 +10,12 @@ import TableRow from '@mui/material/TableRow';
 import Stack from '@mui/material/Stack';
 import Typography from '@mui/material/Typography';
 import { useState } from 'react';
-import { num, text, yes, type Order, type OrderAction } from '../api.ts';
+import { num, parcelsOf, text, yes, type Order, type OrderAction } from '../api.ts';
 import { AddressText, ChoiceChip, Facts, Photo, RecordLink, Timeline, useSection, useShop } from '../common.tsx';
 import { OpenReturn } from '../returns/OpenReturn.tsx';
 import { Invoice } from './Invoice.tsx';
 import { OrderDialog, type Open } from './OrderDialogs.tsx';
-import { ParcelCard } from './ParcelCard.tsx';
+import { OrderParcel } from './ParcelCard.tsx';
 import { Totals } from './Totals.tsx';
 
 /** The buttons of an order, in the order they are used: the action the server allows, its dialog and its name. */
@@ -146,6 +146,7 @@ export function OrderView({ id }: Readonly<{ id: string }>) {
           {yes(record, 'payOnDelivery') && <StatusChip label="Pay on delivery" />}
           {order.test && <StatusChip label="Test order" tone="warn" />}
           {order.fromShopPage && <StatusChip label="From the shop page" />}
+          {order.subscription && <RecordLink section="subscriptions" id={order.subscription}>Subscription</RecordLink>}
         </>}
         actions={<>
           {actions.change && <ActionButton label="Change order" onClick={() => go(`/${record.id}/edit`)} />}
@@ -162,7 +163,7 @@ export function OrderView({ id }: Readonly<{ id: string }>) {
           <StatTile label="Pieces" value={num(record, 'units')} />
           {order.pointsEarned > 0 && <StatTile label="Points earned" value={order.pointsEarned} />}
         </>} />
-    )} side={<><Buyer record={record} coupon={order.coupon !== null} /><Delivery order={order} /><ParcelCard order={order} onChange={setChanged} /><Payments payments={order.payments} />{order.returns.length > 0 && <Returns returns={order.returns} />}</>}>
+    )} side={<><Buyer record={record} coupon={order.coupon !== null} /><Delivery order={order} />{parcelsOf(order).map((p) => <OrderParcel key={p.n} order={order} parcel={p} onChange={setChanged} />)}<Payments payments={order.payments} />{order.returns.length > 0 && <Returns returns={order.returns} />}</>}>
       <Lines order={order} />
       <Card title="History"><Timeline events={order.events} /></Card>
       {open === 'invoice' || open === 'slip' ? <Invoice order={order} kind={open} onClose={close} /> : null}

@@ -1,23 +1,14 @@
 /**
  * FAQ submissions: questions people asked from the help pages. A new one is answered and published as an FAQ in one
- * step, or set aside.
+ * step, or set aside, also many at once.
  */
-import {
-  Card, errorMessage, formatDateTime, FormDialog, FormSelect, FormSwitch, FormText, type PortalRecord, type RecordPage, ScrollBox, SectionHeader, useApi, useChoices, usePortal,
-  useSchemaForm,
-} from '@dashapp/platform-ui';
-import Alert from '@mui/material/Alert';
-import Box from '@mui/material/Box';
+import { type BulkAction, errorMessage, FormDialog, FormSelect, FormSwitch, FormText, notifyError, type PortalRecord, SectionHeader, useChoices, usePortal, useSchemaForm } from '@dashapp/platform-ui';
 import Button from '@mui/material/Button';
 import Stack from '@mui/material/Stack';
-import Table from '@mui/material/Table';
-import TableBody from '@mui/material/TableBody';
-import TableCell from '@mui/material/TableCell';
-import TableHead from '@mui/material/TableHead';
-import TableRow from '@mui/material/TableRow';
-import { useState } from 'react';
-import { convertQuestion, ignoreQuestion, listPath, str } from './api.ts';
-import { Chip, Empty, Loading, Problem, SelectField } from './common.tsx';
+import { useCallback, useMemo, useRef, useState } from 'react';
+import { convertQuestion, ignoreQuestion, str } from './api.ts';
+import { Chip } from './common.tsx';
+import { QueueTable, useRowsAction, type Cells } from './QueueTable.tsx';
 import { faqSchema } from './schemas.ts';
 
 const STATUSES = [
@@ -25,77 +16,65 @@ const STATUSES = [
   { value: 'converted', label: 'Converted' },
   { value: 'ignored', label: 'Ignored' },
 ];
+const SHOWN = ['question', 'email', 'page', 'createdAt', 'status'];
+const CELLS: Cells = {
+  email: (s) => str(s.values.email) || 'Anonymous',
+  page: (s) => str(s.values.page) || '—',
+  status: (s) => <Chip value={s.values.status} />,
+};
+const questions = (n: number) => `${n} ${n === 1 ? 'question' : 'questions'}`;
 
 export function FaqSubmissions({ title }: Readonly<{ title: string }>) {
   const { org } = usePortal();
-  const [status, setStatus] = useState('new');
   const [converting, setConverting] = useState<PortalRecord | null>(null);
-  const [problem, setProblem] = useState<string | null>(null);
-  const list = useApi<RecordPage>(listPath(org.slug, 'faq-submissions', { status }, '', { field: 'createdAt', dir: 'desc' }));
-
-  const ignore = async (s: PortalRecord) => {
-    setProblem(null);
-    try {
-      await ignoreQuestion(org.slug, s.id);
-      list.reload();
-    } catch (error) {
-      setProblem(errorMessage(error));
-    }
-  };
+  const reload = useRef<(() => void) | null>(null);
+  const act = useRowsAction('faq-submissions', reload);
+  const bulk = useMemo<BulkAction<PortalRecord>[]>(() => [
+    { id: 'ignore', label: 'Ignore', confirm: (n) => `Set ${questions(n)} aside?`, run: (s) => act(s, 'ignore', (n) => `${questions(n)} set aside`) },
+  ], [act]);
+  const actions = useCallback((s: PortalRecord) => {
+    const ignore = async () => {
+      try {
+        await ignoreQuestion(org.slug, s.id);
+        reload.current?.();
+      } catch (error) {
+        notifyError(errorMessage(error));
+      }
+    };
+    if (str(s.values.status) === 'converted') return null;
+    return (
+      <Stack direction="row" spacing={1} sx={{ justifyContent: 'flex-end' }}>
+        <Button size="small" onClick={() => setConverting(s)}>Answer as FAQ</Button>
+        {str(s.values.status) === 'new' && <Button size="small" color="inherit" onClick={() => void ignore()}>Ignore</Button>}
+      </Stack>
+    );
+  }, [org.slug]);
 
   return (
     <Stack spacing={2}>
       <SectionHeader title={title} description="Questions people asked; answer the good ones as FAQs." />
-      <Box sx={{ maxWidth: 260 }}>
-        <SelectField label="Status" value={status} onChange={setStatus} options={STATUSES} all="All" />
-      </Box>
-      {problem && <Alert severity="error">{problem}</Alert>}
-      <Card>
-        {list.error && !list.data ? <Problem error={list.error} retry={list.reload} /> : list.loading && !list.data ? <Loading /> : !list.data?.items.length ? (
-          <Empty>No questions here.</Empty>
-        ) : (
-          <ScrollBox label="Questions">
-            <Table size="small" aria-label="Questions">
-              <TableHead>
-                <TableRow>
-                  <TableCell>Question</TableCell>
-                  <TableCell>From</TableCell>
-                  <TableCell>Page</TableCell>
-                  <TableCell>Asked</TableCell>
-                  <TableCell>Status</TableCell>
-                  <TableCell />
-                </TableRow>
-              </TableHead>
-              <TableBody>
-                {list.data?.items.map((s) => (
-                  <TableRow key={s.id}>
-                    <TableCell>{str(s.values.question)}</TableCell>
-                    <TableCell>{str(s.values.email) || 'Anonymous'}</TableCell>
-                    <TableCell>{str(s.values.page) || '—'}</TableCell>
-                    <TableCell>{formatDateTime(s.createdAt)}</TableCell>
-                    <TableCell><Chip value={s.values.status} /></TableCell>
-                    <TableCell align="right">
-                      {str(s.values.status) !== 'converted' && (
-                        <Stack direction="row" spacing={1} sx={{ justifyContent: 'flex-end' }}>
-                          <Button size="small" onClick={() => setConverting(s)}>Answer as FAQ</Button>
-                          {str(s.values.status) === 'new' && <Button size="small" color="inherit" onClick={() => void ignore(s)}>Ignore</Button>}
-                        </Stack>
-                      )}
-                    </TableCell>
-                  </TableRow>
-                ))}
-              </TableBody>
-            </Table>
-          </ScrollBox>
-        )}
-      </Card>
+      <QueueTable
+        module="faq-submissions"
+        ariaLabel="Questions"
+        shown={SHOWN}
+        cells={CELLS}
+        createdLabel="Asked"
+        statuses={STATUSES}
+        startStatus="new"
+        nameField="question"
+        actions={actions}
+        bulkActions={bulk}
+        reloadRef={reload}
+        emptyText="No questions here."
+        searchPlaceholder="Question, email or page"
+      />
       {converting && (
         <ConvertDialog
           submission={converting}
           onClose={() => setConverting(null)}
           onDone={() => {
             setConverting(null);
-            list.reload();
+            reload.current?.();
           }}
         />
       )}

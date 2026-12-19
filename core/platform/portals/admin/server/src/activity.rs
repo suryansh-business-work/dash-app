@@ -90,21 +90,35 @@ pub async fn rename(records: &Records, org: &str, from: &str, to: &str) -> ApiRe
     Ok(())
 }
 
+/// The rows between two days, both included; only of `people`, when they are given.
+fn within(org: &str, (from, to): (&str, &str), people: Option<&[String]>) -> Document {
+    let mut rows = doc! { "orgId": org, "day": { "$gte": from, "$lte": to } };
+    if let Some(people) = people {
+        rows.insert("email", doc! { "$in": people });
+    }
+    rows
+}
+
 /// How many different people were here between two days, both included.
-async fn people_between(records: &Records, org: &str, from: &str, to: &str) -> ApiResult<usize> {
-    let within = doc! { "orgId": org, "day": { "$gte": from, "$lte": to } };
-    Ok(days_seen(records).distinct("email", within).await?.len())
+async fn people_between(
+    records: &Records,
+    org: &str,
+    days: (&str, &str),
+    people: Option<&[String]>,
+) -> ApiResult<usize> {
+    let rows = within(org, days, people);
+    Ok(days_seen(records).distinct("email", rows).await?.len())
 }
 
 async fn per_day(
     records: &Records,
     org: &str,
-    from: &str,
-    to: &str,
+    days: (&str, &str),
+    people: Option<&[String]>,
 ) -> ApiResult<HashMap<String, i64>> {
     let mut rows = days_seen(records)
         .aggregate([
-            doc! { "$match": { "orgId": org, "day": { "$gte": from, "$lte": to } } },
+            doc! { "$match": within(org, days, people) },
             doc! { "$group": { "_id": "$day", "n": { "$sum": 1_i64 } } },
         ])
         .await?;
@@ -136,13 +150,79 @@ fn counted(days: &[String], keys: &[String], before: &str) -> (Vec<i64>, i64) {
     (by.into_values().collect(), earlier)
 }
 
-fn busiest(counts: BTreeMap<String, i64>) -> Vec<Value> {
+/// The cities people gave, the largest first.
+fn cities<'a>(profiles: impl Iterator<Item = &'a RecordView>) -> Vec<(String, i64)> {
+    let mut counts: BTreeMap<String, i64> = BTreeMap::new();
+    for p in profiles {
+        let city = str_of(&p.values, "city");
+        if !city.is_empty() {
+            *counts.entry(city.to_owned()).or_default() += 1;
+        }
+    }
     let mut rows: Vec<(String, i64)> = counts.into_iter().collect();
     rows.sort_by_key(|(_, n)| std::cmp::Reverse(*n));
     rows.truncate(50);
-    rows.into_iter()
-        .map(|(label, count)| json!({ "label": label, "count": count }))
-        .collect()
+    rows
+}
+
+/// What the live board shows of the days up to one.
+pub struct Recent {
+    pub members: i64,
+    /// Different people in the seven days up to it.
+    pub week: i64,
+    /// The fourteen days up to it.
+    pub days: Vec<(String, i64)>,
+    pub cities: Vec<(String, i64)>,
+}
+
+/// The members who say they are in this city, in any letters.
+pub async fn people_in(records: &Records, org: &str, city: &str) -> ApiResult<Vec<String>> {
+    let city = city.trim().to_lowercase();
+    let members = tenancy::members(&records.db, org).await?;
+    let profiles = records.all(org, people::PROFILES, &Map::new()).await?;
+    Ok(profiles
+        .iter()
+        .filter(|p| str_of(&p.values, "city").to_lowercase() == city)
+        .map(|p| str_of(&p.values, "email").to_owned())
+        .filter(|email| members.iter().any(|m| m.email == *email))
+        .collect())
+}
+
+/// `only`: count nobody else.
+pub async fn recent(
+    records: &Records,
+    org: &str,
+    last: &str,
+    only: Option<&[String]>,
+) -> ApiResult<Recent> {
+    let end = number(last).unwrap_or_default();
+    let day = |back: i64| civil_from_days(end - back);
+    let active = per_day(records, org, (&day(13), last), only).await?;
+    let members = tenancy::members(&records.db, org).await?;
+    let members: Vec<&str> = members
+        .iter()
+        .map(|m| m.email.as_str())
+        .filter(|email| only.is_none_or(|o| o.iter().any(|e| e == email)))
+        .collect();
+    let profiles = records.all(org, people::PROFILES, &Map::new()).await?;
+    let here = profiles
+        .iter()
+        .filter(|p| members.contains(&str_of(&p.values, "email")));
+    let mut cities = cities(here);
+    cities.truncate(10);
+    let days = (0..14).rev().map(day);
+    let count = |n: usize| i64::try_from(n).unwrap_or(i64::MAX);
+    Ok(Recent {
+        members: count(members.len()),
+        week: count(people_between(records, org, (&day(6), last), only).await?),
+        days: days
+            .map(|d| {
+                let n = active.get(&d).copied().unwrap_or_default();
+                (d, n)
+            })
+            .collect(),
+        cities,
+    })
 }
 
 /// The last `days` (7 to 365, 30 when left out) and as many before them: who joined, left and was active, the cities
@@ -190,14 +270,8 @@ pub async fn stats(
                 .map(|h| h.created_at.chars().take(10).collect::<String>()),
         );
     }
-    let mut cities = BTreeMap::new();
-    for p in profiles.iter().filter(current) {
-        let city = str_of(&p.values, "city");
-        if !city.is_empty() {
-            *cities.entry(city.to_owned()).or_default() += 1;
-        }
-    }
-    let active = per_day(records, org, &from, &to).await?;
+    let cities = cities(profiles.iter().filter(current));
+    let active = per_day(records, org, (&from, &to), None).await?;
     let (joined, joined_before) = counted(&joined, &keys, &before);
     let (left, left_before) = counted(&left, &keys, &before);
     let yesterday = civil_from_days(start - 1);
@@ -207,17 +281,17 @@ pub async fn stats(
         "from": from, "to": to, "days": keys,
         "members": members.len(), "undated": undated,
         "joined": joined.iter().sum::<i64>(), "left": left.iter().sum::<i64>(),
-        "active": people_between(records, org, &from, &to).await?,
+        "active": people_between(records, org, (&from, &to), None).await?,
         "activeToday": active.get(&to).copied().unwrap_or_default(),
         "previous": {
             "joined": joined_before, "left": left_before,
-            "active": people_between(records, org, &before, &yesterday).await?,
+            "active": people_between(records, org, (&before, &yesterday), None).await?,
         },
         "trend": {
             "joined": joined, "left": left,
             "active": keys.iter().map(|d| active.get(d).copied().unwrap_or_default()).collect::<Vec<_>>(),
         },
-        "cities": busiest(cities),
+        "cities": cities.iter().map(|(label, count)| json!({ "label": label, "count": count })).collect::<Vec<_>>(),
         "targets": { "members": target("targetMembers"), "active": target("targetActive") },
     }))
 }

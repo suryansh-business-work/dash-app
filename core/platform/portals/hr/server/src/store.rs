@@ -10,12 +10,14 @@ use crate::rules::place::{Holiday, Place};
 use crate::rules::{self, now};
 use crate::setup::{self, Item, LEAVE_TERMS};
 use axum::http::StatusCode;
+use mongodb::Collection;
 use mongodb::bson::{Bson, Document, doc};
 use mongodb::error::{Error, ErrorKind, WriteFailure};
 use portal_engine::calendar::{weekday_numbers, working_days};
 use portal_engine::error::{ApiError, ApiResult};
 use portal_engine::events::{Envelope, OUTBOX};
 use portal_engine::records::{Actor, Outcome, RecordView, Records};
+use serde::Serialize;
 use serde_json::{Map, Value, json};
 use std::collections::HashMap;
 
@@ -66,6 +68,21 @@ pub async fn tell(
 
 pub fn changed_under_you() -> ApiError {
     conflict("This record was changed a moment ago. Reload it and try again.")
+}
+
+/// Saves a whole document of an own collection against the version it was read at; version 0 was never saved.
+pub async fn put_versioned<T: Serialize + Send + Sync>(
+    store: Collection<T>,
+    (id, read): (&str, i64),
+    it: &T,
+) -> ApiResult<()> {
+    let find = doc! { "_id": id, "version": read };
+    let done = store.replace_one(find, it).upsert(read == 0).await;
+    match done {
+        Ok(r) if r.matched_count == 1 || r.upserted_id.is_some() => Ok(()),
+        Err(e) if !duplicate(&e) => Err(e.into()),
+        _ => Err(changed_under_you()),
+    }
 }
 
 /// `patch` over the record's values, saved against the version read.
@@ -445,10 +462,15 @@ impl LeaveData {
         )
     }
 
+    /// The country someone works in.
+    pub fn country_of(&self, email: &str) -> &str {
+        let own = self.people.get(&email.to_lowercase());
+        &own.map_or(&self.home, |o| &o.place).country
+    }
+
     /// What the person's country changes about a leave type.
     fn terms_for(&self, email: &str, code: &str) -> Option<&Item> {
-        let own = self.people.get(&email.to_lowercase());
-        let country = &own.map_or(&self.home, |o| &o.place).country;
+        let country = self.country_of(email);
         self.terms
             .iter()
             .find(|t| t.text("country") == country && t.text("leaveType") == code)

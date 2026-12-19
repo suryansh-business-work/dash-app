@@ -1,16 +1,28 @@
 /** Approvals: what waits for a decision, deciding it (managers), and every approval so far. */
-import { canManage, Card, formatDate, FormDialog, FormRadio, FormText, KeyValues, listQuery, moduleApi, ModuleSection, sectionPath, SectionHeader, Stat, useApi, usePortal, useSchemaForm, withQuery, type PortalRecord } from '@dashapp/platform-ui';
+import { canManage, Card, Form, formatDate, FormDialog, FormRadio, FormSubmit, FormSwitch, FormText, KeyValues, listQuery, moduleApi, ModuleSection, notifySuccess, sectionPath, SectionHeader, Stat, useApi, useConfirm, usePortal, useSchemaForm, withQuery, type PortalRecord } from '@dashapp/platform-ui';
 import Box from '@mui/material/Box';
 import Button from '@mui/material/Button';
 import Stack from '@mui/material/Stack';
 import Typography from '@mui/material/Typography';
 import { useState } from 'react';
 import { Link } from 'react-router-dom';
-import { approvalsSummaryPath, decide, str, type ApprovalSummary, type Page } from './api.ts';
-import { choices, Empty, Loading, Problem, Status, useModule } from './common.tsx';
-import { decisionSchema } from './schemas.ts';
+import { approvalRulesPath, approvalsSummaryPath, decide, saveApprovalRules, str, withdrawApproval, type ApprovalRules, type ApprovalSummary, type Page } from './api.ts';
+import { choices, Empty, Loading, Problem, Status, useModule, useRun } from './common.tsx';
+import { approvalRulesSchema, decisionSchema } from './schemas.ts';
 
-const KINDS: Record<string, string> = { post: 'Post', campaign: 'Campaign', content: 'Content', banner: 'Banner', coupon: 'Coupon', other: 'Other' };
+const KINDS: Record<string, string> = { post: 'Post', campaign: 'Campaign', reply: 'Inbox answer', 'web-campaign': 'Website campaign', content: 'Content', banner: 'Banner', coupon: 'Coupon', other: 'Other' };
+/** What a yes does. */
+const DOES: Record<string, string> = {
+  campaign: 'Approving launches the campaign.', reply: 'Approving sends the answer.', 'web-campaign': 'Approving puts it on the website.',
+};
+
+/** Where one can look at what a request is about: [button, section, the record in the address]. */
+function about(v: PortalRecord['values']): [string, string, string] | null {
+  if (str(v.campaign)) return ['Open the campaign', 'campaigns', `?campaign=${str(v.campaign)}`];
+  if (v.kind === 'web-campaign') return ['Open the website campaign', 'website', `?web=${str(v.work)}`];
+  if (v.kind !== 'reply') return null;
+  return str(v.work) ? ['Open the chat', 'chats', `?chat=${str(v.work)}`] : ['Open the inbox', 'inbox', ''];
+}
 
 export function Approvals({ title }: Readonly<{ title: string }>) {
   const { org, session } = usePortal();
@@ -20,6 +32,18 @@ export function Approvals({ title }: Readonly<{ title: string }>) {
   const [deciding, setDeciding] = useState<PortalRecord | null>(null);
   const [reload, setReload] = useState(0);
   const manager = canManage(session, org);
+  const confirm = useConfirm();
+  const [busy, run] = useRun();
+  const reread = () => {
+    setDeciding(null);
+    pending.reload();
+    summary.reload();
+    setReload((n) => n + 1);
+  };
+  const takeBack = async (a: PortalRecord) => {
+    if (!(await confirm({ title: 'Take the request back?', message: `${str(a.values.title)} can be changed again and goes nowhere until you ask again.`, confirmLabel: 'Take it back' }))) return;
+    if (await run(() => withdrawApproval(org.slug, a.id), 'Taken back.')) reread();
+  };
 
   const s = summary.data;
   return (
@@ -40,6 +64,7 @@ export function Approvals({ title }: Readonly<{ title: string }>) {
       )}
       {pending.data?.items.map((a) => {
         const v = a.values;
+        const look = about(v);
         return (
           <Card key={a.id} title={str(v.title)} action={<Status value={v.status} />}>
             <Stack spacing={1}>
@@ -52,29 +77,54 @@ export function Approvals({ title }: Readonly<{ title: string }>) {
                   ['Due', str(v.dueDate) ? formatDate(str(v.dueDate)) : null],
                 ]}
               />
-              {str(v.details) && <Typography variant="body2">{str(v.details)}</Typography>}
-              <Stack direction="row" spacing={1}>
+              {str(v.details) && <Typography variant="body2" sx={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>{str(v.details)}</Typography>}
+              <Stack direction="row" spacing={1} useFlexGap sx={{ flexWrap: 'wrap' }}>
                 {manager && <Button variant="contained" size="small" onClick={() => setDeciding(a)}>Decide</Button>}
-                {str(v.campaign) && <Button component={Link} to={`${sectionPath(org.slug, 'campaigns')}?campaign=${str(v.campaign)}`} size="small">Open the campaign</Button>}
+                {look && <Button component={Link} to={sectionPath(org.slug, look[1]) + look[2]} size="small">{look[0]}</Button>}
+                {str(v.requestedBy).toLowerCase() === session.user.email.toLowerCase() && <Button size="small" color="inherit" disabled={busy} onClick={() => void takeBack(a)}>Take back</Button>}
               </Stack>
             </Stack>
           </Card>
         );
       })}
+      {manager && <Rules />}
       <ModuleSection key={reload} module={module} title="All approvals" />
       {deciding && (
         <DecisionDialog
           approval={deciding}
           onClose={() => setDeciding(null)}
-          onDone={() => {
-            setDeciding(null);
-            pending.reload();
-            summary.reload();
-            setReload((n) => n + 1);
-          }}
+          onDone={reread}
         />
       )}
     </Stack>
+  );
+}
+
+/** What members may not do alone. */
+function Rules() {
+  const { org } = usePortal();
+  const rules = useApi<ApprovalRules>(approvalRulesPath(org.slug));
+  if (!rules.data) return rules.error ? <Problem error={rules.error} retry={rules.reload} /> : <Loading />;
+  return <RulesForm rules={rules.data} />;
+}
+
+function RulesForm({ rules }: Readonly<{ rules: ApprovalRules }>) {
+  const { org } = usePortal();
+  const form = useSchemaForm(approvalRulesSchema, {
+    defaultValues: rules,
+    onSubmit: async (v) => {
+      await saveApprovalRules(org.slug, v);
+      notifySuccess('Saved.');
+    },
+  });
+  return (
+    <Card title="What needs a yes">
+      <Form form={form} label="What needs a yes">
+        <Typography variant="body2">Members always ask before a campaign or a website campaign starts. Whether posts need it is in the settings of the posts.</Typography>
+        <FormSwitch name="replies" label="Members’ answers to comments and direct messages wait for an owner or admin" />
+        <div><FormSubmit>Save</FormSubmit></div>
+      </Form>
+    </Card>
   );
 }
 
@@ -92,7 +142,7 @@ export function DecisionDialog({ approval, onClose, onDone }: Readonly<{ approva
   return (
     <FormDialog
       title="Decide"
-      description={`${approval.values.kind === 'campaign' ? 'Approving launches the campaign.' : 'Approve to let it continue.'} Reject it or ask for changes to stop it, and say why in the note.`}
+      description={`${DOES[str(approval.values.kind)] ?? 'Approve to let it continue.'} Reject it or ask for changes to stop it, and say why in the note.`}
       submitLabel={DECISIONS[form.watch('decision') as keyof typeof DECISIONS]}
       onClose={onClose}
       form={form}

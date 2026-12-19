@@ -226,6 +226,7 @@ async fn reveal(
     Path((org, id)): Path<(String, String)>,
 ) -> ApiResult<Json<Value>> {
     let by = platform_admin(&state, &headers, &org).await?;
+    crate::unlock::check(&state.records, &by).await?;
     let secret = read(&file)?
         .and_then(|(all, _)| all.into_iter().find(|s| s.id == id))
         .ok_or_else(|| ApiError::not_found("No such key on this server."))?;

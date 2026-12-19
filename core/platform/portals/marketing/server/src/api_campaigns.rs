@@ -5,11 +5,14 @@
 use crate::api_audiences::set_mark;
 use crate::api_links::policy;
 use crate::api_public::{client_ip, header_str, page, signing_key};
+use crate::asks::{self, Ask};
 use crate::audiences::Mark;
 use crate::campaign_engine::{self as engine, EVENTS, RECIPIENTS, Visit, people, recipients, set};
 use crate::campaigns::{self, ByHand, GROUPS, Settings};
 use crate::common::{address, conflict, every, fields, live, manager, refuse, save, viewer};
 use crate::links;
+use crate::own_fields;
+use crate::social_campaigns;
 use crate::util::{
     DAY_MS, day_key, day_start, hour_of, instant, int, now_ms, num, parse_instant, percent, round2,
     text,
@@ -83,7 +86,7 @@ async fn check_ready(
     c: &RecordView,
     now: i64,
 ) -> ApiResult<usize> {
-    let problems = campaigns::problems(&c.values, now);
+    let problems = own_fields::problems(records, org, &c.values, now).await?;
     if !problems.is_empty() {
         return Err(fields(&problems));
     }
@@ -132,6 +135,9 @@ pub async fn launch(
     by: &str,
 ) -> ApiResult<Value> {
     let c = live(records, org, "campaigns", id).await?;
+    if social_campaigns::is_social(&c) {
+        return social_campaigns::act(records, org, &c, "launch", by).await;
+    }
     if launched(&c) || !is(&c, &["planned", "pending-approval"]) {
         return Err(conflict("This campaign was launched already."));
     }
@@ -145,33 +151,8 @@ pub async fn launch(
         ("error", Value::Null),
     ]);
     let c = save(records, org, "campaigns", &c, change, by).await?;
-    close_approval(records, org, id, "approved", "Launched", by).await?;
+    asks::close(records, org, ("campaign", id), "approved", "Launched", by).await?;
     Ok(json!({ "campaign": c.json(), "reached": reached }))
-}
-
-/// Decides the approval that still waits for this campaign, if there is one.
-async fn close_approval(
-    records: &Records,
-    org: &str,
-    campaign: &str,
-    status: &str,
-    note: &str,
-    by: &str,
-) -> ApiResult<()> {
-    let waiting = set(vec![
-        ("campaign", json!(campaign)),
-        ("status", json!("pending")),
-    ]);
-    for a in records.all(org, "approvals", &waiting).await? {
-        let change = set(vec![
-            ("status", json!(status)),
-            ("note", json!(note)),
-            ("decidedBy", address(by)),
-            ("decidedAt", json!(instant(now_ms()))),
-        ]);
-        save(records, org, "approvals", &a, change, by).await?;
-    }
-    Ok(())
 }
 
 /// Pause, resume, cancel, take back from approval, or send the failed ones again.
@@ -187,13 +168,17 @@ pub async fn act(
         return launch(records, org, origin, id, by).await;
     }
     let c = live(records, org, "campaigns", id).await?;
+    if social_campaigns::is_social(&c) {
+        return social_campaigns::act(records, org, &c, action, by).await;
+    }
     let now = now_ms();
     let next = match action {
         "withdraw" => {
             if !is(&c, &["pending-approval"]) {
                 return Err(conflict("This campaign does not wait for approval."));
             }
-            close_approval(records, org, id, "rejected", "Taken back", by).await?;
+            let about = ("campaign", id);
+            asks::close(records, org, about, "rejected", "Taken back", by).await?;
             "planned"
         }
         _ if !launched(&c) => {
@@ -278,6 +263,9 @@ async fn retry(records: &Records, org: &str, c: &RecordView, by: &str) -> ApiRes
 /// A planned copy with the same audience, message and people chosen by hand; none of the results.
 pub async fn duplicate(records: &Records, org: &str, id: &str, by: &str) -> ApiResult<Value> {
     let c = live(records, org, "campaigns", id).await?;
+    if social_campaigns::is_social(&c) {
+        return social_campaigns::duplicate(records, org, &c, by).await;
+    }
     let mut values: Map<String, Value> = [
         "channel",
         "goal",
@@ -288,6 +276,7 @@ pub async fn duplicate(records: &Records, org: &str, id: &str, by: &str) -> ApiR
         "preheader",
         "bodyMode",
         "body",
+        "design",
         "template",
         "params",
         "mediaUrl",
@@ -328,6 +317,9 @@ pub async fn submit(
     note: &str,
 ) -> ApiResult<Value> {
     let c = live(records, org, "campaigns", id).await?;
+    if social_campaigns::is_social(&c) {
+        return social_campaigns::submit(records, org, &c, by, reviewer, note).await;
+    }
     if launched(&c) || !is(&c, &["planned"]) {
         return Err(conflict(
             "Only a planned campaign can be sent for approval.",
@@ -335,32 +327,15 @@ pub async fn submit(
     }
     let reached = check_ready(records, org, origin, &c, now_ms()).await?;
     let name = text(&c.values, "name").unwrap_or_default();
-    let mut a = set(vec![
-        (
-            "title",
-            json!(
-                format!("Campaign: {name}")
-                    .chars()
-                    .take(500)
-                    .collect::<String>()
-            ),
-        ),
-        ("kind", json!("campaign")),
-        ("status", json!("pending")),
-        ("requestedBy", address(by)),
-        ("campaign", json!(id)),
-        (
-            "details",
-            json!(format!("Goes to {reached} people. {}", note.trim()).trim()),
-        ),
-    ]);
-    if !reviewer.trim().is_empty() {
-        a.insert("reviewer".into(), json!(reviewer.trim()));
-    }
+    let ask = Ask {
+        kind: "campaign",
+        title: format!("Campaign: {name}"),
+        reviewer,
+        details: format!("Goes to {reached} people. {note}"),
+        about: vec![("campaign", id.to_owned())],
+    };
     // The approval is checked (the reviewer's address) before the campaign is locked.
-    let approval = records
-        .create(org, "approvals", &a, None, &Actor::person(by))
-        .await?;
+    let approval = asks::open(records, org, ask, by).await?;
     let wait = set(vec![("status", json!("pending-approval"))]);
     let c = save(records, org, "campaigns", &c, wait, by).await?;
     Ok(json!({ "campaign": c.json(), "approval": approval.json() }))
@@ -506,16 +481,17 @@ pub async fn preview(
     let c = live(records, org, "campaigns", id).await?;
     let (person, values) = sample(records, org, &c, contact).await?;
     let m = engine::compose(records, org, origin, &c, &values, None).await?;
-    let problems: Map<String, Value> = campaigns::problems(&c.values, now_ms())
+    let own = own_fields::own(records, org).await?;
+    let problems: Map<String, Value> = campaigns::problems(&c.values, now_ms(), &own)
         .into_iter()
         .map(|(k, m)| (k.to_owned(), json!(m)))
         .collect();
-    let who = campaigns::person(&values, "");
+    let who = campaigns::person(&values, "", &own);
     Ok(json!({
         "contact": person, "name": text(&values, "name"), "to": m.get("toEmail").or(m.get("toPhone")), "channel": m["kind"],
         "subject": m["subject"], "mediaUrl": m.get("mediaUrl"), "preheader": campaigns::fill(&text(&c.values, "preheader").unwrap_or_default(), &who, false),
         "body": m["body"], "problems": if launched(&c) { Map::new() } else { problems },
-        "fields": campaigns::VARIABLES.iter().map(|(k, l)| json!({ "key": k, "label": l })).collect::<Vec<_>>(),
+        "fields": own_fields::all(&own),
     }))
 }
 
@@ -530,7 +506,7 @@ pub async fn send_test(
     by: &str,
 ) -> ApiResult<Value> {
     let c = live(records, org, "campaigns", id).await?;
-    let mut problems = campaigns::problems(&c.values, now_ms());
+    let mut problems = own_fields::problems(records, org, &c.values, now_ms()).await?;
     // A test needs the message, not the audience or the time.
     problems.retain(|(k, _)| !["audience", "scheduledAt"].contains(k));
     if !problems.is_empty() {

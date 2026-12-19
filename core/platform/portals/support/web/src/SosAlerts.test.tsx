@@ -77,7 +77,7 @@ describe('Urgent alerts', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Log an alert' }));
     await userEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Cancel' }));
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
-    await userEvent.click(screen.getByRole('button', { name: 'Log an alert' }));
+    await userEvent.click(await screen.findByRole('button', { name: 'Log an alert' }));
     const dialog = within(screen.getByRole('dialog'));
     await userEvent.click(dialog.getByRole('button', { name: 'Raise the alert' }));
     expect(await dialog.findByText('Enter a phone number, so we can reach you')).toBeInTheDocument();
@@ -86,7 +86,7 @@ describe('Urgent alerts', () => {
     }
     await userEvent.click(dialog.getByRole('button', { name: 'Raise the alert' }));
     expect(await screen.findByRole('heading', { name: 'SOS-1 · Asha' })).toBeInTheDocument();
-    expect(api.to(LOG)[0]?.body).toEqual({ name: 'Asha', phone: '+91 98000 00000', email: '', place: 'Hall 2', message: 'Locked in' });
+    expect(api.to(LOG)[0]?.body).toEqual({ name: 'Asha', phone: '+91 98000 00000', email: '', place: 'Hall 2', message: 'Locked in', photos: [] });
   });
 
   it('is taken, and resolved with how it ended', async () => {
@@ -111,7 +111,7 @@ describe('Urgent alerts', () => {
     const dialog = within(screen.getByRole('dialog'));
     await userEvent.click(dialog.getByRole('button', { name: 'Cancel' }));
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
-    await userEvent.click(screen.getByRole('button', { name: 'Resolve' }));
+    await userEvent.click(await screen.findByRole('button', { name: 'Resolve' }));
     const again = within(screen.getByRole('dialog'));
     await userEvent.click(again.getByRole('button', { name: 'Resolve' }));
     expect(await again.findByText('Write how it ended')).toBeInTheDocument();

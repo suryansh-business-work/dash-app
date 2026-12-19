@@ -167,7 +167,7 @@ describe('Employee profile', () => {
     await save('Rehire');
     await vi.waitFor(() => expect(api.to(`POST ${HR}/employees/e1/rehire`)).toHaveLength(1));
     expect(api.to(`POST ${HR}/employees/e1/rehire`)[0]!.body).toEqual({
-      joinDate: '2026-12-01', jobTitle: 'Engineer', department: 'Tech', location: '', managerId: '', employmentType: 'full-time', noticePeriodDays: 30, reason: 'Coming back',
+      joinDate: '2026-12-01', jobTitle: 'Engineer', department: 'Tech', location: '', managerId: '', employmentType: 'full-time', noticePeriodDays: 30, reason: 'Coming back', restoreAccess: true,
     });
   });
 

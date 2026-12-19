@@ -1,8 +1,9 @@
 /**
  * One payment: the steps it went through, its amounts and ids, the invoices it pays, its refunds and everything that
- * happened to it, with its receipt and refund. One nobody heard of again is settled here by what the bank says.
+ * happened to it, with its receipt and refund. A step that failed is tried again from here, and one nobody heard of again is
+ * settled by what the bank says.
  */
-import { DetailDrawer, errorMessage, formatDate, formatDateTime, formatMoney, FormDialog, FormSelect, FormText, KeyValues, notifyError, PanelSection, StatusChip, useApi, usePortal, useSchemaForm, type Tone } from '@dashapp/platform-ui';
+import { DetailDrawer, errorMessage, formatDate, formatDateTime, formatMoney, FormDialog, FormSelect, FormText, KeyValues, notifyError, notifySuccess, PanelSection, StatusChip, useApi, usePortal, useSchemaForm, type Tone } from '@dashapp/platform-ui';
 import Alert from '@mui/material/Alert';
 import Box from '@mui/material/Box';
 import Button from '@mui/material/Button';
@@ -11,7 +12,7 @@ import { useState } from 'react';
 import { num, str } from './api.ts';
 import { downloadPdf, paymentPath, sendReceipt, type PaymentDetailData } from './billing.ts';
 import { attempt, Empty, Loaded, Status, useManager } from './common.tsx';
-import { askGateway, settlePayment, type PaymentStep } from './desk.ts';
+import { askGateway, retrySteps, settlePayment, type PaymentStep } from './desk.ts';
 import { Row } from './Invoices.tsx';
 import { leftToRefund, RefundDialog } from './RefundDialog.tsx';
 import { settlePaymentSchema } from './schemas.ts';
@@ -31,6 +32,20 @@ export function PaymentDrawer({ id, onClose, onChange }: Readonly<{ id: string; 
   const v = d?.record.values ?? {};
   const taken = TAKEN.includes(str(v.status));
   const changed = () => { loaded.reload(); onChange(); };
+  const [trying, setTrying] = useState(false);
+  const again = async (steps: string[]) => {
+    setTrying(true);
+    try {
+      const { failed } = await retrySteps(org.slug, id, steps);
+      if (failed[0]) notifyError(`Not everything worked: ${failed[0].why}`);
+      else notifySuccess('Tried again. The result shows here when it comes.');
+    } catch (error) {
+      notifyError(errorMessage(error));
+    } finally {
+      setTrying(false);
+      changed();
+    }
+  };
   const waits = manager && str(v.status) === 'pending';
   const askIt = manager && str(v.gatewayPaymentId) && (
     <Button size="small" color="inherit" onClick={() => void attempt(() => askGateway(org.slug, 'payments', id), 'The gateway is asked. Its answer shows here by itself.', changed)}>Ask the gateway</Button>
@@ -48,28 +63,36 @@ export function PaymentDrawer({ id, onClose, onChange }: Readonly<{ id: string; 
         </Stack>
       )}
     >
-      <Loaded from={loaded}>{(detail) => <PaymentBody detail={detail} />}</Loaded>
+      <Loaded from={loaded}>{(detail) => <PaymentBody detail={detail} onRetry={manager ? (steps) => void again(steps) : undefined} busy={trying} />}</Loaded>
       {settling && <SettleDialog id={id} reference={str(v.reference)} onClose={() => setSettling(false)} onDone={() => { setSettling(false); changed(); }} />}
       {refunding && <RefundDialog payment={d!.record} onClose={() => setRefunding(false)} onDone={() => { setRefunding(false); changed(); }} />}
     </DetailDrawer>
   );
 }
 
-const STEPS: Record<string, string> = { made: 'Payment asked for', authorised: 'Held on the customer’s card', received: 'Money received', failed: 'Payment failed', refunded: 'Money given back', matched: 'Matched to an invoice', receipt: 'Receipt sent' };
+const STEPS: Record<string, string> = { made: 'Payment asked for', authorised: 'Held on the customer’s card', received: 'Money received', failed: 'Payment failed', refunded: 'Money given back', refund: 'Refund not sent', matched: 'Matched to an invoice', receipt: 'Receipt sent' };
 const STATES: Record<PaymentStep['state'], [string, Tone]> = { done: ['Done', 'good'], waiting: ['Waiting', 'warn'], stuck: ['Stuck', 'bad'], failed: ['Failed', 'bad'] };
 
-/** The steps a payment goes through, each with where it stands. */
-function Steps({ steps }: Readonly<{ steps: readonly PaymentStep[] }>) {
+type Retrying = Readonly<{ onRetry?: (steps: string[]) => void; busy?: boolean }>;
+const nameOf = (s: PaymentStep) => STEPS[s.step] ?? s.step;
+
+/** The steps a payment goes through, each with where it stands, and a button to try a failed one again. */
+function Steps({ steps, onRetry, busy }: Retrying & Readonly<{ steps: readonly PaymentStep[] }>) {
+  const open = steps.filter((s) => s.retry);
   return (
-    <Box component="ol" aria-label="Steps of the payment" sx={{ m: 0, p: 0, listStyle: 'none' }}>
-      {steps.map((s, i) => (
-        <Box component="li" key={i}>
-          <Row title={[STEPS[s.step] ?? s.step, typeof s.amount === 'number' && formatMoney(s.amount)].filter(Boolean).join(' · ')} note={[s.at && formatDateTime(s.at), s.by, s.why].filter(Boolean).join(' · ')}>
-            <StatusChip label={STATES[s.state][0]} tone={STATES[s.state][1]} />
-          </Row>
-        </Box>
-      ))}
-    </Box>
+    <>
+      <Box component="ol" aria-label="Steps of the payment" sx={{ m: 0, p: 0, listStyle: 'none' }}>
+        {steps.map((s, i) => (
+          <Box component="li" key={i}>
+            <Row title={[nameOf(s), typeof s.amount === 'number' && formatMoney(s.amount)].filter(Boolean).join(' · ')} note={[s.at && formatDateTime(s.at), s.by, s.why].filter(Boolean).join(' · ')}>
+              <StatusChip label={STATES[s.state][0]} tone={STATES[s.state][1]} />
+              {onRetry && s.retry && <Button size="small" disabled={busy} aria-label={`Try again: ${nameOf(s)}`} onClick={() => onRetry([s.retry!])}>Try again</Button>}
+            </Row>
+          </Box>
+        ))}
+      </Box>
+      {onRetry && open.length > 1 && <Button size="small" color="inherit" disabled={busy} onClick={() => onRetry([])}>Try all again</Button>}
+    </>
   );
 }
 
@@ -94,13 +117,13 @@ function SettleDialog({ id, reference, onClose, onDone }: Readonly<{ id: string;
 }
 
 /** What is known of a payment; the payment search shows the same. */
-export function PaymentBody({ detail: d }: Readonly<{ detail: PaymentDetailData }>) {
+export function PaymentBody({ detail: d, onRetry, busy }: Retrying & Readonly<{ detail: PaymentDetailData }>) {
   const v = d.record.values;
   const money = (key: string) => formatMoney(num(v[key]));
   return (
     <>
       {d.progress.stuckSince && <Alert severity="warning" sx={{ mb: 2 }}>{`Stuck: no answer about this payment since ${formatDate(d.progress.stuckSince.slice(0, 10))}.`}</Alert>}
-      <PanelSection title="Steps"><Steps steps={d.progress.steps} /></PanelSection>
+      <PanelSection title="Steps"><Steps steps={d.progress.steps} onRetry={onRetry} busy={busy} /></PanelSection>
       <KeyValues items={[
         ['Total', money('total')], ['Refunded', formatMoney(num(v.refundedAmount) ?? 0)], ['Subtotal', money('subtotal')], ['Tax', money('tax')], ['Platform fee', money('fee')],
         ['Not matched to an invoice', formatMoney(d.free)], ['Paid', str(v.paidAt) && formatDateTime(str(v.paidAt))], ['Method', str(v.method)], ['Gateway', str(v.gateway)], ['Gateway order ID', str(v.gatewayOrderId)],

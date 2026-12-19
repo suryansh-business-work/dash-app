@@ -3,23 +3,31 @@
 //! One rule pays a month: each day someone is employed earns 1/(days in the month) of every line of the pay
 //! revision in force that day, less the unpaid-leave share of the day (a whole or half day). So a mid-month joiner,
 //! a last working day, unpaid leave and a raise from the 15th all fall out of the same sum, and a full month with no
-//! unpaid leave pays exactly the monthly figure. Sums stay exact and are rounded to the paisa once per line.
+//! unpaid leave pays exactly the monthly figure. Sums stay exact and are rounded once per line (`amount.rs`). Pay of
+//! the basis `fixed` is the same for any number of days; daily and hourly rates are in `pay_types.rs`.
 //!
 //! Target-linked earnings are left out of the month's own pay. They are paid for a target month once its target is
 //! reviewed: the same day rule over that month, times the reviewed completion percentage.
 
+use super::amount::{Rounding, WHOLE, parts, ratio, share};
 use super::employee::{Kind, PayLine, effective_on};
+use super::pay_types::Basis;
 use portal_engine::calendar::{
     add_days, each_day, first_day_of, last_day_of, month_length, shift_month,
 };
 use std::collections::HashMap;
 
 /// A pay revision: in force from its date until the next one.
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, Default, PartialEq)]
 pub struct Revision {
     pub id: String,
     pub effective_from: String,
     pub currency: String,
+    pub basis: Basis,
+    /// The name of the pay type.
+    pub pay_type: String,
+    /// For a daily or an hourly rate.
+    pub rate: i64,
     pub lines: Vec<PayLine>,
 }
 
@@ -74,7 +82,6 @@ pub fn is_fixed(line: &PayLine) -> bool {
 }
 
 /// The day rule over one month for the lines `include` picks. `unpaid` maps a day key to the unpaid share of it.
-#[allow(clippy::cast_possible_truncation, clippy::cast_precision_loss)]
 pub fn earn_month(
     month: &str,
     window: Option<&(String, String)>,
@@ -83,9 +90,9 @@ pub fn earn_month(
     include: impl Fn(&PayLine) -> bool,
 ) -> MonthEarned {
     let days_in_month = month_length(month);
-    // (kind, target-linked, label) → (label, kind, linked, weighted sum, monthly)
+    // (kind, target-linked, label) → sums by day in millionths (a monthly salary, a fixed amount), and the monthly
     let mut order: Vec<(Kind, bool, String)> = Vec::new();
-    let mut sums: HashMap<(Kind, bool, String), (f64, i64)> = HashMap::new();
+    let mut sums: HashMap<(Kind, bool, String), ([i128; 2], i64)> = HashMap::new();
     let (mut payable, mut lop, mut covered) = (0.0, 0.0, 0u32);
     let mut last: Option<&Revision> = None;
     let days = window.map(|(f, t)| each_day(f, t)).unwrap_or_default();
@@ -98,26 +105,35 @@ pub fn earn_month(
         };
         covered += 1;
         last = Some(revision);
+        let fixed = revision.basis == Basis::Fixed;
+        let worth = if fixed {
+            WHOLE
+        } else {
+            parts((1.0 - off) * 100.0)
+        };
         for line in revision.lines.iter().filter(|l| include(l)) {
             let key = (line.kind, line.target_linked, line.label.clone());
             let entry = sums.entry(key.clone()).or_insert_with(|| {
                 order.push(key);
-                (0.0, 0)
+                ([0, 0], 0)
             });
-            entry.0 += line.monthly_paise as f64 * (1.0 - off);
+            entry.0[usize::from(fixed)] += i128::from(line.monthly_paise) * i128::from(worth);
             entry.1 = line.monthly_paise;
         }
     }
     let lines = order
         .into_iter()
         .map(|key| {
-            let (weighted, monthly) = sums[&key];
+            let ([salary, fixed], monthly) = sums[&key];
+            // A salary is shared over the days of the month, a fixed amount over the days it was in force.
+            let (days, held) = (i128::from(days_in_month), i128::from(covered));
+            let exact = salary * held + fixed * days;
             EarnedLine {
                 label: key.2,
                 kind: key.0,
                 target_linked: key.1,
                 monthly_paise: monthly,
-                amount_paise: (weighted / f64::from(days_in_month)).round() as i64,
+                amount_paise: ratio(exact, days * held * i128::from(WHOLE)),
             }
         })
         .collect();
@@ -132,9 +148,7 @@ pub fn earn_month(
 }
 
 /// Target-linked pay a reviewed month earned, scaled by its completion percentage: (label, base, amount).
-#[allow(clippy::cast_possible_truncation, clippy::cast_precision_loss)]
 pub fn variable_for(earned: &MonthEarned, completion_percent: f64) -> Vec<(String, i64, i64)> {
-    let percent = completion_percent.clamp(0.0, 100.0);
     earned
         .lines
         .iter()
@@ -143,7 +157,7 @@ pub fn variable_for(earned: &MonthEarned, completion_percent: f64) -> Vec<(Strin
             (
                 l.label.clone(),
                 l.amount_paise,
-                ((l.amount_paise as f64 * percent) / 100.0).round() as i64,
+                share(l.amount_paise, completion_percent, Rounding::Cent),
             )
         })
         .collect()
@@ -185,8 +199,12 @@ pub enum Issue {
     NoBank,
     NegativeNet,
     UnsupportedCurrency,
+    /// A daily or hourly rate, and nobody said how much was worked.
+    NoUnits,
     PendingLeave,
     TargetNotReviewed,
+    /// Tax is withheld by tables, and there is none for this tax year.
+    NoTaxTable,
 }
 
 impl Issue {
@@ -196,18 +214,21 @@ impl Issue {
             Self::NoBank => "no-bank",
             Self::NegativeNet => "negative-net",
             Self::UnsupportedCurrency => "unsupported-currency",
+            Self::NoUnits => "no-units",
             Self::PendingLeave => "pending-leave",
             Self::TargetNotReviewed => "target-not-reviewed",
+            Self::NoTaxTable => "no-tax-table",
         }
     }
 }
 
 /// The issues that stop a run from being approved (unless the line is held).
-pub const BLOCKING: [&str; 4] = [
+pub const BLOCKING: [&str; 5] = [
     "no-compensation",
     "no-bank",
     "negative-net",
     "unsupported-currency",
+    "no-units",
 ];
 
 pub struct IssueFacts<'a> {
@@ -219,6 +240,8 @@ pub struct IssueFacts<'a> {
     pub net_paise: i64,
     pub pending_leave: bool,
     pub unreviewed_variable: bool,
+    pub no_units: bool,
+    pub no_tax_table: bool,
 }
 
 pub fn issues_for(f: &IssueFacts) -> Vec<Issue> {
@@ -235,11 +258,17 @@ pub fn issues_for(f: &IssueFacts) -> Vec<Issue> {
     if f.currency != f.paid_in {
         out.push(Issue::UnsupportedCurrency);
     }
+    if f.no_units {
+        out.push(Issue::NoUnits);
+    }
     if f.pending_leave {
         out.push(Issue::PendingLeave);
     }
     if f.unreviewed_variable {
         out.push(Issue::TargetNotReviewed);
+    }
+    if f.no_tax_table {
+        out.push(Issue::NoTaxTable);
     }
     out
 }
@@ -338,6 +367,7 @@ mod tests {
             effective_from: from.into(),
             currency: "INR".into(),
             lines,
+            ..Revision::default()
         }
     }
     fn pay() -> Revision {
@@ -464,6 +494,29 @@ mod tests {
     }
 
     #[test]
+    fn a_fixed_amount_is_paid_in_full_for_any_days_and_shared_when_the_pay_type_changes() {
+        let mut fixed = rev(
+            "2025-01-01",
+            vec![line("Stipend", Kind::Earning, 900_000, false)],
+        );
+        fixed.basis = Basis::Fixed;
+        let unpaid = HashMap::from([("2026-11-20".to_owned(), 1.0)]);
+        let window = w("2026-11", "2026-11-16", None);
+        let one = std::slice::from_ref(&fixed);
+        let e = earn_month("2026-11", window.as_ref(), one, &unpaid, is_fixed);
+        assert_eq!(amount_of(&e, "Stipend"), Some(900_000));
+        let salary = rev(
+            "2026-11-21",
+            vec![line("Stipend", Kind::Earning, 1_200_000, false)],
+        );
+        let all = [fixed, salary];
+        let window = w("2026-11", "2025-01-01", None);
+        let e = earn_month("2026-11", window.as_ref(), &all, &none(), is_fixed);
+        // 20 of 30 days of the fixed amount, 10 days of the salary.
+        assert_eq!(amount_of(&e, "Stipend"), Some(1_000_000));
+    }
+
+    #[test]
     fn stops_at_the_last_working_day() {
         let e = earn_month(
             "2026-11",
@@ -571,6 +624,8 @@ mod tests {
             net_paise: -1,
             pending_leave: true,
             unreviewed_variable: true,
+            no_units: true,
+            no_tax_table: true,
         })
         .into_iter()
         .map(Issue::as_str)
@@ -582,8 +637,10 @@ mod tests {
                 "no-bank",
                 "negative-net",
                 "unsupported-currency",
+                "no-units",
                 "pending-leave",
-                "target-not-reviewed"
+                "target-not-reviewed",
+                "no-tax-table"
             ]
         );
         assert_eq!(
@@ -592,7 +649,8 @@ mod tests {
                 "no-compensation",
                 "no-bank",
                 "negative-net",
-                "unsupported-currency"
+                "unsupported-currency",
+                "no-units"
             ]
         );
         let clean = IssueFacts {
@@ -603,6 +661,8 @@ mod tests {
             net_paise: 5,
             pending_leave: false,
             unreviewed_variable: false,
+            no_units: false,
+            no_tax_table: false,
         };
         assert!(issues_for(&clean).is_empty());
         assert!(is_payable(false, &["pending-leave"], 1));

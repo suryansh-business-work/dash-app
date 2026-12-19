@@ -90,7 +90,7 @@ describe('Appeals, more', () => {
     await userEvent.click(await screen.findByRole('button', { name: 'Log appeal' }));
     await userEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Cancel' }));
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
-    await userEvent.click(screen.getByRole('button', { name: 'Log appeal' }));
+    await userEvent.click(await screen.findByRole('button', { name: 'Log appeal' }));
     const form = screen.getByRole('dialog');
     fireEvent.change(within(form).getByLabelText('What is being appealed'), { target: { value: 'Suspended' } });
     fireEvent.change(within(form).getByLabelText('Email'), { target: { value: 'c@x.com' } });

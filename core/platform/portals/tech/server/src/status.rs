@@ -5,18 +5,23 @@
 use crate::clock::{DAY_MS, MINUTE_MS, flag, format, list, now_ms, parse, text};
 use crate::incidents::{self, INCIDENTS, MAINTENANCE};
 use crate::monitors::{self, Watched, touches};
+use crate::pages::Online;
 use crate::reports::REPORTS;
 use crate::routes::{every, field_error};
 use crate::settings;
-use crate::store::{self, SETTINGS};
-use mongodb::bson::{DateTime, Document, doc};
+use crate::{store, subscribers};
+use mongodb::bson::{DateTime, doc};
 use portal_engine::error::{ApiError, ApiResult};
-use portal_engine::links::{NewLink, PageCtx, PublicPage};
+use portal_engine::links::{PageCtx, PublicPage};
 use portal_engine::records::{Actor, RecordView, Records};
 use portal_engine::values::is_email;
 use serde_json::{Map, Value, json};
 
-pub const KIND: &str = "status";
+/// The page and its link.
+pub const PAGE: Online = Online {
+    kind: "status",
+    field: "statusLink",
+};
 /// Pictures one report may hold.
 const SCREENSHOTS: usize = 3;
 /// Reports the page takes in one day, so a script cannot fill the portal.
@@ -24,59 +29,16 @@ const REPORTS_A_DAY: u64 = 200;
 pub const VISITOR: &str = "status-page@visitor";
 
 pub fn page() -> PublicPage {
-    PublicPage::new(KIND, |ctx: PageCtx| async move {
+    PublicPage::new(PAGE.kind, |ctx: PageCtx| async move {
         seen(&ctx.records, &ctx.org).await
     })
-    .on_submit(|ctx, body| async move { report(&ctx.records, &ctx.org, &body).await })
-}
-
-// ---- The link ----
-
-/// The page's link, which is public on purpose, so it may be read again (unlike other links of the engine).
-pub async fn link(records: &Records, org: &str) -> ApiResult<Option<Value>> {
-    let kept = records
-        .db
-        .collection::<Document>(SETTINGS)
-        .find_one(doc! { "_id": org })
-        .await?;
-    Ok(kept.and_then(|d| {
-        let l = d.get_document("statusLink").ok()?;
-        Some(json!({ "id": l.get_str("id").ok()?, "url": l.get_str("url").ok()?, "createdAt": format(monitors::whole(l, "at")) }))
-    }))
-}
-
-/// Publishes the page at a new address; the old one stops working.
-pub async fn publish(records: &Records, org: &str, by: &str) -> ApiResult<Value> {
-    withdraw(records, org).await?;
-    let made = records
-        .links()
-        .create(org, NewLink::new(KIND, org, by))
-        .await?;
-    let kept = doc! { "id": &made.id, "url": made.url.as_deref().unwrap_or_default(), "at": DateTime::now() };
-    records
-        .db
-        .collection::<Document>(SETTINGS)
-        .update_one(doc! { "_id": org }, doc! { "$set": { "statusLink": kept } })
-        .upsert(true)
-        .await?;
-    Ok(json!({ "link": link(records, org).await? }))
-}
-
-/// Takes the page offline.
-pub async fn withdraw(records: &Records, org: &str) -> ApiResult<()> {
-    let Some(old) = link(records, org).await? else {
-        return Ok(());
-    };
-    records
-        .links()
-        .revoke(org, old["id"].as_str().unwrap_or_default())
-        .await?;
-    records
-        .db
-        .collection::<Document>(SETTINGS)
-        .update_one(doc! { "_id": org }, doc! { "$unset": { "statusLink": "" } })
-        .await?;
-    Ok(())
+    .on_submit(|ctx, body| async move {
+        if body["step"] == "subscribe" {
+            subscribers::ask(&ctx.records, &ctx.org, &body).await
+        } else {
+            report(&ctx.records, &ctx.org, &body).await
+        }
+    })
 }
 
 // ---- What it shows ----
@@ -193,6 +155,7 @@ pub async fn seen(records: &Records, org: &str) -> ApiResult<Value> {
         .filter(|t| *t > 0);
     Ok(json!({
         "title": words["title"], "intro": words["intro"], "acceptReports": words["acceptReports"],
+        "acceptSubscribers": words["acceptSubscribers"],
         "overall": overall(&states, &open), "checkedAt": checked.map(format), "services": services,
         "open": open.iter().map(said).collect::<Vec<_>>(), "past": done.iter().map(said).collect::<Vec<_>>(),
         "maintenance": maintenance,
@@ -308,6 +271,6 @@ pub async fn desk(records: &Records, org: &str) -> ApiResult<Value> {
         })
         .count();
     Ok(
-        json!({ "link": link(records, org).await?, "page": seen(records, org).await?, "open": open, "quiet": quiet }),
+        json!({ "link": PAGE.link(records, org).await?, "subscribers": subscribers::count(records, org).await?, "page": seen(records, org).await?, "open": open, "quiet": quiet }),
     )
 }

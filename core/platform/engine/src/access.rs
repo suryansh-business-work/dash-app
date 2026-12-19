@@ -103,7 +103,7 @@ impl Limits {
             || match module {
                 Some(module) => self.opens(def, module),
                 None => self.open(def).any(|s| match s.kind {
-                    SectionKind::Overview => first == "summary",
+                    SectionKind::Overview => matches!(first, "summary" | "boards"),
                     SectionKind::Events => first == "events",
                     SectionKind::Activity => first == "activity",
                     _ => s.paths.iter().flatten().any(|p| names(p, route)),

@@ -5,6 +5,7 @@ use crate::approvals::{self, Verdict};
 use crate::builder;
 use crate::drawing::Drawing;
 use crate::flows::{self, Details, Who};
+use crate::improve;
 use crate::insights::{self, RunQuery};
 use crate::runs;
 use crate::schedules::{self, Wanted};
@@ -25,6 +26,14 @@ struct NoArgs {}
 struct WorkflowArgs {
     /// The workflow's id.
     workflow: String,
+}
+
+#[derive(Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+struct IdeaArgs {
+    workflow: String,
+    /// The idea's id (list_workflow_ideas).
+    idea: String,
 }
 
 #[derive(Default, Deserialize, JsonSchema)]
@@ -260,8 +269,42 @@ async fn pause_all(c: ToolCall, a: PauseArgs) -> ApiResult<Value> {
 
 pub fn tools() -> Vec<McpTool> {
     let mut all = drawing_tools();
+    all.extend(idea_tools());
     all.extend(running_tools());
     all
+}
+
+fn idea_tools() -> Vec<McpTool> {
+    vec![
+        McpTool::read(
+            "list_workflow_ideas",
+            "AI's ideas to improve a workflow: what, why, how much it matters, and whether it was used.",
+            |c: ToolCall, a: WorkflowArgs| async move {
+                improve::list(&c.state.records, &c.org, &a.workflow).await
+            },
+        ),
+        McpTool::write(
+            "suggest_workflow_ideas",
+            "Asks AI what would make a workflow better, from its runs of the last 30 days. Changes nothing in the workflow.",
+            |c: ToolCall, a: WorkflowArgs| async move {
+                improve::ask(&c.state.records, &c.org, &client(&c), &a.workflow).await
+            },
+        ),
+        McpTool::write(
+            "apply_workflow_idea",
+            "Draws an idea into the workflow as a new version. It does not run until a person makes that version live.",
+            |c: ToolCall, a: IdeaArgs| async move {
+                improve::apply(&c.state.records, &c.org, &client(&c), &a.workflow, &a.idea).await
+            },
+        ),
+        McpTool::write(
+            "dismiss_workflow_idea",
+            "Puts an idea aside.",
+            |c: ToolCall, a: IdeaArgs| async move {
+                improve::dismiss(&c.state.records, &c.org, &client(&c), &a.workflow, &a.idea).await
+            },
+        ),
+    ]
 }
 
 fn drawing_tools() -> Vec<McpTool> {

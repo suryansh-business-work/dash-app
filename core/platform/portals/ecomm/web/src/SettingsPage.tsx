@@ -7,13 +7,13 @@ import Link from '@mui/material/Link';
 import Stack from '@mui/material/Stack';
 import Typography from '@mui/material/Typography';
 import { useRef } from 'react';
-import { isAmount, isCount, linesOf, type Settings } from './api.ts';
+import { isAmount, isCount, linesOf, numbersOf, type Settings } from './api.ts';
 import { act, Loaded, Row, useShop } from './common.tsx';
 
 type Key = Exclude<keyof Settings, 'version' | 'publishNeeds'>;
 type Values = Record<Key, string | boolean> & { publishNeeds: string[] };
 type Item = {
-  key: Key; label: string; help?: string; kind?: 'long' | 'lines' | 'amounts' | 'amount' | 'count' | 'switch' | 'choice'; options?: Array<{ value: string; label: string }>;
+  key: Key; label: string; help?: string; kind?: 'long' | 'lines' | 'amounts' | 'counts' | 'amount' | 'count' | 'switch' | 'choice'; options?: Array<{ value: string; label: string }>;
   /** Shown only while this is on, or while this says so. */
   when?: Key | ((form: Values) => boolean);
 };
@@ -35,6 +35,7 @@ const CARDS: Array<[string, Item[]]> = [
     { key: 'whatsapp', label: 'WhatsApp number', help: 'With the country code.', when: 'pageOn' },
     { key: 'announcement', label: 'Announcement over every page', help: 'Such as a sale or closing days.', kind: 'long', when: 'pageOn' },
     { key: 'socialLinks', label: 'Social links', kind: 'lines', help: 'One address per line, starting with https://.', when: 'pageOn' },
+    { key: 'dealSteps', label: 'Tabs of the deals page (% off)', kind: 'counts', help: 'Up to 6 numbers, such as 10, 20, 30. Left empty for one list.', when: 'pageOn' },
     { key: 'reviewsOn', label: 'Shoppers may review what they received', kind: 'switch', help: 'Reviews show after someone checked them.', when: 'pageOn' },
     { key: 'stockAlertsOn', label: 'Shoppers may ask for an email when something is back', kind: 'switch', when: 'pageOn' },
     { key: 'shoppersCancel', label: 'Shoppers may cancel an order that is not packed yet', kind: 'switch', when: 'pageOn' },
@@ -119,6 +120,11 @@ const CARDS: Array<[string, Item[]]> = [
     { key: 'referralMinOrder', label: 'The friend must buy for at least ({currency})', kind: 'amount', help: '0 for any order.', when: 'referralsOn' },
     { key: 'referralMessage', label: 'What customers send to friends', kind: 'long', help: '{shop}, {code} and {link} are filled in. Left empty for a short text.', when: 'referralsOn' },
   ]],
+  ['Subscriptions', [
+    { key: 'subscriptionsOn', label: 'Shoppers may get a product again every few weeks', kind: 'switch', help: 'For products that allow it: each has its own switch. Shoppers need to sign in.' },
+    { key: 'subscriptionWeeks', label: 'How often it can come (weeks)', kind: 'counts', help: 'Up to 6 numbers, such as 2, 4, 8.', when: 'subscriptionsOn' },
+    { key: 'subscriptionPercent', label: 'Subscribers pay less (%)', kind: 'count', help: '0 for the usual price. Subscriptions that exist keep theirs.', when: 'subscriptionsOn' },
+  ]],
   ['Carts left behind', [
     { key: 'cartsOn', label: 'Keep the carts of shoppers who gave their email', kind: 'switch' },
     { key: 'cartHours', label: 'Hours until a reminder goes out', kind: 'count', help: '0: only by hand, under Carts left behind.', when: 'cartsOn' },
@@ -132,7 +138,9 @@ const CARDS: Array<[string, Item[]]> = [
 ];
 const ITEMS = CARDS.flatMap(([, items]) => items);
 /** What a product can be asked to have before it goes on sale; it always needs a price. */
-const NEEDS = [{ value: 'photo', label: 'A photo' }, { value: 'category', label: 'A category' }, { value: 'description', label: 'A description' }, { value: 'stock', label: 'Something in stock' }, { value: 'taxCode', label: 'A tax code' }, { value: 'parcel', label: 'The weight and size of every variant' }];
+const NEEDS = [{ value: 'photo', label: 'A photo' }, { value: 'category', label: 'A category' }, { value: 'description', label: 'A description' }, { value: 'stock', label: 'Something in stock' }, { value: 'taxCode', label: 'A tax code' }, { value: 'parcel', label: 'The weight and size of every variant' }, { value: 'warehouse', label: 'A warehouse' }];
+
+const COUNTS = new Set<string>(ITEMS.filter((i) => i.kind === 'counts').map((i) => i.key));
 
 /** What takes the whole width of its card. */
 const WIDE = ['long', 'lines', 'amounts', 'switch'];
@@ -141,12 +149,13 @@ const WIDE = ['long', 'lines', 'amounts', 'switch'];
 const shown = ({ when }: Item, form: Values) => !when || (typeof when === 'function' ? when(form) : form[when] === true);
 const formOf = (s: Settings): Values => ({ ...Object.fromEntries(ITEMS.map(({ key }) => {
   const value = s[key];
-  if (Array.isArray(value)) return [key, value.join('\n')];
+  if (Array.isArray(value)) return [key, value.join(COUNTS.has(key) ? ', ' : '\n')];
   return [key, typeof value === 'boolean' ? value : String(value)];
 })), publishNeeds: s.publishNeeds }) as Values;
 
 const CHECKS: Partial<Record<NonNullable<Item['kind']>, [ok: (text: string) => boolean, message: string]>> = {
   amount: [isAmount, 'Enter a number such as 120 or 99.50.'], count: [isCount, 'Enter a whole number.'], amounts: [(text) => linesOf(text).every(isAmount), 'Enter one amount per line, such as 500.'],
+  counts: [(text) => numbersOf(text).every(isCount), 'Enter whole numbers, such as 2, 4, 8.'],
 };
 /** What is hidden is not checked. */
 const ruleOf = (item: Item) => {
@@ -167,6 +176,7 @@ function SettingsForm({ start, manager }: Readonly<{ start: Settings; manager: b
       const values = Object.fromEntries(ITEMS.filter((i) => shown(i, typed)).map(({ key, kind }) => {
         const value = typed[key];
         if (kind === 'lines' || kind === 'amounts') return [key, linesOf(String(value))];
+        if (kind === 'counts') return [key, numbersOf(String(value)).map(Number)];
         return [key, kind === 'count' ? Number(value) : value];
       }));
       const saved = await request<Settings>(`${api}/settings`, { method: 'PUT', body: { version: version.current, ...values, publishNeeds: typed.publishNeeds } });
@@ -198,7 +208,7 @@ function SettingsForm({ start, manager }: Readonly<{ start: Settings; manager: b
             {items.filter((i) => shown(i, values)).map((i) => <Box key={i.key} sx={{ gridColumn: WIDE.includes(i.kind ?? '') ? '1 / -1' : undefined }}>{input(i)}</Box>)}
           </Row>
           {title === 'Shop page' && values.pageOn === true && (
-            <Typography variant="body2" sx={{ mt: 1.5 }}>Its address, once saved: <Link href={`/p/${org}`} target="_blank" rel="noopener">{`${window.location.origin}/p/${org}`}</Link></Typography>
+            <Typography variant="body2" sx={{ mt: 1.5 }}>Its address, once saved: <Link href={`/p/${org}`} target="_blank" rel="noopener">{`${window.location.origin}/p/${org}`}</Link>. Search engines find every page of it with <Link href={`/p/${org}/sitemap.xml`} target="_blank" rel="noopener">its sitemap</Link>: give them that address once, in their tools for websites.</Typography>
           )}
           {title === 'Trying the shop out' && manager && <Button size="small" color="inherit" onClick={() => void clear()}>Delete the test orders</Button>}
           {title === 'Products and stock' && <Box sx={{ mt: 1.5 }}><FormCheckboxes name="publishNeeds" label="Before a product goes on sale it needs a price and" options={NEEDS} disabled={!manager} /></Box>}

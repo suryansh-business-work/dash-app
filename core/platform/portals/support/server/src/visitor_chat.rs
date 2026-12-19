@@ -15,14 +15,17 @@ use crate::routes::{
     obj, open_chat, person, post_message, refuse, save, send_chat,
 };
 use crate::rules::{self, Settings, iso, now_ms, number, parse_ms, text};
+use crate::uploads::{self, Purpose};
 use axum::extract::{Path, State};
 use axum::http::{HeaderMap, StatusCode};
+use axum::response::Response;
 use axum::routing::{post, put};
 use axum::{Json, Router};
 use mongodb::IndexModel;
 use mongodb::bson::{DateTime, Document, doc};
 use mongodb::options::{IndexOptions, ReturnDocument};
 use portal_engine::error::{ApiError, ApiResult};
+use portal_engine::files;
 use portal_engine::http::AppState;
 use portal_engine::links::token_hash;
 use portal_engine::live::Audience;
@@ -44,6 +47,11 @@ const ONLINE_MS: i64 = 20_000;
 /// An answer that takes longer than this was lost.
 const ANSWERING_MS: i64 = 120_000;
 const LONGEST: usize = 2000;
+/// Files of one message, and of one chat, that a visitor may send.
+const FILES_EACH: usize = 5;
+const MOST_FILES: usize = 20;
+/// Files a visitor opens.
+const OPENING: Limit = Limit::per_minute(60, 3_000);
 const HANDOVER: &str = "A person from our team will answer you here.";
 
 pub async fn init(records: &Records) -> Result<(), String> {
@@ -102,6 +110,15 @@ fn notice(body: &str, agent: &str) -> String {
     }
 }
 
+/// The files of a message as the visitor sees them. They open through `chats/file`, with the chat's key.
+fn attached(m: &RecordView) -> Vec<Value> {
+    let list = m.values.get("attachments").and_then(Value::as_array);
+    list.into_iter()
+        .flatten()
+        .map(|f| json!({ "id": f["id"], "name": f["name"], "mime": f["mime"], "size": f["size"] }))
+        .collect()
+}
+
 async fn for_visitor(
     records: &Records,
     org: &str,
@@ -132,7 +149,7 @@ async fn for_visitor(
             _ => ("notice", None, notice(&body, &name)),
         };
         messages.push(
-            json!({ "id": m.id, "who": who, "name": author, "body": body, "files": rules::files_of(&m.values), "at": m.created_at }),
+            json!({ "id": m.id, "who": who, "name": author, "body": body, "files": rules::files_of(&m.values), "attached": attached(&m), "at": m.created_at }),
         );
     }
     let status = text(v, "status").unwrap_or_default();
@@ -224,6 +241,12 @@ struct KeyInput {
     typing: Option<bool>,
     #[serde(default)]
     message: String,
+    /// The keys of the files that go with the message (`uploads.rs`).
+    #[serde(default)]
+    files: Vec<String>,
+    /// The file of this chat the visitor opens.
+    #[serde(default)]
+    file: String,
     #[serde(default)]
     rating: f64,
     #[serde(default)]
@@ -279,12 +302,29 @@ async fn say(
 ) -> ApiResult<Json<Value>> {
     let (chat, row, s) = opened(&state, &headers, &org, &input.key).await?;
     short(&input.message)?;
+    let records = &state.records;
+    if !input.files.is_empty() {
+        let sent: usize = messages_of(records, &org, &chat.id)
+            .await?
+            .iter()
+            .filter(|m| text(&m.values, "role").as_deref() == Some("visitor"))
+            .map(|m| rules::files_of(&m.values))
+            .sum();
+        if sent + input.files.len() > MOST_FILES {
+            return Err(field_error(
+                "files",
+                format!("One chat takes at most {MOST_FILES} files."),
+            ));
+        }
+    }
+    let attachments =
+        uploads::claim(records, &org, Purpose::Chat, &input.files, FILES_EACH).await?;
     let reply = ReplyInput {
         body: input.message,
         role: Some("visitor".into()),
+        attachments,
         ..ReplyInput::default()
     };
-    let records = &state.records;
     let chat = send_chat(records, &org, &chat.id, &reply, &writer(&chat)).await?;
     if within(&row, "typingAt", TYPING_MS) {
         visitors(records)
@@ -296,6 +336,31 @@ async fn say(
         push_typing(records, &org, &chat.id, false).await;
     }
     Ok(Json(for_visitor(records, &org, &chat, &row, &s).await?))
+}
+
+/// One file of the chat, for its visitor: only a file that is in a message of this very chat.
+async fn file(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Path(org): Path<String>,
+    Json(input): Json<KeyInput>,
+) -> ApiResult<Response> {
+    help::allowed(&state, &headers, &org, "help-chat-file", OPENING).await?;
+    let (chat, _, _) = opened(&state, &headers, &org, &input.key).await?;
+    let records = &state.records;
+    let missing = || ApiError::not_found("This file is not here any more.");
+    let messages = messages_of(records, &org, &chat.id).await?;
+    let in_it = messages
+        .iter()
+        .flat_map(attached)
+        .any(|f| f["id"].as_str().is_some_and(|id| id == input.file));
+    if !in_it {
+        return Err(missing());
+    }
+    let (meta, bytes) = files::bytes(&records.db, &org, &input.file)
+        .await?
+        .ok_or_else(missing)?;
+    Ok(files::made(&meta.name, &meta.mime, bytes))
 }
 
 /// Gives the chat to the team: the visitor reads that a person will answer, and the alert rules hear of it.
@@ -467,6 +532,7 @@ pub fn public_router() -> Router<AppState> {
         .route(&at(""), post(start))
         .route(&at("/look"), post(look))
         .route(&at("/messages"), post(say))
+        .route(&at("/file"), post(file))
         .route(&at("/assistant"), post(assistant))
         .route(&at("/person"), post(ask_person))
         .route(&at("/close"), post(leave))

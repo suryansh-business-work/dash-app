@@ -6,24 +6,25 @@ import FinalCta from '../components/FinalCta.astro';
 import { TAGLINE } from '../data/site';
 
 const beliefs = [
-  ['Speed is a feature', 'The fastest way to learn whether an idea works is to put it in front of real users. Everything we build is designed to get there in days, not quarters.'],
+  ['Speed is a feature', 'The fastest way to learn whether an idea works is to put it in front of real users. Everything we build is designed to get there in 30 days.'],
   ['Build once', 'An MVP should not be a throwaway. We build on production architecture so the version that proves the idea is the version that grows.'],
-  ['Standards over heroics', 'Written engineering standards, shared components and automated checks make every app predictable, and make AI-assisted work safe to ship.'],
+  ['Agents do, people decide', 'Agents write the plans, the code and the tests. Written standards, automated checks and a human review on every change make that work safe to ship.'],
   ['Honest numbers', 'We show illustrative data as illustrative, and we never promise that analytics guarantee success. Decisions belong to founders, with good data in front of them.'],
 ] as const;
 const wont = [
   'Publish testimonials, customer counts or results we cannot show',
   'Promise store approval times that Apple and Google control',
   'Start a 30-day build before the scope is clear',
+  'Let an agent release to production without a person approving it',
   'Lock you into tools you cannot see or change',
 ];
 ---
 <Base
-  title="About DashApp: Build Fast, Validate Early, Scale Confidently"
-  description="DashApp helps entrepreneurs turn ideas into real products in 30 days, test them with real users and scale the ones that work, on one platform."
+  title="About DashApp: An AI-Native Software Company"
+  description="DashApp is an AI-native software company. Agents and engineers turn ideas into real products in 30 days, so founders can test them with real users and scale the ones that work."
   crumb="About"
 >
-  <PageHero label="/about" title="We help ideas meet the market sooner." lede={`DashApp exists so that founders can test more ideas, faster, without betting everything on the first one. ${TAGLINE}`} />
+  <PageHero label="/about" title="The AI-native way to get an idea to market." lede={`DashApp exists so that founders can test more ideas, faster, without betting everything on the first one. ${TAGLINE}`} />
   <section class="section" aria-labelledby="believe-title">
     <div class="container">
       <SectionHead label="/what we believe" id="believe-title" title="Four ideas behind every build." />

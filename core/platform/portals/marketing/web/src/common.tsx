@@ -1,5 +1,5 @@
 /** Pieces every Marketing page shares: loading and error states, empty text, labels and status chips. */
-import { errorMessage, FormField, formatValue, listQuery, moduleApi, notifyError, notifySuccess, StatusChip, useApi, usePortal, withQuery, type FormOption, type Module, type Tone } from '@dashapp/platform-ui';
+import { ApiError, errorMessage, FormField, formatValue, listQuery, moduleApi, notifyError, notifySuccess, StatusChip, useApi, usePortal, withQuery, type FormOption, type Module, type Tone } from '@dashapp/platform-ui';
 import Alert from '@mui/material/Alert';
 import Box from '@mui/material/Box';
 import Button from '@mui/material/Button';
@@ -68,6 +68,9 @@ const STATUS: Record<string, { label: string; tone: Tone }> = {
   partial: { label: 'Partly done', tone: 'warn' },
   running: { label: 'Running', tone: 'info' },
   waiting: { label: 'Waiting', tone: 'info' },
+  asking: { label: 'Waits for approval', tone: 'warn' },
+  sending: { label: 'Being sent', tone: 'info' },
+  skipped: { label: 'Skipped', tone: 'neutral' },
   sent: { label: 'Sent', tone: 'good' },
   idea: { label: 'Idea', tone: 'neutral' },
   live: { label: 'Live', tone: 'good' },
@@ -151,7 +154,9 @@ export function useRun(): [boolean, (work: () => Promise<unknown>, done?: string
       if (done) notifySuccess(done);
       return true;
     } catch (e) {
-      notifyError(errorMessage(e));
+      // Work without a form has no field to show a problem under.
+      const fields = e instanceof ApiError ? Object.values(e.fields) : [];
+      notifyError(fields.length > 0 ? `${fields.join('. ')}.` : errorMessage(e));
       return false;
     } finally {
       setBusy(false);

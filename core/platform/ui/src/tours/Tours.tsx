@@ -112,9 +112,10 @@ export function Tours({ tours, section }: Readonly<{ tours: readonly Tour[]; sec
   if (playing) return <TourCard key={playing.id} tour={playing} onEnd={() => over(playing.id)} />;
   if (!waiting) return null;
   return (
-    <Paper component="aside" variant="outlined" aria-label={t('Guided tour')} sx={{ position: 'fixed', zIndex: 'appBar', right: 16, left: { xs: 16, sm: 'auto' }, bottom: 56, p: 2, maxWidth: 360, boxShadow: 4 }}>
-      <Typography variant="subtitle2" component="p">{t('New here? Take the tour “{{tour}}”.', { tour: waiting.title })}</Typography>
-      <Stack direction="row" sx={{ gap: 1, mt: 1.5, justifyContent: 'flex-end' }}>
+    // A place of its own above the page: a card floating over it would lie on the buttons people came for.
+    <Paper component="aside" square elevation={0} aria-label={t('Guided tour')} sx={{ px: { xs: 2, md: 3 }, py: 1, display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 1, flexShrink: 0, borderBottom: 1, borderColor: 'divider' }}>
+      <Typography variant="subtitle2" component="p" sx={{ flexGrow: 1 }}>{t('New here? Take the tour “{{tour}}”.', { tour: waiting.title })}</Typography>
+      <Stack direction="row" sx={{ gap: 1 }}>
         <Button color="inherit" onClick={() => over(waiting.id)}>{t('Not now')}</Button>
         <Button variant="contained" color="inherit" onClick={() => setRunning(waiting.id)}>{t('Show me')}</Button>
       </Stack>

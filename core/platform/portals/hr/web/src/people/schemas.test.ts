@@ -113,7 +113,7 @@ describe('bank and IDs', () => {
 describe('hire', () => {
   const hire = (over: Partial<HireValues> = {}): HireValues => ({
     ...EMPTY_PERSONAL, ...job, candidateId: '', employeeCode: '', name: 'Asha Rao', email: 'Asha@Acme.com', joinDate: '2026-12-01',
-    includePay: false, compensation: emptyPay('2026-12-01', 'hire'), bank: EMPTY_BANK, ...over,
+    includePay: false, compensation: emptyPay('2026-12-01', 'hire'), bank: EMPTY_BANK, askAccount: false, account: { role: 'member', portals: [] }, ...over,
   });
   const check = (over: Partial<HireValues>) => checkForm(hireSchema(TODAY), hire(over));
   const body = (over: Partial<HireValues>) => JSON.parse(JSON.stringify(hireBody(check(over).value!)));

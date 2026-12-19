@@ -14,7 +14,8 @@ import { Field, Row } from '../common.tsx';
 import { newKey, post, useStore, type GiftOffer } from './api.ts';
 import { Filled, Quantity, useForm } from './forms.tsx';
 import { onColour } from './Occasion.tsx';
-import { Nothing, Shown, Title, To, useTitle } from './parts.tsx';
+import { useTitle } from './head.ts';
+import { Nothing, Shown, Title, To } from './parts.tsx';
 
 const OWN = 'own';
 type Design = GiftOffer['designs'][number];

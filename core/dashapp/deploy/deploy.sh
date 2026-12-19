@@ -256,7 +256,12 @@ bash mail-tls.sh
 
 # ---- Containers ----
 # SERVICES limits the run to some services, e.g. SERVICES="mongo website" bash deploy.sh
-docker compose pull ${SERVICES:-}
+# The registry answers with a 502 now and then: one bad answer must not stop a release.
+for wait in 10 30 60 0; do
+  docker compose pull ${SERVICES:-} && break
+  [ "$wait" != 0 ] || { echo "The images could not be pulled" >&2; exit 1; }
+  sleep "$wait"
+done
 
 # The portals' users, (re)set from their env files on every full deploy, so a lost or changed password heals itself.
 # Passwords go through stdin, never the command line. Each portal may publish only events named "<id>.*" (plus the

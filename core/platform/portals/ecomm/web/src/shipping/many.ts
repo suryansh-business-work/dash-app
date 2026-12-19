@@ -10,9 +10,9 @@ export const refusedOf = (results: readonly SentOrder[]): string => results.filt
 
 /** Asks the recommended courier for every order. Throws the reasons of those it cannot take. */
 export async function sendOut(api: string, orders: string[]): Promise<void> {
-  const { results } = await many(api, 'book', orders);
+  const { results } = await many(api, 'book', [...new Set(orders)]);
   const asked = results.filter((r) => r.ok).length;
-  if (asked) notifySuccess(`Couriers were asked for ${asked} ${asked === 1 ? 'order' : 'orders'}. They answer in a moment.`);
+  if (asked) notifySuccess(`Couriers were asked for ${asked} ${asked === 1 ? 'parcel' : 'parcels'}. They answer in a moment.`);
   const problem = refusedOf(results);
   if (problem) throw new Error(problem);
 }

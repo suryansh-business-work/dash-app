@@ -6,7 +6,7 @@ import type { TrackingSettings as Settings } from './api.ts';
 import { API, member, show } from './fixtures.ts';
 import { TrackingSettings, utcLabel } from './TrackingSettings.tsx';
 
-const saved: Settings = { collecting: true, samplePercent: 100, excludedEvents: [], excludedPaths: ['/admin'], goalEvents: ['sign_up'], utcOffsetMinutes: null, retentionDays: null, membersSeePeople: true, reasonToOpenPeople: false };
+const saved: Settings = { collecting: true, samplePercent: 100, excludedEvents: [], excludedPaths: ['/admin'], goalEvents: ['sign_up'], utcOffsetMinutes: null, retentionDays: null, visitRetentionDays: null, membersSeePeople: true, reasonToOpenPeople: false, keepNames: false };
 const URL = `${API}/settings`;
 
 async function choose(field: string, option: string) {
@@ -31,22 +31,23 @@ describe('TrackingSettings', () => {
     const sample = screen.getByRole('textbox', { name: 'Visitors to track (%)' });
     await userEvent.clear(sample);
     await userEvent.type(sample, '50');
+    await userEvent.click(screen.getByRole('switch', { name: /^Keep names/ }));
     await choose('Time zone of reports', 'UTC+05:30');
-    await choose('Keep events and visits for', '90 days');
+    await choose('Keep events for', '90 days');
     await save();
-    await userEvent.click(within(await screen.findByRole('dialog', { name: 'Keep events for 90 days?' })).getByRole('button', { name: 'Cancel' }));
+    await userEvent.click(within(await screen.findByRole('dialog', { name: 'Keep events for 90 days and visits for 90 days?' })).getByRole('button', { name: 'Cancel' }));
     expect(api.to(`PUT ${URL}`)).toHaveLength(0);
     await save();
-    await userEvent.click(await screen.findByRole('button', { name: 'Delete older events' }));
+    await userEvent.click(await screen.findByRole('button', { name: 'Delete older events and visits' }));
     expect(await screen.findByText('Tracking settings saved')).toBeInTheDocument();
-    expect(api.to(`PUT ${URL}`)[0]?.body).toEqual({ collecting: true, samplePercent: 50, excludedEvents: ['ping'], excludedPaths: ['/admin'], goalEvents: ['purchase', 'booking_made'], utcOffsetMinutes: 330, retentionDays: 90, membersSeePeople: true, reasonToOpenPeople: false });
+    expect(api.to(`PUT ${URL}`)[0]?.body).toEqual({ collecting: true, samplePercent: 50, excludedEvents: ['ping'], excludedPaths: ['/admin'], goalEvents: ['purchase', 'booking_made'], utcOffsetMinutes: 330, retentionDays: 90, visitRetentionDays: null, membersSeePeople: true, reasonToOpenPeople: false, keepNames: true });
   });
 
   it('asks before tracking stops, and needs no question to keep events longer', async () => {
     const api = mockApi({ [`GET ${URL}`]: { ...saved, retentionDays: 45, utcOffsetMinutes: 0 }, [`PUT ${URL}`]: saved });
     show(<TrackingSettings />);
-    expect(await screen.findByRole('combobox', { name: 'Keep events and visits for' })).toHaveTextContent('45 days');
-    await choose('Keep events and visits for', '1 year');
+    expect(await screen.findByRole('combobox', { name: 'Keep events for' })).toHaveTextContent('45 days');
+    await choose('Keep events for', '1 year');
     await userEvent.click(screen.getByRole('switch', { name: 'Count visits and events' }));
     await save();
     await userEvent.click(within(await screen.findByRole('dialog', { name: 'Stop tracking?' })).getByRole('button', { name: 'Cancel' }));
@@ -54,6 +55,21 @@ describe('TrackingSettings', () => {
     await save();
     await userEvent.click(await screen.findByRole('button', { name: 'Stop tracking' }));
     await waitFor(() => expect(api.to(`PUT ${URL}`)[0]?.body).toMatchObject({ collecting: false, retentionDays: 365, utcOffsetMinutes: 0 }));
+  });
+
+  it('keeps visits longer or shorter than events', async () => {
+    const api = mockApi({ [`GET ${URL}`]: { ...saved, retentionDays: 90 }, [`PUT ${URL}`]: saved });
+    show(<TrackingSettings />);
+    expect(await screen.findByRole('combobox', { name: 'Keep visits for' })).toHaveTextContent('As long as events');
+    await choose('Keep visits for', 'Keep everything');
+    await save();
+    await waitFor(() => expect(api.to(`PUT ${URL}`)[0]?.body).toMatchObject({ retentionDays: 90, visitRetentionDays: 0 }));
+    await choose('Keep visits for', '30 days');
+    await save();
+    const asked = within(await screen.findByRole('dialog', { name: 'Keep visits for 30 days?' }));
+    expect(asked.getByText(/^Older visits are deleted for good/)).toBeInTheDocument();
+    await userEvent.click(asked.getByRole('button', { name: 'Delete older visits' }));
+    await waitFor(() => expect(api.to(`PUT ${URL}`)[1]?.body).toMatchObject({ visitRetentionDays: 30 }));
   });
 
   it('shows what the server refused, by field when it names one', async () => {
@@ -85,14 +101,14 @@ describe('TrackingSettings', () => {
     const api = mockApi({ [`GET ${URL}`]: saved });
     const { unmount } = show(<TrackingSettings />, member);
     expect(await screen.findByText('On')).toBeInTheDocument();
-    expect(screen.getByText('Keep everything')).toBeInTheDocument();
+    expect(screen.getAllByText('Keep everything')).toHaveLength(2);
     expect(screen.getByText('Each viewer’s own')).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Save settings' })).not.toBeInTheDocument();
     unmount();
     api.set(`GET ${URL}`, { ...saved, collecting: false, retentionDays: 45, utcOffsetMinutes: 330 });
     show(<TrackingSettings />, member);
     expect(await screen.findByText('Stopped')).toBeInTheDocument();
-    expect(screen.getByText('45 days')).toBeInTheDocument();
+    expect(screen.getAllByText('45 days')).toHaveLength(2);
     expect(screen.getByText('UTC+05:30')).toBeInTheDocument();
   });
 });

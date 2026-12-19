@@ -14,9 +14,10 @@ use crate::pricing::{self, Item, Terms};
 use crate::products;
 use crate::settings::Settings;
 use crate::stock::{self, Change, Why};
+use crate::subscriptions::{self, Cycle};
 use crate::tx::{self, Save, Stored, Tx, checked, next_number, same_version};
 use crate::util::{Values, bad_field, clean, conflict, int, now_iso, opt, s, yes};
-use crate::{carts, in_tx, parcels, returns};
+use crate::{carts, in_tx, parcels, returns, warehouses};
 use futures::TryStreamExt;
 use mongodb::bson::{Bson, Document, doc};
 use portal_engine::error::{ApiError, ApiResult};
@@ -45,6 +46,7 @@ async fn line(
     input: &LineInput,
     old: Option<&Detail>,
     settings: &Settings,
+    main: &str,
 ) -> ApiResult<(Line, i64, bool)> {
     let problem = |m: String| bad_field(&format!("lines.{i}"), m);
     let ordered = old.and_then(|o| {
@@ -80,6 +82,7 @@ async fn line(
                 tax_code: s(p.values(), "taxCode").to_owned(),
                 tax_rate,
                 returnable: yes(p.values(), "returnable"),
+                warehouse: products::lies_in(&p, main)?,
                 ..Line::default()
             };
             Some((line, v.stock, free))
@@ -148,6 +151,37 @@ fn rate_charge(rate: &Values, items: i64) -> i64 {
 /// A shipping rate that fits: `(id, name, charge, delivery time)`.
 pub type Rate = (String, String, i64, String);
 
+/// From how much on delivery is free, by the smallest of the active rates that can be. True: wherever it goes; false:
+/// only for some addresses, when `to` is not known yet.
+pub async fn free_from(
+    records: &Records,
+    org: &str,
+    to: &Address,
+) -> ApiResult<Option<(i64, bool)>> {
+    let mut on = Map::new();
+    on.insert("active".into(), json!(true));
+    let known = !to.country.trim().is_empty();
+    let limits = ["countries", "regions", "postalPrefixes"];
+    let mut found: Vec<(bool, i64)> = Vec::new();
+    for r in records.all(org, "shipping-rates", &on).await? {
+        let v = &r.values;
+        let free = money::of(v.get("freeAbove")).unwrap_or(0);
+        if free <= 0 || rate_charge(v, 0) == 0 {
+            continue;
+        }
+        let anywhere = limits.iter().all(|k| {
+            v.get(*k)
+                .and_then(Value::as_array)
+                .is_none_or(Vec::is_empty)
+        });
+        let within = money::of(v.get("maxSubtotal")).is_none_or(|most| free <= most);
+        if within && (!known || rate_fits(v, to, free, 0)) {
+            found.push((!(anywhere || known), free));
+        }
+    }
+    Ok(found.into_iter().min().map(|(some, free)| (free, !some)))
+}
+
 /// The active shipping rates that fit, in the order of the list.
 pub async fn rates_for(
     tx: &mut Tx<'_>,
@@ -194,10 +228,12 @@ async fn work_out(
     if input.lines.is_empty() || input.lines.len() > 100 {
         return Err(bad_field("lines", "Add 1 to 100 products to the order."));
     }
+    let main = warehouses::main_id(tx.records, tx.org).await?;
+    let main = main.unwrap_or_default();
     let mut lines: Vec<Line> = Vec::new();
     let mut left = Vec::new();
     for (i, l) in input.lines.iter().enumerate() {
-        let (line, stock, free) = line(tx, i, l, old, settings).await?;
+        let (line, stock, free) = line(tx, i, l, old, settings, &main).await?;
         if lines.iter().any(|x| x.variant == line.variant) {
             return Err(bad_field(
                 &format!("lines.{i}"),
@@ -519,15 +555,16 @@ pub async fn place(
     input: &Input,
     actor: &Actor,
 ) -> ApiResult<Stored> {
-    place_from(records, org, input, None, actor).await
+    place_from(records, org, input, None, None, actor).await
 }
 
-/// [`place`]; an order of the shop page brings the hash of its `key`.
+/// [`place`]; an order of the shop page brings the hash of its `key`, one of a subscription its `cycle`.
 pub async fn place_from(
     records: &Records,
     org: &str,
     input: &Input,
     key: Option<String>,
+    cycle: Option<&Cycle>,
     actor: &Actor,
 ) -> ApiResult<Stored> {
     let settings = Settings::of(records, org).await?;
@@ -558,7 +595,7 @@ pub async fn place_from(
         format!("{}{n}", settings.order_prefix)
     };
     in_tx!(records, org, actor, |tx| {
-        place_in(tx, &input, &settings, &number, key.clone()).await
+        place_in(tx, &input, &settings, &number, key.clone(), cycle).await
     })
 }
 
@@ -568,6 +605,7 @@ async fn place_in(
     settings: &Settings,
     number: &str,
     key: Option<String>,
+    cycle: Option<&Cycle>,
 ) -> ApiResult<Stored> {
     if let Some(k) = &key {
         // The same click twice: one order.
@@ -623,7 +661,13 @@ async fn place_in(
         let note = "Used on an order";
         customers::points(tx, c, "used", -d.points_used, Some(number), note).await?;
     }
-    d.event(tx, "placed", "Order placed", "");
+    let cycle = cycle.filter(|_| !d.test);
+    if let Some(c) = cycle {
+        subscriptions::ordered(tx, c, number).await?;
+        d.subscription = Some(c.id.clone());
+    }
+    let from = cycle.map_or("", |_| "From a subscription");
+    d.event(tx, "placed", "Order placed", from);
     if let (Some(c), true) = (&customer, d.credit_used > 0) {
         let why = credit::Why {
             kind: "used",
@@ -661,7 +705,9 @@ async fn place_in(
         customers::recount(tx, c).await?;
     }
     notices::order(tx, settings, &order, &d, &d.events).await?;
-    if d.web && !d.test {
+    // What the shop orders by itself is not the cart the shopper is filling.
+    let by_hand = cycle.is_none_or(|c| c.due.is_none());
+    if d.web && !d.test && by_hand {
         carts::ordered(tx, s(order.values(), "email"), &order).await?;
     }
     if d.web {
@@ -733,6 +779,7 @@ pub async fn change(
         if !d.test {
             stock::shift(tx, &moved, &why, &settings).await?;
         }
+        parcels::forget_prices(tx, id).await?;
         d.event(tx, "changed", "Order changed", "");
         let mut values = header(tx.records, tx.org, &input, "pending", &number)?;
         if d.coupon.is_some() {
@@ -875,9 +922,24 @@ pub async fn view(records: &Records, org: &str, o: &Stored) -> ApiResult<Value> 
             .map(|d| Stored::new(d).view.json())
             .collect();
     }
-    out["parcel"] = parcels::view(records, org, o, &d, &settings).await?;
-    let shop = settings.json();
-    out["shop"] = [
+    let mut all = parcels::view(records, org, o, &d, &settings).await?;
+    out["parcel"] = all.remove(0);
+    out["otherParcels"] = json!(all);
+    out["shop"] = letterhead(&settings);
+    Ok(out)
+}
+
+/// The parts of `of` with these names.
+fn picked(of: &Value, keys: &[&str]) -> Value {
+    keys.iter()
+        .map(|k| ((*k).to_owned(), of[*k].clone()))
+        .collect::<Map<_, _>>()
+        .into()
+}
+
+/// What the shop writes over its invoices.
+fn letterhead(settings: &Settings) -> Value {
+    let keys = [
         "shopName",
         "legalName",
         "taxNumber",
@@ -886,11 +948,34 @@ pub async fn view(records: &Records, org: &str, o: &Stored) -> ApiResult<Value> 
         "phone",
         "website",
         "invoiceNote",
-    ]
-    .into_iter()
-    .map(|k| (k.to_owned(), shop[k].clone()))
-    .collect::<Map<_, _>>()
-    .into();
+    ];
+    picked(&settings.json(), &keys)
+}
+
+/// The invoice as the customer gets it: what is printed on it and nothing else of the order.
+pub fn invoice(o: &Stored, settings: &Settings) -> ApiResult<Value> {
+    let keys = [
+        "lines",
+        "delivery",
+        "billing",
+        "pricesIncludeTax",
+        "taxes",
+        "pointsUsed",
+        "pointsWorth",
+        "subtotal",
+        "discount",
+        "shipping",
+        "shippingName",
+        "fee",
+        "roundOff",
+        "total",
+        "creditUsed",
+    ];
+    let mut out = picked(&o.detail::<Detail>()?.json(), &keys);
+    let named = ["number", "customerName", "note", "paid", "refunded", "due"];
+    let values = picked(&json!(o.values()), &named);
+    out["record"] = json!({ "createdAt": o.view.created_at, "values": values });
+    out["shop"] = letterhead(settings);
     Ok(out)
 }
 

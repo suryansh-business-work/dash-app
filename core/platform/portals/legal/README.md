@@ -111,6 +111,32 @@ Emails leave through `notices`. A schedule goes over each organization every hou
 
 A support ticket in the category `grievance` opens a grievance here by itself, also when an agent moves it there later: one per ticket, with the ticket number as its reference. A ticket without an email stays with Support.
 
+Papers HR wants its people to sign (`hr.legal-assignments.created`: `kind` document, contract or policy, `paper` (its id here), `signerName`, `signerEmail`, `designation`, `message`) become signature requests like any other, once each (`server/src/from_hr.rs`). HR follows `legal.signature-requests.created` and `.updated`, whose `source` is `hr.legal-assignments:<id>`. What cannot be asked (no such paper in the organization, no longer in use, signed, not published, already asked) is answered with `legal.signature-requests.refused`: HR's own id, status `cancelled` and the reason in `declineReason`; no record is made. `hr.legal-assignments.updated` with the status `cancelled` or `withdrawn`, or `.deleted`, takes a request back unless it was answered.
+
+## What people do in the Employee portal
+
+Only events whose source is `employee` count, each in its own organization (`server/src/from_employee.rs`).
+
+**Policies.** `employee.policy-acceptances.created` `{ employee, policy, contentHash, signedName, acceptedAt }` becomes an acceptance (method `account`, `consent` for a consent form; surface `portal`), once per person and wording, with the same receipt as here. It counts for the wording that was read, also when the policy changed a moment before; a wording the policy never had is ignored. The request the person was sent for the wording in force is closed as signed.
+
+**Documents and contracts.** When one of the organization's members is asked to sign one, Employee gets its wording: `legal.papers-to-sign.snapshot`, whose id is the signature request's, with `{ signerEmail, signerName, designation, paper: { kind, title, number, facts, content, fingerprint, signatures } }`. The wording cannot change while somebody is asked. How the request goes on is told by `legal.signature-requests.updated`. A paper whose wording is in a file is not sent, and none is while typed signatures are off: those are signed with the link in the email.
+
+Employee answers with `employee.paper-signatures.created`:
+
+| Value | |
+| --- | --- |
+| `request`, `employee` | The id of the request, and the email of the signed-in person: it must be who was asked |
+| `action` | `sign`, or `decline` with a `reason` (at most 1000 characters) |
+| `fingerprint` | The one of the paper that was shown |
+| `signedName`, `designation`, `initials` | The typed name is the signature; all three are needed |
+| `agree` | `true`: the box "I have read this and agree to sign it electronically" |
+
+Signed or declined, it is the same as by the link, with `Employee portal` as the browser on the proof. What cannot be taken is answered with `legal.paper-signatures.refused`: `{ request, employee, status: "refused", reason }`, with `employee.paper-signatures:<id>` as its `source`.
+
+## Portals that start later
+
+A portal that starts (`platform.snapshot.requested`) hears again what it keeps of Legal (`server/src/snapshots.rs`): HR `legal.{documents,contracts,policies,signature-requests}.snapshot`, Employee `legal.{policies,signature-requests,acceptances,papers-to-sign}.snapshot` (the acceptances of members only). The data is that of the `.updated` event. The id of the event names the record and its version, so what was heard before is skipped.
+
 When the Tech portal finishes deleting somebody's account (`tech.deletion-requests.updated`, status `completed`), their acceptances say since when the account is gone; they are kept as evidence.
 
 ## MCP tools
@@ -127,5 +153,5 @@ Reading the modules works through the generic tools. Besides them: `create_docum
 ## Tests
 
 - `server/src/rules.rs`: unit tests for every rule (numbers, fingerprints, slugs, signatures, policy history, acceptances, grievances, appeals).
-- `server/src/tests.rs`, `tests/flows.rs` (signing, templates, requests, reminders, MCP), `tests/content.rs` (reports, keys, the API for apps, blocks, types) and `tests/public.rs` (pages without sign-in): the routes end to end against MongoDB (`TEST_MONGODB_URI`).
+- `server/src/tests.rs`, `tests/flows.rs` (signing, templates, requests, reminders, MCP), `tests/from_hr.rs` and `tests/from_employee.rs` (what those portals ask and tell), `tests/content.rs` (reports, keys, the API for apps, blocks, types) and `tests/public.rs` (pages without sign-in): the routes end to end against MongoDB (`TEST_MONGODB_URI`).
 - `web/src/*.test.tsx`: every custom page (`npx vitest run --root portals/legal/web` from `core/platform`).

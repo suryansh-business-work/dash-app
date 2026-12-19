@@ -7,6 +7,7 @@ use crate::insights;
 use crate::mcp::Span;
 use crate::metrics::{self, Metric, Viewer};
 use crate::notes;
+use crate::readers;
 use crate::routes;
 use crate::store;
 use crate::templates;
@@ -81,7 +82,9 @@ pub fn tools() -> Vec<McpTool> {
             "What a dashboard can show: per portal what is counted there and by which fields, the numbers that can be added up, the ready figures and how events of the own apps are split. Read it before making a dashboard.",
             |call: ToolCall, _: NoArgs| async move {
                 let v = Viewer::of_call(&call);
-                Ok(metrics::catalog(&call.state.records, &v))
+                let r = &call.state.records;
+                let rules = readers::rules_of(&r.db, &call.org).await?;
+                Ok(metrics::catalog(r, &v, &rules))
             },
         )
         .for_members(),

@@ -1,5 +1,6 @@
 import { mockApi, record, renderPage } from '@dashapp/platform-ui/testing';
 import { fireEvent, screen, waitFor, within } from '@testing-library/react';
+import { AMOUNT } from '../checks.ts';
 import type { GiftCardView, LeftCart, Postcode } from '../api.ts';
 import { address, buyer, choose, click, definition, dialog, M, open, page, pick, SHOP, type } from '../test/fixtures.tsx';
 import { useMethods } from './Answers.tsx';
@@ -166,6 +167,63 @@ describe('gift cards', () => {
     expect(screen.getByRole('link', { name: 'Bela' })).toHaveAttribute('href', '/o/acme/customers/c1');
     expect(screen.getByText('odd')).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Cancel' })).not.toBeInTheDocument();
+  });
+
+  test('cards are printed with their codes, once', async () => {
+    const batch = { cards: [{ id: 'g5', number: 'GIFT-1005', amount: 250, code: 'ABCD-EFGH-JKLM-NPQR' }, { id: 'g6', number: 'GIFT-1005-2', amount: 250, code: 'RQPN-MLKJ-HGFE-DCBA' }], shop: 'Acme Store', days: 365, page: 'https://shop.example/p/acme/account/credit' };
+    const api = mockApi({ [GET]: { items: [], total: 0, figures: { printed: { count: 2, amount: 500 } }, on: true }, [`${POST}/print`]: refused({ amount: 'Too much.' }) });
+    show('/o/acme/gift-cards');
+    fireEvent.click(await screen.findByRole('button', { name: 'Cards to print' }));
+    click('Cancel', await dialog());
+    await gone();
+    click('Cards to print');
+    const box = await dialog();
+    click('Make the cards', box);
+    expect(await within(box).findByText(AMOUNT)).toBeInTheDocument();
+    type(/^Amount/, '250', box);
+    type('How many', '2', box);
+    type('Note', 'Market', box);
+    click('Make the cards', box);
+    expect(await within(box).findByText('Too much.')).toBeInTheDocument();
+    api.set(`${POST}/print`, batch);
+    click('Make the cards', box);
+    const first = await screen.findByRole('group', { name: 'GIFT-1005' });
+    expect(within(first).getByText('ABCD-EFGH-JKLM-NPQR')).toBeInTheDocument();
+    expect(within(first).getByText(/redeem it at https:.* 365 days after/)).toBeInTheDocument();
+    expect(api.to(`${POST}/print`).at(-1)!.body).toEqual({ amount: '250', quantity: 2, note: 'Market' });
+    fireEvent.click(await screen.findByRole('button', { name: 'Close' }));
+    click('Cancel', await screen.findByRole('dialog', { name: 'Are the cards printed?' }));
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Are the cards printed?' })).not.toBeInTheDocument());
+    expect(screen.getByText('RQPN-MLKJ-HGFE-DCBA')).toBeInTheDocument();
+    fireEvent.click(await screen.findByRole('button', { name: 'Close' }));
+    click('They are printed', await screen.findByRole('dialog', { name: 'Are the cards printed?' }));
+    await gone();
+    // A shop without a page, and cards that last for ever.
+    api.set(`${POST}/print`, { ...batch, days: 0, page: null });
+    click('Cards to print');
+    type(/^Amount/, '250', await dialog());
+    click('Make the cards');
+    expect((await screen.findAllByText('Redeem it in the shop.')).length).toBe(2);
+  });
+
+  test('a card on paper is sold, and a bad print is cancelled together', async () => {
+    const paper = card({ status: 'printed', toEmail: '', until: null, method: null, others: [{ id: 'g2', number: 'GIFT-1001-2', status: 'printed' }] });
+    const api = mockApi({ [`GET ${ONE}`]: paper, [`POST ${ONE}/cancel`]: paper, [`POST ${ONE}/payment`]: { ...paper, status: 'active', others: [] } });
+    show();
+    fireEvent.click(await screen.findByRole('button', { name: 'Cancel' }));
+    const stop = await dialog();
+    type(/^Why/, 'Misprint', stop);
+    fireEvent.click(within(stop).getByRole('switch', { name: /Also the others/ }));
+    click('Cancel the gift card', stop);
+    await gone();
+    expect(api.to(`POST ${ONE}/cancel`)[0]!.body).toEqual({ note: 'Misprint', all: true });
+    click('Sell the card');
+    const sell = await dialog();
+    expect(within(sell).getByText('The code on this card works from now on.')).toBeInTheDocument();
+    click('It is paid', sell);
+    await gone();
+    click('Send the code again');
+    expect(within(await dialog()).getByText(/the one on paper stops working/)).toBeInTheDocument();
   });
 
   test('one that was given has no money to give back', async () => {

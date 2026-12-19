@@ -70,7 +70,7 @@ describe('Rating a ticket', () => {
 
 describe('The help page', () => {
   const BASE = '/api/public/o/acme/support';
-  const info = { org: 'Acme Corp', extras: [], chatWelcome: 'Hi! How can we help?', problem: { categories: [{ value: 'BUG', label: 'Bug' }], question: "What's going on?", hint: 'At least 10 characters.', minLength: 10 } };
+  const info = { org: 'Acme Corp', extras: [], chatWelcome: 'Hi! How can we help?', files: { maxMb: 10, screenshots: 5 }, problem: { categories: [{ value: 'BUG', label: 'Bug' }], question: "What's going on?", hint: 'At least 10 characters.', minLength: 10 } };
   const faq = { id: 'q1', question: 'How do refunds work?', answer: 'Within 5 days.', topic: 'Payments' };
   const faqs = { items: [faq, { ...faq, id: 'q2', question: 'Where are you?', topic: null }], categories: [{ value: 'payments', label: 'Payments' }, { value: 'visits', label: 'Visits' }], audiences: [{ value: 'customers', label: 'Customers' }] };
   const show = () => render(<PublicPage page={{ kind: 'help', org: 'acme' }} />);
@@ -218,7 +218,7 @@ describe('The help page', () => {
 describe('Urgent help', () => {
   const BASE = '/api/public/o/acme/support';
   const POST = `POST ${BASE}/sos`;
-  const info = { org: 'Acme Corp', extras: ['sos'], chatWelcome: 'Hi!', problem: { categories: [], question: '', hint: '', minLength: 10 } };
+  const info = { org: 'Acme Corp', extras: ['sos'], chatWelcome: 'Hi!', files: { maxMb: 10, screenshots: 5 }, problem: { categories: [], question: '', hint: '', minLength: 10 } };
   const open = () => {
     window.history.replaceState(null, '', '/help/acme?tab=sos');
     return render(<PublicPage page={{ kind: 'help', org: 'acme' }} />);

@@ -1,9 +1,10 @@
 import { Alert, Button, Dialog, DialogActions, DialogContent, DialogContentText, DialogTitle, MenuItem, Stack, TextField } from '@mui/material';
 import { useState, type ReactNode } from 'react';
-import type { z } from 'zod';
-import { proofSchema, type Method, type Proof } from '../../../server/account/schemas.ts';
+import type { AnyObjectSchema } from 'yup';
+import type { Method, Proof } from '../../../server/account/schemas.ts';
 import type { TwoFactorView } from '../../../server/account/twoFactor.ts';
 import { api, useApi } from '../../api.ts';
+import { proofForm } from '../../forms/account.ts';
 import { FormError } from '../login/fields.tsx';
 import { useAccountForm } from './useAccountForm.ts';
 
@@ -17,7 +18,7 @@ export function methodsOf(view: TwoFactorView): Method[] {
 type Props<T> = Readonly<{
   title: string; text?: ReactNode; action: string; danger?: boolean;
   /** What else the request takes, with the fields for it. */
-  extra?: { schema: z.ZodObject; values: T; fields: (form: ReturnType<typeof useAccountForm<any>>) => ReactNode };
+  extra?: { schema: AnyObjectSchema; values: T; fields: (form: ReturnType<typeof useAccountForm<any>>) => ReactNode };
   onConfirm: (values: T & Proof) => Promise<unknown>;
   onClose: () => void;
 }>;
@@ -39,7 +40,7 @@ function ConfirmForm<T extends object>({ text, action, danger = false, extra, on
   const [sent, setSent] = useState<{ challenge: string; sentTo: string } | null>(null);
   const [sending, setSending] = useState(false);
   const [sendProblem, setSendProblem] = useState<string | null>(null);
-  const schema = extra ? proofSchema.extend(extra.schema.shape) : proofSchema;
+  const schema = extra ? proofForm.concat(extra.schema) : proofForm;
   const start = { currentPassword: '', ...(methods[0] ? { method: methods[0], code: '' } : {}), ...extra?.values };
   const form = useAccountForm<Record<string, unknown>>(schema, start, async (values) => {
     await onConfirm({ ...values, ...(sent && values.method === 'message' ? { challenge: sent.challenge } : {}) } as unknown as T & Proof);

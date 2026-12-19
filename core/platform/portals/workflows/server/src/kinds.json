@@ -31,6 +31,7 @@
       {"key":"rules","type":"longtext","label":"Standing rules","template":true,"help":"Tone, length, what to avoid."},
       {"key":"format","type":"select","label":"Answer","options":[{"value":"text","label":"Text"},{"value":"json","label":"Data (fields)"}],"default":"text"},
       {"key":"shape","type":"pairs","label":"Fields of the data","help":"A name and what it holds, such as \"summary\": \"two sentences\". Read them as {{steps.<step>.data.<name>}}."},
+      {"key":"model","type":"text","label":"AI model","help":"Empty: the one in Settings."},
       {"key":"timeout","type":"number","label":"Give up after (seconds)","min":5,"max":90,"default":60}
     ]},
     {"kind":"ai_decide","group":"AI","label":"AI decides","description":"Picks one of your choices, with its reason and how sure it is. Every decision is kept for review, and your lessons are told to it.","exits":["@options"],"runs":true,"fields":[
@@ -39,6 +40,22 @@
       {"key":"options","type":"options","label":"Choices","required":true,"min":2,"help":"Each choice is an exit. Say when to pick it."},
       {"key":"minConfidence","type":"number","label":"At least this sure (%)","min":0,"max":100,"default":60},
       {"key":"whenUnsure","type":"select","label":"When it is not sure","options":[{"value":"ask","label":"Ask a person"},{"value":"branch","label":"Leave by the \"not sure\" exit"},{"value":"stop","label":"Fail the step"}],"default":"ask"},
+      {"key":"model","type":"text","label":"AI model","help":"Empty: the one in Settings."},
+      {"key":"timeout","type":"number","label":"Give up after (seconds)","min":5,"max":90,"default":60}
+    ]},
+    {"kind":"agent","group":"AI","label":"AI agent","description":"Works towards a goal on its own, turn by turn, with only the tools you allow. Every turn is kept with its reason.","exits":["next"],"runs":true,"fields":[
+      {"key":"goal","type":"longtext","label":"What it should achieve","required":true,"template":true},
+      {"key":"context","type":"longtext","label":"What it should know","template":true,"help":"It cannot look up records itself: give it the values it needs."},
+      {"key":"rules","type":"longtext","label":"Standing rules","template":true,"help":"What it must always or never do."},
+      {"key":"records","type":"list","label":"Records it may change","help":"As portal.module, such as crm.leads. Empty: none."},
+      {"key":"sites","type":"list","label":"Web addresses it may read","help":"Such as api.example.com. Empty: none."},
+      {"key":"tell","type":"boolean","label":"May email colleagues","default":false},
+      {"key":"message","type":"boolean","label":"May message people outside","default":false,"help":"An owner or admin reads every message first, unless the step is trusted."},
+      {"key":"ask","type":"boolean","label":"May ask a person","default":false},
+      {"key":"approvers","type":"list","label":"Who it asks","help":"Email addresses of colleagues. Empty: any owner or admin."},
+      {"key":"shape","type":"pairs","label":"Fields of its answer","help":"A name and what it holds. Read them as {{steps.<step>.data.<name>}}; without fields its answer is {{steps.<step>.text}}."},
+      {"key":"maxTurns","type":"number","label":"Turns at most","min":1,"max":30,"default":10,"help":"Every turn asks AI once."},
+      {"key":"model","type":"text","label":"AI model","help":"Empty: the one in Settings."},
       {"key":"timeout","type":"number","label":"Give up after (seconds)","min":5,"max":90,"default":60}
     ]},
     {"kind":"condition","group":"Logic","label":"Condition","description":"Compares values and leaves by yes or no.","exits":["yes","no"],"fields":[

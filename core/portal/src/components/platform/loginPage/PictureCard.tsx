@@ -1,6 +1,6 @@
 import { Card, CardContent, MenuItem, Stack, TextField, Typography } from '@mui/material';
 import { Controller, type Control, type FieldErrors, type UseFormRegister } from 'react-hook-form';
-import { LOGIN_IMAGE_MAX_BYTES, PANEL_TEXT_MAX, PANEL_TITLE_MAX, type StandardPageSettings } from '../../../../server/platform/loginPageSchemas.ts';
+import { LOGIN_IMAGE_MAX_BYTES, PANEL_TEXT_MAX, PANEL_TITLE_MAX, type StandardPageSettings } from '../../../../server/platform/loginPageRules.ts';
 import { ImageField, type ImageChange } from './ImageField.tsx';
 import type { ImageName } from './useSetupForm.ts';
 
@@ -45,8 +45,8 @@ export function PictureCard({ values, savedUrls, images, imageErrors, setImage, 
             label="Subtitle on the picture" placeholder={placeholder.text} multiline minRows={2} maxRows={5} {...register('panelText')} error={!!errors.panelText}
             slotProps={{ inputLabel: { shrink: true } }} helperText={errors.panelText?.message ?? `${values.panelText.length} of ${PANEL_TEXT_MAX}`}
           />
-          <Controller control={control} name="imageSide" render={({ field }) => (
-            <TextField select label="Picture position" {...field}>
+          <Controller control={control} name="imageSide" render={({ field: { ref, ...field } }) => (
+            <TextField select label="Picture position" {...field} inputRef={ref}>
               <MenuItem value="left">Left of the form</MenuItem>
               <MenuItem value="right">Right of the form</MenuItem>
               <MenuItem value="full">Behind the form</MenuItem>

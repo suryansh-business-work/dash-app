@@ -19,6 +19,7 @@ import Typography from '@mui/material/Typography';
 import { useState } from 'react';
 import { revealSecret, secretsPath, type SecretList, type SecretRow } from './api.ts';
 import { Empty, Loading, message, Problem } from './common.tsx';
+import { UnlockCard } from './Unlock.tsx';
 
 type Shown = { row: SecretRow; value: string | null; error: string | null };
 
@@ -105,6 +106,7 @@ function SecretsTable({ title, org }: Readonly<{ title: string; org: string }>) 
           )}
         </Card>
       )}
+      <UnlockCard org={org} />
       <Card title="Reveals">
         {s.reveals.length === 0 ? <Empty>No key has been revealed yet.</Empty> : (
           <ScrollBox label="Reveals">

@@ -6,8 +6,16 @@ import process from 'node:process';
 
 const { SONAR_HOST_URL: host, SONAR_TOKEN: token, REPORT_DIR } = process.env;
 const headers = { Authorization: `Basic ${Buffer.from(`${token}:`).toString('base64')}` };
-async function api(path) {
-  const res = await fetch(`${host}/api/${path}`, { headers, signal: AbortSignal.timeout(30_000) });
+/** Asks the server; one that does not answer for a moment is asked again. */
+async function api(path, tries = 4) {
+  let res;
+  try {
+    res = await fetch(`${host}/api/${path}`, { headers, signal: AbortSignal.timeout(30_000) });
+  } catch (error) {
+    if (tries === 1) throw error;
+    await new Promise((done) => setTimeout(done, 15_000));
+    return api(path, tries - 1);
+  }
   if (!res.ok) throw new Error(`SonarQube answered ${res.status} to ${path.split('?')[0]}`);
   return res.json();
 }

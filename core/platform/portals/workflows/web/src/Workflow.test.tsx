@@ -104,7 +104,7 @@ describe('a workflow', () => {
   });
 
   it('has its runs, figures, versions and details in tabs', async () => {
-    await show(flow(), { [`GET ${FLOW}/figures`]: figures(), [`GET ${FLOW}/revisions`]: { items: [] } });
+    await show(flow(), { [`GET ${FLOW}/figures`]: figures(), [`GET ${FLOW}/ideas`]: { items: [] }, [`GET ${FLOW}/revisions`]: { items: [] } });
     for (const [tab, text] of [['Runs', 'No runs here yet.'], ['Figures', 'Can you trust it?'], ['Versions', 'Note'], ['About', 'Answer fast']]) {
       await userEvent.click(screen.getByRole('tab', { name: tab }));
       expect(await screen.findByText(text)).toBeInTheDocument();

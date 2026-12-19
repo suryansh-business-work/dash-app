@@ -14,12 +14,13 @@ describe('values a step can read', () => {
     const d = drawing({
       nodes: [
         step('start', 'start'), step('vars', 'set_values', { config: { values: [{ key: 'total' }, {}] } }), step('each', 'loop'),
-        step('text', 'ai_write'), step('data', 'ai_write', { config: { format: 'json', shape: [{ key: 'city' }] } }), step('end', 'finish'),
+        step('text', 'ai_write'), step('data', 'ai_write', { config: { format: 'json', shape: [{ key: 'city' }] } }),
+        step('agent', 'agent'), step('sorter', 'agent', { config: { shape: [{ key: 'kind' }] } }), step('end', 'finish'),
       ],
-      edges: ['start', 'vars', 'each', 'text', 'data'].map((from, i, all) => ({ from, exit: 'next', to: all[i + 1] ?? 'end' })),
+      edges: ['start', 'vars', 'each', 'text', 'data', 'agent', 'sorter'].map((from, i, all) => ({ from, exit: 'next', to: all[i + 1] ?? 'end' })),
       starts: { byHand: 'nobody', events: [{ event: 'crm.leads.created', match: 'all', rules: [], once: false }] },
     });
-    expect(refs(d, 'end')).toEqual(expect.arrayContaining(['event.id', 'event.values.budget', 'vars.total', 'item', 'steps.text.text', 'steps.data.data.city']));
+    expect(refs(d, 'end')).toEqual(expect.arrayContaining(['event.id', 'event.values.budget', 'vars.total', 'item', 'steps.text.text', 'steps.data.data.city', 'steps.agent.text', 'steps.sorter.data.kind']));
   });
 
   it('know the fields of records and of events really seen', () => {

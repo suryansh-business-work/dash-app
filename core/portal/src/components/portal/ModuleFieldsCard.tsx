@@ -3,7 +3,7 @@ import DeleteOutline from '@mui/icons-material/DeleteOutlineOutlined';
 import Edit from '@mui/icons-material/EditOutlined';
 import { Alert, Box, Button, Card, CardContent, Chip, IconButton, Stack, Tooltip, Typography } from '@mui/material';
 import { useState } from 'react';
-import type { ModuleCustomization } from '../../../server/portals/customize.ts';
+import type { ModuleCustomization } from '../../../server/portals/types.ts';
 import { isChoice, SYSTEM_KEYS, type ModuleDef, type ModuleField } from '../../../server/portals/types.ts';
 import { api } from '../../api.ts';
 import type { PortalState } from './api.ts';

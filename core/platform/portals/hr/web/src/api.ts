@@ -14,6 +14,15 @@ export const hrPost = <T>(org: string, path: string, body?: unknown) => request<
 export const hrPut = <T>(org: string, path: string, body: unknown) => request<T>(hrApi(org, path), { method: 'PUT', body });
 export const hrDelete = (org: string, path: string) => request<null>(hrApi(org, path), { method: 'DELETE' });
 
+/** A file the server makes from what is sent (a letter before it is saved). */
+export async function hrFile(org: string, path: string, body: unknown): Promise<Blob> {
+  const answer = await fetch(hrApi(org, path), {
+    method: 'POST', credentials: 'same-origin', headers: { 'content-type': 'application/json', 'x-portal-request': '1' }, body: JSON.stringify(body),
+  });
+  if (!answer.ok) throw new Error(parseJson<{ error?: string }>(await answer.text(), {}).error ?? 'The file could not be made. Try again.');
+  return answer.blob();
+}
+
 /** The engine's generic module API, for modules the HR desk edits record by record (seats, structures). */
 export const createRecord = (org: string, module: string, values: Record<string, unknown>) =>
   request<Rec>(moduleApi(org, module), { method: 'POST', body: { values } });
@@ -68,8 +77,10 @@ export type Balance = {
   available: number | null; closing: number;
 };
 export type LeaveBalances = { year: number; from: string; to: string; balances: Balance[] };
-export type BreakdownLine = { label: string; kind: LineKind; amount: number; targetLinked?: boolean; percent?: number };
-export type Adjustment = { label: string; kind: 'earning' | 'deduction'; amount: number; note?: string; by: string; at: string };
+export type BreakdownLine = { label: string; kind: LineKind; amount: number; targetLinked?: boolean; percent?: number; note?: string };
+/** How a salary was worked out: the time typed over, and the tax year behind the month's income tax. */
+export type Workings = { basis?: string | null; typed?: number | null; usual?: number; taxYear?: number; yearIncome?: number | null; yearTax?: number | null; withheld?: number; monthsLeft?: number };
+export type Adjustment = { label: string; kind: 'earning' | 'deduction'; amount: number; note?: string; taxFree?: boolean; by: string; at: string };
 export type RunEvent = { at: string; by: string; action: string; note?: string };
 export type HistoryDetail = { field: string; label: string; from: unknown; to: unknown };
 
@@ -136,7 +147,12 @@ export type Profile = {
   /** Where they sit on the org chart. */
   seats: Array<{ id: string; title: string; structure: { id: string; name: string } }>;
   details: Details;
+  emails?: Emails;
 };
+
+/** An address of someone and whether they proved it is theirs; `waiting` while a code is out. */
+export type EmailState = { address: string; verified: boolean; verifiedAt: string | null; waiting: boolean };
+export type Emails = Record<'work' | 'personal', EmailState>;
 
 /** One page of the employee directory: the job only. */
 export type Directory = {

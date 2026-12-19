@@ -46,6 +46,28 @@ impl World {
             .id
     }
 
+    /// The owner of another organization.
+    pub async fn eve(&self) -> String {
+        self.h.send(org_event("other", 1, "Other")).await;
+        let owner = member_event("other", "eve@other.com", "owner", &["marketing"], 1);
+        self.h.send(owner).await;
+        sso("eve@other.com", false)
+    }
+
+    /// Nobody of another organization does it, here or with the id of something from here.
+    pub async fn foreign(&self, method: Method, path: &str, body: Value) {
+        let eve = self.eve().await;
+        for (org, expect) in [
+            (ORG, StatusCode::FORBIDDEN),
+            ("other", StatusCode::NOT_FOUND),
+        ] {
+            let path = format!("/api/o/{org}{path}");
+            let body = Some(body.clone());
+            let (s, v) = self.h.call(method.clone(), &path, body, Some(&eve)).await;
+            assert_eq!(s, expect, "{path}: {v}");
+        }
+    }
+
     pub async fn values(&self, module: &str, id: &str) -> Map<String, Value> {
         self.h
             .records

@@ -1,6 +1,7 @@
 /** "Download my data": what this server holds about an account, as JSON, without anything that could open it. */
 import type { IncomingMessage } from 'node:http';
 import { loginEvents, requireUserDoc, toPublic } from '../auth.ts';
+import { partnerOrgs } from '../platform/partners.ts';
 import { members } from '../platform/tenants.ts';
 import { avatars } from '../profile.ts';
 import { requestLimit } from '../rateLimit.ts';
@@ -26,8 +27,8 @@ export async function exportMyData(req: IncomingMessage, body: unknown) {
   const proof = parseInput(proofSchema, body);
   await confirmItIsThem(req, user, proof);
   exportLimit(user._id.toHexString());
-  const [memberships, events, avatar, devices, twoFactor, privacy, deletion] = await Promise.all([
-    members().find({ email: user.email }).sort({ org: 1 }).toArray(), loginEvents().find({ userId: user._id }).sort({ at: -1 }).toArray(),
+  const [memberships, partnerOf, events, avatar, devices, twoFactor, privacy, deletion] = await Promise.all([
+    members().find({ email: user.email }).sort({ org: 1 }).toArray(), partnerOrgs(user.email), loginEvents().find({ userId: user._id }).sort({ at: -1 }).toArray(),
     avatars().findOne({ userId: user._id }), listDevices(req), viewOf(user), privacyOf(user._id), deletionOf(user),
   ]);
   const { photoVersion: _, createdAt, ...account } = toPublic(user);
@@ -37,6 +38,7 @@ export async function exportMyData(req: IncomingMessage, body: unknown) {
     format: 'dashapp-account-1', exportedAt: new Date().toISOString(),
     account: { ...account, createdAt: iso(createdAt), photo: avatar ? `data:${avatar.contentType};base64,${Buffer.from(avatar.data.buffer).toString('base64')}` : null },
     organizations: memberships.map((m) => ({ organization: m.org, role: m.role, portals: m.portals, since: m.createdAt.toISOString() })),
+    partnerOf: partnerOf.map(({ org }) => org),
     twoStepSignIn: { authenticatorAppSince: iso(twoFactor.app?.since ?? null), codesBy: twoFactor.message?.channel ?? null, recoveryCodesLeft: twoFactor.recoveryLeft },
     devices: devices.map((d) => ({ device: d.device, address: d.ip, since: iso(d.since), lastSeen: iso(d.lastSeenAt) })),
     signIns: events.map((e) => ({ at: e.at.toISOString(), result: e.outcome, address: e.ip, device: e.device })),

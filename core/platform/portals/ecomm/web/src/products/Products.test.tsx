@@ -1,7 +1,7 @@
 import { formatDate } from '@dashapp/platform-ui';
 import { mockApi, record } from '@dashapp/platform-ui/testing';
 import { fireEvent, screen, waitFor, within } from '@testing-library/react';
-import { address, click, dialog, M, open, page, pick, product, SHOP, type, variant } from '../test/fixtures.tsx';
+import { address, choose, click, dialog, M, open, page, pick, product, SHOP, type, variant } from '../test/fixtures.tsx';
 import { ProductsPage } from './ProductsPage.tsx';
 
 vi.mock('react-chartjs-2', () => import('../test/charts.tsx'));
@@ -66,7 +66,7 @@ describe('many products at once', () => {
   const rows = page([product().record, record({ name: 'Glass jar', status: 'draft' }, { id: 'p2' })]);
 
   test('files ticked products and gives them a parcel', async () => {
-    const api = mockApi({ [`GET ${M('products')}`]: rows, [`GET ${M('categories')}`]: page([record({ name: 'Shirts' }, { id: 'cat1' })]), [BULK]: { results: [{ id: 'p1', ok: true }, { id: 'p2', ok: false, error: 'It was deleted.' }] } });
+    const api = mockApi({ [`GET ${M('products')}`]: rows, [`GET ${M('categories')}`]: page([record({ name: 'Shirts' }, { id: 'cat1' })]), [`GET ${SHOP}/warehouses`]: { items: [{ id: 'w2', name: 'South store' }] }, [BULK]: { results: [{ id: 'p1', ok: true }, { id: 'p2', ok: false, error: 'It was deleted.' }] } });
     show('/o/acme/products');
     await screen.findByText('Glass jar');
     for (const name of ['Cotton shirt', 'Glass jar']) fireEvent.click(screen.getByRole('checkbox', { name: `Select ${name}` }));
@@ -79,9 +79,10 @@ describe('many products at once', () => {
     expect(api.to(BULK)).toHaveLength(0);
     type('Weight (g)', '300', box);
     await pick(/Category/, 'shi', 'Shirts', box);
+    await choose('Warehouse', 'South store', box);
     click('Change them', box);
     expect(await within(box).findByText('1 not changed. It was deleted.')).toBeInTheDocument();
-    expect(api.to(BULK)[0]!.body).toEqual({ ids: ['p1', 'p2'], category: 'cat1', parcel: { weight: 300 } });
+    expect(api.to(BULK)[0]!.body).toEqual({ ids: ['p1', 'p2'], category: 'cat1', warehouse: 'w2', parcel: { weight: 300 } });
     api.set(BULK, { results: [{ id: 'p1', ok: true }] });
     click('Change them', box);
     await gone();

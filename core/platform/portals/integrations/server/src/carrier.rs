@@ -8,6 +8,7 @@ use crate::http::{Ctx, json_or_error};
 use crate::messaging::{exotel_host, intl_digits, msg91_refusal};
 use crate::oauth::value_str;
 use crate::routes::{Ext, manager, opened};
+use crate::shipping;
 use crate::store::{self, Conn};
 use axum::extract::{Path, Query, State};
 use axum::http::HeaderMap;
@@ -55,6 +56,7 @@ pub fn has_balance(provider: &str) -> bool {
             | "fast2sms"
             | "gupshup"
             | "aisensy"
+            | "shiprocket"
     )
 }
 
@@ -185,7 +187,16 @@ pub fn is_low(c: &Conn, b: &Balance) -> bool {
 
 /// Asks for the balance and keeps it on the connection.
 pub async fn keep_balance(ext: &Integrations, records: &Records, c: &Conn) -> ApiResult<Balance> {
-    let b = logged(records, c, "balance", balance(&ext.ctx, c))
+    let asked = async {
+        if c.provider.id != "shiprocket" {
+            return balance(&ext.ctx, c).await;
+        }
+        // The courier's session is kept: every sign-in counts there.
+        let amount = shipping::wallet(ext, records, c).await?;
+        let currency = crate::shiprocket::CURRENCY.into();
+        Ok(Balance { amount, currency })
+    };
+    let b = logged(records, c, "balance", asked)
         .await
         .map_err(|e| ApiError::bad_request(crate::http::truncate(&e, 300)))?;
     store::coll(&records.db)

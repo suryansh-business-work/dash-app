@@ -2,6 +2,7 @@
 //! the log, and never go below zero.
 
 use crate::activity;
+use crate::bags;
 use crate::credit;
 use crate::in_tx;
 use crate::money;
@@ -160,6 +161,7 @@ pub async fn delete(records: &Records, org: &str, id: &str, actor: &Actor) -> Ap
         if c.detail::<Detail>()?.credit > 0 {
             return Err(conflict("This customer still has store credit."));
         }
+        bags::forget(tx, id).await?;
         tx.delete(MODULE, &c).await
     })
 }

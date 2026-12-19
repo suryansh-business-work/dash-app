@@ -82,19 +82,21 @@ fn said(v: &Value) -> String {
     }
 }
 
-const LABELS: [(&str, &str); 9] = [
+const LABELS: [(&str, &str); 11] = [
     ("collecting", "Tracking"),
     ("samplePercent", "Visitors tracked (%)"),
     ("excludedEvents", "Events left out"),
     ("excludedPaths", "Pages left out"),
     ("goalEvents", "Goal events"),
     ("utcOffsetMinutes", "Time zone (minutes from UTC)"),
-    ("retentionDays", "Days kept"),
+    ("retentionDays", "Days events are kept"),
+    ("visitRetentionDays", "Days visits are kept"),
     ("membersSeePeople", "Members see single people"),
     ("reasonToOpenPeople", "Reason asked before a person opens"),
+    ("keepNames", "Names, emails and phones kept"),
 ];
 
-/// What is different, in words: "Days kept: 365 to 90".
+/// What is different, in words: "Days events are kept: 365 to 90".
 pub fn changes(before: &Plan, after: &Plan) -> Vec<String> {
     let of = |p: &Plan| serde_json::to_value(&p.settings).unwrap_or_default();
     let (old, new) = (of(before), of(after));
@@ -402,11 +404,8 @@ pub async fn import(records: &Records, org: &str, by: &str, b: ImportBody) -> Ap
     let before = load(&records.db, org).await?;
     let next = of_file(b.file, &before, by, store::now())?;
     let changed = changes(&before, &next);
-    // Keeping events for less long deletes the older ones: the page warns before that.
-    let shorter = next
-        .settings
-        .retention_days
-        .is_some_and(|d| d < before.settings.retention_days.unwrap_or(i64::MAX));
+    // Keeping events or visits for less long deletes the older ones: the page warns before that.
+    let shorter = before.settings.shorter_in(&next.settings);
     if b.preview {
         return Ok(json!({ "changes": changed, "deletesOlder": shorter }));
     }
@@ -464,7 +463,7 @@ mod tests {
                 "Tracking: on to off",
                 "Pages left out: none to /admin, /test",
                 "Goal events: sign_up, purchase to none",
-                "Days kept: not set to 90",
+                "Days events are kept: not set to 90",
                 "Rule switched off. Event scroll: left out",
                 "Rule changed. Event hover on web: left out",
                 "New rule. Everyone: left out",

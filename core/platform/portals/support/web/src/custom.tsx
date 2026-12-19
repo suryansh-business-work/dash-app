@@ -2,6 +2,7 @@ import type { CustomSections } from '@dashapp/platform-ui';
 import { AlertRules } from './AlertRules.tsx';
 import { Callbacks } from './Callbacks.tsx';
 import { Customers } from './Customers.tsx';
+import { Dashboard } from './Dashboard.tsx';
 import { FaqSubmissions } from './FaqSubmissions.tsx';
 import { LearningInsights } from './LearningInsights.tsx';
 import { Learnings } from './Learnings.tsx';
@@ -13,6 +14,7 @@ import { SosAlerts, SosBanner } from './SosAlerts.tsx';
 import { Tickets } from './Tickets.tsx';
 
 export const PAGES: CustomSections = {
+  dashboard: Dashboard,
   sos: SosAlerts,
   tickets: Tickets,
   callbacks: Callbacks,

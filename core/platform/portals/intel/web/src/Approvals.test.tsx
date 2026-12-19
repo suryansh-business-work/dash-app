@@ -32,7 +32,7 @@ describe('Suggestions', () => {
     await waitFor(() => expect(said).toContain('Approved. The note is in the library.'));
     expect(calls.to(`POST ${API}/suggestions/s1/decide`).at(-1)?.body).toEqual({ approve: true, reason: '' });
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
-    await userEvent.click(screen.getByRole('button', { name: 'Note s2' }));
+    await userEvent.click(await screen.findByRole('button', { name: 'Note s2' }));
     drawer = within(await screen.findByRole('dialog'));
     expect(drawer.getByText('Old words')).toBeInTheDocument();
     fireEvent.change(drawer.getByRole('textbox', { name: 'A word to them' }), { target: { value: 'Not yet' } });

@@ -163,17 +163,19 @@ pub async fn read(records: &Records, org: &str, period: &Period) -> ApiResult<Mo
     let sent = doc! { "channel": by("channel"), "status": by("status") };
     let paid = doc! { "status": by("status") };
     let sum = doc! { "amount": { "$sum": by("amount") } };
+    let costs = doc! { "cost": { "$sum": by("cost") } };
     let refused = doc! { "mode": by("mode"), "rule": by("rule") };
     let blocks = "blocked-requests";
     let input = Input {
         logs: logs(records, org, &from).await?,
-        messages: grouped(records, org, MESSAGES, "sentAt", &from, sent, none())
+        messages: grouped(records, org, MESSAGES, "sentAt", &from, sent, costs)
             .await?
             .iter()
             .map(|d| Message {
                 day: key(d, "day"),
                 channel: key(d, "channel"),
                 status: key(d, "status"),
+                cost: number(d, "cost"),
                 count: count(d),
             })
             .collect(),

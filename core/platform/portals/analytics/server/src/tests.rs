@@ -18,10 +18,14 @@ use serde_json::{Map, Value, json};
 use std::sync::Arc;
 use tower::ServiceExt;
 
+mod control;
 mod data;
+mod departments;
 mod own;
+mod places;
 mod plan;
 mod saved;
+mod team;
 mod visitors;
 
 const DEFINITION: &str = include_str!("../../portal.json");
@@ -127,7 +131,6 @@ async fn world_with(events: bool) -> World {
         events,
         Some(Arc::new(Analytics::new(
             "https://analytics.example.test".into(),
-            false,
         ))),
     )
     .await;

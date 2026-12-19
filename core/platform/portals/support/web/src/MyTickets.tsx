@@ -13,7 +13,7 @@ import ListItemText from '@mui/material/ListItemText';
 import Stack from '@mui/material/Stack';
 import Typography from '@mui/material/Typography';
 import { useState } from 'react';
-import { Chip, Empty } from './common.tsx';
+import { ByDay, Chip, Empty } from './common.tsx';
 import { Bubble, RateBox, type Said } from './publicKit.tsx';
 import { customerTicketSchema, replySchema } from './schemas.ts';
 
@@ -116,7 +116,7 @@ function TicketView({ path, ticket, onChange }: Readonly<{ path: string; ticket:
       </Stack>
       <Typography variant="body2" color="text.secondary">Ticket {ticket.ticketNo}, opened {formatDateTime(ticket.openedAt)}</Typography>
       <Stack spacing={1} aria-label="Conversation" role="log">
-        {ticket.messages.map((m) => <Bubble key={m.id} said={m} />)}
+        <ByDay items={ticket.messages} at={(m) => m.at}>{(m) => <Bubble said={m} />}</ByDay>
       </Stack>
       {problem && <Alert severity="error">{problem}</Alert>}
       {ticket.rating !== null ? <Alert severity="success">You gave us {ticket.rating} of 5. Thank you!</Alert> : ticket.done && <RateBox busy={busy} onSend={rate} />}

@@ -7,6 +7,7 @@
 use crate::access::{Right, holder};
 use crate::alerts::format_value;
 use crate::audit;
+use crate::boards;
 use crate::business::{Board, Tile, change_of};
 use crate::explain;
 use crate::explorer::{self, EXPORT};
@@ -15,6 +16,7 @@ use crate::mails::{self, Every};
 use crate::metrics::{self, Metric, OWN_FIGURE, Reader, Reading, Viewer, allow};
 use crate::notes;
 use crate::period::{PeriodQuery, Window, day_key, iso, round1};
+use crate::readers;
 use crate::routes::{manager, portal_link, scope, window_json};
 use crate::store;
 use crate::templates;
@@ -31,7 +33,6 @@ use portal_engine::extension::Draft as Write;
 use portal_engine::http::AppState;
 use portal_engine::mcp::schemars::{self, JsonSchema};
 use portal_engine::records::Records;
-use portal_engine::tenancy;
 use portal_engine::values::FieldErrors;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
@@ -701,18 +702,13 @@ pub async fn check_alert(records: &Records, w: &mut Write) -> ApiResult<()> {
     if w.was("tile") == OWN_FIGURE && w.was("figure") == name {
         return Ok(());
     }
-    let members = tenancy::members(&records.db, &w.org).await?;
-    let viewer = members
-        .into_iter()
-        .find(|m| m.email.eq_ignore_ascii_case(&w.actor))
-        .map_or_else(
-            // The operator and the platform team, who were let in without being members.
-            || Viewer::everything(&w.actor),
-            |m| Viewer::of_member(&m),
-        );
+    let viewer = Viewer::of_actor(records, &w.org, &w.actor).await?;
+    let rules = readers::rules_of(&records.db, &w.org).await?;
     let found = own_figure(&records.db, &w.org, &name).await?;
     let seen = found.is_some_and(|(s, widget)| {
-        s.seen_by(&viewer) && viewer.sees(&widget.metric, &records.definitions())
+        let m = &widget.metric;
+        let open = m.source != "figures" || rules.open(&viewer, boards::area_of(&m.figure));
+        open && s.seen_by(&viewer) && viewer.sees(m, &records.definitions())
     });
     if seen {
         return Ok(());
@@ -865,7 +861,8 @@ async fn catalog(
     Path(org): Path<String>,
 ) -> ApiResult<Json<Value>> {
     let v = viewer(&state, &headers, &org).await?;
-    Ok(Json(metrics::catalog(&state.records, &v)))
+    let rules = readers::rules_of(&state.records.db, &org).await?;
+    Ok(Json(metrics::catalog(&state.records, &v, &rules)))
 }
 
 async fn read_metric(

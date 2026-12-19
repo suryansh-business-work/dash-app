@@ -93,7 +93,7 @@ describe('Error groups', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Ignore' }));
     await userEvent.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Cancel' }));
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
-    await userEvent.click(screen.getByRole('button', { name: 'All errors' }));
+    await userEvent.click(await screen.findByRole('button', { name: 'All errors' }));
     expect(await screen.findByRole('table', { name: 'Errors' })).toBeInTheDocument();
   }, 30_000);
 

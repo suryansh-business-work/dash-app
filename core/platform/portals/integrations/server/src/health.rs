@@ -60,6 +60,12 @@ pub fn testing(state: &AppState, headers: &HeaderMap, org: &str, limit: Limit) -
         .check(scope, client_ip(headers).as_deref(), org, limit)
 }
 
+/// Only a manager, and not too often: whoever makes the portal call a provider by hand.
+pub async fn tester(state: &AppState, headers: &HeaderMap, org: &str) -> ApiResult<()> {
+    manager(state, headers, org).await?;
+    testing(state, headers, org, TESTING)
+}
+
 /// What a test came to.
 pub struct Tested {
     pub result: Result<String, String>,

@@ -56,7 +56,7 @@ describe('CampaignWizard', () => {
     expect(await screen.findByText('Lists could not be saved')).toBeInTheDocument();
     expect(api.to(`POST ${API}/m/campaigns`)[0]?.body).toEqual({
       values: {
-        name: 'Winter', goal: 'Ten orders', channel: 'email', audience: 'a1', subject: 'Hello', preheader: null, bodyMode: 'text', body: 'Dear {{first_name}}', template: null, params: null, mediaUrl: null,
+        name: 'Winter', goal: 'Ten orders', channel: 'email', audience: 'a1', subject: 'Hello', preheader: null, bodyMode: 'text', body: 'Dear {{first_name}}', design: null, template: null, params: null, mediaUrl: null,
         scheduledAt: new Date('2099-01-02T10:30').toISOString(), status: 'planned',
       },
     });

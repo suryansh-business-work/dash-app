@@ -576,6 +576,7 @@ pub fn tools() -> Vec<McpTool> {
     ]);
     list.extend(super::detail_mcp::tools());
     list.extend(super::tab_mcp::tools());
+    list.extend(super::survey_mcp::tools());
     list.extend(super::report_mcp::tools());
     list
 }

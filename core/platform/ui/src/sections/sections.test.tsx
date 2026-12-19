@@ -112,15 +112,16 @@ describe('MembersSection', () => {
 
 describe('OverviewSection', () => {
   it('shows KPI tiles and charts, and refreshes', async () => {
+    const SUMMARY = 'GET /api/o/acme/summary';
     const api = mockApi({
-      'GET /api/o/acme/summary': { kpis: [{ id: 'open', label: 'Open deals', value: 4, format: 'number', hint: 'Not won yet' }], charts: [chart] },
+      [SUMMARY]: { kpis: [{ id: 'open', label: 'Open deals', value: 4, format: 'number', hint: 'Not won yet' }], charts: [chart] },
     });
     renderPage(<OverviewSection />);
     expect(await screen.findByText('Open deals')).toBeInTheDocument();
     expect(screen.getByText('Events per day')).toBeInTheDocument();
-    expect(api.calls[0]!.query.get('today')).toMatch(/^\d{4}-\d{2}-\d{2}$/);
+    expect(api.to(SUMMARY)[0]!.query.get('today')).toMatch(/^\d{4}-\d{2}-\d{2}$/);
     await userEvent.click(screen.getByRole('button', { name: 'Refresh overview' }));
-    await waitFor(() => expect(api.calls).toHaveLength(2));
+    await waitFor(() => expect(api.to(SUMMARY)).toHaveLength(2));
   });
 
   it('leaves out the tiles when there are no KPIs, and shows errors with retry', async () => {

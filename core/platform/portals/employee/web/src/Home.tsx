@@ -19,7 +19,7 @@ import { leaveRange } from './Leave.tsx';
 import { NoticeList } from './Notices.tsx';
 
 /** The page of each thing to do. */
-const TO_DO = { training: 'trainings', review: 'reviews', step: 'checklists' } as const;
+const TO_DO = { training: 'trainings', review: 'reviews', step: 'checklists', policy: 'policies', paper: 'policies' } as const;
 
 /** A line with something on its right. */
 function Line({ children, end }: Readonly<{ children: ReactNode; end: ReactNode }>) {

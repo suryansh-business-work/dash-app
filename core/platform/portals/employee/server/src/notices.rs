@@ -1,6 +1,6 @@
 //! Notices: what happened with a person's leave, salary, bank account, targets and claims, for the Notices page.
 //! Those kinds are queued for an email too (`channel`, `status` and `body` of the record, for Communications); requests,
-//! growth, records, checklists and news stay in the portal. Each person chooses which kinds come, and how. Texts never
+//! help tickets, papers to sign (Legal writes itself), growth, records, checklists and news stay in the portal. Each person chooses which kinds come, and how. Texts never
 //! carry an amount or an account: an email is not a private place.
 
 use crate::rules::{self, same_email, text};
@@ -52,7 +52,7 @@ pub fn link(portal: &str, org: &str, section: &str) -> String {
 
 #[derive(Debug, Clone)]
 pub struct Notice {
-    /// leave, salary, bank, target, expense, request, growth, record, checklist, news or hr.
+    /// leave, salary, bank, target, expense, request, ticket, paper, growth, record, checklist, news or hr.
     pub kind: &'static str,
     pub subject: String,
     pub text: String,

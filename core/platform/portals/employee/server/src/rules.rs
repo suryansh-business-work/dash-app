@@ -149,6 +149,8 @@ pub struct WorkRules {
     pub pays_next_month: bool,
     /// Days before and after a target's due day with a reminder; None: no reminders.
     pub reminders: Option<(i64, i64)>,
+    /// Categories of Legal's policies that everyone accepts.
+    pub staff_policies: Vec<String>,
 }
 
 impl Default for WorkRules {
@@ -160,6 +162,7 @@ impl Default for WorkRules {
             pay_day: None,
             pays_next_month: false,
             reminders: Some((3, 3)),
+            staff_policies: Vec::new(),
         }
     }
 }
@@ -169,16 +172,10 @@ impl WorkRules {
         let Some(v) = values else {
             return Self::default();
         };
-        let names: Vec<String> = v
-            .get("weeklyOffDays")
-            .and_then(Value::as_array)
-            .map(|a| {
-                a.iter()
-                    .filter_map(Value::as_str)
-                    .map(str::to_owned)
-                    .collect()
-            })
-            .unwrap_or_default();
+        let list = |key: &str| -> Vec<String> {
+            let all = v.get(key).and_then(Value::as_array).into_iter().flatten();
+            all.filter_map(Value::as_str).map(str::to_owned).collect()
+        };
         let start = text(v, "leaveYearStartMonth")
             .and_then(|s| s.parse::<u32>().ok())
             .filter(|m| (1..=12).contains(m))
@@ -190,12 +187,13 @@ impl WorkRules {
         let days = |key: &str| whole(v, key).map_or(3, |d| d.clamp(0, 28));
         let off = v.get("targetReminders").and_then(Value::as_bool) == Some(false);
         Self {
-            weekly_offs: weekday_numbers(&names),
+            weekly_offs: weekday_numbers(&list("weeklyOffDays")),
             leave_year_start_month: start,
             backdate_days: backdate,
             pay_day: whole(v, "payDay").and_then(|d| u32::try_from(d.clamp(1, 31)).ok()),
             pays_next_month: text(v, "payTiming").as_deref() == Some("next-month"),
             reminders: (!off).then(|| (days("targetRemindBefore"), days("targetRemindAfter"))),
+            staff_policies: list("staffPolicies"),
         }
     }
 

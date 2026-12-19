@@ -25,13 +25,13 @@ const nameIn = (options: ReadonlyArray<{ value: string; label: string }>, value:
 /** "Weekly, on Friday". */
 export const cycleText = (p: Pick<Payee, 'cycle' | 'day'>): string => [nameIn(CYCLES, p.cycle), p.day && `on ${nameIn(DAYS, p.day)}`].filter(Boolean).join(', ');
 
-const money = (label: string, key: 'asked' | 'toPay' | 'paid' | 'balance'): Cell<Payee> => ({ label, value: (p) => formatMoney(p[key]), align: 'right' });
+const money = (label: string, key: 'asked' | 'toPay' | 'paid' | 'wallet' | 'balance'): Cell<Payee> => ({ label, value: (p) => formatMoney(p[key]), align: 'right' });
 const COLUMNS: Array<Cell<Payee>> = [
   { label: 'Payee', value: (p) => p.name },
   { label: 'Account', value: (p) => (p.account ? <StatusChip label={p.account.verified ? 'Checked' : 'Not checked'} tone={p.account.verified ? 'good' : 'warn'} /> : '—') },
   { label: 'Cycle', value: cycleText },
   { label: 'Next payout', value: (p) => formatDate(p.next) },
-  money('Asked for', 'asked'), money('To pay', 'toPay'), money('Paid so far', 'paid'),
+  money('Asked for', 'asked'), money('To pay', 'toPay'), money('In the wallet', 'wallet'), money('Paid so far', 'paid'),
 ];
 const ITEMS: Array<Cell<PayeeItem>> = [
   { label: 'Asked on', value: (i) => formatDate(i.day) },
@@ -57,7 +57,7 @@ export function Payees({ title }: Readonly<{ title: string }>) {
       <Loaded from={payees}>
         {(d) => (
           <>
-            <Tiles items={[['Asked for', formatMoney(d.totals.asked), 'Waits for a decision'], ['To pay', formatMoney(d.totals.toPay), 'Approved, not paid yet'], ['Paid so far', formatMoney(d.totals.paid)]]} />
+            <Tiles items={[['Asked for', formatMoney(d.totals.asked), 'Waits for a decision'], ['To pay', formatMoney(d.totals.toPay), 'Approved, not paid yet'], ['In wallets', formatMoney(d.totals.wallet), 'Theirs, not asked for yet'], ['Paid so far', formatMoney(d.totals.paid)]]} />
             <Card title="Payees" action={<TextField label="Find a payee" size="small" value={words} onChange={(e) => setWords(e.target.value)} />}>
               <Rows label="Payees" rows={d.rows.filter(has)} columns={COLUMNS} keyOf={(p) => p.key} empty={words ? 'Nobody matches.' : 'Nobody asked for money yet.'}
                 action={(p) => <Button size="small" color="inherit" aria-label={`Open ${p.name}`} onClick={() => setOpen(p.key)}>Open</Button>} />
@@ -68,7 +68,7 @@ export function Payees({ title }: Readonly<{ title: string }>) {
       {chosen && (
         <DetailDrawer open width="md" onClose={() => setOpen(null)} title={chosen.name} subtitle={chosen.email} footer={manager && <Button size="small" variant="contained" color="inherit" onClick={() => setChanging(chosen)}>Change the cycle</Button>}>
           <KeyValues items={[
-            ['Still to get', formatMoney(chosen.balance)], ['Paid so far', formatMoney(chosen.paid)], ['Type', chosen.kind], ['Cycle', cycleText(chosen)], ['Next payout', formatDate(chosen.next)],
+            ['Still to get', formatMoney(chosen.balance)], ['In the wallet', formatMoney(chosen.wallet)], ['Paid so far', formatMoney(chosen.paid)], ['Type', chosen.kind], ['Cycle', cycleText(chosen)], ['Next payout', formatDate(chosen.next)],
           ]} />
           <PanelSection title="Account">
             {chosen.account

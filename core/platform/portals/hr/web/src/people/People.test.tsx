@@ -12,6 +12,8 @@ const profile = (employee = asha): Profile => ({
 const open = (path = '/o/acme') => renderPage(<People title="People" />, { ...admin, path });
 const setDate = (el: HTMLElement, value: string) => fireEvent.change(el, { target: { value } });
 const next = () => userEvent.click(screen.getByRole('button', { name: 'Next' }));
+/** From the job to the pay, past the account it asks Admin for. */
+const pastAccount = async () => { await next(); await screen.findByRole('checkbox', { name: 'Ask Admin for an account' }); await next(); };
 
 describe('People', () => {
   it('lists employees with their job and status, and opens a profile', async () => {
@@ -124,7 +126,7 @@ describe('Hiring', () => {
     setDate(screen.getByLabelText(/Date of joining/), '2026-12-01');
     await userEvent.click(screen.getByLabelText('Reports to'));
     await userEvent.click(await screen.findByRole('option', { name: /^Ravi Kumar/ }));
-    await next();
+    await pastAccount();
 
     setDate(await screen.findByLabelText(/Effective from/), '2026-11-01');
     await userEvent.click(screen.getByRole('button', { name: 'Apply salary template' }));
@@ -156,6 +158,7 @@ describe('Hiring', () => {
         effectiveFrom: '2026-12-01', reason: 'hire', currency: 'INR',
         lines: [{ label: 'Basic', kind: 'earning', amount: 50000 }, { label: 'HRA', kind: 'earning', amount: 20000 }],
       },
+      account: { role: 'member', portals: ['employee'] },
     });
     expect(await screen.findByRole('heading', { name: 'Asha Rao' })).toBeInTheDocument();
   }, 30_000);
@@ -168,7 +171,7 @@ describe('Hiring', () => {
     await userEvent.type(await screen.findByLabelText(/Work email/), 'asha@acme.com');
     await userEvent.type(screen.getByLabelText(/Job title/), 'Engineer');
     setDate(screen.getByLabelText(/Date of joining/), '2026-12-01');
-    await next();
+    await pastAccount();
     await userEvent.click(await screen.findByRole('checkbox', { name: 'Add pay now' }));
     await next();
     await next();
@@ -194,13 +197,15 @@ describe('Hiring', () => {
     expect(await screen.findByLabelText(/Work email/)).toHaveValue('nia@acme.com');
     await userEvent.type(screen.getByLabelText(/Job title/), 'Designer');
     setDate(screen.getByLabelText(/Date of joining/), '2026-12-07');
-    await next();
+    await pastAccount();
     expect(await screen.findByLabelText(/Effective from/)).toHaveValue('2026-12-07');
     // A pay date chosen by hand stays when the joining date moves.
     setDate(screen.getByLabelText(/Effective from/), '2026-12-10');
     await userEvent.click(screen.getByRole('button', { name: 'Back' }));
+    await userEvent.click(await screen.findByRole('checkbox', { name: 'Ask Admin for an account' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Back' }));
     setDate(await screen.findByLabelText(/Date of joining/), '2026-12-08');
-    await next();
+    await pastAccount();
     expect(await screen.findByLabelText(/Effective from/)).toHaveValue('2026-12-10');
     await userEvent.type(screen.getByLabelText('Monthly amount'), '40000');
     await next();

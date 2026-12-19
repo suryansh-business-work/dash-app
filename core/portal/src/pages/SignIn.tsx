@@ -1,17 +1,18 @@
-import { zodResolver } from '@hookform/resolvers/zod';
 import { Alert, Stack } from '@mui/material';
 import { useState, type ReactNode } from 'react';
 import { useForm } from 'react-hook-form';
 import { useLocation, useSearchParams } from 'react-router-dom';
 import type { SecondStep } from '../../server/account/signIn.ts';
-import { signInSchema, type SignInInput } from '../../server/authSchemas.ts';
-import type { PublicLoginPage } from '../../server/platform/loginPageSchemas.ts';
+import type { SignInInput } from '../../server/authSchemas.ts';
+import type { PublicLoginPage } from '../../server/platform/loginPageRules.ts';
 import { api, type PublicUser } from '../api.ts';
 import { safeNext, useAuth } from '../auth.tsx';
 import { AuthShell, signInWords } from '../components/AuthShell.tsx';
 import { AuthField, AuthLink, FieldLink, FormError, FormNote, PasswordField, SubmitButton } from '../components/login/fields.tsx';
 import { SecondStepForm } from '../components/login/SecondStepForm.tsx';
 import { submitError } from '../components/login/submitError.ts';
+import { signInForm } from '../forms/auth.ts';
+import { checkWith } from '../forms/check.ts';
 
 /** `base` and `page` come from an organization's own login page (OrgLogin.tsx); without them it is the standard one. */
 export type AuthPageProps = Readonly<{ base?: string; page?: PublicLoginPage | null; notice?: ReactNode }>;
@@ -26,7 +27,7 @@ export function SignInPage({ base, page, notice }: AuthPageProps) {
   const [formError, setFormError] = useState<string | null>(null);
   const [step, setStep] = useState<SecondStep['twoFactor'] | null>(null);
   const { register, handleSubmit, setError, formState: { errors, isSubmitting } } = useForm<SignInInput>({
-    resolver: zodResolver(signInSchema),
+    resolver: checkWith(signInForm),
     defaultValues: { email: '', password: '' },
   });
 

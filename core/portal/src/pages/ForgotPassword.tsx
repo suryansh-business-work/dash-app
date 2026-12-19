@@ -1,12 +1,14 @@
-import { zodResolver } from '@hookform/resolvers/zod';
 import { Alert, Stack, Typography } from '@mui/material';
 import { useState } from 'react';
 import { useForm } from 'react-hook-form';
-import { RESET_MINUTES, resetRequestSchema, type ResetRequestInput } from '../../server/authSchemas.ts';
+import { RESET_MINUTES } from '../../server/account/constants.ts';
+import type { ResetRequestInput } from '../../server/authSchemas.ts';
 import { api } from '../api.ts';
 import { AuthShell } from '../components/AuthShell.tsx';
 import { AuthField, AuthLink, FormError, FormNote, SubmitButton } from '../components/login/fields.tsx';
 import { submitError } from '../components/login/submitError.ts';
+import { resetRequestForm } from '../forms/auth.ts';
+import { checkWith } from '../forms/check.ts';
 import type { AuthPageProps } from './SignIn.tsx';
 
 /** Asks for the email with the link. What it says never tells whether the address has an account. */
@@ -14,7 +16,7 @@ export function ForgotPasswordPage({ base, page, notice }: AuthPageProps) {
   const [formError, setFormError] = useState<string | null>(null);
   const [sentTo, setSentTo] = useState<string | null>(null);
   const { register, handleSubmit, setError, formState: { errors, isSubmitting } } = useForm<ResetRequestInput>({
-    resolver: zodResolver(resetRequestSchema), defaultValues: { email: '' },
+    resolver: checkWith(resetRequestForm), defaultValues: { email: '' },
   });
 
   const onSubmit = handleSubmit(async ({ email }) => {

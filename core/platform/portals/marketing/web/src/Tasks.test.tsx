@@ -64,7 +64,8 @@ describe('Tasks', () => {
     mockApi({ [`GET ${API}/m/tasks`]: page([]) });
     show();
     expect(await screen.findByText(/Nothing waits for you/)).toBeInTheDocument();
+    expect(screen.getByRole('heading', { level: 1, name: 'Tasks' })).toBeInTheDocument();
     await userEvent.click(screen.getByRole('tab', { name: 'All tasks' }));
-    expect(await screen.findByRole('heading', { name: 'Tasks' })).toBeInTheDocument();
+    expect(await screen.findByRole('heading', { level: 2, name: 'All tasks' })).toBeInTheDocument();
   });
 });

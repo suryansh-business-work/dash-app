@@ -77,8 +77,10 @@ async function sendSms(to: string, body: string): Promise<void> {
   throw new HttpError(502, 'The text message could not be sent. Try again, or use another way.');
 }
 
-/** Sends a code. `what` finishes "Your code to …". */
-export async function sendCode(channel: Channel, to: string, name: string, code: string, what: string): Promise<void> {
+const NOT_ME = 'If you did not ask for it, someone may know your password. Change it under Profile.';
+
+/** Sends a code. `what` finishes "Your code to …"; `notMe` tells, in an email, what to do about a code nobody asked for. */
+export async function sendCode(channel: Channel, to: string, name: string, code: string, what: string, notMe = NOT_ME): Promise<void> {
   assertMaySend(to);
   if (channel === 'sms') {
     await sendSms(to, `${code} is your DashApp code to ${what}. It works for ${CODE_MINUTES} minutes. Do not share it with anyone.`);
@@ -89,7 +91,7 @@ export async function sendCode(channel: Channel, to: string, name: string, code:
     // The code is not in the subject: phones show subjects on the lock screen.
     await sendNotice(to, {
       name, subject: 'Your DashApp code',
-      lines: [`Your code to ${what} is: ${code}`, `It works once, for ${CODE_MINUTES} minutes. Nobody from DashApp will ever ask you for it.`, 'If you did not ask for it, someone may know your password. Change it under Profile.'],
+      lines: [`Your code to ${what} is: ${code}`, `It works once, for ${CODE_MINUTES} minutes. Nobody from DashApp will ever ask you for it.`, notMe],
     });
   } catch {
     throw new HttpError(502, 'The email could not be sent. Try again in a few minutes.');

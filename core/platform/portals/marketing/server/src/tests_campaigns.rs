@@ -1439,7 +1439,7 @@ async fn other_portals_hear_about_every_recipient() {
             .iter()
             .filter(|n| n.contains("marketing."))
             .count(),
-        3
+        5
     );
     let outbox = w.h.records.coll("_outbox");
     let of = |action: &str| {

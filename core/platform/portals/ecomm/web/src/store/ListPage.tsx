@@ -13,8 +13,9 @@ import { useState, type FormEvent } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { isAmount } from '../api.ts';
 import { Choice, Field } from '../common.tsx';
-import { useStore, type Facts, type Listing } from './api.ts';
-import { Cards, Shown, Title, To, useTitle } from './parts.tsx';
+import { listOf, useStore, type Facts, type Listing } from './api.ts';
+import { useTitle } from './head.ts';
+import { Cards, Shown, Title, To } from './parts.tsx';
 
 const SORTS = [
   { value: 'new', label: 'Newest' }, { value: 'popular', label: 'Bestsellers' }, { value: 'price', label: 'Price, low to high' },
@@ -145,7 +146,8 @@ export function ListPage() {
   const about = state.data?.about;
   const brand = chosen.brands.length === 1 && facts.brands.find((b) => b.slug === chosen.brands[0]);
   const name = words ? `"${words}"` : about?.name ?? (brand ? brand.name : 'All products');
-  useTitle(about?.seoTitle || name, about?.seoDescription ?? about?.description);
+  const key = (['category', 'collection', 'brand'] as const).find((k) => query.get(k));
+  useTitle(about?.seoTitle || name, { text: about?.seoDescription ?? about?.description, at: key ? listOf(key, query.get(key)!) : '/shop', hidden: !!words });
   const all = chips(chosen, facts, money);
   return (
     <Stack spacing={2}>

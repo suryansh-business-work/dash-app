@@ -9,37 +9,57 @@ mod activity;
 mod alerts;
 mod audit;
 mod boards;
+mod bulk;
 mod business;
 mod dashboards;
+mod departments;
+mod dept_money;
+mod dept_people;
 mod erase;
 mod explain;
 mod explorer;
+mod facts;
+mod formula;
+mod google;
 mod habits;
 mod health;
+mod heatmap;
 mod history;
 mod ingest;
 mod insights;
+mod installs;
 mod intake;
+mod jobs;
+mod kept;
+mod known;
 mod letter;
+mod link_clicks;
 mod live;
 mod mails;
 mod mcp;
 mod mcp_boards;
+mod mcp_control;
 mod mcp_data;
 mod mcp_plan;
+mod mcp_targets;
 mod metrics;
 mod notes;
 mod paths;
 mod period;
 mod plan;
+mod planner;
 mod predictions;
 mod product;
+mod readers;
 mod reports;
 mod routes;
 mod rules;
 mod settings;
+mod storage;
 mod store;
+mod target_reminders;
 mod targets;
+mod team_targets;
 mod templates;
 #[cfg(test)]
 mod tests;
@@ -58,53 +78,54 @@ use portal_engine::records::Records;
 use portal_engine::schedule::{self, Schedule};
 use std::process::ExitCode;
 use std::sync::Arc;
-use std::time::Duration;
-
-/// How often the scheduler looks for due alerts and mails, and how long it waits after start.
-const TICK: Duration = Duration::from_secs(5 * 60);
-const FIRST_TICK: Duration = Duration::from_secs(60);
 
 pub struct Analytics {
     /// The portal's public origin, for the link in a mail.
     origin: String,
-    /// Off in tests, which drive alerts and mails by hand.
-    scheduler: bool,
 }
 
 impl Analytics {
-    pub fn new(origin: String, scheduler: bool) -> Self {
-        Self { origin, scheduler }
+    pub fn new(origin: String) -> Self {
+        Self { origin }
     }
 }
 
-/// How often old events are looked for.
-const SWEEP: Duration = Duration::from_secs(6 * 60 * 60);
-
-/// Deletes what each organization no longer keeps. One that fails does not stop the others.
-async fn sweep(records: &Records) -> Result<(), String> {
+/// Deletes what each organization no longer keeps, and says how much that was. One that fails does not stop the others.
+async fn sweep(records: &Records) -> Result<String, String> {
+    let (mut gone, mut failed) = ((0, 0), 0);
     for org in schedule::orgs(records).await? {
         match settings::sweep(&records.db, &org, store::now()).await {
             Ok((0, 0)) => {}
             Ok((events, sessions)) => {
                 tracing::info!(org, events, sessions, "old tracking data deleted");
+                gone = (gone.0 + events, gone.1 + sessions);
             }
-            Err(e) => tracing::error!(error = %e, org, "deleting old tracking data failed"),
+            Err(e) => {
+                failed += 1;
+                tracing::error!(error = %e, org, "deleting old tracking data failed");
+            }
         }
         if let Err(e) = health::sweep(&records.db, &org, store::now()).await {
             tracing::error!(error = %e, org, "deleting old tracking counts failed");
         }
     }
-    Ok(())
+    let told = format!("{} events and {} visits deleted.", gone.0, gone.1);
+    if failed == 0 {
+        Ok(told)
+    } else {
+        Err(format!("{told} It failed for {failed} organizations."))
+    }
 }
 
-/// One pass of the scheduler: every due alert, then every due mail.
+/// One pass of the scheduler: every due alert, then every due mail and target reminder.
 pub async fn tick(records: &Records, origin: &str) -> (usize, usize) {
     let now = store::now();
     let origin = origin.trim_end_matches('/').to_owned();
     let link = |org: &str| format!("{origin}/o/{org}");
     let checked = alerts::check_due(records, now, link).await;
     let sent = mails::run_due(records, now, link).await;
-    (checked, sent)
+    let reminded = target_reminders::run_due(records, now, link).await;
+    (checked, sent + reminded)
 }
 
 impl Extension for Analytics {
@@ -112,23 +133,7 @@ impl Extension for Analytics {
         Box::pin(async move {
             store::ensure_indexes(&records.db)
                 .await
-                .map_err(|e| e.to_string())?;
-            if self.scheduler {
-                let records = records.clone();
-                let origin = self.origin.clone();
-                tokio::spawn(async move {
-                    tokio::time::sleep(FIRST_TICK).await;
-                    let mut every = tokio::time::interval(TICK);
-                    loop {
-                        every.tick().await;
-                        let (checked, sent) = tick(&records, &origin).await;
-                        if checked + sent > 0 {
-                            tracing::info!(checked, sent, "analytics scheduler");
-                        }
-                    }
-                });
-            }
-            Ok(())
+                .map_err(|e| e.to_string())
         })
     }
 
@@ -146,6 +151,10 @@ impl Extension for Analytics {
                     .map_err(|e| e.to_string())?;
             }
             worktime::hear(&records.db, ev)
+                .await
+                .map_err(|e| e.to_string())?;
+            facts::hear(records, ev).await?;
+            link_clicks::hear(&records.db, ev)
                 .await
                 .map_err(|e| e.to_string())?;
             activity::count(records, ev).await
@@ -170,17 +179,46 @@ impl Extension for Analytics {
             let saved = matches!(draft.kind, WriteKind::Create | WriteKind::Update);
             if draft.module == "alerts" && saved {
                 dashboards::check_alert(records, draft).await?;
+                alerts::check_channel(draft)?;
+            }
+            if draft.module == "sources" && saved {
+                google::check_source(draft)?;
+            }
+            if saved {
+                readers::check_write(records, draft).await?;
             }
             Ok(())
         })
     }
 
     fn schedules(self: Arc<Self>) -> Vec<Schedule> {
+        let origin = self.origin.trim_end_matches('/').to_owned();
+        let notices = origin.clone();
         vec![
-            Schedule::every("analytics.sweep", SWEEP, |records| async move {
-                sweep(&records).await
+            Schedule::every(jobs::NOTICES.key, jobs::NOTICES.every, move |records| {
+                let origin = notices.clone();
+                async move {
+                    let work = async {
+                        let (checked, sent) = tick(&records, &origin).await;
+                        Ok(format!("{checked} alerts checked, {sent} mails sent."))
+                    };
+                    jobs::booked(&records, &jobs::NOTICES, work).await
+                }
             })
-            .lease(Duration::from_secs(30 * 60)),
+            .lease(jobs::NOTICES.lease),
+            Schedule::every(jobs::SWEEP.key, jobs::SWEEP.every, |records| async move {
+                jobs::booked(&records, &jobs::SWEEP, sweep(&records)).await
+            })
+            .lease(jobs::SWEEP.lease),
+            Schedule::every(jobs::STORAGE.key, jobs::STORAGE.every, move |records| {
+                let origin = origin.clone();
+                async move {
+                    let link = |org: &str| format!("{origin}/o/{org}");
+                    let work = storage::measure_all(&records, link);
+                    jobs::booked(&records, &jobs::STORAGE, work).await
+                }
+            })
+            .lease(jobs::STORAGE.lease),
         ]
     }
 
@@ -204,5 +242,5 @@ fn main() -> ExitCode {
         return portal_engine::run_with(DEFINITION, None);
     }
     let origin = std::env::var("PUBLIC_ORIGIN").unwrap_or_default();
-    portal_engine::run_with(DEFINITION, Some(Arc::new(Analytics::new(origin, true))))
+    portal_engine::run_with(DEFINITION, Some(Arc::new(Analytics::new(origin))))
 }

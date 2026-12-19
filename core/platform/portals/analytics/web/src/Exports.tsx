@@ -3,11 +3,11 @@ import Button from '@mui/material/Button';
 import Menu from '@mui/material/Menu';
 import MenuItem from '@mui/material/MenuItem';
 import { useState } from 'react';
-import { analyticsApi } from './api.ts';
+import { analyticsApi, type DepartmentArea } from './api.ts';
 import { useRight } from './rights.ts';
 
 /** What the server writes as a file; each export is in the audit log. */
-export type ExportWhat = 'events' | 'sessions' | 'screens' | 'clicks' | 'product' | 'growth' | 'revenue' | 'costs' | 'tracker';
+export type ExportWhat = 'events' | 'sessions' | 'screens' | 'clicks' | 'product' | 'growth' | 'revenue' | 'costs' | 'tracker' | 'installs' | DepartmentArea;
 
 const FORMATS = [
   ['csv', 'CSV'],

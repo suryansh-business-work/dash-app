@@ -57,11 +57,21 @@ pub struct EventIn {
     pub properties: Map<String, Value>,
 }
 
+/// Who the person of a batch is, as the app that signed them in says.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Identity {
+    pub name: String,
+    pub email: String,
+    pub phone: String,
+}
+
 /// A batch: the events, and the person and device they are about unless an event names its own.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct Batch {
     pub user_id: Option<String>,
     pub device_id: Option<String>,
+    /// Who `user_id` is; kept only when the organization keeps names (known.rs).
+    pub person: Option<Identity>,
     /// Where the visit came from, as the website tracker sends it.
     pub context: Option<Context>,
     pub events: Vec<EventIn>,
@@ -243,7 +253,36 @@ fn context_of(body: &Map<String, Value>, errors: &mut FieldErrors) -> Option<Con
     })
 }
 
-/// A batch body, checked: `{ userId?, deviceId?, context?, events: [1..50] }`. Errors are keyed like `events.2.eventName`.
+/// Who the person is. What is no email address or phone number is left out; the events are worth more than it.
+fn person_of(body: &Map<String, Value>, errors: &mut FieldErrors) -> Option<Identity> {
+    let obj = match body.get("person") {
+        None | Some(Value::Null) => return None,
+        Some(Value::Object(o)) => o,
+        Some(_) => {
+            errors.insert("person".into(), "Must be an object".into());
+            return None;
+        }
+    };
+    let mut r = Reader {
+        obj,
+        at: "person.".into(),
+        errors,
+    };
+    let mut who = Identity {
+        name: r.text("name", 120),
+        email: r.text("email", 254).to_lowercase(),
+        phone: r.text("phone", 40),
+    };
+    if !who.email.contains('@') || who.email.contains(char::is_whitespace) {
+        who.email.clear();
+    }
+    if who.phone.chars().filter(char::is_ascii_digit).count() < MIN_SECRET_DIGITS {
+        who.phone.clear();
+    }
+    (who != Identity::default()).then_some(who)
+}
+
+/// A batch body, checked: `{ userId?, deviceId?, person?, context?, events: [1..50] }`. Errors are keyed like `events.2.eventName`.
 pub fn parse_batch(body: &Value) -> Result<Batch, FieldErrors> {
     let mut errors = FieldErrors::new();
     let Some(obj) = body.as_object() else {
@@ -257,6 +296,7 @@ pub fn parse_batch(body: &Value) -> Result<Batch, FieldErrors> {
     };
     let user_id = top.optional_id("userId");
     let device_id = top.optional_id("deviceId");
+    let person = person_of(obj, &mut errors);
     let context = context_of(obj, &mut errors);
     let list = obj.get("events").and_then(Value::as_array);
     let events = match list {
@@ -287,6 +327,7 @@ pub fn parse_batch(body: &Value) -> Result<Batch, FieldErrors> {
         Ok(Batch {
             user_id,
             device_id,
+            person,
             context,
             events,
         })

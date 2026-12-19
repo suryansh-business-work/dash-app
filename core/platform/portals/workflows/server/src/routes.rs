@@ -7,7 +7,7 @@ use crate::insights::{self, RunQuery};
 use crate::schedules::{self, Wanted};
 use crate::store::Settings;
 use crate::templates::{self, TEMPLATES};
-use crate::{approvals, builder, cron, runs, settings};
+use crate::{approvals, builder, cron, improve, runs, settings, trust};
 use axum::extract::{Path, Query, State};
 use axum::http::HeaderMap;
 use axum::routing::{get, post, put};
@@ -31,6 +31,12 @@ pub fn router() -> Router<AppState> {
         .route("/o/{org}/flows/{id}/live", post(go_live).delete(take_down))
         .route("/o/{org}/flows/{id}/run", post(run))
         .route("/o/{org}/flows/{id}/figures", get(figures))
+        .route("/o/{org}/flows/{id}/trust", get(trusted).put(trust_step))
+        .route("/o/{org}/flows/{id}/ideas", get(ideas).post(ask_ideas))
+        .route(
+            "/o/{org}/flows/{id}/ideas/{idea}",
+            post(use_idea).delete(drop_idea),
+        )
         .route("/o/{org}/flow-catalog", get(catalog))
         .route("/o/{org}/flow-templates", get(all_templates))
         .route("/o/{org}/flow-drafts", post(draw))
@@ -268,6 +274,53 @@ async fn figures(
     s.org(&h, &org).await?;
     let days = q.days.unwrap_or(30);
     Ok(Json(insights::figures(&s.records, &org, &id, days).await?))
+}
+
+async fn trusted(State(s): State<AppState>, Path((org, id)): One, h: HeaderMap) -> Answer {
+    let who = Who::of(&s, &h, &org).await?;
+    Ok(Json(trust::list(&s.records, &org, &who, &id).await?))
+}
+
+async fn trust_step(
+    State(s): State<AppState>,
+    Path((org, id)): One,
+    h: HeaderMap,
+    Json(w): Json<trust::Wanted>,
+) -> Answer {
+    let who = Who::of(&s, &h, &org).await?;
+    Ok(Json(trust::set(&s.records, &org, &who, &id, &w).await?))
+}
+
+async fn ideas(State(s): State<AppState>, Path((org, id)): One, h: HeaderMap) -> Answer {
+    s.org(&h, &org).await?;
+    Ok(Json(improve::list(&s.records, &org, &id).await?))
+}
+
+async fn ask_ideas(State(s): State<AppState>, Path((org, id)): One, h: HeaderMap) -> Answer {
+    let who = Who::of(&s, &h, &org).await?;
+    Ok(Json(improve::ask(&s.records, &org, &who, &id).await?))
+}
+
+async fn use_idea(
+    State(s): State<AppState>,
+    Path((org, id, idea)): Path<(String, String, String)>,
+    h: HeaderMap,
+) -> Answer {
+    let who = Who::of(&s, &h, &org).await?;
+    Ok(Json(
+        improve::apply(&s.records, &org, &who, &id, &idea).await?,
+    ))
+}
+
+async fn drop_idea(
+    State(s): State<AppState>,
+    Path((org, id, idea)): Path<(String, String, String)>,
+    h: HeaderMap,
+) -> Answer {
+    let who = Who::of(&s, &h, &org).await?;
+    Ok(Json(
+        improve::dismiss(&s.records, &org, &who, &id, &idea).await?,
+    ))
 }
 
 async fn dashboard(

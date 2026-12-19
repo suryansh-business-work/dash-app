@@ -6,6 +6,10 @@
 mod care;
 #[path = "mcp_company.rs"]
 mod company;
+#[path = "mcp_pay.rs"]
+mod pay;
+#[path = "mcp_reach.rs"]
+mod reach;
 
 use crate::routes::analytics;
 use crate::routes::desk::desk_overview;
@@ -23,7 +27,7 @@ use crate::routes::people::{
 };
 use crate::routes::shares;
 use crate::rules::input::{
-    Decision, ExitInput, HireInput, JobInput, LeaveAdjustInput, RehireInput, Said,
+    AccountInput, Decision, ExitInput, HireInput, JobInput, LeaveAdjustInput, RehireInput, Said,
 };
 use portal_engine::error::ApiError;
 use portal_engine::mcp::schemars::JsonSchema;
@@ -80,13 +84,15 @@ const RUN: [&str; 10] = [
     "releasedAt",
     "returnNote",
 ];
-const LINE: [&str; 10] = [
+const LINE: [&str; 12] = [
     "employee",
     "employeeName",
     "employeeCode",
     "department",
     "payableDays",
     "lopDays",
+    "payType",
+    "units",
     "held",
     "holdReason",
     "issues",
@@ -124,6 +130,9 @@ fn person_answer(answer: &Value) -> Value {
     let mut out = json!({ "employee": person(&answer["employee"]) });
     if let Some(n) = answer.get("handedOver") {
         out["handedOver"] = n.clone();
+    }
+    if let Some(asked) = answer.get("access") {
+        out["access"] = asked.clone();
     }
     out
 }
@@ -278,6 +287,9 @@ struct HireArgs {
     /// The candidate they were (a `candidates` id): their stage becomes hired and the two records are linked.
     #[serde(default)]
     candidate_id: Option<String>,
+    /// Ids of the portals to ask Admin for an account with. Omit when they have one or need none.
+    #[serde(default)]
+    portals: Vec<String>,
 }
 
 #[derive(Deserialize, JsonSchema)]
@@ -328,6 +340,9 @@ struct ExitArgs {
     /// Needed when people report to the leaver: the employee id of their next manager.
     #[serde(default)]
     hand_over_to: Option<String>,
+    /// true: ask Admin to remove their account on the last working day.
+    #[serde(default)]
+    remove_access: bool,
 }
 
 #[derive(Deserialize, JsonSchema)]
@@ -353,6 +368,9 @@ struct RehireArgs {
     probation_end_date: Option<String>,
     #[serde(default)]
     notice_period_days: Option<f64>,
+    /// true: ask Admin to give their access back.
+    #[serde(default)]
+    restore_access: bool,
 }
 
 #[derive(Deserialize, JsonSchema)]
@@ -446,6 +464,8 @@ pub fn tools(sealer: &Sealer) -> Vec<McpTool> {
     all.extend(payroll());
     all.extend(care::tools());
     all.extend(company::tools());
+    all.extend(pay::tools());
+    all.extend(reach::tools());
     all
 }
 
@@ -628,6 +648,10 @@ fn people(sealer: &Sealer) -> Vec<McpTool> {
                         probation_end_date: a.probation_end_date,
                         notice_period_days: a.notice_period_days,
                         candidate_id: a.candidate_id,
+                        account: (!a.portals.is_empty()).then(|| AccountInput {
+                            role: "member".into(),
+                            portals: a.portals,
+                        }),
                         ..HireInput::default()
                     };
                     hire_person(&call.state, &sealer, &call.org, &call.actor, &input)
@@ -674,6 +698,7 @@ fn people(sealer: &Sealer) -> Vec<McpTool> {
                     reason: a.exit_reason,
                     eligible_for_rehire: a.eligible_for_rehire,
                     hand_over_to: a.hand_over_to,
+                    remove_access: a.remove_access,
                 };
                 record_exit(&call.state, &call.org, &call.actor, &a.employee_id, &input)
                     .await
@@ -705,6 +730,7 @@ fn people(sealer: &Sealer) -> Vec<McpTool> {
                     probation_end_date: a.probation_end_date,
                     notice_period_days: a.notice_period_days,
                     reason: call.reason.clone().unwrap_or_default(),
+                    restore_access: a.restore_access,
                 };
                 rehire_person(&call.state, &call.org, &call.actor, &a.employee_id, &input)
                     .await

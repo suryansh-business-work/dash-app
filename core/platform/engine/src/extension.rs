@@ -9,6 +9,7 @@
 //! portal with an error naming it, like a bad MCP tool does.
 
 use crate::ai::PromptDef;
+use crate::boards::Board;
 use crate::def::PortalDef;
 use crate::error::ApiResult;
 use crate::events::Envelope;
@@ -194,6 +195,11 @@ pub trait Extension: Send + Sync + 'static {
         Vec::new()
     }
 
+    /// Dashboards next to the overview that can be shown on a TV and shared by a link ([`Board::new`]).
+    fn boards(self: Arc<Self>) -> Vec<Board> {
+        Vec::new()
+    }
+
     /// Image groups per record ([`MediaSpec::new`]), such as a lead's logos and images.
     fn media(&self) -> Vec<MediaSpec> {
         Vec::new()
@@ -213,6 +219,7 @@ pub struct Hooks {
     pub(crate) senders: Vec<SenderKind>,
     pub(crate) pages: Vec<PublicPage>,
     pub(crate) media: Vec<MediaSpec>,
+    pub(crate) boards: Vec<Board>,
     pub(crate) lookups: bool,
     pub(crate) definitions: bool,
 }
@@ -268,6 +275,7 @@ impl Hooks {
             senders: ext.clone().senders(),
             pages: ext.clone().public_pages(),
             media: ext.media(),
+            boards: ext.clone().boards(),
             lookups: ext.lookups(),
             definitions: ext.definitions(),
         };
@@ -281,6 +289,7 @@ impl Hooks {
         crate::geo::check(def, &hooks.geo)?;
         crate::sender::check(&hooks.senders)?;
         crate::links::check(&hooks.pages)?;
+        crate::boards::check(def, &hooks.boards)?;
         crate::media::check(def, &hooks.media)?;
         if !hooks.senders.is_empty() {
             hooks.schedules.push(crate::sender::schedule());

@@ -71,7 +71,7 @@ describe('the prompt library', () => {
     await userEvent.click(await screen.findByRole('button', { name: 'New prompt' }));
     await userEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Cancel' }));
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
-    await userEvent.click(screen.getByRole('button', { name: 'New prompt' }));
+    await userEvent.click(await screen.findByRole('button', { name: 'New prompt' }));
     const dialog = screen.getByRole('dialog', { name: 'New prompt' });
     // Only admins write the prompts AI features send.
     expect(within(dialog).queryByRole('combobox', { name: 'Who uses it' })).not.toBeInTheDocument();

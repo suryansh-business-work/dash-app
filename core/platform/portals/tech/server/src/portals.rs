@@ -34,7 +34,7 @@ async fn ask(client: &reqwest::Client, id: &str, name: &str, base: &str) -> Valu
                 } else {
                     "ok"
                 });
-                for key in ["database", "events", "cache"] {
+                for key in ["database", "events", "cache", "mode"] {
                     row[key] = said[key].clone();
                 }
             } else {

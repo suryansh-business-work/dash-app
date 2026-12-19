@@ -7,15 +7,24 @@ import Typography from '@mui/material/Typography';
 import { useState } from 'react';
 import { analyticsApi, type BoardAnswer } from './api.ts';
 import { ExportButton, type ExportWhat } from './Exports.tsx';
+import { when } from './format.ts';
 import { BoardFrames } from './Frames.tsx';
 import { PeriodNotes } from './Notes.tsx';
 import { PeriodBar, usePeriod } from './Period.tsx';
 import { Loaded, Records } from './Shared.tsx';
 
-type Props = Readonly<{ title: string; area: ExportWhat | 'testing'; description: string; extra?: string; empty: string }>;
+type Props = Readonly<{
+  title: string;
+  area: ExportWhat | 'testing';
+  description: string;
+  extra?: string;
+  empty: string;
+  /** Its numbers are what other portals told: the page says since when. */
+  told?: boolean;
+}>;
 
 /** A business dashboard over a period, compared with the one before or last year's. */
-function Dashboard({ title, area, description, extra = '', empty }: Props) {
+export function Dashboard({ title, area, description, extra = '', empty, told = false }: Props) {
   const { org } = usePortal();
   const { period, setPeriod, query } = usePeriod();
   const state = useApi<BoardAnswer>(`${analyticsApi(org.slug, `board/${area}`)}?${query}${extra}`);
@@ -34,6 +43,7 @@ function Dashboard({ title, area, description, extra = '', empty }: Props) {
       <Loaded state={state}>
         {(d) => (
           <Stack spacing={2}>
+            {told && <Alert severity="info">{d.since ? `Counted since ${when(d.since)}, when Analytics first heard of it. Nothing older is known, and a period is compared only with one that was counted whole.` : 'Nothing was told yet. Numbers appear here as soon as something new is saved in that portal; what it held before is not known.'}</Alert>}
             {d.board.tiles.every((t) => !t.value && !t.previous) && <Typography variant="body2" color="text.secondary">{empty}</Typography>}
             <BoardFrames page={area} title={title} board={d.board} compare={d.window.compare} query={query} onTarget={state.reload} />
             {area !== 'testing' && <PeriodNotes query={query} />}

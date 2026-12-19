@@ -49,8 +49,16 @@ describe('Reports', () => {
     expect(dialog.getByLabelText('Collected')).toHaveTextContent('No data yet');
     expect(dialog.getByText(/^For the board · The last 30 days, made/)).toBeInTheDocument();
     expect(dialog.getAllByRole('button', { name: 'Export' })).toHaveLength(2);
+    expect(dialog.queryByText(/^Not open to you/)).not.toBeInTheDocument();
     await userEvent.click(dialog.getByRole('button', { name: 'Close' }));
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+  });
+
+  it('names the dashboards in it that are closed to the viewer', async () => {
+    mockApi({ ...routes, [`GET ${API}/reports/r1`]: { ...opened, closed: ['Revenue', 'People'] } });
+    show(<Reports title="Reports" />, member);
+    await userEvent.click((await table()).getByRole('button', { name: 'Open Board pack' }));
+    expect(await screen.findByText(/^Not open to you: Revenue, People\./)).toBeInTheDocument();
   });
 
   it('sends a report after asking, and says when that fails', async () => {

@@ -318,7 +318,7 @@ describe('Discoveries panel', () => {
       fireEvent.click(screen.getByRole('button', { name: 'Discover leads' }));
       fireEvent.click(within(screen.getByRole('dialog', { name: 'Discover leads' })).getByRole('button', { name: 'Cancel' }));
       await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
-      fireEvent.click(screen.getByRole('button', { name: 'Discover leads' }));
+      fireEvent.click(await screen.findByRole('button', { name: 'Discover leads' }));
       const dialog = screen.getByRole('dialog', { name: 'Discover leads' });
       fireEvent.change(within(dialog).getByRole('combobox', { name: 'City' }), { target: { value: 'Pune' } });
       fireEvent.click(within(dialog).getByRole('button', { name: 'Start discovery' }));
@@ -375,7 +375,7 @@ describe('Review queue extras', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Add to CRM' }));
     await userEvent.click(within(await screen.findByRole('dialog', { name: 'Add 2 candidates to the CRM?' })).getByRole('button', { name: 'Cancel' }));
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
-    await userEvent.click(screen.getByRole('button', { name: 'Add to CRM' }));
+    await userEvent.click(await screen.findByRole('button', { name: 'Add to CRM' }));
     await userEvent.click(within(await screen.findByRole('dialog', { name: 'Add 2 candidates to the CRM?' })).getByRole('button', { name: 'Add 2 to CRM' }));
     await waitFor(() => expect(api.to(`POST ${R}/approve`)).toHaveLength(1));
     expect(api.to(`POST ${R}/approve`)[0]?.body).toEqual({ ids: ['c1', 'c2'], allowUnqualified: false, note: '' });
@@ -385,7 +385,7 @@ describe('Review queue extras', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Reject' }));
     await userEvent.click(within(await screen.findByRole('dialog', { name: 'Reject 2 candidates?' })).getByRole('button', { name: 'Cancel' }));
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
-    await userEvent.click(screen.getByRole('button', { name: 'Reject' }));
+    await userEvent.click(await screen.findByRole('button', { name: 'Reject' }));
     await userEvent.click(within(await screen.findByRole('dialog', { name: 'Reject 2 candidates?' })).getByRole('button', { name: 'Reject 2' }));
     await waitFor(() => expect(api.to(`POST ${R}/reject`)).toHaveLength(1));
     expect(await screen.findByText('1 candidates rejected.')).toBeInTheDocument();
@@ -401,7 +401,7 @@ describe('Review queue extras', () => {
     await userEvent.click(await screen.findByRole('button', { name: 'Add candidate' }));
     await userEvent.click(within(screen.getByRole('dialog', { name: 'Add candidate' })).getByRole('button', { name: 'Cancel' }));
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
-    await userEvent.click(screen.getByRole('button', { name: 'Add candidate' }));
+    await userEvent.click(await screen.findByRole('button', { name: 'Add candidate' }));
     const dialog = screen.getByRole('dialog', { name: 'Add candidate' });
     const fill = (label: string, value: string) => fireEvent.change(within(dialog).getByRole('textbox', { name: label }), { target: { value } });
     fill('Name', 'Red Cafe');

@@ -3,16 +3,19 @@
  *
  *   <script defer src="https://<portal>/tracker.js" data-key="pak_…"></script>
  *
- * Counts page views (also in single-page apps), clicks, rage clicks, script errors and time in front, with where the
- * visit came from. No cookie is set and nothing is read from form fields. A browser that sends Do Not Track or Global
+ * Counts page views (also in single-page apps), clicks and where on the page they were, how far a page is scrolled, rage
+ * clicks, script errors and time in front, with where the visit came from. No cookie is set and nothing is read from form fields. A browser that sends Do Not Track or Global
  * Privacy Control is never tracked; with data-consent="required" nothing is stored or sent before
  * dashapp.consent(true).
  *
  *   dashapp.track('purchase', { value: 499 })   an event of your own (snake_case)
  *   dashapp.identify('customer-17')             who signed in; dashapp.reset() when they sign out
+ *   dashapp.identify('customer-17', { name, email, phone })   the same, when your organization keeps names
  *   dashapp.consent(true)                       the visitor agreed; false forgets them and stops
  *
- * data-track="buy-button" names an element, data-private on an element keeps its clicks out.
+ * data-track="buy-button" names an element, data-private on an element keeps its clicks out. data-version="2.1.0" on the
+ * tag tells the version of your site. A Google tag set for this website in the portal is loaded too, after the same
+ * consent.
  */
 (function () {
   'use strict';
@@ -23,6 +26,8 @@
 
   var ENDPOINT = script.getAttribute('data-endpoint') || new URL('/api/analytics/ingest', script.src).href;
   var ASKS = script.getAttribute('data-consent') === 'required';
+  var VERSION = (script.getAttribute('data-version') || '').slice(0, 40);
+  var HOUR_MS = 60 * 60 * 1000;
   var IDLE_MS = 30 * 60 * 1000;
   var SEND_MS = 5000;
   var RETRY_MS = 30000;
@@ -106,6 +111,8 @@
   var waiting = [];
   var timer = null;
   var sending = false;
+  // What was already told about who signed in.
+  var told = null;
 
   function plan(ms) {
     if (!timer) timer = setTimeout(function () { timer = null; send(); }, ms);
@@ -120,6 +127,8 @@
     var batch = waiting.splice(0, n);
     var body = { deviceId: first.device, context: first.visit.context, events: batch.map(function (w) { return w.event; }) };
     if (first.user) body.userId = first.user;
+    var person = first.user && first.person !== told ? first.person : null;
+    if (person) body.person = JSON.parse(person);
     sending = true;
     fetch(ENDPOINT, {
       method: 'POST', mode: 'cors', credentials: 'omit', keepalive: true,
@@ -131,7 +140,10 @@
       sending = false;
       // Every event has its own id, so one that did arrive is not counted twice.
       if (again) { waiting = batch.concat(waiting).slice(0, MAX_WAITING); plan(RETRY_MS); }
-      else if (waiting.length) send();
+      else {
+        if (person) told = person;
+        if (waiting.length) send();
+      }
     });
   }
 
@@ -143,8 +155,9 @@
       platform: /Mobi/.test(navigator.userAgent) ? 'mweb' : 'web',
       screenName: screen, path: location.pathname.slice(0, 600), title: document.title.slice(0, 180),
     };
+    if (VERSION) event.appVersion = VERSION;
     Object.keys(fields || {}).forEach(function (k) { if (fields[k] !== undefined && fields[k] !== '') event[k] = fields[k]; });
-    if (waiting.length < MAX_WAITING) waiting.push({ event: event, visit: s, device: visitor(), user: read('user') });
+    if (waiting.length < MAX_WAITING) waiting.push({ event: event, visit: s, device: visitor(), user: read('user'), person: read('person') });
     if (waiting.length >= BATCH) send(); else plan(SEND_MS);
   }
 
@@ -160,37 +173,62 @@
     return Math.max(0, Math.round(ms));
   }
 
+  /** Part of a whole in percent, with one decimal, between 0 and 100. */
+  function share(part, whole) { return Math.round(Math.min(1, Math.max(0, part / whole)) * 1000) / 10; }
+
+  // The furthest down this page was seen, in percent of its height.
+  var seen = 0;
+  function look() {
+    var height = document.documentElement.scrollHeight;
+    if (height) seen = Math.max(seen, share(window.scrollY + window.innerHeight, height));
+  }
+  addEventListener('scroll', look, { passive: true });
+  function depth() { return seen ? { scroll_depth: seen } : undefined; }
+
   function page() {
     var next = location.pathname.slice(0, 120);
     if (next === screen) return;
     var before = screen;
     var ms = spent();
     screen = next;
-    add('screen_view', before ? { previousScreen: before, durationMs: ms } : {}, !before);
+    add('screen_view', before ? { previousScreen: before, durationMs: ms, properties: depth() } : {}, !before);
+    seen = 0;
   }
 
   ['pushState', 'replaceState'].forEach(function (name) {
     var original = history[name];
     history[name] = function () {
+      // Before the app draws the next page over this one.
+      look();
       var out = original.apply(this, arguments);
       // The app sets the new title right after the address.
       setTimeout(page, 0);
       return out;
     };
   });
-  addEventListener('popstate', function () { setTimeout(page, 0); });
+  addEventListener('popstate', function () { look(); setTimeout(page, 0); });
 
   document.addEventListener('visibilitychange', function () {
     if (document.visibilityState === 'hidden') {
-      add('app_background', { durationMs: spent() });
+      look();
+      add('app_background', { durationMs: spent(), properties: depth() });
       send();
     } else {
       since = Date.now();
     }
   });
   addEventListener('pagehide', send);
+  // Somebody put the website on their phone or computer as an app.
+  addEventListener('appinstalled', function () { add('app_install'); });
 
   // ---- Clicks and errors ----
+
+  /** Where on the whole page a click was, in percent from its left and top; a click by keyboard has no place. */
+  function place(e) {
+    var root = document.documentElement;
+    if ((!e.clientX && !e.clientY) || !root.scrollWidth || !root.scrollHeight) return undefined;
+    return { click_x: share(e.clientX + window.scrollX, root.scrollWidth), click_y: share(e.clientY + window.scrollY, root.scrollHeight) };
+  }
 
   var last = { el: null, at: 0, times: 0 };
   document.addEventListener('click', function (e) {
@@ -202,6 +240,7 @@
       elementType: el.tagName.toLowerCase(),
       elementName: (el.getAttribute('aria-label') || el.textContent || '').trim().replace(/\s+/g, ' ').slice(0, 80),
       targetHref: href,
+      properties: place(e),
     };
     add('element_click', fields);
     var now = Date.now();
@@ -221,11 +260,44 @@
   });
   addEventListener('unhandledrejection', function (e) { failed(e.reason, 'promise'); });
 
+  // ---- The Google tag the organization set for this website ----
+
+  var googleTag = '';
+  function load(tag) {
+    if (!/^(G|GT|AW)-[A-Z0-9]{4,20}$/.test(tag || '') || !allowed()) return;
+    googleTag = tag;
+    window['ga-disable-' + tag] = false;
+    // The page loads it by itself, or it was loaded before.
+    if (document.querySelector('script[src*="googletagmanager.com"][src*="' + tag + '"]')) return;
+    window.dataLayer = window.dataLayer || [];
+    window.gtag = window.gtag || function () { window.dataLayer.push(arguments); };
+    window.gtag('js', new Date());
+    window.gtag('config', tag);
+    var el = document.createElement('script');
+    el.async = true;
+    el.src = 'https://www.googletagmanager.com/gtag/js?id=' + tag;
+    document.head.appendChild(el);
+  }
+  function google() {
+    if (!allowed()) return;
+    var kept = null;
+    try { kept = JSON.parse(read('site')); } catch { /* Not ours: asked again. */ }
+    if (kept && Date.now() - kept.at < HOUR_MS) { load(kept.tag); return; }
+    fetch(new URL('site', ENDPOINT).href, { mode: 'cors', credentials: 'omit', headers: { 'x-analytics-key': key } }).then(function (res) {
+      return res.ok ? res.json() : {};
+    }).then(function (site) {
+      if (!allowed()) return;
+      write('site', JSON.stringify({ at: Date.now(), tag: site.googleTag || '' }));
+      load(site.googleTag);
+    }).catch(function () { /* Without it, tracking goes on. */ });
+  }
+
   // ---- What the website may call ----
 
   function forget() {
     waiting = [];
-    ['visitor', 'session', 'user'].forEach(function (name) { write(name, null); });
+    told = null;
+    ['visitor', 'session', 'user', 'person'].forEach(function (name) { write(name, null); });
   }
 
   window.dashapp = {
@@ -233,14 +305,30 @@
       if (/^[a-z][a-z0-9_]{1,63}$/.test(name)) add(name, { properties: properties || {} });
       else console.warn('dashapp.track: event names are snake_case, like "purchase".');
     },
-    identify: function (user) { if (allowed() && user) write('user', String(user).slice(0, 120)); },
+    identify: function (user, who) {
+      if (!allowed() || !user) return;
+      var person = {};
+      [['name', 120], ['email', 254], ['phone', 40]].forEach(function (f) {
+        var value = who && who[f[0]] ? String(who[f[0]]).trim().slice(0, f[1]) : '';
+        if (value) person[f[0]] = value;
+      });
+      write('user', String(user).slice(0, 120));
+      write('person', Object.keys(person).length ? JSON.stringify(person) : null);
+    },
     reset: function () { send(); forget(); },
     consent: function (yes) {
       write('consent', yes ? 'yes' : 'no');
-      if (!yes) { forget(); return; }
+      if (!yes) {
+        forget();
+        write('site', null);
+        if (googleTag) window['ga-disable-' + googleTag] = true;
+        return;
+      }
       screen = '';
       page();
+      google();
     },
   };
   page();
+  google();
 })();

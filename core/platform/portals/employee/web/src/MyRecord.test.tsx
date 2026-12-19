@@ -9,9 +9,13 @@ const page = () => renderPage(<MyRecord title="My record" />, { definition, sess
 
 describe('My record', () => {
   it('shows the job, contact, salary account and leave balances', async () => {
-    mockApi({ [`GET ${ME}`]: meAnswer() });
+    const all = { policies: [{ id: 'a', waits: true }, { id: 'b', waits: false, acceptedAt: '2026-11-02T09:00:00.000Z' }, { id: 'c', waits: false }], papers: [{ id: 'd', status: 'sent' }, { id: 'e', status: 'opened' }, { id: 'f', status: 'signed' }] };
+    mockApi({ [`GET ${ME}`]: meAnswer(), [`GET ${ME}/policies`]: all });
     page();
     expect(await screen.findByRole('heading', { name: 'Asha Rao' })).toBeInTheDocument();
+    expect((await screen.findByText('Policies to accept')).parentElement).toHaveTextContent('Policies to accept1');
+    expect(screen.getByText('Papers to sign').parentElement).toHaveTextContent('Papers to sign2');
+    expect(screen.getByRole('link', { name: 'Open' })).toHaveAttribute('href', '/o/acme/policies');
     expect(screen.getByText('EMP-0042')).toBeInTheDocument();
     expect(screen.getByText('••••9012')).toBeInTheDocument();
     expect(screen.getByRole('table', { name: 'Leave balances' })).toHaveTextContent('Casual8');

@@ -1,7 +1,8 @@
 /**
  * Approvals: requests from people and portals waiting for an owner or admin. Anyone may ask and take back what still
  * waits. Open one to read its details and approve or deny it; a denial needs a reason. Nobody decides their own
- * request, and a request is decided once.
+ * request, and a request is decided once. A request of another portal can name a change of access: approving it makes
+ * that change on its day, and until then an owner or admin can take it back.
  */
 import {
   fileUrl, formatDate, formatDateTime, FormDialog, FormField, FormRecordInput, FormText, KeyValues, ModuleDataTable, notifySuccess, recordSchema, SectionHeader, StatusChip,
@@ -15,9 +16,10 @@ import ToggleButton from '@mui/material/ToggleButton';
 import ToggleButtonGroup from '@mui/material/ToggleButtonGroup';
 import Typography from '@mui/material/Typography';
 import { useMemo, useRef, useState } from 'react';
-import { decideApproval, details, files, list, pageIn, raiseApproval, str, withdrawApproval, type Decision } from './api.ts';
+import { cancelAccess, decideApproval, details, files, list, pageIn, raiseApproval, str, withdrawApproval, type Decision } from './api.ts';
 import { useManager } from './common.tsx';
-import { useModule, usePortalNames } from './people.tsx';
+import { WhyDialog } from './MemberDialogs.tsx';
+import { roleLabel, useModule, usePortalNames } from './people.tsx';
 import { decisionSchema } from './schemas.ts';
 
 const STATUS: Record<string, { label: string; tone: Tone }> = {
@@ -25,6 +27,15 @@ const STATUS: Record<string, { label: string; tone: Tone }> = {
   approved: { label: 'Approved', tone: 'good' },
   denied: { label: 'Denied', tone: 'bad' },
   withdrawn: { label: 'Taken back', tone: 'neutral' },
+};
+
+/** What became of an approved change of access, in words and as the colour of the note. */
+const CHANGE: Record<string, { text: (day: string) => string; severity: 'info' | 'success' | 'warning' }> = {
+  planned: { text: (day) => (day ? `Their access changes on ${day}.` : 'Their access changes in a few minutes.'), severity: 'info' },
+  asked: { text: () => 'Their access is being changed.', severity: 'info' },
+  done: { text: () => 'Their access was changed.', severity: 'success' },
+  refused: { text: () => 'Their access was not changed.', severity: 'warning' },
+  cancelled: { text: () => 'This change was taken back. Their access stays as it is.', severity: 'warning' },
 };
 
 const askedBy = (r: PortalRecord) => str(r.values.requestedBy) || r.createdBy;
@@ -123,7 +134,9 @@ function RequestDialog({ onClose, onDone }: Readonly<{ onClose: () => void; onDo
 export function ReviewDialog({ approval, canDecide, onClose, onDone }: Readonly<{ approval: PortalRecord; canDecide: boolean; onClose: () => void; onDone: () => void }>) {
   const { org, session } = usePortal();
   const types = useChoices('approvals', 'type');
+  const changes = useChoices('approvals', 'accessAction');
   const portalNames = usePortalNames();
+  const [takingBack, setTakingBack] = useState(false);
   const form = useSchemaForm(decisionSchema, {
     defaultValues: { decision: 'approve', notes: '' },
     onSubmit: async ({ decision, notes }) => {
@@ -134,7 +147,12 @@ export function ReviewDialog({ approval, canDecide, onClose, onDone }: Readonly<
   const deny = form.watch('decision') === 'deny';
   const v = approval.values;
   const pending = (str(v.status) || 'pending') === 'pending';
-  const own = str(v.requestedBy).toLowerCase() === session.user.email.toLowerCase();
+  const me = session.user.email.toLowerCase();
+  const own = str(v.requestedBy).toLowerCase() === me;
+  const changing = str(v.accessAction) !== '';
+  const aboutMe = changing && str(v.subjectEmail).toLowerCase() === me;
+  const day = str(v.dueDate) && formatDate(str(v.dueDate));
+  const change = CHANGE[str(v.accessStatus)];
   const lines = details(v.details);
   const attachments = files(v.attachment);
   const portal = session.apps.find((a) => a.id === v.sourcePortal);
@@ -148,7 +166,12 @@ export function ReviewDialog({ approval, canDecide, onClose, onDone }: Readonly<
   if (str(v.sourcePortal)) facts.push(['From portal', portalNames([str(v.sourcePortal)])]);
   if (str(v.subjectName) || str(v.subjectEmail)) facts.push(['About', [str(v.subjectName), str(v.subjectEmail)].filter(Boolean).join(' · ')]);
   if (list(v.portals).length > 0) facts.push(['Portals asked for', portalNames(list(v.portals))]);
-  if (str(v.dueDate)) facts.push(['Due', formatDate(str(v.dueDate))]);
+  if (changing) {
+    facts.push(['Change of access', changes.label(v.accessAction)]);
+    if (str(v.accessRole)) facts.push(['Role they get', roleLabel(str(v.accessRole))]);
+    if (list(v.accessPortals).length > 0) facts.push(['Portals they get', portalNames(list(v.accessPortals))]);
+    facts.push(['Happens', day || 'As soon as it is approved']);
+  } else if (day) facts.push(['Due', day]);
   if (!pending) {
     if (str(v.reviewedBy)) facts.push(['Reviewed by', str(v.reviewedBy)]);
     if (str(v.reviewedAt)) facts.push(['Reviewed on', formatDateTime(str(v.reviewedAt))]);
@@ -169,8 +192,24 @@ export function ReviewDialog({ approval, canDecide, onClose, onDone }: Readonly<
         </Stack>
       )}
       {!pending && str(v.reviewNotes) && <Alert severity={v.status === 'denied' ? 'warning' : 'success'}>{str(v.reviewNotes)}</Alert>}
+      {change && <Alert severity={change.severity}>{[change.text(day), str(v.accessAnswer)].filter(Boolean).join(' ')}</Alert>}
     </>
   );
+
+  if (takingBack) {
+    return (
+      <WhyDialog
+        title="Take back this change"
+        description={`The access of ${str(v.subjectEmail)} stays as it is. The request stays approved.`}
+        submitLabel="Take it back"
+        danger
+        done="Change taken back."
+        onSubmit={(reason) => cancelAccess(org.slug, approval.id, reason)}
+        onClose={() => setTakingBack(false)}
+        onDone={onDone}
+      />
+    );
+  }
 
   if (pending && own) {
     return (
@@ -192,8 +231,16 @@ export function ReviewDialog({ approval, canDecide, onClose, onDone }: Readonly<
     );
   }
 
-  if (!pending || !canDecide) {
-    return <FormDialog title={str(v.title)} submitLabel="Close" onClose={onClose} onSubmit={onClose}>{body}</FormDialog>;
+  if (!pending || !canDecide || aboutMe) {
+    return (
+      <FormDialog title={str(v.title)} submitLabel="Close" onClose={onClose} onSubmit={onClose}>
+        {body}
+        {pending && aboutMe && <Alert severity="info">This request is about your own access. Another owner or admin has to decide it.</Alert>}
+        {canDecide && !aboutMe && v.accessStatus === 'planned' && (
+          <Button variant="outlined" color="inherit" onClick={() => setTakingBack(true)} sx={{ alignSelf: 'flex-start', minHeight: 44 }}>Take this change back</Button>
+        )}
+      </FormDialog>
+    );
   }
 
   return (
@@ -206,6 +253,7 @@ export function ReviewDialog({ approval, canDecide, onClose, onDone }: Readonly<
       onClose={onClose}
     >
       {body}
+      {changing && <Alert severity="info">{day ? `When you approve it, their access changes on ${day}.` : 'When you approve it, their access changes right away.'}</Alert>}
       <FormField<Decision> name="decision">
         {({ value, onChange }) => (
           <ToggleButtonGroup exclusive value={value} onChange={(_, d: Decision | null) => d && onChange(d)} aria-label="Decision">

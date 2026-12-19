@@ -49,6 +49,11 @@ export const tryVisit = (org: string, body: object) => request<Visit>(`${orgApi(
 const post = (path: string) => request<WebCampaign>(path, { method: 'POST', body: {} });
 export const saveCampaign = (org: string, old: WebCampaign | null, campaign: CampaignInput) =>
   request<WebCampaign>(old ? campaignPath(org, old.id) : campaignsPath(org), { method: old ? 'PUT' : 'POST', body: { campaign, rev: old?.rev } });
+/** Sends a draft to the approval queue. */
+export const askCampaign = (org: string, id: string, reviewer: string, note: string) =>
+  request<WebCampaign>(`${campaignPath(org, id)}/ask`, { method: 'POST', body: { reviewer, note } });
+/** What the state is called elsewhere in Marketing. */
+export const shownState = (state: string) => (state === 'waiting' ? 'pending-approval' : state);
 /** start, pause, stop, copy, remove, test, `winner/a` or `versions/<id>`. */
 export const act = (org: string, id: string, action: string) => post(`${campaignPath(org, id)}/${action}`);
 /** done, open or remove. */

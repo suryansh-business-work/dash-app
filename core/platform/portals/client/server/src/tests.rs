@@ -9,6 +9,8 @@ use portal_engine::testing::{Harness, member_event, org_event, sso};
 use serde_json::{Value, json};
 use std::sync::Arc;
 
+mod partners;
+
 const DEFINITION: &str = include_str!("../../portal.json");
 const ORG: &str = "acme";
 

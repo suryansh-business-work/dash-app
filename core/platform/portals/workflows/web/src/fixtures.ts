@@ -68,7 +68,7 @@ export const run = (id: string, over: Partial<RunLine> = {}): RunLine => ({
 
 export const stepRow = (node: string, over: Partial<StepRow> = {}): StepRow => ({
   id: `s-${node}`, key: node, path: '', node, kind: 'send_message', title: 'Tell sales', status: 'succeeded', input: null, output: null, exit: 'next', error: '', wait: null,
-  wakeAt: null, attempt: 1, tokens: 0, changed: null, startedAt: '2026-12-02T10:00:00Z', finishedAt: '2026-12-02T10:00:01.5Z', ...over,
+  wakeAt: null, attempt: 1, tokens: 0, changed: null, startedAt: '2026-12-02T10:00:00Z', finishedAt: '2026-12-02T10:00:01.5Z', log: [], ...over,
 });
 
 export const question = (id: string, over: Partial<Question> = {}): Question => ({

@@ -94,7 +94,7 @@ describe('Contracts', () => {
     await userEvent.click(await screen.findByRole('button', { name: 'New contract' }));
     await userEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Cancel' }));
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
-    await userEvent.click(screen.getByRole('button', { name: 'New contract' }));
+    await userEvent.click(await screen.findByRole('button', { name: 'New contract' }));
     const form = screen.getByRole('dialog');
     fireEvent.change(within(form).getByLabelText('Title'), { target: { value: 'Office lease' } });
     await userEvent.click(within(form).getByText('Other'));

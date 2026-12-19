@@ -29,15 +29,7 @@ export const standardTitleSchema = z
   .max(60, 'Use 60 characters or fewer')
   .regex(/^\p{L}[\p{L}\p{N} /&-]*$/u, 'Use letters, numbers, spaces, slashes, ampersands or hyphens');
 
-/** Converts a display name to a lowercase, hyphen-separated folder name. */
-export function toSlug(displayName: string): string {
-  const words = displayName
-    .normalize('NFKD')
-    .replaceAll(/[̀-ͯ]/g, '')
-    .toLowerCase()
-    .split(/[^a-z0-9]/);
-  return words.filter(Boolean).join('-');
-}
+export { toSlug } from './slug.ts';
 
 export function assertUsableSlug(slug: string): string {
   if (!slug) throw new HttpError(400, 'The name must contain at least one letter or number');

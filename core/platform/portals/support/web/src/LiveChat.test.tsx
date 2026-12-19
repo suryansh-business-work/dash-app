@@ -66,7 +66,7 @@ describe('Live chat', () => {
     expect(text).toHaveAttribute('href', `${API}/chats/h1/transcript?format=txt`);
     fireEvent.click(text);
     await waitFor(() => expect(screen.queryByRole('menu')).not.toBeInTheDocument());
-    await userEvent.click(screen.getByRole('button', { name: 'Pick up' }));
+    await userEvent.click(await screen.findByRole('button', { name: 'Pick up' }));
     await waitFor(() => expect(screen.queryByRole('button', { name: 'Pick up' })).not.toBeInTheDocument());
     await userEvent.click(screen.getByRole('button', { name: 'Make a ticket' }));
     expect(await screen.findByText('Followed up as a ticket (ST-T9T9T9).')).toBeInTheDocument();
@@ -163,7 +163,7 @@ describe('Live chat', () => {
     await userEvent.click(await screen.findByRole('button', { name: 'Reopen' }));
     await userEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Cancel' }));
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
-    await userEvent.click(screen.getByRole('button', { name: 'Reopen' }));
+    await userEvent.click(await screen.findByRole('button', { name: 'Reopen' }));
     await userEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Reopen' }));
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
     expect(screen.getByRole('button', { name: 'Close' })).toBeInTheDocument();
@@ -279,7 +279,7 @@ describe('Live chat', () => {
     await userEvent.click(await screen.findByRole('button', { name: 'Visitor' }));
     await userEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Cancel' }));
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
-    await userEvent.click(screen.getByRole('button', { name: 'Visitor' }));
+    await userEvent.click(await screen.findByRole('button', { name: 'Visitor' }));
     const dialog = within(screen.getByRole('dialog', { name: 'Who is this visitor?' }));
     fireEvent.change(dialog.getByLabelText('Name'), { target: { value: '' } });
     fireEvent.change(dialog.getByLabelText('Email'), { target: { value: 'neha@example.com' } });

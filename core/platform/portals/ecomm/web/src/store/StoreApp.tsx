@@ -6,8 +6,11 @@ import { useEffect, useState } from 'react';
 import { BrowserRouter, Route, Routes, useLocation, useSearchParams } from 'react-router-dom';
 import { AccountPage } from './AccountPage.tsx';
 import { shopApi, ShopContext, useStore, type Account, type Facts } from './api.ts';
+import { useBag } from './bag.ts';
+import { CartDrawer } from './CartDrawer.tsx';
 import { CartPage } from './CartPage.tsx';
 import { CheckoutPage } from './CheckoutPage.tsx';
+import { DealsPage } from './DealsPage.tsx';
 import { useKeepCart } from './forms.tsx';
 import { Footer, Header } from './Frame.tsx';
 import { GiftCardPage } from './GiftCardPage.tsx';
@@ -30,7 +33,7 @@ function ToTop() {
   return null;
 }
 
-/** Remembers the friend whose link was followed, and keeps the cart of who is signed in for a reminder. */
+/** Remembers the friend whose link was followed, and keeps the cart of who is signed in, for a reminder and their other devices. */
 function Quietly() {
   const { setFriend, account } = useStore();
   const [query] = useSearchParams();
@@ -38,6 +41,7 @@ function Quietly() {
   // The code stays after the address changes; it is kept once.
   useEffect(() => { if (code && /^[a-z0-9]{4,20}$/i.test(code)) setFriend(code.toUpperCase()); }, [code]);
   useKeepCart(account?.email ?? '');
+  useBag();
   return null;
 }
 
@@ -46,8 +50,9 @@ function Open({ org, api, facts }: Readonly<{ org: string; api: string; facts: F
   const mine = useApi<{ account: Account | null }>(facts.accountsOn ? `${api}/account` : null);
   // What a form answered is newer than what was read when the page opened.
   const [changed, setAccount] = useState<Account | null>();
+  const [cartOpen, openCart] = useState(false);
   const shop = {
-    ...stored, org, api, facts, setAccount,
+    ...stored, org, api, facts, setAccount, cartOpen, openCart,
     account: changed === undefined ? mine.data?.account ?? null : changed,
     asking: mine.loading && changed === undefined,
     money: (amount: number) => formatMoney(amount, facts.currency),
@@ -67,6 +72,7 @@ function Open({ org, api, facts }: Readonly<{ org: string; api: string; facts: F
             <Routes>
               <Route path="/" element={<HomePage />} />
               <Route path="/shop" element={<ListPage />} />
+              <Route path="/deals" element={<DealsPage />} />
               <Route path="/item/:slug" element={<ItemPage />} />
               <Route path="/cart" element={<CartPage />} />
               <Route path="/checkout" element={<CheckoutPage />} />
@@ -80,6 +86,7 @@ function Open({ org, api, facts }: Readonly<{ org: string; api: string; facts: F
           </Box>
           <Footer />
           <Nudge />
+          <CartDrawer />
         </Box>
       </BrowserRouter>
     </ShopContext.Provider>

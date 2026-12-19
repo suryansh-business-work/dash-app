@@ -1,23 +1,9 @@
-/** Shared by the server and the account pages. Depends only on Zod so the browser can import it. */
+/** The server's checks of the account pages. The web forms check the same with Yup (src/forms/account.ts; parity.test.ts there compares). */
 import { z } from 'zod';
 import { dobSchema, emailSchema } from '../authSchemas.ts';
+import { CHANNELS, MAX_DELETION_DAYS, METHODS, RULES } from './constants.ts';
 
-/** How a person proves the second step: their app, a code sent to them, or one of their recovery codes. */
-export const METHODS = ['app', 'message', 'recovery'] as const;
-export type Method = (typeof METHODS)[number];
-
-/** Where sign-in codes can be sent. */
-export const CHANNELS = ['email', 'sms'] as const;
-export type Channel = (typeof CHANNELS)[number];
-export const CHANNEL_NAMES: Record<Channel, string> = { email: 'Email', sms: 'Text message' };
-
-/** What an organization asks of its people: nothing, any second step, or an authenticator app. */
-export const RULES = ['off', 'any', 'app'] as const;
-export type Rule = (typeof RULES)[number];
-
-export const CODE_MINUTES = 10;
-export const CHALLENGE_MINUTES = 10;
-export const RECOVERY_CODES = 10;
+export * from './constants.ts';
 
 const token = z.string().min(1, 'Start again').max(100);
 /** Six digits, also when they are typed or pasted in two groups. */
@@ -48,7 +34,6 @@ export const deletionSchema = proofSchema.extend({ confirmEmail: z.string().trim
 export const resetSchema = proofSchema.extend({ email: emailSchema, reason });
 
 const age = z.number('Enter a number').int('Use whole years').min(0).max(120, 'Use 120 or less');
-export const MAX_DELETION_DAYS = 90;
 const link = z.string().trim().max(300, 'Use 300 characters or fewer').refine((value) => value === '' || (URL.canParse(value) && new URL(value).protocol === 'https:'), 'Use a link that starts with https://');
 
 export const orgSecuritySchema = z.object({ twoFactor: z.enum(RULES), minAge: age, version: z.number().int().min(0) });

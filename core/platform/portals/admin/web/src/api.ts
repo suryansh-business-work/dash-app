@@ -89,6 +89,10 @@ export const raiseApproval = (org: string, values: RecordValues) => request<Port
 export const withdrawApproval = (org: string, approval: PortalRecord) =>
   request<PortalRecord>(`${adminApi(org)}/approvals/${encodeURIComponent(approval.id)}/withdraw`, { method: 'POST', body: { version: approval.version } });
 
+/** Takes back a change of access that was approved for a later day. */
+export const cancelAccess = (org: string, id: string, reason: string) =>
+  request<PortalRecord>(`${adminApi(org)}/approvals/${encodeURIComponent(id)}/cancel-access`, { method: 'POST', body: { reason } });
+
 /** `Label: value` lines of a request's details, in order; a line without a colon is a value with no label. */
 export function details(raw: unknown): Array<[string, string]> {
   return str(raw)
@@ -132,6 +136,20 @@ export const memberHistoryPath = (org: string, email: string) => `${memberPath(o
 /** The days of the last year someone used DashApp (`YYYY-MM-DD`, oldest first). */
 export type Year = { from: string; to: string; days: string[] };
 export const activityPath = (org: string, email: string) => `${memberPath(org, email)}/activity`;
+/** Points given to someone or taken from them. `was`: what it was before each correction. `removed`: it no longer counts. */
+export type Entry = {
+  id: string; number: string; points: number; reason: string; by: string; at: string;
+  was: Array<{ points: number; reason: string; by: string; at: string }>;
+  removed: { at: string; by: string; reason: string } | null;
+  appeal: { number: string; status: string; note: string } | null;
+};
+/** The health of an account: `base` and the points that count (`sum`) make the score, 0 to `base`. */
+export type Health = { email: string; base: number; sum: number; score: number; band: 'good' | 'fair' | 'low'; items: Entry[] };
+export const healthPath = (org: string, email: string) => `${memberPath(org, email)}/health`;
+/** Gives or takes points, or corrects the entry `id`. */
+export const changePoints = (org: string, email: string, id: string | null, change: { points: number; reason: string }) =>
+  request<Health>(id ? `${healthPath(org, email)}/${id}` : healthPath(org, email), { method: id ? 'PUT' : 'POST', body: change });
+export const removePoints = (org: string, email: string, id: string, reason: string) => request<Health>(`${healthPath(org, email)}/${id}/remove`, { method: 'POST', body: { reason } });
 /** Who joined, left and was active in a period, next to the one before it. `active`: different people. */
 export type MemberStats = {
   from: string; to: string; days: string[]; members: number; undated: number; joined: number; left: number; active: number; activeToday: number;
@@ -141,6 +159,9 @@ export type MemberStats = {
   targets: { members: number | null; active: number | null };
 };
 export const memberStatsPath = (org: string, days: number) => `${adminApi(org)}/member-stats?days=${days}`;
+/** The live board for one city, an earlier day, or both; in the time zone of this browser. */
+export const liveFiguresPath = (org: string, look: { city: string; date: string }) =>
+  withQuery(`${adminApi(org)}/live-figures`, new URLSearchParams({ ...look, tz: Intl.DateTimeFormat().resolvedOptions().timeZone }).toString());
 export const saveProfile = (org: string, email: string, values: RecordValues, version: number | undefined, reason: string) =>
   request<PortalRecord>(`${memberPath(org, email)}/profile`, { method: 'PUT', body: { values, version, reason } });
 export const saveMemberRoles = (org: string, email: string, roles: string[], reason: string) =>

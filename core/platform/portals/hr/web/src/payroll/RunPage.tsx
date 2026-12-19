@@ -1,5 +1,5 @@
 /** One payroll run: its summary and steps, the salaries with their issues, and the actions its status allows. */
-import { Card, KeyValues, StatusChip, dates, errorMessage, formatDate, formatDateTime, formatMoney, OpenRow, ScrollBox, useApi } from '@dashapp/platform-ui';
+import { Card, KeyValues, StatusChip, useConfirm, dates, errorMessage, formatDate, formatDateTime, formatMoney, OpenRow, ScrollBox, useApi } from '@dashapp/platform-ui';
 import ArrowBack from '@mui/icons-material/ArrowBack';
 import Alert from '@mui/material/Alert';
 import Box from '@mui/material/Box';
@@ -17,6 +17,7 @@ import { useState } from 'react';
 import { hrApi, hrDelete, hrPost, num, parseJson, text, type Rec, type RunAnswer, type RunEvent } from '../api.ts';
 import { Choice, Loaded, someNames } from '../common.tsx';
 import { RUN_EVENT, RUN_STATUS, RUN_TONE, label, picks } from '../labels.ts';
+import { MAIL_STATUS, MAIL_TONE, tellSent, type Sent } from '../mails/Emails.tsx';
 import { NoteDialog } from '../NoteDialog.tsx';
 import { LineDrawer } from './LineDrawer.tsx';
 import { IssueChips, SHOW, blockingLines, matching } from './parts.tsx';
@@ -46,6 +47,11 @@ function RunBody({ org, data, reload, onDeleted }: Readonly<{ org: string; data:
   const shown = matching(lines, q, show);
   const history = parseJson<RunEvent[]>(run.values.history, []);
   const base = `payroll/runs/${encodeURIComponent(run.id)}`;
+  const confirm = useConfirm();
+  const released = status === 'released';
+  const mails = useApi<{ lines: Record<string, { status: string; error: string; to: string; at: string }> }>(released ? hrApi(org, `${base}/payslips/email`) : null);
+  const mailed = mails.data?.lines ?? {};
+  const unsent = lines.filter((l) => l.values.held !== true && (!mailed[l.id] || mailed[l.id]!.status === 'failed')).length;
 
   const act = async (action: () => Promise<unknown>, after: () => void = reload) => {
     setBusy(true);
@@ -58,6 +64,14 @@ function RunBody({ org, data, reload, onDeleted }: Readonly<{ org: string; data:
     } finally {
       setBusy(false);
     }
+  };
+  const email = async () => {
+    const again = unsent === 0;
+    const sure = await confirm({
+      title: again ? 'Send every payslip again?' : `Email ${unsent} ${unsent === 1 ? 'payslip' : 'payslips'}?`,
+      message: 'Everyone gets their own payslip as a PDF at their work email. Salaries on hold are left out.', confirmLabel: 'Send',
+    });
+    if (sure) await act(async () => tellSent(await hrPost<Sent>(org, `${base}/payslips/email`, { again })), mails.reload);
   };
   const remove = () => {
     if (!window.confirm(`The draft payroll for ${dates.formatMonth(text(run, 'month'))}, its adjustments and holds will be removed. You can prepare the month again.`)) return;
@@ -79,6 +93,7 @@ function RunBody({ org, data, reload, onDeleted }: Readonly<{ org: string; data:
         <Alert severity="warning">Pay, leave, targets or bank details changed since this run was worked out, for {someNames(stale, 5)}. Recompute it before approving.</Alert>
       )}
       {problem && <Alert severity="error">{problem}</Alert>}
+      {mails.error && <Alert severity="warning">Which payslips were emailed could not be loaded: {mails.error.message}</Alert>}
       <Stack direction="row" sx={{ gap: 1, flexWrap: 'wrap' }}>
         {status === 'draft' && <>
           <Button variant="outlined" color="inherit" disabled={busy} onClick={() => void act(() => hrPost(org, `${base}/recompute`))}>Recompute</Button>
@@ -89,6 +104,7 @@ function RunBody({ org, data, reload, onDeleted }: Readonly<{ org: string; data:
           <Button variant="contained" color="inherit" disabled={busy} onClick={() => void act(() => hrPost(org, `${base}/release`))}>Release</Button>
           <Button variant="outlined" color="inherit" disabled={busy} onClick={() => setReturning(true)}>Send back to draft</Button>
         </>}
+        {released && lines.length > 0 && <Button variant="outlined" color="inherit" disabled={busy || !mails.data} onClick={() => void email()}>{unsent === 0 ? 'Email the payslips again' : 'Email the payslips'}</Button>}
       </Stack>
       <Card title="Summary">
         <KeyValues columns={3} items={[
@@ -126,7 +142,10 @@ function RunBody({ org, data, reload, onDeleted }: Readonly<{ org: string; data:
                       <TableCell>{formatMoney(num(l, 'gross'))}</TableCell>
                       <TableCell>{formatMoney(num(l, 'deductions'))}</TableCell>
                       <TableCell>{formatMoney(num(l, 'net'))}</TableCell>
-                      <TableCell><IssueChips line={l} /></TableCell>
+                      <TableCell>
+                        <IssueChips line={l} />
+                        {mailed[l.id] && <StatusChip label={`Email: ${label(MAIL_STATUS, mailed[l.id]!.status).toLowerCase()}`} tone={MAIL_TONE[mailed[l.id]!.status]} />}
+                      </TableCell>
                     </OpenRow>
                   ))}
                 </TableBody>

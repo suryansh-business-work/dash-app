@@ -8,21 +8,23 @@ import Rating, { type RatingProps } from '@mui/material/Rating';
 import Stack from '@mui/material/Stack';
 import type { TextFieldProps } from '@mui/material/TextField';
 import Typography from '@mui/material/Typography';
+import { Words } from './common.tsx';
+import { ChatFileButton, type ChatFile } from './files.tsx';
 import { feedbackSchema } from './schemas.ts';
 
 /** A message as the server gives it to a customer: the team by name, never by address. */
-export type Said = { id: string; who: 'you' | 'team' | 'ai' | 'notice'; name: string | null; body: string | null; files: number; at: string };
+export type Said = { id: string; who: 'you' | 'team' | 'ai' | 'notice'; name: string | null; body: string | null; html?: string | null; files: number; attached?: ChatFile[]; at: string };
 
 const nameOf = (said: Said) => (said.who === 'you' ? 'You' : said.who === 'ai' ? `${said.name} (AI)` : said.name);
 
-export function Bubble({ said, read = false }: Readonly<{ said: Said; read?: boolean }>) {
+export function Bubble({ said, read = false, open }: Readonly<{ said: Said; read?: boolean; open?: (file: string) => Promise<Response> }>) {
   if (said.who === 'notice') return <Typography variant="caption" color="text.secondary" sx={{ alignSelf: 'center', textAlign: 'center' }}>{said.body}</Typography>;
   const mine = said.who === 'you';
   return (
     <Box sx={{ alignSelf: mine ? 'flex-end' : 'flex-start', maxWidth: '85%', bgcolor: mine ? 'action.selected' : 'background.paper', border: 1, borderColor: 'divider', borderRadius: 1, px: 1.5, py: 1 }}>
       <Typography variant="caption" color="text.secondary" component="div">{nameOf(said)} · {formatDateTime(said.at)}{read ? ' · Read' : ''}</Typography>
-      {said.body && <Typography variant="body2" sx={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>{said.body}</Typography>}
-      {said.files > 0 && <Typography variant="caption" color="text.secondary" component="div">{said.files === 1 ? '1 file' : `${said.files} files`} added</Typography>}
+      {said.body && <Words body={said.body} html={said.html} />}
+      {open && said.attached ? said.attached.map((f) => <ChatFileButton key={f.id} file={f} open={open} />) : said.files > 0 && <Typography variant="caption" color="text.secondary" component="div">{said.files === 1 ? '1 file' : `${said.files} files`} added</Typography>}
     </Box>
   );
 }

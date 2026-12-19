@@ -2,7 +2,8 @@
 //! cards, carts and postal codes. Every document has its organization, and every question asks for one.
 
 use crate::stock::pattern;
-use crate::util::bad_field;
+use crate::tx::Tx;
+use crate::util::{bad_field, conflict};
 use futures::TryStreamExt;
 use mongodb::bson::{self, Document, doc};
 use portal_engine::error::{ApiError, ApiResult};
@@ -80,6 +81,30 @@ pub fn read<T: DeserializeOwned>(d: Document) -> ApiResult<T> {
 
 pub fn write<T: Serialize>(v: &T) -> ApiResult<Document> {
     bson::to_document(v).map_err(|e| ApiError::internal(&e))
+}
+
+/// Puts `next` in the place of the document with its `_id`, unless somebody else did since `seen`, the version that was
+/// read before. Answers the one that stood there.
+pub async fn replace(
+    tx: &mut Tx<'_>,
+    coll: &str,
+    seen: i64,
+    mut next: Document,
+) -> ApiResult<Option<Document>> {
+    let filter = doc! { "_id": next.get("_id"), "orgId": tx.org };
+    let found = tx.find_one(coll, filter.clone()).await?;
+    if found.as_ref().map_or(0, |d| whole(d, "version")) != seen {
+        return Err(conflict(
+            "Somebody else changed this meanwhile. Reload the page and try again.",
+        ));
+    }
+    if found.is_none() {
+        tx.insert(coll, next).await?;
+    } else {
+        next.remove("_id");
+        tx.update(coll, filter, doc! { "$set": next }).await?;
+    }
+    Ok(found)
 }
 
 /// The rows of an aggregation over one collection.

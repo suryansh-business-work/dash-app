@@ -2,6 +2,7 @@
 import { ModuleDataTable, ModuleSection, SectionHeader, UrlTabs, type PortalRecord } from '@dashapp/platform-ui';
 import Button from '@mui/material/Button';
 import Stack from '@mui/material/Stack';
+import { useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { useModule } from '../common.tsx';
 import { CampaignPage } from './CampaignPage.tsx';
@@ -10,10 +11,12 @@ import { CampaignWizard } from './CampaignWizard.tsx';
 import { Compare } from './Compare.tsx';
 import { Dashboard } from './Dashboard.tsx';
 import { ByPerson } from './PersonHistory.tsx';
+import { SocialDialog } from './SocialDialogs.tsx';
 
 export function Campaigns({ title }: Readonly<{ title: string }>) {
   const module = useModule('campaigns');
   const [params, setParams] = useSearchParams();
+  const [social, setSocial] = useState(false);
   const open = (id: string) => setParams({ campaign: id });
   const id = params.get('campaign');
   const edit = params.get('edit');
@@ -24,8 +27,13 @@ export function Campaigns({ title }: Readonly<{ title: string }>) {
     <Stack spacing={2}>
       <SectionHeader
         title={title}
-        description="Email and WhatsApp to an audience: check who it reaches, test it, launch it and see who opened and clicked."
-        actions={<Button variant="contained" onClick={() => setParams({ edit: '' })}>New campaign</Button>}
+        description="Email and WhatsApp to an audience, and social posts that go out together: check, approve and launch them, and see how they did."
+        actions={(
+          <Stack direction="row" sx={{ gap: 1, flexWrap: 'wrap' }}>
+            <Button onClick={() => setSocial(true)}>New social campaign</Button>
+            <Button variant="contained" onClick={() => setParams({ edit: '' })}>New campaign</Button>
+          </Stack>
+        )}
       />
       <UrlTabs
         label="Campaign views"
@@ -38,6 +46,7 @@ export function Campaigns({ title }: Readonly<{ title: string }>) {
           { value: 'rules', label: 'Sending rules', content: <CampaignSettings /> },
         ]}
       />
+      {social && <SocialDialog onClose={() => setSocial(false)} onDone={(made) => { setSocial(false); open(made); }} />}
     </Stack>
   );
 }

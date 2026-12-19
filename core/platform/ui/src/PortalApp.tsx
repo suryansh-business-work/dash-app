@@ -5,7 +5,10 @@ import CircularProgress from '@mui/material/CircularProgress';
 import Paper from '@mui/material/Paper';
 import Typography from '@mui/material/Typography';
 import { useEffect, useMemo, type ComponentType, type ReactNode } from 'react';
-import { BrowserRouter, Navigate, Route, Routes, useParams } from 'react-router-dom';
+import { BrowserRouter, Navigate, Route, Routes, useLocation, useParams } from 'react-router-dom';
+import { TvPage } from './boards/BoardPage.tsx';
+import { SharedBoard } from './boards/SharedBoard.tsx';
+import { brandName, useBrand } from './brand/brand.ts';
 import { t } from './i18n/texts.ts';
 import { ApiError, useApi } from './api.ts';
 import { PortalContext, sectionPath, type PortalContextValue } from './context.ts';
@@ -16,6 +19,7 @@ import { ListsSection } from './sections/ListsSection.tsx';
 import { MembersSection } from './sections/MembersSection.tsx';
 import { ModuleSection } from './sections/ModuleSection.tsx';
 import { OverviewSection } from './sections/OverviewSection.tsx';
+import { ClosedPage, useClosed } from './shell/Closed.tsx';
 import { BareShell, Shell, visibleSections } from './shell/Shell.tsx';
 import { OrgSwitcher } from './shell/OrgSwitcher.tsx';
 import { ColorModeProvider } from './colorMode.tsx';
@@ -83,10 +87,10 @@ function SectionBody({ section, definition, custom }: Readonly<{ section: Sectio
   }
 }
 
-/** `/o/:org`, `/o/:org/:section` and anything under a section (`/o/:org/:section/*`). */
+/** `/o/:org`, `/o/:org/:section`, anything under a section (`/o/:org/:section/*`), and `/tv/:org/:board`. */
 function OrgPage({ definition, session, custom, reload }: SessionProps) {
   const params = useParams();
-  // Both routes that render this page have `:org`, so it is always set.
+  // All routes that render this page have `:org`, so it is always set.
   const slug = params.org!;
   const org = session.orgs.find((o) => o.slug === slug) ?? null;
   const missing = org === null;
@@ -111,13 +115,15 @@ function OrgPage({ definition, session, custom, reload }: SessionProps) {
   }
   return (
     <LanguageGate org={org} portal={definition.id}>
-      <OpenOrg org={org} wanted={params.section} definition={definition} session={session} custom={custom} reload={reload} />
+      {params.board
+        ? <OpenTv org={org} board={params.board} definition={definition} session={session} />
+        : <OpenOrg org={org} wanted={params.section} definition={definition} session={session} custom={custom} reload={reload} />}
     </LanguageGate>
   );
 }
 
-/** The open organization: the portal as it set it up, in the language of the person. */
-function OpenOrg({ org, wanted, definition: shared, session, custom, reload }: SessionProps & Readonly<{ org: SessionOrg; wanted: string | undefined }>) {
+/** The portal as the open organization set it up, in the language of the person and the look of the organization. */
+function useOpen(org: SessionOrg, shared: PortalDefinition, session: Session, reload?: () => void): PortalContextValue {
   const { setup, i18n } = org;
   const readOnly = org.limits?.readOnly;
   const definition = useMemo(() => {
@@ -126,12 +132,28 @@ function OpenOrg({ org, wanted, definition: shared, session, custom, reload }: S
     return readOnly ? { ...mine, modules: mine.modules.map((module) => ({ ...module, writes: 'extension' as const })) } : mine;
   }, [shared, setup, i18n, readOnly]);
   applySetup(setup);
+  useBrand(org.brand ?? null);
+  return useMemo(() => ({ definition, session, org, reload }), [definition, session, org, reload]);
+}
+
+/** `/tv/:org/:board`: one dashboard of an organization on a TV. */
+function OpenTv({ org, board, definition: shared, session }: SessionProps & Readonly<{ org: SessionOrg; board: string }>) {
+  const context = useOpen(org, shared, session);
+  useEffect(() => {
+    document.title = [brandName(org), shared.name, 'DashApp'].join(' · ');
+  }, [org, shared.name]);
+  return <PortalContext.Provider value={context}><TvPage id={board} /></PortalContext.Provider>;
+}
+
+/** The open organization with its menu and the page of a section. */
+function OpenOrg({ org, wanted, definition: shared, session, custom, reload }: SessionProps & Readonly<{ org: SessionOrg; wanted: string | undefined }>) {
+  const context = useOpen(org, shared, session, reload);
+  const { definition } = context;
   const sections = visibleSections(definition, session, org);
   const section = wanted ? sections.find((s) => s.id === wanted) : sections[0];
-  const context = useMemo<PortalContextValue>(() => ({ definition, session, org, reload }), [definition, session, org, reload]);
 
   useEffect(() => {
-    document.title = [section?.kind === 'overview' ? null : section?.label, org.name, definition.name, 'DashApp'].filter(Boolean).join(' · ');
+    document.title = [section?.kind === 'overview' ? null : section?.label, brandName(org), definition.name, 'DashApp'].filter(Boolean).join(' · ');
   }, [section, org, definition.name]);
 
   if (!section) return <Navigate to={sectionPath(org.slug, undefined)} replace />;
@@ -155,9 +177,12 @@ function Centered({ children }: Readonly<{ children: ReactNode }>) {
 /** Loads the session, then routes. */
 function SessionGate({ definition, custom }: DefinitionProps) {
   const { data: session, error, reload } = useApi<Session>('/api/session');
+  const { closed, looking, look } = useClosed(reload);
+  const closedPage = closed && <ClosedPage closed={closed} portal={definition.name} looking={looking} look={() => void look()} />;
   if (error instanceof ApiError && error.status === 401) {
     return <Centered><Typography color="text.secondary">{t('Taking you to sign in…')}</Typography></Centered>;
   }
+  if (closedPage && !session) return closedPage;
   if (error && !session) {
     return (
       <Centered>
@@ -167,14 +192,24 @@ function SessionGate({ definition, custom }: DefinitionProps) {
   }
   if (!session) return <Centered><CircularProgress size={24} aria-label={t('Loading {{portal}}', { portal: definition.name })} /></Centered>;
   return (
-    <Routes>
-      <Route path="/" element={<Home definition={definition} session={session} />} />
-      <Route path="/o/:org" element={<OrgPage definition={definition} session={session} custom={custom} reload={reload} />} />
-      {/* A section owns everything under it (a record at /o/acme/leads/123 opens inside the Leads section). */}
-      <Route path="/o/:org/:section/*" element={<OrgPage definition={definition} session={session} custom={custom} reload={reload} />} />
-      <Route path="*" element={<Navigate to="/" replace />} />
-    </Routes>
+    <>
+      <Routes>
+        <Route path="/" element={<Home definition={definition} session={session} />} />
+        <Route path="/o/:org" element={<OrgPage definition={definition} session={session} custom={custom} reload={reload} />} />
+        {/* A section owns everything under it (a record at /o/acme/leads/123 opens inside the Leads section). */}
+        <Route path="/o/:org/:section/*" element={<OrgPage definition={definition} session={session} custom={custom} reload={reload} />} />
+        <Route path="/tv/:org/:board" element={<OrgPage definition={definition} session={session} />} />
+        <Route path="*" element={<Navigate to="/" replace />} />
+      </Routes>
+      {closedPage}
+    </>
   );
+}
+
+/** A shared dashboard needs nobody signed in; everything else does. */
+function Entry(props: DefinitionProps) {
+  const token = /^\/shared\/([^/]+)\/?$/.exec(useLocation().pathname)?.[1];
+  return token ? <SharedBoard key={token} token={token} /> : <SessionGate {...props} />;
 }
 
 /**
@@ -189,7 +224,7 @@ export function PortalApp({ definition, custom, errorsTo = 'screen-errors' }: De
       <LanguageTheme>
         <ConfirmProvider>
           <BrowserRouter>
-            <SessionGate definition={definition} custom={custom} />
+            <Entry definition={definition} custom={custom} />
           </BrowserRouter>
           <ToastHost />
         </ConfirmProvider>

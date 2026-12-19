@@ -2,10 +2,9 @@
  * Learning insights: how the learnings did over a window of days (at most 366): views, plays, people, completion
  * and helpfulness, day by day, the top learnings, and views by topic and by language.
  */
-import { Card, dates, DayBars, FormDate, FormScope, FormSubmit, type RecordPage, ScrollBox, SectionHeader, Stat, useApi, usePortal, useSchemaForm } from '@dashapp/platform-ui';
+import { Card, DayBars, type RecordPage, ScrollBox, SectionHeader, Stat, useApi, usePortal } from '@dashapp/platform-ui';
 import Alert from '@mui/material/Alert';
 import Box from '@mui/material/Box';
-import Chip from '@mui/material/Chip';
 import Stack from '@mui/material/Stack';
 import Table from '@mui/material/Table';
 import TableBody from '@mui/material/TableBody';
@@ -15,9 +14,7 @@ import TableRow from '@mui/material/TableRow';
 import { useState } from 'react';
 import { insightsPath, listPath, settingsPath, str, type Insights, type Metrics, type SupportSettings } from './api.ts';
 import { Empty, Loading, Problem, SelectField } from './common.tsx';
-import { windowSchema } from './schemas.ts';
-
-const PRESETS: Array<[string, number]> = [['7 days', 7], ['30 days', 30], ['90 days', 90], ['1 year', 365]];
+import { lastDays, PeriodPicker } from './Period.tsx';
 
 /** What the chart by day can show. */
 const METRICS: Array<{ value: keyof Metrics; label: string }> = [
@@ -36,20 +33,13 @@ const pct = (n: number) => `${n}%`;
 
 export function LearningInsights({ title }: Readonly<{ title: string }>) {
   const { org } = usePortal();
-  const today = dates.todayKey();
-  const [applied, setApplied] = useState({ from: dates.addDays(today, -29), to: today });
-  const form = useSchemaForm(windowSchema, { defaultValues: applied, onSubmit: setApplied });
+  const [applied, setApplied] = useState(() => lastDays(30));
   const [learning, setLearning] = useState('');
   const settings = useApi<SupportSettings>(settingsPath(org.slug));
   const learnings = useApi<RecordPage>(listPath(org.slug, 'learnings', {}, '', { field: 'sortOrder', dir: 'asc' }));
   const off = settings.data?.learning.insights === false;
   const data = useApi<Insights>(off ? null : insightsPath(org.slug, applied.from, applied.to, learning));
 
-  const last = (days: number) => {
-    const next = { from: dates.addDays(today, 1 - days), to: today };
-    form.reset(next);
-    setApplied(next);
-  };
   const options = (learnings.data?.items ?? []).map((l) => ({ value: l.id, label: str(l.values.title) }));
 
   return (
@@ -57,20 +47,9 @@ export function LearningInsights({ title }: Readonly<{ title: string }>) {
       <SectionHeader title={title} description="How the learnings did, day by day." />
       {off ? <Alert severity="info">Insights are switched off on the Settings page.</Alert> : (
         <>
-          <Stack direction="row" spacing={1} role="group" aria-label="Last days" sx={{ flexWrap: 'wrap' }}>
-            {PRESETS.map(([label, days]) => {
-              const on = applied.to === today && applied.from === dates.addDays(today, 1 - days);
-              return <Chip key={days} label={label} variant={on ? 'filled' : 'outlined'} aria-pressed={on} onClick={() => last(days)} />;
-            })}
-          </Stack>
-          <FormScope value={form}>
-            <Box component="form" noValidate onSubmit={form.submit} sx={{ display: 'grid', gap: 1.5, gridTemplateColumns: { xs: '1fr', sm: '1fr 1fr 2fr auto' }, alignItems: 'start' }}>
-              <FormDate name="from" label="From" size="small" />
-              <FormDate name="to" label="To" size="small" />
-              <SelectField label="Learning" value={learning} onChange={setLearning} options={options} all="All learnings" />
-              <FormSubmit>Show</FormSubmit>
-            </Box>
-          </FormScope>
+          <PeriodPicker value={applied} onChange={setApplied}>
+            <SelectField label="Learning" value={learning} onChange={setLearning} options={options} all="All learnings" />
+          </PeriodPicker>
           {data.error && !data.data ? <Problem error={data.error} retry={data.reload} /> : data.loading && !data.data ? <Loading /> : data.data && <Report data={data.data} />}
         </>
       )}

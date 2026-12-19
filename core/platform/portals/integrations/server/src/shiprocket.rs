@@ -6,11 +6,11 @@
 
 use crate::http::{Ctx, json_or_error};
 use crate::oauth::value_str;
-use crate::shipping::{Booking, Rate, Step, Tracking};
+use crate::shipping::{Booking, Person, Rate, Step, Tracking};
 use crate::store::Conn;
 use mongodb::bson::DateTime;
 use reqwest::Method;
-use serde_json::{Value, json};
+use serde_json::{Map, Value, json};
 
 /// Every price is in rupees.
 pub const CURRENCY: &str = "INR";
@@ -35,6 +35,45 @@ pub struct Order {
 pub struct Courier {
     pub awb: String,
     pub name: String,
+}
+
+/// A place couriers fetch parcels from, and bring returns to.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct Place {
+    /// What the account calls it.
+    pub name: String,
+    pub at: Person,
+    /// Shiprocket checks a new address by phone before a courier goes there.
+    pub verified: bool,
+}
+
+/// Shiprocket takes the ten digits without a country's code.
+fn phone(text: &str) -> String {
+    let digits: String = text.chars().filter(char::is_ascii_digit).collect();
+    digits[digits.len().saturating_sub(10)..].to_owned()
+}
+
+/// First and last name; a last name is always wanted.
+fn names(text: &str) -> (&str, &str) {
+    text.split_once(' ').unwrap_or((text, "."))
+}
+
+/// What is in an order and how big it is, said the same way for a parcel and a return.
+fn contents(number: &str, b: &Booking) -> Value {
+    let items: Vec<Value> = b
+        .items
+        .iter()
+        .map(|i| {
+            json!({ "name": i.name, "sku": i.sku, "units": i.quantity, "selling_price": i.price, "tax": i.tax,
+                "hsn": i.hsn })
+        })
+        .collect();
+    json!({
+        "order_id": number, "order_date": b.date, "order_items": items,
+        "payment_method": if b.cod > 0.0 { "COD" } else { "Prepaid" },
+        "sub_total": if b.cod > 0.0 { b.cod } else { b.value },
+        "length": b.parcel.length, "breadth": b.parcel.width, "height": b.parcel.height, "weight": b.parcel.weight,
+    })
 }
 
 fn int(v: &str) -> Value {
@@ -114,8 +153,8 @@ impl<'a> Api<'a> {
         }
     }
 
-    /// The places parcels are fetched from: `(name, postcode)`.
-    pub async fn pickups(&mut self) -> Result<Vec<(String, String)>, String> {
+    /// The places parcels are fetched from.
+    pub async fn pickups(&mut self) -> Result<Vec<Place>, String> {
         let v = self
             .call(Method::GET, "/settings/company/pickup", &[], None)
             .await?;
@@ -123,13 +162,32 @@ impl<'a> Api<'a> {
             .as_array()
             .into_iter()
             .flatten()
-            .map(|a| (value_str(&a["pickup_location"]), value_str(&a["pin_code"])))
-            .filter(|(name, _)| !name.is_empty())
+            .map(|a| {
+                let t = |key: &str| value_str(&a[key]).trim().to_owned();
+                Place {
+                    name: t("pickup_location"),
+                    verified: t("phone_verified") == "1" || t("status") == "2",
+                    at: Person {
+                        name: t("name"),
+                        phone: t("phone"),
+                        email: t("email"),
+                        line1: t("address"),
+                        line2: t("address_2"),
+                        city: t("city"),
+                        state: t("state"),
+                        postcode: t("pin_code"),
+                        country: Some(t("country"))
+                            .filter(|c| !c.is_empty())
+                            .unwrap_or_else(|| "India".into()),
+                    },
+                }
+            })
+            .filter(|p| !p.name.is_empty())
             .collect())
     }
 
     /// The place a parcel is fetched from: the one asked for, the connection's, or the account's first.
-    pub async fn pickup(&mut self, asked: &str) -> Result<(String, String), String> {
+    pub async fn pickup(&mut self, asked: &str) -> Result<Place, String> {
         let wanted = if asked.is_empty() {
             self.conn.cfg("pickup_location")
         } else {
@@ -138,7 +196,7 @@ impl<'a> Api<'a> {
         let all = self.pickups().await?;
         let found = all
             .iter()
-            .find(|(name, _)| wanted.is_empty() || name.eq_ignore_ascii_case(&wanted));
+            .find(|p| wanted.is_empty() || p.name.eq_ignore_ascii_case(&wanted));
         found.cloned().ok_or_else(|| {
             if wanted.is_empty() {
                 "The account has no pickup address: add one at Shiprocket.".to_owned()
@@ -148,9 +206,67 @@ impl<'a> Api<'a> {
         })
     }
 
+    /// Registers an address couriers fetch parcels from, and says how it stands there. Shiprocket can neither change nor
+    /// delete one: a name it has for another address is refused.
+    pub async fn add_place(&mut self, name: &str, at: &Person) -> Result<Place, String> {
+        let same = |p: &Place| p.name.eq_ignore_ascii_case(name);
+        let mut held = self.pickups().await?.into_iter().find(same);
+        if held.is_none() {
+            let email = if at.email.is_empty() {
+                self.conn.cfg("email")
+            } else {
+                at.email.clone()
+            };
+            let body = json!({
+                "pickup_location": name, "name": at.name, "email": email, "phone": phone(&at.phone),
+                "address": at.line1, "address_2": at.line2, "city": at.city, "state": at.state,
+                "country": at.country, "pin_code": at.postcode,
+            });
+            self.call(
+                Method::POST,
+                "/settings/company/addpickup",
+                &[],
+                Some(&body),
+            )
+            .await?;
+            held = self.pickups().await?.into_iter().find(same);
+        }
+        let held = held.ok_or(
+            "Shiprocket took the address but does not list it yet. Ask again in a minute.",
+        )?;
+        let plain = |t: &str| -> String {
+            t.to_lowercase()
+                .chars()
+                .filter(|c| c.is_alphanumeric())
+                .collect()
+        };
+        if plain(&held.at.postcode) != plain(&at.postcode)
+            || plain(&held.at.line1) != plain(&at.line1)
+        {
+            return Err(format!(
+                "Shiprocket already has another address called \"{}\" and cannot change it. Give this one a new name.",
+                held.name
+            ));
+        }
+        Ok(held)
+    }
+
+    /// What is left in the wallet every booking is paid from.
+    pub async fn wallet(&mut self) -> Result<f64, String> {
+        let v = self
+            .call(Method::GET, "/account/details/wallet-balance", &[], None)
+            .await?;
+        let left = value_str(&v["data"]["balance_amount"]);
+        left.trim()
+            .replace(',', "")
+            .parse()
+            .map_err(|_| "Shiprocket did not say how much is left.".to_owned())
+    }
+
     pub async fn rates(&mut self, b: &Booking, from: &str, to: &str) -> Result<Vec<Rate>, String> {
         let p = &b.parcel;
         let query = [
+            ("is_return", u8::from(b.back).to_string()),
             ("pickup_postcode", from.to_owned()),
             ("delivery_postcode", to.to_owned()),
             ("weight", p.weight.to_string()),
@@ -205,10 +321,15 @@ impl<'a> Api<'a> {
         Ok(all)
     }
 
-    /// The order a first try may have made although its answer never arrived.
-    pub async fn find(&mut self, number: &str) -> Result<Option<Order>, String> {
+    /// The order a first try may have made although its answer never arrived. Returns have a list of their own.
+    pub async fn find(&mut self, number: &str, back: bool) -> Result<Option<Order>, String> {
         let query = [("search", number.to_owned())];
-        let v = self.call(Method::GET, "/orders", &query, None).await?;
+        let list = if back {
+            "/orders/processing/return"
+        } else {
+            "/orders"
+        };
+        let v = self.call(Method::GET, list, &query, None).await?;
         Ok(v["data"]
             .as_array()
             .into_iter()
@@ -232,30 +353,55 @@ impl<'a> Api<'a> {
         pickup: &str,
         b: &Booking,
     ) -> Result<Order, String> {
-        let digits: String = b.to.phone.chars().filter(char::is_ascii_digit).collect();
-        let phone = &digits[digits.len().saturating_sub(10)..];
-        let (first, last) = b.to.name.split_once(' ').unwrap_or((&b.to.name, "."));
-        let items: Vec<Value> = b
-            .items
-            .iter()
-            .map(|i| {
-                json!({ "name": i.name, "sku": i.sku, "units": i.quantity, "selling_price": i.price, "tax": i.tax,
-                "hsn": i.hsn })
-            })
-            .collect();
-        let body = json!({
-            "order_id": number, "order_date": b.date, "pickup_location": pickup,
-            "billing_customer_name": first, "billing_last_name": last, "billing_address": b.to.line1,
-            "billing_address_2": b.to.line2, "billing_city": b.to.city, "billing_pincode": b.to.postcode,
-            "billing_state": b.to.state, "billing_country": b.to.country, "billing_email": b.to.email,
-            "billing_phone": phone, "shipping_is_billing": true, "order_items": items,
-            "payment_method": if b.cod > 0.0 { "COD" } else { "Prepaid" },
-            "sub_total": if b.cod > 0.0 { b.cod } else { b.value },
-            "length": b.parcel.length, "breadth": b.parcel.width, "height": b.parcel.height, "weight": b.parcel.weight,
+        let c = &b.customer;
+        let (first, last) = names(&c.name);
+        let who = json!({
+            "pickup_location": pickup, "shipping_is_billing": true,
+            "billing_customer_name": first, "billing_last_name": last, "billing_address": c.line1,
+            "billing_address_2": c.line2, "billing_city": c.city, "billing_pincode": c.postcode,
+            "billing_state": c.state, "billing_country": c.country, "billing_email": c.email,
+            "billing_phone": phone(&c.phone),
         });
-        let v = self
-            .call(Method::POST, "/orders/create/adhoc", &[], Some(&body))
-            .await?;
+        self.make("/orders/create/adhoc", contents(number, b), who)
+            .await
+    }
+
+    /// A return: a courier fetches it from the customer and brings it to one of the account's addresses.
+    pub async fn create_return(
+        &mut self,
+        number: &str,
+        to: &Place,
+        b: &Booking,
+    ) -> Result<Order, String> {
+        let side = |prefix: &str, p: &Person| {
+            let (first, last) = names(&p.name);
+            [
+                ("customer_name", first),
+                ("last_name", last),
+                ("address", p.line1.as_str()),
+                ("address_2", p.line2.as_str()),
+                ("city", p.city.as_str()),
+                ("pincode", p.postcode.as_str()),
+                ("state", p.state.as_str()),
+                ("country", p.country.as_str()),
+                ("email", p.email.as_str()),
+                ("phone", phone(&p.phone).as_str()),
+            ]
+            .map(|(k, v)| (format!("{prefix}_{k}"), json!(v)))
+        };
+        let who = side("pickup", &b.customer)
+            .into_iter()
+            .chain(side("shipping", &to.at))
+            .collect::<Map<_, _>>();
+        self.make("/orders/create/return", contents(number, b), who.into())
+            .await
+    }
+
+    async fn make(&mut self, path: &str, mut body: Value, who: Value) -> Result<Order, String> {
+        if let (Value::Object(b), Value::Object(w)) = (&mut body, who) {
+            b.extend(w);
+        }
+        let v = self.call(Method::POST, path, &[], Some(&body)).await?;
         let made = Order {
             order: value_str(&v["order_id"]),
             shipment: value_str(&v["shipment_id"]),
@@ -268,8 +414,16 @@ impl<'a> Api<'a> {
     }
 
     /// Gives the parcel to a courier: the chosen one, or the one Shiprocket recommends. This is what costs money.
-    pub async fn assign(&mut self, shipment: &str, courier: &str) -> Result<Courier, String> {
+    pub async fn assign(
+        &mut self,
+        shipment: &str,
+        courier: &str,
+        back: bool,
+    ) -> Result<Courier, String> {
         let mut body = json!({ "shipment_id": int(shipment) });
+        if back {
+            body["is_return"] = json!(1);
+        }
         if !courier.is_empty() {
             body["courier_id"] = int(courier);
         }
@@ -457,9 +611,10 @@ fn status(label: &str) -> Option<&'static str> {
 pub async fn test(ctx: &Ctx, conn: &Conn) -> Result<String, String> {
     let mut api = Api::new(ctx, conn, String::new());
     api.login().await?;
-    let (place, postcode) = api.pickup("").await?;
+    let place = api.pickup("").await?;
     Ok(format!(
-        "Signed in; parcels are fetched at {place} ({postcode})."
+        "Signed in; parcels are fetched at {} ({}).",
+        place.name, place.at.postcode
     ))
 }
 

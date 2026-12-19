@@ -22,6 +22,7 @@ import {
   type EnvMatrix, type PackageReport, type PortalHealthRow, type RouteFailures, type Runtime,
 } from './api.ts';
 import { EmbeddedModule, Empty, Loaded, Loading, message, Problem, Rows, Stats, Status } from './common.tsx';
+import { OwnErrors } from './OwnErrors.tsx';
 import { ENVIRONMENT_LABELS } from './schemas.ts';
 import { CompareKeys, DriftCard, ImportKeys, ImportPackages } from './Upkeep.tsx';
 
@@ -41,7 +42,7 @@ function Trend({ trend }: Readonly<{ trend: Runtime['trend'] }>) {
 }
 
 export function RuntimeHealth({ title }: Readonly<{ title: string }>) {
-  const { org } = usePortal();
+  const { org, session } = usePortal();
   const [hours, setHours] = useState(24);
   const data = useApi<Runtime>(runtimePath(org.slug, hours));
   if (data.loading && !data.data) return <Loading />;
@@ -104,6 +105,7 @@ export function RuntimeHealth({ title }: Readonly<{ title: string }>) {
         <Failures title="Failing routes" hours={hours} of="page" rows={r.routes.map((x) => ({ name: x.page, ...x }))} />
         <Failures title="Failing operations" hours={hours} of="operation" rows={r.operations.map((x) => ({ name: x.operation, ...x }))} />
       </Box>
+      {session.user.admin && <OwnErrors org={org.slug} />}
       <EmbeddedModule module="runtime-errors" title="All reports" />
     </Stack>
   );
@@ -176,7 +178,7 @@ export function PortalHealth({ title }: Readonly<{ title: string }>) {
                   rows={items.map((p) => ({
                     key: p.id,
                     cells: [
-                      p.name, <div key="s"><Status value={p.state} /><Typography variant="caption" color="text.secondary" component="div">{p.error}</Typography></div>,
+                      p.name, <div key="s"><Status value={p.state} /> {p.mode && <Status value={p.mode === 'coming-soon' ? p.mode : 'closed'} />}<Typography variant="caption" color="text.secondary" component="div">{p.error}</Typography></div>,
                       `${p.ms} ms`, p.database ?? '—', p.events ?? '—', cacheText(p.cache),
                     ],
                   }))}

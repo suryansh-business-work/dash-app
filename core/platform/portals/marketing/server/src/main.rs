@@ -16,15 +16,19 @@ mod api_planner;
 mod api_preferences;
 mod api_public;
 mod api_social;
+mod asks;
 mod audiences;
+mod banners;
 mod campaign_engine;
 mod campaigns;
+mod click_news;
 mod common;
 mod competitors;
 mod contacts;
 mod conversions;
 mod coupons;
 mod drafts;
+mod email_design;
 mod engagement;
 mod followups;
 mod jobs;
@@ -32,11 +36,15 @@ mod journeys;
 mod links;
 mod mcp;
 mod mcp_planner;
+mod media;
+mod own_fields;
 mod planner;
 mod push;
 mod rules;
 mod sequences;
 mod series;
+mod social;
+mod social_campaigns;
 mod store;
 mod takedown;
 #[cfg(test)]
@@ -47,6 +55,8 @@ mod tests_campaigns;
 mod tests_engagement;
 #[cfg(test)]
 mod tests_planner;
+#[cfg(test)]
+mod tests_social_campaigns;
 mod util;
 mod website;
 mod whatsapp;
@@ -68,6 +78,10 @@ use std::process::ExitCode;
 use std::sync::Arc;
 use std::time::Duration;
 
+const CSP: &str = "default-src 'self'; img-src 'self' data: https:; media-src 'self' https:; \
+style-src 'self' 'unsafe-inline'; font-src 'self' data:; connect-src 'self'; frame-ancestors 'none'; base-uri 'self'; \
+form-action 'self'; object-src 'none'";
+
 pub struct Marketing {
     /// Where the portal is served, for links in emails. None in tests: the jobs do not start.
     pub origin: Option<String>,
@@ -75,7 +89,7 @@ pub struct Marketing {
 
 pub async fn ensure_indexes(db: &mongodb::Database) -> Result<(), mongodb::error::Error> {
     let index = |keys: Document| IndexModel::builder().keys(keys).build();
-    let plan: [(&str, Vec<Document>); 30] = [
+    let plan: [(&str, Vec<Document>); 32] = [
         (
             CLICKS,
             vec![
@@ -93,6 +107,8 @@ pub async fn ensure_indexes(db: &mongodb::Database) -> Result<(), mongodb::error
             vec![doc! { "orgId": 1, "sequence": 1, "at": -1 }],
         ),
         (PREFERENCE_EVENTS, vec![doc! { "orgId": 1, "at": -1 }]),
+        (media::FOLDERS, vec![doc! { "orgId": 1 }]),
+        (click_news::NEWS, vec![doc! { "new": 1, "toldAt": 1 }]),
         (
             REDEMPTIONS,
             vec![doc! { "orgId": 1, "coupon": 1, "email": 1 }],
@@ -197,7 +213,7 @@ pub async fn ensure_indexes(db: &mongodb::Database) -> Result<(), mongodb::error
             ],
         ),
     ];
-    for (coll, keys) in plan {
+    for (coll, keys) in plan.into_iter().chain(social::indexes()) {
         db.collection::<Document>(coll)
             .create_indexes(keys.into_iter().map(index))
             .await?;
@@ -289,6 +305,7 @@ impl Extension for Marketing {
         ];
         bindings.extend(whatsapp::bindings());
         bindings.extend(conversions::bindings());
+        bindings.extend(social::bindings());
         bindings
     }
 
@@ -299,9 +316,17 @@ impl Extension for Marketing {
     ) -> BoxFuture<'a, ApiResult<()>> {
         Box::pin(async move {
             campaign_engine::guard(draft)?;
+            email_design::on_write(records, draft).await?;
             contacts::once(records, draft).await?;
+            own_fields::on_write(records, draft).await?;
+            media::check_write(draft)?;
             api_planner::check_write(records, draft).await
         })
+    }
+
+    /// The engine's policy, and videos of the media library from where they are kept.
+    fn csp(&self) -> Option<&'static str> {
+        Some(CSP)
     }
 
     /// Competitors are looked up with the organization's own searches.
@@ -313,6 +338,7 @@ impl Extension for Marketing {
         let mut prompts = ai_studio::prompts();
         prompts.extend(competitors::prompts());
         prompts.extend(drafts::prompts());
+        prompts.extend(social::prompts());
         prompts
     }
 
@@ -326,6 +352,13 @@ impl Extension for Marketing {
         tools.extend(whatsapp::tools());
         tools.extend(drafts::tools());
         tools.extend(series::tools());
+        tools.extend(social::tools());
+        tools.extend(media::tools());
+        tools.extend(banners::tools());
+        tools.extend(asks::tools());
+        tools.extend(own_fields::tools());
+        tools.extend(email_design::tools());
+        tools.extend(social_campaigns::tools());
         tools
     }
 
@@ -361,6 +394,20 @@ impl Extension for Marketing {
                 },
             ),
             Schedule::every(
+                "marketing.social",
+                Duration::from_secs(60),
+                |records: Records| async move {
+                    social::tick(&records, util::now_ms())
+                        .await
+                        .map_err(|e| e.message)
+                },
+            ),
+            Schedule::every(
+                "marketing.link-clicks",
+                Duration::from_secs(60),
+                click_news::run,
+            ),
+            Schedule::every(
                 "marketing.engagement",
                 Duration::from_secs(60),
                 |records: Records| async move {
@@ -388,6 +435,9 @@ impl Extension for Marketing {
                 return takedown::on_answer(records, ev)
                     .await
                     .map_err(|e| e.message);
+            }
+            if social::on_event(records, ev).await.map_err(|e| e.message)? {
+                return Ok(());
             }
             contacts::link(records, ev).await.map_err(|e| e.message)?;
             if ev.kind.starts_with("integrations.") {
@@ -425,6 +475,13 @@ impl Extension for Marketing {
             .merge(whatsapp::router())
             .merge(drafts::router())
             .merge(series::router())
+            .merge(social::router())
+            .merge(media::router())
+            .merge(banners::router())
+            .merge(asks::router())
+            .merge(own_fields::router())
+            .merge(email_design::router())
+            .merge(social_campaigns::router())
             .merge(api_planner::router())
             .merge(ai_studio::router())
             .merge(api_outreach::router())

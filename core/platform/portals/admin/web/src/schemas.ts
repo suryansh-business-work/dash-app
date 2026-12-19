@@ -65,6 +65,8 @@ const WHY = 'Say why, in a few words';
 const reason = () => y.string().trim().required(WHY).min(3, WHY).max(500, tooLong(500));
 /** A reason nobody has to give. */
 export const maybeReason = () => text(500);
+/** Giving or taking points, with the reason the person reads. */
+export const pointsSchema = y.object({ way: y.string().oneOf(['take', 'give'] as const).required(), points: rules.whole(1, 100), reason: reason() });
 export const reasonSchema = y.object({ reason: reason() });
 const SOMEONE = 'Enter an email address like name@example.com';
 const someone = () => y.string().trim().lowercase().required(SOMEONE).test('email', SOMEONE, filled(isEmail));

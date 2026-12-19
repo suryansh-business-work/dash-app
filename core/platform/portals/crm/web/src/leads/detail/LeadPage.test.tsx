@@ -81,7 +81,7 @@ describe('lead hero', () => {
     expect(await screen.findByRole('menuitem', { name: 'AI Call' })).toHaveAttribute('aria-disabled', 'true');
     await userEvent.keyboard('{Escape}');
     await waitFor(() => expect(screen.queryByRole('menu')).not.toBeInTheDocument());
-    await userEvent.click(screen.getByRole('button', { name: 'More call options' }));
+    await userEvent.click(await screen.findByRole('button', { name: 'More call options' }));
     await userEvent.click(await screen.findByRole('menuitem', { name: 'Call' }));
     expect(await screen.findByText('Call · Blue Cafe')).toBeInTheDocument();
   });
@@ -180,7 +180,7 @@ describe('Ask AI beside the lead', () => {
     await waitFor(() => expect(api.to(`GET ${L}/ai`)).toHaveLength(2));
 
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
-    await userEvent.click(screen.getByRole('button', { name: 'Close' }));
+    await userEvent.click(await screen.findByRole('button', { name: 'Close' }));
     await waitFor(() => expect(screen.queryByText('Try this.')).not.toBeInTheDocument());
   });
 

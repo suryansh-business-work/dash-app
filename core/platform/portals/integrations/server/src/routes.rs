@@ -27,6 +27,8 @@ use std::collections::HashMap;
 use std::sync::Arc;
 
 pub type Ext = Extension<Arc<Integrations>>;
+/// The organization and the connection of an address.
+pub type One = Path<(String, String)>;
 
 /// Every connection test, passed or failed, with how long it took.
 pub const TESTS: &str = "tests";
@@ -151,6 +153,8 @@ fn can(id: &str) -> Vec<&'static str> {
             providers::provider(id).is_some_and(|p| p.category == Category::Ai),
         ),
         ("mail", crate::mailbox::supported(id)),
+        ("social", crate::social_read::supported(id)),
+        ("hooks", crate::social_sync::posts(id)),
         (
             "rates",
             providers::provider(id).is_some_and(|p| p.category == Category::Shipping),

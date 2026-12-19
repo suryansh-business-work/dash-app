@@ -6,6 +6,7 @@ import { onRecordsChanged } from '../engine/happened.ts';
 import { isNumericField } from '../fields.ts';
 import { ChangeLogButton } from '../records/ChangeLog.tsx';
 import { FieldValue } from '../records/FieldValue.tsx';
+import { columnFilters, useAddressFilters } from '../sections/listFilters.ts';
 import type { Field, Module, PortalRecord, RecordPage } from '../types.ts';
 import { DataTable, type DataTableProps } from './DataTable.tsx';
 import type { ColumnType, DataColumn, FetchRows, TableQuery } from './model.ts';
@@ -84,6 +85,7 @@ export function ModuleDataTable({ module, ariaLabel, changeLog = true, columns: 
   const refetchRef = rest.refetchRef ?? inner;
   useEffect(() => onRecordsChanged(module.id, () => refetchRef.current!()), [module.id, refetchRef]);
   const fetchRows = useModuleRows(module);
+  const asked = useAddressFilters(module);
   const columns = useMemo(() => (change ? change(moduleColumns(module)) : moduleColumns(module)), [module, change]);
   return (
     <DataTable<PortalRecord>
@@ -92,6 +94,7 @@ export function ModuleDataTable({ module, ariaLabel, changeLog = true, columns: 
       fetchRows={fetchRows}
       getRowId={(record) => record.id}
       rowLabel={(record) => String(record.values[module.titleField] ?? record.id)}
+      initialFilters={columnFilters(module, asked)}
       {...rest}
       refetchRef={refetchRef}
       onQueryChange={(query, total) => { setView(moduleListQuery(query)); rest.onQueryChange?.(query, total); }}

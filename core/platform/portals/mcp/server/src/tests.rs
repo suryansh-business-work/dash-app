@@ -8,7 +8,7 @@ use axum::http::{HeaderMap, Method, Request, StatusCode, header};
 use base64::Engine as _;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use http_body_util::BodyExt;
-use mongodb::bson::{DateTime, Document, doc};
+use mongodb::bson::{Bson, DateTime, Document, doc};
 use portal_engine::events::Envelope;
 use portal_engine::extension::Extension;
 use portal_engine::mcp_access;
@@ -18,6 +18,8 @@ use sha2::{Digest, Sha256};
 use std::sync::Arc;
 use std::time::Duration;
 use tower::ServiceExt;
+
+mod prompts;
 
 const DEFINITION: &str = include_str!("../../portal.json");
 const CRM: &str = r#"{
@@ -53,7 +55,10 @@ async fn queued(from: &Harness) -> Vec<Envelope> {
         .try_collect()
         .await
         .unwrap();
-    outbox.delete_many(doc! {}).await.unwrap();
+    // Only what was read: the next event may have come in the meantime.
+    let read: Vec<&Bson> = rows.iter().filter_map(|r| r.get("_id")).collect();
+    let read = doc! { "_id": { "$in": read } };
+    outbox.delete_many(read).await.unwrap();
     rows.iter()
         .map(|r| serde_json::from_str(r.get_str("body").unwrap()).unwrap())
         .collect()
@@ -1359,7 +1364,8 @@ async fn the_log_and_the_figures() {
     let month = get(&w.owner, "usage").await;
     assert_eq!(
         month["total"],
-        json!({ "calls": 4, "failed": 1, "ms": 25.0, "people": 2 })
+        json!({ "calls": 4, "failed": 1, "ms": 25.0, "people": 2,
+            "measured": 0, "read": 0, "written": 0, "cost": null })
     );
     assert_eq!(month["perDay"].as_array().unwrap().len(), 30);
     assert_eq!(month["perDay"][29]["calls"], 1);
@@ -1394,7 +1400,8 @@ async fn the_log_and_the_figures() {
         .await;
     assert_eq!(
         empty["total"],
-        json!({ "calls": 0, "failed": 0, "ms": 0.0, "people": 0 })
+        json!({ "calls": 0, "failed": 0, "ms": 0.0, "people": 0,
+            "measured": 0, "read": 0, "written": 0, "cost": null })
     );
     w.drop().await;
 }

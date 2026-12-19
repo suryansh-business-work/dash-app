@@ -1,4 +1,4 @@
-/** The Gift cards section: every card at `/o/:org/gift-cards`, one card at `…/:id`. Codes are never shown: only the customer's email has them. */
+/** The Gift cards section: every card at `/o/:org/gift-cards`, one card at `…/:id`. Codes are never shown: only the customer's email has them, or the paper the card was printed on. */
 import { ActionButton, Card, DetailHero, DetailPage, formatDate, formatDateTime, FormDate, FormDialog, formatMoney, FormRecordInput, FormSelect, FormText, moneyLabel, notifySuccess, request, rules, SectionHeader, StatTile, useApi, useSchemaForm, y, type DataColumn, type Field as FieldSpec } from '@dashapp/platform-ui';
 import Button from '@mui/material/Button';
 import Stack from '@mui/material/Stack';
@@ -7,6 +7,7 @@ import type { GiftCard, GiftCards, GiftCardView } from '../api.ts';
 import { AMOUNT, amount, COUNT, count } from '../checks.ts';
 import { AskDialog, Facts, Missing, RecordLink, Row, Timeline, useSection, useShop, type Ask } from '../common.tsx';
 import { GIFT_LABELS } from '../labels.ts';
+import { PrintCards, PrintedCards, type Batch } from '../print/PrintedCards.tsx';
 import { Answers, Chip, Off, plain, Tiles, useMethods } from './Answers.tsx';
 
 const DESIGN: FieldSpec = { key: 'design', label: 'Design', type: 'ref', module: 'gift-designs' };
@@ -64,20 +65,26 @@ function CardList({ title, onOpen }: Readonly<{ title: string; onOpen: (id: stri
   const { manager } = useShop();
   const [answer, setAnswer] = useState<GiftCards | null>(null);
   const [giving, setGiving] = useState(false);
+  const [printing, setPrinting] = useState<'ask' | Batch | null>(null);
   const reload = useRef<(() => void) | null>(null);
   return (
     <Stack spacing={1.5}>
       <SectionHeader title={title} description="Shoppers buy them on the shop page; the code goes out by email once you record the payment, and becomes store credit."
-        actions={manager && <Button variant="contained" color="inherit" onClick={() => setGiving(true)}>Give or sell gift cards</Button>} />
+        actions={manager && <>
+          <Button variant="outlined" color="inherit" onClick={() => setPrinting('ask')}>Cards to print</Button>
+          <Button variant="contained" color="inherit" onClick={() => setGiving(true)}>Give or sell gift cards</Button>
+        </>} />
       {answer && !answer.on && <Off>Shoppers cannot buy gift cards now.</Off>}
       {answer && (
-        <Tiles items={(['waiting', 'active', 'used', 'expired'] as const).map((s) => {
+        <Tiles items={(['waiting', 'printed', 'active', 'used', 'expired'] as const).map((s) => {
           const { count = 0, amount = 0 } = answer.figures[s] ?? {};
           return { label: GIFT_LABELS[s]!, value: formatMoney(amount), hint: `${count} ${count === 1 ? 'card' : 'cards'}` };
         })} />
       )}
       <Answers<GiftCard, GiftCards> path="gift-cards" label="Gift cards" columns={COLUMNS} tabs={GIFT_LABELS} onAnswer={setAnswer} reload={reload} onOpen={(c) => onOpen(c.id)} rowLabel={(c) => c.number}
         search="Search number, name or email" empty="No gift cards here." />
+      {printing === 'ask' && <PrintCards onMade={(batch) => { setPrinting(batch); reload.current?.(); }} onClose={() => setPrinting(null)} />}
+      {printing && printing !== 'ask' && <PrintedCards batch={printing} onClose={() => setPrinting(null)} />}
       {giving && <GiveDialog onSaved={() => reload.current?.()} onClose={() => setGiving(false)} />}
     </Stack>
   );
@@ -92,22 +99,24 @@ function StepDialog({ step, card, onSaved, onClose }: Readonly<{ step: Step; car
     onSaved(await request<GiftCardView>(`${api}/gift-cards/${card.id}/${step}`, { method: 'POST', body }));
     notifySuccess(done);
   };
+  const onPaper = card.status === 'printed';
   const reference: Ask = { key: 'reference', label: 'Reference', help: 'The payment’s number at the bank or provider.' };
   if (step === 'payment') {
     return (
-      <AskDialog title="Record the payment" submitLabel="Record and send the codes" asks={[{ key: 'method', label: 'Paid by', kind: 'choice', options, required: true }, reference]} start={{ method: first }}
-        description={`Of ${card.purchase}, with every card of the purchase. The codes go out by email.`} onSubmit={post('The payment was recorded.')} onClose={onClose} />
+      <AskDialog title={onPaper ? `Sell ${card.number}` : 'Record the payment'} submitLabel={onPaper ? 'It is paid' : 'Record and send the codes'} asks={[{ key: 'method', label: 'Paid by', kind: 'choice', options, required: true }, reference]} start={{ method: first }}
+        description={onPaper ? 'The code on this card works from now on.' : `Of ${card.purchase}, with every card of the purchase. The codes go out by email.`} onSubmit={post('The payment was recorded.')} onClose={onClose} />
     );
   }
   if (step === 'send') {
     return (
       <AskDialog title="Send the code again" submitLabel="Send a new code" asks={[{ key: 'email', label: 'Email', required: true }]} start={{ email: card.toEmail }}
-        description="The card gets a new code; the one sent before stops working." onSubmit={post('A new code is on its way.')} onClose={onClose} />
+        description={card.toEmail ? 'The card gets a new code; the one sent before stops working.' : 'The card gets a new code; the one on paper stops working.'} onSubmit={post('A new code is on its way.')} onClose={onClose} />
     );
   }
   const back: Ask[] = card.method ? [{ key: 'method', label: 'Money given back by', kind: 'choice', options, help: 'Not set: nothing is given back.' }, { ...reference, when: (v) => v.method !== '' }] : [];
+  const rest: Ask[] = onPaper && card.others.some((o) => o.status === 'printed') ? [{ key: 'all', label: 'Also the others of this print that were not sold', kind: 'switch' }] : [];
   return (
-    <AskDialog title={`Cancel ${card.number}`} submitLabel="Cancel the gift card" danger asks={[{ key: 'note', label: 'Why', kind: 'long', required: true }, ...back]}
+    <AskDialog title={`Cancel ${card.number}`} submitLabel="Cancel the gift card" danger asks={[{ key: 'note', label: 'Why', kind: 'long', required: true }, ...back, ...rest]} start={rest.length ? { all: false } : {}}
       description="Its code stops working. This cannot be undone." onSubmit={post('The gift card was cancelled.')} onClose={onClose} />
   );
 }
@@ -122,16 +131,16 @@ function CardView({ id }: Readonly<{ id: string }>) {
   const card = changed ?? loaded.data;
   if (!card) return <DetailPage backTo={base} backLabel="Gift cards" hero={null} loading={!loaded.error} error={loaded.error} onRetry={loaded.reload} />;
   const can = {
-    payment: card.status === 'waiting',
+    payment: ['waiting', 'printed'].includes(card.status),
     send: manager && card.status === 'active',
-    cancel: manager && ['waiting', 'scheduled', 'active'].includes(card.status),
+    cancel: manager && ['waiting', 'printed', 'scheduled', 'active'].includes(card.status),
   };
   const day = (value: string | null) => value && formatDate(value);
   return (
     <DetailPage backTo={base} backLabel="Gift cards" hero={(
       <DetailHero title={card.number} subtitle={`Made ${formatDateTime(card.createdAt)}`} chips={<Chip labels={GIFT_LABELS} value={card.status} />}
         actions={<>
-          {can.payment && <ActionButton label="Record the payment" onClick={() => setStep('payment')} />}
+          {can.payment && <ActionButton label={card.status === 'printed' ? 'Sell the card' : 'Record the payment'} onClick={() => setStep('payment')} />}
           {can.send && <ActionButton label="Send the code again" onClick={() => setStep('send')} />}
           {can.cancel && <ActionButton label="Cancel" onClick={() => setStep('cancel')} />}
         </>}

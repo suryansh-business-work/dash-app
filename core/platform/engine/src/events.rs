@@ -109,6 +109,8 @@ pub fn bindings(records: &Records) -> Vec<String> {
     keys.push(crate::tours::SEEN.to_owned());
     keys.extend(crate::definitions::bindings(records));
     keys.push(crate::limits::RULES.to_owned());
+    keys.extend(crate::modes::bindings(records));
+    keys.push(crate::brand::EVENT.to_owned());
     // What an organization made its own (`setup`): its currency, and the lists this portal shares with others.
     keys.push("admin.app-settings.*".to_owned());
     if !records.def.option_lists.is_empty() {
@@ -455,8 +457,13 @@ pub async fn handle(records: &Records, ev: &Envelope) -> Result<(), String> {
     }
     let ev = &ev;
     let db = &records.db;
+    let told = DateTime::parse_rfc3339_str(&ev.occurred_at).unwrap_or_else(|_| DateTime::now());
     match ev.kind.as_str() {
-        "superadmin.org.upserted" => tenancy::apply_org(db, &ev.data).await?,
+        crate::revoked::EVENT => crate::revoked::apply(records, &ev.data).await?,
+        "superadmin.org.upserted" => {
+            tenancy::apply_org(db, &ev.data).await?;
+            records.live.look_again(&ev.org_id, "").await;
+        }
         "superadmin.org.deleted" => {
             let slug = ev
                 .data
@@ -466,8 +473,15 @@ pub async fn handle(records: &Records, ev: &Envelope) -> Result<(), String> {
             tenancy::delete_org(db, slug)
                 .await
                 .map_err(|e| e.to_string())?;
+            records.live.look_again(slug, "").await;
         }
-        "superadmin.member.upserted" => tenancy::apply_member(db, &ev.data).await?,
+        "superadmin.member.upserted" => {
+            if !crate::revoked::left_since(records, ev, told).await? {
+                tenancy::apply_member_told(db, &ev.data, told).await?;
+                let email = ev.data["email"].as_str().unwrap_or_default();
+                records.live.look_again("", &email.to_lowercase()).await;
+            }
+        }
         "superadmin.member.removed" => {
             let org = ev
                 .data
@@ -479,9 +493,13 @@ pub async fn handle(records: &Records, ev: &Envelope) -> Result<(), String> {
                 .get("email")
                 .and_then(Value::as_str)
                 .ok_or("email is missing")?;
-            tenancy::remove_member(db, org, email)
+            crate::revoked::member_left(db, org, email, told)
                 .await
                 .map_err(|e| e.to_string())?;
+            tenancy::remove_member_told(db, org, email, told)
+                .await
+                .map_err(|e| e.to_string())?;
+            records.live.look_again("", &email.to_lowercase()).await;
         }
         k if k.starts_with("admin.app-settings.") => {
             crate::setup::apply_settings(records, ev).await?
@@ -503,8 +521,12 @@ pub async fn handle(records: &Records, ev: &Envelope) -> Result<(), String> {
     crate::tours::on_event(records, ev).await?;
     crate::definitions::on_event(records, ev).await?;
     crate::limits::on_event(records, ev).await?;
+    crate::modes::on_event(records, ev).await?;
+    crate::brand::on_event(records, ev).await?;
     if let Some(ext) = &records.ext {
-        ext.on_event(records, ev).await?;
+        let dressed = crate::brand::dressed(records, ev).await;
+        ext.on_event(records, dressed.as_ref().unwrap_or(ev))
+            .await?;
     }
     // An answer to a portal that just started: nothing happened in the organization. AI apps' calls (reads too) have
     // their own log in the MCP portal.

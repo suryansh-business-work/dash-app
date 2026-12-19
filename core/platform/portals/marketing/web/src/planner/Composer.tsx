@@ -1,6 +1,6 @@
 /** Writing a post once for several networks: its own words for each, a picture, hashtags, the AI, and when it goes out. */
 import {
-  ApiError, fileUrl, formatDateTime, formatValue, FormAutocomplete, FormDateTime, FormDialog, FormField, FormSelect, FormText, ImageLibrary, listQuery, moduleApi, useApi, usePortal,
+  ApiError, fileUrl, formatDateTime, formatValue, FormAutocomplete, FormDateTime, FormDialog, FormField, FormSelect, FormTags, FormText, ImageLibrary, listQuery, moduleApi, useApi, usePortal,
   useSchemaForm, withQuery, type LibraryImage,
 } from '@dashapp/platform-ui';
 import Box from '@mui/material/Box';
@@ -27,13 +27,13 @@ import { compose, editPost, mediaAddress, timesPath, writeCaptions, type Compose
 import { FORMATS, formatOf, mediaOf, nextAt, places, staysOut, stillNeeds, WEEKDAYS, withTags } from './rules.ts';
 
 /** What the composer starts with: a post to change, or the first words of a new one. */
-export type Start = { post?: PostRow; title?: string; text?: string; brief?: string; at?: string };
+export type Start = { post?: PostRow; title?: string; text?: string; brief?: string; at?: string; media?: string; alt?: string; campaign?: string };
 
 const row = { display: 'flex', gap: 1, flexWrap: 'wrap', alignItems: 'center' } as const;
 const two = { display: 'grid', gap: 2, gridTemplateColumns: { xs: '1fr', md: '1fr 1fr' } } as const;
 
 /** What the form opens with. */
-function valuesOf({ post, title = '', text = '', brief = '', at = '' }: Start, options: ReturnType<typeof places>) {
+function valuesOf({ post, title = '', text = '', brief = '', at = '', ...start }: Start, options: ReturnType<typeof places>) {
   const v = post?.values ?? {};
   const network = str(v.network);
   const place = options.find((o) => o.network === network && o.account === str(v.account)) ?? options.find((o) => o.network === network);
@@ -43,12 +43,14 @@ function valuesOf({ post, title = '', text = '', brief = '', at = '' }: Start, o
     brief,
     captions: {} as Record<string, string>,
     targets: place ? [place.key] : [],
-    media: str(v.mediaUrl),
+    media: str(v.mediaUrl ?? start.media),
     more: str(v.mediaUrls),
     formats: (network ? { [network]: str(v.format) } : {}) as Record<string, string>,
+    alt: str(v.altText ?? start.alt),
+    collaborators: list(v.collaborators),
     comment: str(v.firstComment),
     link: str(v.link),
-    campaign: str(v.campaign),
+    campaign: str(v.campaign ?? start.campaign),
     labels: list(v.labels),
     action: post ? '' : 'draft',
     at: localInput(post ? str(v.scheduledAt) : at),
@@ -56,8 +58,9 @@ function valuesOf({ post, title = '', text = '', brief = '', at = '' }: Start, o
 }
 type Values = ReturnType<typeof valuesOf>;
 
-/** The server names a network's field `x.format` or `x.text`; here they are `formats.x` and `captions.x`. */
-const here = (key: string) => key.replace(/^(\w+)\.(\w+)$/, (_, network, field) => `${field === 'format' ? 'formats' : 'captions'}.${network}`);
+/** The server names a network's field `x.format` or `x.text`; here they are `formats.x` and `captions.x`, and some are one for all. */
+const ALL: Record<string, string> = { altText: 'alt', collaborators: 'collaborators' };
+const here = (key: string) => key.replace(/^(\w+)\.(\w+)$/, (_, network: string, field: string) => ALL[field] ?? `${field === 'format' ? 'formats' : 'captions'}.${network}`);
 function placed({ status, message, fields }: ApiError): never {
   throw new ApiError(status, message, Object.fromEntries(Object.entries(fields).map(([k, m]) => [here(k), m])));
 }
@@ -69,18 +72,18 @@ export function Composer({ planner, start, onClose, onDone }: Readonly<{ planner
   const direct = planner.manager || !planner.settings.approvalRequired;
   const form = useSchemaForm(composeSchema, {
     defaultValues: valuesOf(start, options),
-    onSubmit: async ({ title, text, captions, formats, media, more, comment, link, campaign, labels, action, at }) => {
+    onSubmit: async ({ title, text, captions, formats, media, more, alt, collaborators, comment, link, campaign, labels, action, at }) => {
       const own = (all: Record<string, string>) => Object.fromEntries(rules.flatMap((r) => (all[r.id]?.trim() ? [[r.id, all[r.id]!]] : [])));
       const body: Compose = {
         title, text, captions: own(captions), targets: picked.map(({ network, account }) => ({ network, account })), media_url: media,
-        media_urls: mediaOf('', more), formats: own(formats), first_comment: comment, link, campaign, labels, action, at: at ? new Date(at).toISOString() : '',
+        media_urls: mediaOf('', more), formats: own(formats), first_comment: comment, alt_text: alt, collaborators, link, campaign, labels, action, at: at ? new Date(at).toISOString() : '',
       };
       await (post ? editPost(org.slug, post.id, body) : compose(org.slug, body)).catch(placed);
       onDone();
     },
   });
   const values = form.watch();
-  const set = (name: 'text' | 'media' | 'more' | 'at', value: string) => form.setValue(name, value as never, { shouldDirty: true });
+  const set = (name: 'text' | 'media' | 'more' | 'alt' | 'at', value: string) => form.setValue(name, value as never, { shouldDirty: true });
   const picked = options.filter((o) => values.targets.includes(o.key));
   const rules = planner.rules.filter((r) => picked.some((p) => p.network === r.id));
 
@@ -123,7 +126,8 @@ export function Composer({ planner, start, onClose, onDone }: Readonly<{ planner
           {planner.settings.hashtagGroups.map((g) => <Button key={g.name} onClick={() => set('text', withTags(values.text, g.tags))}>{g.name}</Button>)}
         </Box>
       )}
-      <Picture address={values.media} field={<FormText name="media" label="Image or video address" hint="A public address the network can read." />} onPicked={(address) => set('media', address)} />
+      <Picture address={values.media} field={<FormText name="media" label="Image or video address" hint="A public address the network can read." />} onPicked={(address, shows) => { set('media', address); if (shows && !form.getValues('alt')) set('alt', shows); }} />
+      {values.media && <FormText name="alt" label="What the picture shows" hint="Alt text, for people who do not see the picture." multiline />}
       <Picture
         pick="Add one from the media library"
         address={values.more}
@@ -131,6 +135,7 @@ export function Composer({ planner, start, onClose, onDone }: Readonly<{ planner
         onPicked={(address) => set('more', address && [values.more.trimEnd(), address].filter(Boolean).join('\n'))}
       />
       <FormText name="comment" label="First comment" multiline hint="Written under the post once it is out, for example with a link or hashtags." />
+      {picked.some((p) => p.network === 'instagram') && <FormTags name="collaborators" label="Made together with (Instagram)" hint="Up to 3 accounts, for example acme.cafe. They have to accept. A story has none." />}
       <Box sx={two}>
         <FormText name="link" label="Link" />
         <FormRecord name="campaign" module="campaigns" label="Campaign" none="No campaign" />
@@ -219,25 +224,26 @@ export function Shown({ address, name }: Readonly<{ address: string; name?: stri
   return <Typography variant="body2" sx={{ overflowWrap: 'anywhere' }}><Link href={address} target="_blank" rel="noreferrer" variant="body2">{name ? `Open ${name.toLowerCase()}` : 'Open the picture or video'}</Link></Typography>;
 }
 
-function Picture({ address, field, pick = 'Pick from the media library', onPicked }: Readonly<{ address: string; field: ReactNode; pick?: string; onPicked: (address: string) => void }>) {
+/** The address of a picture, written or picked from the media library. */
+export function Picture({ address, field, pick = 'Pick from the media library', disabled, onPicked }: Readonly<{ address: string; field: ReactNode; pick?: string; disabled?: boolean; onPicked: (address: string, shows?: string) => void }>) {
   const { org } = usePortal();
   const [open, setOpen] = useState(false);
   const [, run] = useRun();
-  const use = (image: LibraryImage) => run(async () => {
-    onPicked((await mediaAddress(org.slug, image.id)).url);
+  const use = (image: LibraryImage, shows: string) => run(async () => {
+    onPicked((await mediaAddress(org.slug, image.id)).url, shows);
     setOpen(false);
   });
   return (
     <Stack spacing={1}>
       {field}
       <Box sx={row}>
-        <Button onClick={() => setOpen(true)}>{pick}</Button>
-        {address && <Button onClick={() => onPicked('')}>{address.includes('\n') ? 'Take them all off' : 'Take it off'}</Button>}
+        <Button disabled={disabled} onClick={() => setOpen(true)}>{pick}</Button>
+        {address && <Button disabled={disabled} onClick={() => onPicked('')}>{address.includes('\n') ? 'Take them all off' : 'Take it off'}</Button>}
       </Box>
       {open && (
         <Dialog open onClose={() => setOpen(false)} maxWidth="md" fullWidth aria-labelledby="library-title">
           <DialogTitle id="library-title">Media library</DialogTitle>
-          <DialogContent dividers><Library onSelect={(image) => void use(image)} /></DialogContent>
+          <DialogContent dividers><Library onSelect={(image, shows) => void use(image, shows)} /></DialogContent>
           <DialogActions><Button onClick={() => setOpen(false)}>Close</Button></DialogActions>
         </Dialog>
       )}
@@ -245,14 +251,14 @@ function Picture({ address, field, pick = 'Pick from the media library', onPicke
   );
 }
 
-function Library({ onSelect }: Readonly<{ onSelect: (image: LibraryImage) => void }>) {
+function Library({ onSelect }: Readonly<{ onSelect: (image: LibraryImage, shows: string) => void }>) {
   const { org } = usePortal();
   const media = useApi<Page>(withQuery(moduleApi(org.slug, 'media'), listQuery({ pageSize: 100, sort: { field: 'createdAt', dir: 'desc' } })));
   const images = (media.data?.items ?? []).flatMap<LibraryImage>((m) => {
     const file = m.values.file as unknown as { id: string; mime: string } | null;
     return file?.mime.startsWith('image/') ? [{ id: m.id, url: fileUrl(org.slug, file.id), name: str(m.values.name) }] : [];
   });
-  return <ImageLibrary images={images} loading={media.loading} error={media.error?.message} onSelect={onSelect} />;
+  return <ImageLibrary images={images} loading={media.loading} error={media.error?.message} onSelect={(image) => onSelect(image, str(media.data!.items.find((m) => m.id === image.id)!.values.altText))} />;
 }
 
 /** The next free posting times, and the times that worked best so far. */

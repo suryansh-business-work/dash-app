@@ -3,6 +3,7 @@
 //! the figure on the page it links to.
 
 use crate::business::{self, Board, Cost, Member, Payment, Run, Tile, tile};
+use crate::departments;
 use crate::habits;
 use crate::period::{DAY_MS, Window, day_key, parse_instant};
 use crate::product::{self, Ev};
@@ -16,13 +17,22 @@ use serde_json::{Map, Value};
 use std::collections::{HashMap, HashSet};
 
 /// The dashboards, as alerts and mails name them.
-pub const AREAS: [(&str, &str); 6] = [
+pub const AREAS: [(&str, &str); 15] = [
     ("product", "Product"),
     ("growth", "Growth"),
     ("revenue", "Revenue"),
     ("costs", "Costs"),
     ("testing", "Testing"),
     (WORK, "Time tracker"),
+    ("payments", "Payments health"),
+    ("payouts", "Payouts"),
+    ("support", "Support"),
+    ("people", "People"),
+    ("staff", "Staff targets"),
+    ("legal", "Legal"),
+    ("forms", "Website forms"),
+    ("links", "Links and coupons"),
+    (crate::installs::AREA, "App downloads"),
 ];
 /// The dashboard of everybody's working time: only owners and admins open it.
 pub const WORK: &str = "tracker";
@@ -430,7 +440,7 @@ pub async fn load(
         "costs" => costs(db, org, w).await?,
         "testing" => testing(db, org, w, None).await?,
         WORK => worktime::board(db, org, w).await?,
-        _ => return Ok(None),
+        other => return departments::load(db, org, other, w, now).await,
     }))
 }
 

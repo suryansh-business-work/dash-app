@@ -5,6 +5,8 @@ pub mod access;
 pub mod aggregate;
 pub mod ai;
 pub mod auth;
+pub mod boards;
+pub mod brand;
 pub mod bulk;
 pub mod cache;
 pub mod calendar;
@@ -32,14 +34,17 @@ pub mod mail;
 pub mod mcp;
 pub mod mcp_access;
 pub mod media;
+pub mod modes;
 pub mod money;
 pub mod net;
 pub mod payslip;
 pub mod pdf;
+pub mod presence;
 pub mod ratelimit;
 pub mod reactions;
 mod record_actions;
 pub mod records;
+pub mod revoked;
 pub mod schedule;
 pub mod screen_errors;
 pub mod seal;
@@ -179,6 +184,9 @@ pub async fn serve(
     tokio::spawn(setup::watch(records.clone()));
     tokio::spawn(live::relay(records.live.clone()));
     tokio::spawn(limits::run(records.clone()));
+    tokio::spawn(modes::watch(records.clone()));
+    tokio::spawn(revoked::watch(records.clone()));
+    tokio::spawn(presence::run(records.clone()));
     tokio::spawn(records.cache.clone().run());
     tokio::spawn(tell_texts(records.clone(), cfg.static_dir.clone()));
     let app = router(records, Arc::new(cfg.clone()), auth, status);
@@ -248,6 +256,7 @@ pub(crate) async fn connect_with(
     mcp::extension_tools(ext.as_ref())?;
     // So are the building blocks it turns on (job kinds, schedules, prompts, …).
     let hooks = Arc::new(extension::Hooks::build(&def, ext.as_ref())?);
+    let revoked = Arc::new(revoked::Revoked::default());
     let auth = Arc::new(match (&cfg.dev_user, &cfg.sso_public_key) {
         (Some(email), _) => {
             tracing::warn!(
@@ -256,7 +265,7 @@ pub(crate) async fn connect_with(
             );
             Auth::dev(email)
         }
-        (None, Some(pem)) => Auth::sso(pem)?,
+        (None, Some(pem)) => Auth::sso_unless(pem, revoked.clone())?,
         (None, None) => return Err("no SSO public key".into()),
     });
     let mut options = ClientOptions::parse(&cfg.mongodb_uri)
@@ -265,7 +274,7 @@ pub(crate) async fn connect_with(
     cache.watch(&mut options);
     let client = Client::with_options(options).map_err(|e| e.to_string())?;
     let db = client.database(&cfg.mongodb_db);
-    let live = live::Live::new(&db, &def.id);
+    let live = live::Live::new(&db, &def.id).knowing(revoked.clone());
     let mut records = Records {
         db: db.clone(),
         client,
@@ -283,6 +292,8 @@ pub(crate) async fn connect_with(
         shelf: Arc::default(),
         faults: Arc::default(),
         traffic: Arc::default(),
+        mode: Arc::default(),
+        presence: Arc::default(),
     };
     let mut attempt = 0_u32;
     loop {
@@ -306,6 +317,10 @@ pub(crate) async fn connect_with(
             setup::load(&records).await?;
             definitions::load(&records).await?;
             limits::load(&records).await?;
+            modes::load(&records).await?;
+            revoked::ensure_indexes(&db).await?;
+            brand::ensure_indexes(&db).await?;
+            revoked.load(&db, None).await?;
             Ok::<bool, mongodb::error::Error>(hello.get_str("setName").is_ok())
         };
         match ready.await {
@@ -357,6 +372,7 @@ pub fn router(
 pub fn app(state: http::AppState) -> axum::Router {
     let cfg = state.cfg.clone();
     let guard = middleware::from_fn_with_state(state.clone(), limits::guard);
+    let closed = middleware::from_fn_with_state(state.clone(), modes::guard);
     let app = http::router(state.clone());
     let app = match mcp::service(state.clone(), &cfg.public_host()) {
         Ok(service) => axum::Router::new()
@@ -369,7 +385,7 @@ pub fn app(state: http::AppState) -> axum::Router {
             app
         }
     };
-    app.layer(guard)
+    app.layer(closed).layer(guard)
 }
 
 /// Constant-time bearer-token check (over fixed-length hashes).

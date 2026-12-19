@@ -13,6 +13,7 @@ use portal_engine::config::portal_url;
 use portal_engine::error::{ApiError, ApiResult};
 use portal_engine::events::{Envelope, MAX_HOPS};
 use portal_engine::mail::escape;
+use portal_engine::reactions::source_ref;
 use portal_engine::records::{Actor, Outcome, RecordView, Records};
 use portal_engine::tenancy;
 use serde_json::{Map, Value, json};
@@ -570,6 +571,41 @@ async fn rule(records: &Records, org: &str, kind: &str) -> ApiResult<Option<Reco
 fn on(kind: &Kind, rule: Option<&RecordView>) -> bool {
     let said = rule.and_then(|r| r.values.get("enabled")?.as_bool());
     said.unwrap_or(kind.usual)
+}
+
+/// Letters other portals wrote themselves, by the portal that may send them. HR: payslips, letters, messages, codes and
+/// help to sign in. Tech: codes, addresses to confirm, incidents and release notes. Neither keeps records of them, so
+/// no reaction of `portal.json` can name them.
+pub const LETTERS: [(&str, &str); 2] = [("hr", "hr.mails.created"), ("tech", "tech.mails.created")];
+
+pub fn is_letter(ev: &Envelope) -> bool {
+    LETTERS.contains(&(ev.source.as_str(), ev.kind.as_str()))
+}
+
+/// Turns such a letter into its message, once: hidden from everyone here, with its file.
+pub async fn letter(records: &Records, ev: &Envelope) -> ApiResult<()> {
+    let v = &ev.data["values"];
+    let Some(source) = source_ref(ev).filter(|_| v["status"] == "queued" && ev.hops < MAX_HOPS)
+    else {
+        return Ok(());
+    };
+    if written(records, &ev.org_id, &source).await? {
+        return Ok(());
+    }
+    let values = json!({
+        "recipient": v["email"], "channel": "email", "category": v["category"], "subject": v["subject"], "body": v["body"],
+        "attachments": v["attachments"], "secret": true, "status": "queued", "origin": "automation",
+    });
+    let mut values = values.as_object().cloned().unwrap_or_default();
+    outbox::prepare(records, &ev.org_id, None, &mut values).await?;
+    let actor = Actor {
+        email: ev.actor.clone(),
+        hops: ev.hops + 1,
+    };
+    records
+        .create(&ev.org_id, "messages", &values, Some(source), &actor)
+        .await?;
+    Ok(())
 }
 
 /// Was this written already? A row someone deleted from the log counts too.

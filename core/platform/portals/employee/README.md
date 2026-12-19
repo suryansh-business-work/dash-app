@@ -22,11 +22,17 @@ Self-service for every member: their record, leave, payslips, bank details, targ
 | attendance | employee | The person marks today; HR's and the time tracker's marks come from `hr.attendance.*` |
 | checklists | employee | HR (`hr.checklists.*`): joining and leaving. The person and their manager tick their own steps |
 | delegations | fromEmail | The person: approvals handed over to a colleague for some days |
+| tickets | employee | Questions for the help desk. Who asked, the handler, and the owners and admins (the desk) see one; the topics are the organization's (`help-topics`) |
 
 Announcements are not a module, because their generic list would show drafts and news for managers to everyone: the
 extension keeps a copy of Communications' `announcements` in `_announcements`. Copies of what HR says about how people
 work and what they show (`_people`, from `hr.people-details.updated`) and of exits (`_exits`, from `hr.exits.updated`) are
 its own too, because everyone may see only a part of them. `_notice_choices` holds which notices each person wants.
+`_ticket_messages` holds what was said on a ticket; its files are on the ticket itself, so a note of the desk has none.
+`_policies` and `_papers_to_sign` are copies of Legal's published policies and signature requests, `_accepted` is who
+accepted which wording, and `_paper_texts` the wording of the documents and contracts someone here is asked to sign, with their
+answer until Legal confirms it. When this portal starts, Legal tells what it had before (`.snapshot`), without a notice to anybody.
+`_tracked_days` is the Time Tracker's total of each day; it starts with the first event that arrives.
 
 Every module except `expense-claims` and `requests` is `"writes": "extension"`: the generic records API and MCP
 refuse to write them (403). People change them only through the routes below, and HR's records arrive through
@@ -71,6 +77,15 @@ creates it. The portal does not start without it; `PORTAL_DEV=1` uses a developm
 | `GET me/checklists`, `POST me/checklists/{id}/steps/{key}` | My checklists, what I do for my team, my last day and what to give back; tick a step |
 | `GET me/announcements` | The news for me, pinned ones first |
 | `POST me/requests/{id}/withdraw` | Take back a request that is not closed |
+| `GET`, `POST me/tickets` | My help tickets and those I handle; ask for help (`TKT-00001`, per organization) |
+| `GET me/tickets/{id}`, `GET me/tickets/{id}/files/{file}` | A ticket with its conversation; one of its files. The desk's notes are only for who handles it |
+| `POST me/tickets/{id}/replies` | Answer, or add a note for the desk (`internal`). The first answer takes an open ticket; a new question opens a resolved one |
+| `POST me/tickets/{id}/status`, `handler`, `escalate` | Set the status (who asked may close and open again); give it to a colleague or back; tell the whole desk that it cannot wait |
+| `GET me/policies`, `GET me/policies/{id}` | Policies (those that wait for me first) and papers to sign; one policy with its wording |
+| `POST me/policies/{id}/accept` | Accept the wording I read (`contentHash`) with my name; 409 when it changed meanwhile |
+| `GET me/papers/{id}` | A document or contract I am asked to sign: wording, facts, who signs, and my answer while it travels |
+| `POST me/papers/{id}/sign`, `decline` | Sign the wording I read (`fingerprint`, `signedName`, `designation`, `initials`, `agree`), or say why not (`reason`); 409 when it changed or was answered |
+| `GET me/tracked` | My tracked hours of a `month`, by day, and what was expected |
 | `GET me/team/overview` | A manager's page: people with today's attendance and leave, goals, trainings and reviews of the own reports, and what waits |
 | `POST me/team/requests/{id}/decision` | A manager's answer on a request; whoever runs the desk has the last word |
 | `POST me/team/goals/{id}/note`, `POST me/team/reviews/{id}` | A note on a report's goal; finish their review (`rating`, `score`, `assessment`, `actionPlan`) |
@@ -79,6 +94,14 @@ creates it. The portal does not start without it; `PORTAL_DEV=1` uses a developm
 | `POST me/bank-changes` | Ask HR to change my bank details, one request at a time |
 | `POST me/bank-changes/{id}/withdraw` | Take back a change HR has not decided |
 | `POST me/expense-claims/{id}/withdraw` | Take back a claim Finance has not decided |
+
+A policy waits for a person when Legal asked them to sign it, or when it must be accepted and its category is one HR chose in
+its settings (`staffPolicies`).
+
+Documents and contracts are read and signed here when Legal sent the wording (`legal.papers-to-sign.snapshot`); the answer goes to
+Legal, which closes the request or says why it could not take it (`legal.paper-signatures.refused`: the person gets a notice and
+answers again). Without an answer from Legal in 15 minutes the person may try again. Papers without a wording here, such as a
+file, are signed with the personal link in Legal's email. The wording is deleted when the request is declined, cancelled or over.
 
 Leave checks:
 
@@ -122,7 +145,7 @@ leave that is asked for or cancelled; owners and admins also about bank changes,
 was drafted by itself, came back from Finance or is paid in full. Texts never carry an
 amount or an account number. An event that arrives twice tells once (`_notice_keys`).
 
-Notices about requests, growth (goals, trainings, reviews), records on file, checklists and announcements show in the bell
+Notices about requests, help tickets, policies and papers, growth (goals, trainings, reviews), records on file, checklists and announcements show in the bell
 only: their `channel` is `none`, because Communications does not email those kinds yet.
 
 HR's own notices (`hr.notices.created`) come to the people they name, an approved exit tells the person, and a finished
@@ -142,6 +165,8 @@ emails it when it hears `employee.notices.created`.
 | `employee.checklists.updated` with `tick` | A step was ticked; HR decides whether it stands and answers with the checklist |
 | `employee.attendance.created`, `.updated` with `markedFrom` `employee` | The person marked today |
 | `employee.about-me.updated` | The person changed their photo, bio or links; HR's record follows |
+| `employee.policy-acceptances.created` | A policy was accepted: `employee`, `policy`, `revision`, `contentHash`, `signedName`, `acceptedAt`. HR closes its request, and Legal records the acceptance |
+| `employee.paper-signatures.created` | A person signed or declined a paper: `request`, `employee`, `action`, `fingerprint`, with `signedName`, `designation`, `initials`, `agree` or a `reason`. Legal answers |
 | `employee.expense-claims.updated` with `status` `withdrawn` | The person took the claim back; Finance only sees the note yet |
 
 ## MCP tools
@@ -154,8 +179,11 @@ contact details: `get_my_home`, `list_my_leave`, `preview_my_leave`, `apply_for_
 `send_my_self_assessment`, `list_my_records`, `list_announcements`, `get_my_attendance`, `mark_my_attendance`,
 `list_my_checklists`, `tick_my_step`, `list_my_requests`, `send_request`, `withdraw_my_request`, `get_my_team`,
 `decide_team_request`, `finish_team_review`, `note_team_goal`, `list_my_hand_overs`, `hand_over_approvals`,
-`end_hand_over`, `list_colleagues`, `get_my_work_arrangement`, `change_my_bio`, `get_my_notice_settings` and
-`change_my_notice_settings`. Cancelling, withdrawing, handing over and a manager's answer need `confirm: true`.
+`end_hand_over`, `list_colleagues`, `get_my_work_arrangement`, `change_my_bio`, `get_my_notice_settings`,
+`change_my_notice_settings`, `list_my_help_tickets`, `get_help_ticket`, `open_help_ticket`, `answer_help_ticket`,
+`set_help_ticket_status`, `give_help_ticket`, `escalate_help_ticket`, `list_my_policies`, `read_policy`, `accept_policy`,
+`read_paper` and `get_my_tracked_hours`. Papers are signed only by the person in the web app. Cancelling, withdrawing, handing over, escalating, accepting a policy and a manager's answer need
+`confirm: true`.
 
 ## Web (`web/src`)
 
@@ -172,7 +200,10 @@ Custom pages:
 - my team (what to answer, who is here, goals and trainings, reviews)
 - hand over approvals
 - requests (mine with the answers; everyone's for owners and admins)
-- my record (with how I work, and my photo, bio and links)
+- help desk (my tickets, and those to answer; `?ticket=` opens the conversation)
+- my record (with how I work, my photo, bio and links, and what waits for my name)
+- policies and papers to sign (`?policy=` opens one to read and accept, `?paper=` one to sign or decline)
+- tracked hours, against what was expected; `?month=2026-11` opens a month
 - leave (mine and my team's)
 - team calendar, with the month as a list; `?month=2026-11` opens a month
 - targets

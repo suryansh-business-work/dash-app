@@ -30,6 +30,7 @@ mod payments;
 mod pdf;
 mod reconcile;
 mod releases;
+mod rentals;
 mod report;
 mod routes;
 mod rules;
@@ -47,7 +48,13 @@ mod tests_desk;
 mod tests_gateway;
 #[cfg(test)]
 mod tests_money;
+#[cfg(test)]
+mod tests_rentals;
+#[cfg(test)]
+mod tests_wallets;
+mod time_invoices;
 mod tools;
+mod wallets;
 
 use gateway::Keys;
 use portal_engine::error::ApiResult;
@@ -110,7 +117,8 @@ impl Extension for Finance {
 
     /// Finance's own record events: each is kept in the change history, and some raise an alert (`alerts::EVENTS`).
     /// Also the money customers pay in other portals (`intake.rs`), what the payment gateway says (`gateway.rs`) and
-    /// HR's salary lines (`salaries.rs`).
+    /// HR's salary lines (`salaries.rs`), time of the Tracker to invoice (`time_invoices.rs`), and what payees ask for
+    /// from their wallets in the Client portal (`wallets.rs`).
     fn bindings(&self) -> Vec<String> {
         history::bindings()
             .chain(
@@ -119,7 +127,15 @@ impl Extension for Finance {
                     .chain(&gateway::EVENTS)
                     .map(|e| (*e).to_owned()),
             )
-            .chain([salaries::EVENTS.to_owned()])
+            .chain(
+                [
+                    salaries::EVENTS,
+                    time_invoices::EVENT,
+                    wallets::REQUESTS,
+                    wallets::SNAPSHOT,
+                ]
+                .map(str::to_owned),
+            )
             .collect()
     }
 
@@ -187,6 +203,9 @@ impl Extension for Finance {
                     if let Err(e) = alerts::stuck_refunds(&records, &org).await {
                         tracing::warn!(org, error = %e.message, "refund round failed");
                     }
+                    if let Err(e) = rentals::sweep(&records, &org).await {
+                        tracing::warn!(org, error = %e.message, "rental round failed");
+                    }
                     if let Err(e) = orders::stuck(&records, &org).await {
                         tracing::warn!(org, error = %e.message, "order refund round failed");
                     }
@@ -211,8 +230,26 @@ impl Extension for Finance {
         ev: &'a Envelope,
     ) -> BoxFuture<'a, Result<(), String>> {
         Box::pin(async move {
+            match ev.kind.as_str() {
+                wallets::REQUESTS => {
+                    return wallets::take(records, &self.sealer, ev)
+                        .await
+                        .map_err(|e| e.message);
+                }
+                wallets::SNAPSHOT => {
+                    return wallets::retell(records, &self.sealer, ev)
+                        .await
+                        .map_err(|e| e.message);
+                }
+                _ => {}
+            }
             if ev.source == "hr" {
                 return salaries::take(records, ev).await.map_err(|e| e.message);
+            }
+            if ev.kind == time_invoices::EVENT {
+                return time_invoices::take(records, ev)
+                    .await
+                    .map_err(|e| e.message);
             }
             if ev.source == "integrations" {
                 return gateway::take(records, ev).await.map_err(|e| e.message);
@@ -223,6 +260,12 @@ impl Extension for Finance {
             history::keep(records, ev).await.map_err(|e| e.message)?;
             steps::keep(records, ev).await.map_err(|e| e.message)?;
             salaries::on_run(records, ev).await.map_err(|e| e.message)?;
+            rentals::on_refund(records, ev)
+                .await
+                .map_err(|e| e.message)?;
+            wallets::on_own(records, &self.sealer, ev)
+                .await
+                .map_err(|e| e.message)?;
             alerts::raise(records, ev)
                 .await
                 .map(|_| ())

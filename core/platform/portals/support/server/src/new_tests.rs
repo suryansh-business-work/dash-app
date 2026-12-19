@@ -535,7 +535,7 @@ const START: &str = "/chats";
 
 impl World {
     /// Starts a public chat: its id and the visitor's key.
-    async fn visitor(&self, message: &str) -> (String, String) {
+    pub async fn visitor(&self, message: &str) -> (String, String) {
         let body = json!({ "visitor": "Asha", "message": message });
         let (s, v) = self.public(Method::POST, START, Some(body)).await;
         assert_eq!(s, StatusCode::CREATED, "{v}");
@@ -550,7 +550,7 @@ impl World {
         )
     }
 
-    async fn chat(&self, step: &str, body: Value) -> (StatusCode, Value) {
+    pub async fn chat(&self, step: &str, body: Value) -> (StatusCode, Value) {
         self.public(Method::POST, &format!("/chats/{step}"), Some(body))
             .await
     }

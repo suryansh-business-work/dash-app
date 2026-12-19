@@ -2,7 +2,10 @@
 //! questions to people, schedules and settings. Every row carries its organization and every query filters by it.
 //! Values of any shape are kept as JSON text, so a field name can never mean something to MongoDB.
 
+use crate::agent::Turn;
 use crate::drawing::Drawing;
+use crate::improve::Idea;
+use crate::trust::Trust;
 use crate::values::text_of;
 use mongodb::bson::{DateTime, Document, doc};
 use mongodb::options::IndexOptions;
@@ -20,6 +23,8 @@ pub const APPROVALS: &str = "_wf_approvals";
 pub const SCHEDULES: &str = "_wf_schedules";
 pub const SETTINGS: &str = "_wf_settings";
 pub const SEEN: &str = "_wf_seen";
+pub const TRUST: &str = "_wf_trust";
+pub const IDEAS: &str = "_wf_ideas";
 
 /// Any value, kept as JSON text.
 pub mod text {
@@ -236,6 +241,11 @@ pub struct Step {
     pub changed: Option<String>,
     #[serde(with = "text")]
     pub before: Value,
+    /// What an agent did, turn by turn, and every record it changed.
+    #[serde(default, with = "text")]
+    pub log: Vec<Turn>,
+    #[serde(default)]
+    pub touched: Vec<String>,
     /// The worker that started it.
     pub turn: i64,
     pub seq: i64,
@@ -255,7 +265,7 @@ impl Step {
         json!({ "id": self.id, "key": self.key, "path": self.path, "node": self.node, "kind": self.kind,
             "title": self.title, "status": self.status, "input": self.input, "output": self.output,
             "exit": self.exit, "error": self.error, "wait": self.wait, "wakeAt": self.wake_at.map(iso),
-            "attempt": self.attempt, "tokens": self.tokens, "changed": self.changed, "seq": self.seq,
+            "attempt": self.attempt, "tokens": self.tokens, "changed": self.changed, "seq": self.seq, "log": self.log,
             "startedAt": self.started_at.map(iso), "finishedAt": self.finished_at.map(iso) })
     }
 }
@@ -367,6 +377,8 @@ pub struct Settings {
     pub blocked: Vec<String>,
     /// Web addresses a "Web request" may call; empty = any public one.
     pub allowed_hosts: Vec<String>,
+    /// The AI model of every step that names none; empty = the one in AI settings.
+    pub ai_model: String,
     pub version: i64,
 }
 
@@ -387,6 +399,7 @@ impl Default for Settings {
             ask_first: Vec::new(),
             blocked: Vec::new(),
             allowed_hosts: Vec::new(),
+            ai_model: String::new(),
             version: 0,
         }
     }
@@ -427,6 +440,12 @@ impl Store<'_> {
     }
     pub fn schedules(&self) -> Collection<Plan> {
         self.db.collection(SCHEDULES)
+    }
+    pub fn trust(&self) -> Collection<Trust> {
+        self.db.collection(TRUST)
+    }
+    pub fn ideas(&self) -> Collection<Idea> {
+        self.db.collection(IDEAS)
     }
     pub fn raw(&self, name: &str) -> Collection<Document> {
         self.db.collection(name)
@@ -530,6 +549,14 @@ impl Store<'_> {
                 ],
             ),
             (SEEN, vec![index(doc! { "orgId": 1 }), kept(90)]),
+            (TRUST, vec![index(doc! { "orgId": 1, "workflow": 1 })]),
+            (
+                IDEAS,
+                vec![
+                    index(doc! { "orgId": 1, "workflow": 1, "at": -1 }),
+                    kept(180),
+                ],
+            ),
         ] {
             self.raw(name).create_indexes(indexes).await?;
         }

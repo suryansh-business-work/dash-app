@@ -1,3 +1,4 @@
+import { formatDateTime } from '@dashapp/platform-ui';
 import { mockApi, renderPage } from '@dashapp/platform-ui/testing';
 import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
@@ -92,6 +93,23 @@ describe('Social chats', () => {
     renderPage(<SocialChatsTab leadId="l1" />, { session: member, definition });
     expect(await screen.findByText('No social chats match this person’s handle, phone or email.')).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Score chats' })).not.toBeInTheDocument();
+  });
+
+  it('shows what Marketing said about the chats it passed on', async () => {
+    const chat = { network: 'instagram', handle: 'asha.eats', name: 'Asha', need: '40 lunches', score: 82, interest: 'hot', by: 'mo@acme.com', at: '2026-12-19T10:00:00Z' };
+    mockApi({ [`GET ${L}/social`]: { threads: [], passedOn: [
+      chat, { ...chat, network: 'mastodon', handle: 'm', need: '', score: 12, interest: '', by: '' }, { ...chat, network: '', handle: '', score: null, interest: 'cold' }, { ...chat, handle: 'nobody-read', score: null, interest: '' },
+    ] } });
+    renderPage(<SocialChatsTab leadId="l1" />, { session: member, definition });
+    expect(await screen.findAllByRole('heading', { name: 'Passed on from Marketing' })).toHaveLength(4);
+    expect(screen.getByText('@asha.eats')).toBeInTheDocument();
+    expect(screen.getByText('Score 82 · Hot')).toBeInTheDocument();
+    expect(screen.getByText('Score 12')).toBeInTheDocument();
+    expect(screen.getByText('mastodon')).toBeInTheDocument();
+    expect(screen.getByText('Cold')).toBeInTheDocument();
+    expect(screen.getAllByText('40 lunches')).toHaveLength(3);
+    expect(screen.getAllByText(`mo@acme.com · ${formatDateTime(chat.at)}`)).toHaveLength(3);
+    expect(screen.queryByText(/^No social chats match/)).not.toBeInTheDocument();
   });
 
   it('shows a failed load', async () => {

@@ -20,7 +20,7 @@ describe('Requests to legal', () => {
     await userEvent.click(screen.getByRole('button', { name: 'New request' }));
     await userEvent.click(within(last()).getByRole('button', { name: 'Cancel' }));
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
-    await userEvent.click(screen.getByRole('button', { name: 'New request' }));
+    await userEvent.click(await screen.findByRole('button', { name: 'New request' }));
     await userEvent.click(within(last()).getByRole('button', { name: 'Send request' }));
     expect(await within(last()).findByText('Say what you need in a line')).toBeInTheDocument();
     fireEvent.change(within(last()).getByLabelText('What do you need?'), { target: { value: 'Check the vendor NDA' } });

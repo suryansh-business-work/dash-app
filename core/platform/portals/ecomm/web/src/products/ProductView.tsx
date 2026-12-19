@@ -209,7 +209,7 @@ export function ProductView({ id }: Readonly<{ id: string }>) {
     ]} side={<>
       <Checks checks={product.checks} />
       <Facts title="About" columns={1} items={[
-        ['Category', record.refs?.category?.title], ['Brand', record.refs?.brand?.title], ['Tax', record.refs?.taxRate?.title], ['Tax code', text(record, 'taxCode')],
+        ['Category', record.refs?.category?.title], ['Brand', record.refs?.brand?.title], ['Tax', record.refs?.taxRate?.title], ['Tax code', text(record, 'taxCode')], ['Warehouse', product.warehouseName],
         ['Web address', text(record, 'slug')], ['Can be returned', yes(record, 'returnable') ? 'Yes' : 'No'], ['Sold when out of stock', yes(record, 'allowBackorder') ? 'Yes' : 'No'], ['Badge', text(record, 'badge')],
         ['Filters', product.facets.flatMap((f) => f.values).join(', ')],
       ]} />

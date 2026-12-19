@@ -48,6 +48,12 @@ export type FlowList = { items: FlowRow[]; mayManage: boolean };
 export type Template = { id: string; name: string; description: string; goal: string; category: string; needs: string[]; drawing: Drawing };
 export type Draft = { name: string; description: string; drawing: Drawing; issues: Issue[] };
 export type Revision = { number: number; note: string; by: string; at: string; steps: number; live: boolean };
+export type TrustRow = { node: string; trusted: boolean; changed: boolean; by: string | null; at: string | null; allowed: number; refused: number };
+export type TrustList = { items: TrustRow[]; revision: number; mayChange: boolean };
+export type Idea = {
+  id: string; title: string; detail: string; impact: 'low' | 'medium' | 'high'; status: 'new' | 'applying' | 'applied' | 'dismissed'; by: string;
+  revision: number | null; at: string;
+};
 export type StepFigures = { count: number; failed: number; waiting: number; tokens: number; ms: number };
 export type Figures = {
   runs: number; succeeded: number; failed: number; tokens: number; changes: number; seconds: number;
@@ -60,10 +66,12 @@ export type RunLine = {
   createdAt: string | null; startedAt: string | null; finishedAt: string | null; seconds: number | null;
 };
 export type RunPage = { items: RunLine[]; total: number; page: number; pageSize: number };
+/** One turn of an AI agent. */
+export type Turn = { why: string; tool: string; args: unknown; result: unknown; done: boolean };
 export type StepRow = {
   id: string; key: string; path: string; node: string; kind: string; title: string; status: string; input: unknown; output: unknown;
   exit: string | null; error: string; wait: string | null; wakeAt: string | null; attempt: number; tokens: number; changed: string | null;
-  startedAt: string | null; finishedAt: string | null;
+  startedAt: string | null; finishedAt: string | null; log: Turn[];
 };
 export type Question = {
   id: string; run: string; workflow: string; workflowName: string; kind: string; title: string; message: string;
@@ -93,7 +101,7 @@ export type Schedule = {
 export type Settings = {
   paused: boolean; pausedBy: string; pausedAt: string | null; maxParallelRuns: number; maxRunsPerDay: number; maxStepsPerRun: number;
   maxTokensPerRun: number; approvalHours: number; retentionDays: number; notifyApprovals: boolean; notifyFailures: boolean;
-  askFirst: string[]; blocked: string[]; allowedHosts: string[]; version: number;
+  askFirst: string[]; blocked: string[]; allowedHosts: string[]; aiModel: string; version: number;
 };
 export type Decision = {
   id: string; createdAt: string;

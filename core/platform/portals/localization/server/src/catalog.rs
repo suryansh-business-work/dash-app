@@ -293,8 +293,8 @@ impl Cache {
     }
 }
 
-/// Keeps what a portal told about its texts. Answers whether anything changed.
-pub async fn told(records: &Records, ev: &Envelope) -> Result<bool, String> {
+/// Keeps what a portal told about its texts. Answers what it told before, when anything changed.
+pub async fn told(records: &Records, ev: &Envelope) -> Result<Option<Vec<ScreenText>>, String> {
     let text = |k: &str| ev.data[k].as_str().unwrap_or_default();
     let texts: Vec<ScreenText> =
         serde_json::from_value(ev.data["texts"].clone()).map_err(|e| format!("bad texts: {e}"))?;
@@ -305,12 +305,16 @@ pub async fn told(records: &Records, ev: &Envelope) -> Result<bool, String> {
     // An older word that comes late changes nothing, and the same texts are not news.
     let newer = doc! { "_id": &ev.source, "at": { "$lt": &ev.occurred_at }, "hash": { "$ne": text("hash") } };
     let done = coll(records)
-        .update_one(newer, doc! { "$set": set })
+        .find_one_and_update(newer, doc! { "$set": set })
         .upsert(true)
         .await;
     match done {
-        Ok(_) => Ok(true),
-        Err(e) if crate::languages::is_taken(&e) => Ok(false),
+        Ok(before) => {
+            let before = before.unwrap_or_default();
+            let texts = before.get_str("texts").unwrap_or("[]");
+            Ok(Some(serde_json::from_str(texts).unwrap_or_default()))
+        }
+        Err(e) if crate::languages::is_taken(&e) => Ok(None),
         Err(e) => Err(e.to_string()),
     }
 }

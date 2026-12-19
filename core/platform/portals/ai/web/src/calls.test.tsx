@@ -80,7 +80,7 @@ describe('the call log', () => {
     await userEvent.click(screen.getByRole('menuitemcheckbox', { name: 'Provider' }));
     await userEvent.keyboard('{Escape}');
     await waitFor(() => expect(screen.queryByRole('menu')).not.toBeInTheDocument());
-    await userEvent.click(screen.getByRole('button', { name: 'Export' }));
+    await userEvent.click(await screen.findByRole('button', { name: 'Export' }));
     await userEvent.click(screen.getByRole('menuitem', { name: 'CSV: this page (2)' }));
     await waitFor(() => expect(files).toHaveLength(1));
     const lines = (await text(files[0]!)).split('\r\n');

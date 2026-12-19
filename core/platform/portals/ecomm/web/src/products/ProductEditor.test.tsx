@@ -94,12 +94,13 @@ test('adds a product with sizes', async () => {
 
 test('edits a product: stock is read only, photos are chosen, the AI fills in the texts', async () => {
   const texts = { shortDescription: 'A light shirt', description: '', seoTitle: '', seoDescription: '', highlights: ['Cool'], specifications: [], questions: [], howToUse: '', care: '' };
-  const api = mockApi({ [`GET ${ONE}`]: product(), [`PUT ${ONE}`]: product(), [`POST ${ONE}/describe`]: texts });
+  const api = mockApi({ [`GET ${ONE}`]: product(), [`PUT ${ONE}`]: product(), [`POST ${ONE}/describe`]: texts, [`GET ${SHOP}/warehouses`]: { items: [{ id: 'w2', name: 'South store' }] } });
   show('/o/acme/products/p1');
   fireEvent.click(await screen.findByRole('button', { name: 'Edit' }));
   const medium = await screen.findByRole('group', { name: 'M' });
   expect(within(medium).getByLabelText('In stock')).toBeDisabled();
   await choose('Photo', 'The first one', medium);
+  await choose('Warehouse', 'South store');
   click('Write with AI');
   const box = await dialog();
   type('What should it know?', 'For summer', box);
@@ -109,10 +110,19 @@ test('edits a product: stock is read only, photos are chosen, the AI fills in th
   // Writing does not save.
   expect(api.to(`PUT ${ONE}`)).toHaveLength(0);
   expect(screen.getByLabelText('Highlights')).toHaveValue('Cool');
+  expect(screen.queryByLabelText('How often (weeks)')).not.toBeInTheDocument();
+  fireEvent.click(screen.getByLabelText('Shoppers may get it again every few weeks'));
+  type('How often (weeks)', 'often');
+  click('Save the product');
+  expect(await screen.findByText('Enter whole numbers, such as 2, 4, 8.')).toBeInTheDocument();
+  type('How often (weeks)', '2, 6');
+  type('Subscribers pay less (%)', '12');
   click('Save the product');
   await waitFor(() => expect(address()).toBe('/o/acme/products/p1'));
-  const body = api.to(`PUT ${ONE}`)[0]!.body as { version: number; values: Record<string, unknown>; variants: unknown[]; content: unknown };
+  const body = api.to(`PUT ${ONE}`)[0]!.body as { version: number; subscribe: unknown; warehouse: string; values: Record<string, unknown>; variants: unknown[]; content: unknown };
   expect(body.version).toBe(6);
+  expect(body.warehouse).toBe('w2');
+  expect(body.subscribe).toEqual({ on: true, weeks: [2, 6], percent: 12 });
   expect(body.values).toMatchObject({ shortDescription: 'A light shirt', category: 'cat1', trackStock: true });
   expect(body.variants).toEqual([{ id: 'v1', options: ['M'], sku: 'SKU-1', barcode: '890', price: '100', compareAtPrice: '120', cost: '60', weight: 200, length: null, width: null, height: null, image: null, active: true, batch: '', madeOn: null, expiresOn: null, least: null, most: null }]);
   // The filters could not be read here: the product keeps what it has of them.

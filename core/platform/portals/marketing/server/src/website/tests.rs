@@ -99,15 +99,6 @@ fn dates_decide_the_state() {
 #[tokio::test]
 async fn campaigns_are_checked_kept_and_put_on() {
     let w = world().await;
-    let body = json!({ "campaign": popup(json!({})) });
-    w.refused(
-        &w.member,
-        Method::POST,
-        LIST,
-        Some(body.clone()),
-        S::FORBIDDEN,
-    )
-    .await;
     let bad = json!({ "campaign": {
         "name": "", "kind": "nope", "startsAt": "soon", "endsAt": "", "yearly": true, "pages": ["shop"], "exceptPages": ["/a b"], "device": "tv",
         "trigger": "scroll", "triggerValue": 101, "againHours": -1, "priority": 101, "variants": [],
@@ -805,5 +796,137 @@ async fn a_visit_is_tried_before_anybody_sees_it() {
             .unwrap()
             .contains("switched off")
     );
+    w.h.drop().await;
+}
+
+#[tokio::test]
+async fn members_write_drafts_and_ask_before_they_show() {
+    let w = world().await;
+    let body = json!({ "campaign": popup(json!({})) });
+    let c = w
+        .ok(&w.member, Method::POST, LIST, Some(body.clone()))
+        .await;
+    let id = c["id"].as_str().unwrap();
+    let path = format!("{LIST}/{id}");
+    for action in ["start", "pause", "stop", "remove", "test"] {
+        let path = format!("{path}/{action}");
+        w.refused(&w.member, Method::POST, &path, None, S::FORBIDDEN)
+            .await;
+    }
+    w.ok(&w.member, Method::PUT, &path, Some(body.clone()))
+        .await;
+    let ask = format!("{path}/ask");
+    let note = json!({ "note": "For Monday", "reviewer": "boss" });
+    let e = w
+        .refused(
+            &w.member,
+            Method::POST,
+            &ask,
+            Some(note),
+            S::UNPROCESSABLE_ENTITY,
+        )
+        .await;
+    assert!(e["fields"]["reviewer"].is_string(), "{e}");
+    let note = json!({ "note": "For Monday", "reviewer": "boss@acme.com" });
+    let asked = w
+        .ok(&w.member, Method::POST, &ask, Some(note.clone()))
+        .await;
+    assert_eq!(asked["campaign"]["state"], "waiting");
+    let a = &asked["approval"]["values"];
+    assert_eq!(
+        (&a["kind"], &a["work"]),
+        (&json!("web-campaign"), &json!(id))
+    );
+    let says = a["details"].as_str().unwrap();
+    assert!(
+        says.contains("For Monday") && says.contains("Sale"),
+        "{says}"
+    );
+    assert_eq!(w.shown().await["items"], json!([]));
+
+    // Nothing changes while it waits.
+    for (method, path, body) in [
+        (Method::POST, ask.clone(), Some(json!({}))),
+        (Method::PUT, path.clone(), Some(body.clone())),
+        (Method::POST, format!("{path}/remove"), None),
+        (Method::POST, format!("{path}/pause"), None),
+    ] {
+        w.refused(&w.owner, method, &path, body, S::CONFLICT).await;
+    }
+
+    // Changes wanted, then a yes: it is on the website.
+    let decide = async |approval: &Value, decision: &str| {
+        let path = format!("/approvals/{}/decide", approval["id"].as_str().unwrap());
+        let body = json!({ "decision": decision, "note": "Say until when" });
+        w.ok(&w.owner, Method::POST, &path, Some(body)).await
+    };
+    let d = decide(&asked["approval"], "changes-requested").await;
+    assert_eq!(d["work"]["state"], "draft");
+    let asked = w.ok(&w.member, Method::POST, &ask, Some(json!({}))).await;
+    let d = decide(&asked["approval"], "approved").await;
+    assert_eq!(
+        (&d["work"]["state"], &d["approval"]["values"]["status"]),
+        (&json!("live"), &json!("approved"))
+    );
+    assert_eq!(w.shown().await["items"].as_array().unwrap().len(), 1);
+
+    // What is on the website is for owners; members work on a copy.
+    for (method, path) in [
+        (Method::PUT, path.clone()),
+        (Method::POST, format!("{path}/versions/v")),
+    ] {
+        w.refused(&w.member, method, &path, Some(body.clone()), S::FORBIDDEN)
+            .await;
+    }
+    let path = format!("{path}/copy");
+    let copy = w.ok(&w.member, Method::POST, &path, None).await;
+    assert_eq!(copy["state"], "draft");
+
+    // Starting one that waits approves it, and who asked may take a request back.
+    let id = copy["id"].as_str().unwrap().to_owned();
+    let ask = format!("{LIST}/{id}/ask");
+    let asked = w.ok(&w.member, Method::POST, &ask, Some(json!({}))).await;
+    let back = format!(
+        "/approvals/{}/withdraw",
+        asked["approval"]["id"].as_str().unwrap()
+    );
+    let r = w.ok(&w.member, Method::POST, &back, None).await;
+    assert_eq!(r["work"]["state"], "draft");
+    let asked = w.ok(&w.member, Method::POST, &ask, Some(json!({}))).await;
+    assert_eq!(w.web_do(&id, "start").await["state"], "live");
+    let a = asked["approval"]["id"].as_str().unwrap();
+    let v = w.values("approvals", a).await;
+    assert_eq!(
+        (&v["status"], &v["note"]),
+        (&json!("approved"), &json!("Started"))
+    );
+
+    // One whose days are over cannot be asked for.
+    let past =
+        json!({ "startsAt": instant(now_ms() - 3 * DAY_MS), "endsAt": instant(now_ms() - DAY_MS) });
+    let old = w.web(past).await["id"].as_str().unwrap().to_owned();
+    let path = format!("{LIST}/{old}/ask");
+    w.refused(
+        &w.member,
+        Method::POST,
+        &path,
+        Some(json!({})),
+        S::UNPROCESSABLE_ENTITY,
+    )
+    .await;
+
+    // AI clients ask and take back too.
+    let fresh = w.web(json!({})).await["id"].clone();
+    let mut mcp = w.h.mcp().await;
+    let why = "asked by the owner";
+    let args = json!({ "org": ORG, "reason": why, "web_campaign_id": fresh, "note": "Look" });
+    let r = mcp.call("submit_web_campaign_for_approval", args).await;
+    let approval = r.unwrap()["approval"]["id"].clone();
+    let args = json!({ "org": ORG, "reason": why, "approval_id": approval });
+    let r = mcp.call("withdraw_approval", args).await.unwrap();
+    assert_eq!(r["work"]["state"], "draft");
+
+    // Another organization reaches none of it.
+    w.foreign(Method::POST, &ask, json!({})).await;
     w.h.drop().await;
 }

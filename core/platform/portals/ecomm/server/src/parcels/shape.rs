@@ -1,8 +1,8 @@
 //! What is kept of a parcel, how heavy and large it is, and how news changes it.
 
 use super::NO_ANSWER;
+use crate::orders::Line;
 use crate::orders::steps::Cancel;
-use crate::orders::{Detail, Line};
 use crate::own;
 use crate::products::{self, Variant};
 use crate::settings::Shipping;
@@ -140,11 +140,16 @@ pub struct Dealt {
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
 pub struct Parcel {
-    /// The order's record id.
+    /// The order's record id, with the parcel's place in it for all but the first (`…:2`).
     #[serde(rename = "_id")]
     pub id: String,
     pub org_id: String,
-    /// The order's number, as the courier knows it.
+    pub order_id: String,
+    /// Which of the order's parcels it is, from 1 on.
+    pub n: usize,
+    /// It brings a return to the shop; `order_id` is the return's id then.
+    pub back: bool,
+    /// The order's number as the courier knows it, `ORD-1001-2` for its second parcel.
     pub number: String,
     /// Empty before anything was booked, then asked, failed, cancelled or one of [`rank`]'s.
     pub status: String,
@@ -381,14 +386,14 @@ fn measured(lines: &[Line], known: &HashMap<String, Variant>, usual: &Shipping) 
     }
 }
 
-/// [`measured`] for an order, with its products as they are now.
+/// [`measured`] with the products as they are now.
 pub async fn size_of(
     records: &Records,
     org: &str,
-    d: &Detail,
+    lines: &[Line],
     usual: &Shipping,
 ) -> ApiResult<Size> {
-    let ids: Vec<&str> = d.lines.iter().map(|l| l.variant.as_str()).collect();
+    let ids: Vec<&str> = lines.iter().map(|l| l.variant.as_str()).collect();
     let filter =
         doc! { "orgId": org, "deletedAt": Bson::Null, "detail.variants.id": { "$in": ids } };
     let mut known = HashMap::new();
@@ -396,7 +401,7 @@ pub async fn size_of(
         let all = Stored::new(p).detail::<products::Detail>()?.variants;
         known.extend(all.into_iter().map(|v| (v.id.clone(), v)));
     }
-    Ok(measured(&d.lines, &known, usual))
+    Ok(measured(lines, &known, usual))
 }
 
 impl Measure {
@@ -523,12 +528,13 @@ mod tests {
 
     #[test]
     fn answers_count_for_who_asked() {
+        let at = now_ms();
         let asked = |status: &str| Parcel {
             status: status.into(),
             waiting: Some(Waiting {
                 id: "r1".into(),
                 kind: "x".into(),
-                at: now_ms(),
+                at,
             }),
             ..Parcel::default()
         };

@@ -1,6 +1,6 @@
 import { formatDate, formatDateTime } from '@dashapp/platform-ui';
 import { mockApi, record, renderPage } from '@dashapp/platform-ui/testing';
-import { screen, waitFor, within } from '@testing-library/react';
+import { cleanup, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it } from 'vitest';
 import type { DeletionDetail, DeletionRow } from './api.ts';
@@ -19,9 +19,15 @@ const detail: DeletionDetail = {
   request: waiting, canManage: true,
   places: [{ name: 'Shop', done: true, by: 'olga@acme.com', at: ticked }, { name: 'Newsletter', done: false, by: null, at: null }],
   traces: [{ what: 'sign-ins', count: 4 }],
+  elsewhere: {
+    since: '2026-12-01T10:00:00Z',
+    items: [{ portal: 'CRM', list: 'Leads', count: 2, deleted: 1, url: 'https://crm.example.com/o/acme/leads' }, { portal: 'HR', list: 'Applicants', count: 1, deleted: 0, url: null }],
+  },
+  stays: ['Backups, until they are replaced by newer ones.'],
   history: [{ id: 'h1', what: 'Removed from Shop', by: 'olga@acme.com', at: ticked }],
 };
 const ready = { ...detail, places: [detail.places[0]!] };
+const mock = (routes: Parameters<typeof mockApi>[0]) => mockApi({ [`GET ${LIST}/page`]: { link: null }, ...routes });
 const page = (session = options()) => renderPage(<AccountDeletions title="Account deletions" />, session);
 
 /** Opens the request of gone@example.com. */
@@ -34,8 +40,36 @@ async function open(session = options()) {
 }
 
 describe('Account deletions', () => {
+  it('says what other portals keep, since when Tech knows, and what stays', async () => {
+    const api = mock({ [`GET ${LIST}`]: all, [`GET ${ONE}`]: detail });
+    const drawer = await open();
+    const table = within(drawer).getByRole('table', { name: 'Other portals' });
+    expect(within(table).getByText('CRM: Leads')).toBeInTheDocument();
+    expect(within(table).getByRole('link', { name: 'Open Leads in CRM' })).toHaveAttribute('href', 'https://crm.example.com/o/acme/leads');
+    expect(within(table).getAllByRole('link')).toHaveLength(1);
+    expect(within(drawer).getByText(new RegExp(`has listened since ${formatDate('2026-12-01T10:00:00Z')}`))).toBeInTheDocument();
+    expect(within(drawer).getByText('Backups, until they are replaced by newer ones.')).toBeInTheDocument();
+    cleanup();
+    window.history.replaceState(null, '', '/');
+    api.set(`GET ${ONE}`, { ...detail, elsewhere: { since: null, items: [] } });
+    const again = await open();
+    expect(within(again).getByText(/Tech starts to listen now/)).toBeInTheDocument();
+    expect(within(again).getByText('No portal has told Tech about a record with this address.')).toBeInTheDocument();
+  });
+
+  it('puts the page where customers ask online', async () => {
+    const api = mock({ [`GET ${LIST}`]: all, [`POST ${LIST}/page`]: {} });
+    page();
+    expect(await screen.findByText(/prove their address with a code/)).toBeInTheDocument();
+    api.set(`GET ${LIST}/page`, { link: { id: 'l1', url: 'https://tech.example.com/s/del', createdAt: ticked } });
+    await press(document.body, 'Publish the page');
+    expect(await screen.findByText('The deletion page is online.')).toBeInTheDocument();
+    expect(await screen.findByRole('link', { name: 'https://tech.example.com/s/del' })).toBeInTheDocument();
+    expect(api.to(`POST ${LIST}/page`)).toHaveLength(1);
+  });
+
   it('lists, finds and filters the requests', async () => {
-    const api = mockApi({ [`GET ${LIST}`]: all });
+    const api = mock({ [`GET ${LIST}`]: all });
     page();
     const table = await screen.findByRole('table', { name: 'Deletion requests' });
     expect(within(table).getByText('12 days')).toBeInTheDocument();
@@ -55,7 +89,7 @@ describe('Account deletions', () => {
   });
 
   it('says when there is none, and when the list does not load', async () => {
-    const api = mockApi({ [`GET ${LIST}`]: { ...all, items: [], autoComplete: true } });
+    const api = mock({ [`GET ${LIST}`]: { ...all, items: [], autoComplete: true } });
     const { unmount } = page();
     expect(await screen.findByText('No one has asked for their account to be deleted.')).toBeInTheDocument();
     expect(screen.getByText('Closes by itself')).toBeInTheDocument();
@@ -66,7 +100,7 @@ describe('Account deletions', () => {
   });
 
   it('records a request with a checked email', async () => {
-    const api = mockApi({ [`GET ${LIST}`]: all, [`POST ${LIST}`]: { status: 201, body: { request: waiting } } });
+    const api = mock({ [`GET ${LIST}`]: all, [`POST ${LIST}`]: { status: 201, body: { request: waiting } } });
     page();
     await screen.findByRole('table', { name: 'Deletion requests' });
     await press(document.body, 'Record a request');
@@ -87,7 +121,7 @@ describe('Account deletions', () => {
   });
 
   it('ticks a place and takes the tick back', async () => {
-    const api = mockApi({ [`GET ${LIST}`]: all, [`GET ${ONE}`]: detail, [`POST ${ONE}/places`]: {} });
+    const api = mock({ [`GET ${LIST}`]: all, [`GET ${ONE}`]: detail, [`POST ${ONE}/places`]: {} });
     const drawer = await open();
     expect(within(drawer).getByText(`${formatDateTime(ticked)} · olga@acme.com`, { selector: 'div' })).toBeInTheDocument();
     expect(within(drawer).getByText('Removed from Shop')).toBeInTheDocument();
@@ -103,7 +137,7 @@ describe('Account deletions', () => {
   });
 
   it('closes, moves, rejects and cancels a request', async () => {
-    const api = mockApi({ [`GET ${LIST}`]: all, [`GET ${ONE}`]: ready, [`POST ${ONE}/complete`]: {}, [`PUT ${ONE}/schedule`]: {}, [`POST ${ONE}/reject`]: {}, [`POST ${ONE}/cancel`]: {} });
+    const api = mock({ [`GET ${LIST}`]: all, [`GET ${ONE}`]: ready, [`POST ${ONE}/complete`]: {}, [`PUT ${ONE}/schedule`]: {}, [`POST ${ONE}/reject`]: {}, [`POST ${ONE}/cancel`]: {} });
     const drawer = await open();
     const step = async (button: string, title: string) => {
       await press(drawer, button);
@@ -141,7 +175,7 @@ describe('Account deletions', () => {
   }, 20_000);
 
   it('lets a member only cancel', async () => {
-    mockApi({ [`GET ${LIST}`]: { ...all, canManage: false }, [`GET ${ONE}`]: { ...detail, places: [], history: [], canManage: false } });
+    mock({ [`GET ${LIST}`]: { ...all, canManage: false }, [`GET ${ONE}`]: { ...detail, places: [], history: [], canManage: false } });
     const drawer = await open(options(member));
     expect(within(drawer).getByText(/owners and admins tick places/)).toBeInTheDocument();
     expect(within(drawer).getByText('No place is set. Owners and admins list them under Settings.')).toBeInTheDocument();
@@ -151,7 +185,7 @@ describe('Account deletions', () => {
   });
 
   it('shows what was removed for a closed request, also from a link', async () => {
-    mockApi({ [`GET ${LIST}`]: { ...all, items: [] }, [`GET ${LIST}/x3`]: { ...detail, request: closed } });
+    mock({ [`GET ${LIST}`]: { ...all, items: [] }, [`GET ${LIST}/x3`]: { ...detail, request: closed } });
     page({ ...options(), path: '/o/acme?request=x3' } as ReturnType<typeof options>);
     const drawer = await screen.findByRole('dialog', { name: 'Deletion request' });
     expect(await within(drawer).findByText('Shop: ticked by olga@acme.com')).toBeInTheDocument();

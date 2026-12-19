@@ -596,6 +596,29 @@ describe('Connections: what a provider can do', () => {
     expect(screen.queryByRole('menuitem', { name: 'Read new mail now' })).not.toBeInTheDocument();
   });
 
+  it('reads a social account now, when something is switched on in it', async () => {
+    const insta = provider({ id: 'instagram', name: 'Instagram', category: 'email', slot: 'sms', can: ['social', 'hooks'] });
+    const social = { at: 1, told: 0, error: '' };
+    const on = conn({ id: 's1', provider: 'instagram', slot: 'sms', name: 'Cafe', config: { direct_messages: 'yes' }, social });
+    const bad = conn({ id: 's2', provider: 'instagram', slot: 'sms', name: 'Shop', config: { read_social: 'yes' }, social: { ...social, error: 'Mentions: 403' } });
+    const off = conn({ id: 's3', provider: 'instagram', slot: 'sms', name: 'Quiet', config: {} });
+    const READ = `POST ${one('s1', '/social')}`;
+    const api = setup({ ['GET /api/integrations/providers']: { ...registry, providers: [...registry.providers, insta] }, [LIST]: { connections: [on, bad, off], canManage: true }, [READ]: { told: 4, busy: false } });
+    renderPage(<Connections title="Connections" />);
+    await openGroup(/^Communications/, /^SMS/);
+    expect(screen.getByText(/read by itself/)).toBeInTheDocument();
+    expect(screen.getByText(/not fully read: Mentions: 403/)).toBeInTheDocument();
+    await choose('Cafe', 'Read the account now');
+    expect(await screen.findByText('Read. New comments, chats and mentions: 4.')).toBeInTheDocument();
+    api.set(READ, { told: null, busy: true });
+    await choose('Cafe', 'Read the account now');
+    expect(await screen.findByText('The account is being read already.')).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: 'More for Quiet' }));
+    expect(screen.queryByRole('menuitem', { name: 'Read the account now' })).not.toBeInTheDocument();
+    expect(screen.getByRole('menuitem', { name: 'Receive comments and chats' })).toBeInTheDocument();
+    expect(screen.getByRole('menuitem', { name: 'Webhook log' })).toBeInTheDocument();
+  });
+
   it('asks the provider what became of messages', async () => {
     const ASK = `POST ${one('t1', '/reconcile')}`;
     const api = setup({ [ASK]: { asked: 3, news: 2 } });

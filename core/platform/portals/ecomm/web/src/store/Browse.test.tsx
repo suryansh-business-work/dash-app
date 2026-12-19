@@ -37,10 +37,26 @@ describe('the first page', () => {
     card({ badge: 'New', brand: 'Indigo', rating: 4.5, reviewCount: 3, compareAtPrice: 20 }), card({ id: 'p2', slug: 'tee', name: 'Tee', variant: null, from: true }), card({ id: 'p3', slug: 'cup', name: 'Cup', soldOut: true, image: null }),
   ] }, { title: 'New', text: null, more: { sort: 'new' }, products: [card({ id: 'p9', slug: 'jar', name: 'Jar', variant: 'v9' })] }];
 
+  test('links of the shop itself stand in the menu and at the foot', async () => {
+    const links = { header: [{ label: 'Sale', link: '/deals' }, { label: 'Blog', link: 'https://blog.example' }], footer: [{ title: 'Read more', links: [{ label: 'Sizes', link: '/pages/sizes' }, { label: 'Press', link: 'https://press.example' }] }] };
+    visit('', { [GET('/home')]: { rows: [], sections: [] } }, { links });
+    const menu = await screen.findByRole('navigation', { name: 'Main categories', hidden: true });
+    expect(within(menu).getByRole('link', { name: 'Sale', hidden: true })).toHaveAttribute('href', '/p/acme/deals');
+    expect(within(menu).getByRole('link', { name: 'Blog', hidden: true })).toHaveAttribute('target', '_blank');
+    const foot = screen.getByRole('contentinfo');
+    expect(within(foot).getByRole('heading', { name: 'Read more' })).toBeInTheDocument();
+    expect(link('Sizes', foot)).toHaveAttribute('href', '/p/acme/pages/sizes');
+    expect(link('Press', foot)).toHaveAttribute('href', 'https://press.example');
+    click('Browse');
+    const all = await screen.findByRole('navigation', { name: 'Everything in the shop' });
+    fireEvent.click(within(all).getByRole('link', { name: 'Sale' }));
+    await waitFor(() => expect(screen.queryByRole('navigation', { name: 'Everything in the shop' })).not.toBeInTheDocument());
+  });
+
   test('shows what the shop has and how to reach it', async () => {
-    visit('', { [GET('/home')]: { rows } }, shop);
+    visit('', { [GET('/home')]: { rows, sections: [] } }, shop);
     expect(await screen.findByRole('heading', { name: 'Acme Store', level: 1 })).toBeInTheDocument();
-    expect(document.title).toBe('Acme Store');
+    await waitFor(() => expect(document.title).toBe('Acme Store'));
     expect(screen.getByText('Free delivery today')).toBeInTheDocument();
     expect(screen.getByText(/takes no orders at the moment/)).toBeInTheDocument();
     const foot = screen.getByRole('contentinfo');
@@ -61,7 +77,7 @@ describe('the first page', () => {
   });
 
   test('a product goes into the cart or is kept for later', async () => {
-    visit('', { [GET('/home')]: { rows } }, shop);
+    visit('', { [GET('/home')]: { rows, sections: [] } }, shop);
     fireEvent.click(await screen.findByRole('button', { name: 'Add to cart: Mug' }));
     click('Add to cart: Jar');
     click('Add to cart: Mug');
@@ -73,11 +89,12 @@ describe('the first page', () => {
     click('Save Jar');
     expect(kept('saved')).toEqual(['mug']);
     fireEvent.click(await screen.findByRole('button', { name: 'Open the cart' }));
-    expect(here()).toBe('/cart');
+    expect(await screen.findByRole('heading', { name: 'Your cart' })).toBeInTheDocument();
+    expect(here()).toBe('');
   });
 
   test('everything can be browsed', async () => {
-    visit('', { [GET('/home')]: { rows: [] }, [GET('/products')]: listing() }, shop);
+    visit('', { [GET('/home')]: { sections: [], rows: [] }, [GET('/products')]: listing() }, shop);
     expect(await screen.findByText('New products are on their way.')).toBeInTheDocument();
     click('Browse');
     const all = await screen.findByRole('navigation', { name: 'Everything in the shop' });
@@ -98,7 +115,7 @@ describe('the first page', () => {
     expect(within(all).getAllByRole('link')).toHaveLength(1);
     fireEvent.keyDown(all, { key: 'Escape' });
     await waitFor(() => expect(screen.queryByRole('navigation')).not.toBeInTheDocument());
-    api.set(GET('/home'), { rows: [] });
+    api.set(GET('/home'), { sections: [], rows: [] });
     click('Try again');
     expect(await screen.findByText('New products are on their way.')).toBeInTheDocument();
   });
@@ -108,7 +125,7 @@ describe('searching', () => {
   const box = () => screen.getByRole('combobox', { name: 'Search the shop' });
   test('suggests while one types, and Enter looks for the words', async () => {
     const { api } = visit('', {
-      [GET('/home')]: { rows: [] }, [GET('/products')]: listing({ items: [], total: 0 }), [GET('/products/mug')]: item(),
+      [GET('/home')]: { sections: [], rows: [] }, [GET('/products')]: listing({ items: [], total: 0 }), [GET('/products/mug')]: item(),
       [GET('/suggest')]: { products: [card()], groups: [{ kind: 'brand', slug: 'mugs', name: 'Mugs Ltd' }] },
     });
     await screen.findByText('New products are on their way.');
@@ -188,7 +205,7 @@ describe('a list', () => {
   test('a category names itself and leads further down', async () => {
     show('/shop?category=men&facets=broken', { about: { slug: 'men', name: 'Men', description: 'For him', seoTitle: 'Shirts for men', seoDescription: null }, items: [], total: 0, pages: 0, price: { min: null, max: null } });
     expect(await screen.findByRole('heading', { name: 'Men' })).toBeInTheDocument();
-    expect(document.title).toBe('Shirts for men | Acme Store');
+    await waitFor(() => expect(document.title).toBe('Shirts for men | Acme Store'));
     expect(within(screen.getByRole('navigation', { name: 'Categories here' })).getAllByRole('link')).toHaveLength(1);
     expect(screen.getByText(/Try other words or another category/)).toBeInTheDocument();
   });
@@ -235,7 +252,7 @@ describe('a product', () => {
   test('shows everything and sells the chosen variant', async () => {
     const { api } = visit('/item/tee', { [GET('/products/tee')]: tee, [GET('/products/tee/reviews')]: reviews, [POST('/cart')]: { status: 500, body: {} } });
     expect(await screen.findByRole('heading', { name: 'Tee', level: 1 })).toBeInTheDocument();
-    expect(document.title).toBe('Tee | Acme Store');
+    await waitFor(() => expect(document.title).toBe('Tee | Acme Store'));
     expect(screen.getByText('Only 2 left.')).toBeInTheDocument();
     expect(screen.getByText('Code M-R')).toBeInTheDocument();
     for (const text of ['Light', 'Made well', 'By hand', 'Two', 'Plain words', 'Only a heading', '100 g', 'Cotton', 'Does it shrink?', 'Wear it', 'Wash cold', 'Tax included.', /within 14 days/]) expect(screen.getByText(text)).toBeInTheDocument();
@@ -327,7 +344,7 @@ describe('a product', () => {
     unmount();
     visit('/item/mug', { [GET('/products/mug')]: item({ returnDays: 0, seoTitle: 'The mug' }) });
     expect(await screen.findByText('You can send it back.')).toBeInTheDocument();
-    expect(document.title).toBe('The mug | Acme Store');
+    await waitFor(() => expect(document.title).toBe('The mug | Acme Store'));
   });
 });
 
@@ -347,7 +364,7 @@ test('the pages of the shop, and an address without one', async () => {
   document.head.insertAdjacentHTML('beforeend', '<meta name="description" content="">');
   const { unmount } = visit('/pages/about', { [GET('/pages/about')]: { title: 'About us', content: null, updatedAt: '2026-12-01T10:00:00Z' } });
   expect(await screen.findByRole('heading', { name: 'About us' })).toBeInTheDocument();
-  expect(document.querySelector('meta[name="description"]')).toHaveAttribute('content', 'Made by hand');
+  await waitFor(() => expect(document.querySelector('meta[name="description"]')).toHaveAttribute('content', 'Made by hand'));
   unmount();
   visit('/nowhere');
   expect(await screen.findByText('There is nothing at this address.')).toBeInTheDocument();

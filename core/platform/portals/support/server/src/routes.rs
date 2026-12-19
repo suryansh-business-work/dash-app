@@ -5,6 +5,7 @@
 use crate::Support;
 use crate::mail_in::{InboundInput, receive_mail};
 use crate::mail_rules;
+use crate::rich::Words;
 use crate::rules::{
     self, Activity, LearningFacts, LearningInput, Settings, SettingsInput, TicketInput,
     TranscriptLine, flag, iso, now_ms, number, parse_ms, text,
@@ -289,6 +290,8 @@ pub struct FirstMessage {
     pub author_email: String,
     pub role: &'static str,
     pub body: String,
+    /// The same with its formatting, already cleaned; empty for plain text.
+    pub html: String,
     pub attachments: Value,
 }
 
@@ -323,6 +326,9 @@ pub async fn start_ticket(
             "ticket": ticket.id, "author": m.author, "role": m.role, "body": if m.body.is_empty() { "(attachment)".to_owned() } else { m.body },
             "attachments": m.attachments,
         }));
+        if !m.html.is_empty() {
+            v.insert("bodyHtml".into(), json!(m.html));
+        }
         if !m.author_email.is_empty() {
             v.insert("authorEmail".into(), json!(m.author_email));
         }
@@ -366,6 +372,13 @@ pub async fn open_ticket_from(
     source: Option<String>,
     email: &str,
 ) -> ApiResult<RecordView> {
+    let said = Words::new(&input.description, input.description_html.as_deref())
+        .map_err(|m| field_error("description", m))?;
+    let input = &TicketInput {
+        description: said.text,
+        description_html: None,
+        ..input.clone()
+    };
     check(rules::check_ticket(input))?;
     let mut v = obj(json!({
         "subject": input.subject.trim(),
@@ -418,6 +431,7 @@ pub async fn open_ticket_from(
             author_email: input.email.trim().to_owned(),
             role: "customer",
             body: input.description.trim().to_owned(),
+            html: said.html,
             attachments: file_ids(&input.attachments),
         }),
         email,
@@ -517,6 +531,8 @@ async fn ticket_detail(
 #[serde(rename_all = "camelCase", default)]
 pub struct ReplyInput {
     pub body: String,
+    /// The message with its formatting; the body is then its plain text.
+    pub body_html: Option<String>,
     pub role: Option<String>,
     pub attachments: Vec<Value>,
     /// Who wrote it, when an agent logs a customer's message.
@@ -557,12 +573,13 @@ pub async fn add_reply(
     ticket: &RecordView,
     role: &str,
     author: Author<'_>,
-    body: &str,
+    words: &Words,
     attachments: &[Value],
     email: &str,
 ) -> ApiResult<RecordView> {
     let s = settings(records, org).await?;
-    let body = rules::check_body(body, attachments.len()).map_err(|m| field_error("body", m))?;
+    let body =
+        rules::check_body(&words.text, attachments.len()).map_err(|m| field_error("body", m))?;
     if role == "customer" {
         customer_may_reply(ticket, &s)?;
     }
@@ -571,6 +588,9 @@ pub async fn add_reply(
         "body": if body.is_empty() { "(attachment)".to_owned() } else { rules::without_links(&body) },
         "attachments": file_ids(attachments),
     }));
+    if !words.html.is_empty() {
+        reply.insert("bodyHtml".into(), json!(words.html));
+    }
     if role != "customer" {
         reply.insert("authorEmail".into(), address(email));
     } else if let Some(e) = author
@@ -661,6 +681,8 @@ pub async fn reply_to(
     email: &str,
 ) -> ApiResult<RecordView> {
     let ticket = live(records, org, "tickets", id).await?;
+    let words =
+        Words::new(&input.body, input.body_html.as_deref()).map_err(|m| field_error("body", m))?;
     let role = match input.role.as_deref().unwrap_or("agent") {
         "agent" => "agent",
         "note" => "note",
@@ -684,7 +706,7 @@ pub async fn reply_to(
         &ticket,
         role,
         author.as_str().into(),
-        &input.body,
+        &words,
         &input.attachments,
         email,
     )
@@ -2024,6 +2046,22 @@ pub async fn file_problem(
     Ok(made)
 }
 
+fn reporter_of(input: &ProblemInput) -> ApiResult<&str> {
+    [&input.reporter, &input.email]
+        .into_iter()
+        .map(|s| s.trim())
+        .find(|s| !s.is_empty())
+        .ok_or_else(|| field_error("reporter", "Say who reported it"))
+}
+
+/// Looks at a form before its files are used up, so that a corrected form can send them again.
+pub fn check_problem(input: &ProblemInput, s: &Settings) -> ApiResult<()> {
+    reporter_of(input)?;
+    rules::check_report(&s.problem, &input.category, &input.message, 0)
+        .map(|_| ())
+        .map_err(ApiError::invalid)
+}
+
 /// A problem report as a form sends it, whoever filled the form in.
 pub async fn take_report(
     records: &Records,
@@ -2031,14 +2069,7 @@ pub async fn take_report(
     input: ProblemInput,
     email: &str,
 ) -> ApiResult<RecordView> {
-    let reporter = if input.reporter.trim().is_empty() {
-        input.email.trim()
-    } else {
-        input.reporter.trim()
-    };
-    if reporter.is_empty() {
-        return Err(field_error("reporter", "Say who reported it"));
-    }
+    let reporter = reporter_of(&input)?.to_owned();
     let mut v = obj(
         json!({ "reporter": reporter, "platform": input.platform.unwrap_or_else(|| "web".into()) }),
     );
@@ -2188,12 +2219,19 @@ async fn learning_status(
 }
 
 /// Takes a learning off every list. What people watched stays in the insights.
-pub async fn remove_learning(records: &Records, org: &str, id: &str, email: &str) -> ApiResult<()> {
-    let current = live(records, org, "learnings", id).await?;
+/// Puts a record in the bin.
+pub async fn remove(
+    records: &Records,
+    org: &str,
+    module: &str,
+    id: &str,
+    email: &str,
+) -> ApiResult<()> {
+    let current = live(records, org, module, id).await?;
     match records
         .set_deleted(
             org,
-            "learnings",
+            module,
             id,
             true,
             Some(current.version),
@@ -2203,8 +2241,13 @@ pub async fn remove_learning(records: &Records, org: &str, id: &str, email: &str
     {
         Outcome::Done(_) => Ok(()),
         Outcome::Conflict(now) => Err(ApiError::conflict(view(&now))),
-        Outcome::NotFound => Err(ApiError::not_found("Learning not found")),
+        Outcome::NotFound => Err(ApiError::not_found("This is not here any more.")),
     }
+}
+
+pub async fn remove_learning(records: &Records, org: &str, id: &str, email: &str) -> ApiResult<()> {
+    remove(records, org, "learnings", id, email).await?;
+    crate::subtitles::delete_all(records, org, id, email).await
 }
 
 async fn delete_learning(

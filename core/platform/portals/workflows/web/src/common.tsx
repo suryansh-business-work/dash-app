@@ -16,6 +16,7 @@ import PlayCircle from '@mui/icons-material/PlayCircle';
 import Psychology from '@mui/icons-material/Psychology';
 import QuestionMark from '@mui/icons-material/QuestionMark';
 import Send from '@mui/icons-material/Send';
+import SmartToy from '@mui/icons-material/SmartToy';
 import Storage from '@mui/icons-material/Storage';
 import AutoAwesome from '@mui/icons-material/AutoAwesome';
 import Box from '@mui/material/Box';
@@ -23,7 +24,7 @@ import { useState, type ComponentType, type ReactNode } from 'react';
 import { useLocation } from 'react-router-dom';
 
 const ICONS: Record<string, ComponentType<{ fontSize?: 'small' }>> = {
-  start: PlayCircle, change_record: Storage, send_message: Send, run_workflow: AccountTree, ai_write: AutoAwesome, ai_decide: Psychology,
+  start: PlayCircle, change_record: Storage, send_message: Send, run_workflow: AccountTree, ai_write: AutoAwesome, ai_decide: Psychology, agent: SmartToy,
   condition: QuestionMark, switch: AltRoute, loop: Loop, merge: CallMerge, delay: HourglassEmpty, set_values: DataObject, change_data: FilterAlt,
   http: Http, approval: FactCheck, notify: Campaign, finish: Flag,
 };

@@ -22,8 +22,20 @@ pub async fn create(
     sealer: &Sealer,
     org: &str,
     module: &str,
+    values: Map<String, Value>,
+    actor: &Actor,
+) -> ApiResult<RecordView> {
+    create_from(records, sealer, (org, module), values, actor, None).await
+}
+
+/// The same for a record made from something said elsewhere: `source` names it, so it is made once.
+pub async fn create_from(
+    records: &Records,
+    sealer: &Sealer,
+    (org, module): (&str, &str),
     mut values: Map<String, Value>,
     actor: &Actor,
+    source: Option<String>,
 ) -> ApiResult<RecordView> {
     let plain = values
         .get(FIELD)
@@ -34,7 +46,7 @@ pub async fn create(
         values.insert(FIELD.into(), json!(mask(n)));
     }
     let values = crate::rules::stamped(module, values, None);
-    let saved = records.create(org, module, &values, None, actor).await?;
+    let saved = records.create(org, module, &values, source, actor).await?;
     if let Some(n) = &plain {
         vault::put(&records.db, sealer, org, module, &saved.id, n).await?;
     }

@@ -568,7 +568,8 @@ pub fn apply_signature(
         initials: clean.initials.clone(),
         email: email.trim().to_lowercase(),
         method: Some(clean.method.clone()),
-        signature: Some(clean.file_id.clone()),
+        // A name typed in the Employee portal comes without a picture.
+        signature: Some(clean.file_id.clone()).filter(|f| !f.is_empty()),
         signed_at: Some(now.to_owned()),
     };
     match list.iter_mut().find(|s| same_email(&s.email, email)) {
@@ -791,7 +792,7 @@ pub struct AcceptanceInput {
     pub organization: Option<String>,
 }
 
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Default, Clone, PartialEq)]
 pub struct CleanAcceptance {
     pub email: String,
     pub name: String,

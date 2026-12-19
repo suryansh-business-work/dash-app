@@ -2,7 +2,7 @@ import { errorMessage, formatDateTime } from '@dashapp/platform-ui';
 import ContentCopyIcon from '@mui/icons-material/ContentCopy';
 import { Alert, Box, Button, CircularProgress, Dialog, DialogActions, DialogContent, DialogTitle, IconButton, InputAdornment, Stack, TextField, Tooltip, Typography } from '@mui/material';
 import { useCallback, useEffect, useState } from 'react';
-import { inboundAddress, type InboundAddress } from './api.ts';
+import { inboundAddress, subscribeSocial, type InboundAddress } from './api.ts';
 import type { Connection } from './types.ts';
 
 /** Where each provider takes the address, and what to choose there. */
@@ -22,6 +22,8 @@ const STEPS: Record<string, string[]> = {
   razorpay: ['In Razorpay open Account & settings → Webhooks and add one.', 'Paste the address and enter the same webhook secret there and in this connection (Edit).', 'Choose the payment events authorized, captured and failed, the refund events created, processed and failed, and settlement.processed.'],
   razorpayx: ['In RazorpayX open Settings → Developer controls → Webhooks and add one.', 'Paste the address and enter the same webhook secret there and in this connection (Edit).', 'Choose every payout event, and fund_account.validation.completed and failed.'],
   stripe: ['In Stripe open Developers → Webhooks and add an endpoint with this address.', 'Choose payment_intent.succeeded, amount_capturable_updated, payment_failed and canceled, the refund events and payout.paid.', 'Copy the signing secret shown there into this connection (Edit → Webhook secret).'],
+  facebook: ['Switch on what this connection should tell of (Edit), and press Authorize again.', 'In your Meta app open Webhooks and choose Page. Paste the address as Callback URL and the verify token, then press Verify and save.', 'Subscribe the app to feed, mention, messages, messaging_postbacks and message_echoes, and press Start posting here.'],
+  instagram: ['Switch on what this connection should tell of (Edit), and press Authorize again.', 'In your Meta app open Instagram → API setup → Webhooks. Paste the address as Callback URL and the verify token, then press Verify and save.', 'Subscribe the app to comments, live_comments, messages, messaging_postbacks and mentions, and press Start posting here.'],
 };
 STEPS['msg91-otp'] = STEPS.msg91!;
 STEPS.wapi = STEPS['meta-whatsapp']!;
@@ -37,7 +39,7 @@ const KEY: Record<string, string> = {
 };
 
 /** "messages and delivery reports", or the one of them the provider posts. */
-const posted = (a: InboundAddress) => (a.payments ? 'payment news' : [a.messages && 'messages', a.reports && 'delivery reports'].filter(Boolean).join(' and '));
+const posted = (a: InboundAddress) => (a.social ? 'comments and chats' : a.payments ? 'payment news' : [a.messages && 'messages', a.reports && 'delivery reports'].filter(Boolean).join(' and '));
 
 function CopyField({ label, value }: Readonly<{ label: string; value: string }>) {
   const [copied, setCopied] = useState(false);
@@ -67,6 +69,28 @@ function CopyField({ label, value }: Readonly<{ label: string; value: string }>)
         },
       }}
     />
+  );
+}
+
+/** Meta posts only of accounts that were asked for. */
+function StartPosting({ org, connection }: Readonly<{ org: string; connection: Connection }>) {
+  const [said, setSaid] = useState<{ ok: boolean; text: string } | null>(null);
+  const [busy, setBusy] = useState(false);
+  const start = async () => {
+    setBusy(true);
+    try {
+      const { fields } = await subscribeSocial(org, connection.id);
+      setSaid({ ok: true, text: `Meta now posts: ${fields.join(', ')}.` });
+    } catch (e) {
+      setSaid({ ok: false, text: errorMessage(e) });
+    }
+    setBusy(false);
+  };
+  return (
+    <Stack spacing={1} sx={{ alignItems: 'flex-start' }}>
+      <Button variant="outlined" onClick={() => void start()} disabled={busy}>Start posting here</Button>
+      {said && <Alert severity={said.ok ? 'success' : 'error'}>{said.text}</Alert>}
+    </Stack>
   );
 }
 
@@ -110,6 +134,7 @@ export function ReceiveDialog({ org, connection, onClose }: Readonly<{ org: stri
                 ? 'Nothing to set up: the provider is told this address with every message or call, and reports back whether it arrived.'
                 : 'Give your provider this address once.'}
               {address.messages && ' What people write then reaches your portals, such as the WhatsApp agents.'}
+              {address.social && ' Comments, chats and mentions then reach Marketing at once instead of with the next reading. One address serves every account of the same app.'}
               {address.payments && ' Finance then hears of every payment, refund and payout as it happens.'}
               {address.reports && !address.automatic && ' Messages then show whether they were delivered, read or failed, and why.'}
             </Typography>
@@ -129,6 +154,7 @@ export function ReceiveDialog({ org, connection, onClose }: Readonly<{ org: stri
                   : `Add the ${KEY[connection.provider] ?? 'webhook secret'} to this connection (Edit), and every post is checked to really come from your provider.`}
               </Alert>
             )}
+            {address.social && <StartPosting org={org} connection={connection} />}
             <Typography variant="body2">{address.lastAt ? `Last post: ${formatDateTime(address.lastAt)}.` : 'Nothing has arrived yet.'}</Typography>
             {asking ? (
               <Alert

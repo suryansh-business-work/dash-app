@@ -19,6 +19,9 @@ const firstBad = (typed: string, good: RegExp) => typed.split(/[\n,]/).map((s) =
 const listed = (good: RegExp, what: string) =>
   y.string().default('').test('listed', ({ value }) => `"${firstBad(value as string, good)}" is not ${what}.`, (typed) => !firstBad(typed, good));
 
+/** Email addresses, typed one to a line. */
+const people = () => listed(EMAIL, 'an email address');
+
 export const ENVIRONMENTS = ['development', 'staging', 'production'] as const;
 export const ENVIRONMENT_LABELS: Record<string, string> = { development: 'Development', staging: 'Staging', production: 'Production' };
 
@@ -132,6 +135,14 @@ export const deletionSettingsSchema = y.object({
     .test('size', 'Use at most 20 places, each of at most 60 characters.', (places) => places.length <= 20 && places.every((place) => place.length <= 60))
     .test('named', 'Name the places customers are kept in first, so nobody is forgotten in one.', (places, { parent }) => places.length > 0 || !parent.autoComplete),
   autoComplete: flag,
+  pageTitle: said(80, 'Use from 1 to 80 characters.'),
+  pageIntro: text(400),
+});
+
+export const releaseSettingsSchema = y.object({
+  /** Typed one to a line. */
+  recipients: people().test('someone', 'Choose who gets the notes first.', (typed, { parent }) => typed.trim() !== '' || !parent.auto),
+  auto: flag,
 });
 
 export const signInSettingsSchema = y.object({ keepDays: days(7, 730), logDays: days(30, 1825), exceptionHours: days(1, 720, 'hours') });
@@ -145,7 +156,7 @@ export const backupSettingsSchema = y.object({
   utcOffset: text().matches(/^([+-](0\d|1[0-4]):[0-5]\d|Z)$/i, 'Use an offset such as +05:30 or -04:00.'),
 });
 
-export const statusPageSettingsSchema = y.object({ title: said(80, 'Use from 1 to 80 characters.'), intro: text(400), acceptReports: flag });
+export const statusPageSettingsSchema = y.object({ title: said(80, 'Use from 1 to 80 characters.'), intro: text(400), acceptReports: flag, acceptSubscribers: flag });
 
 /** The Razorpay account. A secret that is stored already may stay empty: it is kept. */
 export const paymentsSchema = (stored: { keySecretSet: boolean; webhookSecretSet: boolean }) => {
@@ -161,6 +172,10 @@ export const paymentsSchema = (stored: { keySecretSet: boolean; webhookSecretSet
 // ---- Account deletions and verification requests ----
 
 export const deletionRequestSchema = y.object({ email: email().lowercase().required(ADDRESS), name: text(200), reason: text(1000), channel: text() });
+
+/** What a person sends from the public page, and the code that proves the address is theirs. */
+export const askDeletionSchema = y.object({ email: email().required(ADDRESS), name: text(200), reason: text(1000), website: y.string().default('') });
+export const codeSchema = y.object({ code: y.string().transform((typed: string) => typed.replace(/\D/g, '')).default('').matches(/^\d{6}$/, 'Type the 6 digits from the email.') });
 
 const WHY = 'Say why, in at most 500 characters.';
 export const rejectSchema = y.object({ note: text().required('Say why the request is rejected.') });
@@ -180,6 +195,8 @@ export const reportSchema = y.object({
   website: y.string().default(''),
 });
 
+export const subscribeSchema = y.object({ email: email().required(ADDRESS), website: y.string().default('') });
+
 export const REPORT_STATES = ['open', 'investigating', 'resolved', 'dismissed'] as const;
 export const SEVERITIES = ['low', 'medium', 'high', 'critical'] as const;
 /** A closed report says what helped, or why nothing was done. */
@@ -192,7 +209,7 @@ export const reportMoveSchema = y.object({
 export const INCIDENT_STEPS = ['investigating', 'identified', 'monitoring', 'resolved'] as const;
 export const updateSchema = y.object({ status: text(), message: said(2000, 'Say what is known, in at most 2000 characters.') });
 
-export const KEY_USES: Record<string, string> = { flags: 'Read feature flags', releases: 'Add releases', 'sign-ins': 'Report sign-ins and ask about exceptions', limits: 'Ask the rate limiter' };
+export const KEY_USES: Record<string, string> = { flags: 'Read feature flags', releases: 'Add releases and app builds', installs: 'Check in devices and ask for updates', 'sign-ins': 'Report sign-ins and ask about exceptions', limits: 'Ask the rate limiter' };
 export const keySchema = y.object({ name: said(80, 'Say what it is for, in at most 80 characters.'), use: text() });
 
 // ---- Lists filled from what exists ----
@@ -213,3 +230,68 @@ export const keyNamesSchema = y.object({
   present: y.boolean().defined(),
 });
 export const compareKeysSchema = y.object({ environment });
+
+// ---- Closed portals ----
+
+export const modeSchema = y.object({
+  mode: text(),
+  message: text(400),
+  startsAt: text(),
+  endsAt: text().test('later', 'It ends later than now, and after it starts.', (end, { parent }) => !end || (end > parent.startsAt && new Date(end) > new Date())),
+});
+
+// ---- Apps in stores ----
+
+export const PLATFORMS: Record<string, string> = { android: 'Android', ios: 'iPhone and iPad', desktop: 'Desktop' };
+export const TRACKS: Record<string, string> = { testing: 'Testers', production: 'Everyone' };
+const AS_VERSION = 'Use a version such as 1.4.0.';
+const version = () => text(40).matches(/^\d{1,9}(\.\d{1,9}){1,3}([-+].*)?$/, { message: AS_VERSION, excludeEmptyString: true });
+const secureLink = () => text().matches(/^https:\/\/\S+$/, { message: 'Use an address that starts with https://.', excludeEmptyString: true });
+
+export const appSchema = y.object({
+  name: said(80, 'Give the app a name.'),
+  platform: text(),
+  identifier: text().matches(/^[\w.-]{3,150}$/, "Use the app's name in its store, such as com.example.shop."),
+  storeUrl: secureLink(),
+  minimumVersion: version(),
+  notice: text(300),
+});
+
+export const buildSchema = y.object({
+  version: version().required(AS_VERSION),
+  number: rules.whole(1, 2_100_000_000, 'Use a whole number from 1.'),
+  environment: text(),
+  status: text(),
+  identifier: text(150),
+  commit: text(80),
+  url: secureLink(),
+  signingExpires: rules.day(),
+  notes: text(4000),
+});
+
+/** A release for everyone asks for its version once more. */
+export const releaseSchema = (versionOf: (build: string) => string | undefined) =>
+  y.object({
+    build: text().required('Choose one of the builds.'),
+    track: text(),
+    notes: text(4000),
+    accept: flag,
+    confirm: text().test('typed', 'Type the version of the build to go on.', (typed, { parent }) => parent.track !== 'production' || typed === versionOf(parent.build)),
+  });
+
+const SHARE_OUT = 'Use a whole number from 1 to 99.';
+export const moveReleaseSchema = y.object({
+  state: text(),
+  percent: y.number().typeError(SHARE_OUT).when('state', { is: 'rolling-out', then: (n) => n.required(SHARE_OUT).integer(SHARE_OUT).min(1, SHARE_OUT).max(99, SHARE_OUT) }),
+  why: text().when('state', { is: (state: string) => ['rejected', 'halted', 'cancelled'].includes(state), then: (words) => words.required('Say why.') }),
+});
+
+// ---- Release notes ----
+
+export const commitsSchema = y.object({ commits: said(20_000, 'Paste the commits, one on each line, at most 20000 characters.'), ai: flag });
+export const notesSchema = y.object({
+  subject: text(150),
+  notes: said(4000, 'Write what is new, in at most 4000 characters.'),
+  /** Typed one to a line. */
+  to: people().test('someone', 'Choose who gets it.', (typed) => typed.trim() !== ''),
+});

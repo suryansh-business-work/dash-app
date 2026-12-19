@@ -11,6 +11,7 @@ use crate::common::{
 };
 use crate::planner::{self, Planner};
 use crate::rules::{self, Move};
+use crate::social_campaigns::held;
 use crate::takedown;
 use crate::util::{instant, list, now_ms, parse_instant, text};
 use axum::extract::{Path, Query, State};
@@ -33,7 +34,7 @@ const GUARD: &str = "publishing";
 /// Posts one bulk change covers.
 const MAX_BULK: usize = 100;
 /// What a new copy of a post does not take over.
-const RESULTS: [&str; 8] = [
+pub const RESULTS: [&str; 8] = [
     "publishedAt",
     "postUrl",
     "likes",
@@ -66,6 +67,7 @@ pub fn router() -> Router<AppState> {
         .route("/o/{org}/planner/posts/{id}/posted", post(posted_route))
         .route("/o/{org}/media/{id}/address", post(address_route))
         .route("/p/{org}/media/{id}/{sig}/{name}", get(media))
+        .route("/p/{org}/banners/{id}/{sig}/{name}", get(banner))
 }
 
 // ---- Settings, goals and times ----
@@ -168,8 +170,7 @@ pub async fn overview(records: &Records, org: &str) -> ApiResult<Value> {
     }))
 }
 
-/// The next free posting times of one network (or any, when it is empty).
-pub async fn times(records: &Records, org: &str, network: &str, count: usize) -> ApiResult<Value> {
+async fn free(records: &Records, org: &str, network: &str, count: usize) -> ApiResult<Vec<i64>> {
     let s = planner_settings(records, org).await?;
     let taken: Vec<i64> = values_of(records, org)
         .await?
@@ -178,15 +179,38 @@ pub async fn times(records: &Records, org: &str, network: &str, count: usize) ->
         .filter(|v| network.is_empty() || text(v, "network").as_deref() == Some(network))
         .filter_map(|v| text(v, "scheduledAt").as_deref().and_then(parse_instant))
         .collect();
-    let free = planner::free_times(
+    let offset = clock(records, org).await?;
+    Ok(planner::free_times(
         &s.times,
         &taken,
         network,
         now_ms(),
-        clock(records, org).await?,
-        count.clamp(1, 20),
-    );
-    Ok(json!({ "times": free.into_iter().map(instant).collect::<Vec<_>>() }))
+        offset,
+        count,
+    ))
+}
+
+/// The next free posting times of one network (or any, when it is empty).
+pub async fn times(records: &Records, org: &str, network: &str, count: usize) -> ApiResult<Value> {
+    let next = free(records, org, network, count.clamp(1, 20)).await?;
+    Ok(json!({ "times": next.into_iter().map(instant).collect::<Vec<_>>() }))
+}
+
+/// A free posting time for a post on each of these networks, in their order.
+pub async fn free_for(records: &Records, org: &str, networks: &[String]) -> ApiResult<Vec<String>> {
+    let mut left = BTreeMap::new();
+    let mut out = Vec::new();
+    for n in networks {
+        if !left.contains_key(n) {
+            let posts = networks.iter().filter(|x| *x == n).count();
+            left.insert(n, free(records, org, n, posts).await?.into_iter());
+        }
+        let next = left.get_mut(n).and_then(Iterator::next).ok_or_else(|| {
+            refuse("The planner has too few free posting times. Add some in its settings, or pick a day and a time.")
+        })?;
+        out.push(instant(next));
+    }
+    Ok(out)
 }
 
 async fn overview_route(
@@ -276,6 +300,12 @@ async fn may_go(records: &Records, org: &str, who: &Viewer, status: &str) -> Api
 
 /// Holds posts written by the generic forms, board, workflows and tools to the same rules as the composer.
 pub async fn check_write(records: &Records, draft: &mut Draft) -> ApiResult<()> {
+    if draft.module == "posts" && draft.via != Via::Reaction {
+        if let Some(c) = &draft.current {
+            held(records, &draft.org, &c.values).await?;
+        }
+        held(records, &draft.org, &draft.values).await?;
+    }
     if draft.module != "posts" || !matches!(draft.kind, WriteKind::Create | WriteKind::Update) {
         return Ok(());
     }
@@ -347,6 +377,10 @@ pub struct Compose {
     pub formats: BTreeMap<String, String>,
     /// Written under the post once it is out, on networks that take one.
     pub first_comment: String,
+    /// What the picture shows, for people who do not see it.
+    pub alt_text: String,
+    /// Up to three accounts the post is made with, as their names on the network, with or without `@`.
+    pub collaborators: Vec<String>,
     pub link: String,
     /// A `campaigns` record's id.
     pub campaign: String,
@@ -396,6 +430,12 @@ fn one(i: &Compose, t: &Target, labels: &[String]) -> Map<String, Value> {
     // One text for every network: those without comments go out without it.
     let comment = planner::rule(&t.network).is_some_and(|r| r.comment) && format != "story";
     let comment = if comment { i.first_comment.trim() } else { "" };
+    // Only some networks name who a post was made with.
+    let with = if planner::takes_collaborators(&t.network, format) {
+        planner::handles(&i.collaborators)
+    } else {
+        Vec::new()
+    };
     let more: Vec<&str> = i.media_urls.iter().map(|m| m.trim()).collect();
     set(vec![
         ("title", json!(i.title.trim())),
@@ -406,6 +446,8 @@ fn one(i: &Compose, t: &Target, labels: &[String]) -> Map<String, Value> {
         ("mediaUrls", json!(opt(&json!(more.join("\n"))))),
         ("format", json!(opt(&json!(format)))),
         ("firstComment", json!(opt(&json!(comment)))),
+        ("altText", json!(opt(&json!(i.alt_text.trim())))),
+        ("collaborators", json!(with)),
         ("link", json!(opt(&json!(i.link)))),
         ("campaign", json!(opt(&json!(i.campaign)))),
         ("labels", json!(labels)),
@@ -468,6 +510,9 @@ fn checked(i: &Compose) -> ApiResult<(Planned, Vec<Map<String, Value>>)> {
 pub async fn compose(records: &Records, org: &str, i: &Compose, who: &Viewer) -> ApiResult<Value> {
     let (plan, rows) = checked(i)?;
     may_go(records, org, who, plan.status).await?;
+    for v in rows.iter().take(1) {
+        held(records, org, v).await?;
+    }
     let actor = Actor::person(&who.email);
     let mut posts = Vec::new();
     for mut v in rows {
@@ -516,6 +561,8 @@ async fn edit(
     may_go(records, org, who, &status).await?;
     let (plan, mut rows) = checked(i)?;
     let mut v = rows.remove(0);
+    held(records, org, &p.values).await?;
+    held(records, org, &v).await?;
     let waits = status == "pending-approval";
     // No action keeps the status (a failed post is a draft again); asking twice for approval is one request.
     let same = i.action.is_empty() && status != "failed" || i.action == "approval" && waits;
@@ -562,17 +609,8 @@ async fn edit_route(
 
 /// A post taken out of review does not wait for anybody any more.
 async fn close_approval(records: &Records, org: &str, post: &str, by: &str) -> ApiResult<()> {
-    let open = set(vec![("post", json!(post)), ("status", json!("pending"))]);
-    for a in records.all(org, "approvals", &open).await? {
-        let values = set(vec![
-            ("status", json!("changes-requested")),
-            ("note", json!("Taken back to draft")),
-            ("decidedAt", json!(instant(now_ms()))),
-            ("decidedBy", crate::common::address(by)),
-        ]);
-        save(records, org, "approvals", &a, values, by).await?;
-    }
-    Ok(())
+    let (about, note) = (("post", post), "Taken back to draft");
+    crate::asks::close(records, org, about, "changes-requested", note, by).await
 }
 
 /// Publishes (again), takes back to draft, sends for approval, deletes at the network, copies or deletes one post.
@@ -586,6 +624,8 @@ pub async fn act(
     let p = live(records, org, "posts", id).await?;
     let status = text(&p.values, "status").unwrap_or_default();
     let by = who.email.as_str();
+    // Also a copy: it joins the same campaign.
+    held(records, org, &p.values).await?;
     match action {
         "publish" => {
             if !matches!(status.as_str(), "draft" | "scheduled" | "failed") {
@@ -717,6 +757,7 @@ async fn bulk_one(
     match b.action.as_str() {
         "schedule" | "shift" => {
             let p = live(records, org, "posts", id).await?;
+            held(records, org, &p.values).await?;
             let status = text(&p.values, "status").unwrap_or_default();
             let current = text(&p.values, "scheduledAt")
                 .as_deref()
@@ -876,6 +917,7 @@ pub async fn by_hand(
     who: &Viewer,
 ) -> ApiResult<Value> {
     let mut p = live(records, org, "posts", id).await?;
+    held(records, org, &p.values).await?;
     let status = text(&p.values, "status").unwrap_or_default();
     if status == "published" {
         return Err(conflict("This post is out already."));
@@ -901,6 +943,13 @@ pub async fn by_hand(
     let mut words = text(&p.values, "text").unwrap_or_default();
     if let Some(c) = text(&p.values, "firstComment") {
         words = format!("{words}\n\nFirst comment: {c}");
+    }
+    if let Some(a) = text(&p.values, "altText") {
+        words = format!("{words}\n\nWhat the picture shows: {a}");
+    }
+    let with = planner::handles(&list(&p.values, "collaborators"));
+    if !with.is_empty() {
+        words = format!("{words}\n\nPosted with: @{}", with.join(", @"));
     }
     let task = set(vec![
         ("title", json!(title)),
@@ -940,6 +989,7 @@ pub async fn posted(
         return Err(fields(&[("url", "Paste the post's full https:// link")]));
     }
     let p = live(records, org, "posts", id).await?;
+    held(records, org, &p.values).await?;
     let status = text(&p.values, "status").unwrap_or_default();
     if matches!(
         status.as_str(),
@@ -1007,7 +1057,25 @@ pub async fn media_address(
     id: &str,
 ) -> ApiResult<Value> {
     let m = live(records, org, "media", id).await?;
-    let file = m.values.get("file").cloned().unwrap_or_default();
+    picture_address(records, org, origin, "media", &m).await
+}
+
+/// The field with the picture of a library file or a banner.
+fn picture_of<'a>(module: &str, r: &'a RecordView) -> Option<&'a Value> {
+    r.values
+        .get(if module == "banners" { "image" } else { "file" })
+}
+
+/// The public address of the picture of a `media` or `banners` record.
+pub async fn picture_address(
+    records: &Records,
+    org: &str,
+    origin: &str,
+    module: &str,
+    m: &RecordView,
+) -> ApiResult<Value> {
+    let id = &m.id;
+    let file = picture_of(module, m).cloned().unwrap_or_default();
     let mime = file["mime"].as_str().unwrap_or_default();
     if !mime.starts_with("image/") {
         return Err(refuse("Pick a picture."));
@@ -1015,7 +1083,7 @@ pub async fn media_address(
     let sig = rules::sign(
         &signing_key(&records.db).await?,
         org,
-        &format!("media:{id}"),
+        &format!("{module}:{id}"),
     );
     let name: String = file["name"]
         .as_str()
@@ -1030,7 +1098,7 @@ pub async fn media_address(
         })
         .collect();
     Ok(
-        json!({ "url": format!("{origin}/api/p/{org}/media/{id}/{sig}/{name}"), "mime": mime, "name": m.values.get("name") }),
+        json!({ "url": format!("{origin}/api/p/{org}/{module}/{id}/{sig}/{name}"), "mime": mime, "name": m.values.get("name") }),
     )
 }
 
@@ -1045,19 +1113,30 @@ async fn address_route(
     ))
 }
 
-async fn media(
-    State(st): State<AppState>,
-    Path((org, id, sig, _name)): Path<(String, String, String, String)>,
+type Signed = Path<(String, String, String, String)>;
+
+async fn media(State(st): State<AppState>, at: Signed) -> ApiResult<Response> {
+    picture(&st, "media", at).await
+}
+
+async fn banner(State(st): State<AppState>, at: Signed) -> ApiResult<Response> {
+    picture(&st, "banners", at).await
+}
+
+async fn picture(
+    st: &AppState,
+    module: &str,
+    Path((org, id, sig, _name)): Signed,
 ) -> ApiResult<Response> {
     let missing = || ApiError::not_found("This file does not exist.");
     let key = signing_key(&st.records.db).await?;
-    if !rules::verify(&key, &org, &format!("media:{id}"), &sig) {
+    if !rules::verify(&key, &org, &format!("{module}:{id}"), &sig) {
         return Err(missing());
     }
-    let m = live(&st.records, &org, "media", &id)
+    let m = live(&st.records, &org, module, &id)
         .await
         .map_err(|_| missing())?;
-    serve_file(&st.records.db, &org, m.values.get("file"))
+    serve_file(&st.records.db, &org, picture_of(module, &m))
         .await?
         .ok_or_else(missing)
 }

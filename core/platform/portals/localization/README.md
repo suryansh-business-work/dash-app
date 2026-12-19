@@ -15,6 +15,8 @@ The language of DashApp's screens, per organization, and the organization's own 
 
 While a newer translation waits for review, people keep reading the approved one. When the English wording of a text changes, its translations are marked outdated and stay in use until someone checks them.
 
+DashApp's own texts are reworded too. What organizations wrote for the old words moves to the new ones: their own wording stays, translations become outdated, and whoever never changed the text reads the new words (`server/src/revisions.rs`). The label or help of a field and the name of a menu are recognised by their place. When you reword another text in code (a page, a message, a list option, or the name and singular of a module at once), add `{ "was": "...", "now": "..." }` to `server/src/revisions.json`. A translation whose placeholders do not fit the new words is not moved.
+
 ## Rules
 
 - A translation keeps every placeholder (`{{name}}`) of the English text and adds none. Plural forms are checked one by one; `other` is always needed, and a form for one number may leave out `{{count}}`.
@@ -62,5 +64,5 @@ While a newer translation waits for review, people keep reading the approved one
 
 ## Tests
 
-- Rust (`server/src/tests.rs`): languages, review and publishing, the rules of a translation, places, the organization's words, AI jobs (by hand and by themselves), files, snapshots for a portal that starts, and the MCP tools, each with permissions and bad input.
+- Rust (`server/src/tests.rs`): languages, review and publishing, the rules of a translation, places, the organization's words, AI jobs (by hand and by themselves), files, reworded texts, snapshots for a portal that starts, and the MCP tools, each with permissions and bad input.
 - Web: every page and dialog, and the file reader.

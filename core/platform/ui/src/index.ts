@@ -18,6 +18,8 @@ export { check, zodErrors, type Checked } from './kit/validation.ts';
 export { OpenRow } from './kit/OpenRow.tsx';
 export { DownloadButton } from './kit/DownloadButton.tsx';
 export { DayBars, type DayBar } from './kit/DayBars.tsx';
+export { QrCode } from './kit/QrCode.tsx';
+export { qrSvg } from './kit/qr.ts';
 export { ScrollBox } from './kit/ScrollBox.tsx';
 export { Wizard, type WizardStep } from './kit/Wizard.tsx';
 export { FieldInput } from './records/FieldInput.tsx';
@@ -25,6 +27,12 @@ export { ModuleSection } from './sections/ModuleSection.tsx';
 export { SectionHeader } from './sections/SectionHeader.tsx';
 export { hiddenText, makeTheme, palettes, paletteOf, theme, themes, tokens, type Density, type Mode, type Palette } from './theme.ts';
 export { applyMode, ColorModeProvider, readChoice, resolveMode, useColorMode, type ColorChoice } from './colorMode.tsx';
+// Dashboards on a TV and behind a link (README, "Boards").
+export { BoardActions } from './boards/BoardActions.tsx';
+export { BoardPage } from './boards/BoardPage.tsx';
+// An organization's brand (README, "An organization's brand").
+export { brandName, useBrand } from './brand/brand.ts';
+export { brandPalette, contrast } from './brand/palette.ts';
 export { ThemeToggle } from './shell/ThemeToggle.tsx';
 export { NoticeBell, noticesChanged, useNoticesChanged, type Notice, type NoticeFeed } from './shell/NoticeBell.tsx';
 export type * from './types.ts';

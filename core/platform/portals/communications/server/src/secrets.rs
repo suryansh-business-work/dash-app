@@ -32,6 +32,8 @@ const SWEEPS: &str = "_secret_sweeps";
 pub const SENDING: &str = "sending";
 /// The fields that hold a message's text.
 const TEXT: [&str; 3] = ["subject", "body", "variables"];
+/// What is hidden of a secret message: its text, and its files, which open for whoever has their address.
+const KEPT: [&str; 4] = ["subject", "body", "variables", "attachments"];
 /// The statuses in which the text is still needed here.
 const WAITS: [&str; 4] = ["draft", "scheduled", "held", "queued"];
 pub const HIDDEN: &str = "Hidden: it carries a code";
@@ -156,7 +158,7 @@ async fn load(records: &Records, org: &str, reference: &str) -> ApiResult<Option
 async fn keep(records: &Records, org: &str, values: &Map<String, Value>) -> ApiResult<String> {
     let reference = seal::token(24);
     let mut row = doc! { "_id": &reference, "orgId": org, "at": DateTime::now() };
-    for key in TEXT {
+    for key in KEPT {
         row.insert(key, text(values, key));
     }
     records
@@ -216,7 +218,7 @@ pub async fn open(
             let typed = !text(values, "body").is_empty() || !text(values, "variables").is_empty();
             match &had {
                 Some(d) => {
-                    for key in TEXT {
+                    for key in KEPT {
                         let given = text(values, key);
                         let shown = was.map(|w| text(w, key)).unwrap_or_default();
                         if given.is_empty() || given == shown {
@@ -249,7 +251,7 @@ pub async fn close(
     if !left {
         if WAITS.contains(&text(values, "status").as_str()) {
             let same = opened.had.as_ref().is_some_and(|d| {
-                TEXT.iter()
+                KEPT.iter()
                     .all(|k| d.get_str(k).unwrap_or_default() == text(values, k))
             });
             if !same {
@@ -265,6 +267,7 @@ pub async fn close(
     }
     set(values, "body", Value::Null);
     set(values, "variables", Value::Null);
+    set(values, "attachments", Value::Null);
     Ok(())
 }
 
@@ -289,7 +292,7 @@ async fn hand_over(
         return Ok(());
     };
     let mut values = m.values.clone();
-    for key in TEXT {
+    for key in KEPT {
         set(
             &mut values,
             key,
@@ -425,7 +428,8 @@ async fn hide(records: &Records, org: &str, m: &RecordView) -> ApiResult<bool> {
     let status = text(&m.values, "status");
     let subject = public_subject(recognize(&m.values), &text(&m.values, "subject"));
     let mut to = doc! {
-        "values.secret": true, "values.body": Bson::Null, "values.variables": Bson::Null, "values.subject": subject,
+        "values.secret": true, "values.body": Bson::Null, "values.variables": Bson::Null,
+        "values.attachments": Bson::Null, "values.subject": subject,
     };
     if status == "queued" {
         // Integrations has it already.

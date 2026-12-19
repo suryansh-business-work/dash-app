@@ -1,10 +1,12 @@
 //! What other portals' events mean for a person here, after the reactions of the definition wrote the records: copies
-//! of HR's attendance and checklists and of the announcements, and a notice for what HR or Finance decided. Every
+//! of HR's attendance and checklists, of the announcements, Legal's policies and the tracked hours, and a notice for what HR or Finance decided. Every
 //! notice has the event's id in its key, so an event that arrives twice tells once.
 
 use crate::notices::{self, Notice};
 use crate::rules::{self, same_email, text};
-use crate::{attendance, checklists, growth, news, people, requests, store, team};
+use crate::{
+    attendance, checklists, growth, news, people, policies, requests, signing, store, team, tracked,
+};
 use portal_engine::error::ApiResult;
 use portal_engine::events::Envelope;
 use portal_engine::records::{Actor, RecordView, Records};
@@ -26,6 +28,9 @@ pub fn bindings() -> Vec<String> {
         .chain(&checklists::EVENTS)
         .chain(&news::EVENTS)
         .chain(&people::EVENTS)
+        .chain(&policies::EVENTS)
+        .chain(&signing::EVENTS)
+        .chain(&tracked::EVENTS)
         .chain(&requests::EVENTS)
         .map(|k| (*k).to_owned())
         .collect()
@@ -46,6 +51,15 @@ async fn handle(records: &Records, ev: &Envelope) -> ApiResult<()> {
     }
     if news::EVENTS.contains(&kind) {
         return news::on_event(records, ev).await;
+    }
+    if policies::EVENTS.contains(&kind) {
+        return policies::on_event(records, ev).await;
+    }
+    if signing::EVENTS.contains(&kind) {
+        return signing::on_event(records, ev, actor.hops).await;
+    }
+    if tracked::EVENTS.contains(&kind) {
+        return tracked::on_event(records, ev).await;
     }
     if people::EVENTS.contains(&kind) {
         return people::on_event(records, ev, actor.hops).await;

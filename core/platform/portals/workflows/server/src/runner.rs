@@ -3,6 +3,7 @@
 //! written to its step and wakes the run with a new job. Every wake-up takes the next `turn`, so an older worker that
 //! comes back notices and stops.
 
+use crate::agent;
 use crate::board::{Board, Next};
 use crate::kinds;
 use crate::net::Net;
@@ -145,6 +146,11 @@ pub fn fail(step: &mut Step, run: &Run, why: &str, again: bool) {
     step.output = json!({ "error": step.error });
 }
 
+/// How many records a step changed.
+fn changes_of(step: &Step) -> usize {
+    step.touched.len() + usize::from(step.changed.is_some() && step.status == SUCCEEDED)
+}
+
 /// Writes an answer to a waiting step and wakes its run. None when the step no longer waits for it.
 pub async fn settle<F>(
     records: &Records,
@@ -164,12 +170,12 @@ where
     let Some(run) = s.run(org, &step.run).await?.filter(|r| !r.ended()) else {
         return Ok(None);
     };
-    let before = step.changed.is_some() && step.status == SUCCEEDED;
+    let before = changes_of(&step);
     change(&mut step, &run);
     if s.steps().replace_one(waiting, &step).await?.matched_count == 0 {
         return Ok(None);
     }
-    if !before && step.status == SUCCEEDED && step.changed.is_some() {
+    if changes_of(&step) > before {
         s.runs()
             .update_one(
                 doc! { "_id": &run.id, "orgId": org },
@@ -677,6 +683,9 @@ impl Worker<'_> {
     fn apply(&self, step: &mut Step, made: Made) -> Option<Send> {
         step.tokens += made.tokens;
         step.changed = made.changed.or(step.changed.take());
+        if let Some(log) = made.log {
+            step.log = log;
+        }
         match made.did {
             Did::Left { exit, output } => {
                 if output.to_string().len() > MAX_OUTPUT {
@@ -692,6 +701,10 @@ impl Worker<'_> {
             Did::Items(list) => {
                 step.status = LOOPING.into();
                 step.output = json!({ "list": list, "index": 0, "results": [], "failed": 0 });
+            }
+            Did::Go => {
+                step.status = AGAIN.into();
+                step.allowed = false;
             }
             Did::Failed { why, again } => fail(step, self.run, &why, again),
             Did::Wait {
@@ -896,11 +909,17 @@ async fn overdue(records: &Records, step: &Step) -> ApiResult<()> {
             "approval" if s.input["whenExpired"] == json!("branch") => {
                 pass(s, "expired", json!({ "choice": "expired" }));
             }
-            "approval" | "unsure" | "allow" => fail(s, run, "Nobody answered in time.", false),
             _ => {
-                let minutes = ANSWER_SECONDS / 60;
-                let why = format!("No answer came within {minutes} minutes.");
-                fail(s, run, &why, false);
+                let why = if ["approval", "unsure", "allow"].contains(&on.as_str()) {
+                    "Nobody answered in time.".to_owned()
+                } else {
+                    format!("No answer came within {} minutes.", ANSWER_SECONDS / 60)
+                };
+                if s.kind == agent::KIND {
+                    agent::answered(s, &json!({ "error": why }));
+                } else {
+                    fail(s, run, &why, false);
+                }
             }
         },
     )
@@ -959,18 +978,26 @@ pub async fn own_change(records: &Records, workflow: &str, ev: &Envelope) -> Api
     let s = store::of(records);
     let record = text_of(&ev.data["id"]);
     let module = ev.kind.rsplit_once('.').map_or("", |(m, _)| m);
-    let recent = doc! { "orgId": &ev.org_id, "workflow": workflow, "changed": format!("{module}:{record}"),
-    "startedAt": { "$gt": store::later(-600) } };
+    let name = format!("{module}:{record}");
+    let recent = doc! { "orgId": &ev.org_id, "workflow": workflow, "startedAt": { "$gt": store::later(-600) },
+    "$or": [{ "changed": &name }, { "touched": &name }] };
     if s.steps().find_one(recent).await?.is_some() {
         return Ok(true);
     }
     let source = text_of(&ev.data["source"]);
-    let step = source.strip_prefix("workflows.record-actions:");
+    let step = source
+        .strip_prefix("workflows.record-actions:")
+        .map(step_of);
     let Some(step) = step.filter(|_| ev.kind.ends_with(".created")) else {
         return Ok(false);
     };
     let made = doc! { "_id": step, "orgId": &ev.org_id, "workflow": workflow };
     Ok(s.steps().find_one(made).await?.is_some())
+}
+
+/// The step in the id of a record action: an agent numbers the changes it asks for.
+fn step_of(id: &str) -> &str {
+    id.split('-').next().unwrap_or(id)
 }
 
 /// The answer of another portal to a record action.
@@ -980,37 +1007,50 @@ pub async fn record_answer(records: &Records, ev: &Envelope) -> ApiResult<()> {
         return Ok(());
     };
     let v = &ev.data["values"];
-    settle(records, &ev.org_id, id, &["record"], |step, run| {
-        // Only the portal that was asked can answer.
-        let portal = text_of(&step.input["portal"]);
-        if portal != ev.source {
-            return;
-        }
-        if v["status"] == json!("done") {
-            let module = text_of(&step.input["module"]);
-            let record = text_of(&v["record"]);
-            step.changed = Some(format!("{portal}.{module}:{record}"));
-            step.before = v["before"].clone();
-            pass(
-                step,
-                "next",
-                json!({ "record": record, "before": v["before"], "after": v["after"] }),
-            );
-        } else {
-            let why = text_of(&v["error"]);
-            step.changed = None;
-            fail(
-                step,
-                run,
-                if why.is_empty() {
-                    "The portal refused it."
-                } else {
-                    &why
-                },
-                true,
-            );
-        }
-    })
+    settle(
+        records,
+        &ev.org_id,
+        step_of(id),
+        &["record"],
+        |step, run| {
+            if step.kind == agent::KIND {
+                // An answer that comes after its time is over belongs to an earlier turn.
+                if agent::action_id(step) == id {
+                    agent::record_answered(step, &ev.source, v);
+                }
+                return;
+            }
+            // Only the portal that was asked can answer.
+            let portal = text_of(&step.input["portal"]);
+            if portal != ev.source {
+                return;
+            }
+            if v["status"] == json!("done") {
+                let module = text_of(&step.input["module"]);
+                let record = text_of(&v["record"]);
+                step.changed = Some(format!("{portal}.{module}:{record}"));
+                step.before = v["before"].clone();
+                pass(
+                    step,
+                    "next",
+                    json!({ "record": record, "before": v["before"], "after": v["after"] }),
+                );
+            } else {
+                let why = text_of(&v["error"]);
+                step.changed = None;
+                fail(
+                    step,
+                    run,
+                    if why.is_empty() {
+                        "The portal refused it."
+                    } else {
+                        &why
+                    },
+                    true,
+                );
+            }
+        },
+    )
     .await?;
     Ok(())
 }

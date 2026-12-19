@@ -4,6 +4,7 @@
 
 use crate::api_public::escape;
 use crate::links::{Utm, tagged};
+use crate::own_fields::{self, OwnFields};
 use crate::util::{email_key, flag, list, text};
 use hmac::{Hmac, KeyInit, Mac};
 use portal_engine::records::RecordView;
@@ -32,10 +33,10 @@ pub const VARIABLES: [(&str, &str); 9] = [
     ("organization", "Your organization"),
 ];
 
-pub type Person = HashMap<&'static str, String>;
+pub type Person = HashMap<String, String>;
 
-/// A contact's values for the personal fields.
-pub fn person(values: &Map<String, Value>, organization: &str) -> Person {
+/// A contact's values for the personal fields; an own field nothing is known for is empty.
+pub fn person(values: &Map<String, Value>, organization: &str, own: &OwnFields) -> Person {
     let get = |k: &str| text(values, k).unwrap_or_default();
     let name = get("name");
     // A contact without a name is stored under its address: "hello@shop.com" is nobody's first name.
@@ -47,7 +48,7 @@ pub fn person(values: &Map<String, Value>, organization: &str) -> Person {
     let mut words = real.split_whitespace();
     let first = words.next().unwrap_or_default().to_owned();
     let last = words.next_back().unwrap_or_default().to_owned();
-    HashMap::from([
+    let mut out = HashMap::from([
         ("name", real.to_owned()),
         ("first_name", first),
         ("last_name", last),
@@ -58,6 +59,13 @@ pub fn person(values: &Map<String, Value>, organization: &str) -> Person {
         ("handle", get("handle")),
         ("organization", organization.to_owned()),
     ])
+    .into_iter()
+    .map(|(k, v)| (k.to_owned(), v))
+    .collect::<Person>();
+    out.extend(own.items.iter().map(|f| (f.key.clone(), String::new())));
+    let known = own_fields::values(values);
+    out.extend(known.into_iter().filter(|(k, _)| own.has(k)));
+    out
 }
 
 enum Part<'a> {
@@ -115,11 +123,12 @@ pub fn fill(source: &str, who: &Person, html: bool) -> String {
 }
 
 /// Fields that do not exist, each named once.
-pub fn unknown_fields(source: &str) -> Vec<String> {
+pub fn unknown_fields(source: &str, own: &OwnFields) -> Vec<String> {
     let mut out: Vec<String> = Vec::new();
     for p in parts(source) {
         if let Part::Field { key, .. } = p
             && !VARIABLES.iter().any(|(k, _)| *k == key)
+            && !own.has(&key)
             && !out.contains(&key)
         {
             out.push(key);
@@ -133,7 +142,7 @@ fn is_web(url: &str) -> bool {
 }
 
 /// Plain text as HTML: paragraphs, line breaks, and web addresses people can press.
-fn text_to_html(source: &str) -> String {
+pub fn text_to_html(source: &str) -> String {
     let line = |l: &str| {
         l.split(' ')
             .map(|word| {
@@ -164,8 +173,10 @@ fn text_to_html(source: &str) -> String {
 /// The message as an HTML page, with its personal fields still in place.
 pub fn source_html(mode: &str, body: &str) -> String {
     let inner = match mode {
-        "html" if body.to_ascii_lowercase().contains("<body") => return body.trim().to_owned(),
-        "html" | "rich" => body.trim().to_owned(),
+        "html" | "blocks" if body.to_ascii_lowercase().contains("<body") => {
+            return body.trim().to_owned();
+        }
+        "html" | "rich" | "blocks" => body.trim().to_owned(),
         _ => text_to_html(body),
     };
     format!(
@@ -315,7 +326,11 @@ pub fn signed(key: &[u8], org: &str, recipient: &str, what: &str, signature: &st
 }
 
 /// What is wrong with a campaign before it can go out, by field. `now` is checked against the send time.
-pub fn problems(values: &Map<String, Value>, now: i64) -> Vec<(&'static str, String)> {
+pub fn problems(
+    values: &Map<String, Value>,
+    now: i64,
+    own: &OwnFields,
+) -> Vec<(&'static str, String)> {
     let mut out: Vec<(&'static str, String)> = Vec::new();
     let get = |k: &str| text(values, k);
     let channel = get("channel").unwrap_or_default();
@@ -343,7 +358,7 @@ pub fn problems(values: &Map<String, Value>, now: i64) -> Vec<(&'static str, Str
         &["params"]
     };
     for f in fields {
-        let bad = unknown_fields(&get(f).unwrap_or_default());
+        let bad = unknown_fields(&get(f).unwrap_or_default(), own);
         if !bad.is_empty() {
             out.push((
                 f,
@@ -629,6 +644,7 @@ mod tests {
         person(
             &v(json!({ "name": "Asha <b> Rao", "city": "Pune", "email": "asha@example.com" })),
             "Acme & Co",
+            &OwnFields::default(),
         )
     }
 
@@ -645,14 +661,18 @@ mod tests {
         );
         assert_eq!(fill("{{name}}", &p, true), "Asha &lt;b&gt; Rao");
         assert_eq!(fill("{{age}} {{open", &p, true), "{{age}} {{open");
-        let nameless = person(&v(json!({ "name": "hello@shop.com" })), "Acme");
+        let nameless = person(
+            &v(json!({ "name": "hello@shop.com" })),
+            "Acme",
+            &OwnFields::default(),
+        );
         assert_eq!(
             fill("Hi {{first_name|there}}", &nameless, false),
             "Hi there"
         );
         assert_eq!(fill("{{last_name}}", &p, false), "Rao");
         assert_eq!(
-            unknown_fields("{{age}} {{Age|x}} {{name}} {{}}"),
+            unknown_fields("{{age}} {{Age|x}} {{name}} {{}}", &OwnFields::default()),
             vec!["age", ""]
         );
     }
@@ -737,7 +757,7 @@ mod tests {
     fn says_what_a_campaign_still_needs() {
         let now = crate::util::parse_instant("2026-12-18T10:00:00Z").unwrap();
         let keys = |x: Value| {
-            problems(&v(x), now)
+            problems(&v(x), now, &OwnFields::default())
                 .into_iter()
                 .map(|(k, _)| k)
                 .collect::<Vec<_>>()

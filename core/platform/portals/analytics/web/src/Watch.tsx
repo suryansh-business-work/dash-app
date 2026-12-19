@@ -1,4 +1,4 @@
-import { FormDialog, FormSelect, FormText, moduleApi, notifySuccess, request, usePortal, useSchemaForm, y } from '@dashapp/platform-ui';
+import { FormDialog, FormSelect, FormText, moduleApi, notifySuccess, request, rules, usePortal, useSchemaForm, y } from '@dashapp/platform-ui';
 import { emails } from './emails.ts';
 import { useModule } from './Shared.tsx';
 
@@ -11,7 +11,8 @@ const schema = y.object({
   condition: y.string().defined(),
   threshold: y.number().typeError('Write a number').required('Write a number'),
   days: y.string().defined(),
-  recipients: emails().min(1, 'Write at least one email address'),
+  recipients: emails().test('told', 'Write at least one email address, or a Slack channel', (list, { parent }) => list.length > 0 || Boolean(parent.slackChannel)),
+  slackChannel: rules.text(80),
 });
 
 /** An alert on the figure that is open: who is mailed when it crosses a line. */
@@ -20,7 +21,7 @@ export function WatchDialog({ title, watched, onClose }: Readonly<{ title: strin
   const fields = useModule('alerts')!.fields;
   const options = (key: string) => fields.find((f) => f.key === key)!.options!;
   const form = useSchemaForm(schema, {
-    defaultValues: { name: title, condition: 'falls-by', threshold: '', days: '7', recipients: session.user.email },
+    defaultValues: { name: title, condition: 'falls-by', threshold: '', days: '7', recipients: session.user.email, slackChannel: '' },
     onSubmit: async (values) => {
       await request(moduleApi(org.slug, 'alerts'), { method: 'POST', body: { values: { ...watched, ...values, active: true } } });
       notifySuccess('Alert saved. It is checked every hour; see Alerts.');
@@ -29,12 +30,13 @@ export function WatchDialog({ title, watched, onClose }: Readonly<{ title: strin
   });
 
   return (
-    <FormDialog title={`Watch ${title}`} description="Mails people when the figure crosses the line, then once a day while it stays there." submitLabel="Save alert" maxWidth="xs" form={form} onClose={onClose}>
+    <FormDialog title={`Watch ${title}`} description="Tells people when the figure crosses the line, then once a day while it stays there." submitLabel="Save alert" maxWidth="xs" form={form} onClose={onClose}>
       <FormText name="name" label="Name" />
       <FormSelect name="condition" label="Mail when it" options={options('condition')} />
       <FormText name="threshold" label="Line" hint={form.watch('condition').endsWith('-by') ? 'The change in % against the period before.' : 'In the same unit as the figure.'} slotProps={{ htmlInput: { inputMode: 'decimal' } }} />
       <FormSelect name="days" label="Measured over" options={options('days')} />
       <FormText name="recipients" label="Who is mailed" hint="Email addresses, separated by commas." />
+      <FormText name="slackChannel" label="Slack channel" placeholder="#sales" hint="Told there too, with the Slack that is connected under Integrations." />
     </FormDialog>
   );
 }

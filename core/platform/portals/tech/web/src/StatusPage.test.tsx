@@ -4,12 +4,13 @@ import userEvent from '@testing-library/user-event';
 import { describe, expect, it } from 'vitest';
 import type { PublicStatus, StatusDesk } from './api.ts';
 import { clipboard, options, TECH } from './fixtures.ts';
-import { PublicPage, StatusBoard, statusToken } from './PublicStatus.tsx';
+import { PublicPage, pageToken } from './PublicPage.tsx';
+import { StatusBoard } from './PublicStatus.tsx';
 import { StatusPage } from './StatusPage.tsx';
 
 const days = [null, 100, 97, 40, 100];
 const board: PublicStatus = {
-  title: 'Acme status', intro: 'All our services.', acceptReports: true, overall: 'partial', checkedAt: '2026-12-19T10:00:00Z',
+  title: 'Acme status', intro: 'All our services.', acceptReports: true, acceptSubscribers: false, overall: 'partial', checkedAt: '2026-12-19T10:00:00Z',
   services: [
     { name: 'Shop', group: 'Web', description: 'Where you order', state: 'down', uptime: 99.254, days },
     { name: 'API', group: null, description: null, state: 'operational', uptime: null, days },
@@ -24,18 +25,20 @@ const board: PublicStatus = {
 const quietBoard: PublicStatus = { ...board, intro: '', acceptReports: false, overall: 'new-word', checkedAt: null, services: [], open: [], past: [], maintenance: [] };
 const link = { url: 'https://tech.example.com/s/abc', createdAt: '2026-12-19T10:00:00Z' };
 const desk: StatusDesk = {
-  link, page: board, quiet: 2, canManage: true,
+  link, page: board, quiet: 2, subscribers: 1, canManage: true,
   open: [
     { incident: record({ title: 'Shop is down', status: 'identified' }, { id: 'i1' }), updates: board.open[0]!.updates },
     { incident: record({ title: 'Login slow', status: 'investigating' }, { id: 'i2' }), updates: [] },
   ],
 };
+const ana = { id: 's1', email: 'ana@example.com', confirmed: true, askedAt: '2026-12-18T10:00:00Z' };
+const mock = (routes: Parameters<typeof mockApi>[0]) => mockApi({ [`GET ${TECH}/status/subscribers`]: { items: [ana, { ...ana, id: 's2', email: 'bo@example.com', confirmed: false }], confirmed: 1 }, ...routes });
 const open = () => renderPage(<StatusPage title="Status page" />, options());
 
 describe('Status page', () => {
   it('shows the address, what is open and what visitors see', async () => {
     const write = clipboard();
-    mockApi({ [`GET ${TECH}/status`]: desk });
+    mock({ [`GET ${TECH}/status`]: desk });
     open();
     expect(await screen.findByRole('link', { name: link.url })).toHaveAttribute('href', link.url);
     expect(screen.getByText(/2 open incidents are not on the page/)).toBeInTheDocument();
@@ -53,7 +56,7 @@ describe('Status page', () => {
   });
 
   it('publishes the page the first time without asking', async () => {
-    const api = mockApi({ [`GET ${TECH}/status`]: { ...desk, link: null, quiet: 1, open: [], page: quietBoard }, [`POST ${TECH}/status/link`]: { link } });
+    const api = mock({ [`GET ${TECH}/status`]: { ...desk, link: null, quiet: 1, open: [], page: quietBoard }, [`POST ${TECH}/status/link`]: { link } });
     open();
     expect(await screen.findByText(/1 open incident is not on the page/)).toBeInTheDocument();
     expect(screen.getByText(/No monitor is on the page yet/)).toBeInTheDocument();
@@ -65,7 +68,7 @@ describe('Status page', () => {
   });
 
   it('asks before a new address and before going offline', async () => {
-    const api = mockApi({ [`GET ${TECH}/status`]: desk, [`POST ${TECH}/status/link`]: { link }, [`DELETE ${TECH}/status/link`]: { status: 500, body: { error: 'Try later' } } });
+    const api = mock({ [`GET ${TECH}/status`]: desk, [`POST ${TECH}/status/link`]: { link }, [`DELETE ${TECH}/status/link`]: { status: 500, body: { error: 'Try later' } } });
     open();
     for (const [button, title] of [['New address', 'Give the page a new address?'], ['Take offline', 'Take the page offline?']] as const) {
       await userEvent.click(await screen.findByRole('button', { name: button }));
@@ -77,21 +80,40 @@ describe('Status page', () => {
     await userEvent.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'New address' }));
     await waitFor(() => expect(api.to(`POST ${TECH}/status/link`)).toHaveLength(1));
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
-    await userEvent.click(screen.getByRole('button', { name: 'Take offline' }));
+    await userEvent.click(await screen.findByRole('button', { name: 'Take offline' }));
     await userEvent.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Take offline' }));
     // The message about the new address shows first.
     expect(await screen.findByText('Try later', {}, { timeout: 10_000 })).toBeInTheDocument();
   }, 30_000);
 
+  it('lists who gets emails about incidents, and removes one after a question', async () => {
+    const api = mock({ [`GET ${TECH}/status`]: desk, [`DELETE ${TECH}/status/subscribers/s1`]: null });
+    open();
+    expect(await screen.findByText(/1 confirmed address gets an email/)).toBeInTheDocument();
+    const table = await screen.findByRole('table', { name: 'Subscribers' });
+    expect(within(within(table).getByText('ana@example.com').closest('tr')!).getByText('Confirmed')).toBeInTheDocument();
+    expect(within(table).getByText('Not confirmed yet')).toBeInTheDocument();
+    for (const answer of ['Cancel', 'Remove']) {
+      await userEvent.click(screen.getByRole('button', { name: 'Remove ana@example.com' }));
+      await userEvent.click(within(await screen.findByRole('dialog')).getByRole('button', { name: answer }));
+      await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+    }
+    expect(await screen.findByText('Removed.')).toBeInTheDocument();
+    expect(api.to(`DELETE ${TECH}/status/subscribers/s1`)).toHaveLength(1);
+  });
+
   it('lets a member read and copy only', async () => {
-    const api = mockApi({ [`GET ${TECH}/status`]: { ...desk, canManage: false } });
+    const api = mock({ [`GET ${TECH}/status`]: { ...desk, canManage: false } });
     const first = open();
     expect(await screen.findByRole('button', { name: 'Copy address' })).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Take offline' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('table', { name: 'Subscribers' })).not.toBeInTheDocument();
+    expect(api.to(`GET ${TECH}/status/subscribers`)).toHaveLength(0);
     first.unmount();
-    api.set(`GET ${TECH}/status`, { ...desk, link: null, quiet: 0, canManage: false });
+    api.set(`GET ${TECH}/status`, { ...desk, link: null, quiet: 0, subscribers: 2, canManage: false });
     open();
     expect(await screen.findByText(/An owner or admin can publish it/)).toBeInTheDocument();
+    expect(screen.getByText(/2 confirmed addresses get an email/)).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Publish the page' })).not.toBeInTheDocument();
   });
 });
@@ -101,8 +123,8 @@ describe('The public page', () => {
   const org = { name: 'Acme Corp', logo: 'https://files.example.com/logo.png' };
 
   it('reads its token from the address', () => {
-    expect(statusToken('/s/abc_D-1')).toBe('abc_D-1');
-    expect(statusToken('/o/acme')).toBeNull();
+    expect(pageToken('/s/abc_D-1')).toBe('abc_D-1');
+    expect(pageToken('/o/acme')).toBeNull();
   });
 
   it('shows the board and takes a report', async () => {
@@ -154,11 +176,38 @@ describe('The public page', () => {
   it('says when there is no page, or it cannot be opened now', async () => {
     const api = mockApi({ [`GET ${PATH}`]: { status: 404, body: { error: 'Gone' } } });
     const first = render(<PublicPage token="abc" />);
-    expect(await screen.findByText('There is no status page at this address.')).toBeInTheDocument();
+    expect(await screen.findByText('There is no page at this address.')).toBeInTheDocument();
     first.unmount();
     api.set(`GET ${PATH}`, { status: 500, body: { error: 'Down' } });
     render(<PublicPage token="abc" />);
     expect(await screen.findByText(/could not be opened/)).toBeInTheDocument();
+  });
+
+  it('takes an address for the emails about incidents', async () => {
+    const api = mockApi({ [`GET ${PATH}`]: { kind: 'status', org, page: { ...quietBoard, acceptSubscribers: true } }, [`POST ${PATH}`]: { sent: true } });
+    render(<PublicPage token="abc" />);
+    await userEvent.click(await screen.findByRole('button', { name: 'Send me emails' }));
+    expect(await screen.findByText('Enter an email address like name@example.com.')).toBeInTheDocument();
+    await userEvent.type(screen.getByLabelText(/Your email address/), 'ana@example.com');
+    await userEvent.click(screen.getByRole('button', { name: 'Send me emails' }));
+    expect(await screen.findByText(/emails start once you confirm the address/)).toBeInTheDocument();
+    expect(api.to(`POST ${PATH}`)[0]?.body).toEqual({ step: 'subscribe', email: 'ana@example.com', website: '' });
+  });
+
+  it('confirms an address from its email, and stops the emails', async () => {
+    const api = mockApi({ [`GET ${PATH}`]: { kind: 'status-mail', org, page: { state: 'waiting', email: 'ana@example.com' } }, [`POST ${PATH}`]: { state: 'confirmed' } });
+    const first = render(<PublicPage token="abc" />);
+    expect(await screen.findByText(/once you confirm it/)).toHaveTextContent('ana@example.com gets');
+    await userEvent.click(screen.getByRole('button', { name: 'Yes, send me emails' }));
+    expect(await screen.findByRole('button', { name: 'Stop the emails' })).toBeEnabled();
+    api.set(`POST ${PATH}`, { state: 'gone' });
+    await userEvent.click(screen.getByRole('button', { name: 'Stop the emails' }));
+    expect(await screen.findByText(/gets no emails any more/)).toBeInTheDocument();
+    expect(api.to(`POST ${PATH}`).map((c) => c.body)).toEqual([{ get: true }, { get: false }]);
+    first.unmount();
+    api.set(`GET ${PATH}`, { kind: 'status-mail', org, page: { state: 'new-word', email: '' } });
+    render(<PublicPage token="abc" />);
+    expect(await screen.findByText(/gets no emails any more/)).toHaveTextContent('This address');
   });
 
   it('names every overall state', () => {

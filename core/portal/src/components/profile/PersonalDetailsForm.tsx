@@ -1,18 +1,20 @@
-import { zodResolver } from '@hookform/resolvers/zod';
 import { Alert, Button, Card, CardContent, Stack, TextField, Typography } from '@mui/material';
 import { useState } from 'react';
 import { DatePicker } from '@mui/x-date-pickers/DatePicker';
 import { Controller, useForm } from 'react-hook-form';
-import { profileSchema, type ProfileInput } from '../../../server/authSchemas.ts';
-import { api, ApiError, type PublicUser } from '../../api.ts';
+import type { ProfileInput } from '../../../server/authSchemas.ts';
+import { api, type PublicUser } from '../../api.ts';
 import { dateToIso, isoToDate } from '../../dates.tsx';
+import { profileForm } from '../../forms/auth.ts';
+import { checkWith } from '../../forms/check.ts';
+import { fieldErrors } from '../login/submitError.ts';
 
 const MIN_DOB = new Date(1900, 0, 1);
 
 export function PersonalDetailsForm({ user, onSaved }: Readonly<{ user: PublicUser; onSaved: (user: PublicUser) => void }>) {
   const [status, setStatus] = useState<{ ok: boolean; message: string } | null>(null);
   const { register, control, handleSubmit, setError, reset, formState: { errors, isSubmitting, isDirty } } = useForm<ProfileInput>({
-    resolver: zodResolver(profileSchema),
+    resolver: checkWith(profileForm),
     values: { name: user.name, dob: user.dob ?? '' },
   });
 
@@ -24,11 +26,7 @@ export function PersonalDetailsForm({ user, onSaved }: Readonly<{ user: PublicUs
       reset({ name: saved.name, dob: saved.dob ?? '' });
       setStatus({ ok: true, message: 'Your details were saved.' });
     } catch (error) {
-      if (error instanceof ApiError && Object.keys(error.fields).length > 0) {
-        for (const [field, message] of Object.entries(error.fields)) setError(field as keyof ProfileInput, { message });
-      } else {
-        setStatus({ ok: false, message: error instanceof Error ? error.message : 'Save failed' });
-      }
+      if (!fieldErrors(error, ['name', 'dob'], setError)) setStatus({ ok: false, message: error instanceof Error ? error.message : 'Save failed' });
     }
   });
 
@@ -45,6 +43,7 @@ export function PersonalDetailsForm({ user, onSaved }: Readonly<{ user: PublicUs
               control={control}
               render={({ field }) => (
                 <DatePicker
+                  inputRef={field.ref}
                   label="Date of birth (optional)"
                   value={isoToDate(field.value)}
                   onChange={(value) => field.onChange(dateToIso(value))}

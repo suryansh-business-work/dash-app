@@ -13,6 +13,7 @@ import { LocationsPage } from './leads/LocationsPage.tsx';
 import { HomeDashboard } from './leads/reports/HomeDashboard.tsx';
 import { LeadsDashboardPage } from './leads/reports/LeadsDashboardPage.tsx';
 import { LeadsFunnelPage } from './leads/reports/LeadsFunnelPage.tsx';
+import { SurveyResults } from './leads/surveys/SurveyResults.tsx';
 import { SurveySettings } from './leads/surveys/SurveySettings.tsx';
 import { MoveLeads } from './MoveLeads.tsx';
 import { Pipeline } from './Pipeline.tsx';
@@ -43,6 +44,7 @@ const pages: CustomSections = {
   'custom-fields': CustomFields,
   'quality-settings': QualitySettings,
   'lead-surveys': SurveySettings,
+  'survey-results': SurveyResults,
   'email-templates': TemplatesPage,
   'email-settings': EmailTemplateSettings,
   'call-scripts': CallPrompts,

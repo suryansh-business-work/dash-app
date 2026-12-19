@@ -193,7 +193,7 @@ fn iso(d: &Document, k: &str) -> Option<String> {
 
 #[allow(clippy::cast_sign_loss)]
 impl PublicLink {
-    fn from_doc(d: &Document) -> Self {
+    pub(crate) fn from_doc(d: &Document) -> Self {
         let uses = d.get_i64("uses").unwrap_or(0).max(0) as u64;
         let max_uses = d.get_i64("maxUses").ok().map(|m| m.max(0) as u64);
         let now = DateTime::now();
@@ -263,7 +263,7 @@ impl Records {
 }
 
 impl Links<'_> {
-    fn coll(&self) -> Collection<Document> {
+    pub(crate) fn coll(&self) -> Collection<Document> {
         self.records.db.collection(LINKS)
     }
 
@@ -275,6 +275,11 @@ impl Links<'_> {
                 new.kind
             )));
         }
+        self.insert(org, new, "s").await
+    }
+
+    /// Keeps a new link, whose page is at `/<at>/<token>`.
+    pub(crate) async fn insert(&self, org: &str, new: NewLink, at: &str) -> ApiResult<PublicLink> {
         let token = crate::seal::token(32);
         let now = DateTime::now();
         #[allow(clippy::cast_possible_truncation)]
@@ -293,7 +298,7 @@ impl Links<'_> {
         self.coll().insert_one(&row).await?;
         let mut link = PublicLink::from_doc(&row);
         link.url = Some(format!(
-            "{}/s/{token}",
+            "{}/{at}/{token}",
             crate::config::portal_url(&self.records.def.id)
         ));
         Ok(link)
@@ -306,6 +311,17 @@ impl Links<'_> {
         kind: Option<&str>,
         subject: Option<&str>,
     ) -> ApiResult<Vec<PublicLink>> {
+        let rows = self.rows(org, kind, subject).await?;
+        Ok(rows.iter().map(PublicLink::from_doc).collect())
+    }
+
+    /// [`Links::list`] as stored.
+    pub(crate) async fn rows(
+        &self,
+        org: &str,
+        kind: Option<&str>,
+        subject: Option<&str>,
+    ) -> ApiResult<Vec<Document>> {
         let mut filter = doc! { "orgId": org };
         if let Some(k) = kind.filter(|k| !k.is_empty()) {
             filter.insert("kind", k);
@@ -313,15 +329,14 @@ impl Links<'_> {
         if let Some(s) = subject.filter(|s| !s.is_empty()) {
             filter.insert("subject", s);
         }
-        let rows: Vec<Document> = self
+        Ok(self
             .coll()
             .find(filter)
             .sort(doc! { "createdAt": -1 })
             .limit(200)
             .await?
             .try_collect()
-            .await?;
-        Ok(rows.iter().map(PublicLink::from_doc).collect())
+            .await?)
     }
 
     /// Stops a link working.
@@ -339,7 +354,7 @@ impl Links<'_> {
     }
 
     /// The link of a token (any status).
-    async fn find(&self, token: &str) -> ApiResult<Option<Document>> {
+    pub(crate) async fn find(&self, token: &str) -> ApiResult<Option<Document>> {
         if token.len() < 20 || token.len() > 100 {
             return Ok(None);
         }
@@ -366,6 +381,13 @@ impl Links<'_> {
             )
             .return_document(ReturnDocument::After)
             .await?)
+    }
+
+    /// Somebody opened the page of a link that only shows something.
+    pub(crate) async fn opened(&self, id: &str) -> ApiResult<()> {
+        let set = doc! { "$inc": { "uses": 1_i64 }, "$set": { "lastUsedAt": DateTime::now() } };
+        self.coll().update_one(doc! { "_id": id }, set).await?;
+        Ok(())
     }
 
     async fn unclaim(&self, id: &str) -> ApiResult<()> {
@@ -423,7 +445,7 @@ async fn resolve(
 }
 
 /// 410 `{ error, status, org }` for a link that no longer works.
-fn gone(status: &str, org: &Value) -> Response {
+pub(crate) fn gone(status: &str, org: &Value) -> Response {
     let message = match status {
         "used" => "This link has already been used.",
         "expired" => "This link has expired.",
@@ -441,12 +463,16 @@ fn ctx(s: &AppState, row: &Document) -> PageCtx {
         records: s.records.clone(),
         org: row.get_str("orgId").unwrap_or_default().to_owned(),
         link: PublicLink::from_doc(row),
-        data: row
-            .get_str("data")
-            .ok()
-            .and_then(|d| serde_json::from_str(d).ok())
-            .unwrap_or(Value::Null),
+        data: data_of(row),
     }
+}
+
+/// The link's own data, given when it was made.
+pub(crate) fn data_of(row: &Document) -> Value {
+    row.get_str("data")
+        .ok()
+        .and_then(|d| serde_json::from_str(d).ok())
+        .unwrap_or(Value::Null)
 }
 
 async fn open(
@@ -563,16 +589,16 @@ async fn revoke(
     Ok(Json(s.records.links().revoke(&org, &id).await?))
 }
 
-/// The address `create` makes: whoever has it is let in, so a text that is kept shows `/s/…` instead.
+/// The address `create` makes: whoever has it is let in, so a text that is kept shows `/s/…` (`/shared/…`) instead.
 static PERSONAL: LazyLock<regex::Regex> =
-    LazyLock::new(|| regex::Regex::new(r"/s/[A-Za-z0-9_-]{32,}").expect("valid pattern"));
+    LazyLock::new(|| regex::Regex::new(r"/(s|shared)/[A-Za-z0-9_-]{32,}").expect("valid pattern"));
 
 /// Takes the tokens of personal links out of every text in `value`; true when something changed. For what is kept and
 /// read by others: the audit log, the text of a message that was sent.
 pub fn hide_links(value: &mut Value) -> bool {
     match value {
         Value::String(s) => {
-            let hidden = PERSONAL.replace_all(s, "/s/…").into_owned();
+            let hidden = PERSONAL.replace_all(s, "/$1/…").into_owned();
             let changed = hidden != *s;
             *s = hidden;
             changed
@@ -595,6 +621,7 @@ mod tests {
             "subject": "Hi", "count": 2,
             "values": { "body": format!("Sign: https://legal.dashapp.cloud/s/{token}, or https://x.y/s/{token}.") },
             "list": [format!("<a href=\"https://x.y/s/{token}\">Open</a>"), "https://x.y/s/about-us"],
+            "board": format!("https://x.y/shared/{token}"),
         });
         assert!(hide_links(&mut data));
         assert_eq!(
@@ -603,6 +630,7 @@ mod tests {
                 "subject": "Hi", "count": 2,
                 "values": { "body": "Sign: https://legal.dashapp.cloud/s/…, or https://x.y/s/…." },
                 "list": ["<a href=\"https://x.y/s/…\">Open</a>", "https://x.y/s/about-us"],
+                "board": "https://x.y/shared/…",
             })
         );
         assert!(!hide_links(&mut data));

@@ -129,8 +129,8 @@ function widgetsOf(m: Figures, slug: string): DashboardWidget[] {
       id: 'messages', title: 'Messages', w: 6, h: 5, actions: all('message-logs', 'All messages'),
       render: () => (
         <SimpleTable
-          label="Messages per channel" head={['Channel', 'Sent', 'Delivered', 'Failed', 'Delivered of sent']} empty="No messages in this period."
-          rows={m.messages.map((c) => [CHANNELS[c.channel] ?? c.channel, n(c.sent), n(c.delivered), n(c.failed), pct(c.rate)])}
+          label="Messages per channel" head={['Channel', 'Sent', 'Delivered', 'Failed', 'Delivered of sent', 'Cost']} empty="No messages in this period."
+          rows={m.messages.map((c) => [CHANNELS[c.channel] ?? c.channel, n(c.sent), n(c.delivered), n(c.failed), pct(c.rate), c.cost > 0 ? formatMoney(c.cost) : '—'])}
         />
       ),
     },

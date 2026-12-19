@@ -145,7 +145,7 @@ describe('Audience › Leads, bulk actions', () => {
     let dialog = await screen.findByRole('dialog', { name: 'Edit leads' });
     await userEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }));
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
-    await userEvent.click(screen.getByRole('button', { name: 'Edit' }));
+    await userEvent.click(await screen.findByRole('button', { name: 'Edit' }));
     dialog = await screen.findByRole('dialog', { name: 'Edit leads' });
     fireEvent.change(within(dialog).getByLabelText('Remove tags'), { target: { value: 'old, cold' } });
     await pick('Add to list', 'Hot', dialog);
@@ -193,7 +193,7 @@ describe('Audience › Leads, bulk actions', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Delete' }));
     await userEvent.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Cancel' }));
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
-    await userEvent.click(screen.getByRole('button', { name: 'Clean data' }));
+    await userEvent.click(await screen.findByRole('button', { name: 'Clean data' }));
     await userEvent.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Cancel' }));
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
     expect(api.calls.filter((c) => c.path.endsWith('/bulk-delete') || c.path.endsWith('/clean'))).toHaveLength(0);
@@ -305,7 +305,7 @@ describe('Audience › Lists, more', () => {
     expect(api.to(`PUT ${CRM}/audience/lists/l3`)[0]!.body).toEqual({ name: 'Smarter', description: 'By hand now', kind: 'manual', filter: null });
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
 
-    await userEvent.click(screen.getByRole('button', { name: 'New list' }));
+    await userEvent.click(await screen.findByRole('button', { name: 'New list' }));
     dialog = await screen.findByRole('dialog', { name: 'New list' });
     await userEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }));
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());

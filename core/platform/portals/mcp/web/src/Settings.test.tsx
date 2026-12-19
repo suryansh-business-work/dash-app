@@ -5,7 +5,7 @@ import { API, click, connect, rules, show, tools, type } from './test/fixtures.t
 
 const RULES = `GET ${API}/settings`;
 const SAVE = `PUT ${API}/settings`;
-const routes = { [RULES]: rules(), [`GET ${API}/connect`]: connect(), [`GET ${API}/tools`]: tools() };
+const routes = { [`GET ${API}/prices`]: { input: null, output: null, currency: '', version: 0, savedBy: null, savedAt: null }, [RULES]: rules(), [`GET ${API}/connect`]: connect(), [`GET ${API}/tools`]: tools() };
 
 function add(label: string, value: string) {
   const box = screen.getByRole('combobox', { name: label });

@@ -7,6 +7,7 @@ use crate::products::{self, Detail, MISSING, MODULE, Variant};
 use crate::settings::Settings;
 use crate::tx::Save;
 use crate::util::{bad_field, s};
+use crate::warehouses;
 use futures::TryStreamExt;
 use mongodb::bson::{Bson, Document, doc};
 use portal_engine::error::{ApiError, ApiResult};
@@ -71,6 +72,8 @@ pub struct Set {
     pub brand: Option<String>,
     /// The parcel of every variant.
     pub parcel: Option<Parcel>,
+    /// Where they lie: the id of a warehouse, or empty for the main one.
+    pub warehouse: Option<String>,
 }
 
 /// Changes many products the same way. Answers what became of each.
@@ -84,7 +87,8 @@ pub async fn set(
         return Err(ApiError::bad_request("Choose 1 to 100 products."));
     }
     let parcel = input.parcel.filter(|p| !p.is_empty());
-    if input.category.is_none() && input.brand.is_none() && parcel.is_none() {
+    let filed = input.category.is_some() || input.brand.is_some();
+    if !filed && parcel.is_none() && input.warehouse.is_none() {
         return Err(ApiError::bad_request("Choose what to change."));
     }
     for (k, n) in parcel.unwrap_or_default().parts() {
@@ -118,6 +122,11 @@ pub async fn set(
                 }
             }
             let mut changed = &values != p.values();
+            if let Some(w) = input.warehouse.as_ref().filter(|w| **w != d.warehouse) {
+                warehouses::hold(tx, w).await?;
+                d.warehouse.clone_from(w);
+                changed = true;
+            }
             for v in &mut d.variants {
                 changed |= parcel.is_some_and(|x| x.put(v));
             }

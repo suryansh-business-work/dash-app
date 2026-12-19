@@ -81,6 +81,19 @@ describe('Receive messages', () => {
     expect(screen.getByText(/Until then every post is refused/)).toBeInTheDocument();
   });
 
+  it('lets Meta start posting of a social account', async () => {
+    const SUBSCRIBE = POST.replace('/inbound', '/social/subscribe');
+    const api = mockApi({ [POST]: address({ messages: false, reports: false, social: true, signed: true, verifyToken: 'tok' }), [SUBSCRIBE]: { status: 400, body: { error: 'Switch something on first.' } } });
+    renderPage(<ReceiveDialog org="acme" connection={line('instagram')} onClose={() => undefined} />);
+    expect(await screen.findByRole('heading', { name: 'Receive comments and chats · Main line' })).toBeInTheDocument();
+    expect(screen.getByText(/reach Marketing at once/)).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: 'Start posting here' }));
+    expect(await screen.findByText('Switch something on first.')).toBeInTheDocument();
+    api.set(SUBSCRIBE, { fields: ['comments', 'messages'] });
+    await userEvent.click(screen.getByRole('button', { name: 'Start posting here' }));
+    expect(await screen.findByText('Meta now posts: comments, messages.')).toBeInTheDocument();
+  });
+
   it('asks nothing of a person when the provider is told with every message', async () => {
     mockApi({ [POST]: address({ messages: false, automatic: true, signed: true }) });
     renderPage(<ReceiveDialog org="acme" connection={line('twilio-sms')} onClose={() => undefined} />);

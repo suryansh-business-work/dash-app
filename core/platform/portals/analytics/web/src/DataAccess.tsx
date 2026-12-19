@@ -1,6 +1,6 @@
 import {
   canManage, type DataColumn, DataTable, errorMessage, FormCheckboxes, FormDateTime, FormDialog, FormSelect, FormText, notifyError, notifySuccess, request, rules as fields, SectionHeader, StatusChip,
-  useApi, useConfirm, usePortal, useSchemaForm, y,
+  UrlTabs, useApi, useConfirm, usePortal, useSchemaForm, y,
 } from '@dashapp/platform-ui';
 import Alert from '@mui/material/Alert';
 import Button from '@mui/material/Button';
@@ -9,6 +9,7 @@ import Typography from '@mui/material/Typography';
 import { useMemo, useState } from 'react';
 import { analyticsApi, type DataGrant, type GrantsAnswer } from './api.ts';
 import { when } from './format.ts';
+import { Readers } from './Readers.tsx';
 import { RIGHTS, type Right } from './rights.ts';
 import { Loaded } from './Shared.tsx';
 import { toInstant } from './TrackingRules.tsx';
@@ -101,7 +102,15 @@ export function DataAccess({ title }: Readonly<{ title: string }>) {
   return (
     <Stack spacing={2}>
       <SectionHeader title={title} description="Owners and admins may do everything with the tracking data. Give a member what they need, for as long as they need it. Whether every member may look at single people is set under Tracking setup." />
-      {canManage(session, org) ? <Grants /> : <Alert severity="info">Only owners and admins give access.</Alert>}
+      {canManage(session, org) ? (
+        <UrlTabs
+          label="Data access"
+          items={[
+            { value: 'data', label: 'Tracking data', content: <Grants /> },
+            { value: 'dashboards', label: 'Ready dashboards', content: <Readers /> },
+          ]}
+        />
+      ) : <Alert severity="info">Only owners and admins give access.</Alert>}
     </Stack>
   );
 }

@@ -1,6 +1,6 @@
 import { z } from 'zod';
 
-/** Shared by the server and the sign-in and sign-up forms. Depends only on Zod so the browser can import it. */
+/** The server's checks for signing in and up. The web forms check the same with Yup (src/forms/auth.ts; parity.test.ts there compares). */
 export const emailSchema = z.string().trim().toLowerCase().max(254, 'Use 254 characters or fewer').pipe(z.email('Enter a valid email address'));
 
 const ISO_DATE = /^\d{4}-\d{2}-\d{2}$/;
@@ -29,8 +29,7 @@ export const signInSchema = z.object({
   password: z.string().min(1, 'Enter your password').max(128),
 });
 
-/** How long an emailed "choose a new password" link works. */
-export const RESET_MINUTES = 30;
+export { RESET_MINUTES } from './account/constants.ts';
 
 /** `page`: the organization's login link (/login/<page>) the person came through, so the email leads back to it. */
 export const resetRequestSchema = z.object({ email: emailSchema, page: z.string().regex(/^[a-z0-9-]{3,40}$/).optional() });

@@ -55,7 +55,7 @@ export function Alerts({ title }: Readonly<{ title: string }>) {
     try {
       const out = await request<CheckAnswer>(analyticsApi(org.slug, `alerts/${encodeURIComponent(a.id)}/check`), { method: 'POST' });
       const name = String(a.values.name ?? 'The alert');
-      if (out.status === 'triggered') setNote({ severity: 'info', text: `${name} tripped${out.notified ? ' and its recipients were mailed' : ''}.` });
+      if (out.status === 'triggered') setNote({ severity: 'info', text: `${name} tripped${out.notified ? ' and its recipients were told' : ''}.` });
       else if (out.status === 'ok') setNote({ severity: 'success', text: `${name} is under its line.` });
       else setNote({ severity: 'error', text: ERRORS[out.error ?? ''] ?? 'The alert could not be checked.' });
     } catch (error) {
@@ -68,7 +68,7 @@ export function Alerts({ title }: Readonly<{ title: string }>) {
 
   return (
     <Stack spacing={2}>
-      <SectionHeader title={title} description="Every active alert is checked once an hour. A tripped alert mails its recipients at once, then once a day while it stays tripped." />
+      <SectionHeader title={title} description="Every active alert is checked once an hour. A tripped alert tells its recipients by mail or in a Slack channel at once, then once a day while it stays tripped." />
       <Card title="How they stand">
         <Stack spacing={1.5}>
           {note && <Alert severity={note.severity} onClose={() => setNote(null)}>{note.text}</Alert>}

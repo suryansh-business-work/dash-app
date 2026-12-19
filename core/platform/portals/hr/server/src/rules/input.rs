@@ -1,6 +1,7 @@
 //! What the HR desk sends, and the checks it must pass before anything is written. The wording matches the forms,
 //! so a message the server sends lands under the same field.
 
+use super::deductions::is_amount;
 use super::employee::{Kind, StoredLine};
 use super::payroll::{AMOUNT_MAX, LABEL_MAX, NOTE_MAX};
 use portal_engine::error::ApiError;
@@ -331,11 +332,16 @@ pub struct CompInput {
     pub effective_from: String,
     pub reason: String,
     pub currency: String,
+    /// One of the organization's pay types (its id); without one, a monthly salary.
+    pub pay_type: Option<String>,
+    /// What an hour or a day pays, for the types that work by a rate.
+    pub rate: Option<f64>,
     pub lines: Vec<StoredLine>,
     pub note: Option<String>,
 }
 
-pub fn check_compensation(c: &mut Check, p: &CompInput) {
+/// `by_rate`: the pay type works by a rate for each hour or day, so there are no monthly lines.
+pub fn check_compensation(c: &mut Check, p: &CompInput, by_rate: bool) {
     c.date("effectiveFrom", &p.effective_from, "Effective date");
     c.one_of("reason", &p.reason, &PAY_REASONS, "Choose a reason");
     let currency = p.currency.trim();
@@ -343,6 +349,13 @@ pub fn check_compensation(c: &mut Check, p: &CompInput) {
         c.fail("currency", "Use a 3-letter currency code");
     }
     c.opt_max("note", p.note.as_ref(), LONG_NOTE_MAX);
+    if by_rate {
+        match p.rate {
+            Some(x) if x > 0.0 && is_amount(x) => {}
+            _ => c.fail("rate", "Enter a rate above zero, with at most two decimals"),
+        }
+        return;
+    }
     if p.lines.is_empty() {
         c.fail("lines", "Add at least one pay line");
     } else if p.lines.len() > COMPONENTS_MAX {
@@ -401,6 +414,17 @@ pub struct HireInput {
     pub compensation: Option<CompInput>,
     /// The candidate this person was, when they applied.
     pub candidate_id: Option<String>,
+    /// The account to ask Admin for; left out when they have one or need none.
+    pub account: Option<AccountInput>,
+}
+
+/// What someone's account should open.
+#[derive(Debug, Clone, Default, Deserialize)]
+#[serde(default)]
+pub struct AccountInput {
+    /// member or admin
+    pub role: String,
+    pub portals: Vec<String>,
 }
 
 impl HireInput {
@@ -459,13 +483,6 @@ pub fn check_hire(h: &HireInput) -> Check {
             c.fail(&format!("bank.{k}"), v);
         }
     }
-    if let Some(p) = &h.compensation {
-        let mut inner = Check::default();
-        check_compensation(&mut inner, p);
-        for (k, v) in inner.0 {
-            c.fail(&format!("compensation.{k}"), v);
-        }
-    }
     c
 }
 
@@ -479,6 +496,8 @@ pub struct ExitInput {
     pub eligible_for_rehire: bool,
     /// Who the leaver's direct reports report to from now on (needed when there are any).
     pub hand_over_to: Option<String>,
+    /// Ask Admin to remove their account on the last working day.
+    pub remove_access: bool,
 }
 
 pub fn check_exit(e: &ExitInput) -> Check {
@@ -517,6 +536,8 @@ pub struct RehireInput {
     pub probation_end_date: Option<String>,
     pub notice_period_days: Option<f64>,
     pub reason: String,
+    /// Ask Admin to give their access back.
+    pub restore_access: bool,
 }
 
 /// `{ reason }`, `{ note }`: a free text that must say something (≥ 3 characters).
@@ -581,12 +602,14 @@ pub fn check_leave_adjustment(a: &LeaveAdjustInput) -> Check {
 }
 
 #[derive(Debug, Deserialize, Default, Clone)]
-#[serde(default)]
+#[serde(default, rename_all = "camelCase")]
 pub struct LineAdjustmentInput {
     pub label: String,
     pub kind: String,
     pub amount: Option<f64>,
     pub note: Option<String>,
+    /// An addition that is no pay, such as money back for an expense: no deduction or tax is worked out on it.
+    pub tax_free: bool,
 }
 
 pub fn check_line_adjustment(a: &LineAdjustmentInput) -> Check {
@@ -690,13 +713,13 @@ mod tests {
             reason: "revision".into(),
             currency: "INR".into(),
             lines,
-            note: None,
+            ..CompInput::default()
         };
         let mut c = Check::default();
-        check_compensation(&mut c, &pay(vec![line(Kind::Earning, 1.0, false)]));
+        check_compensation(&mut c, &pay(vec![line(Kind::Earning, 1.0, false)]), false);
         assert!(c.0.is_empty());
         let mut c = Check::default();
-        check_compensation(&mut c, &pay(vec![line(Kind::Deduction, 1.0, false)]));
+        check_compensation(&mut c, &pay(vec![line(Kind::Deduction, 1.0, false)]), false);
         assert_eq!(c.0["lines"], "Add at least one earning above zero");
         let mut c = Check::default();
         check_compensation(
@@ -705,8 +728,23 @@ mod tests {
                 line(Kind::Earning, 1.0, false),
                 line(Kind::Deduction, 1.0, true),
             ]),
+            false,
         );
         assert_eq!(c.0["lines"], "Only an earning can be linked to targets");
+        for (rate, right) in [
+            (None, false),
+            (Some(0.0), false),
+            (Some(1.005), false),
+            (Some(250.5), true),
+        ] {
+            let mut c = Check::default();
+            let by_hour = CompInput {
+                rate,
+                ..pay(vec![])
+            };
+            check_compensation(&mut c, &by_hour, true);
+            assert_eq!(c.0.is_empty(), right, "{rate:?}");
+        }
     }
 
     #[test]
@@ -718,6 +756,7 @@ mod tests {
             reason: None,
             eligible_for_rehire: true,
             hand_over_to: None,
+            remove_access: false,
         };
         assert!(check_exit(&exit("2026-11-01")).0.is_empty());
         assert_eq!(
@@ -814,7 +853,7 @@ mod tests {
             label: "Bonus".into(),
             kind: "earning".into(),
             amount: Some(amount),
-            note: None,
+            ..LineAdjustmentInput::default()
         };
         assert!(check_line_adjustment(&a(10.01)).0.is_empty());
         assert_eq!(

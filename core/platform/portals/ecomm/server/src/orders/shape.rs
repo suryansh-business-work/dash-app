@@ -82,6 +82,8 @@ pub struct Line {
     pub tax: i64,
     pub total: i64,
     pub returnable: bool,
+    /// Where it lies; empty for a shop without warehouses.
+    pub warehouse: String,
 }
 
 impl Line {
@@ -179,6 +181,8 @@ pub struct Detail {
     /// What of `paid` was store credit, and what of `refunded` became store credit.
     pub credit_used: i64,
     pub credit_back: i64,
+    /// The subscription it belongs to.
+    pub subscription: Option<String>,
     /// Only for trying the shop out: no stock, no money, no customer.
     pub test: bool,
     pub events: Vec<Event>,
@@ -274,7 +278,8 @@ impl Detail {
             "coupon": self.coupon.as_ref().map(|_| &self.coupon_code), "fromShopPage": self.web, "tax": money::major(self.tax),
             "roundOff": json!({ "minus": self.round_off < 0, "amount": money::major(self.round_off.abs()) }),
             "total": money::major(self.total), "creditUsed": money::major(self.credit_used),
-            "refundableMoney": money::major(self.refundable("")), "test": self.test, "events": self.events,
+            "refundableMoney": money::major(self.refundable("")), "test": self.test,
+            "subscription": self.subscription, "events": self.events,
         })
     }
 }

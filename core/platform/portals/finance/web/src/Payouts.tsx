@@ -1,7 +1,7 @@
 /**
  * Payment releases: what partners, suppliers and others ask to be paid for a period. Finance approves in full or in
  * part, or rejects; paying out more than was collected needs a note on who funds the gap. Approved releases are then
- * marked paid with the bank reference; one the bank sent back can be paid again. The payout schedule sits alongside
+ * marked paid with the bank reference, or kept in the payee's wallet; one the bank sent back can be paid again. The payout schedule sits alongside
  * and gives each approved release the day it is due. Several payees can be asked for in one request, which has its own page.
  */
 import { formatDate, formatMoney, FormDialog, FormMoney, FormSelect, FormText, SectionHeader, usePortal, useSchemaForm, type PortalRecord } from '@dashapp/platform-ui';
@@ -11,7 +11,7 @@ import Stack from '@mui/material/Stack';
 import Typography from '@mui/material/Typography';
 import { useState } from 'react';
 import { num, payRelease, reviewRelease, str } from './api.ts';
-import { Log, Queue, ReadOnlyNote, useManager, type Column } from './common.tsx';
+import { Log, Queue, ReadOnlyNote, useManager, WriteButton, type Column } from './common.tsx';
 import { OutcomeDialog } from './Dialogs.tsx';
 import { DueCard } from './DueCard.tsx';
 import { FailedList } from './FailedList.tsx';
@@ -27,6 +27,7 @@ const SCHEDULE: SettingField[] = [
   { key: 'supplierPayoutMode', label: 'Supplier payouts', kind: 'select', options: MODES },
   { key: 'payoutDay', label: 'Payout day (weekly)', kind: 'select', options: DAYS },
   { key: 'payoutTime', label: 'Payout time', kind: 'text', help: '24-hour HH:MM.' },
+  { key: 'payoutsTo', label: 'Approved money goes', kind: 'select', options: [{ value: 'bank', label: 'To the bank account' }, { value: 'wallet', label: "To the payee's wallet" }], help: 'From the wallet, payees with an email address withdraw it in the Client portal.' },
 ];
 
 const COLUMNS: Column[] = [
@@ -57,7 +58,7 @@ export function Payouts({ title }: Readonly<{ title: string }>) {
   };
   return (
     <Stack spacing={2}>
-      <SectionHeader title={title} description="Release requests from partners, suppliers and contractors, and when payouts go out." actions={<Button variant="contained" color="inherit" onClick={() => setAsking(true)}>Ask for releases</Button>} />
+      <SectionHeader title={title} description="Release requests from partners, suppliers and contractors, and when payouts go out." actions={<WriteButton variant="contained" size="medium" onClick={() => setAsking(true)}>Ask for releases</WriteButton>} />
       {!manager && <ReadOnlyNote />}
       <DueCard tick={tick} />
       <Queue
@@ -128,7 +129,7 @@ function PaidDialog({ release, onClose, onDone }: Readonly<{ release: PortalReco
   const { org } = usePortal();
   return (
     <OutcomeDialog
-      title={`Payout to ${str(release.values.payee)}`} description={`Approved: ${formatMoney(num(release.values.approvedAmount))}.`} why="What went wrong" onClose={onClose}
+      title={`Payout to ${str(release.values.payee)}`} description={`Approved: ${formatMoney(num(release.values.approvedAmount))}.`} why="What went wrong" wallet={str(release.values.payeeEmail) !== ''} onClose={onClose}
       save={async (outcome) => {
         await payRelease(org.slug, release.id, outcome);
         onDone();

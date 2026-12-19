@@ -23,6 +23,20 @@ const show = async (data: Order, routes: Record<string, unknown> = {}) => {
 };
 const gone = () => waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
 
+test('each parcel of an order from two warehouses has its own card', async () => {
+  const second = parcel({ n: 2, number: 'ORD-1001-2', warehouse: 'South store', lines: [{ title: 'Glass jar', sku: 'SKU-2', quantity: 3 }], can: { rates: true } });
+  const both = order({ parcel: parcel({ warehouse: 'North store', status: 'booked', courier: 'Steady' }), otherParcels: [second] });
+  const api = await show(both, { [step('rates')]: { ...both, otherParcels: [{ ...second, waiting: 'rates' }] } });
+  expect(screen.getByText('Parcel ORD-1001')).toBeInTheDocument();
+  expect(screen.getByText('Parcel ORD-1001-2')).toBeInTheDocument();
+  expect(screen.getByText('Fetched at South store')).toBeInTheDocument();
+  expect(screen.getByText('3 x Glass jar')).toBeInTheDocument();
+  click('Ask couriers for prices');
+  click('Ask for prices', await dialog());
+  expect(await screen.findByText('Asking the couriers for their prices.')).toBeInTheDocument();
+  expect(api.to(step('rates'))[0]!.query.get('n')).toBe('2');
+});
+
 test('a shop that does not book couriers has no parcel card', async () => {
   await show(order());
   expect(screen.queryByText('Parcel')).not.toBeInTheDocument();
@@ -101,7 +115,7 @@ test('a booked parcel: label, where it is, calling it back', async () => {
   await waitFor(() => expect(api.to(step('label'))).toHaveLength(1));
   click('Cancel the parcel');
   const sure = await dialog();
-  expect(within(sure).getByText(/does not fetch order ORD-1001/)).toBeInTheDocument();
+  expect(within(sure).getByText(/does not fetch parcel ORD-1001/)).toBeInTheDocument();
   click('Cancel the parcel', sure);
   expect(await screen.findByText('Waiting for the courier.', {}, { timeout: 10_000 })).toBeInTheDocument();
 });

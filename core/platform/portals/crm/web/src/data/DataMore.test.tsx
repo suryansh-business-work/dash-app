@@ -289,7 +289,7 @@ describe('Option lists, more', () => {
     expect(await within(dialog).findByText('Something went wrong')).toBeInTheDocument();
     await userEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }));
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
-    await userEvent.click(screen.getByRole('button', { name: 'New list' }));
+    await userEvent.click(await screen.findByRole('button', { name: 'New list' }));
     dialog = await screen.findByRole('dialog');
     expect(within(dialog).getByLabelText(/^Name/)).toHaveValue('');
   });
@@ -437,7 +437,7 @@ describe('what the organization switched off', () => {
     expect(within(dialog).queryByRole('switch', { name: 'Creator' })).not.toBeInTheDocument();
     await userEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }));
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
-    await userEvent.click(screen.getByRole('button', { name: 'Edit Reels' }));
+    await userEvent.click(await screen.findByRole('button', { name: 'Edit Reels' }));
     dialog = await screen.findByRole('dialog');
     expect(within(dialog).getByRole('switch', { name: 'Creator' })).toBeChecked();
   });

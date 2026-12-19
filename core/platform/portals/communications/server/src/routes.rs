@@ -3,7 +3,7 @@
 //! dashboard and the Slack summary. Every route needs access to the organization in this portal.
 
 use crate::rules::{self, CallRow, Change, Fragment, LogRow, OtpRow, Turn};
-use crate::{design, desk, outbox, preferences, secrets, traffic};
+use crate::{design, desk, library, outbox, preferences, secrets, traffic};
 use axum::extract::{Path, Query, State};
 use axum::http::{HeaderMap, StatusCode};
 use axum::routing::{get, post};
@@ -130,12 +130,7 @@ pub async fn fragment(
             .await?
             .filter(|r| r.deleted_at.is_none())
         {
-            Some(r) => Ok(Fragment {
-                name: rules::text(&r.values, "name"),
-                header: rules::text(&r.values, "header"),
-                footer: rules::text(&r.values, "footer"),
-                active: r.values.get("active").and_then(Value::as_bool) != Some(false),
-            }),
+            Some(r) => Ok(library::as_sent(records, org, &r.values).await?),
             None => Err(id.to_owned()),
         },
     ))

@@ -26,7 +26,7 @@ export function Users({ title }: Readonly<{ title: string }>) {
   return (
     <Stack spacing={2}>
       <SectionHeader title={title} description="People by the id your app signs them in with; visitors by their device until they sign in." actions={<PeriodBar value={period} onChange={setPeriod} platforms />} />
-      <TextField size="small" label="Find a person by id" value={search} onChange={(e) => setSearch(e.target.value)} sx={{ maxWidth: 360 }} />
+      <TextField size="small" label="Find a person" helperText="By id, or by name, email or phone number when your organization keeps them." value={search} onChange={(e) => setSearch(e.target.value)} sx={{ maxWidth: 360 }} />
       <Loaded state={state}>
         {(d) => (
           <Stack spacing={2}>
@@ -43,7 +43,7 @@ export function Users({ title }: Readonly<{ title: string }>) {
                     <TableBody>
                       {d.users.map((u) => (
                         <TableRow key={u.actor} hover>
-                          <TableCell><Button size="small" color="inherit" sx={{ textTransform: 'none' }} onClick={() => setOpen(u.actor)}>{personLabel(u.actor)}</Button></TableCell>
+                          <TableCell><Button size="small" color="inherit" sx={{ textTransform: 'none' }} onClick={() => setOpen(u.actor)}>{u.known?.name || personLabel(u.actor)}</Button>{u.known && <Typography variant="caption" component="div" color="text.secondary" sx={{ px: 0.625 }}>{[u.known.name && personLabel(u.actor), u.known.email, u.known.phone].filter(Boolean).join(' · ')}</Typography>}</TableCell>
                           <TableCell align="right">{u.events.toLocaleString()}</TableCell>
                           <TableCell align="right">{u.sessions.toLocaleString()}</TableCell>
                           <TableCell>{when(u.firstSeenAt)}</TableCell>

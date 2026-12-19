@@ -3,21 +3,22 @@
 
 use super::care::stage_entry;
 use super::{desk_user, not_own};
+use crate::access::{self, AskInput, ask_beside};
 use crate::rules::employee::{
     Totals, can_cancel_exit, can_rehire, can_schedule_exit, compensation_totals, effective_on,
     exit_status_for, format_employee_code, is_editable, lines_of, status_on_joining,
 };
 use crate::rules::input::{
-    BankInput, Check, CompInput, ExitInput, HireInput, JOB_REASONS, JobInput, LONG_NOTE_MAX,
-    PersonalInput, RehireInput, Said, bank_values, check_bank, check_compensation, check_exit,
-    check_hire, check_job, check_personal, clean, personal_values, text_value,
+    AccountInput, BankInput, Check, CompInput, ExitInput, HireInput, JOB_REASONS, JobInput,
+    LONG_NOTE_MAX, PersonalInput, RehireInput, Said, bank_values, check_bank, check_compensation,
+    check_exit, check_hire, check_job, check_personal, clean, personal_values, text_value,
 };
 use crate::rules::to_rupees;
 use crate::store::{
     self, Change, Entry, Settings, b, changes, conflict, employee, history, leave_data, opt,
     refresh_balances, s, save, today,
 };
-use crate::{checklists, details, exits, setup};
+use crate::{checklists, details, exits, pay_rules, setup, verify};
 use axum::Json;
 use axum::extract::{Path, State};
 use axum::http::{HeaderMap, StatusCode};
@@ -190,14 +191,20 @@ async fn create_compensation(
     p: &CompInput,
     actor: &Actor,
 ) -> ApiResult<(RecordView, Totals)> {
-    let lines: Vec<_> = p
-        .lines
+    let rules = pay_rules::of(records, org).await?;
+    let given = clean(p.pay_type.as_ref());
+    let pay_type = rules
+        .pay_type(given.as_deref())
+        .cloned()
+        .unwrap_or_default();
+    let by_rate = pay_type.basis.by_unit();
+    let lines = if by_rate { &[][..] } else { &p.lines[..] };
+    let paid: Vec<_> = lines
         .iter()
         .map(crate::rules::employee::PayLine::from)
         .collect();
-    let t = compensation_totals(&lines);
-    let stored: Vec<Value> = p
-        .lines
+    let t = compensation_totals(&paid);
+    let stored: Vec<Value> = lines
         .iter()
         .map(|l| json!({ "label": l.label.trim(), "kind": l.kind, "amount": l.amount, "targetLinked": l.target_linked }))
         .collect();
@@ -209,6 +216,13 @@ async fn create_compensation(
     v.insert("effectiveFrom".into(), json!(from));
     v.insert("reason".into(), json!(p.reason));
     v.insert("currency".into(), json!(p.currency.trim().to_uppercase()));
+    v.insert("payType".into(), json!(pay_type.name));
+    v.insert("payTypeId".into(), json!(pay_type.id));
+    v.insert("basis".into(), json!(pay_type.basis));
+    v.insert(
+        "rate".into(),
+        p.rate.filter(|_| by_rate).map_or(Value::Null, |r| json!(r)),
+    );
     v.insert("fixedMonthly".into(), json!(to_rupees(t.fixed)));
     v.insert("variableMonthly".into(), json!(to_rupees(t.variable)));
     v.insert("deductionsMonthly".into(), json!(to_rupees(t.deductions)));
@@ -219,12 +233,12 @@ async fn create_compensation(
     v.insert("lines".into(), json!(Value::Array(stored).to_string()));
     v.insert("note".into(), text_value(p.note.as_ref()));
     let rec = records.create(org, "compensation", &v, None, actor).await?;
-    let details: Vec<Change> = vec![(
-        "grossMonthly",
-        "Gross a month",
-        Value::Null,
-        json!(to_rupees(t.gross)),
-    )];
+    let details: Vec<Change> = vec![if by_rate {
+        ("rate", "Rate", Value::Null, json!(p.rate))
+    } else {
+        let gross = json!(to_rupees(t.gross));
+        ("grossMonthly", "Gross a month", Value::Null, gross)
+    }];
     history(
         records,
         org,
@@ -260,6 +274,28 @@ pub async fn next_code(
         }
         n += 1;
     }
+}
+
+/// Checks a pay revision against the organization's pay types; `at` is put before its field names.
+async fn check_pay(
+    records: &Records,
+    org: &str,
+    c: &mut Check,
+    at: &str,
+    p: &CompInput,
+) -> ApiResult<()> {
+    let rules = pay_rules::of(records, org).await?;
+    let given = clean(p.pay_type.as_ref());
+    let mut inner = Check::default();
+    if let Some(t) = rules.pay_type(given.as_deref()) {
+        check_compensation(&mut inner, p, t.basis.by_unit());
+    } else {
+        inner.fail("payType", "Choose a pay type from the list");
+    }
+    for (k, v) in inner.0 {
+        c.fail(&format!("{at}{k}"), v);
+    }
+    Ok(())
 }
 
 fn check_pay_start(c: &mut Check, key: &str, p: &CompInput, joining: &str) {
@@ -306,6 +342,7 @@ pub async fn hire_person(
     check_gender(records, org, h.gender.as_ref(), &mut c);
     let manager = manager_of(records, org, h.manager_id.as_ref(), None, &mut c).await?;
     if let Some(p) = &h.compensation {
+        check_pay(records, org, &mut c, "compensation.", p).await?;
         check_pay_start(&mut c, "compensation.effectiveFrom", p, h.join_date.trim());
     }
     c.done()?;
@@ -373,7 +410,12 @@ pub async fn hire_person(
         close_candidate(records, org, actor, &c, &created.id).await?;
     }
     checklists::follow(records, org, actor, &employee, checklists::JOINING).await;
-    Ok(json!({ "employee": employee }))
+    let mut out = json!({ "employee": employee });
+    if let Some(a) = &h.account {
+        let wish = AskInput::new("invite", a);
+        out["access"] = ask_beside(records, org, actor, (&employee, Some(&join)), &wish).await;
+    }
+    Ok(out)
 }
 
 /// The candidate a hire came from: one that nobody hired yet.
@@ -428,6 +470,18 @@ pub async fn profile(
     read_profile(&st, &org, &actor, &id).await.map(Json)
 }
 
+/// What someone earns a month at their present pay; nothing without one.
+pub async fn pay_now(records: &Records, org: &str, id: &str) -> ApiResult<Option<Value>> {
+    let mut of_employee = Map::new();
+    of_employee.insert("employee".into(), json!(id));
+    let mut comp = records.all(org, "compensation", &of_employee).await?;
+    comp.sort_by_key(by_key("effectiveFrom"));
+    let now = effective_on(&comp, &today(records, org).await, |r| {
+        s(&r.values, "effectiveFrom")
+    });
+    Ok(now.map(|r| compensation_totals(&lines_of(r.values.get("lines"))).json()))
+}
+
 pub async fn read_profile(st: &AppState, org: &str, actor: &Actor, id: &str) -> ApiResult<Value> {
     let records = &st.records;
     let emp = employee(records, org, id).await?;
@@ -475,8 +529,9 @@ pub async fn read_profile(st: &AppState, org: &str, actor: &Actor, id: &str) -> 
     let seats = super::org::seats_of(records, org, id).await?;
     let more = details::of(records, org, id).await?;
     let more = more.view(&setup::all(records, org).await?);
+    let emails = verify::state(records, org, &emp).await?;
     Ok(json!({
-        "seats": seats, "details": more,
+        "seats": seats, "details": more, "emails": emails,
         "employee": emp, "history": hist, "compensation": comp, "current": current, "balances": balances,
         "adjustments": adjustments, "leave": leave, "targets": targets, "lines": lines,
         "manager": manager, "reports": reports,
@@ -769,7 +824,14 @@ pub async fn record_exit(
     }
     checklists::follow(records, org, actor, &saved, checklists::LEAVING).await;
     exits::exit_recorded(records, org, actor, &saved).await;
-    Ok(json!({ "employee": saved, "handedOver": moved }))
+    let mut out = json!({ "employee": saved, "handedOver": moved });
+    // Asked for another last day before.
+    access::keep_account(records, org, actor, id).await?;
+    if e.remove_access {
+        let wish = AskInput::new("remove", &AccountInput::default());
+        out["access"] = ask_beside(records, org, actor, (&saved, Some(last)), &wish).await;
+    }
+    Ok(out)
 }
 
 /// Moves the leaver's direct reports to `to` before the exit is written, so nobody is left reporting to someone who
@@ -930,6 +992,7 @@ pub async fn undo_exit(
     .await?;
     checklists::exit_cancelled(records, org, actor, id).await;
     exits::cancelled(records, org, actor, id).await;
+    access::keep_account(records, org, actor, id).await?;
     Ok(json!({ "employee": saved }))
 }
 
@@ -1041,7 +1104,14 @@ pub async fn rehire_person(
     refresh_balances(records, org, id, actor).await?;
     exits::came_back(records, org, actor, id).await;
     checklists::follow(records, org, actor, &saved, checklists::JOINING).await;
-    Ok(json!({ "employee": saved }))
+    let mut out = json!({ "employee": saved });
+    access::keep_account(records, org, actor, id).await?;
+    if r.restore_access
+        && let Some(wish) = access::back_again(records, org, &saved).await?
+    {
+        out["access"] = ask_beside(records, org, actor, (&saved, Some(join)), &wish).await;
+    }
+    Ok(out)
 }
 
 pub async fn add_compensation(
@@ -1065,7 +1135,7 @@ pub async fn add_compensation(
         return Err(frozen());
     }
     let mut c = Check::default();
-    check_compensation(&mut c, &p);
+    check_pay(records, &org, &mut c, "", &p).await?;
     check_pay_start(&mut c, "effectiveFrom", &p, s(&emp.values, "joinDate"));
     let mut same_day = Map::new();
     same_day.insert("employee".into(), json!(id));

@@ -2522,7 +2522,7 @@
         },
         {
           "key": "manage_posts",
-          "label": "Comment on posts",
+          "label": "Comment, reply and hide",
           "secret": false,
           "required": false,
           "type": "select",
@@ -2531,7 +2531,46 @@
             "yes"
           ],
           "default": "no",
-          "help": "For first comments under posts. Asks for pages_manage_engagement. Press Authorize again after switching it on."
+          "help": "For first comments under posts, replies, and hiding or deleting comments. Asks for pages_manage_engagement. Press Authorize again after switching it on."
+        },
+        {
+          "key": "read_social",
+          "label": "Read figures and comments",
+          "secret": false,
+          "required": false,
+          "type": "select",
+          "options": [
+            "no",
+            "yes"
+          ],
+          "default": "no",
+          "help": "Followers, posts and new comments reach Marketing every 15 minutes. Asks for pages_read_user_content and pages_manage_metadata. Press Authorize again after switching it on."
+        },
+        {
+          "key": "direct_messages",
+          "label": "Direct messages",
+          "secret": false,
+          "required": false,
+          "type": "select",
+          "options": [
+            "no",
+            "yes"
+          ],
+          "default": "no",
+          "help": "Messenger chats of the Page reach Marketing, which answers them. Asks for pages_messaging and pages_manage_metadata. Press Authorize again after switching it on."
+        },
+        {
+          "key": "read_mentions",
+          "label": "Mentions and tags",
+          "secret": false,
+          "required": false,
+          "type": "select",
+          "options": [
+            "no",
+            "yes"
+          ],
+          "default": "no",
+          "help": "Posts that tag the Page, and the tags and hashtags of the Instagram account linked to it. Asks for instagram_basic, instagram_manage_comments and pages_read_user_content. Press Authorize again after switching it on."
         }
       ],
       "setup": [
@@ -2578,7 +2617,7 @@
         },
         {
           "key": "manage_posts",
-          "label": "Comment on posts",
+          "label": "Comment, reply and hide",
           "secret": false,
           "required": false,
           "type": "select",
@@ -2587,7 +2626,33 @@
             "yes"
           ],
           "default": "no",
-          "help": "For first comments under posts. Asks for instagram_business_manage_comments. Press Authorize again after switching it on."
+          "help": "For first comments under posts, replies, and hiding or deleting comments. Asks for instagram_business_manage_comments. Press Authorize again after switching it on."
+        },
+        {
+          "key": "read_social",
+          "label": "Read figures and comments",
+          "secret": false,
+          "required": false,
+          "type": "select",
+          "options": [
+            "no",
+            "yes"
+          ],
+          "default": "no",
+          "help": "Followers, posts and new comments reach Marketing every 15 minutes. Asks for instagram_business_manage_comments. Press Authorize again after switching it on."
+        },
+        {
+          "key": "direct_messages",
+          "label": "Direct messages",
+          "secret": false,
+          "required": false,
+          "type": "select",
+          "options": [
+            "no",
+            "yes"
+          ],
+          "default": "no",
+          "help": "Instagram chats reach Marketing, which answers them. Asks for instagram_business_manage_messages. Press Authorize again after switching it on."
         }
       ],
       "setup": [
@@ -2635,7 +2700,7 @@
         },
         {
           "key": "manage_posts",
-          "label": "Comment on and delete posts",
+          "label": "Comment, reply, hide and delete",
           "secret": false,
           "required": false,
           "type": "select",
@@ -2644,7 +2709,33 @@
             "yes"
           ],
           "default": "no",
-          "help": "For first comments and for deleting posts. Asks for threads_manage_replies and threads_delete. Press Authorize again after switching it on."
+          "help": "For first comments, replies, hiding replies and deleting posts. Asks for threads_manage_replies and threads_delete. Press Authorize again after switching it on."
+        },
+        {
+          "key": "read_social",
+          "label": "Read figures and comments",
+          "secret": false,
+          "required": false,
+          "type": "select",
+          "options": [
+            "no",
+            "yes"
+          ],
+          "default": "no",
+          "help": "Followers, posts and new replies reach Marketing every 15 minutes. Asks for threads_read_replies and threads_manage_insights. Press Authorize again after switching it on."
+        },
+        {
+          "key": "read_mentions",
+          "label": "Mentions and tags",
+          "secret": false,
+          "required": false,
+          "type": "select",
+          "options": [
+            "no",
+            "yes"
+          ],
+          "default": "no",
+          "help": "Posts that mention the account. Asks for threads_manage_mentions. Press Authorize again after switching it on."
         }
       ],
       "setup": [
@@ -2746,7 +2837,7 @@
         },
         {
           "key": "manage_posts",
-          "label": "Delete videos",
+          "label": "Reply, and delete videos",
           "secret": false,
           "required": false,
           "type": "select",
@@ -2755,7 +2846,20 @@
             "yes"
           ],
           "default": "no",
-          "help": "For deleting videos. Asks for youtube.force-ssl. Press Authorize again after switching it on."
+          "help": "For replies, refusing comments and deleting videos. Asks for youtube.force-ssl. Press Authorize again after switching it on."
+        },
+        {
+          "key": "read_social",
+          "label": "Read figures and comments",
+          "secret": false,
+          "required": false,
+          "type": "select",
+          "options": [
+            "no",
+            "yes"
+          ],
+          "default": "no",
+          "help": "Subscribers, videos and new comments reach Marketing every 15 minutes. Asks for youtube.force-ssl. Press Authorize again after switching it on."
         }
       ],
       "setup": [
@@ -2801,6 +2905,32 @@
           "secret": true,
           "required": true,
           "help": "Shown once when OAuth 2.0 is enabled (not the API Key Secret)."
+        },
+        {
+          "key": "manage_posts",
+          "label": "Hide replies",
+          "secret": false,
+          "required": false,
+          "type": "select",
+          "options": [
+            "no",
+            "yes"
+          ],
+          "default": "no",
+          "help": "For hiding replies to your posts. Asks for tweet.moderate.write. Press Authorize again after switching it on."
+        },
+        {
+          "key": "read_social",
+          "label": "Read figures and comments",
+          "secret": false,
+          "required": false,
+          "type": "select",
+          "options": [
+            "no",
+            "yes"
+          ],
+          "default": "no",
+          "help": "Followers, posts, replies and mentions reach Marketing every 6 hours, as X bills each read. Press Authorize again after switching it on."
         }
       ],
       "setup": [
@@ -3635,6 +3765,14 @@
           "secret": false,
           "required": false,
           "help": "The name of the address parcels are fetched from, as written at Shiprocket. Blank for the first one."
+        },
+        {
+          "key": "low_balance",
+          "label": "Warn when the wallet is below",
+          "secret": false,
+          "required": false,
+          "type": "number",
+          "help": "In rupees. Checked once a day."
         },
         {
           "key": "environment",

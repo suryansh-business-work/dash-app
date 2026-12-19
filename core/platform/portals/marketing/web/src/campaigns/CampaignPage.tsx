@@ -1,6 +1,6 @@
 /** One campaign: the message as a person gets it, who it reaches, launching and steering it, and how it went. */
 import {
-  ApiError, canManage, Card, errorMessage, formatDateTime, FunnelChart, HtmlPreview, KeyValues, notifyError, notifySuccess, SectionHeader, Stat, UrlTabs,
+  canManage, Card, formatDateTime, FunnelChart, HtmlPreview, KeyValues, SectionHeader, Stat, UrlTabs,
   useApi, useConfirm, usePolling, usePortal, type ConfirmOptions,
 } from '@dashapp/platform-ui';
 import Alert from '@mui/material/Alert';
@@ -13,15 +13,16 @@ import TextField from '@mui/material/TextField';
 import Typography from '@mui/material/Typography';
 import { useState } from 'react';
 import { num, str } from '../api.ts';
-import { Loading, plural, Problem, Status } from '../common.tsx';
+import { Loading, plural, Problem, Status, useRun } from '../common.tsx';
 import { CostCard } from '../WhatsApp.tsx';
 import { Brought } from './Brought.tsx';
-import { act, detailPath, duplicate, peoplePath, previewPath, sends, type Action, type AudienceCheck as Check, type Detail, type Preview, type Reason } from './api.ts';
+import { act, detailPath, duplicate, peoplePath, previewPath, sends, submit, type Action, type AudienceCheck as Check, type Detail, type Preview, type Reason } from './api.ts';
 import { AudienceCheck } from './AudienceCheck.tsx';
 import { SubmitDialog, TestDialog } from './dialogs.tsx';
 import { FollowUps } from './FollowUps.tsx';
 import { Recipients } from './Recipients.tsx';
 import { Series } from './Series.tsx';
+import { SocialCampaign } from './SocialCampaign.tsx';
 
 type Props = Readonly<{ id: string; onBack: () => void; onEdit: () => void; onOpen: (id: string) => void }>;
 
@@ -52,11 +53,12 @@ export function CampaignPage({ id, onBack, onEdit, onOpen }: Props) {
   const ours = sends(v.channel);
   const preview = useApi<Preview>(ours ? previewPath(org.slug, id, '') : null);
   const [dialog, setDialog] = useState<'test' | 'submit' | null>(null);
-  const [busy, setBusy] = useState(false);
+  const [busy, start] = useRun();
   const status = str(v.status);
-  usePolling(detail.reload, { intervalMs: 15_000, enabled: status === 'active' });
+  usePolling(detail.reload, { intervalMs: 15_000, enabled: ours && status === 'active' });
 
   if (!detail.data) return detail.error ? <Problem error={detail.error} retry={detail.reload} /> : <Loading />;
+  if (v.channel === 'social') return <SocialCampaign id={id} onBack={onBack} onOpen={onOpen} />;
   const { counts, quietNow } = detail.data;
   const failed = counts.failed ?? 0;
   const launched = Boolean(str(v.launchedAt));
@@ -64,18 +66,9 @@ export function CampaignPage({ id, onBack, onEdit, onOpen }: Props) {
   const problems = Object.values(preview.data?.problems ?? {});
 
   const run = async (work: () => Promise<unknown>, done: string) => {
-    setBusy(true);
-    try {
-      await work();
-      notifySuccess(done);
-    } catch (e) {
-      const fields = e instanceof ApiError ? Object.values(e.fields) : [];
-      notifyError(fields.length > 0 ? `${fields.join('. ')}.` : errorMessage(e));
-    } finally {
-      setBusy(false);
-      detail.reload();
-      preview.reload();
-    }
+    await start(work, done);
+    detail.reload();
+    preview.reload();
   };
   const steer = async (action: Action) => {
     const ask = ASK[action];
@@ -136,7 +129,9 @@ export function CampaignPage({ id, onBack, onEdit, onOpen }: Props) {
       {dialog === 'test' && <TestDialog id={id} email={v.channel === 'email'} onClose={() => setDialog(null)} />}
       {dialog === 'submit' && (
         <SubmitDialog
-          id={id}
+          what="The campaign"
+          approving="Approving it launches it."
+          send={(reviewer, note) => submit(org.slug, id, reviewer, note)}
           onClose={() => setDialog(null)}
           onDone={() => {
             setDialog(null);

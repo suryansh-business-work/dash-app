@@ -1,10 +1,13 @@
 //! The steps of a payment, kept as they happen: made, received, failed, refunded. Finance listens to its own payment
 //! events, so a step is kept however the payment came in, and each event counts once. A step that waits too long is
-//! stuck; a receipt that did not go out can be sent again.
+//! stuck. What failed or waits says how it can be tried again (`retry`): the receipt is sent again, the gateway is asked
+//! what became of the payment, a refund that failed is sent again. The same try twice at once counts once.
 
+use crate::gateway::{self, Keys, Question, ToSend};
 use crate::invoices::matches_of;
 use crate::locks::is_duplicate;
 use crate::orders::STUCK_DAYS;
+use crate::payments;
 use crate::routes::{check, log_line, obj, one, one_error, refuse, save, status_of};
 use crate::rules::{self, text};
 use futures::TryStreamExt;
@@ -19,6 +22,10 @@ use serde::Deserialize;
 use serde_json::{Value, json};
 
 const STEPS: &str = "_payment_steps";
+/// The ways to try again; a refund's is this and its id.
+const RECEIPT: &str = "receipt";
+const ASK: &str = "ask";
+const REFUND: &str = "refund:";
 
 /// The step a payment's status stands for.
 fn step_of(status: &str) -> Option<&'static str> {
@@ -122,10 +129,31 @@ pub async fn of(records: &Records, org: &str, p: &RecordView) -> ApiResult<Value
             })
         })
         .collect();
-    if status_of(p) == "pending" {
-        steps.push(json!({ "step": "received", "state": if stuck_since(p).is_some() { "stuck" } else { "waiting" } }));
-    } else if status_of(p) != "failed" {
-        steps.extend(after(records, org, p).await?);
+    // The gateway may know more than we heard, when it knows the payment at all.
+    let ask = text(&p.values, "gatewayPaymentId").map(|_| ASK);
+    match status_of(p).as_str() {
+        "pending" => {
+            let state = if stuck_since(p).is_some() {
+                "stuck"
+            } else {
+                "waiting"
+            };
+            steps.push(json!({ "step": "received", "state": state, "retry": ask }));
+        }
+        "failed" => {
+            let last = steps.iter_mut().rev().find(|s| s["step"] == "failed");
+            match last {
+                Some(last) => last["retry"] = json!(ask),
+                // A payment from before its steps were kept.
+                None => steps.push(json!({
+                    "step": "failed", "state": "failed", "why": text(&p.values, "error"), "retry": ask,
+                })),
+            }
+        }
+        _ => {
+            steps.extend(after(records, org, p).await?);
+            steps.extend(failed_refunds(records, org, p).await?);
+        }
     }
     Ok(json!({ "steps": steps, "stuckSince": stuck_since(p) }))
 }
@@ -150,11 +178,107 @@ async fn after(records: &Records, org: &str, p: &RecordView) -> ApiResult<Vec<Va
             };
             json!({
                 "step": "receipt", "state": state, "at": m.created_at, "by": m.created_by,
-                "why": text(&m.values, "error"),
+                "why": text(&m.values, "error"), "retry": (state == "failed").then_some(RECEIPT),
             })
         }
     };
     Ok(vec![invoice, receipt])
+}
+
+/// The refunds of a payment the gateway could not send. One that goes back another way is paid by hand, not retried.
+async fn failed_refunds(records: &Records, org: &str, p: &RecordView) -> ApiResult<Vec<Value>> {
+    let key = obj(json!({ "payment": p.id, "status": "failed", "mode": "to-source" }));
+    let all = records.all(org, "refunds", &key).await?;
+    Ok(all
+        .iter()
+        .map(|r| {
+            json!({
+                "step": "refund", "state": "failed", "at": text(&r.values, "statusAt"), "by": null,
+                "why": text(&r.values, "error"), "amount": rules::number(&r.values, "amount"),
+                "retry": format!("{REFUND}{}", r.id),
+            })
+        })
+        .collect())
+}
+
+/// Which steps to try again.
+#[derive(Debug, Clone, Default, Deserialize, JsonSchema)]
+#[serde(default, deny_unknown_fields)]
+pub struct Retry {
+    /// The `retry` of each step, as payment_detail gives them; empty for every step that can be tried again.
+    pub steps: Vec<String>,
+}
+
+/// Tries steps of a payment again. One that does not work does not stop the others; tried alone, it says why.
+pub async fn retry(
+    records: &Records,
+    keys: &Keys,
+    org: &str,
+    by: &str,
+    id: &str,
+    r: &Retry,
+) -> ApiResult<Value> {
+    let p = one(records, org, "payments", id).await?;
+    let now = of(records, org, &p).await?;
+    let offered: Vec<String> = now["steps"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|s| s["retry"].as_str().map(str::to_owned))
+        .collect();
+    if offered.is_empty() || r.steps.iter().any(|s| !offered.contains(s)) {
+        return Err(refuse(
+            "There is nothing left to try again here. Reload to see where the payment stands.",
+        ));
+    }
+    let mut wanted = if r.steps.is_empty() {
+        offered
+    } else {
+        r.steps.clone()
+    };
+    wanted.sort();
+    wanted.dedup();
+    let mut failed = Vec::new();
+    for s in &wanted {
+        match once_more(records, keys, org, by, &p, s).await {
+            Ok(()) => {}
+            Err(e) if wanted.len() == 1 => return Err(e),
+            Err(e) => failed.push(json!({ "step": s, "why": e.message })),
+        }
+    }
+    Ok(json!({ "tried": wanted.len() - failed.len(), "failed": failed }))
+}
+
+async fn once_more(
+    records: &Records,
+    keys: &Keys,
+    org: &str,
+    by: &str,
+    p: &RecordView,
+    step: &str,
+) -> ApiResult<()> {
+    if let Some(refund) = step.strip_prefix(REFUND) {
+        let s = ToSend {
+            module: "refunds".into(),
+            ids: vec![refund.to_owned()],
+        };
+        return gateway::send_all(records, keys, org, by, &s)
+            .await
+            .map(|_| ());
+    }
+    if step == ASK {
+        let q = Question {
+            module: "payments".into(),
+            id: p.id.clone(),
+        };
+        return gateway::ask(records, org, by, &q).await.map(|_| ());
+    }
+    if payments::send_receipt(records, org, by, p).await? {
+        return Ok(());
+    }
+    Err(refuse(
+        "A receipt went out a moment ago, or the payment has no email address.",
+    ))
 }
 
 /// What became of a payment that waits.

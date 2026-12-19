@@ -64,7 +64,13 @@ impl World {
 }
 
 pub(crate) async fn world() -> World {
-    let h = Harness::with_ext(DEFINITION, true, false, Some(Arc::new(test_finance()))).await;
+    world_of(false).await
+}
+
+/// With `events`, Finance's own events wait in the outbox (`Harness::told`).
+pub(crate) async fn world_of(events: bool) -> World {
+    let ext = Arc::new(test_finance());
+    let h = Harness::with_ext(DEFINITION, true, events, Some(ext)).await;
     h.send(org_event(ORG, 1, "Acme")).await;
     h.send(member_event(
         ORG,
@@ -606,7 +612,8 @@ async fn closing_a_rental_settles_its_money_with_the_settings() {
     assert_eq!(v["commissionAmount"], 41.63);
     assert_eq!(v["refundDue"], 750.0);
     assert_eq!(v["ownerAmount"], 541.37);
-    assert_eq!(v["refundStatus"], "due");
+    // With no payment to go back to, it waits for a person.
+    assert_eq!(v["refundStatus"], "in-payment");
 }
 
 #[tokio::test]

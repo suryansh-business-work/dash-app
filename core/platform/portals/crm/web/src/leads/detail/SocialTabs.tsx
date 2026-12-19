@@ -1,7 +1,7 @@
 /**
  * Read-only tabs fed by other portals' records: Social chats (direct-message threads from Marketing's social inbox
  * matched to the lead by handle, phone, email or a marketing lead link; network, participant, last message, the AI's
- * score, label and reason, "Score chats" asks the AI to read the new messages; open shows the messages) and Form responses (website form submissions matched by the lead's contact emails).
+ * score, label and reason, above them the chats Marketing passed on as this lead; "Score chats" asks the AI to read the new messages; open shows the messages) and Form responses (website form submissions matched by the lead's contact emails).
  */
 import { Card, Empty, errorMessage, formatDateTime, Loading, notifyError, notifySuccess, Problem, StatusChip, useApi, usePortal, type Tone } from '@dashapp/platform-ui';
 import Button from '@mui/material/Button';
@@ -16,7 +16,7 @@ import Typography from '@mui/material/Typography';
 import { useState } from 'react';
 import {
   formResponsesPath, scoreSocialChats, socialPath, socialThreadPath,
-  type ChatLabel, type FormResponse, type SocialThread, type SocialThreadDetail,
+  type ChatLabel, type FormResponse, type PassedChat, type SocialThread, type SocialThreadDetail,
 } from './tabsApi.ts';
 
 export const NETWORK_LABEL: Record<string, string> = { instagram: 'Instagram', facebook: 'Facebook', threads: 'Threads', youtube: 'YouTube', linkedin: 'LinkedIn', x: 'X' };
@@ -61,9 +61,30 @@ function ThreadDialog({ leadId, thread, onClose }: Readonly<{ leadId: string; th
   );
 }
 
+const INTEREST: Record<string, { label: string; tone: Tone }> = { hot: { label: 'Hot', tone: 'good' }, warm: { label: 'Warm', tone: 'info' }, cold: { label: 'Cold', tone: 'neutral' } };
+
+/** A chat Marketing passed on: where it was, how keen its AI found the person, and what they need. */
+function Passed({ chat }: Readonly<{ chat: PassedChat }>) {
+  const how = INTEREST[chat.interest];
+  const score = chat.score === null ? how?.label : [`Score ${chat.score}`, how?.label].filter(Boolean).join(' · ');
+  return (
+    <Card title="Passed on from Marketing">
+      <Stack spacing={0.5}>
+        <Stack direction="row" sx={{ alignItems: 'center', flexWrap: 'wrap', gap: 0.75 }}>
+          {chat.network && <StatusChip label={NETWORK_LABEL[chat.network] ?? chat.network} />}
+          {chat.handle && <Typography variant="subtitle2" sx={{ overflowWrap: 'anywhere' }}>@{chat.handle}</Typography>}
+          {score && <StatusChip label={score} tone={how?.tone ?? 'neutral'} />}
+        </Stack>
+        {chat.need && <Typography variant="body2" sx={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>{chat.need}</Typography>}
+        <Typography variant="caption" color="text.secondary">{[chat.by, formatDateTime(chat.at)].filter(Boolean).join(' · ')}</Typography>
+      </Stack>
+    </Card>
+  );
+}
+
 export function SocialChatsTab({ leadId }: Readonly<{ leadId: string }>) {
   const { org } = usePortal();
-  const data = useApi<{ threads: SocialThread[] }>(socialPath(org.slug, leadId));
+  const data = useApi<{ threads: SocialThread[]; passedOn?: PassedChat[] }>(socialPath(org.slug, leadId));
   const [open, setOpen] = useState<SocialThread | null>(null);
   const [scoring, setScoring] = useState(false);
   const score = async () => {
@@ -80,14 +101,15 @@ export function SocialChatsTab({ leadId }: Readonly<{ leadId: string }>) {
   };
   if (data.loading && !data.data) return <Loading />;
   if (data.error && !data.data) return <Problem error={data.error} retry={data.reload} />;
-  const threads = data.data!.threads;
+  const { threads, passedOn = [] } = data.data!;
   return (
     <Stack spacing={1.5}>
       <Stack direction="row" spacing={1} sx={{ alignItems: 'center' }}>
         <Typography variant="body2" color="text.secondary" sx={{ flexGrow: 1 }}>Direct messages from the social inbox that match this person’s handle, phone or email. Read only.</Typography>
         {threads.length > 0 && <Button variant="outlined" disabled={scoring} onClick={() => void score()}>{scoring ? 'Scoring…' : 'Score chats'}</Button>}
       </Stack>
-      {threads.length === 0 && <Empty>No social chats match this person’s handle, phone or email.</Empty>}
+      {passedOn.map((c) => <Passed key={`${c.network}-${c.handle}-${c.at}`} chat={c} />)}
+      {threads.length === 0 && passedOn.length === 0 && <Empty>No social chats match this person’s handle, phone or email.</Empty>}
       {threads.map((t) => (
         <Card key={t.id}>
           <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1} sx={{ alignItems: { sm: 'center' } }}>

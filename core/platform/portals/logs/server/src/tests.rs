@@ -211,6 +211,110 @@ async fn deliveries_from_integrations_fill_the_message_log() {
     assert_eq!(page["total"], 1, "the update changes the same log: {page}");
     assert_eq!(page["items"][0]["values"]["status"], "read");
     assert_eq!(page["items"][0]["values"]["provider"], "AiSensy");
+    assert_eq!(
+        page["items"][0]["values"]["cost"],
+        Value::Null,
+        "no price set"
+    );
+    w.h.drop().await;
+}
+
+/// The price of the day is written on a message when it goes out, and stays.
+#[tokio::test]
+async fn a_message_log_says_what_the_message_cost() {
+    let w = world().await;
+    let (_, mut s) = w.call(&w.owner, Method::GET, "/log-settings", None).await;
+    let price = async |s: &mut Value, amount: f64| {
+        s["messagePrices"] = json!([{ "channel": "whatsapp", "countryCode": "", "price": 2 },
+            { "channel": "whatsapp", "countryCode": "44", "price": amount }]);
+        let (code, b) = w
+            .call(&w.owner, Method::PUT, "/log-settings", Some(s.clone()))
+            .await;
+        assert_eq!(code, StatusCode::OK, "{b}");
+    };
+    price(&mut s, 0.0345).await;
+    let tell = async |org: &str, id: &str, change: &str, status: &str| {
+        let kind = format!("integrations.deliveries.{change}");
+        let data = json!({ "id": id, "title": id, "changed": ["status"], "source": null, "values": { "summary": id,
+            "channel": "whatsapp", "recipient": "+44 20 7946 0000", "status": status } });
+        w.h.send(Envelope::new(&kind, "integrations", org, "", 0, data))
+            .await;
+    };
+    tell(ORG, "a", "created", "sent").await;
+    tell(ORG, "b", "created", "failed").await;
+    price(&mut s, 5.0).await;
+    tell(ORG, "a", "updated", "read").await;
+    tell(ORG, "c", "created", "sent").await;
+    let costs = async || {
+        let (_, page) = w.call(&w.owner, Method::GET, "/m/message-logs", None).await;
+        let rows = page["items"].as_array().unwrap();
+        let of = |id: &str| {
+            rows.iter().find(|r| r["values"]["summary"] == id).unwrap()["values"]["cost"].clone()
+        };
+        [of("a"), of("b"), of("c")]
+    };
+    assert_eq!(costs().await, [json!(0.0345), Value::Null, json!(5)]);
+    // WhatsApp charges only what arrives.
+    tell(ORG, "c", "updated", "failed").await;
+    assert_eq!(costs().await[2], 0);
+    let (_, m) = w.call(&w.owner, Method::GET, "/monitoring", None).await;
+    let whatsapp = m["messages"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|c| c["channel"] == "whatsapp")
+        .unwrap();
+    assert_eq!(whatsapp["cost"], 0.0345);
+    // Another organization's prices are not these.
+    w.h.send(org_event("beta", 1, "Beta")).await;
+    tell("beta", "z", "created", "sent").await;
+    let rows = w.h.records.all("beta", "message-logs", &Map::new()).await;
+    let rows = rows.unwrap();
+    assert_eq!(rows.len(), 1);
+    assert!(rows[0].values.get("cost").is_none_or(Value::is_null));
+    w.h.drop().await;
+}
+
+/// WhatsApp bills by the kind of message: Integrations says it, at the latest with the delivery report.
+#[tokio::test]
+async fn a_whatsapp_message_costs_what_its_kind_costs() {
+    let w = world().await;
+    let (_, mut s) = w.call(&w.owner, Method::GET, "/log-settings", None).await;
+    s["messagePrices"] = json!([{ "channel": "whatsapp", "price": 1 }, { "channel": "whatsapp", "category": "marketing", "price": 4 }]);
+    let put = async |s: &Value| {
+        w.call(&w.owner, Method::PUT, "/log-settings", Some(s.clone()))
+            .await
+    };
+    assert_eq!(put(&s).await.0, StatusCode::OK);
+    let mut wrong = s.clone();
+    wrong["messagePrices"][1]["channel"] = json!("sms");
+    let (code, b) = put(&wrong).await;
+    assert_eq!(code, StatusCode::UNPROCESSABLE_ENTITY);
+    assert!(b["fields"]["messagePrices.1.category"].is_string(), "{b}");
+    let tell = async |id: &str, change: &str, status: &str, category: Value| {
+        let kind = format!("integrations.deliveries.{change}");
+        let data = json!({ "id": id, "title": id, "changed": ["status"], "source": null, "values": { "summary": id,
+            "channel": "whatsapp", "recipient": "+1 212 555 0100", "status": status, "category": category } });
+        w.h.send(Envelope::new(&kind, "integrations", ORG, "", 0, data))
+            .await;
+    };
+    tell("a", "created", "sent", json!("marketing")).await;
+    tell("b", "created", "sent", Value::Null).await;
+    let seen = async |id: &str| {
+        let filter = json!({ "filters": [{ "field": "summary", "op": "eq", "value": id }] });
+        let page = w.find("message-logs", filter).await;
+        let v = &page["items"][0]["values"];
+        (v["category"].clone(), v["cost"].clone())
+    };
+    assert_eq!(seen("a").await, (json!("marketing"), json!(4)));
+    assert_eq!(seen("b").await, (Value::Null, json!(1)));
+    // The report names the kind: the price is found again, with the prices of that moment, and then it stays.
+    tell("b", "updated", "delivered", json!("marketing")).await;
+    assert_eq!(seen("b").await, (json!("marketing"), json!(4)));
+    s["messagePrices"][1]["price"] = json!(9);
+    assert_eq!(put(&s).await.0, StatusCode::OK);
+    tell("b", "updated", "read", json!("marketing")).await;
+    assert_eq!(seen("b").await.1, json!(4));
     w.h.drop().await;
 }
 

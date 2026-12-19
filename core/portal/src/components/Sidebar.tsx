@@ -19,14 +19,14 @@ import { Badge, Box, IconButton, InputAdornment, Link as MuiLink, List, ListItem
 import { useEffect, useRef, useState, type ReactNode, type SyntheticEvent } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { useApi } from '../api.ts';
-import { useIsAdmin } from '../auth.tsx';
+import { useIsAdmin, useIsOnlyPartner } from '../auth.tsx';
 import { Brand, BrandMark } from './Brand.tsx';
 import { useAppNav } from './portal/AppNav.tsx';
 
 export type SidebarMode = 'full' | 'icon' | 'closed';
 export const SIDEBAR_WIDTH: Record<SidebarMode, number> = { full: 264, icon: 76, closed: 0 };
 
-export type NavItem = { to: string; label: string; icon: ReactNode; admin?: boolean; badge?: 'requests'; group?: NavGroupId };
+export type NavItem = { to: string; label: string; icon: ReactNode; admin?: boolean; members?: boolean; badge?: 'requests'; group?: NavGroupId };
 export type NavGroupId = 'dynamic-app';
 
 /** Parents in the menu: their items open as a menu level of their own, with Back to the main menu. */
@@ -34,12 +34,15 @@ export const NAV_GROUPS: Record<NavGroupId, { label: string; icon: ReactNode }> 
   'dynamic-app': { label: 'Dynamic App', icon: <Widgets /> },
 };
 
-/** `admin`: platform administrators only. Invited members see My organizations, Apps and Profile. */
+/**
+ * `admin`: platform administrators only. Invited members see My organizations, Apps and Profile; someone who is only a
+ * partner of an organization does not see what is for its members (`members`).
+ */
 export const NAV: NavItem[] = [
   { to: '/', label: 'Dashboard', icon: <Dashboard />, admin: true },
   { to: '/my-organizations', label: 'My organizations', icon: <Launch /> },
   { to: '/organizations', label: 'Organizations', icon: <Apartment />, admin: true },
-  { to: '/apps', label: 'Apps', icon: <AccountTree /> },
+  { to: '/apps', label: 'Apps', icon: <AccountTree />, members: true },
   { to: '/standards', label: 'Standards', icon: <MenuBook />, admin: true },
   { to: '/create', label: 'Create app', icon: <AddCircleOutline />, admin: true, group: 'dynamic-app' },
   { to: '/projects', label: 'Projects', icon: <Folder />, admin: true, group: 'dynamic-app' },
@@ -50,8 +53,9 @@ export const NAV: NavItem[] = [
   { to: '/profile', label: 'Profile', icon: <Person /> },
 ];
 
-export function navFor(admin: boolean) {
-  return NAV.filter((item) => admin || !item.admin);
+export function navFor(admin: boolean, onlyPartner = false): NavItem[] {
+  if (!onlyPartner) return NAV.filter((item) => admin || !item.admin);
+  return NAV.filter((item) => !item.admin && !item.members).map((item) => (item.to === '/my-organizations' ? { ...item, label: 'My partner page' } : item));
 }
 
 const HELP_LINKS = [
@@ -92,7 +96,7 @@ export function Sidebar({ mode, onModeChange, onNavigate }: Props) {
   const full = mode === 'full';
   const openRequests = useOpenRequests(admin, location.pathname);
   const app = useAppNav();
-  const items = navFor(admin);
+  const items = navFor(admin, useIsOnlyPartner());
   const routeLevel = levelOf(location.pathname, items, app.projectId);
   // Back and drilling in change the level shown without leaving the page; opening another page shows its own level.
   const [browsed, setBrowsed] = useState<{ path: string; level: Level } | null>(null);

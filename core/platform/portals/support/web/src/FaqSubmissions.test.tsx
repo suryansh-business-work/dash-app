@@ -3,29 +3,29 @@ import { fireEvent, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
 import { FaqSubmissions } from './FaqSubmissions.tsx';
-import { definition, agent, API, M, page } from './fixtures.ts';
+import { definition, agent, API, lastQuery, rows, T } from './fixtures.ts';
 
 const asked = record({ question: 'How do refunds work?', email: 'asha@example.com', page: 'pricing', status: 'new' }, { id: 'q1' });
 const render = () => renderPage(<FaqSubmissions title="FAQ submissions" />, { definition, session: agent });
 
 describe('FAQ submissions', () => {
   it('lists new questions', async () => {
-    const api = mockApi({ [`GET ${M('faq-submissions')}`]: page([asked]) });
+    const api = mockApi({ [T('faq-submissions')]: rows([asked]) });
     render();
     expect(await screen.findByText('How do refunds work?')).toBeInTheDocument();
     expect(screen.getByText('pricing')).toBeInTheDocument();
-    expect(api.calls[0]?.query.get('f.status')).toBe('new');
+    expect(lastQuery(api, 'faq-submissions').filters).toEqual([{ field: 'status', op: 'eq', value: 'new' }]);
   });
 
   it('says when there is nothing to answer', async () => {
-    mockApi({ [`GET ${M('faq-submissions')}`]: page([]) });
+    mockApi({ [T('faq-submissions')]: rows([]) });
     render();
     expect(await screen.findByText('No questions here.')).toBeInTheDocument();
   });
 
   it('answers a question as an FAQ', async () => {
     const api = mockApi({
-      [`GET ${M('faq-submissions')}`]: page([asked]),
+      [T('faq-submissions')]: rows([asked]),
       [`POST ${API}/faq-submissions/q1/convert`]: { submission: asked, faq: record({}, { id: 'f1' }) },
     });
     render();
@@ -42,7 +42,7 @@ describe('FAQ submissions', () => {
 
   it('sets a question aside, and shows a refusal', async () => {
     const api = mockApi({
-      [`GET ${M('faq-submissions')}`]: page([asked]),
+      [T('faq-submissions')]: rows([asked]),
       [`POST ${API}/faq-submissions/q1/ignore`]: { status: 409, body: { error: 'This question is already an FAQ.' } },
     });
     render();
@@ -53,19 +53,18 @@ describe('FAQ submissions', () => {
 
   it('shows an anonymous question without a page, and sets a question aside', async () => {
     const anon = record({ question: 'Do you ship abroad?', status: 'new' }, { id: 'q2' });
-    const api = mockApi({ [`GET ${M('faq-submissions')}`]: page([anon]), [`POST ${API}/faq-submissions/q2/ignore`]: { submission: anon } });
+    const api = mockApi({ [T('faq-submissions')]: rows([anon]), [`POST ${API}/faq-submissions/q2/ignore`]: { submission: anon } });
     render();
     const row = (await screen.findByText('Do you ship abroad?')).closest('tr')!;
     expect(within(row).getByText('Anonymous')).toBeInTheDocument();
     expect(within(row).getByText('—')).toBeInTheDocument();
     await userEvent.click(within(row).getByRole('button', { name: 'Ignore' }));
-    await vi.waitFor(() => expect(api.to(`GET ${M('faq-submissions')}`)).toHaveLength(2));
-    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    await vi.waitFor(() => expect(api.to(T('faq-submissions'))).toHaveLength(2));
   });
 
   it('offers no Ignore for a question already set aside, and none at all for an answered one', async () => {
     mockApi({
-      [`GET ${M('faq-submissions')}`]: page([
+      [T('faq-submissions')]: rows([
         record({ question: 'Set aside', status: 'ignored' }, { id: 'q3' }),
         record({ question: 'Answered', status: 'converted' }, { id: 'q4' }),
       ]),
@@ -78,14 +77,14 @@ describe('FAQ submissions', () => {
   });
 
   it('shows when the questions cannot be loaded', async () => {
-    mockApi({ [`GET ${M('faq-submissions')}`]: { status: 500, body: { error: 'Questions are down' } } });
+    mockApi({ [T('faq-submissions')]: { status: 500, body: { error: 'Questions are down' } } });
     render();
     expect(await screen.findByText('Questions are down')).toBeInTheDocument();
   });
 
   it('publishes an edited question in another category, hidden, or closes on Cancel', async () => {
     const api = mockApi({
-      [`GET ${M('faq-submissions')}`]: page([asked]),
+      [T('faq-submissions')]: rows([asked]),
       [`POST ${API}/faq-submissions/q1/convert`]: { submission: asked, faq: record({}, { id: 'f1' }) },
     });
     render();

@@ -3222,6 +3222,7 @@ dependencies = [
  "http-body-util",
  "mongodb",
  "portal-engine",
+ "reqwest",
  "serde",
  "serde_json",
  "sha2 0.11.3",

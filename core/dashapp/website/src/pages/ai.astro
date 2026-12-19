@@ -1,0 +1,107 @@
+---
+import Base from '../layouts/Base.astro';
+import PageHero from '../components/PageHero.astro';
+import SectionHead from '../components/SectionHead.astro';
+import AiNative from '../components/AiNative.astro';
+import FinalCta from '../components/FinalCta.astro';
+import Icon from '../components/Icon.astro';
+import { AGENT_JOBS, AI_FAQ, GUARDRAILS, SHIP_STEPS } from '../data/ai';
+import { BOOK_HREF, BUILD_HREF } from '../data/site';
+
+const schema = [
+  {
+    '@type': 'FAQPage',
+    mainEntity: AI_FAQ.map(([q, a]) => ({ '@type': 'Question', name: q, acceptedAnswer: { '@type': 'Answer', text: a } })),
+  },
+];
+---
+<Base
+  title="AI-Native Software Company: Agents Build, People Decide"
+  description="How DashApp works as an AI-native company: agents write the plan, code and tests, answer customers and run workflows, with human review, spending limits and a log of their actions."
+  crumb="AI-native"
+  schema={schema}
+>
+  <PageHero label="/ai" title="A software company with agents on the team." lede="Agents write the code we ship and do routine work in the portals around your app. Here is what they do, where they stop and who is responsible.">
+    <div class="btn-row">
+      <a class="btn btn--primary btn--lg" href={BUILD_HREF} data-cta="ai-hero-build">Build Your MVP <span class="arrow" aria-hidden="true">→</span></a>
+      <a class="btn btn--lg" href={BOOK_HREF} data-cta="ai-hero-book">Book a Consultation</a>
+    </div>
+  </PageHero>
+
+  <AiNative link={false} />
+
+  <section class="section section--sunken" id="how-we-build" aria-labelledby="ship-title">
+    <div class="container">
+      <SectionHead label="/how a change ships" id="ship-title" title="A person approves the plan, then the result." align="split" lede="This is how a 30-day build stays fast without skipping the review." />
+      <ol class="ship">
+        {SHIP_STEPS.map((s, i) => (
+          <li class:list={['reveal', 'ship__step', `ship__step--${s.who.toLowerCase()}`]} style={`--delay:${i * 60}ms`}>
+            <span class="ship__who">{s.who}</span>
+            <h3>{s.title}</h3>
+            <p class="small muted">{s.body}</p>
+          </li>
+        ))}
+      </ol>
+    </div>
+  </section>
+
+  <section class="section section--line" id="agents" aria-labelledby="jobs-title">
+    <div class="container">
+      <SectionHead label="/agents in your business" id="jobs-title" title="Work you can hand over after launch." align="split" lede="These live in the portals around your app. Switch on the ones you need." />
+      <div class="grid grid-3">
+        {AGENT_JOBS.map((j, i) => (
+          <article class="card card--hover reveal" style={`--delay:${(i % 3) * 60}ms`}>
+            <div class="icon"><Icon name={j.icon} /></div>
+            <h3>{j.title}</h3>
+            <p class="small muted">{j.body}</p>
+            <p class="job__portal">{j.portal} portal</p>
+          </article>
+        ))}
+      </div>
+    </div>
+  </section>
+
+  <section class="section section--sunken" id="guardrails" aria-labelledby="guard-title">
+    <div class="container guard">
+      <SectionHead label="/guardrails" id="guard-title" title="Limits the server enforces." lede="These rules run in code, outside the model, so a prompt cannot change them." />
+      <dl class="guard__list">
+        {GUARDRAILS.map(([t, b]) => <div class="reveal"><dt>{t}</dt><dd class="muted">{b}</dd></div>)}
+      </dl>
+    </div>
+  </section>
+
+  <section class="section section--line" aria-labelledby="aifaq-title">
+    <div class="container">
+      <SectionHead label="/faq" id="aifaq-title" title="Fair questions about AI." />
+      <div class="faq">
+        {AI_FAQ.map(([q, a]) => <details class="reveal"><summary>{q}</summary><p class="muted">{a}</p></details>)}
+      </div>
+    </div>
+  </section>
+  <FinalCta source="ai" title="Put Agents to Work on Your Idea." body="Bring the idea. In 30 days you have an app, and the portals where agents can help you run it." />
+</Base>
+
+<style lang="scss">
+  @use '../styles/abstracts/mixins' as *;
+  .ship {
+    list-style: none; display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: var(--space-6) var(--space-4);
+    @include down($bp-lg) { grid-template-columns: minmax(0, 1fr); }
+  }
+  .ship__step {
+    --who: var(--color-text-muted); --who-text: var(--color-text-secondary);
+    padding-top: var(--space-4); border-top: 4px solid var(--who);
+    h3 { margin: var(--space-2) 0; }
+    p { margin: 0; max-width: 36rem; }
+    &--agent { --who: var(--color-violet); --who-text: var(--color-violet); }
+    &--person { --who: var(--color-accent); --who-text: var(--color-accent-text); }
+  }
+  .ship__who { font-size: var(--text-sm); font-weight: 600; color: var(--who-text); }
+  .job__portal { margin: var(--space-4) 0 0; font-family: var(--font-mono); font-size: var(--text-xs); color: var(--color-text-muted); }
+  .guard { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.4fr); gap: var(--space-8); align-items: start; @include down($bp-lg) { grid-template-columns: minmax(0, 1fr); gap: 0; } }
+  .guard__list {
+    margin: 0; border-top: 1px solid var(--color-border-strong);
+    div { display: grid; grid-template-columns: minmax(0, 13rem) minmax(0, 1fr); gap: var(--space-2) var(--space-6); padding: var(--space-5) 0; border-bottom: 1px solid var(--color-border-strong); @include down($bp-sm) { grid-template-columns: minmax(0, 1fr); } }
+    dt { font-weight: 600; }
+    dd { margin: 0; }
+  }
+</style>

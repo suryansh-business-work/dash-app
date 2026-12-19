@@ -45,7 +45,7 @@ const COUNTERS: [&str; 7] = [
     "sentAt",
 ];
 /// What cannot change once a campaign is launched or waits for approval.
-const LOCKED: [(&str, &str); 11] = [
+const LOCKED: [(&str, &str); 12] = [
     ("status", "status"),
     ("channel", "channel"),
     ("audience", "audience"),
@@ -53,6 +53,7 @@ const LOCKED: [(&str, &str); 11] = [
     ("preheader", "preview text"),
     ("bodyMode", "message format"),
     ("body", "message"),
+    ("design", "message"),
     ("template", "template"),
     ("params", "template values"),
     ("mediaUrl", "header media"),
@@ -319,7 +320,8 @@ pub async fn compose(
 ) -> ApiResult<Map<String, Value>> {
     let v = &campaign.values;
     let get = |k: &str| text(v, k).unwrap_or_default();
-    let who: Person = campaigns::person(contact, &organization(records, org).await?);
+    let own = crate::own_fields::own(records, org).await?;
+    let who: Person = campaigns::person(contact, &organization(records, org).await?, &own);
     let mut task = Map::new();
     task.insert("kind".into(), json!(get("channel")));
     task.insert("status".into(), json!("queued"));
@@ -588,7 +590,7 @@ pub async fn run(records: &Records, org: &str, origin: &str, now: i64) -> ApiRes
     let s = settings(records, org).await?;
     let docs: Vec<Document> = records
         .coll("campaigns")
-        .find(doc! { "orgId": org, "deletedAt": Bson::Null, "values.status": { "$in": ["scheduled", "active"] }, "values.launchedAt": { "$type": "string" } })
+        .find(doc! { "orgId": org, "deletedAt": Bson::Null, "values.channel": { "$in": campaigns::SENDS.to_vec() }, "values.status": { "$in": ["scheduled", "active"] }, "values.launchedAt": { "$type": "string" } })
         .sort(doc! { "values.launchedAt": 1 })
         .await?
         .try_collect()
@@ -599,6 +601,7 @@ pub async fn run(records: &Records, org: &str, origin: &str, now: i64) -> ApiRes
         }
     }
     cancel_waiting(records, org).await?;
+    crate::social_campaigns::finish(records, org, now).await?;
     sync(records, org).await
 }
 
@@ -1037,9 +1040,10 @@ pub fn guard(draft: &mut Draft) -> ApiResult<()> {
             ))),
         };
     }
-    if campaigns::SENDS.contains(&draft.text("channel"))
-        && matches!(draft.text("status"), "scheduled" | "pending-approval")
-    {
+    let sends = campaigns::SENDS.contains(&draft.text("channel"));
+    let social = draft.text("channel") == crate::social_campaigns::CHANNEL;
+    let status = draft.text("status");
+    if sends && status == "scheduled" || (sends || social) && status == "pending-approval" {
         return Err(refuse(
             "Launch this campaign, or send it for approval, on its page.",
         ));

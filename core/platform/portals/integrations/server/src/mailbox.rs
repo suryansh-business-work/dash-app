@@ -7,11 +7,11 @@
 
 use crate::Integrations;
 use crate::calls::logged;
-use crate::health::{TESTING, testing};
+use crate::health::tester;
 use crate::http::{Ctx, json_or_error, truncate};
 use crate::inbound::queue;
 use crate::oauth::{self, value_str};
-use crate::routes::{Ext, manager, opened};
+use crate::routes::{Ext, opened};
 use crate::store::{self, Conn, Status};
 use crate::webhooks::{expires, expiry};
 use axum::extract::{Path, State};
@@ -578,15 +578,7 @@ pub async fn sweep(ext: &Integrations, records: &Records) -> Result<(), String> 
         format!("config.{SETTING}"): "yes",
         "$or": [{ "mail.nextAt": { "$exists": false } }, { "mail.nextAt": { "$lte": DateTime::now() } }],
     };
-    let all: Vec<Document> = store::coll(&records.db)
-        .find(due)
-        .sort(doc! { "mail.nextAt": 1 })
-        .limit(200)
-        .await
-        .map_err(|e| e.to_string())?
-        .try_collect()
-        .await
-        .map_err(|e| e.to_string())?;
+    let all = store::waiting(&records.db, due, "mail.nextAt").await?;
     futures::stream::iter(all)
         .for_each_concurrent(AT_ONCE, |d| async move {
             let (org, id) = (
@@ -619,19 +611,12 @@ pub async fn by_hand(
             "Reading is off: edit the connection and switch on \"Read incoming email\".",
         ));
     }
-    if d.get_str("status") != Ok(Status::Connected.as_str())
-        || !d.get_bool("active").unwrap_or(true)
-    {
-        return Err(ApiError::bad_request(
-            "The connection is switched off or not working.",
-        ));
-    }
+    store::must_work(&d)?;
     let first = d
         .get_document("mail")
         .is_ok_and(|m| m.get_datetime("since").is_ok());
-    let told = one(ext, &state.records, org, id)
-        .await
-        .map_err(ApiError::bad_request)?;
+    let read = one(ext, &state.records, org, id).await;
+    let told = read.map_err(ApiError::bad_request)?;
     Ok(json!({ "told": told, "busy": told.is_none(), "started": !first }))
 }
 
@@ -641,8 +626,7 @@ async fn read_route(
     headers: HeaderMap,
     Path((org, id)): Path<(String, String)>,
 ) -> ApiResult<Json<Value>> {
-    manager(&state, &headers, &org).await?;
-    testing(&state, &headers, &org, TESTING)?;
+    tester(&state, &headers, &org).await?;
     Ok(Json(by_hand(&ext, &state, &org, &id).await?))
 }
 

@@ -1,6 +1,6 @@
 /** Short and external links: the list, a new link, a link's click statistics, and the click privacy settings. */
 import {
-  canManage, errorMessage, Form, formatDateTime, FormDialog, FormNumber, FormSelect, FormSubmit, FormSwitch, FormText, listQuery, moduleApi, notifySuccess, OpenRow, ScrollBox, SectionHeader, Stat, TrendChart, useApi, useDebounced, usePortal, useConfirm, useSchemaForm, withQuery, type PortalRecord,
+  canManage, errorMessage, Form, formatDateTime, FormDialog, FormNumber, FormSelect, FormSubmit, FormSwitch, FormText, listQuery, moduleApi, notifySuccess, OpenRow, qrSvg, ScrollBox, SectionHeader, Stat, TrendChart, useApi, useDebounced, usePortal, useConfirm, useSchemaForm, withQuery, type PortalRecord,
 } from '@dashapp/platform-ui';
 import Alert from '@mui/material/Alert';
 import Box from '@mui/material/Box';
@@ -28,7 +28,6 @@ import {
 } from './api.ts';
 import { choices, Empty, FormRecord, Loading, Problem, Status, useRun } from './common.tsx';
 import { Journeys } from './Journeys.tsx';
-import { qrSvg } from './qr.ts';
 import { linkSchema, MEDIUMS, policySchema, SOURCES } from './schemas.ts';
 
 const label = (options: Array<[string, string]>, v: unknown) => options.find(([k]) => k === v)?.[1] ?? str(v);
@@ -126,9 +125,9 @@ function LinkList({ kind, onOpen }: Readonly<{ kind: 'short' | 'external'; onOpe
 }
 
 /** A new link, or another destination and name for one in use: its short address never changes. */
-export function LinkDialog({ link, onClose, onDone }: Readonly<{ link?: PortalRecord; onClose: () => void; onDone: (shortUrl: string) => void }>) {
+export function LinkDialog({ link, start, onClose, onDone }: Readonly<{ link?: PortalRecord; start?: PortalRecord['values']; onClose: () => void; onDone: (shortUrl: string) => void }>) {
   const { org } = usePortal();
-  const old = (k: string) => str(link?.values[k]);
+  const old = (k: string) => str((link?.values ?? start)?.[k]);
   const form = useSchemaForm(linkSchema, {
     defaultValues: { label: old('label'), destination: old('destination'), channel: old('channel'), channelOther: old('channelOther'), medium: old('medium'), mediumOther: old('mediumOther'), campaign: old('campaign'), code: '',
       previewTitle: old('previewTitle'), previewDescription: old('previewDescription'), previewImage: old('previewImage'),
@@ -308,7 +307,7 @@ function LinkDetailView({ id, onBack }: Readonly<{ id: string; onBack: () => voi
 }
 
 /** The link as a QR code for print: made here in the browser and downloaded as a drawing that stays sharp at any size. */
-function QrDialog({ address, name, onClose }: Readonly<{ address: string; name: string; onClose: () => void }>) {
+export function QrDialog({ address, name, onClose }: Readonly<{ address: string; name: string; onClose: () => void }>) {
   const picture = `data:image/svg+xml;utf8,${encodeURIComponent(qrSvg(address))}`;
   return (
     <Dialog open onClose={onClose} aria-labelledby="qr-title">

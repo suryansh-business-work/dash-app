@@ -155,7 +155,7 @@ describe('Policies, more', () => {
     await userEvent.click(await screen.findByRole('button', { name: 'Record consent' }));
     await userEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Cancel' }));
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
-    await userEvent.click(screen.getByRole('button', { name: 'Record consent' }));
+    await userEvent.click(await screen.findByRole('button', { name: 'Record consent' }));
     const dialog = screen.getByRole('dialog');
     fireEvent.change(within(dialog).getByLabelText('Email'), { target: { value: 'a@x.com' } });
     fireEvent.change(within(dialog).getByLabelText('Signed as'), { target: { value: 'Asha' } });

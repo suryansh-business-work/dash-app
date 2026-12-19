@@ -244,6 +244,13 @@ impl<'a> Tx<'a> {
         Ok(res.matched_count > 0)
     }
 
+    /// Takes every document that matches out of one of the shop's own collections.
+    pub async fn remove(&mut self, coll: &str, filter: Document) -> ApiResult<()> {
+        let coll = self.coll(coll);
+        run!(self, coll.delete_many(filter.clone()))?;
+        Ok(())
+    }
+
     /// Tells others about a new record with `values` that differ from what is kept here: an email with a code in it.
     pub async fn announce(
         &mut self,

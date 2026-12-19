@@ -4,6 +4,7 @@
 
 use crate::money;
 use crate::orders::{Detail, Event};
+use crate::parcels::Kept;
 use crate::settings::Settings;
 use crate::tx::{Stored, Tx};
 use crate::util::{Values, opt, s};
@@ -289,7 +290,11 @@ pub async fn returned(
         ),
         "approved" => (
             "was approved",
-            "Your return was approved. Please send the goods back.",
+            if settings.shipping.on {
+                "Your return was approved. When a courier fetches the goods, we write to you with the day; else please send them back."
+            } else {
+                "Your return was approved. Please send the goods back."
+            },
         ),
         "rejected" => (
             "was not approved",
@@ -298,20 +303,80 @@ pub async fn returned(
         "received" => ("has arrived", "The goods you sent back have arrived."),
         _ => return Ok(()),
     };
-    let mut letter = Letter {
-        kind: "return",
+    let letter = Letter {
         subject: format!("Your return {number} {what}"),
-        name: s(v, "customerName").to_owned(),
         lines: vec![line.into(), format!("It belongs to your order {order}.")],
+        ..about_return(tx, settings, r)
+    };
+    letter.send(tx, settings, &to).await
+}
+
+/// What every letter about a return has.
+fn about_return(tx: &Tx<'_>, settings: &Settings, r: &Stored) -> Letter {
+    let v = r.values();
+    let path = format!("/track?order={}", link_part(s(v, "orderNumber")));
+    Letter {
+        kind: "return",
+        name: s(v, "customerName").to_owned(),
         rows: vec![(s(v, "items").to_owned(), String::new())],
         order: opt(v, "order").map(str::to_owned),
+        button: settings
+            .page
+            .on
+            .then(|| ("See your order", page_url(tx.org, &path))),
+        ..Letter::default()
+    }
+}
+
+/// Tells the customer that a courier fetches their return.
+pub async fn fetched(tx: &mut Tx<'_>, settings: &Settings, r: &Stored, p: &Kept) -> ApiResult<()> {
+    let v = r.values();
+    let Some(to) = opt(v, "email").filter(|_| settings.page.emails) else {
+        return Ok(());
+    };
+    let to = to.to_owned();
+    let mut lines = vec![format!(
+        "{} fetches the goods of your return. Please pack them and have them ready.",
+        if p.courier.is_empty() {
+            "A courier"
+        } else {
+            &p.courier
+        }
+    )];
+    for (label, text) in [("Fetched on", &p.pickup_at), ("Tracking number", &p.awb)] {
+        if !text.is_empty() {
+            // A day is enough: couriers keep no hour.
+            let text = text.split('T').next().unwrap_or(text);
+            lines.push(format!("{label}: {text}"));
+        }
+    }
+    let letter = Letter {
+        subject: format!("A courier fetches your return {}", s(v, "number")),
+        lines,
+        ..about_return(tx, settings, r)
+    };
+    letter.send(tx, settings, &to).await
+}
+
+/// Tells the shop's team what happened at `path` of this portal.
+pub async fn desk(
+    tx: &mut Tx<'_>,
+    settings: &Settings,
+    subject: String,
+    lines: Vec<String>,
+    path: &str,
+) -> ApiResult<()> {
+    let letter = Letter {
+        kind: "team",
+        subject,
+        lines,
+        button: Some((
+            "Open it",
+            format!("{}/o/{}/{path}", portal_url("ecomm"), tx.org),
+        )),
         ..Letter::default()
     };
-    if settings.page.on {
-        let path = format!("/track?order={}", link_part(order));
-        letter.button = Some(("See your order", page_url(tx.org, &path)));
-    }
-    letter.send(tx, settings, &to).await
+    letter.send(tx, settings, &settings.page.team_email).await
 }
 
 /// Tells the shop's team what a shopper did.

@@ -646,6 +646,22 @@ pub async fn download(
     Ok(res)
 }
 
+/// A stored file of the organization, whole: for small ones (a logo), never to answer a download.
+pub async fn bytes(db: &Database, org: &str, id: &str) -> ApiResult<Option<(FileMeta, Vec<u8>)>> {
+    let id = id.to_owned();
+    let Some(meta) = lookup(db, org, std::slice::from_ref(&id))
+        .await?
+        .remove(&id)
+    else {
+        return Ok(None);
+    };
+    let mut out = Vec::new();
+    let mut reader = bucket(db).open_download_stream(Bson::String(id)).await?;
+    let read = reader.read_to_end(&mut out).await;
+    read.map_err(|e| ApiError::internal(&e))?;
+    Ok(Some((meta, out)))
+}
+
 /// Bytes made just now (a PDF) as a file to save. Never cached: the next one may say something else.
 pub fn made(name: &str, mime: &str, bytes: Vec<u8>) -> Response {
     let value = |v: &str| {

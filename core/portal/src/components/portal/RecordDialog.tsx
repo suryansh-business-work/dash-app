@@ -1,28 +1,26 @@
-import { zodResolver } from '@hookform/resolvers/zod';
 import { Alert, Box, Button, Dialog, DialogActions, DialogContent, DialogTitle, Typography } from '@mui/material';
 import { useState } from 'react';
 import { Controller, useForm } from 'react-hook-form';
-import type { z } from 'zod';
-import { buildRecordSchema } from '../../../server/portals/recordSchema.ts';
 import type { ModuleDef } from '../../../server/portals/types.ts';
-import { api, ApiError } from '../../api.ts';
+import { api } from '../../api.ts';
 import { formatDateTime } from '../../dates.tsx';
+import { checkWith } from '../../forms/check.ts';
+import { recordForm } from '../../forms/record.ts';
+import { fieldErrors } from '../login/submitError.ts';
 import { initialFormValues, type FormValues, type RecordView, type SecretView } from './api.ts';
 import { FieldInput } from './FieldInput.tsx';
 
 type Props = Readonly<{ module: ModuleDef; basePath: string; record: RecordView | null; onSaved: (record: RecordView) => void; onClose: () => void }>;
 
-/** Create or edit a record. The form is built from the module's fields and validated with the server's own schema. */
+/** Create or edit a record. The form is built from the module's fields and checked with the server's own rules. */
 export function RecordDialog({ module, basePath, record, onSaved, onClose }: Props) {
-  const mode = record ? 'update' : 'create';
-  const schema = buildRecordSchema(module.fields, mode) as unknown as z.ZodType<FormValues, FormValues>;
   const [status, setStatus] = useState<string | null>(null);
   const { control, handleSubmit, setError, formState: { errors, isSubmitting, isDirty } } = useForm<FormValues>({
-    resolver: zodResolver(schema),
+    resolver: checkWith(recordForm(module.fields, record ? 'update' : 'create')),
     defaultValues: initialFormValues(module.fields, record),
   });
 
-  // `values` are already normalized by the shared schema; the server validates them again.
+  // `values` are already normalized by the shared rules; the server validates them again.
   const save = handleSubmit(async (values) => {
     setStatus(null);
     try {
@@ -31,9 +29,7 @@ export function RecordDialog({ module, basePath, record, onSaved, onClose }: Pro
         : await api<RecordView>(basePath, { method: 'POST', body: { values } });
       onSaved(saved);
     } catch (error) {
-      if (error instanceof ApiError && Object.keys(error.fields).length > 0) {
-        for (const [field, message] of Object.entries(error.fields)) setError(field, { message });
-      } else setStatus(error instanceof Error ? error.message : 'Save failed');
+      if (!fieldErrors(error, module.fields.map((field) => field.key), setError)) setStatus(error instanceof Error ? error.message : 'Save failed');
     }
   });
 
@@ -48,7 +44,7 @@ export function RecordDialog({ module, basePath, record, onSaved, onClose }: Pro
                 <Controller
                   name={field.key} control={control}
                   render={({ field: input }) => (
-                    <FieldInput field={field} value={input.value} onChange={input.onChange} error={errors[field.key]?.message}
+                    <FieldInput field={field} inputRef={input.ref} value={input.value} onChange={input.onChange} error={errors[field.key]?.message}
                       saved={field.type === 'secret' ? (record?.values[field.key] as SecretView | undefined) : undefined} />
                   )}
                 />

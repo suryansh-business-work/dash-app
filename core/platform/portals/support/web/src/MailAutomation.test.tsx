@@ -3,7 +3,7 @@ import { mockApi, record, renderPage } from '@dashapp/platform-ui/testing';
 import { cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it } from 'vitest';
-import { agent, API, M, owner, page } from './fixtures.ts';
+import { agent, API, definition, M, owner, rows, T } from './fixtures.ts';
 import { MailAutomation } from './MailAutomation.tsx';
 
 const mailbox = record(
@@ -13,8 +13,8 @@ const mailbox = record(
 
 describe('Mail automation', () => {
   it('shows members the mailboxes without changing them', async () => {
-    mockApi({ [`GET ${M('mailboxes')}`]: page([mailbox]) });
-    renderPage(<MailAutomation title="Mail automation" />, { session: agent });
+    mockApi({ [T('mailboxes')]: rows([mailbox]) });
+    renderPage(<MailAutomation title="Mail automation" />, { session: agent, definition });
     expect(await screen.findByText('help@acme.com')).toBeInTheDocument();
     expect(screen.getByText('24–48 hours')).toBeInTheDocument();
     expect(screen.getByText('Only owners and admins change mail automation.')).toBeInTheDocument();
@@ -23,9 +23,9 @@ describe('Mail automation', () => {
   });
 
   it('adds a mailbox', async () => {
-    const api = mockApi({ [`GET ${M('mailboxes')}`]: page([]), [`POST ${M('mailboxes')}`]: mailbox });
-    renderPage(<MailAutomation title="Mail automation" />, { session: owner });
-    expect(await screen.findByText('No support mailboxes yet.')).toBeInTheDocument();
+    const api = mockApi({ [T('mailboxes')]: rows([]), [`POST ${M('mailboxes')}`]: mailbox });
+    renderPage(<MailAutomation title="Mail automation" />, { session: owner, definition });
+    expect(await screen.findByText('No support mailboxes match.')).toBeInTheDocument();
     await userEvent.click(screen.getByRole('button', { name: 'Add mailbox' }));
     const dialog = screen.getByRole('dialog');
     await userEvent.type(within(dialog).getByLabelText('Mailbox address'), 'help');
@@ -39,11 +39,11 @@ describe('Mail automation', () => {
 
   it('walks the rule: the reference is required, the preview renders, the times are checked', async () => {
     const api = mockApi({
-      [`GET ${M('mailboxes')}`]: page([mailbox]),
+      [T('mailboxes')]: rows([mailbox]),
       [`POST ${API}/mail/preview`]: { text: 'Hi Asha, we logged ST-PREVIEW.', byAi: false, note: 'AI is not connected, so this is your own message.' },
       [`PUT ${API}/mailboxes/mb1/rule`]: { mailbox },
     });
-    renderPage(<MailAutomation title="Mail automation" />, { session: owner });
+    renderPage(<MailAutomation title="Mail automation" />, { session: owner, definition });
     await userEvent.click(await screen.findByRole('button', { name: 'Change rule' }));
     await userEvent.click(screen.getByLabelText('Answer new emails automatically'));
     await userEvent.click(screen.getByLabelText('Take the emails of the connected inbox'));
@@ -74,8 +74,8 @@ describe('Mail automation', () => {
 
   it('shows a paused mailbox with its name, last email and default reply time', async () => {
     const paused = record({ mailbox: 'ops@acme.com', displayName: 'Ops', active: false, ticketType: 'other', lastReceivedAt: '2026-12-10T10:00:00Z' }, { id: 'mb2' });
-    mockApi({ [`GET ${M('mailboxes')}`]: page([paused]) });
-    renderPage(<MailAutomation title="Mail automation" />, { session: owner });
+    mockApi({ [T('mailboxes')]: rows([paused]) });
+    renderPage(<MailAutomation title="Mail automation" />, { session: owner, definition });
     const row = (await screen.findByText('ops@acme.com (Ops)')).closest('tr')!;
     expect(within(row).getByText('—')).toBeInTheDocument();
     expect(within(row).getByText('24–48 hours')).toBeInTheDocument();
@@ -92,32 +92,32 @@ describe('Mail automation', () => {
 
   it('says which mailboxes read a connected inbox, what went wrong, and which inboxes nobody takes', async () => {
     const reading = record({ ...mailbox.values, fromInbox: true, lastError: 'An email from asha@example.com opened no ticket: Down' }, { id: 'mb1' });
-    const inboxes = [{ mailbox: 'help@acme.com', taken: true, lastAt: '2026-12-10T10:00:00Z' }, { mailbox: 'sales@acme.com', taken: false, lastAt: '2026-12-10T10:00:00Z' }];
+    const inboxes = [{ mailbox: 'help@acme.com', taken: true, lastAt: '2026-12-10T10:00:00Z', state: 'connected', why: null }, { mailbox: 'sales@acme.com', taken: false, lastAt: '2026-12-10T10:00:00Z', state: 'connected', why: null }];
     const used = { mailbox: 'mb1', since: '2026-12-10T10:00:00Z', lastUsedAt: null };
-    mockApi({ [`GET ${M('mailboxes')}`]: page([reading]), [`GET ${API}/mail/addresses`]: { items: [used], inboxes } });
-    const { unmount } = renderPage(<MailAutomation title="Mail automation" />, { session: owner });
+    mockApi({ [T('mailboxes')]: rows([reading]), [`GET ${API}/mail/addresses`]: { items: [used], inboxes } });
+    const { unmount } = renderPage(<MailAutomation title="Mail automation" />, { session: owner, definition });
     expect(await screen.findByText(/^Integrations reads sales@acme\.com, and/)).toBeInTheDocument();
     expect(screen.getByText('Connected inbox, In use')).toBeInTheDocument();
     expect(screen.getByText(/opened no ticket: Down/)).toBeInTheDocument();
     unmount();
-    renderPage(<MailAutomation title="Mail automation" />, { session: agent });
+    renderPage(<MailAutomation title="Mail automation" />, { session: agent, definition });
     expect(await screen.findByText('Connected inbox, In use')).toBeInTheDocument();
     expect(screen.queryByText(/^Integrations reads/)).not.toBeInTheDocument();
   });
 
   it('shows when the mailboxes cannot be loaded', async () => {
-    mockApi({ [`GET ${M('mailboxes')}`]: { status: 500, body: { error: 'Mailboxes are down' } } });
-    renderPage(<MailAutomation title="Mail automation" />, { session: owner });
+    mockApi({ [T('mailboxes')]: { status: 500, body: { error: 'Mailboxes are down' } } });
+    renderPage(<MailAutomation title="Mail automation" />, { session: owner, definition });
     expect(await screen.findByText('Mailboxes are down')).toBeInTheDocument();
   });
 
   it('adds a mailbox with a display name, or closes on Cancel', async () => {
-    const api = mockApi({ [`GET ${M('mailboxes')}`]: page([]), [`POST ${M('mailboxes')}`]: mailbox });
-    renderPage(<MailAutomation title="Mail automation" />, { session: owner });
+    const api = mockApi({ [T('mailboxes')]: rows([]), [`POST ${M('mailboxes')}`]: mailbox });
+    renderPage(<MailAutomation title="Mail automation" />, { session: owner, definition });
     await userEvent.click(await screen.findByRole('button', { name: 'Add mailbox' }));
     await userEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Cancel' }));
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
-    await userEvent.click(screen.getByRole('button', { name: 'Add mailbox' }));
+    await userEvent.click(await screen.findByRole('button', { name: 'Add mailbox' }));
     const dialog = screen.getByRole('dialog');
     fireEvent.change(within(dialog).getByLabelText('Mailbox address'), { target: { value: ' help@acme.com ' } });
     fireEvent.change(within(dialog).getByLabelText('Display name'), { target: { value: ' Help desk ' } });
@@ -130,11 +130,11 @@ describe('Mail automation', () => {
     const fresh = record({ mailbox: 'new@acme.com', slaMinHours: 0, slaMaxHours: 0 }, { id: 'mb3', version: 1 });
     let previews = 0;
     const api = mockApi({
-      [`GET ${M('mailboxes')}`]: page([fresh]),
+      [T('mailboxes')]: rows([fresh]),
       [`POST ${API}/mail/preview`]: () => (++previews === 1 ? { status: 503, body: { error: 'Preview is unavailable' } } : { text: 'Hello there, ST-1', byAi: true }),
       [`PUT ${API}/mailboxes/mb3/rule`]: { status: 422, body: { error: 'Check the highlighted fields.', fields: { slaMinHours: 'Too short for this plan' } } },
     });
-    renderPage(<MailAutomation title="Mail automation" />, { session: owner });
+    renderPage(<MailAutomation title="Mail automation" />, { session: owner, definition });
     await userEvent.click(await screen.findByRole('button', { name: 'Change rule' }));
     expect(screen.getByLabelText('Answer new emails automatically')).toBeChecked();
     expect(screen.getByText('A support ticket')).toBeInTheDocument();
@@ -160,10 +160,10 @@ describe('Mail automation', () => {
 
   it('keeps the rule open when the network fails, and leaves it on Cancel', async () => {
     mockApi({
-      [`GET ${M('mailboxes')}`]: page([mailbox]),
+      [T('mailboxes')]: rows([mailbox]),
       [`PUT ${API}/mailboxes/mb1/rule`]: () => { throw new TypeError('Failed to fetch'); },
     });
-    renderPage(<MailAutomation title="Mail automation" />, { session: owner });
+    renderPage(<MailAutomation title="Mail automation" />, { session: owner, definition });
     await userEvent.click(await screen.findByRole('button', { name: 'Change rule' }));
     await userEvent.click(screen.getByRole('button', { name: 'Next' }));
     await userEvent.click(screen.getByRole('button', { name: 'Next' }));
@@ -177,8 +177,8 @@ describe('Mail automation', () => {
   it('lists the latest emails with what became of each', async () => {
     const thread = { fromName: null, fromEmail: null, subject: null, mailbox: 'help@acme.com', reference: null, byAi: false, reply: 'sent', at: '2026-12-10T10:00:00Z', ticket: null, problem: null, status: null };
     const THREADS = `GET ${API}/mail/threads`;
-    const api = mockApi({ [`GET ${M('mailboxes')}`]: page([mailbox]), [THREADS]: { status: 500, body: { error: 'Emails are down' } } });
-    renderPage(<MailAutomation title="Mail automation" />, { session: agent });
+    const api = mockApi({ [T('mailboxes')]: rows([mailbox]), [THREADS]: { status: 500, body: { error: 'Emails are down' } } });
+    renderPage(<MailAutomation title="Mail automation" />, { session: agent, definition });
     expect(await screen.findByText('Emails are down')).toBeInTheDocument();
     api.set(THREADS, { items: [] });
     await userEvent.click(screen.getByRole('button', { name: 'Try again' }));
@@ -192,7 +192,7 @@ describe('Mail automation', () => {
         { ...thread, id: 'o4' },
       ],
     });
-    renderPage(<MailAutomation title="Mail automation" />, { session: agent });
+    renderPage(<MailAutomation title="Mail automation" />, { session: agent, definition });
     const table = await screen.findByRole('table', { name: 'Latest emails' });
     const line = within(table).getAllByRole('row');
     expect(within(line[1]!).getByRole('link', { name: 'ST-ABC123' })).toHaveAttribute('href', '/o/acme/tickets?ticket=t1');

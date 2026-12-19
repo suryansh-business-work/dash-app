@@ -17,13 +17,30 @@ describe('Users', () => {
   it('searches people and opens a profile', async () => {
     const api = mockApi({ [`GET ${API}/users`]: users, [`GET ${API}/users/u-1`]: profile, [`GET ${API}/event-list`]: eventList([listed()]) });
     show(<Users title="Users" />);
-    await userEvent.type(screen.getByLabelText('Find a person by id'), 'u-');
+    await userEvent.type(screen.getByLabelText('Find a person'), 'u-');
     await waitFor(() => expect(api.calls.at(-1)?.query.get('q')).toBe('u-'));
     await userEvent.click(await screen.findByRole('button', { name: 'u-1' }));
     const dialog = await screen.findByRole('dialog');
     expect(await within(dialog).findByText('purchase')).toBeInTheDocument();
     expect(within(dialog).getByText('India')).toBeInTheDocument();
     expect(api.to(`GET ${API}/users/u-1`)[0]?.query.has('offset')).toBe(true);
+  });
+
+  it('shows who somebody is when the organization keeps names', async () => {
+    const known = { name: 'Asha Rao', email: 'asha@shop.test', phone: '' };
+    mockApi({
+      [`GET ${API}/users`]: { ...users, total: 2, users: [{ ...users.users[0]!, known }, { ...users.users[0]!, actor: 'u-2', known: { name: '', email: 'b@shop.test', phone: '+91 98765 43210' } }] },
+      [`GET ${API}/users/u-1`]: { ...profile, known },
+      [`GET ${API}/event-list`]: eventList([]),
+    });
+    show(<Users title="Users" />);
+    expect(await screen.findByText('u-1 · asha@shop.test')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'u-2' })).toBeInTheDocument();
+    expect(screen.getByText('b@shop.test · +91 98765 43210')).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: 'Asha Rao' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Asha Rao' });
+    expect(within(dialog).getByText('asha@shop.test')).toBeInTheDocument();
+    expect(within(dialog).getByText('u-1')).toBeInTheDocument();
   });
 
   it('says when nobody matches', async () => {
@@ -53,7 +70,7 @@ describe('Users', () => {
   it('says when nobody matches a search', async () => {
     const api = mockApi({ [`GET ${API}/users`]: { ...users, total: 0, users: [] } });
     show(<Users title="Users" />);
-    await userEvent.type(screen.getByLabelText('Find a person by id'), 'zz');
+    await userEvent.type(screen.getByLabelText('Find a person'), 'zz');
     expect(await screen.findByText('Nobody matches.')).toBeInTheDocument();
     expect(api.calls.at(-1)?.query.get('q')).toBe('zz');
   });

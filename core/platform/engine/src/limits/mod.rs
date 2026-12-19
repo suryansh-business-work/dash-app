@@ -260,7 +260,7 @@ async fn tell(records: &Records, org: &str, b: &Breach, now: i64) -> mongodb::er
 fn pattern(path: &str) -> String {
     let mut parts: Vec<&str> = path.split('/').collect();
     for i in 1..parts.len() {
-        let after_link = matches!(parts[i - 1], "t" | "attachment" | "unsubscribe");
+        let after_link = matches!(parts[i - 1], "t" | "shared" | "attachment" | "unsubscribe");
         let id = parts[i].len() >= 12 && parts[i].bytes().any(|b| b.is_ascii_digit());
         if !parts[i].is_empty() && (after_link || id || parts[i].len() > 40) {
             parts[i] = ":id";

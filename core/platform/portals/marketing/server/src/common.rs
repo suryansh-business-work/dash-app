@@ -88,6 +88,24 @@ pub async fn live(records: &Records, org: &str, module: &str, id: &str) -> ApiRe
         .ok_or_else(|| ApiError::not_found("That record no longer exists."))
 }
 
+/// The records somebody picked, 1 to `most`, all of this organization and still there.
+pub async fn picked(
+    records: &Records,
+    org: &str,
+    module: &str,
+    ids: &[String],
+    most: usize,
+) -> ApiResult<Vec<RecordView>> {
+    if ids.is_empty() || ids.len() > most {
+        return Err(refuse(format!("Pick 1 to {most} of them.")));
+    }
+    let mut out = Vec::new();
+    for id in ids {
+        out.push(live(records, org, module, id).await?);
+    }
+    Ok(out)
+}
+
 /// Tells the other portals something that is no record change of this portal.
 pub async fn tell(
     records: &Records,
@@ -215,6 +233,17 @@ pub async fn log_run(
     if let Err(e) = db.collection::<Document>(RUNS).insert_one(run).await {
         tracing::warn!(error = %e, "could not log a run");
     }
+}
+
+/// What the organization calls itself.
+pub async fn business(records: &Records, org: &str) -> ApiResult<String> {
+    let d = records
+        .db
+        .collection::<Document>(portal_engine::tenancy::ORGS)
+        .find_one(doc! { "_id": org })
+        .await?;
+    let name = d.and_then(|d| d.get_str("name").ok().map(str::to_owned));
+    Ok(name.unwrap_or_else(|| org.to_owned()))
 }
 
 /// The address of whoever acts, for an email field; nothing for an AI client (`mcp@marketing`).

@@ -1,12 +1,14 @@
 //! The portal over its real API: the engine's harness with a throwaway database, events sent by hand and the
 //! background work run on demand.
 
+mod agent;
 mod drawn;
 mod people;
 mod running;
 mod starts;
 mod thinking;
 mod tools;
+mod trust;
 mod waits;
 
 use crate::Workflows;

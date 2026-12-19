@@ -14,8 +14,11 @@ organization's rules. The tools themselves live in each portal, at `https://<por
 | Connected apps | Apps people allowed: whose, which portal, read or change, last used, Stop. Own for everybody, all for owners and admins |
 | Personal tokens | Tokens for scripts: name, portals, read or change, 7 to 365 days. Shown once |
 | Tools | Every tool of every portal the person may open: search, parameters, reads / changes data / asks first, who may use it, an example call |
+| Ready-made prompts | Prompts to copy into an AI app, with blanks to fill in: nine that come with the portal, and the organization's own |
+| Own prompts | The organization's prompts (module `prompts`): members read, owners and admins write. `{{value}}` is a blank, `{{value|fallback}}` one with a usual answer |
+| Coverage | For owners and admins: what each portal's tools can do and which portals have none |
 | Calls | Each call: when, who, app, portal, tool, result, time, the reason the app gave. Kept 180 days |
-| Settings | The organization's rules. Everybody reads them, owners and admins change them |
+| Settings | The organization's rules, and the prices of AI models that the cost of calls is worked out with. Everybody reads them, owners and admins change them |
 
 Two pages stand outside the portal (`web/src/main.tsx`): `/authorize`, where an app asks for permission, and `/guide`,
 the public page on how to connect an app.
@@ -60,6 +63,10 @@ use a personal token).
 | `GET`, `PUT /api/o/:org/mcp/settings` | member reads, owners and admins change | the rules; `version` guards against overwriting (409 `{ current }`) |
 | `GET /api/o/:org/mcp/tools` | member | the tools of the portals the person may open |
 | `GET /api/o/:org/mcp/calls`, `GET …/mcp/usage?days=` | member (own), owners and admins (all) | the log and its figures |
+| `GET /api/o/:org/mcp/prompts` | member | the built-in prompts and the organization's own, each cut into text and blanks |
+| `GET /api/o/:org/mcp/coverage` | owners and admins | what the tools of each portal cover |
+| `GET`, `PUT /api/o/:org/mcp/prices` | member reads, owners and admins change | the prices; `version` guards against overwriting (409 `{ current }`) |
+| `/api/o/:org/m/prompts` | member reads, owners and admins write | the organization's own prompts |
 | `GET /api/oauth/request`, `POST /api/oauth/decision` | signed-in person | what `/authorize` shows, and the answer |
 | `POST /api/oauth/register`, `/token`, `/revoke` | AI apps | OAuth |
 
@@ -69,13 +76,14 @@ use a personal token).
 | --- | --- | --- |
 | `mcp.access.snapshot` | out, to every portal | the public key, connections (hashes only) and rules; changes at once, everything again every 6 hours |
 | `mcp.tool-requests.created` | out | asks every portal to tell its tools |
-| `mcp.settings.updated`, `mcp.connections.*` | out | for the Logs portal |
+| `mcp.settings.updated`, `mcp.prices.updated`, `mcp.connections.*` | out | for the Logs portal |
 | `<portal>.mcp-tools.snapshot` | in | a portal's tools |
-| `<portal>.mcp-calls.created` | in | one call: who, app, tool, result, time. Never its arguments or its answer |
+| `<portal>.mcp-calls.created` | in | one call: who, app, tool, result, time. Never its arguments or its answer; `askedChars` and `answerChars` (only their lengths) are kept when a portal tells them, and give the estimated tokens and cost. The engine does not send them yet, so no cost shows until it does |
 
 ## MCP tools
 
-`list_ai_connections`, `ai_usage`, `list_ai_calls`, `search_ai_tools`, `get_ai_rules` read; `end_ai_connection` ends a
+`list_ai_connections`, `ai_usage`, `list_ai_calls`, `search_ai_tools`, `get_ai_rules`, `list_ai_prompts`, `get_ai_prompt` read,
+and `ai_tool_coverage` for owners and admins; `end_ai_connection` ends a
 connection (needs a reason and a yes). Each person gets the same rows as on the pages.
 
 ## Tests

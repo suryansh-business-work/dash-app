@@ -1,10 +1,11 @@
-import { Card, DataTable, SectionHeader, Stat, TrendChart, usePortal, useApi, type DataColumn } from '@dashapp/platform-ui';
+import { Card, DataTable, SectionHeader, Stat, usePortal, useApi, type DataColumn } from '@dashapp/platform-ui';
 import Box from '@mui/material/Box';
 import Stack from '@mui/material/Stack';
 import Typography from '@mui/material/Typography';
 import { useState } from 'react';
 import { analyticsApi, type TimeSpentAnswer, type TimeSpentUser } from './api.ts';
 import { formatDuration, personLabel } from './format.ts';
+import { PageChart } from './PageChart.tsx';
 import { PeriodBar, usePeriod } from './Period.tsx';
 import { Profile } from './Person.tsx';
 import { grid, halves, Loaded } from './Shared.tsx';
@@ -52,10 +53,10 @@ export function TimeSpent({ title }: Readonly<{ title: string }>) {
               <Stat label="Average session" value={formatDuration(t.avgSessionMs)} hint={t.avgDaysActive === null ? undefined : `Active ${t.avgDaysActive} days on average`} />
             </Box>
             <Box sx={halves}>
-              <TrendChart title="Time in the apps (minutes)" labels={t.buckets} series={[{ key: 'total', label: 'Total', data: minutes(t.totalSeries) }]} />
-              <TrendChart title="Daily time per person (minutes)" labels={t.buckets} series={[{ key: 'avg', label: 'Per person', data: minutes(t.avgDailySeries) }]} />
-              <TrendChart title="People by daily time" type="bar" axis="category" labels={t.dailyBands.map((b) => BANDS[b.key] ?? b.key)} series={[{ key: 'days', label: 'Person-days', data: t.dailyBands.map((b) => b.count) }]} />
-              <TrendChart title="Time by platform (minutes)" type="doughnut" axis="category" labels={t.platforms.map((p) => p.key || 'Not given')} series={[{ key: 'p', label: 'Minutes', data: minutes(t.platforms.map((p) => p.timeMs)) }]} />
+              <PageChart title="Time in the apps (minutes)" labels={t.buckets} series={[{ key: 'total', label: 'Total', data: minutes(t.totalSeries) }]} />
+              <PageChart title="Daily time per person (minutes)" labels={t.buckets} series={[{ key: 'avg', label: 'Per person', data: minutes(t.avgDailySeries) }]} />
+              <PageChart title="People by daily time" type="bar" axis="category" labels={t.dailyBands.map((b) => BANDS[b.key] ?? b.key)} series={[{ key: 'days', label: 'Person-days', data: t.dailyBands.map((b) => b.count) }]} />
+              <PageChart title="Time by platform (minutes)" type="doughnut" axis="category" labels={t.platforms.map((p) => p.key || 'Not given')} series={[{ key: 'p', label: 'Minutes', data: minutes(t.platforms.map((p) => p.timeMs)) }]} />
             </Box>
             <Card title="People who spent the most time">
               <DataTable<TimeSpentUser>

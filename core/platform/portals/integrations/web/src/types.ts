@@ -45,7 +45,7 @@ export type ProviderField = {
 
 /** What a provider can do besides sending: take incoming messages, report deliveries, list templates, tell its credit or calls, check codes, show its
  * Slack workspace, WhatsApp number or models, price messages and parcels, read an inbox, and say what became of one when asked. */
-export type Ability = 'messages' | 'reports' | 'templates' | 'balance' | 'records' | 'code' | 'slack' | 'number' | 'costs' | 'status' | 'models' | 'rates' | 'mail';
+export type Ability = 'messages' | 'reports' | 'templates' | 'balance' | 'records' | 'code' | 'slack' | 'number' | 'costs' | 'status' | 'models' | 'rates' | 'mail' | 'social' | 'hooks';
 
 export type Provider = {
   id: string;
@@ -85,6 +85,7 @@ export type Connection = {
   templates?: { count: number; at: number | null; error: string | null } | null;
   /** How its inbox was last read; nothing while reading is off. */
   mail?: { at: number | null; told: number | null; error: string | null } | null;
+  social?: { at: number | null; told: number | null; error: string | null } | null;
   isDefault: boolean;
   /** Switched off, nothing sends through it, even as the default. */
   active: boolean;
@@ -152,7 +153,7 @@ export type WebhookEntry = {
   /** How often the provider posted the same thing. */
   times: number;
   replays: number;
-  items: { what: 'message' | 'report' | 'payment'; reference: string; state: string; who: string }[];
+  items: { what: 'message' | 'report' | 'payment' | 'comment' | 'mention' | 'account'; reference: string; state: string; who: string }[];
   replayable: boolean;
 };
 

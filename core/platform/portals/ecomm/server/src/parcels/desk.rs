@@ -6,7 +6,7 @@ use super::{Act, Book, COLL, PATIENCE, Parcel, act, ask_prices, book, kept};
 use crate::orders::{self, MODULE};
 use crate::own::{self, Find, rows, whole};
 use crate::tx::Stored;
-use crate::util::{now_ms, s};
+use crate::util::now_ms;
 use mongodb::bson::{Bson, Document, doc};
 use portal_engine::error::{ApiError, ApiResult};
 use portal_engine::records::{Actor, Records};
@@ -56,7 +56,9 @@ fn waiting(org: &str) -> Vec<Document> {
             { "status": "asked", "waiting.at": { "$lt": late } },
             { "status": "booked", "since": { "$lt": now_ms() - FETCHED } },
         ] } },
-        doc! { "$lookup": { "from": MODULE, "localField": "_id", "foreignField": "_id", "as": "order" } },
+        // The first parcels were kept before an order could have more of them.
+        doc! { "$set": { "orderId": { "$ifNull": ["$orderId", "$_id"] } } },
+        doc! { "$lookup": { "from": MODULE, "localField": "orderId", "foreignField": "_id", "as": "order" } },
         doc! { "$unwind": "$order" },
         doc! { "$set": { "case": case } },
         // What was cancelled or sent another way needs no courier any more.
@@ -111,7 +113,7 @@ fn row(mut found: Document) -> ApiResult<Value> {
         _ => Document::new(),
     });
     let case = found.get_str("case").unwrap_or_default().to_owned();
-    let p: Parcel = own::read(found)?;
+    let p = Parcel::read(found)?;
     let v = o.values();
     let late = p.status == "asked" || (p.waiting.is_some() && p.waits(PATIENCE).is_none());
     let error = if late {
@@ -120,14 +122,14 @@ fn row(mut found: Document) -> ApiResult<Value> {
         p.error.as_str()
     };
     Ok(json!({
-        "id": o.id(), "number": p.number, "customerName": v["customerName"], "phone": v["phone"], "city": v["city"],
+        "id": p.id, "order": o.id(), "n": p.n, "number": p.number, "customerName": v["customerName"], "phone": v["phone"], "city": v["city"],
         "total": v["total"], "payOnDelivery": v["payOnDelivery"], "orderStatus": v["status"],
         "case": case, "status": p.status, "text": p.text, "error": error, "courier": p.courier, "awb": p.awb,
         "trackingUrl": p.tracking_url, "since": p.since, "waiting": p.waits(PATIENCE),
     }))
 }
 
-/// One answer per order: what was done, or why not.
+/// One answer per parcel: what was done, or why not.
 async fn each(
     records: &Records,
     org: &str,
@@ -137,45 +139,68 @@ async fn each(
 ) -> ApiResult<Vec<Value>> {
     let mut out = Vec::new();
     for id in ids {
-        let number = match orders::find(records, org, id).await {
-            Ok(o) => s(o.values(), "number").to_owned(),
-            Err(_) => String::new(),
-        };
-        let mut line = json!({ "id": id, "number": number, "ok": true });
-        let done = if label {
-            label_of(records, org, id, actor).await
-        } else {
-            send(records, org, id, actor).await
-        };
-        match done {
-            Ok(more) => line["done"] = more,
+        let o = match orders::find(records, org, id).await {
+            Ok(o) => o,
             Err(e) if e.status.is_server_error() => return Err(e),
-            Err(e) => (line["ok"], line["error"]) = (json!(false), json!(e.message)),
+            Err(e) => {
+                out.push(
+                    json!({ "id": id, "n": 1, "number": "", "ok": false, "error": e.message }),
+                );
+                continue;
+            }
+        };
+        let mut all = kept(records, org, o.id(), &o.detail()?).await?;
+        if !label && all.iter().any(|(_, p)| p.free().is_ok()) {
+            // What is at a courier already stays there; the others go now.
+            all.retain(|(_, p)| p.free().is_ok());
         }
-        out.push(line);
+        for (one, p) in all {
+            let mut line = json!({ "id": id, "n": one.n, "number": one.number(&o), "ok": true });
+            let done = if label {
+                label_of(records, org, (id, one.n), &p, actor).await
+            } else {
+                send(records, org, (id, one.n), &p, actor).await
+            };
+            match done {
+                Ok(more) => line["done"] = more,
+                Err(e) if e.status.is_server_error() => return Err(e),
+                Err(e) => (line["ok"], line["error"]) = (json!(false), json!(e.message)),
+            }
+            out.push(line);
+        }
     }
     Ok(out)
 }
 
-async fn send(records: &Records, org: &str, id: &str, actor: &Actor) -> ApiResult<Value> {
+async fn send(
+    records: &Records,
+    org: &str,
+    (id, n): (&str, usize),
+    p: &Parcel,
+    actor: &Actor,
+) -> ApiResult<Value> {
     let o = orders::find(records, org, id).await?;
-    let p = kept(records, org, o.id()).await?;
     if p.prices(o.view.version).is_some() {
-        book(records, org, o.id(), &Book::default(), actor).await?;
+        book(records, org, o.id(), n, &Book::default(), actor).await?;
     } else {
         let usual = Measure::default();
-        ask_prices(records, org, o.id(), &usual, Some(After::Book), actor).await?;
+        ask_prices(records, org, (o.id(), n), &usual, Some(After::Book), actor).await?;
     }
     Ok(json!("asked"))
 }
 
-async fn label_of(records: &Records, org: &str, id: &str, actor: &Actor) -> ApiResult<Value> {
-    let p = kept(records, org, id).await?;
+async fn label_of(
+    records: &Records,
+    org: &str,
+    at: (&str, usize),
+    p: &Parcel,
+    actor: &Actor,
+) -> ApiResult<Value> {
     if !p.label_url.is_empty() {
         return Ok(json!({ "url": p.label_url, "courier": p.courier, "awb": p.awb }));
     }
     if p.waits(PATIENCE) != Some("label") {
-        act(records, org, id, Act::Label, &Tell::default(), actor).await?;
+        act(records, org, at, Act::Label, &Tell::default(), actor).await?;
     }
     Ok(json!({ "waiting": true }))
 }

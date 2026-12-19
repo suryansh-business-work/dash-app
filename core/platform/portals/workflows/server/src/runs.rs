@@ -1,6 +1,7 @@
 //! Starting runs (by hand, on an event, from another workflow, again) under the limits, and what people do with one:
 //! pause, go on, stop, retry from the failed step, run again, undo its changes, rate it.
 
+use crate::agent;
 use crate::approvals;
 use crate::check;
 use crate::drawing::{Drawing, Edge, Node, read_inputs};
@@ -431,12 +432,30 @@ pub async fn stop(records: &Records, org: &str, id: &str, by: &str) -> ApiResult
 }
 
 /// Goes on from what failed or was cut short; what already worked is kept.
+async fn agents_go_on(records: &Records, org: &str, run: &str) -> ApiResult<()> {
+    let steps = store::of(records).steps();
+    let failed =
+        doc! { "orgId": org, "run": run, "kind": agent::KIND, "status": FAILED, "exit": null };
+    let found: Vec<Step> = steps.find(failed).await?.try_collect().await?;
+    for mut step in found {
+        agent::retried(&mut step.log);
+        steps
+            .replace_one(
+                doc! { "_id": &step.id, "orgId": org, "status": FAILED },
+                &step,
+            )
+            .await?;
+    }
+    Ok(())
+}
+
 pub async fn retry(records: &Records, org: &str, id: &str) -> ApiResult<Value> {
     not_paused(records, org).await?;
     let run = find(records, org, id).await?;
     if ![FAILED, STOPPED].contains(&run.status.as_str()) {
         return Err(busy("Only a failed or stopped run can be retried."));
     }
+    agents_go_on(records, org, id).await?;
     store::of(records)
         .steps()
         .update_many(
@@ -496,16 +515,23 @@ pub async fn rerun(
 
 /// What undoing a run would do: the changes it can take back, and the ones it cannot.
 pub async fn changes(records: &Records, run: &Run) -> ApiResult<(Vec<Step>, Vec<Value>)> {
-    let done: Vec<Step> = store::of(records)
+    let found: Vec<Step> = store::of(records)
         .steps()
-        .find(doc! { "orgId": &run.org_id, "run": &run.id, "kind": "change_record", "status": SUCCEEDED,
-            "changed": { "$ne": null } })
+        .find(doc! { "orgId": &run.org_id, "run": &run.id, "$or": [
+        { "kind": "change_record", "status": SUCCEEDED, "changed": { "$ne": null } },
+        { "kind": agent::KIND, "touched.0": { "$exists": true } }] })
         .sort(doc! { "seq": -1 })
         .await?
         .try_collect()
         .await?;
-    let (updates, created): (Vec<Step>, Vec<Step>) =
-        done.into_iter().partition(|s| s.before.is_object());
+    let done = found.into_iter().flat_map(|s| {
+        if s.kind == agent::KIND {
+            agent::changes(&s).into_iter().rev().collect()
+        } else {
+            vec![s]
+        }
+    });
+    let (updates, created): (Vec<Step>, Vec<Step>) = done.partition(|s| s.before.is_object());
     let left = created
         .iter()
         .map(|s| json!({ "changed": s.changed, "title": s.title, "record": s.output["record"] }))

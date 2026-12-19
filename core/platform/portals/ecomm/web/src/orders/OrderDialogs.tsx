@@ -1,7 +1,7 @@
 /** What can be done with an order: each action is one small dialog. */
 import { formatMoney, FormDialog, FormSwitch, FormText, moneyLabel, notifySuccess, request, rules, useChoices, useSchemaForm, y } from '@dashapp/platform-ui';
 import Typography from '@mui/material/Typography';
-import { NO_ADDRESS, num, text, yes, type Order } from '../api.ts';
+import { NO_ADDRESS, num, parcelsOf, text, yes, type Order } from '../api.ts';
 import { addressSchema, AskDialog, FormAddress, isEmptyAddress, Row, useShop, type Answers, type Ask } from '../common.tsx';
 import { useMethods } from '../programs/Answers.tsx';
 
@@ -15,7 +15,7 @@ function useStep({ order, onSaved }: Pick<Props, 'order' | 'onSaved'>) {
   const { api } = useShop();
   return async (path: string, body: Record<string, unknown>, done: string) => {
     const next = await request<Order>(`${api}/orders/${order.record.id}/${path}`, { method: 'POST', body });
-    notifySuccess(next.parcel.cancelling ? 'The courier is asked to keep the parcel. The order is cancelled as soon as it answers.' : done);
+    notifySuccess(parcelsOf(next).some((p) => p.cancelling) ? 'The courier is asked to keep the parcel. The order is cancelled as soon as it answers.' : done);
     onSaved(next);
   };
 }
@@ -107,7 +107,7 @@ function CancelDialog({ order, onSaved, onClose }: Props) {
       description={[
         paid > 0 && !manager ? `${formatMoney(paid)} was paid. Ask an owner or admin to give it back.` : 'This cannot be undone.',
         ...(credit > 0 ? [`${formatMoney(credit)} store credit goes back to the customer by itself.`] : []),
-        ...(order.parcel.can.cancel ? ['The courier is told to keep the parcel first.'] : []),
+        ...(parcelsOf(order).some((p) => p.can.cancel) ? ['The courier is told to keep the parcel first.'] : []),
       ].join(' ')} />
   );
 }

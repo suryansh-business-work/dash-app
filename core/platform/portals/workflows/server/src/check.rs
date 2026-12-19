@@ -224,6 +224,32 @@ fn record_problems(config: &Map<String, Value>, blocked: &[String]) -> Vec<Strin
     out
 }
 
+/// What is wrong with the records an agent may change.
+fn scope_problems(lines: &Value, blocked: &[String]) -> Vec<String> {
+    let portals = portal_engine::catalog::catalog().ids();
+    let problem = |line: &str| {
+        let (portal, module) = line.split_once('.').unwrap_or((line, ""));
+        if portal == "workflows" {
+            Some("A workflow cannot change the Workflows portal.".to_owned())
+        } else if !good_key(module) || !portals.iter().any(|p| p == portal) {
+            Some(format!(
+                "\"{line}\" is not a portal.module such as crm.leads."
+            ))
+        } else {
+            closed(blocked, portal, module)
+                .then(|| format!("Settings do not let workflows change {portal} {module}."))
+        }
+    };
+    lines
+        .as_array()
+        .into_iter()
+        .flatten()
+        .map(|v| text(v).to_lowercase())
+        .filter(|l| !l.is_empty())
+        .filter_map(|l| problem(&l))
+        .collect()
+}
+
 fn node_problems(d: &Drawing, n: &Node, blocked: &[String]) -> Vec<String> {
     let config = kinds::filled(&n.kind, &n.config);
     let mut out: Vec<String> = kinds::kind(&n.kind)
@@ -246,6 +272,7 @@ fn node_problems(d: &Drawing, n: &Node, blocked: &[String]) -> Vec<String> {
             out.push("Connect a step to \"each item\".".into());
         }
         "change_record" => out.extend(record_problems(&config, blocked)),
+        "agent" => out.extend(scope_problems(&config["records"], blocked)),
         "ai_decide" if config["onError"] == "continue" => {
             out.push("Without a choice there is no way on. Use the error exit instead.".into());
         }

@@ -1,7 +1,8 @@
 import { Alert, Button, LinearProgress, Stack, Typography } from '@mui/material';
 import { useCallback, useEffect, useState } from 'react';
 import { useParams, useSearchParams } from 'react-router-dom';
-import { supportLabel, type PublicLoginPage } from '../../server/platform/loginPageSchemas.ts';
+import type { LoginAccess } from '../../server/platform/loginPages.ts';
+import { supportLabel, type PublicLoginPage } from '../../server/platform/loginPageRules.ts';
 import { api, ApiError } from '../api.ts';
 import { useAuth } from '../auth.tsx';
 import { AfterSignIn } from '../components/AfterSignIn.tsx';
@@ -63,14 +64,14 @@ export function OrgLoginPage({ view = 'signin' }: Readonly<{ view?: keyof typeof
 }
 
 /**
- * /login/<link>, signed in (just now or already): members go to the organization, or to `?next=`. Anyone else is told
- * that this account is not part of it; nothing is changed for them.
+ * /login/<link>, signed in (just now or already): members go to the organization, or to `?next=`, and its partners
+ * to the way to their partner page. Anyone else is told that this account is not part of it; nothing is changed for them.
  */
 export function OrgEntryPage() {
   const { slug, path } = useLink();
   const { state, signOut } = useAuth();
-  const { result, retry } = useMaybe<{ member: true; org: string } | { member: false; name: string }>(path && `${path}/access`);
-  const outside = result.status === 'ready' && !result.data.member ? result.data : null;
+  const { result, retry } = useMaybe<LoginAccess>(path && `${path}/access`);
+  const outside = result.status === 'ready' && !result.data.member && !result.data.partner ? result.data : null;
   const look = useMaybe<PublicLoginPage>(outside ? `/login-pages/${slug}` : null).result;
 
   if (result.status === 'loading' || (outside && look.status === 'loading')) return <LinearProgress aria-label="Loading" />;
@@ -84,6 +85,7 @@ export function OrgEntryPage() {
     );
   }
   if (result.data.member) return <AfterSignIn home={`/my-organizations/${result.data.org}`} />;
+  if (result.data.partner) return <AfterSignIn home="/my-organizations" />;
   const page = look.status === 'ready' ? look.data : null;
   const { name } = result.data;
   return (

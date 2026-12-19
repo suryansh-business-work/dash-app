@@ -1,9 +1,11 @@
-//! The routes and MCP tools of website campaigns: everybody of the portal reads and works on the leads; owners and
-//! admins write campaigns, put them on the website and take everything off it.
+//! The routes and MCP tools of website campaigns: everybody of the portal reads, works on the leads, writes drafts and
+//! asks for approval; owners and admins put campaigns on the website and take everything off it.
 
 use super::results::{self, forget_lead, handle, health, leads, list};
 use super::simulate::{self, Visit};
-use super::{Safety, WebCampaign, act, copy, decide, forget, keep_safety, restore, save};
+use super::{
+    Safety, WebCampaign, act, ask, copy, decide, forget, keep_safety, may_change, restore, save,
+};
 use crate::common::{manager, viewer};
 use axum::extract::{Path, Query, State};
 use axum::http::HeaderMap;
@@ -26,6 +28,7 @@ pub fn router() -> Router<AppState> {
             "/o/{org}/web-campaigns/{id}",
             get(detail_route).put(change_route),
         )
+        .route("/o/{org}/web-campaigns/{id}/ask", post(ask_route))
         .route("/o/{org}/web-campaigns/{id}/{action}", post(act_route))
         .route(
             "/o/{org}/web-campaigns/{id}/winner/{variant}",
@@ -74,7 +77,7 @@ async fn create_route(
     Path(org): Path<String>,
     Json(i): Json<Change>,
 ) -> Res {
-    let who = manager(&st, &h, &org).await?;
+    let who = viewer(&st, &h, &org).await?;
     let r = save(&st.records, &org, None, i.campaign, None, &who.email);
     Ok(Json(r.await?))
 }
@@ -96,20 +99,43 @@ async fn change_route(
     Path((org, id)): One,
     Json(i): Json<Change>,
 ) -> Res {
-    let who = manager(&st, &h, &org).await?;
+    let who = viewer(&st, &h, &org).await?;
+    may_change(&st.records, &org, &id, &who).await?;
     let r = save(&st.records, &org, Some(&id), i.campaign, i.rev, &who.email);
     Ok(Json(r.await?))
 }
 
-/// start, pause, stop, copy, remove, or test (shows every version again after one was picked).
+#[derive(Deserialize)]
+struct Asked {
+    #[serde(default)]
+    reviewer: String,
+    #[serde(default)]
+    note: String,
+}
+
+async fn ask_route(
+    State(st): State<AppState>,
+    h: HeaderMap,
+    Path((org, id)): One,
+    Json(i): Json<Asked>,
+) -> Res {
+    let who = viewer(&st, &h, &org).await?;
+    let asked = ask(&st.records, &org, &id, &i.reviewer, &i.note, &who.email);
+    Ok(Json(asked.await?))
+}
+
+/// start, pause, stop, remove, test (shows every version again after one was picked), or copy, which everybody may.
 async fn act_route(State(st): State<AppState>, h: HeaderMap, Path((org, id, action)): Two) -> Res {
-    let who = manager(&st, &h, &org).await?;
     let records = &st.records;
+    if action == "copy" {
+        let who = viewer(&st, &h, &org).await?;
+        return Ok(Json(copy(records, &org, &id, &who.email).await?));
+    }
+    let who = manager(&st, &h, &org).await?;
     Ok(Json(match action.as_str() {
-        "copy" => copy(records, &org, &id, &who.email).await?,
         "remove" => forget(records, &org, &id).await?,
         "test" => decide(records, &org, &id, "").await?,
-        _ => act(records, &org, &id, &action).await?,
+        _ => act(records, &org, &id, &action, &who.email).await?,
     }))
 }
 
@@ -123,7 +149,8 @@ async fn restore_route(
     h: HeaderMap,
     Path((org, id, version)): Two,
 ) -> Res {
-    let who = manager(&st, &h, &org).await?;
+    let who = viewer(&st, &h, &org).await?;
+    may_change(&st.records, &org, &id, &who).await?;
     let r = restore(&st.records, &org, &id, &version, &who.email);
     Ok(Json(r.await?))
 }
@@ -295,7 +322,7 @@ pub fn tools() -> Vec<McpTool> {
         ),
         McpTool::write(
             "save_web_campaign",
-            "Makes a website campaign as a draft, or changes one; what it was stays as a version. Start it with change_web_campaign.",
+            "Makes a website campaign as a draft, or changes one; what it was stays as a version. Start it with change_web_campaign, or send it to submit_web_campaign_for_approval.",
             |c: ToolCall, a: SaveArgs| async move {
                 let id = Some(a.web_campaign_id.as_str()).filter(|i| !i.is_empty());
                 save(&c.state.records, &c.org, id, a.campaign, None, &c.actor.email).await
@@ -309,7 +336,7 @@ pub fn tools() -> Vec<McpTool> {
                 match a.action.as_str() {
                     "copy" => copy(records, org, id, &c.actor.email).await,
                     "remove" => forget(records, org, id).await,
-                    other => act(records, org, id, other).await,
+                    other => act(records, org, id, other, &c.actor.email).await,
                 }
             },
         )

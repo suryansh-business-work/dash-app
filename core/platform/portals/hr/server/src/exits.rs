@@ -270,6 +270,8 @@ pub struct MoveInput {
     pub eligible_for_rehire: bool,
     /// Who takes over their reports.
     pub hand_over_to: Option<String>,
+    /// Ask Admin to remove their account on that day.
+    pub remove_access: bool,
 }
 
 /// Moves a case to another stage.
@@ -292,9 +294,10 @@ pub async fn move_case(
     if i.stage == case.stage {
         return Err(conflict("The exit is already in this stage"));
     }
+    let mut access = Value::Null;
     match i.stage.as_str() {
         WITHDRAWN => withdraw(st, org, actor, &case, i).await?,
-        _ if case.last_day.is_none() => approve(st, org, actor, &case, i).await?,
+        _ if case.last_day.is_none() => access = approve(st, org, actor, &case, i).await?,
         EXITED => may_close(records, org, &case).await?,
         _ => {}
     }
@@ -306,7 +309,11 @@ pub async fn move_case(
         _ => case.step(&i.stage, &actor.email, note),
     }
     put(records, &mut case, actor).await?;
-    detail(records, org, &case).await
+    let mut out = detail(records, org, &case).await?;
+    if !access.is_null() {
+        out["access"] = access;
+    }
+    Ok(out)
 }
 
 async fn withdraw(
@@ -348,7 +355,7 @@ async fn approve(
     actor: &Actor,
     case: &Case,
     i: &MoveInput,
-) -> ApiResult<()> {
+) -> ApiResult<Value> {
     if i.stage != APPROVED {
         return Err(conflict(
             "Approve the exit first: it needs a last working day",
@@ -361,9 +368,10 @@ async fn approve(
         reason: Some(case.reason.clone()),
         eligible_for_rehire: i.eligible_for_rehire,
         hand_over_to: i.hand_over_to.clone(),
+        remove_access: i.remove_access,
     };
-    people::record_exit(st, org, actor, &case.employee_id, &exit).await?;
-    Ok(())
+    let mut made = people::record_exit(st, org, actor, &case.employee_id, &exit).await?;
+    Ok(made["access"].take())
 }
 
 /// The last step waits for the last working day and for the equipment.

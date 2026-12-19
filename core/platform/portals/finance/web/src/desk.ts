@@ -1,6 +1,7 @@
 /** The money desk's API: refunds owed on orders, cancellations, reconciling, the payment gateway, release requests, payees, account checks, figures and who may only read. */
 import { dates, request, withQuery, type FileValue, type PortalRecord } from '@dashapp/platform-ui';
 import { financeApi, type Point, type ProfitEntry } from './api.ts';
+import type { Step } from './billing.ts';
 
 const to = (org: string, ...parts: string[]) => [financeApi(org), ...parts.map(encodeURIComponent)].join('/');
 const today = () => `today=${dates.todayKey()}`;
@@ -40,10 +41,23 @@ export type RefundDetail = {
 export const refundDetailPath = (org: string, id: string) => to(org, 'refunds', id);
 export const cancellationPlanPath = (org: string, payment: string, cancelled: number) => withQuery(to(org, 'payments', payment, 'cancellation-plan'), `cancelled=${cancelled}`);
 export type CancellationPlan = { left: number; breakdown: RefundParts };
-/** One step of a payment: money asked, received, failed or refunded, its invoice and its receipt. */
-export type PaymentStep = { step: string; state: 'done' | 'waiting' | 'stuck' | 'failed'; at?: string | null; by?: string | null; why?: string | null; amount?: number | null };
+/** One step of a payment: money asked, received, failed or refunded, its invoice and its receipt. `retry` names the way to try it again. */
+export type PaymentStep = { step: string; state: 'done' | 'waiting' | 'stuck' | 'failed'; at?: string | null; by?: string | null; why?: string | null; amount?: number | null; retry?: string | null };
 export type Progress = { steps: PaymentStep[]; stuckSince: string | null };
+/** Tries steps again: those named, or all that can be. One that does not work is in `failed`. */
+export const retrySteps = (org: string, id: string, steps: string[]) => post<{ tried: number; failed: Array<{ step: string; why: string }> }>(to(org, 'payments', id, 'retry'), { steps });
 export const settlePayment = (org: string, id: string, body: { outcome: string; reference: string; note: string }) => post<Saved>(to(org, 'payments', id, 'settle'), body);
+
+// ---- Rentals ----
+
+/** One rental: the payment it was paid with, the refunds that give its money back, and what happened. */
+export type RentalDetail = { record: PortalRecord; payment: PortalRecord | null; refunds: PortalRecord[]; story: Step[]; releasesOn: string | null; terms: string | null };
+export const rentalPath = (org: string, id: string) => to(org, 'rentals', id);
+export const bookRental = (org: string, values: object) => post<PortalRecord>(to(org, 'new', 'rentals'), { values });
+export const refundRental = (org: string, id: string) => post<Saved>(to(org, 'rentals', id, 'refund'));
+export const payRentalWith = (org: string, id: string, payment: string) => post<Saved>(to(org, 'rentals', id, 'payment'), { payment });
+export const addRentalPhotos = (org: string, id: string, body: { files: FileValue[]; note: string }) => post<Saved>(to(org, 'rentals', id, 'photos'), body);
+export const emailRentalTerms = (org: string, id: string) => post<{ sent: boolean }>(to(org, 'rentals', id, 'terms'));
 
 // ---- Reconciling ----
 
@@ -95,11 +109,11 @@ export const verifyFailed = (org: string, id: string, body: { verification: stri
 // ---- Release requests ----
 
 export type Part = { label: string; amount: number };
-export type NewReleaseRow = { payee: string; payeeEmail: string; kind: string; description: string; collected: number | null; amount: number; breakdown: Part[] };
+export type NewReleaseRow = { payee: string; payeeEmail: string; kind: string; description: string; collected: number | null; gross: number | null; commission: number | null; tax: number | null; amount: number; breakdown: Part[] };
 export type NewRelease = { requestId: string; title: string; terms: string; periodStart: string; periodEnd: string; rows: NewReleaseRow[] };
 export type ReleasePage = {
   request: string; title: string | null; terms: string | null; periodStart: string | null; periodEnd: string | null; createdAt: string; createdBy: string; waiting: number;
-  totals: { asked: number; approved: number; paid: number; toPay: number }; rows: Array<{ record: PortalRecord; breakdown: Part[] }>;
+  totals: { asked: number; approved: number; paid: number; toPay: number; inWallet: number }; rows: Array<{ record: PortalRecord; breakdown: Part[] }>;
 };
 export const releasePath = (org: string, id: string) => to(org, 'releases', id);
 export const askReleases = (org: string, body: NewRelease) => post<ReleasePage>(to(org, 'releases'), body);
@@ -112,10 +126,10 @@ export const saveProof = (org: string, r: PortalRecord, evidence: FileValue[]) =
 export type PayeeItem = { module: 'payouts' | 'withdrawals'; id: string; amount: number; status: string; dueOn: string | null; day: string; what: string | null };
 export type PayeeAccount = { withdrawal: string; holder: string | null; method: string | null; account: string | null; verified: boolean };
 export type Payee = {
-  key: string; name: string; email: string; kind: string; asked: number; toPay: number; paid: number; balance: number; items: PayeeItem[]; account: PayeeAccount | null;
+  key: string; name: string; email: string; kind: string; asked: number; toPay: number; paid: number; wallet: number; balance: number; items: PayeeItem[]; account: PayeeAccount | null;
   cycle: string; day: string; next: string;
 };
-export type Payees = { totals: { asked: number; toPay: number; paid: number }; rows: Payee[] };
+export type Payees = { totals: { asked: number; toPay: number; paid: number; wallet: number }; rows: Payee[] };
 export const payeesPath = (org: string) => withQuery(to(org, 'payees'), today());
 export const saveCycle = (org: string, body: { payee: string; cycle: string; day: string; note: string }) => put<Payees>(to(org, 'payees', 'cycle'), body);
 
@@ -163,4 +177,6 @@ export const testAlert = (org: string, rule: string) => post<{ to: string; chann
 export type Person = { email: string; role: string; readOnly: boolean; by: string | null; at: string | null };
 export type Access = { people: Person[]; readOnly: boolean };
 export const accessPath = (org: string) => to(org, 'access');
+/** Whether the signed-in person may only read. */
+export const myAccessPath = (org: string) => to(org, 'access', 'me');
 export const saveAccess = (org: string, body: { email: string; readOnly: boolean; note: string }) => put<Access>(accessPath(org), body);

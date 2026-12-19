@@ -7,6 +7,7 @@ use crate::rules::{self, flag, number, text};
 use crate::{envelope, preferences, routes, secrets};
 use mongodb::bson::{Bson, Document, doc};
 use portal_engine::error::{ApiError, ApiResult};
+use portal_engine::extension::{Draft, Via};
 use portal_engine::links::hide_links;
 use portal_engine::records::{Actor, Outcome, RecordView, Records};
 use portal_engine::values::FieldErrors;
@@ -367,6 +368,15 @@ async fn queue(
         put(values, key, Value::Null);
     }
     Ok(())
+}
+
+/// Is this the event that asked for the message, once more? Events can arrive twice, and nothing else puts a message
+/// back to `queued` from outside, so one that went further stays as it is and is not sent again.
+pub fn comes_again(draft: &Draft) -> bool {
+    let was = draft.current.as_ref().map(|c| text(&c.values, "status"));
+    draft.via == Via::Reaction
+        && text(&draft.values, "status") == "queued"
+        && was.is_some_and(|s| s != "queued")
 }
 
 /// Saves a new message the way every message is saved.

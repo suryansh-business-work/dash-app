@@ -17,10 +17,11 @@ import DialogTitle from '@mui/material/DialogTitle';
 import Stack from '@mui/material/Stack';
 import Typography from '@mui/material/Typography';
 import { useMemo, useRef, useState } from 'react';
-import { createLearning, deleteLearning, listPath, num, publishLearning, str, updateLearning, type LearningInput } from './api.ts';
+import { createLearning, deleteLearning, listPath, num, publishLearning, str, subtitlesFile, subtitlesPath, updateLearning, type LearningInput, type SubtitleTracks } from './api.ts';
 import { Chip, filesOf, Loading, Problem, SelectField, useParam, type Option } from './common.tsx';
 import { QueueTable, type Cells } from './QueueTable.tsx';
 import { learningSchema } from './schemas.ts';
+import { languageName, Subtitles } from './Subtitles.tsx';
 
 export const LANGUAGES = [
   { value: 'en', label: 'English' },
@@ -92,6 +93,7 @@ function Preview({ id, topics, onClose, onEdit, onChanged }: Readonly<{ id: stri
   const { org } = usePortal();
   const confirm = useConfirm();
   const loaded = useApi<PortalRecord>(recordApi(org.slug, 'learnings', id));
+  const subtitles = useApi<SubtitleTracks>(subtitlesPath(org.slug, id));
   const [fresh, setFresh] = useState<PortalRecord | null>(null);
   const [broken, setBroken] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
@@ -149,7 +151,9 @@ function Preview({ id, topics, onClose, onEdit, onChanged }: Readonly<{ id: stri
               onError={() => setBroken(true)}
               aria-label={`Video: ${str(v.title)}`}
               sx={{ width: '100%', maxHeight: 420, bgcolor: 'common.black', borderRadius: 1 }}
-            />
+            >
+              {subtitles.data?.items.map((t) => <track key={`${t.id}-${t.version}`} kind="subtitles" srcLang={t.language} label={languageName(t.language)} src={subtitlesFile(org.slug, id, t)} />)}
+            </Box>
           )}
           {str(v.description) && <Typography variant="body2" sx={{ whiteSpace: 'pre-wrap' }}>{str(v.description)}</Typography>}
           <KeyValues
@@ -161,6 +165,7 @@ function Preview({ id, topics, onClose, onEdit, onChanged }: Readonly<{ id: stri
             ]}
           />
           {problem && <Alert severity="error">{problem}</Alert>}
+          {subtitles.data ? <Subtitles learning={id} tracks={subtitles.data} onChanged={subtitles.reload} /> : subtitles.error && <Problem error={subtitles.error} retry={subtitles.reload} />}
         </Stack>
       </DialogContent>
       <DialogActions sx={{ flexWrap: 'wrap' }}>

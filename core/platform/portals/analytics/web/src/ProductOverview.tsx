@@ -1,4 +1,4 @@
-import { SectionHeader, sectionPath, TrendChart, usePortal, useApi } from '@dashapp/platform-ui';
+import { SectionHeader, sectionPath, usePortal, useApi } from '@dashapp/platform-ui';
 import Alert from '@mui/material/Alert';
 import Box from '@mui/material/Box';
 import Link from '@mui/material/Link';
@@ -9,6 +9,7 @@ import { ExportButton } from './Exports.tsx';
 import { TileBehind } from './Behind.tsx';
 import { originLabel } from './format.ts';
 import { PeriodNotes } from './Notes.tsx';
+import { PageChart } from './PageChart.tsx';
 import { PeriodBar, usePeriod } from './Period.tsx';
 import { CountList, halves, Loaded, TileGrid, Truncated } from './Shared.tsx';
 
@@ -46,13 +47,13 @@ export function ProductOverview({ title }: Readonly<{ title: string }>) {
             <SectionHeader level={2} title="Habits" description="How often people come back: by day, week and month, and one, seven and thirty days after their first visit." />
             <TileGrid tiles={d.habits} compare={d.window.compare} onTarget={state.reload} action={behind} />
             <Box sx={halves}>
-              <TrendChart
+              <PageChart
                 title="Active users"
                 description={`${d.newUsers} new, ${d.returningUsers} seen before this period`}
                 labels={d.overview.series.buckets}
                 series={[{ key: 'people', label: 'Active users', data: d.overview.series.people }]}
               />
-              <TrendChart
+              <PageChart
                 title="Events and sessions"
                 labels={d.overview.series.buckets}
                 series={[

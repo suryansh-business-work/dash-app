@@ -8,6 +8,7 @@
 
 use crate::routes::{self, CallbackInput, ProblemInput, QuestionInput, field_error, settings};
 use crate::rules::{Settings, text};
+use crate::uploads::{self, Purpose};
 use axum::extract::{Path, Query, State};
 use axum::http::{HeaderMap, StatusCode};
 use axum::routing::{get, post};
@@ -73,6 +74,17 @@ pub async fn running(records: &Records, org: &str) -> ApiResult<Option<String>> 
         .map(|o| o.get_str("name").unwrap_or(org).to_owned()))
 }
 
+/// The settings, when the help page is open.
+pub async fn allowed(
+    state: &AppState,
+    headers: &HeaderMap,
+    org: &str,
+    scope: &str,
+    limit: Limit,
+) -> ApiResult<Settings> {
+    Ok(open(state, headers, org, scope, limit).await?.1)
+}
+
 /// The settings, when the open help page also offers `extra` (chat, tickets or sos).
 pub async fn offered(
     state: &AppState,
@@ -82,7 +94,7 @@ pub async fn offered(
     scope: &str,
     limit: Limit,
 ) -> ApiResult<Settings> {
-    let (_, s) = open(state, headers, org, scope, limit).await?;
+    let s = allowed(state, headers, org, scope, limit).await?;
     if s.offers(extra) {
         Ok(s)
     } else {
@@ -117,7 +129,7 @@ async fn info(
         .map(|c| json!({ "value": c.key, "label": c.label }))
         .collect();
     Ok(Json(json!({
-        "org": name, "extras": s.help_extras, "chatWelcome": s.chat_welcome,
+        "org": name, "extras": s.help_extras, "chatWelcome": s.chat_welcome, "files": uploads::told(&s),
         "problem": { "categories": categories, "question": p.question, "hint": p.hint, "minLength": p.min_length },
     })))
 }
@@ -286,6 +298,9 @@ async fn article(
 pub struct Form<T> {
     #[serde(default)]
     pub website: String,
+    /// The keys of the files that go with it (`uploads.rs`).
+    #[serde(default)]
+    pub files: Vec<String>,
     #[serde(flatten)]
     pub input: T,
 }
@@ -332,15 +347,22 @@ async fn problem(
     Path(org): Path<String>,
     Json(form): Json<Form<ProblemInput>>,
 ) -> ApiResult<(StatusCode, Json<Value>)> {
-    open(&state, &headers, &org, "help-form", FORMS).await?;
+    let s = allowed(&state, &headers, &org, "help-form", FORMS).await?;
     const DONE: &str = "Thanks for telling us. We will look into it.";
     if !form.website.trim().is_empty() {
         return Ok(thanks(DONE, None));
     }
     let by = sender(&form.input.email)?;
-    // A visitor has no files here: ids they send are not theirs.
+    routes::check_problem(&form.input, &s)?;
+    let most = if s.problem.screenshots {
+        s.problem.max_screenshots
+    } else {
+        0
+    };
+    let records = &state.records;
+    // Ids of files are for agents: a visitor names the keys of what they just sent.
     let input = ProblemInput {
-        screenshots: Vec::new(),
+        screenshots: uploads::claim(records, &org, Purpose::Problem, &form.files, most).await?,
         ..form.input
     };
     let made = routes::take_report(&state.records, &org, input, &by).await?;

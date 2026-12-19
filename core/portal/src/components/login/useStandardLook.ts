@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { DEFAULT_STANDARD, type LoginPanel } from '../../../server/platform/loginPageSchemas.ts';
+import { DEFAULT_STANDARD, type LoginPanel } from '../../../server/platform/loginPageRules.ts';
 import { api } from '../../api.ts';
 
 const BUILT_IN: LoginPanel = { ...DEFAULT_STANDARD, imageUrl: null, imageDarkUrl: null };

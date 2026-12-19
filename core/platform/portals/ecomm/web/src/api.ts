@@ -37,6 +37,8 @@ export type CourierPrice = { courier: string; name: string; price: number; days:
 /** The parcel of an order at a courier. `on`: the shop books couriers. */
 export type Parcel = {
   on: boolean;
+  /** Its place among the parcels of the order, its own number, and where it is fetched; '' in a shop without warehouses. */
+  n: number; number: string; warehouse: string; lines: Array<{ title: string; sku: string; quantity: number }>;
   /** '' before anything was booked; the others have their names in parcel.tsx. */
   status: string; text: string; courier: string; awb: string; trackingUrl: string; labelUrl: string; pickupAt: string; eta: string; price: number | null; currency: string;
   steps: ParcelStep[]; error: string;
@@ -63,18 +65,23 @@ export type Order = Figures & {
   credit: number; creditOn: boolean;
   /** Only for trying the shop out. */
   test: boolean;
+  /** The subscription it was ordered for. */
+  subscription: string | null;
   payments: PortalRecord[]; returns: PortalRecord[]; shop: Shop; parcel: Parcel;
+  /** The others of an order whose products lie in several warehouses. */
+  otherParcels: Parcel[];
 };
+export const parcelsOf = (order: Order): Parcel[] => [order.parcel, ...order.otherParcels];
 
 export type ParcelCase = 'booking' | 'pickup' | 'delivery' | 'back';
-/** A parcel that waits for somebody. `since`: when it got its status, in milliseconds. */
+/** A parcel that waits for somebody. `id` is the parcel's: an order can go out in several, and `n` says which this is. `since`: when it got its status, in milliseconds. */
 export type Need = {
-  id: string; number: string; customerName: string; phone: string | null; city: string | null; total: number; payOnDelivery: boolean; orderStatus: string; case: ParcelCase;
+  id: string; order: string; n: number; number: string; customerName: string; phone: string | null; city: string | null; total: number; payOnDelivery: boolean; orderStatus: string; case: ParcelCase;
   status: string; text: string; error: string; courier: string; awb: string; trackingUrl: string; since: number; waiting: string | null;
 };
 export type Needs = { items: Need[]; total: number; counts: Record<ParcelCase, number> };
 /** What became of one of many orders; `done`: what was asked of it, such as its label. */
-export type SentOrder = { id: string; number: string; ok: boolean; error?: string; done?: unknown };
+export type SentOrder = { id: string; n: number; number: string; ok: boolean; error?: string; done?: unknown };
 
 export type CodStage = 'on-the-way' | 'with-courier' | 'received';
 export type CodOrder = {
@@ -95,6 +102,8 @@ export type Return = {
   record: PortalRecord; lines: ReturnLine[]; events: TimelineEvent[]; worth: number;
   /** The customer wants store credit instead of the money. */
   toCredit: boolean;
+  /** The courier that fetches the goods from the customer; `from`: where, while one can be booked. */
+  parcel: Omit<Parcel, 'lines' | 'n' | 'warehouse'> & { from: Address | null; warehouse: string | null };
   actions: Record<'approve' | 'reject' | 'receive' | 'refund' | 'close', boolean>;
 };
 
@@ -157,8 +166,12 @@ export type Activity = {
 export type Facet = { filter: string; values: string[] };
 export type Pair = { name: string; value: string };
 export type Content = { highlights: string[]; specifications: Pair[]; questions: Pair[]; howToUse: string; care: string };
+/** Whether shoppers can get it again every few weeks. No weeks, or a null percent: those of the shop. */
+export type Subscribe = { on: boolean; weeks: number[]; percent: number | null };
 export type Product = {
-  record: PortalRecord; options: Array<{ name: string; values: string[] }>; variants: Variant[]; content: Content; facets: Facet[];
+  record: PortalRecord; options: Array<{ name: string; values: string[] }>; variants: Variant[]; content: Content; facets: Facet[]; subscribe: Subscribe;
+  /** Where it lies; '' is the main warehouse, whose name `warehouseName` says then. */
+  warehouse: string; warehouseName: string | null;
   checks: Array<{ id: string; label: string; ok: boolean; needed: boolean }>; lowStockAt: number;
   recent?: { orders: number; units: number; sales: number };
 };
@@ -203,6 +216,10 @@ export type Settings = {
   giftCardsOn: boolean; giftAmounts: number[]; giftMin: number; giftMax: number; giftDays: number; giftMost: number;
   referralsOn: boolean; referralReward: 'credit' | 'coupon'; referralAmount: number; referralCoupon: string; referralFriendCoupon: string; referralMinOrder: number; referralMessage: string;
   cartsOn: boolean; cartHours: number; cartAgainHours: number; cartMost: number; cartCoupon: string; cartNudgeOn: boolean; cartNudgeMinutes: number; cartNudgeSeconds: number;
+  /** Subscribe and save: how often (in weeks), and whole percent off. */
+  /** The tabs of the deals page: at least so many percent off. */
+  dealSteps: number[];
+  subscriptionsOn: boolean; subscriptionWeeks: number[]; subscriptionPercent: number;
   shippingOn: boolean; parcelWeight: number; parcelLength: number; parcelWidth: number; parcelHeight: number; pickupName: string; pickupPostcode: string;
 };
 
@@ -216,13 +233,13 @@ export type Found = { products: CollectionProduct[]; total: number };
 export type Collection = Found & { record: PortalRecord };
 
 /** A record's value as text ('' for none). */
-export const text = (record: PortalRecord, key: string): string => {
+export const text = (record: Pick<PortalRecord, 'values'>, key: string): string => {
   const value = record.values[key];
   return value === null || value === undefined ? '' : String(value);
 };
-export const num = (record: PortalRecord, key: string): number => Number(record.values[key] ?? 0);
+export const num = (record: Pick<PortalRecord, 'values'>, key: string): number => Number(record.values[key] ?? 0);
 export const yes = (record: PortalRecord, key: string): boolean => record.values[key] === true;
-export const photosOf = (record: PortalRecord): FileValue[] => (record.values.images ?? []) as FileValue[];
+export const photosOf = (record: PortalRecord, field = 'images'): FileValue[] => (record.values[field] ?? []) as FileValue[];
 
 /** An amount typed with at most two decimals. */
 export const isAmount = (value: string): boolean => /^\d{1,10}(\.\d{1,2})?$/.test(value.trim());
@@ -230,3 +247,5 @@ export const isAmount = (value: string): boolean => /^\d{1,10}(\.\d{1,2})?$/.tes
 export const isCount = (value: string): boolean => /^\d{1,9}$/.test(value.trim());
 /** A text with one thing per line as a list, without the empty ones. */
 export const linesOf = (value: string): string[] => value.split('\n').map((l) => l.trim()).filter(Boolean);
+/** Numbers typed with commas, blanks or new lines between them. */
+export const numbersOf = (value: string): string[] => value.split(/[\s,]+/).filter(Boolean);

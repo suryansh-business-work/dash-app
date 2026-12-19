@@ -7,11 +7,12 @@ import { readFileSync } from 'node:fs';
 const code = readFileSync('public/tracker.js', 'utf8');
 const KEY = 'pak_test';
 
-type Sent = { url: string; key: string; credentials: string; body: { deviceId: string; userId?: string; context: Record<string, string>; events: Array<Record<string, unknown>> } };
-type Options = { url?: string; referrer?: string; attrs?: Record<string, string>; storage?: Record<string, string>; navigator?: Record<string, unknown>; status?: number[]; blocked?: boolean };
+type Sent = { url: string; key: string; credentials: string; body: { deviceId: string; userId?: string; person?: Record<string, string>; context: Record<string, string>; events: Array<Record<string, unknown>> } };
+type Options = { url?: string; referrer?: string; attrs?: Record<string, string>; storage?: Record<string, string>; navigator?: Record<string, unknown>; status?: number[]; blocked?: boolean; site?: { status: number; googleTag?: string | null } | 'offline' };
 
-function visit({ url = 'https://shop.test/offers', referrer, attrs = {}, storage = {}, navigator: nav = {}, status = [], blocked = false }: Options = {}) {
+function visit({ url = 'https://shop.test/offers', referrer, attrs = {}, storage = {}, navigator: nav = {}, status = [], blocked = false, site = { status: 200, googleTag: null } }: Options = {}) {
   const sent: Sent[] = [];
+  const asked: string[] = [];
   const dom = new JSDOM('<title>Offers</title><a id="go" href="https://shop.test/buy?token=1">Buy  now</a><button data-track="cta">Go</button><div data-private><button id="secret">My balance 500</button></div><p id="text">Words</p>', {
     url, referrer, runScripts: 'outside-only', pretendToBeVisual: true,
   });
@@ -19,7 +20,12 @@ function visit({ url = 'https://shop.test/offers', referrer, attrs = {}, storage
   for (const [k, v] of Object.entries(storage)) w.localStorage.setItem(`dashapp.${k}`, v);
   for (const [k, v] of Object.entries(nav)) Object.defineProperty(w.navigator, k, { value: v, configurable: true });
   if (blocked) Object.defineProperty(w, 'localStorage', { get: () => { throw new Error('blocked'); } });
-  w.fetch = async (to: string, init: { headers: Record<string, string>; credentials: string; body: string }) => {
+  w.fetch = async (to: string, init: { headers: Record<string, string>; credentials: string; body?: string }) => {
+    if (!init.body) {
+      asked.push(`${to} ${init.headers['x-analytics-key']}`);
+      if (site === 'offline') throw new Error('offline');
+      return { ok: site.status === 200, json: async () => ({ googleTag: site.googleTag }) };
+    }
     sent.push({ url: to, key: init.headers['x-analytics-key']!, credentials: init.credentials, body: JSON.parse(init.body) as Sent['body'] });
     const next = status.shift() ?? 202;
     if (next === 0) throw new Error('offline');
@@ -32,7 +38,14 @@ function visit({ url = 'https://shop.test/offers', referrer, attrs = {}, storage
   w.eval(code);
   const settle = async (ms = 5100) => { await new Promise((r) => { w.setTimeout(r, ms); }); };
   return {
-    w, sent, settle,
+    w, sent, asked, settle,
+    tags: () => [...w.document.querySelectorAll('script[src]')].map((s: { src: string }) => s.src) as string[],
+    /** How large the page is, in pixels; the window is 1024 by 768. */
+    size: (width: number, height: number) => {
+      Object.defineProperty(w.document.documentElement, 'scrollWidth', { value: width, configurable: true });
+      Object.defineProperty(w.document.documentElement, 'scrollHeight', { value: height, configurable: true });
+    },
+    scrollTo: (top: number) => { w.scrollY = top; w.dispatchEvent(new w.Event('scroll')); },
     stored: (k: string) => w.localStorage.getItem(`dashapp.${k}`) as string | null,
     events: () => sent.flatMap((s) => s.body.events),
     names: () => sent.flatMap((s) => s.body.events.map((e) => e.eventName)),
@@ -134,6 +147,86 @@ describe('tracker.js', () => {
     expect(v.stored('visitor')).not.toBe(before);
   });
 
+  it('tells where a page is clicked and how far it was seen', async () => {
+    const v = visit({ attrs: { 'data-version': '2.1.0' } });
+    const click = (x: number, y: number) => v.w.document.querySelector('#go').dispatchEvent(new v.w.MouseEvent('click', { bubbles: true, clientX: x, clientY: y }));
+    click(10, 10);
+    v.size(1024, 3072);
+    v.scrollTo(1536);
+    click(512, 384);
+    v.scrollTo(0);
+    click(0, 0);
+    v.w.history.pushState({}, '', '/cart');
+    await v.settle(30);
+    v.show(false);
+    await leave(v);
+    const clicks = v.events().filter((e) => e.eventName === 'element_click');
+    // Before the page has a size, and by keyboard, a click has no place.
+    expect(clicks.map((e) => e.properties)).toEqual([undefined, { click_x: 50, click_y: 62.5 }, undefined]);
+    const opened = v.events().find((e) => e.previousScreen === '/offers')!;
+    expect(opened).toMatchObject({ screenName: '/cart', properties: { scroll_depth: 75 }, appVersion: '2.1.0' });
+    expect(v.events().find((e) => e.eventName === 'app_background')).toMatchObject({ screenName: '/cart', properties: { scroll_depth: 25 } });
+  });
+
+  it('tells the name of who signed in once, and forgets it with them', async () => {
+    const v = visit({ status: [202, 503] });
+    v.w.dashapp.identify('u-1', { name: ' Asha Rao ', email: 'asha@acme.com', phone: 9199, city: 'Delhi' });
+    v.w.dashapp.track('sign_in');
+    await leave(v);
+    await leave(v);
+    await leave(v);
+    v.w.dashapp.track('purchase');
+    await leave(v);
+    const who = { name: 'Asha Rao', email: 'asha@acme.com', phone: '9199' };
+    // The page view before signing in, the batch that failed, the same again, and the one after it.
+    expect(v.sent.map((s) => s.body.person)).toEqual([undefined, who, who, undefined]);
+    v.w.dashapp.identify('u-2', {});
+    expect([v.stored('user'), v.stored('person')]).toEqual(['u-2', null]);
+    v.w.dashapp.identify('');
+    expect(v.stored('user')).toBe('u-2');
+    v.w.dashapp.reset();
+    expect(v.stored('user')).toBeNull();
+  });
+
+  it('loads the Google tag of the website, for those who may be tracked', async () => {
+    const asks = { attrs: { 'data-consent': 'required' }, site: { status: 200, googleTag: 'G-AB12CD34' } };
+    const v = visit(asks);
+    await v.settle(20);
+    expect([v.asked, v.tags()]).toEqual([[], []]);
+    v.w.dashapp.consent(true);
+    await v.settle(20);
+    expect(v.asked).toEqual([`https://analytics.test/api/analytics/site ${KEY}`]);
+    expect(v.tags()).toEqual(['https://www.googletagmanager.com/gtag/js?id=G-AB12CD34']);
+    expect([...v.w.dataLayer[1]]).toEqual(['config', 'G-AB12CD34']);
+    // Taken back and given again: switched off, then on, and loaded once.
+    v.w.dashapp.consent(false);
+    expect([v.w['ga-disable-G-AB12CD34'], v.stored('site')]).toEqual([true, null]);
+    v.w.dashapp.consent(true);
+    await v.settle(20);
+    expect([v.w['ga-disable-G-AB12CD34'], v.tags().length]).toEqual([false, 1]);
+  });
+
+  it('asks for the Google tag once an hour, and goes on without it', async () => {
+    const site = (minutes: number) => JSON.stringify({ at: Date.now() - minutes * 60_000, tag: 'G-OLD123' });
+    const fresh = visit({ storage: { site: site(10) } });
+    await fresh.settle(20);
+    expect([fresh.asked.length, fresh.tags().length]).toEqual([0, 1]);
+    const late = visit({ storage: { site: site(61) } });
+    await late.settle(20);
+    expect([late.asked.length, late.tags().length]).toEqual([1, 0]);
+    for (const answer of ['offline', { status: 401 }, { status: 200, googleTag: '"><script>' }] as const) {
+      const v = visit({ site: answer, storage: { site: 'not json' } });
+      await v.settle(20);
+      expect(v.tags()).toEqual([]);
+      await leave(v);
+      expect(v.names()).toEqual(['screen_view']);
+    }
+    const left = visit({ site: { status: 200, googleTag: 'G-AB12CD34' } });
+    left.w.dashapp.consent(false);
+    await left.settle(20);
+    expect([left.stored('site'), left.tags()]).toEqual([null, []]);
+  });
+
   it('never tracks someone who asked not to be', async () => {
     for (const navigator of [{ doNotTrack: '1' }, { globalPrivacyControl: true }]) {
       const v = visit({ navigator });
@@ -170,6 +263,13 @@ describe('tracker.js', () => {
     expect(v.events().map((e) => e.clientEventId)).toEqual(Array(3).fill(v.events()[0]!.clientEventId));
     await leave(v);
     expect(v.sent).toHaveLength(3);
+  });
+
+  it('tells when somebody installs the website as an app', async () => {
+    const v = visit();
+    v.w.dispatchEvent(new v.w.Event('appinstalled'));
+    await leave(v);
+    expect(v.names()).toEqual(['screen_view', 'app_install']);
   });
 
   it('sends by itself after a few seconds and in batches', async () => {

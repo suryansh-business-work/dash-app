@@ -8,6 +8,7 @@ mod check;
 mod languages;
 mod mcp;
 mod publish;
+mod revisions;
 mod routes;
 mod store;
 #[cfg(test)]
@@ -19,12 +20,13 @@ use portal_engine::error::{ApiError, ApiResult};
 use portal_engine::events::{Envelope, OUTBOX};
 use portal_engine::extension::{BoxFuture, Draft, Extension, WriteKind};
 use portal_engine::http::AppState;
-use portal_engine::i18n::{REQUEST_EVENT, SCREEN_TEXTS_SUFFIX};
+use portal_engine::i18n::{REQUEST_EVENT, SCREEN_TEXTS_SUFFIX, ScreenText};
 use portal_engine::jobs::JobKind;
 use portal_engine::mcp::McpTool;
 use portal_engine::records::Records;
 use portal_engine::schedule::Schedule;
 use portal_engine::values::FieldErrors;
+use revisions::Revision;
 use serde_json::json;
 use std::process::ExitCode;
 use std::sync::Arc;
@@ -38,12 +40,41 @@ pub struct Localization {
     pub catalog: catalog::Cache,
 }
 
+impl Localization {
+    /// What a portal told: its texts, and what organizations wrote for texts it reworded.
+    async fn heard(&self, records: &Records, ev: &Envelope) -> Result<(), String> {
+        let before = self.catalog.get(records, "").await.map_err(|e| e.message)?;
+        let Some(old) = catalog::told(records, ev).await? else {
+            return Ok(());
+        };
+        let now: Vec<ScreenText> =
+            serde_json::from_value(ev.data["texts"].clone()).unwrap_or_default();
+        let mut list = revisions::reworded(&old, &now);
+        // A text that stood somewhere already is not a new wording.
+        list.retain(|r| before.entry(&catalog::id_of(&r.now)).is_none());
+        list.extend(revisions::written());
+        self.carry(records, &list).await?;
+        // A translation may have waited for its text to come back.
+        languages::mark_all(records).await.map_err(|e| e.message)
+    }
+
+    async fn carry(&self, records: &Records, list: &[Revision]) -> Result<usize, String> {
+        let catalog = self.catalog.get(records, "").await.map_err(|e| e.message)?;
+        let moved = revisions::carry(records, &catalog, list).await;
+        moved.map_err(|e| e.message)
+    }
+}
+
 impl Extension for Localization {
     fn init<'a>(&'a self, records: &'a Records) -> BoxFuture<'a, Result<(), String>> {
         Box::pin(async move {
             store::ensure_indexes(records)
                 .await
                 .map_err(|e| e.to_string())?;
+            // The texts all portals share are told by this portal itself.
+            if self.carry(records, &revisions::written()).await? > 0 {
+                languages::mark_all(records).await.map_err(|e| e.message)?;
+            }
             if !records.events {
                 return Ok(());
             }
@@ -84,13 +115,7 @@ impl Extension for Localization {
                 SNAPSHOT => publish::answer(records, &ev.source)
                     .await
                     .map_err(|e| e.message),
-                k if k.ends_with(SCREEN_TEXTS_SUFFIX) => {
-                    if catalog::told(records, ev).await? {
-                        // A translation may have waited for its text to come back.
-                        languages::mark_all(records).await.map_err(|e| e.message)?;
-                    }
-                    Ok(())
-                }
+                k if k.ends_with(SCREEN_TEXTS_SUFFIX) => self.heard(records, ev).await,
                 k if k.ends_with(LISTS_SUFFIX) => catalog::list_told(records, ev).await,
                 _ => Ok(()),
             }

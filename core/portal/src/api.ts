@@ -99,4 +99,4 @@ export function joinPath(base: string, child: string): string {
   return `${base.slice(0, end)}${separator}${child}`;
 }
 
-export { toSlug } from '../server/validate.ts';
+export { toSlug } from '../server/slug.ts';

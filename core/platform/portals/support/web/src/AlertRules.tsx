@@ -1,24 +1,21 @@
 /**
  * Alert rules: who is told, and where, when something lands in a Support queue. Each rule shows how its last message
- * went, and can send a test, so a wrong channel name is seen before the alert that matters.
+ * went, and can send a test, so a wrong channel name is seen before the alert that matters. Many are switched on or off,
+ * or deleted, at once.
  */
 import {
-  Card, errorMessage, formatDateTime, FormDialog, FormSelect, FormSwitch, FormText, moduleApi, notifyError, notifySuccess, type PortalRecord, recordApi, type RecordPage, request,
-  ScrollBox, SectionHeader, useApi, useChoices, useConfirm, usePortal, useSchemaForm, withQuery,
+  type BulkAction, type DataColumn, errorMessage, formatDateTime, FormDialog, FormSelect, FormSwitch, FormText, moduleApi, notifyError, notifySuccess, type PortalRecord, recordApi,
+  type RecordPage, request, SectionHeader, useApi, useChoices, useConfirm, usePortal, useSchemaForm, withQuery,
 } from '@dashapp/platform-ui';
 import Alert from '@mui/material/Alert';
 import Button from '@mui/material/Button';
 import Stack from '@mui/material/Stack';
-import Table from '@mui/material/Table';
-import TableBody from '@mui/material/TableBody';
-import TableCell from '@mui/material/TableCell';
-import TableHead from '@mui/material/TableHead';
-import TableRow from '@mui/material/TableRow';
 import Typography from '@mui/material/Typography';
-import { useState } from 'react';
+import { useCallback, useMemo, useRef, useState } from 'react';
 import { alertResultsPath, listPath, saveRecord, str, testAlert, type AlertResult } from './api.ts';
-import { Chip, Empty, Loading, Problem } from './common.tsx';
+import { Chip } from './common.tsx';
 import { useLiveReload } from './live.ts';
+import { QueueTable, useRowsAction, type Cells } from './QueueTable.tsx';
 import { ruleSchema } from './schemas.ts';
 
 type Channel = { label: string; help: string; example: string };
@@ -29,40 +26,70 @@ const CHANNELS: Record<string, Channel> = {
   sms: { label: 'Phone number', help: 'With its country code.', example: '+91 98000 12345' },
 };
 
+const OLDEST = { field: 'createdAt', dir: 'asc' } as const;
+const SHOWN = ['name', 'event', 'destination', 'active'];
+const CELLS: Cells = {
+  destination: (r) => <>{str(r.values.destination)}<Typography variant="caption" color="text.secondary" component="div">{CHANNELS[str(r.values.channel)]?.label}</Typography></>,
+  active: (r) => (r.values.active === false ? 'Off' : 'On'),
+};
+const ruleCount = (n: number) => `${n} ${n === 1 ? 'rule' : 'rules'}`;
+/** Reads no result in an export. */
+const inWords = (r: AlertResult | undefined) => (r ? [r.status, formatDateTime(r.at), r.error].filter(Boolean).join(' · ') : 'None yet');
+
 export function AlertRules({ title }: Readonly<{ title: string }>) {
   const { org } = usePortal();
   const confirm = useConfirm();
   const events = useChoices('alert-rules', 'event');
-  const list = useApi<RecordPage>(listPath(org.slug, 'alert-rules', {}, '', { field: 'createdAt', dir: 'asc' }));
+  const on = useApi<RecordPage>(listPath(org.slug, 'alert-rules', { active: 'true' }));
   const results = useApi<{ items: Record<string, AlertResult> }>(alertResultsPath(org.slug));
   const [editing, setEditing] = useState<PortalRecord | 'new' | null>(null);
   const [testing, setTesting] = useState<string | null>(null);
   // Communications answers later: the message's record says whether it went out.
-  useLiveReload(['outbox', 'alert-rules'], () => { results.reload(); list.reload(); });
-  const rules = list.data?.items ?? [];
-  const broken = rules.filter((r) => r.values.active !== false && results.data?.items[r.id]?.status === 'failed');
+  const table = useRef<(() => void) | null>(null);
+  const read = () => { results.reload(); on.reload(); };
+  const seen = useRef(read);
+  seen.current = read;
+  useLiveReload(['outbox', 'alert-rules'], () => seen.current());
+  const broken = (on.data?.items ?? []).filter((r) => results.data?.items[r.id]?.status === 'failed');
+  const act = useRowsAction('alert-rules', table);
+  const bulk = useMemo<BulkAction<PortalRecord>[]>(() => [
+    { id: 'on', label: 'Switch on', run: (s) => act(s, 'on', (n) => `${ruleCount(n)} switched on`) },
+    { id: 'off', label: 'Switch off', run: (s) => act(s, 'off', (n) => `${ruleCount(n)} switched off`) },
+    { id: 'delete', label: 'Delete', destructive: true, confirm: (n) => `Delete ${ruleCount(n)}? Nobody is alerted by them any more.`, run: (s) => act(s, 'delete', (n) => `${ruleCount(n)} deleted`) },
+  ], [act]);
+  const more = useMemo<DataColumn<PortalRecord>[]>(() => [{
+    field: 'lastAlert', header: 'Last alert', sortable: false, filterable: false,
+    value: (r) => inWords(results.data?.items[r.id]), render: (r) => <LastAlert result={results.data?.items[r.id]} />,
+  }], [results.data]);
 
-  const test = async (rule: PortalRecord) => {
+  const test = useCallback(async (rule: PortalRecord) => {
     setTesting(rule.id);
     try {
       await testAlert(org.slug, rule.id);
       notifySuccess(`A test is on its way to ${str(rule.values.destination)}.`);
-      results.reload();
+      seen.current();
     } catch (error) {
       notifyError(errorMessage(error));
     } finally {
       setTesting(null);
     }
-  };
-  const remove = async (rule: PortalRecord) => {
+  }, [org.slug]);
+  const remove = useCallback(async (rule: PortalRecord) => {
     if (!await confirm({ title: `Delete “${str(rule.values.name)}”?`, message: 'Nobody is alerted by it any more.', destructive: true })) return;
     try {
       await request(withQuery(recordApi(org.slug, 'alert-rules', rule.id), `version=${rule.version}`), { method: 'DELETE' });
-      list.reload();
+      table.current?.();
     } catch (error) {
       notifyError(errorMessage(error));
     }
-  };
+  }, [confirm, org.slug]);
+  const actions = useCallback((r: PortalRecord) => (
+    <Stack direction="row" sx={{ justifyContent: 'flex-end' }}>
+      <Button size="small" disabled={testing !== null} onClick={() => void test(r)}>{testing === r.id ? 'Sending…' : 'Test'}</Button>
+      <Button size="small" onClick={() => setEditing(r)}>Edit</Button>
+      <Button size="small" color="error" onClick={() => void remove(r)}>Delete</Button>
+    </Stack>
+  ), [testing, test, remove]);
 
   return (
     <Stack spacing={2}>
@@ -72,45 +99,22 @@ export function AlertRules({ title }: Readonly<{ title: string }>) {
         actions={<Button variant="contained" color="inherit" onClick={() => setEditing('new')}>New rule</Button>}
       />
       {broken.length > 0 && <Alert severity="warning">The last alert did not go out for: {broken.map((r) => str(r.values.name)).join(', ')}. Check where it goes, then send a test.</Alert>}
-      <Card>
-        {list.error && !list.data ? <Problem error={list.error} retry={list.reload} /> : !list.data ? <Loading /> : rules.length === 0 ? (
-          <Empty>No alert rules yet. Add one, so a colleague hears about new tickets and urgent alerts.</Empty>
-        ) : (
-          <ScrollBox label="Alert rules">
-            <Table size="small" aria-label="Alert rules">
-              <TableHead>
-                <TableRow>
-                  <TableCell>Rule</TableCell>
-                  <TableCell>When</TableCell>
-                  <TableCell>Goes to</TableCell>
-                  <TableCell>On</TableCell>
-                  <TableCell>Last alert</TableCell>
-                  <TableCell />
-                </TableRow>
-              </TableHead>
-              <TableBody>
-                {rules.map((r) => (
-                  <TableRow key={r.id}>
-                    <TableCell>{str(r.values.name)}</TableCell>
-                    <TableCell>{events.label(r.values.event)}</TableCell>
-                    <TableCell>{str(r.values.destination)}<Typography variant="caption" color="text.secondary" component="div">{CHANNELS[str(r.values.channel)]?.label}</Typography></TableCell>
-                    <TableCell>{r.values.active === false ? 'Off' : 'On'}</TableCell>
-                    <TableCell><LastAlert result={results.data?.items[r.id]} /></TableCell>
-                    <TableCell align="right">
-                      <Stack direction="row" sx={{ justifyContent: 'flex-end' }}>
-                        <Button size="small" disabled={testing !== null} onClick={() => void test(r)}>{testing === r.id ? 'Sending…' : 'Test'}</Button>
-                        <Button size="small" onClick={() => setEditing(r)}>Edit</Button>
-                        <Button size="small" color="error" onClick={() => void remove(r)}>Delete</Button>
-                      </Stack>
-                    </TableCell>
-                  </TableRow>
-                ))}
-              </TableBody>
-            </Table>
-          </ScrollBox>
-        )}
-      </Card>
-      {editing && <RuleDialog rule={editing === 'new' ? null : editing} events={events.offered(editing === 'new' ? '' : str(editing.values.event))} onClose={() => setEditing(null)} onDone={() => { setEditing(null); list.reload(); results.reload(); }} />}
+      <QueueTable
+        module="alert-rules"
+        ariaLabel="Alert rules"
+        shown={SHOWN}
+        cells={CELLS}
+        createdLabel="Added"
+        sort={OLDEST}
+        more={more}
+        actions={actions}
+        nameField="name"
+        bulkActions={bulk}
+        reloadRef={table}
+        emptyText="No alert rules yet. Add one, so a colleague hears about new tickets and urgent alerts."
+        searchPlaceholder="Name or where it goes"
+      />
+      {editing && <RuleDialog rule={editing === 'new' ? null : editing} events={events.offered(editing === 'new' ? '' : str(editing.values.event))} onClose={() => setEditing(null)} onDone={() => { setEditing(null); table.current?.(); seen.current(); }} />}
     </Stack>
   );
 }

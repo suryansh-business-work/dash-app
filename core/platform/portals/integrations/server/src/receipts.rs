@@ -67,6 +67,8 @@ pub struct Report {
     pub reason: String,
     pub to: String,
     pub seconds: Option<i64>,
+    /// WhatsApp: what the message was billed as.
+    pub category: Option<&'static str>,
 }
 
 impl Report {
@@ -78,7 +80,13 @@ impl Report {
             reason: String::new(),
             to: String::new(),
             seconds: None,
+            category: None,
         }
+    }
+
+    fn billed(mut self, v: &Value) -> Self {
+        self.category = crate::whatsapp::kind(&value_str(v));
+        self
     }
 
     fn at(mut self, v: &Value) -> Self {
@@ -231,6 +239,7 @@ fn meta(v: &Value) -> Vec<Report> {
                 Report::new([value_str(&s["id"]), value_str(&s["gs_id"])], state)
                     .at(&s["timestamp"])
                     .to(&s["recipient_id"])
+                    .billed(&s["pricing"]["category"])
                     .because(joined(&[
                         first(e, &["/title", "/message", "/code"]),
                         first(e, &["/error_data/details"]),
@@ -713,7 +722,7 @@ async fn keep(records: &Records, conn: &Conn, r: &Report) -> ApiResult<()> {
             doc! { "$setOnInsert": {
                 "org": &conn.org, "connection": &conn.id, "refs": &r.refs, "state": r.state.as_str(),
                 "at": r.at.unwrap_or_else(|| DateTime::now().timestamp_millis()), "reason": &r.reason,
-                "seconds": r.seconds, "expireAt": until,
+                "seconds": r.seconds, "category": r.category, "expireAt": until,
             } },
         )
         .upsert(true)
@@ -754,6 +763,7 @@ pub async fn settle(records: &Records, conn: &Conn, reference: &str) -> ApiResul
         r.at = d.get_i64("at").ok();
         r.reason = d.get_str("reason").unwrap_or_default().to_owned();
         r.seconds = d.get_i64("seconds").ok();
+        r.category = d.get_str("category").ok().and_then(crate::whatsapp::kind);
         write(records, conn, &r).await?;
     }
     settled(records, conn, &[reference.to_owned()]).await
@@ -806,6 +816,13 @@ pub fn after(
     let at = r.at.map_or_else(DateTime::now, DateTime::from_millis);
     let at = json!(at.try_to_rfc3339_string().unwrap_or_default());
     let mut out = values.clone();
+    // The provider knows best what it bills.
+    let billed = r
+        .category
+        .filter(|c| values.get("category").and_then(Value::as_str) != Some(c));
+    if let Some(c) = billed {
+        out.insert("category".into(), json!(c));
+    }
     let forward = match (now, r.state) {
         ("sent", State::Delivered | State::Read | State::Failed)
         | ("delivered", State::Read)
@@ -814,7 +831,7 @@ pub fn after(
         ("delivered", State::Failed) if category == Category::Email => true,
         // The delivered report of a message that was read already: only its time is news.
         ("read", State::Delivered) if empty("deliveredAt") => false,
-        _ => return None,
+        _ => return billed.map(|_| out),
     };
     match r.state {
         State::Delivered => {

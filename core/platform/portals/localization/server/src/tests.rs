@@ -1132,3 +1132,79 @@ async fn an_ai_app_does_the_same() {
             .is_err()
     );
 }
+
+/// English that is reworded in code: an organization's own words and translations move along, everybody else reads the
+/// new words, and nothing moves onto a text that means something else.
+#[tokio::test]
+async fn a_new_default_text_keeps_what_people_wrote() {
+    let w = world().await;
+    w.hindi().await;
+    let screen = |text: &str| json!({ "text": text, "uses": [{ "place": "", "kind": "screen" }] });
+    let field =
+        |text: &str, at: &str| json!({ "text": text, "uses": [{ "place": at, "kind": "field" }] });
+    let first = json!([
+        field("Lead minder", "leads.owner"),
+        field("Wanted by", "leads.due"),
+        field("{{n}} open", "leads.open"),
+        screen("Lead title")
+    ]);
+    w.told("crm", "CRM", "b", first).await;
+    let own = |text: &str, language: &str| format!("texts/{}/{language}", id_of(text));
+    let say = |value: &str| json!({ "value": value, "approve": true });
+    w.send(Method::PUT, &own("Lead minder", "en"), say("Seller"))
+        .await;
+    w.translate("Lead minder", json!("विक्रेता"), true).await;
+    w.translate("Wanted by", json!("देय"), true).await;
+    w.translate("{{n}} open", json!("{{n}} खुले"), true).await;
+    // The other organization wrote for the same text, and has its own row moved.
+    let theirs = format!("/api/o/other/l10n/{}", own("Lead minder", "en"));
+    let (s, b) =
+        w.h.call(Method::PUT, &theirs, Some(say("Keeper")), Some(&w.stranger))
+            .await;
+    assert_eq!(s, StatusCode::OK, "{b}");
+
+    let next = json!([
+        field("Lead carer", "leads.owner"),
+        field("Lead title", "leads.due"),
+        field("Open ones", "leads.open"),
+        screen("Lead title")
+    ]);
+    w.told("crm", "CRM", "c", next).await;
+    let row = async |text: &str| w.get(&format!("texts/{}", id_of(text))).await.to_string();
+    let moved = row("Lead carer").await;
+    assert!(
+        moved.contains("Seller") && moved.contains("विक्रेता"),
+        "{moved}"
+    );
+    assert!(!moved.contains("Keeper"), "{moved}");
+    // Written for "Seller", and that still stands.
+    assert_eq!(w.state("Lead carer").await, "approved");
+    let history = w
+        .get(&format!(
+            "texts/{}/history?language=en",
+            id_of("Lead carer")
+        ))
+        .await;
+    assert!(history.to_string().contains("Seller"), "{history}");
+    let path = format!("/api/o/other/l10n/texts/{}", id_of("Lead carer"));
+    let (_, b) = w.h.call(Method::GET, &path, None, Some(&w.stranger)).await;
+    assert!(
+        b.to_string().contains("Keeper") && !b.to_string().contains("Seller"),
+        "{b}"
+    );
+    // "Lead title" was there before, and the placeholder is gone from the other one.
+    assert_eq!(w.state("Lead title").await, "missing");
+    assert_eq!(w.state("Open ones").await, "missing");
+
+    // Without words of its own for it, the translation has to be checked again, and what was written since stays.
+    w.translate("Open ones", json!("खुले"), true).await;
+    let last = json!([
+        field("Lead carer", "leads.owner"),
+        field("Lead title", "leads.due"),
+        field("Still open", "leads.open"),
+        screen("Lead title")
+    ]);
+    w.told("crm", "CRM", "d", last).await;
+    assert_eq!(w.state("Still open").await, "outdated");
+    w.h.drop().await;
+}

@@ -12,9 +12,10 @@ import Button from '@mui/material/Button';
 import Stack from '@mui/material/Stack';
 import Typography from '@mui/material/Typography';
 import { useEffect, useRef, useState } from 'react';
-import { wasRead } from './common.tsx';
+import { ByDay, wasRead } from './common.tsx';
+import { FormFiles, keysOf, type VisitorFile } from './files.tsx';
 import { Bubble, RateBox, Trap, type Said } from './publicKit.tsx';
-import { replySchema, startChatSchema } from './schemas.ts';
+import { startChatSchema, visitorReplySchema } from './schemas.ts';
 
 type VisitorView = {
   status: 'waiting' | 'active' | 'closed';
@@ -28,6 +29,8 @@ type VisitorView = {
   messages: Said[];
 };
 
+/** Files of one message; the server also limits a whole chat. */
+const MOST_FILES = 5;
 const POLL_MS = 4_000;
 /** "Typing" is said while a key was pressed this lately. */
 const TYPING_MS = 5_000;
@@ -48,14 +51,14 @@ function keep(org: string, key: string | null) {
   } catch { /* This page's memory does. */ }
 }
 
-export function VisitorChat({ org, base, welcome, from }: Readonly<{ org: string; base: string; welcome: string; from: string }>) {
+export function VisitorChat({ org, base, welcome, from, maxMb }: Readonly<{ org: string; base: string; welcome: string; from: string; maxMb: number }>) {
   const [key, setKey] = useState(() => kept(org));
   const remember = (next: string | null) => {
     keep(org, next);
     setKey(next);
   };
   return key
-    ? <Conversation key={key} base={base} chatKey={key} onGone={() => remember(null)} />
+    ? <Conversation key={key} base={base} chatKey={key} maxMb={maxMb} onGone={() => remember(null)} />
     : <StartChat base={base} welcome={welcome} from={from} onStarted={remember} />;
 }
 
@@ -90,7 +93,7 @@ function state(v: VisitorView): string {
   return v.agent ? `You are chatting with ${v.agent}.` : 'A person from our team will answer you here.';
 }
 
-function Conversation({ base, chatKey, onGone }: Readonly<{ base: string; chatKey: string; onGone: () => void }>) {
+function Conversation({ base, chatKey, maxMb, onGone }: Readonly<{ base: string; chatKey: string; maxMb: number; onGone: () => void }>) {
   const [view, setView] = useState<VisitorView | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
   // The chat could not be read. The next look that works clears it, and leaves what an action was refused for.
@@ -103,6 +106,8 @@ function Conversation({ base, chatKey, onGone }: Readonly<{ base: string; chatKe
 
   const call = (step: string, more: Record<string, unknown> = {}) =>
     request<VisitorView>(`${base}/chats/${step}`, { method: 'POST', body: { key: chatKey, ...more } });
+  const openFile = (file: string) =>
+    fetch(`${base}/chats/file`, { method: 'POST', headers: { 'content-type': 'application/json', 'x-portal-request': '1' }, credentials: 'same-origin', body: JSON.stringify({ key: chatKey, file }) });
   const failed = (error: unknown, say: (text: string) => void) => {
     if (error instanceof ApiError && error.status === 404) onGone();
     else say(errorMessage(error));
@@ -151,11 +156,11 @@ function Conversation({ base, chatKey, onGone }: Readonly<{ base: string; chatKe
       setBusy(false);
     }
   };
-  const form = useSchemaForm(replySchema('Write a message'), {
-    defaultValues: { body: '' },
-    onSubmit: async ({ body }) => {
+  const form = useSchemaForm(visitorReplySchema, {
+    defaultValues: { body: '', files: [] as VisitorFile[] },
+    onSubmit: async ({ body, files }) => {
       pressed.current = 0;
-      const now = await act('messages', { message: body });
+      const now = await act('messages', { message: body, files: keysOf(files) });
       if (!now) return;
       form.reset();
       await turn(now);
@@ -169,7 +174,7 @@ function Conversation({ base, chatKey, onGone }: Readonly<{ base: string; chatKe
       <Typography variant="body2" color="text.secondary" role="status">{state(view)}</Typography>
       <Stack spacing={1} role="log" aria-label="Messages" sx={{ maxHeight: 420, overflowY: 'auto', py: 1 }}>
         <Bubble said={{ id: 'welcome', who: 'notice', name: null, body: view.welcome, files: 0, at: '' }} />
-        {view.messages.map((m) => <Bubble key={m.id} said={m} read={m.who === 'you' && wasRead(m.at, view.readAt)} />)}
+        <ByDay items={view.messages} at={(m) => m.at}>{(m) => <Bubble said={m} read={m.who === 'you' && wasRead(m.at, view.readAt)} open={openFile} />}</ByDay>
         {thinking && <Typography variant="caption" color="text.secondary">The assistant is writing…</Typography>}
         <Box ref={end} />
       </Stack>
@@ -194,6 +199,7 @@ function Conversation({ base, chatKey, onGone }: Readonly<{ base: string; chatKe
             slotProps={{ htmlInput: { maxLength: 2000 } }}
             hint={closed ? 'Writing opens this chat again.' : undefined}
           />
+          <FormFiles base={base} purpose="chat" label="Add files" hint={`Pictures, PDF and office files, up to ${maxMb} MB each.`} most={MOST_FILES} maxMb={maxMb} disabled={busy} />
         </FormScope>
       )}
       <Stack direction="row" spacing={1} sx={{ flexWrap: 'wrap' }}>

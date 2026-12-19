@@ -203,3 +203,29 @@ async fn staff_have_their_own_tools() {
     boss.write("open_return", late).await;
     w.h.drop().await;
 }
+
+#[tokio::test]
+async fn the_ai_writes_a_page_that_stays_off() {
+    let w = shop().await;
+    let ask = json!({ "title": "Delivery", "notes": "We send on weekdays." });
+    let answer = r##"{ "content": "# When\nOn weekdays, from [city].", "seoDescription": "How we deliver" }"##;
+    let write = w.post("/pages/write", ask.clone());
+    let ((s, v), _) = tokio::join!(write, w.h.ai_reply(ORG, Ok(answer), 20));
+    assert_eq!(s, OK, "{v}");
+    let page = &v["values"];
+    assert_eq!(
+        (&page["slug"], &page["active"]),
+        (&json!("delivery"), &json!(false))
+    );
+    assert!(page["content"].as_str().unwrap().contains("[city]"));
+    w.refused("/pages/write", json!({}), INVALID, "title").await;
+    let mut t = Tools(w.h.mcp().await);
+    let again = t.tried("write_shop_page", ask, json!({ "reason": "A test" }));
+    let (e, _) = tokio::join!(again, w.h.ai_reply(ORG, Ok("{}"), 20));
+    assert!(e.unwrap_err().contains("usable page"));
+    assert_eq!(w.list("pages").await.len(), 1);
+    let path = "/api/o/other/pages";
+    let (_, v) = w.h.call(Method::GET, path, None, Some(&w.other)).await;
+    assert!(!v.to_string().contains("Delivery"));
+    w.h.drop().await;
+}

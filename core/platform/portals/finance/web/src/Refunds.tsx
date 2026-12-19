@@ -1,9 +1,9 @@
 /**
- * Refunds: every one with its steps. Finance marks a refund sent, paid back or failed, sends a failed one again, or
- * drops it, which gives its amount back to the payment. An open refund shows how it is made up, the order it is for, the
+ * Refunds: every one with its steps. Finance sends a refund through the gateway, or marks it sent, paid back or failed,
+ * sends a failed one again, or drops it, which gives its amount back to the payment. An open refund shows how it is made up, the order it is for, the
  * payment's other refunds and whether it is stuck.
  */
-import { DetailDrawer, formatDate, formatMoney, FormDialog, FormText, KeyValues, ModuleDataTable, PanelSection, SectionHeader, StatusChip, useApi, usePortal, useSchemaForm, type DataColumn, type PortalRecord } from '@dashapp/platform-ui';
+import { DetailDrawer, errorMessage, formatDate, formatMoney, FormDialog, FormText, KeyValues, ModuleDataTable, notifyError, notifySuccess, PanelSection, request, SectionHeader, StatusChip, useApi, usePortal, useSchemaForm, type DataColumn, type PortalRecord } from '@dashapp/platform-ui';
 import Alert from '@mui/material/Alert';
 import Button from '@mui/material/Button';
 import Stack from '@mui/material/Stack';
@@ -11,7 +11,7 @@ import { useRef, useState } from 'react';
 import { jsonList, num, str } from './api.ts';
 import { stepRefund, type Step } from './billing.ts';
 import { Loaded, ReadOnlyNote, Status, useManager } from './common.tsx';
-import { refundDetailPath, type RefundDetail } from './desk.ts';
+import { refundDetailPath, sendToGateway, type RefundDetail } from './desk.ts';
 import { Row } from './Invoices.tsx';
 import { PaymentDrawer } from './PaymentDetail.tsx';
 import { RefundParts } from './RefundParts.tsx';
@@ -43,10 +43,7 @@ export function Refunds({ title }: Readonly<{ title: string }>) {
   const { definition } = usePortal();
   const manager = useManager();
   const [open, setOpen] = useState<PortalRecord | null>(null);
-  const [payment, setPayment] = useState<string | null>(null);
-  const [step, setStep] = useState<(typeof STEPS)[number] | null>(null);
   const refetch = useRef<(() => void) | null>(null);
-  const v = open?.values ?? {};
   return (
     <Stack spacing={2}>
       <SectionHeader title={title} description="Money going back to customers, step by step. Start a refund from its payment." />
@@ -55,28 +52,61 @@ export function Refunds({ title }: Readonly<{ title: string }>) {
         module={definition.modules.find((m) => m.id === 'refunds')!} tableId="finance.refunds" refetchRef={refetch} columns={withShare}
         rowLabel={(r) => str(r.values.reference)} onRowClick={setOpen} emptyText="No refund yet."
       />
-      {open && (
-        <DetailDrawer
-          open onClose={() => setOpen(null)} title={str(v.reference)} subtitle={str(v.customer)} actions={<Status value={v.status} />}
-          footer={(
-            <Stack direction="row" useFlexGap spacing={1} sx={{ flexWrap: 'wrap' }}>
-              {manager && STEPS.filter((s) => s.from.includes(str(v.status))).map((s) => <Button key={s.label} size="small" color={s.outcome === 'dropped' ? 'error' : 'inherit'} onClick={() => setStep(s)}>{s.label}</Button>)}
-              {str(v.payment) && <Button size="small" color="inherit" onClick={() => setPayment(str(v.payment))}>Open the payment</Button>}
-            </Stack>
-          )}
-        >
-          {str(v.error) && <Alert severity="error" sx={{ mb: 2 }}>{str(v.error)}</Alert>}
-          <KeyValues items={[
-            ['Amount', formatMoney(num(v.amount))], ['Of', formatMoney(num(v.orderTotal))], ['Part', isFull(open) ? 'Full' : 'Partial'], ['Times sent', num(v.attempts) ?? 0],
-            ['Reason', str(v.reason)], ['Refund reference', str(v.gatewayRefundId)], ['Asked by', str(v.initiatedBy)], ['Customer email', str(v.customerEmail)],
-          ]} />
-          <RefundPage key={open.version} id={open.id} />
-          <PanelSection title="Steps"><Trail steps={stepsOf(open)} /></PanelSection>
-        </DetailDrawer>
-      )}
-      {open && step && <StepDialog refund={open} step={step} onClose={() => setStep(null)} onDone={(r) => { setOpen(r); setStep(null); refetch.current!(); }} />}
-      {payment && <PaymentDrawer id={payment} onClose={() => setPayment(null)} onChange={() => refetch.current!()} />}
+      {open && <RefundDrawer refund={open} onClose={() => setOpen(null)} onChange={() => refetch.current!()} />}
     </Stack>
+  );
+}
+
+/** One refund with what can be done about it. The rentals' page opens a deposit's refund here too. */
+export function RefundDrawer({ refund, onClose, onChange }: Readonly<{ refund: PortalRecord; onClose: () => void; onChange: () => void }>) {
+  const { org } = usePortal();
+  const manager = useManager();
+  const [open, setOpen] = useState(refund);
+  const [payment, setPayment] = useState<string | null>(null);
+  const [step, setStep] = useState<(typeof STEPS)[number] | null>(null);
+  const [sending, setSending] = useState(false);
+  const v = open.values;
+  const changed = (r: PortalRecord) => {
+    setOpen(r);
+    onChange();
+  };
+  const send = async () => {
+    setSending(true);
+    try {
+      const { skipped } = await sendToGateway(org.slug, 'refunds', [open.id]);
+      if (skipped[0]) notifyError(skipped[0].why);
+      else notifySuccess('The gateway is asked to send it.');
+      changed((await request<RefundDetail>(refundDetailPath(org.slug, open.id))).record);
+    } catch (error) {
+      notifyError(errorMessage(error));
+    } finally {
+      setSending(false);
+    }
+  };
+  const sendable = manager && str(v.mode) === 'to-source' && ['requested', 'failed'].includes(str(v.status));
+  return (
+    <>
+      <DetailDrawer
+        open onClose={onClose} title={str(v.reference)} subtitle={str(v.customer)} actions={<Status value={v.status} />}
+        footer={(
+          <Stack direction="row" useFlexGap spacing={1} sx={{ flexWrap: 'wrap' }}>
+            {sendable && <Button size="small" variant="contained" color="inherit" disabled={sending} onClick={() => void send()}>Send through the gateway</Button>}
+            {manager && STEPS.filter((s) => s.from.includes(str(v.status))).map((s) => <Button key={s.label} size="small" color={s.outcome === 'dropped' ? 'error' : 'inherit'} onClick={() => setStep(s)}>{s.label}</Button>)}
+            {str(v.payment) && <Button size="small" color="inherit" onClick={() => setPayment(str(v.payment))}>Open the payment</Button>}
+          </Stack>
+        )}
+      >
+        {str(v.error) && <Alert severity="error" sx={{ mb: 2 }}>{str(v.error)}</Alert>}
+        <KeyValues items={[
+          ['Amount', formatMoney(num(v.amount))], ['Of', formatMoney(num(v.orderTotal))], ['Part', isFull(open) ? 'Full' : 'Partial'], ['Times sent', num(v.attempts) ?? 0],
+          ['Reason', str(v.reason)], ['Refund reference', str(v.gatewayRefundId)], ['Asked by', str(v.initiatedBy)], ['Customer email', str(v.customerEmail)],
+        ]} />
+        <RefundPage key={open.version} id={open.id} />
+        <PanelSection title="Steps"><Trail steps={stepsOf(open)} /></PanelSection>
+      </DetailDrawer>
+      {step && <StepDialog refund={open} step={step} onClose={() => setStep(null)} onDone={(r) => { setStep(null); changed(r); }} />}
+      {payment && <PaymentDrawer id={payment} onClose={() => setPayment(null)} onChange={onChange} />}
+    </>
   );
 }
 

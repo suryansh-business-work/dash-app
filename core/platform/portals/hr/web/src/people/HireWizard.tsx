@@ -1,13 +1,16 @@
 /** Hire someone in steps: personal details, job, pay, bank and IDs, then a review. */
-import { FormCheckbox, formatMoney, FormSelect, FormText, KeyValues, SectionHeader, useChoices, useSchemaForm, Wizard, type WizardStep } from '@dashapp/platform-ui';
+import { FormCheckbox, formatMoney, FormSelect, FormText, KeyValues, SectionHeader, useApi, useChoices, useSchemaForm, Wizard, type WizardStep } from '@dashapp/platform-ui';
+import Alert from '@mui/material/Alert';
 import Stack from '@mui/material/Stack';
 import Typography from '@mui/material/Typography';
 import { useEffect } from 'react';
-import { hrPost, text, useEvery, type Rec } from '../api.ts';
+import { hrApi, hrPost, text, useEvery, type Rec } from '../api.ts';
+import { ACCOUNT_ROLE, tellAccess, type AccessAnswer, type AccessChoices } from './access.ts';
+import { AccountFields } from './AccountPanel.tsx';
 import { contactLine } from './contact.ts';
 import { BankFields, JobFields, PersonalFields, useEmployees, useFollowing, useSettings } from './fields.tsx';
 import { PayFields } from './PayLines.tsx';
-import { EMPTY_BANK, EMPTY_PERSONAL, emptyPay, hireBody, hireSchema, payTotals, type HireValues } from './schemas.ts';
+import { byRate, EMPTY_BANK, EMPTY_PERSONAL, emptyPay, hireBody, hireSchema, payTotals, type HireValues, type PayValues } from './schemas.ts';
 
 const BY_NAME = { sort: { field: 'name', dir: 'asc' } } as const;
 
@@ -23,16 +26,26 @@ export function HireWizard({ org, email, onDone, onCancel }: Props) {
   const candidates = (useEvery(org, 'candidates', BY_NAME).data ?? []).filter(isOpen);
   const form = useSchemaForm(hireSchema(), {
     defaultValues: {
-      ...EMPTY_PERSONAL, candidateId: '', employeeCode: '', email, jobTitle: '', department: '', location: '', managerId: '', employmentType: employment.initial('full-time'),
+      ...EMPTY_PERSONAL, candidateId: '', member: '', employeeCode: '', email, jobTitle: '', department: '', location: '', managerId: '', employmentType: employment.initial('full-time'),
       joinDate: '', probationEndDate: '', noticePeriodDays: '30', includePay: true, compensation: emptyPay('', 'hire'), bank: EMPTY_BANK,
+      askAccount: true as boolean, account: { role: 'member', portals: ['employee'] },
     } satisfies HireValues,
-    onSubmit: async (values) => onDone((await hrPost<{ employee: Rec }>(org, 'hire', hireBody(values))).employee),
+    onSubmit: async (values) => {
+      const made = await hrPost<AccessAnswer & { employee: Rec }>(org, 'hire', hireBody(values));
+      tellAccess(made);
+      onDone(made.employee);
+    },
   });
   const { setValue } = form;
   useEffect(() => setValue('noticePeriodDays', String(settings.noticeDays)), [setValue, settings.noticeDays]);
   // Pay starts on the joining date until someone chooses another day.
   const joined = useFollowing(form, 'compensation.effectiveFrom', (day) => day);
   const values = form.watch();
+  const access = useApi<AccessChoices>(hrApi(org, `access?department=${encodeURIComponent(values.department)}`)).data;
+  const free = access?.members ?? [];
+  const account = free.find((m) => m.email === values.email.trim().toLowerCase());
+  const known = Boolean(account);
+  useEffect(() => setValue('askAccount', !known), [setValue, known]);
 
   /** Takes over what the candidate told us; what they left out stays as typed. */
   const takeOver = (id: string) => {
@@ -60,7 +73,28 @@ export function HireWizard({ org, email, onDone, onCancel }: Props) {
     {
       label: 'Job',
       fields: ['email', 'jobTitle', 'department', 'location', 'managerId', 'employmentType', 'joinDate', 'probationEndDate', 'noticePeriodDays'],
-      content: <Stack spacing={2}><JobFields managers={managers} departments={settings.departments} locations={settings.locations} withEmail withJoinDate onJoined={joined} /></Stack>,
+      content: <Stack spacing={2}>
+        {free.length > 0 && (
+          <FormSelect name="member" label="Someone with an account" none="No, or not known" hint="People of your organization without an employee record. Fills in their work email."
+            options={free.map((m) => ({ value: m.email, label: m.email }))} onChange={(chosen) => chosen && setValue('email', chosen, { shouldValidate: true })} />
+        )}
+        <JobFields managers={managers} departments={settings.departments} locations={settings.locations} withEmail withJoinDate onJoined={joined} /></Stack>,
+    },
+    {
+      label: 'Account',
+      optional: true,
+      fields: ['askAccount', 'account'],
+      content: (
+        <Stack spacing={2}>
+          {account ? <Alert severity="info">They have an account already. You can ask for other portals later, on their page.</Alert> : (
+            <>
+              <Typography variant="body2" color="text.secondary">With an account they sign in with their work email. Admin gets your request and sends the invitation.</Typography>
+              <FormCheckbox name="askAccount" label="Ask Admin for an account" />
+              {values.askAccount && <AccountFields at="account." portals={access?.portals ?? []} usual={access?.usual ?? []} />}
+            </>
+          )}
+        </Stack>
+      ),
     },
     {
       label: 'Pay',
@@ -90,11 +124,13 @@ export function HireWizard({ org, email, onDone, onCancel }: Props) {
 
   return (
     <Stack spacing={2}>
-      <SectionHeader title="Add employee" description="Hire someone: their details, job and pay. They get the Employee portal as soon as you save." />
+      <SectionHeader title="Add employee" description="Hire someone: their details, job, account and pay." />
       <Wizard steps={steps} submitLabel="Hire employee" form={form} onCancel={onCancel} />
     </Stack>
   );
 }
+
+const paid = (pay: PayValues) => (byRate(pay.basis) ? `${formatMoney(Number(pay.rate))} ${pay.basis === 'day' ? 'a day' : 'an hour'}` : `${formatMoney(payTotals(pay.lines).gross)} gross a month`);
 
 function Review({ values, managerName }: Readonly<{ values: HireValues; managerName: string }>) {
   const employment = useChoices('employees', 'employmentType');
@@ -111,7 +147,8 @@ function Review({ values, managerName }: Readonly<{ values: HireValues; managerN
         ['Reports to', managerName],
         ['Employment type', employment.label(values.employmentType)],
         ['Date of joining', values.joinDate],
-        ['Pay', values.includePay ? `${formatMoney(payTotals(values.compensation.lines).gross)} gross a month, from ${values.compensation.effectiveFrom}` : 'No pay yet'],
+        ['Account', values.askAccount ? `Ask Admin: ${ACCOUNT_ROLE[values.account.role]}, ${values.account.portals.length} ${values.account.portals.length === 1 ? 'portal' : 'portals'}` : 'Not asked for'],
+        ['Pay', values.includePay ? `${paid(values.compensation)}, from ${values.compensation.effectiveFrom}` : 'No pay yet'],
         ['Bank account', values.bank.accountNumber ? `${values.bank.accountName} · ${values.bank.ifsc.toUpperCase()}` : 'No bank details yet'],
       ]} />
     </Stack>

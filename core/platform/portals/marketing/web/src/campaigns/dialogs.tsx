@@ -2,7 +2,7 @@
 import { FormDialog, FormStaff, FormText, notifySuccess, usePortal, useSchemaForm } from '@dashapp/platform-ui';
 import { plural } from '../common.tsx';
 import { keepSchema, submitSchema, testSchema } from '../schemas.ts';
-import { keepAudience, sendTest, submit } from './api.ts';
+import { keepAudience, sendTest } from './api.ts';
 
 export function TestDialog({ id, email, onClose }: Readonly<{ id: string; email: boolean; onClose: () => void }>) {
   const { org } = usePortal();
@@ -28,18 +28,20 @@ export function TestDialog({ id, email, onClose }: Readonly<{ id: string; email:
   );
 }
 
-export function SubmitDialog({ id, onClose, onDone }: Readonly<{ id: string; onClose: () => void; onDone: () => void }>) {
-  const { org } = usePortal();
+/** Sends a piece of work to the approval queue; `approving` says what a yes does. */
+export function SubmitDialog({ what, approving, send, onClose, onDone }: Readonly<{
+  what: string; approving: string; send: (reviewer: string, note: string) => Promise<unknown>; onClose: () => void; onDone: () => void;
+}>) {
   const form = useSchemaForm(submitSchema, {
     defaultValues: { reviewer: '', note: '' },
     onSubmit: async ({ reviewer, note }) => {
-      await submit(org.slug, id, reviewer, note);
+      await send(reviewer, note);
       notifySuccess('Waiting for approval.');
       onDone();
     },
   });
   return (
-    <FormDialog title="Ask for approval" description="The campaign cannot change while it waits. Approving it launches it." submitLabel="Ask" busyLabel="Asking…" onClose={onClose} form={form}>
+    <FormDialog title="Ask for approval" description={`${what} cannot change while it waits. ${approving}`} submitLabel="Ask" busyLabel="Asking…" onClose={onClose} form={form}>
       <FormStaff name="reviewer" label="Reviewer (optional)" hint="Empty: any manager." />
       <FormText name="note" label="Note (optional)" multiline minRows={2} />
     </FormDialog>

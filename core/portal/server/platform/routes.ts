@@ -5,7 +5,7 @@ import { clientIp, requireUser } from '../auth.ts';
 import { appUrl, catalog } from './catalog.ts';
 import { eventsStatus } from './events.ts';
 import {
-  createOrg, deleteOrg, getOrg, listOrgs, logo, myOrgs, removeLogo, removeMember, requirePlatformAdmin, setLogo, updateOrg, upsertMember,
+  createOrg, deleteOrg, getOrg, isMember, isPlatformAdmin, listOrgs, logo, myOrgs, removeLogo, removeMember, requirePlatformAdmin, setLogo, updateOrg, upsertMember,
 } from './tenants.ts';
 import { z } from 'zod';
 import { HttpError, parseInput } from '../validate.ts';
@@ -31,6 +31,12 @@ async function admin(c: Context): Promise<string> {
   return user.email;
 }
 
+/** The signed-in person, when they are in this organization (in any, without one) or a platform admin. */
+async function inside(c: Context, org?: string): Promise<boolean> {
+  const { email } = await requireUser(c.req);
+  return isPlatformAdmin(email) || isMember(email, org);
+}
+
 /** An answer without anything personal in it, kept for a minute by browsers and proxies. */
 function sendPublic(c: Context, body: unknown): void {
   c.res.writeHead(200, { 'content-type': 'application/json', 'cache-control': 'public, max-age=60', 'x-content-type-options': 'nosniff', 'referrer-policy': 'no-referrer' });
@@ -39,7 +45,8 @@ function sendPublic(c: Context, body: unknown): void {
 
 export const platformRoutes: Route[] = [
   {
-    method: 'GET', pattern: /^\/api\/platform\/catalog$/, member: true, handler: async () => {
+    method: 'GET', pattern: /^\/api\/platform\/catalog$/, member: true, handler: async (context) => {
+      if (!(await inside(context))) throw new HttpError(403, 'Only people of an organization can see this');
       const c = catalog();
       return { ...c, superadmin: { ...c.superadmin }, apps: c.apps.map((a) => ({ ...a, url: appUrl(a.id) })), events: eventsStatus() };
     },
@@ -68,8 +75,8 @@ export const platformRoutes: Route[] = [
   { method: 'DELETE', pattern: new RegExp(`^/api/platform/orgs/${SLUG}/logo$`), handler: async (c) => removeLogo(c.params[0] ?? '', await admin(c)) },
   {
     method: 'GET', pattern: new RegExp(`^/api/platform/orgs/${SLUG}/logo$`), member: true, handler: async (c) => {
-      await requireUser(c.req);
-      const image = await logo(c.params[0] ?? '');
+      const org = c.params[0] ?? '';
+      const image = (await inside(c, org)) ? await logo(org) : null;
       if (!image) throw new HttpError(404, 'No logo');
       sendImage(c.res, image, 'private, max-age=86400');
       return HANDLED;

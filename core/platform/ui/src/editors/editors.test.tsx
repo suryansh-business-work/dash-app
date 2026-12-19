@@ -367,7 +367,7 @@ describe('HtmlPreview', () => {
     expect(within(dialog).getByTitle('Email (full screen)')).toBeInTheDocument();
     await userEvent.click(within(dialog).getByRole('button', { name: 'Close preview' }));
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
-    await userEvent.click(screen.getByRole('button', { name: 'Full screen preview' }));
+    await userEvent.click(await screen.findByRole('button', { name: 'Full screen preview' }));
     await screen.findByRole('dialog');
     await userEvent.keyboard('{Escape}');
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());

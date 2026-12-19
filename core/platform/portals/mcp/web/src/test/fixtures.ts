@@ -46,10 +46,11 @@ export const call = (extra: Partial<Call> = {}): Call => ({
 });
 export const calls = (items: Call[], extra: Partial<CallPage> = {}): CallPage => ({ items, total: items.length, page: 1, pageSize: 25, all: true, keptDays: 180, ...extra });
 
+const untold = { measured: 0, read: 0, written: 0, cost: null };
 export const usage = (extra: Partial<Usage> = {}): Usage => ({
-  days: 30, total: { calls: 40, failed: 4, ms: 1500, people: 2 }, perDay: [{ day: '2026-12-09', calls: 10, failed: 1, ms: 90 }, { day: '2026-12-10', calls: 30, failed: 3, ms: 90 }],
-  tools: [{ portal: 'crm', name: 'move_lead', calls: 40, failed: 4, ms: 1500 }], people: [{ name: 'asha@acme.com', calls: 40, failed: 4, ms: 1500 }],
-  portals: [{ name: 'crm', calls: 40, failed: 4, ms: 1500 }], clients: [{ name: 'Claude', calls: 40, failed: 4, ms: 1500 }], all: true, ...extra,
+  days: 30, total: { ...untold, calls: 40, failed: 4, ms: 1500, people: 2 }, perDay: [{ ...untold, day: '2026-12-09', calls: 10, failed: 1, ms: 90 }, { ...untold, day: '2026-12-10', calls: 30, failed: 3, ms: 90 }],
+  tools: [{ ...untold, portal: 'crm', name: 'move_lead', calls: 40, failed: 4, ms: 1500 }], currency: '', people: [{ ...untold, name: 'asha@acme.com', calls: 40, failed: 4, ms: 1500 }],
+  portals: [{ ...untold, name: 'crm', calls: 40, failed: 4, ms: 1500 }], clients: [{ ...untold, name: 'Claude', calls: 40, failed: 4, ms: 1500 }], all: true, ...extra,
 });
 
 export const rules = (extra: Partial<Rules> = {}): Rules => ({

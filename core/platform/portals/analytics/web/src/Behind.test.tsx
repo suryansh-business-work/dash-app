@@ -73,11 +73,12 @@ describe('WatchDialog', () => {
     await userEvent.clear(screen.getByLabelText('Who is mailed'));
     await userEvent.click(screen.getByRole('button', { name: 'Save alert' }));
     expect(await screen.findByText('Write a number')).toBeInTheDocument();
-    expect(screen.getByText('Write at least one email address')).toBeInTheDocument();
+    expect(screen.getByText('Write at least one email address, or a Slack channel')).toBeInTheDocument();
     await userEvent.type(screen.getByLabelText('Line'), '20');
     await userEvent.click(screen.getByRole('button', { name: 'Save alert' }));
     expect(api.to(`POST ${M}/alerts`)).toHaveLength(0);
     await userEvent.type(screen.getByLabelText('Who is mailed'), 'Asha@acme.com, max@acme.com asha@acme.com');
+    await userEvent.type(screen.getByLabelText('Slack channel'), '#sales');
     expect(screen.getByText('The change in % against the period before.')).toBeInTheDocument();
     await userEvent.click(screen.getByLabelText('Mail when it'));
     await userEvent.click(screen.getByRole('option', { name: 'Goes below' }));
@@ -87,8 +88,19 @@ describe('WatchDialog', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Save alert' }));
     await toast(/Alert saved/);
     expect(api.to(`POST ${M}/alerts`)[0]!.body).toEqual({ values: {
-      tile: 'dashboard-figure', figure: 'd1/won', name: 'Deals', condition: 'below', threshold: 20, days: '30', recipients: ['asha@acme.com', 'max@acme.com'], active: true,
+      tile: 'dashboard-figure', figure: 'd1/won', name: 'Deals', condition: 'below', threshold: 20, days: '30', recipients: ['asha@acme.com', 'max@acme.com'], slackChannel: '#sales', active: true,
     } });
+  });
+
+  it('tells a Slack channel only', async () => {
+    const api = mockApi({ [`POST ${API}/metrics/behind`]: answer, [`POST ${M}/alerts`]: { id: 'a1' } });
+    await start();
+    await userEvent.clear(screen.getByLabelText('Who is mailed'));
+    await userEvent.type(screen.getByLabelText('Slack channel'), '#sales');
+    await userEvent.type(screen.getByLabelText('Line'), '20');
+    await userEvent.click(screen.getByRole('button', { name: 'Save alert' }));
+    await toast(/Alert saved/);
+    expect(api.to(`POST ${M}/alerts`)[0]!.body).toMatchObject({ values: { recipients: [], slackChannel: '#sales' } });
   });
 
   it('shows what the server does not accept', async () => {

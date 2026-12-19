@@ -11,7 +11,7 @@ fn days(n: i64) -> String {
 }
 
 impl World {
-    async fn ok(&self, method: Method, path: &str, body: Value) -> Value {
+    pub(super) async fn ok(&self, method: Method, path: &str, body: Value) -> Value {
         let (s, v) = self.call(&self.owner, method, path, Some(body)).await;
         assert_eq!(s, StatusCode::OK, "{path}: {v}");
         v
@@ -21,7 +21,7 @@ impl World {
         self.ok(Method::POST, RULES, rule).await
     }
 
-    async fn source_key(&self) -> String {
+    pub(super) async fn source_key(&self) -> String {
         let of = json!({ "name": "App", "kind": "web-app", "status": "active" });
         let source = self.seed("sources", of).await;
         self.key_for(&source).await
@@ -187,7 +187,7 @@ async fn a_plan_travels_as_a_file_and_can_be_reset() {
         .await;
     assert_eq!(
         seen,
-        json!({ "changes": ["Days kept: not set to 60", "Rule deleted. Page /admin: left out"], "deletesOlder": true })
+        json!({ "changes": ["Days events are kept: not set to 60", "Rule deleted. Page /admin: left out"], "deletesOlder": true })
     );
     assert_eq!(
         w.get(SETTINGS).await.1["retentionDays"],

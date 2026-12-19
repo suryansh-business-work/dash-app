@@ -1,8 +1,9 @@
 //! Approval requests other portals send, so everything that waits for a yes is in one inbox. A portal publishes
 //! `<portal>.approval-requests.asked` with `data: { ref, title, requestedBy, type?, summary?, details?, subjectName?,
-//! subjectEmail?, dueDate?, link? }`, and `<portal>.approval-requests.closed` (`data: { ref }`) when it is no longer
-//! needed. The answer goes back as `admin.approvals.updated`, whose `source` is `<portal>:<ref>` again.
+//! subjectEmail?, dueDate?, link?, access? }`, and `<portal>.approval-requests.closed` (`data: { ref }`) when it is no longer
+//! needed. `access` is a change of access that Admin makes once it is approved ([`crate::access_requests`]). The answer goes back as `admin.approvals.updated`, whose `source` is `<portal>:<ref>` again.
 
+use crate::access_requests;
 use crate::people;
 use crate::routes::{save, str_of};
 use portal_engine::catalog::catalog;
@@ -53,6 +54,9 @@ pub async fn on_event(records: &Records, ev: &Envelope) -> ApiResult<()> {
                 .await
                 .map(|_| ())
         }
+        (CLOSED, Some(r)) => {
+            access_requests::closed(records, &ev.org_id, &r, &people::address(&ev.actor)).await
+        }
         _ => Ok(()),
     }
 }
@@ -87,6 +91,7 @@ async fn ask(records: &Records, ev: &Envelope, source: String) -> ApiResult<()> 
     if parse_date(text("dueDate")).is_some() {
         values.insert("dueDate".into(), json!(text("dueDate")));
     }
+    values.extend(access_requests::wanted(&ev.data).unwrap_or_default());
     if let Some(link) = page(text("link")) {
         values.insert("link".into(), json!(link));
     }

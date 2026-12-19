@@ -1,19 +1,24 @@
 //! What the AI is asked: to write product texts, and to list the postal codes of a place ([`postcodes`]). It only
 //! suggests: nothing is saved until a person does.
 
+use crate::guard::free_slug;
+use crate::notices::shop_name;
 use crate::postcodes;
 use crate::products::{Content, Detail, MISSING, MODULE};
+use crate::settings::Settings;
 use crate::tx;
-use crate::util::{clean, s};
+use crate::util::{Values, bad_field, clean, s};
 use portal_engine::ai::{AiAsk, PromptDef};
 use portal_engine::error::{ApiError, ApiResult};
-use portal_engine::records::Records;
+use portal_engine::records::{Actor, RecordView, Records};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
-use serde_json::Value;
+use serde_json::{Value, json};
 
 const SYSTEM: &str = "ecomm.product_writer";
 const ASK: &str = "ecomm.product_writer_request";
+const PAGE: &str = "ecomm.page_writer";
+const PAGE_ASK: &str = "ecomm.page_writer_request";
 
 pub fn prompts() -> Vec<PromptDef> {
     vec![
@@ -30,6 +35,19 @@ pub fn prompts() -> Vec<PromptDef> {
         )
         .describe("Carries what is known about the product and what the person asked for.")
         .require(&["name"]),
+        PromptDef::system(
+            PAGE,
+            "Shop page writer",
+            "You write pages of an online shop, such as About us, Delivery or Returns. Use only the facts you are given: never invent addresses, days, prices, laws or promises. Where a fact is missing that shoppers need, write it in square brackets for the shop to fill in. Plain, friendly, short sentences.\nAnswer with strict JSON: content (a line starting with # is a heading, with - a list item, an empty line between paragraphs; no other markdown, and not the title again) and seoDescription (at most 155 characters).",
+        )
+        .describe("How the AI writes a page of the shop."),
+        PromptDef::user(
+            PAGE_ASK,
+            "Shop page writer: request",
+            "Shop: {{shop}}\nTitle of the page: {{title}}\nReturns are taken for (days, 0 means no returns): {{returnDays}}\nWhat should be on it:\n{{notes}}",
+        )
+        .describe("Carries the title of the page and what the person wants on it.")
+        .require(&["title"]),
         PromptDef::system(
             postcodes::SYSTEM,
             "Postal codes of a place",
@@ -128,4 +146,68 @@ pub async fn describe(
         seo_description: cut(&t.seo_description, 400),
         content,
     })
+}
+
+/// A page of the shop for the AI to write.
+#[derive(Debug, Default, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields, default)]
+pub struct PageAsk {
+    /// Like "Delivery" or "About us".
+    pub title: String,
+    /// What should be on it, up to 2000 characters. The more facts, the fewer gaps.
+    pub notes: String,
+}
+
+#[derive(Debug, Default, Deserialize, JsonSchema)]
+#[serde(rename_all = "camelCase", default)]
+struct PageText {
+    content: String,
+    seo_description: String,
+}
+
+/// Writes a shop page and keeps it turned off, for somebody to read and correct first.
+pub async fn write_page(
+    records: &Records,
+    org: &str,
+    i: &PageAsk,
+    actor: &Actor,
+) -> ApiResult<RecordView> {
+    let title = clean(&i.title, 120, "title")?;
+    if title.is_empty() {
+        return Err(bad_field("title", "Fill this in."));
+    }
+    let notes = clean(&i.notes, 2000, "notes")?;
+    let settings = Settings::of(records, org).await?;
+    let shop = shop_name(records, org, &settings).await?;
+    let days = if settings.returns_on {
+        settings.return_days
+    } else {
+        0
+    };
+    let ask = AiAsk::new(PAGE_ASK)
+        .system(PAGE)
+        .var("shop", shop.as_str())
+        .var("title", title.as_str())
+        .var("returnDays", days.to_string().as_str())
+        .var("notes", notes.as_str())
+        .by(&actor.email);
+    let t: PageText = records.ai().ask_json(org, ask).await?;
+    let content = cut(&t.content, 40_000);
+    if content.is_empty() {
+        return Err(ApiError::new(
+            axum::http::StatusCode::BAD_GATEWAY,
+            "The AI did not answer with a usable page. Try again, or say more about it.",
+        ));
+    }
+    let mut page = Values::new();
+    for (key, value) in [
+        ("title", json!(title)),
+        ("content", json!(content)),
+        ("seoDescription", json!(cut(&t.seo_description, 400))),
+        ("active", json!(false)),
+    ] {
+        page.insert(key.into(), value);
+    }
+    free_slug(records, org, "pages", "", &mut page, "title").await?;
+    records.create(org, "pages", &page, None, actor).await
 }

@@ -3,6 +3,7 @@
 //! step by step through background jobs, schedules, starts on the events of any portal, questions to people, the
 //! figures and the AI builder.
 
+mod agent;
 mod approvals;
 mod board;
 mod builder;
@@ -10,6 +11,7 @@ mod check;
 mod cron;
 mod drawing;
 mod flows;
+mod improve;
 mod insights;
 mod kinds;
 mod known;
@@ -26,6 +28,7 @@ mod store;
 mod templates;
 #[cfg(test)]
 mod tests;
+mod trust;
 mod values;
 
 use axum::Router;

@@ -365,6 +365,7 @@ fn a_delivery_never_goes_back() {
         reason: "because".into(),
         to: String::new(),
         seconds: None,
+        category: None,
     };
     let of = |now: &str| json!({ "status": now }).as_object().unwrap().clone();
     let status = |now: &str, then: State, c: Category| {
@@ -402,6 +403,19 @@ fn a_delivery_never_goes_back() {
         after(&of("sent"), &report(Failed), wa).unwrap()["error"],
         "because"
     );
+    // What WhatsApp billed is news by itself, once.
+    let billed = Report {
+        category: Some("utility"),
+        ..report(Sent)
+    };
+    let v = after(&of("sent"), &billed, wa).unwrap();
+    assert_eq!(
+        v,
+        *json!({ "status": "sent", "category": "utility" })
+            .as_object()
+            .unwrap()
+    );
+    assert!(after(&v, &billed, wa).is_none());
 }
 
 fn ask(id: &str) -> Envelope {
@@ -465,9 +479,14 @@ async fn a_report_reaches_the_portal_that_asked() {
         assert_eq!(s, StatusCode::OK, "{e}");
     };
     // "Delivered" is here before the answer to the send.
-    post(status_of("wamid.1", "delivered", 1_760_000_010)).await;
+    let mut early: Value =
+        serde_json::from_str(&status_of("wamid.1", "delivered", 1_760_000_010)).unwrap();
+    early["entry"][0]["changes"][0]["value"]["statuses"][0]["pricing"] =
+        json!({ "billable": true, "pricing_model": "PMP", "category": "marketing_lite" });
+    post(early.to_string()).await;
     h.send(ask("m1")).await;
     let d = delivery(&h, "m1").await;
+    assert_eq!(d["category"], "marketing", "as Meta billed it");
     assert_eq!(
         (
             &d["status"],

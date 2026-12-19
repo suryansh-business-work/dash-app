@@ -140,7 +140,7 @@ async fn lists_can_be_changed_without_ai() {
 }
 
 /// A local server that answers `/ok` with JSON, `/big` with too much and everything else with a failure.
-async fn server() -> (String, tokio::task::JoinHandle<()>) {
+pub async fn server() -> (String, tokio::task::JoinHandle<()>) {
     use axum::routing::any;
     let echo = |h: axum::http::HeaderMap, body: String| async move {
         let kind = h.get("content-type").and_then(|v| v.to_str().ok());

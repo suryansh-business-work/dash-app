@@ -3,7 +3,7 @@
 //! figure is counted here. Reports are kept with a mark of the post's content, so an old one is recognised.
 
 use crate::api_planner::{clock, planner_settings};
-use crate::common::{conflict, every, fields, live, refuse, viewer};
+use crate::common::{business, conflict, every, fields, live, refuse, viewer};
 use crate::planner;
 use crate::util::{instant, now_ms, text};
 use axum::extract::{Path, State};
@@ -16,7 +16,6 @@ use portal_engine::error::{ApiError, ApiResult};
 use portal_engine::http::AppState;
 use portal_engine::mcp::schemars::JsonSchema;
 use portal_engine::records::{RecordView, Records};
-use portal_engine::tenancy::ORGS;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
@@ -99,13 +98,7 @@ pub async fn ask_as(
     key: &str,
     by: &str,
 ) -> ApiResult<AiAsk> {
-    let business = records
-        .db
-        .collection::<Document>(ORGS)
-        .find_one(doc! { "_id": org })
-        .await?
-        .and_then(|d| d.get_str("name").ok().map(str::to_owned))
-        .unwrap_or_else(|| org.to_owned());
+    let business = business(records, org).await?;
     let voice = planner_settings(records, org).await?.voice;
     let voice = if voice.is_empty() {
         "friendly and clear".to_owned()

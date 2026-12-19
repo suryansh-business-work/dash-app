@@ -108,6 +108,7 @@ function ParcelDrawer({ parcel, label, manager, onClose, onChanged }: DrawerProp
       <PanelSection title="Booking">
         <KeyValues
           items={[
+            ['Goes', v.direction === 'return' ? 'Back from the customer' : 'To the customer'],
             ['Requested by', str(v.requestedBy)],
             ['Booked at', when(v.bookedAt)],
             ['Weight', v.weightKg ? `${String(v.weightKg)} kg` : ''],

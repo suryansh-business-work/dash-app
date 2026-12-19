@@ -249,7 +249,7 @@ pub async fn record_click(
         doc! { "$set": { "values.firstClickAt": &at } },
     )
     .await?;
-    Ok(())
+    crate::click_news::note(records, org, link).await
 }
 
 #[derive(Deserialize)]

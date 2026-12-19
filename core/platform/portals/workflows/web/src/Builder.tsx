@@ -19,6 +19,7 @@ import { KindIcon, useAct } from './common.tsx';
 import { added, changed, connected, copied, cut, exitsOf, moved, nameOf, opened, recorded, redone, removed, tidied, undone, whyNot } from './graph.ts';
 import { offersFor } from './offers.ts';
 import { StepForm } from './StepForm.tsx';
+import { asksFirst, TrustSwitch } from './Trust.tsx';
 
 const GROUPS = ['Portals', 'AI', 'Logic', 'Data', 'People'];
 
@@ -224,6 +225,9 @@ export function Builder({ flow, catalog, org, onSaved, onDirty }: Props) {
                 onChange={(patch, field) => put(changed(drawing, step.id, patch), `${step.id} ${field}`)}
               />
             </Card>
+            {asksFirst(step, catalog) && (
+              <Card title="Before it acts"><TrustSwitch key={`${flow.revision} ${step.id}`} org={org} flow={flow.workflow.id} step={step} dirty={dirty} /></Card>
+            )}
             <Card title="Where it leads"><Leads step={step} drawing={drawing} catalog={catalog} disabled={!may} onConnect={connect} onCut={disconnect} /></Card>
           </>
         ) : <Around drawing={drawing} catalog={catalog} disabled={!may} onChange={(patch, field) => put({ ...drawing, ...patch }, field)} />}

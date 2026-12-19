@@ -10,6 +10,7 @@ use crate::providers::Category;
 use crate::routes::{Ext, find, manager};
 use crate::store::{self, Conn, Status};
 use crate::template_shape::{key_of, read, status};
+use crate::whatsapp;
 use axum::extract::{Path, State};
 use axum::http::HeaderMap;
 use axum::routing::post;
@@ -509,7 +510,8 @@ pub async fn resolve(records: &Records, conn: &Conn, out: &mut Outbound) -> Resu
         ));
     }
     // WhatsApp's own sign-in templates want the code on their button too.
-    options.code_button = s("category") == "authentication";
+    options.category = whatsapp::kind(&s("category")).unwrap_or_default().into();
+    options.code_button = options.category == "authentication";
     options.language = language(found);
     let id = s("templateId");
     let by_name = s("name");

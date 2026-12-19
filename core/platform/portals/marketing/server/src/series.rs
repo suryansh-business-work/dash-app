@@ -190,7 +190,7 @@ pub async fn start(
     if !SENDS.contains(&text(&c.values, "channel").unwrap_or_default().as_str()) {
         return Err(refuse("Only email and WhatsApp campaigns can repeat."));
     }
-    let missing = crate::campaigns::problems(&c.values, 0);
+    let missing = crate::own_fields::problems(records, org, &c.values, 0).await?;
     if let Some((_, why)) = missing.iter().find(|(k, _)| *k != "scheduledAt") {
         return Err(refuse(format!("Finish the campaign first: {why}.")));
     }

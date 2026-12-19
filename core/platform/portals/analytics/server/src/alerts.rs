@@ -17,8 +17,11 @@ use crate::store::{self, ALERT_STATE};
 use futures::TryStreamExt;
 use mongodb::Database;
 use mongodb::bson::{Bson, DateTime, Document, doc};
+use portal_engine::error::{ApiError, ApiResult};
+use portal_engine::extension::Draft as Write;
 use portal_engine::money::money;
 use portal_engine::records::{Actor, RecordView, Records};
+use portal_engine::values::FieldErrors;
 use serde::Serialize;
 use serde_json::{Map, Value, json};
 
@@ -174,7 +177,9 @@ pub fn format_value(v: Option<f64>, format: &str, currency: &str) -> String {
         "currency" => money(v, currency),
         "percent" => format!("{}%", trim(v, 1)),
         "duration" => {
-            if v >= 60_000.0 {
+            if v >= 3_600_000.0 {
+                format!("{} h", trim(v / 3_600_000.0, 1))
+            } else if v >= 60_000.0 {
                 format!("{} min", trim(v / 60_000.0, 1))
             } else if v >= 1000.0 {
                 format!("{} sec", trim(v / 1000.0, 1))
@@ -274,6 +279,51 @@ pub fn notice(t: &Trip) -> (String, Letter) {
         why: "You get this because you are on the alert's recipients. It repeats once a day while the alert stays tripped.".into(),
     };
     (subject, letter)
+}
+
+/// The notice as Slack shows it: the same words as the mail, as text.
+pub fn slack_text(title: &str, letter: &Letter) -> String {
+    let mut lines = vec![format!("*{title}*")];
+    for p in &letter.parts {
+        match p {
+            Part::Text(t) | Part::Summary(t) => lines.push(t.clone()),
+            Part::Figures(_, rows) => lines.extend(rows.iter().map(|r| {
+                let change = Some(&r.change).filter(|c| !c.is_empty());
+                let change = change.map(|c| format!(" ({c})")).unwrap_or_default();
+                format!("{}: {}{change}", r.label, r.value)
+            })),
+        }
+    }
+    if let Some((words, link)) = &letter.open {
+        lines.push(format!("{words}: {link}"));
+    }
+    lines.join("\n")
+}
+
+/// Before an alert is saved: its Slack channel as Slack knows it, by #name or by id.
+pub fn check_channel(w: &mut Write) -> ApiResult<()> {
+    let typed = w.text("slackChannel").trim().to_owned();
+    if typed.is_empty() {
+        return Ok(());
+    }
+    let id = typed.len() >= 9 && typed.starts_with(['C', 'G']) && {
+        let mut all = typed.chars();
+        all.all(|c| c.is_ascii_uppercase() || c.is_ascii_digit())
+    };
+    let name = typed.trim_start_matches('#').to_lowercase();
+    let good = (1..=80).contains(&name.chars().count())
+        && name
+            .chars()
+            .all(|c| c.is_alphanumeric() || matches!(c, '-' | '_' | '.'));
+    if !id && !good {
+        let mut e = FieldErrors::new();
+        let why = "Write one channel, like #alerts, or its id.";
+        e.insert("slackChannel".into(), why.into());
+        return Err(ApiError::invalid(e));
+    }
+    let channel = if id { typed } else { format!("#{name}") };
+    w.values.insert("slackChannel".into(), json!(channel));
+    Ok(())
 }
 
 // ---- Running ----
@@ -401,18 +451,30 @@ pub async fn check(
             link: format!("{link}/{page}"),
         });
         let body = letter.html();
-        for to in recipients(v) {
-            let delivery: Map<String, Value> = json!({
-                "subject": subject, "recipient": to, "kind": "alert", "body": body, "status": "queued",
+        let mut notices: Vec<(&str, Value)> = recipients(v)
+            .iter()
+            .map(|to| {
+                let mail = json!({
+                    "subject": subject, "recipient": to, "kind": "alert", "body": body, "status": "queued",
+                });
+                ("deliveries", mail)
             })
-            .as_object()
-            .cloned()
-            .unwrap_or_default();
+            .collect();
+        let channel = boards::text(v, "slackChannel");
+        if !channel.is_empty() {
+            // Communications hands it to Integrations, which holds the organization's Slack connection.
+            let text = slack_text(&subject, &letter);
+            notices.push(("alert-messages", json!({
+                "subject": subject, "channel": "slack", "to": channel, "body": text, "status": "queued",
+            })));
+        }
+        for (module, values) in notices {
+            let values = values.as_object().cloned().unwrap_or_default();
             match records
                 .create(
                     org,
-                    "deliveries",
-                    &delivery,
+                    module,
+                    &values,
                     Some(format!("alert:{}", alert.id)),
                     &Actor::person(SYSTEM),
                 )

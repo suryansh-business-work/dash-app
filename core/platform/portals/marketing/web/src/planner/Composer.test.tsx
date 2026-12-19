@@ -40,7 +40,10 @@ describe('Composer', () => {
     await userEvent.type(screen.getByLabelText('Own text for X'), 'Open now');
     expect(screen.getByText('8 of 20')).toBeInTheDocument();
     await userEvent.type(screen.getByLabelText('Link'), 'https://acme.example');
+    expect(screen.queryByLabelText('What the picture shows')).toBeNull();
     await userEvent.type(screen.getByLabelText('Image or video address'), 'https://cdn.example/a.jpg');
+    await userEvent.type(screen.getByLabelText('What the picture shows'), 'The shop');
+    await userEvent.type(screen.getByLabelText('Made together with (Instagram)'), 'ben.k{Enter}');
     expect(screen.getAllByRole('link', { name: 'Open the picture or video' })).toHaveLength(2);
     await choose('Campaign', 'Spring');
     await userEvent.type(screen.getByLabelText('Labels'), 'launch{Enter}');
@@ -50,7 +53,7 @@ describe('Composer', () => {
     await waitFor(() => expect(done).toHaveBeenCalled());
     expect(api.to(`POST ${API}/planner/posts`)[0]?.body).toEqual({
       title: 'Opening', text: 'We are open from today on\n\n#acme #new', captions: { x: 'Open now' }, targets: [{ network: 'instagram', account: 'a1' }, { network: 'x', account: '' }],
-      media_url: 'https://cdn.example/a.jpg', media_urls: [], formats: {}, first_comment: '', link: 'https://acme.example', campaign: 'c1', labels: ['launch'], action: 'schedule', at: '2999-01-04T04:00:00.000Z',
+      media_url: 'https://cdn.example/a.jpg', media_urls: [], formats: {}, first_comment: '', alt_text: 'The shop', collaborators: ['ben.k'], link: 'https://acme.example', campaign: 'c1', labels: ['launch'], action: 'schedule', at: '2999-01-04T04:00:00.000Z',
     });
   });
 
@@ -82,13 +85,15 @@ describe('Composer', () => {
   });
 
   it('shows what the server found, under its field', async () => {
-    const fields = { title: 'Give it a title', targets: 'Pick one or more networks', labels: 'Too many', at: 'Pick a time', action: 'Pick one', 'x.mediaUrl': 'X needs a picture', 'linkedin.format': 'LinkedIn takes no reel' };
+    const fields = { title: 'Give it a title', targets: 'Pick one or more networks', labels: 'Too many', at: 'Pick a time', action: 'Pick one', 'x.mediaUrl': 'X needs a picture', 'linkedin.format': 'LinkedIn takes no reel', 'instagram.collaborators': 'Name up to 3 accounts', 'instagram.altText': 'Describe it shorter' };
     mockApi({ ...base, [`POST ${API}/planner/posts`]: { status: 422, body: { error: 'Check the fields', fields } } });
     open({}, { ...planner, settings: { ...planner.settings, times: [], hashtagGroups: [] }, best: [] });
     expect(screen.queryByRole('group', { name: 'Times to pick' })).toBeNull();
     expect(screen.queryByRole('group', { name: 'Hashtag groups' })).toBeNull();
     await userEvent.click(screen.getByRole('checkbox', { name: 'X' }));
     await userEvent.click(screen.getByRole('checkbox', { name: 'LinkedIn' }));
+    await userEvent.click(screen.getByRole('checkbox', { name: 'Instagram: Acme shop' }));
+    await userEvent.type(screen.getByLabelText('Image or video address'), 'https://cdn.example/a.jpg');
     await userEvent.click(button('Create post'));
     for (const text of Object.values(fields)) expect(await screen.findByText(text)).toBeInTheDocument();
   });
@@ -164,7 +169,7 @@ describe('Composer', () => {
     mockApi({
       ...base,
       [`GET ${API}/m/media`]: page([
-        record({ name: 'Shop', file: { id: 'f1', mime: 'image/png' } as never }, { id: 'm1' }), record({ name: 'Terms', file: { id: 'f2', mime: 'application/pdf' } as never }, { id: 'm2' }), record({ name: 'Empty', file: null }, { id: 'm3' }),
+        record({ name: 'Shop', altText: 'Our door', file: { id: 'f1', mime: 'image/png' } as never }, { id: 'm1' }), record({ name: 'Terms', file: { id: 'f2', mime: 'application/pdf' } as never }, { id: 'm2' }), record({ name: 'Empty', file: null }, { id: 'm3' }),
       ]),
       [`POST ${API}/media/m1/address`]: { url },
     });
@@ -179,6 +184,14 @@ describe('Composer', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Use' }));
     await waitFor(() => expect(screen.getByLabelText('Image or video address')).toHaveValue(url));
     expect(await screen.findByRole('img', { name: 'The post\'s picture' })).toHaveAttribute('src', url);
+    // What the library says about it comes along, unless something is written already.
+    expect(screen.getByLabelText('What the picture shows')).toHaveValue('Our door');
+    await userEvent.clear(screen.getByLabelText('What the picture shows'));
+    await userEvent.type(screen.getByLabelText('What the picture shows'), 'Mine');
+    await userEvent.click(button('Pick from the media library'));
+    await userEvent.click(await screen.findByRole('button', { name: 'Use' }));
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Media library' })).toBeNull());
+    expect(screen.getByLabelText('What the picture shows')).toHaveValue('Mine');
     await userEvent.click(button('Take it off'));
     expect(screen.getByLabelText('Image or video address')).toHaveValue('');
     await userEvent.click(button('Pick from the media library'));

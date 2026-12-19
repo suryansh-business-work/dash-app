@@ -3,16 +3,12 @@
 
 use crate::rules::{self, text};
 use crate::store::{self, Me, clash};
-use mongodb::bson::{Document, doc};
-use mongodb::options::ReturnDocument;
 use portal_engine::config::portal_url;
 use portal_engine::error::{ApiError, ApiResult};
 use portal_engine::extension::{Draft, Via, WriteKind};
 use portal_engine::records::{RecordView, Records};
 use serde_json::{Map, Value, json};
 
-/// The last claim number given, per organization.
-const COUNTERS: &str = "_counters";
 /// What only this portal and Finance fill; what a form sends for them is ignored.
 const MANAGED: [&str; 5] = [
     "claimNumber",
@@ -24,26 +20,6 @@ const MANAGED: [&str; 5] = [
 const DECIDED: &str =
     "Finance has already decided this claim, so it cannot change. Send a new claim instead.";
 const WITHDRAWN: &str = "You withdrew this claim, so it cannot change. Send a new claim instead.";
-
-async fn next_number(records: &Records, org: &str) -> ApiResult<String> {
-    let counters = records.db.collection::<Document>(COUNTERS);
-    let next = || {
-        counters
-            .find_one_and_update(
-                doc! { "_id": format!("{org}|expense-claims") },
-                doc! { "$inc": { "n": 1_i64 } },
-            )
-            .upsert(true)
-            .return_document(ReturnDocument::After)
-    };
-    let row = match next().await {
-        // Two first claims at once: the other one made the counter.
-        Err(e) if store::duplicate(&e) => next().await?,
-        other => other?,
-    };
-    let n = row.and_then(|d| d.get_i64("n").ok()).unwrap_or(1);
-    Ok(format!("EXP-{n:05}"))
-}
 
 /// Where the uploaded bill of a claim opens, for Finance's copy.
 fn bill_link(org: &str, values: &Map<String, Value>) -> Option<String> {
@@ -104,7 +80,7 @@ pub async fn before_write(records: &Records, draft: &mut Draft) -> ApiResult<()>
         draft.values.insert("receipt".into(), Value::Null);
     }
     if draft.text("claimNumber").is_empty() {
-        let number = next_number(records, &draft.org).await?;
+        let number = store::next_number(records, &draft.org, "expense-claims", "EXP").await?;
         draft.values.insert("claimNumber".into(), json!(number));
     }
     Ok(())

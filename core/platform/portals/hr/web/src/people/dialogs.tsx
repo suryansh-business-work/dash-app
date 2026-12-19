@@ -1,6 +1,7 @@
 /** The profile's dialogs: personal details, job change, pay revision, bank details, exit, cancel exit and rehire. */
 import { dates, FormCheckbox, FormDate, FormDialog, FormSelect, FormText, orgCurrency, useChoices, useSchemaForm } from '@dashapp/platform-ui';
 import { hrPost, num, parseJson, text, type CompLine, type Rec } from '../api.ts';
+import { tellAccess, type AccessAnswer } from './access.ts';
 import { Row } from '../common.tsx';
 import { JOB_REASON, picks } from '../labels.ts';
 import { NoteDialog } from '../NoteDialog.tsx';
@@ -8,7 +9,8 @@ import { contactParts } from './contact.ts';
 import { BankFields, JobFields, PersonalFields, useFollowing, type JobLists } from './fields.tsx';
 import { PayFields } from './PayLines.tsx';
 import { PersonPicker } from './PersonPicker.tsx';
-import { bankChangeSchema, EMPTY_BANK, emptyPay, exitSchema, jobChangeSchema, MSG, paySchema, personalBody, personalSchema, rehireSchema, type JobValues } from './schemas.ts';
+import { typed } from '../payrules/rules.ts';
+import { bankChangeSchema, byRate, EMPTY_BANK, emptyPay, exitSchema, jobChangeSchema, MSG, payBody, paySchema, personalBody, personalSchema, rehireSchema, type JobValues } from './schemas.ts';
 import { fromTemplate, type TemplateLine } from './template.ts';
 
 type Base = Readonly<{ org: string; employee: Rec; onClose: () => void; onDone: () => void }>;
@@ -24,7 +26,7 @@ const jobOf = (employee: Rec, employmentType: string): JobValues => ({
 
 /** Sends a change of the employee, and closes. */
 const sender = ({ org, employee, onDone }: Base, action: string) => async (body: unknown) => {
-  await hrPost(org, `employees/${employee.id}/${action}`, body);
+  tellAccess(await hrPost<AccessAnswer>(org, `employees/${employee.id}/${action}`, body));
   onDone();
 };
 
@@ -63,12 +65,15 @@ function payToRevise(revisions: Rec[], template: TemplateLine[]) {
   const empty = emptyPay(today, 'revision');
   const current = revisions.find((r) => text(r, 'effectiveFrom') <= today);
   const lines = parseJson<CompLine[]>(current?.values.lines, []);
-  if (lines.length) return { ...empty, currency: text(current, 'currency') || orgCurrency(), lines: fromTemplate(lines) };
+  const now = { ...empty, currency: text(current, 'currency') || orgCurrency(), payType: text(current, 'payTypeId'), basis: text(current, 'basis') };
+  if (current && byRate(now.basis)) return { ...now, rate: typed(num(current, 'rate')) };
+  if (lines.length) return { ...now, lines: fromTemplate(lines) };
   return template.length ? { ...empty, lines: fromTemplate(template) } : empty;
 }
 
 export function PayDialog({ template, revisions, ...props }: Base & Readonly<{ template: TemplateLine[]; revisions: Rec[] }>) {
-  const form = useSchemaForm(paySchema(), { defaultValues: payToRevise(revisions, template), onSubmit: sender(props, 'compensation') });
+  const send = sender(props, 'compensation');
+  const form = useSchemaForm(paySchema(), { defaultValues: payToRevise(revisions, template), onSubmit: (values) => send(payBody(values)) });
   return <FormDialog title="Revise pay" maxWidth="md" form={form} onClose={props.onClose}><PayFields template={template} /></FormDialog>;
 }
 
@@ -90,7 +95,7 @@ export function ExitDialog({ managers, reports, ...props }: Base & Readonly<{ ma
   const kinds = useChoices('employees', 'exitType');
   const notice = num(employee, 'noticePeriodDays');
   const form = useSchemaForm(exitSchema(text(employee, 'joinDate'), reports > 0), {
-    defaultValues: { exitType: kinds.initial('resignation'), resignationDate: '', exitDate: '', reason: '', eligibleForRehire: true, handOverTo: '' },
+    defaultValues: { exitType: kinds.initial('resignation'), resignationDate: '', exitDate: '', reason: '', eligibleForRehire: true, handOverTo: '', removeAccess: true },
     onSubmit: sender(props, 'exit'),
   });
   // The last day follows from the resignation and the notice period until someone chooses another one.
@@ -108,6 +113,7 @@ export function ExitDialog({ managers, reports, ...props }: Base & Readonly<{ ma
       )}
       <FormText name="reason" label="Reason" multiline minRows={2} />
       <FormCheckbox name="eligibleForRehire" label="Eligible for rehire" />
+      <FormCheckbox name="removeAccess" label="Ask Admin to remove their account" hint="On the last working day. Admin decides." />
     </FormDialog>
   );
 }
@@ -126,7 +132,7 @@ export function RehireDialog({ managers, departments, locations, ...props }: Bas
   const employment = useChoices('employees', 'employmentType');
   const send = sender(props, 'rehire');
   const form = useSchemaForm(rehireSchema(text(props.employee, 'exitDate')), {
-    defaultValues: { ...jobOf(props.employee, employment.initial('full-time')), joinDate: '', probationEndDate: '', reason: '' },
+    defaultValues: { ...jobOf(props.employee, employment.initial('full-time')), joinDate: '', probationEndDate: '', reason: '', restoreAccess: true },
     onSubmit: (values) => {
       // Their old manager may have left meanwhile; then they report to nobody until someone is chosen.
       const gone = managers.length > 0 && !managers.some((m) => m.id === values.managerId);
@@ -139,6 +145,7 @@ export function RehireDialog({ managers, departments, locations, ...props }: Bas
       description={`${text(props.employee, 'name')} keeps their record and code, and can use the Employee portal again.`}>
       <JobFields managers={managers} departments={departments} locations={locations} withJoinDate />
       <FormText name="reason" label="Reason" multiline minRows={2} />
+      <FormCheckbox name="restoreAccess" label="Ask Admin to give their account back" hint="With the portals it opened before. Admin decides." />
     </FormDialog>
   );
 }

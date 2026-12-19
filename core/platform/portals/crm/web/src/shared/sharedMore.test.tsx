@@ -46,7 +46,7 @@ describe('Tour', () => {
     await screen.findByRole('dialog', { name: 'First' });
     await userEvent.keyboard('{Escape}');
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
-    await userEvent.click(screen.getByRole('button', { name: 'Replay' }));
+    await userEvent.click(await screen.findByRole('button', { name: 'Replay' }));
     expect(await screen.findByRole('dialog', { name: 'First' })).toBeInTheDocument();
   });
 });

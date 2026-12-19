@@ -278,7 +278,7 @@ fn tiles(now: &Figures, before: &Figures, waiting: Option<f64>) -> Vec<Tile> {
 }
 
 /// `client-visit` is "Client visit": the reasons are each organization's own list.
-fn words(key: &str) -> String {
+pub fn words(key: &str) -> String {
     let t = key.replace(['-', '_'], " ");
     let mut c = t.chars();
     c.next()

@@ -13,25 +13,32 @@ use crate::credit;
 use crate::customers;
 use crate::dashboard::{self, Query as DashboardQuery};
 use crate::giftcards;
+use crate::menus;
 use crate::orders::{self, steps};
 use crate::own::Find;
-use crate::parcels::{self, Act, desk};
+use crate::parcels::{self, Act, back, desk, packs::At};
+use crate::pictures;
 use crate::postcodes;
 use crate::products;
 use crate::referrals;
 use crate::remittances;
 use crate::returns;
 use crate::reviews;
+use crate::sections;
 use crate::settings::{Patch, Settings};
 use crate::stock::{self, LevelQuery};
+use crate::store;
+use crate::subscriptions;
 use crate::tx;
 use crate::util::managers_only;
+use crate::warehouses;
 use axum::extract::{Path, Query, State};
 use axum::http::{HeaderMap, header};
-use axum::response::IntoResponse;
-use axum::routing::{get, post};
+use axum::response::{IntoResponse, Response};
+use axum::routing::{get, post, put};
 use axum::{Json, Router};
 use portal_engine::error::{ApiError, ApiResult};
+use portal_engine::files;
 use portal_engine::http::{AppState, limited};
 use portal_engine::records::{Actor, Records};
 use serde::Deserialize;
@@ -44,6 +51,19 @@ pub fn router() -> Router<AppState> {
     Router::new()
         .route("/o/{org}/shop/dashboard", get(show_dashboard))
         .route("/o/{org}/shop/settings", get(settings).put(save_settings))
+        .route(
+            "/o/{org}/shop/sections/{page}",
+            get(page_sections).put(save_page_sections),
+        )
+        .route(
+            "/o/{org}/shop/sections/{page}/preview",
+            post(preview_sections),
+        )
+        .route("/o/{org}/shop/places", get(all_places))
+        .route("/o/{org}/shop/pages/write", post(write_page))
+        .route("/o/{org}/shop/gift-cards/print", post(print_cards))
+        .route("/o/{org}/shop/menus", get(own_links).put(save_own_links))
+        .route("/o/{org}/shop/pictures/{id}", get(section_picture))
         .route("/o/{org}/shop/products", post(create_product))
         .route("/o/{org}/shop/products/status", post(product_status))
         .route("/o/{org}/shop/products/bulk", post(change_products))
@@ -88,6 +108,18 @@ pub fn router() -> Router<AppState> {
         .route("/o/{org}/shop/orders/{id}/cancel", post(cancel))
         .route("/o/{org}/shop/orders/{id}/notes", post(add_note))
         .route("/o/{org}/shop/orders/{id}/parcel/{what}", post(parcel_step))
+        .route(
+            "/o/{org}/shop/warehouses",
+            get(all_warehouses).post(add_warehouse),
+        )
+        .route(
+            "/o/{org}/shop/warehouses/{id}",
+            put(save_warehouse).delete(delete_warehouse),
+        )
+        .route(
+            "/o/{org}/shop/warehouses/{id}/register",
+            post(register_warehouse),
+        )
         .route("/o/{org}/shop/shipping", get(needs))
         .route("/o/{org}/shop/shipping/{what}", post(many_orders))
         .route("/o/{org}/shop/cod", get(cod_ledger))
@@ -96,6 +128,10 @@ pub fn router() -> Router<AppState> {
         .route("/o/{org}/shop/returns/{id}", get(show_return))
         .route("/o/{org}/shop/returns/{id}/status", post(return_status))
         .route("/o/{org}/shop/returns/{id}/refund", post(refund_return))
+        .route(
+            "/o/{org}/shop/returns/{id}/parcel/{what}",
+            post(return_parcel),
+        )
         .route("/o/{org}/shop/customers", post(create_customer))
         .route(
             "/o/{org}/shop/customers/{id}",
@@ -115,6 +151,11 @@ pub fn router() -> Router<AppState> {
         .route("/o/{org}/shop/gift-cards/{id}/cancel", post(cancel_card))
         .route("/o/{org}/shop/referrals", get(referral_report))
         .route("/o/{org}/shop/coupons/{id}", get(coupon).put(save_coupon))
+        .route("/o/{org}/shop/subscriptions", get(all_subscriptions))
+        .route(
+            "/o/{org}/shop/subscriptions/{id}",
+            get(subscription).post(change_subscription),
+        )
         .route("/o/{org}/shop/carts", get(all_carts))
         .route("/o/{org}/shop/carts/{id}/remind", post(remind_cart))
         .route(
@@ -203,6 +244,78 @@ pub async fn change_settings(
         products::new_low_level(records, org, actor).await?;
     }
     Ok(after.json())
+}
+
+async fn page_sections(State(st): State<AppState>, Path((org, page)): One, h: HeaderMap) -> Answer {
+    let w = Staff::of(&st, &h, &org).await?;
+    Ok(Json(sections::view(&w.records, &org, &page).await?))
+}
+
+async fn save_page_sections(
+    State(st): State<AppState>,
+    Path((org, page)): One,
+    h: HeaderMap,
+    Json(body): Json<Value>,
+) -> Answer {
+    let w = Staff::of(&st, &h, &org).await?;
+    w.must_manage("arrange the shop's pages")?;
+    let out = sections::save(&w.records, &org, &page, &read(body)?, &w.actor).await?;
+    Ok(Json(out))
+}
+
+/// What sections would show, before they are saved. Nothing is kept.
+async fn preview_sections(
+    State(st): State<AppState>,
+    Path((org, _)): One,
+    h: HeaderMap,
+    Json(body): Json<Value>,
+) -> Answer {
+    let w = Staff::of(&st, &h, &org).await?;
+    let input: sections::Input = read(body)?;
+    let all = sections::all_checked(&input.sections)?;
+    let settings = Settings::of(&w.records, &org).await?;
+    let shown = store::sections::shown(&w.records, &org, &settings, &all).await?;
+    Ok(Json(json!({ "sections": shown })))
+}
+
+async fn own_links(State(st): State<AppState>, Path(org): Path<String>, h: HeaderMap) -> Answer {
+    let w = Staff::of(&st, &h, &org).await?;
+    Ok(Json(menus::view(&w.records, &org).await?))
+}
+
+async fn save_own_links(
+    State(st): State<AppState>,
+    Path(org): Path<String>,
+    h: HeaderMap,
+    Json(body): Json<Value>,
+) -> Answer {
+    let w = Staff::of(&st, &h, &org).await?;
+    w.must_manage("change the shop's links")?;
+    let out = menus::save(&w.records, &org, &read(body)?, &w.actor).await?;
+    Ok(Json(out))
+}
+
+/// Where a link in the shop can lead.
+async fn all_places(State(st): State<AppState>, Path(org): Path<String>, h: HeaderMap) -> Answer {
+    let w = Staff::of(&st, &h, &org).await?;
+    Ok(Json(store::sections::places(&w.records, &org).await?))
+}
+
+/// A picture of a section, also one that was only just uploaded.
+async fn section_picture(
+    State(st): State<AppState>,
+    Path((org, id)): One,
+    h: HeaderMap,
+) -> ApiResult<Response> {
+    let w = Staff::of(&st, &h, &org).await?;
+    let missing = || ApiError::not_found("No such image.");
+    if let Some(mime) = pictures::kind(&w.records, &org, &id).await? {
+        return Ok(store::sent(pictures::bucket(&w.records), id, &mime).await?);
+    }
+    let found = files::lookup(&w.records.db, &org, std::slice::from_ref(&id)).await?;
+    let meta = found.get(&id).filter(|m| m.mime.starts_with("image/"));
+    let mime = meta.ok_or_else(missing)?.mime.clone();
+    Ok(store::sent(files::bucket(&w.records.db), id, &mime).await?)
 }
 
 async fn create_product(
@@ -419,6 +532,17 @@ async fn describe(
     Ok(Json(json!(t)))
 }
 
+async fn write_page(
+    State(st): State<AppState>,
+    Path(org): Path<String>,
+    h: HeaderMap,
+    Json(body): Json<Value>,
+) -> Answer {
+    let w = Staff::of(&st, &h, &org).await?;
+    let made = ai::write_page(&w.records, &org, &read(body)?, &w.actor).await?;
+    Ok(Json(json!(made)))
+}
+
 async fn levels(
     State(st): State<AppState>,
     Path(org): Path<String>,
@@ -572,6 +696,7 @@ async fn add_note(
 async fn parcel_step(
     State(st): State<AppState>,
     Path((org, id, what)): Path<(String, String, String)>,
+    Query(At { n }): Query<At>,
     h: HeaderMap,
     Json(body): Json<Value>,
 ) -> Answer {
@@ -579,22 +704,81 @@ async fn parcel_step(
     let (records, actor) = (&w.records, &w.actor);
     let act = async |what| {
         let none = parcels::Tell::default();
-        parcels::act(records, &org, &id, what, &none, actor).await
+        parcels::act(records, &org, (&id, n), what, &none, actor).await
     };
     let answer =
-        async |what| parcels::act(records, &org, &id, what, &read(body.clone())?, actor).await;
+        async |what| parcels::act(records, &org, (&id, n), what, &read(body.clone())?, actor).await;
     let o = match what.as_str() {
-        "rates" => parcels::rates(records, &org, &id, &read(body.clone())?, actor).await?,
-        "book" => parcels::book(records, &org, &id, &read(body.clone())?, actor).await?,
+        "rates" => parcels::rates(records, &org, &id, n, &read(body.clone())?, actor).await?,
+        "book" => parcels::book(records, &org, &id, n, &read(body.clone())?, actor).await?,
         "label" => act(Act::Label).await?,
         "track" => act(Act::Track).await?,
         "cancel" => act(Act::Cancel).await?,
         "retry" => answer(Act::Retry).await?,
         "return" => answer(Act::Return).await?,
-        "done" => parcels::settle(records, &org, &id, &read(body.clone())?, actor).await?,
+        "done" => parcels::settle(records, &org, (&id, n), &read(body.clone())?, actor).await?,
         _ => return Err(ApiError::not_found("There is no such step.")),
     };
     Ok(Json(orders::view(records, &org, &o).await?))
+}
+
+async fn all_warehouses(
+    State(st): State<AppState>,
+    Path(org): Path<String>,
+    h: HeaderMap,
+) -> Answer {
+    let w = Staff::of(&st, &h, &org).await?;
+    Ok(Json(warehouses::list(&w.records, &org).await?))
+}
+
+const HOUSES: &str = "change the warehouses";
+
+async fn add_warehouse(
+    State(st): State<AppState>,
+    Path(org): Path<String>,
+    h: HeaderMap,
+    Json(body): Json<Value>,
+) -> Answer {
+    let w = Staff::of(&st, &h, &org).await?;
+    w.must_manage(HOUSES)?;
+    let saved = warehouses::save(&w.records, &org, None, &read(body)?, &w.actor).await?;
+    Ok(Json(saved))
+}
+
+async fn save_warehouse(
+    State(st): State<AppState>,
+    Path((org, id)): One,
+    h: HeaderMap,
+    Json(body): Json<Value>,
+) -> Answer {
+    let w = Staff::of(&st, &h, &org).await?;
+    w.must_manage(HOUSES)?;
+    let saved = warehouses::save(&w.records, &org, Some(&id), &read(body)?, &w.actor).await?;
+    Ok(Json(saved))
+}
+
+async fn delete_warehouse(
+    State(st): State<AppState>,
+    Path((org, id)): One,
+    h: HeaderMap,
+) -> Answer {
+    let w = Staff::of(&st, &h, &org).await?;
+    w.must_manage(HOUSES)?;
+    Ok(Json(
+        warehouses::delete(&w.records, &org, &id, &w.actor).await?,
+    ))
+}
+
+async fn register_warehouse(
+    State(st): State<AppState>,
+    Path((org, id)): One,
+    h: HeaderMap,
+) -> Answer {
+    let w = Staff::of(&st, &h, &org).await?;
+    w.must_manage(HOUSES)?;
+    Ok(Json(
+        warehouses::register(&w.records, &org, &id, &w.actor).await?,
+    ))
 }
 
 async fn needs(
@@ -682,6 +866,26 @@ async fn return_status(
     let w = Staff::of(&st, &h, &org).await?;
     let r = returns::step(&w.records, &org, &id, &read(body)?, &w.actor).await?;
     Ok(Json(returns::view(&w.records, &org, &r).await?))
+}
+
+/// The courier that fetches a return.
+async fn return_parcel(
+    State(st): State<AppState>,
+    Path((org, id, what)): Path<(String, String, String)>,
+    h: HeaderMap,
+    Json(body): Json<Value>,
+) -> Answer {
+    let w = Staff::of(&st, &h, &org).await?;
+    let (records, actor) = (&w.records, &w.actor);
+    let r = match what.as_str() {
+        "rates" => back::rates(records, &org, &id, &read(body)?, actor).await?,
+        "book" => back::book(records, &org, &id, &read(body)?, actor).await?,
+        "label" => back::act(records, &org, &id, Act::Label, actor).await?,
+        "track" => back::act(records, &org, &id, Act::Track, actor).await?,
+        "cancel" => back::act(records, &org, &id, Act::Cancel, actor).await?,
+        _ => return Err(ApiError::not_found("There is no such step.")),
+    };
+    Ok(Json(returns::view(records, &org, &r).await?))
 }
 
 async fn refund_return(
@@ -822,6 +1026,18 @@ async fn give_cards(
     Ok(Json(json!({ "cards": made })))
 }
 
+async fn print_cards(
+    State(st): State<AppState>,
+    Path(org): Path<String>,
+    h: HeaderMap,
+    Json(body): Json<Value>,
+) -> Answer {
+    let w = Staff::of(&st, &h, &org).await?;
+    w.must_manage("print gift cards")?;
+    let made = giftcards::print(&w.records, &org, &read(body)?, &w.actor).await?;
+    Ok(Json(made))
+}
+
 async fn gift_card(State(st): State<AppState>, Path((org, id)): One, h: HeaderMap) -> Answer {
     let w = Staff::of(&st, &h, &org).await?;
     Ok(Json(giftcards::view(&w.records, &org, &id).await?))
@@ -890,6 +1106,34 @@ async fn save_coupon(
     w.must_manage("choose what a coupon counts for")?;
     Ok(Json(
         coupons::set_rules(&w.records, &org, &id, &read(body)?, &w.actor).await?,
+    ))
+}
+
+async fn all_subscriptions(
+    State(st): State<AppState>,
+    Path(org): Path<String>,
+    Query(q): Query<Find>,
+    h: HeaderMap,
+) -> Answer {
+    let w = Staff::of(&st, &h, &org).await?;
+    Ok(Json(subscriptions::list(&w.records, &org, &q).await?))
+}
+
+async fn subscription(State(st): State<AppState>, Path((org, id)): One, h: HeaderMap) -> Answer {
+    let w = Staff::of(&st, &h, &org).await?;
+    Ok(Json(subscriptions::view(&w.records, &org, &id).await?))
+}
+
+async fn change_subscription(
+    State(st): State<AppState>,
+    Path((org, id)): One,
+    h: HeaderMap,
+    Json(body): Json<Value>,
+) -> Answer {
+    let w = Staff::of(&st, &h, &org).await?;
+    let c: subscriptions::Change = read(body)?;
+    Ok(Json(
+        subscriptions::change(&w.records, &org, None, &id, &c, &w.actor).await?,
     ))
 }
 

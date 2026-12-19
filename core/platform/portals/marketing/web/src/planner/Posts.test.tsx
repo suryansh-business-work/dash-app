@@ -35,6 +35,8 @@ describe('Social posts', () => {
     open();
     expect(await screen.findByText('1 of 3')).toBeInTheDocument();
     expect(screen.getByText('1 more planned')).toBeInTheDocument();
+    await userEvent.click(within(screen.getByRole('columnheader', { name: 'Labels' })).getAllByRole('button')[0]!);
+    expect(screen.getByText('launch')).toBeInTheDocument();
     expect(screen.getByRole('img', { name: 'Quality before the last change: 50 out of 100' })).toBeInTheDocument();
     expect(screen.getByRole('img', { name: 'Quality: 90 out of 100' })).toBeInTheDocument();
     await userEvent.click(screen.getByRole('tab', { name: /Queue/ }));
@@ -177,7 +179,7 @@ describe('Social posts', () => {
   });
 
   it('saves the settings', async () => {
-    const fields = { voice: 'Too long', parameters: 'List one', minScore: 'Pick a score', labels: 'Too many', goals: 'Pick 1 to 100', times: 'Use a time', hashtagGroups: 'Name it' };
+    const fields = { voice: 'Too long', parameters: 'List one', minScore: 'Pick a score', labels: 'Too many', labelColors: 'Pick a colour', goals: 'Pick 1 to 100', times: 'Use a time', hashtagGroups: 'Name it' };
     const api = open({ [`PUT ${API}/planner`]: { status: 422, body: { error: 'Check', fields } } });
     await press('Settings');
     const dialog = await screen.findByRole('dialog', { name: 'Planner settings' });
@@ -189,7 +191,12 @@ describe('Social posts', () => {
     write('How your captions sound', 'Short');
     write('What the AI checks', 'Clear\n \nTrue');
     write('Lowest good score', '60');
+    write('Labels', '');
+    expect(within(dialog).queryByRole('group', { name: 'Colours of labels' })).toBeNull();
     write('Labels', 'one, two');
+    write('Colour of one', '#ff0000');
+    write('Colour of two', '#00aa00');
+    await press('No colour for one', dialog);
     write('Instagram', '');
     write('X', '4');
     await press('Add a time', dialog);
@@ -203,7 +210,7 @@ describe('Social posts', () => {
     await press('Save', dialog);
     expect(await screen.findByText('Settings saved.')).toBeInTheDocument();
     expect(api.to(`PUT ${API}/planner`)[1]?.body).toEqual({
-      approvalRequired: true, voice: 'Short', parameters: ['Clear', 'True'], minScore: 60, labels: ['one', 'two'], goals: { x: 4 }, version: 2,
+      approvalRequired: true, voice: 'Short', parameters: ['Clear', 'True'], minScore: 60, labels: ['one', 'two'], labelColors: { launch: '#1565c0', two: '#00aa00' }, goals: { x: 4 }, version: 2,
       times: [{ weekday: 1, time: '09:30', network: '' }, { weekday: 5, time: '18:30', network: 'x' }],
       hashtagGroups: [{ name: 'Brand', tags: ['acme', 'new'] }, { name: 'Sale', tags: ['sale', 'now'] }],
     });

@@ -1,6 +1,6 @@
 /**
- * QR codes for short links (ISO/IEC 18004): bytes, medium error correction, versions 1 to 10 (up to 213 characters).
- * Made in the browser, so no address goes to another service.
+ * QR codes (ISO/IEC 18004): bytes, medium error correction, versions 1 to 10 (up to 213 characters).
+ * Made in the browser, so no text goes to another service.
  */
 
 /** Per version: error correction bytes of a block, and the number of blocks. */
@@ -103,7 +103,7 @@ function penalty(m: boolean[][]): number {
 export function qr(text: string): boolean[][] {
   const bytes = new TextEncoder().encode(text);
   const v = TOTAL.findIndex((_, i) => bytes.length + (i < 9 ? 2 : 3) <= dataBytes(i));
-  if (v < 0) throw new Error('This address is too long for a QR code.');
+  if (v < 0) throw new Error('This text is too long for a QR code.');
   const n = 21 + v * 4;
   const m: boolean[][] = Array.from({ length: n }, () => Array<boolean>(n).fill(false));
   const fixed: boolean[][] = Array.from({ length: n }, () => Array<boolean>(n).fill(false));
@@ -176,10 +176,14 @@ export function qr(text: string): boolean[][] {
   return tries.reduce((best, t) => (t.score < best.score ? t : best)).pattern;
 }
 
-/** The code as a picture: black on white, with the empty border scanners need. */
-export function qrSvg(text: string): string {
+/** The code as one line to draw, in a square of `size`: with the empty border scanners need. */
+export function qrPath(text: string): { size: number; path: string } {
   const m = qr(text);
-  const n = m.length + 8;
-  const path = m.flatMap((r, y) => r.flatMap((c, x) => (c ? [`M${x + 4} ${y + 4}h1v1h-1z`] : []))).join('');
+  return { size: m.length + 8, path: m.flatMap((r, y) => r.flatMap((c, x) => (c ? [`M${x + 4} ${y + 4}h1v1h-1z`] : []))).join('') };
+}
+
+/** The code as a picture to download: black on white. */
+export function qrSvg(text: string): string {
+  const { size: n, path } = qrPath(text);
   return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${n} ${n}" width="${n * 10}" height="${n * 10}" shape-rendering="crispEdges"><path fill="#fff" d="M0 0h${n}v${n}H0z"/><path d="${path}"/></svg>`;
 }

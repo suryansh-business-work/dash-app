@@ -18,11 +18,12 @@ import { RecordTable } from '../records/RecordTable.tsx';
 import { ModuleDataTable } from '../table/moduleTable.tsx';
 import type { Board, Module, PortalRecord, RecordPage, Sort } from '../types.ts';
 import { useDebounced } from '../hooks.ts';
+import { useAddressFilters } from './listFilters.ts';
 import { SectionHeader } from './SectionHeader.tsx';
 import { palettes } from '../theme.ts';
 
-
-type Notice = { message: string; undo?: PortalRecord };
+type Notice = { id: number; message: string; undo?: PortalRecord };
+let lastNotice = 0;
 
 /**
  * A module's records: search, filters, sort, table or board, create, edit, delete with undo, and restore.
@@ -35,13 +36,13 @@ export function ModuleSection({ module, title, createUrl, level = 2 }: Readonly<
   const base = moduleApi(org.slug, module.id);
   const [view, setView] = useState<ModuleView>('table');
   const [query, setQuery] = useState('');
-  const [filters, setFilters] = useState<Record<string, string>>({});
+  const [filters, setFilters] = useState(useAddressFilters(module));
   const [deleted, setDeleted] = useState(false);
   const [paging, setPaging] = useState({ page: 1, pageSize: 25 });
   const [sort, setSort] = useState<Sort>(module.defaultSort);
   const [editing, setEditing] = useState<PortalRecord | 'new' | null>(null);
   const [problem, setProblem] = useState<{ message: string; conflict: boolean } | null>(null);
-  const [notice, setNotice] = useState<Notice | null>(null);
+  const [notices, setNotices] = useState<Notice[]>([]);
   const search = useDebounced(query, 300);
 
   const [selecting, setSelecting] = useState(false);
@@ -57,6 +58,11 @@ export function ModuleSection({ module, title, createUrl, level = 2 }: Readonly<
   const writable = module.writes !== 'extension';
   const name = (record: PortalRecord) => recordTitle(module.titleField, record, module.singular);
 
+  const notice = notices[0];
+  const tell = (message: string, undo?: PortalRecord) => setNotices([{ id: ++lastNotice, message, undo }]);
+  // Only the notice itself: the timer of one must not take away the next, which may have come a moment before.
+  const hide = () => setNotices((shown) => shown.filter((one) => one !== notice));
+
   const run = async (action: () => Promise<unknown>) => {
     setProblem(null);
     try {
@@ -70,11 +76,11 @@ export function ModuleSection({ module, title, createUrl, level = 2 }: Readonly<
 
   const restore = (record: PortalRecord) => run(async () => {
     await request(`${recordApi(org.slug, module.id, record.id)}/restore`, { method: 'POST' });
-    setNotice({ message: t('Restored “{{record}}”.', { record: name(record) }) });
+    tell(t('Restored “{{record}}”.', { record: name(record) }));
   });
   const remove = (record: PortalRecord) => run(async () => {
     await request(withQuery(recordApi(org.slug, module.id, record.id), `version=${record.version}`), { method: 'DELETE' });
-    setNotice({ message: t('Deleted “{{record}}”.', { record: name(record) }), undo: record });
+    tell(t('Deleted “{{record}}”.', { record: name(record) }), record);
   });
   const undo = notice?.undo;
   const move = (record: PortalRecord, value: string) => run(() => request(recordApi(org.slug, module.id, record.id), {
@@ -118,14 +124,14 @@ export function ModuleSection({ module, title, createUrl, level = 2 }: Readonly<
         <RecordDialog
           org={org.slug} module={module} record={editing === 'new' ? null : editing} apps={session.apps} createUrl={createUrl}
           onClose={() => setEditing(null)}
-          onSaved={(saved) => { setEditing(null); setNotice({ message: t('Saved “{{record}}”.', { record: name(saved) }) }); reload(); }}
+          onSaved={(saved) => { setEditing(null); tell(t('Saved “{{record}}”.', { record: name(saved) })); reload(); }}
         />
       )}
       <Snackbar
-        open={!!notice} autoHideDuration={undo ? 8000 : 4000} onClose={(_, reason) => reason !== 'clickaway' && setNotice(null)}
+        key={notice?.id} open={!!notice} autoHideDuration={undo ? 8000 : 4000} onClose={(_, reason) => reason !== 'clickaway' && hide()}
         message={notice?.message}
         action={undo ? (
-          <Button size="small" sx={{ color: (theme) => palettes[theme.palette.mode === 'dark' ? 'light' : 'dark'].accentText }} onClick={() => { setNotice(null); void restore(undo); }}>{t('Undo')}</Button>
+          <Button size="small" sx={{ color: (theme) => palettes[theme.palette.mode === 'dark' ? 'light' : 'dark'].accentText }} onClick={() => { hide(); void restore(undo); }}>{t('Undo')}</Button>
         ) : undefined}
       />
     </Stack>

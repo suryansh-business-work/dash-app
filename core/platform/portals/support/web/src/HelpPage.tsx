@@ -26,12 +26,13 @@ import TextField from '@mui/material/TextField';
 import Typography from '@mui/material/Typography';
 import { useState, type ReactNode } from 'react';
 import type { Option } from './common.tsx';
+import { FormFiles, keysOf, type VisitorFile } from './files.tsx';
 import { Trap } from './publicKit.tsx';
-import { callbackSchema, myTicketsSchema, problemSchema, questionSchema, urgentSchema } from './schemas.ts';
+import { callbackSchema, myTicketsSchema, questionSchema, urgentSchema, visitorProblemSchema } from './schemas.ts';
 import { VisitorChat } from './VisitorChat.tsx';
 
 type Extra = 'chat' | 'tickets' | 'sos';
-type Info = { org: string; extras: Extra[]; chatWelcome: string; problem: { categories: Option[]; question: string; hint: string; minLength: number } };
+type Info = { org: string; extras: Extra[]; chatWelcome: string; files: { maxMb: number; screenshots: number }; problem: { categories: Option[]; question: string; hint: string; minLength: number } };
 type Faqs = { items: Array<{ id: string; question: string; answer: string; topic: string | null }>; categories: Option[]; audiences: Option[] };
 type Articles = { items: Array<{ id: string; title: string; category: string | null; updatedAt: string }> };
 type Article = { title: string; body: string | null; updatedAt: string };
@@ -61,7 +62,7 @@ export function HelpPage({ org }: Readonly<{ org: string }>) {
     return info.error instanceof ApiError && info.error.status === 404 ? <Alert severity="info">This help page is not open.</Alert> : <Problem error={info.error} retry={info.reload} />;
   }
   if (!info.data) return <Loading />;
-  const { problem, extras, chatWelcome } = info.data;
+  const { problem, extras, chatWelcome, files } = info.data;
   const offered = EXTRAS.filter((e) => extras.includes(e.value));
   const place = picked ?? offered.find((e) => e.value === tab)?.value ?? 'faqs';
   return (
@@ -91,7 +92,7 @@ export function HelpPage({ org }: Readonly<{ org: string }>) {
           key="problem"
           path={`${base}/problems`}
           intro={problem.question}
-          schema={problemSchema(problem.minLength)}
+          schema={visitorProblemSchema(problem.minLength)}
           fields={[
             { key: 'reporter', label: 'Your name' },
             { key: 'email', label: 'Email' },
@@ -99,6 +100,7 @@ export function HelpPage({ org }: Readonly<{ org: string }>) {
             { key: 'message', label: 'What happened', lines: 4, help: problem.hint },
           ]}
           submitLabel="Send report"
+          files={files.screenshots > 0 && <FormFiles base={base} purpose="problem" label="Add screenshots" hint={`Up to ${files.screenshots}, ${files.maxMb} MB each.`} most={files.screenshots} maxMb={files.maxMb} />}
         />
       )}
       {place === 'callback' && (
@@ -116,7 +118,7 @@ export function HelpPage({ org }: Readonly<{ org: string }>) {
           submitLabel="Ask for a call"
         />
       )}
-      {place === 'chat' && <VisitorChat org={org} base={base} welcome={chatWelcome} from={from} />}
+      {place === 'chat' && <VisitorChat org={org} base={base} welcome={chatWelcome} from={from} maxMb={files.maxMb} />}
       {place === 'tickets' && (
         <SendForm
           key="tickets"
@@ -127,15 +129,16 @@ export function HelpPage({ org }: Readonly<{ org: string }>) {
           submitLabel="Email me the link"
         />
       )}
-      {place === 'sos' && <UrgentForm base={base} />}
+      {place === 'sos' && <UrgentForm base={base} maxMb={files.maxMb} />}
     </Stack>
   );
 }
 
+const URGENT_PICTURES = 5;
 type Spot = { latitude: number; longitude: number };
 
 /** Urgent help: how to reach the person first, and where they are when they choose to say it. */
-function UrgentForm({ base }: Readonly<{ base: string }>) {
+function UrgentForm({ base, maxMb }: Readonly<{ base: string; maxMb: number }>) {
   const [spot, setSpot] = useState<Spot | null>(null);
   const [note, setNote] = useState<string | null>(null);
   const locate = () => {
@@ -161,6 +164,7 @@ function UrgentForm({ base }: Readonly<{ base: string }>) {
       ]}
       more={spot ?? undefined}
       submitLabel="Send the alert"
+      files={<FormFiles base={base} purpose="sos" label="Add pictures" hint="Optional. The alert does not wait for a picture that is still being sent." most={URGENT_PICTURES} maxMb={maxMb} />}
     >
       {spot ? (
         <Alert severity="info" action={<Button size="small" color="inherit" onClick={() => setSpot(null)}>Take it off</Button>}>Your location goes with the alert.</Alert>
@@ -253,7 +257,7 @@ function ArticleView({ path, onBack }: Readonly<{ path: string; onBack: () => vo
 type Field = { key: string; label: string; lines?: number; type?: string; options?: Option[]; help?: string };
 
 /** A form anyone can send: checked here and by the server, then a thank-you with its reference. */
-function SendForm({ path, intro, schema, fields, submitLabel, more, children }: Readonly<{
+function SendForm({ path, intro, schema, fields, submitLabel, more, files, children }: Readonly<{
   path: string;
   intro?: string;
   schema: Parameters<typeof useSchemaForm>[0];
@@ -261,13 +265,15 @@ function SendForm({ path, intro, schema, fields, submitLabel, more, children }: 
   submitLabel: string;
   /** Sent with the form's values, such as a location. */
   more?: object;
+  /** The box for files (`FormFiles`), for a form that takes them. */
+  files?: ReactNode;
   children?: ReactNode;
 }>) {
   const [done, setDone] = useState<{ message: string; reference?: string } | null>(null);
   const form = useSchemaForm(schema, {
-    defaultValues: Object.fromEntries([...fields.map((f) => f.key), 'website'].map((key) => [key, ''])),
-    onSubmit: async ({ preferredTime: time, ...values }) => {
-      setDone(await request(path, { method: 'POST', body: { ...values, ...more, ...(time ? { preferredTime: new Date(time).toISOString() } : {}) } }));
+    defaultValues: { ...Object.fromEntries([...fields.map((f) => f.key), 'website'].map((key) => [key, ''])), files: [] as VisitorFile[] },
+    onSubmit: async ({ preferredTime: time, files: added, ...values }) => {
+      setDone(await request(path, { method: 'POST', body: { ...values, ...(added?.length ? { files: keysOf(added) } : {}), ...more, ...(time ? { preferredTime: new Date(time).toISOString() } : {}) } }));
     },
   });
 
@@ -278,6 +284,7 @@ function SendForm({ path, intro, schema, fields, submitLabel, more, children }: 
       {fields.map(({ key, label, lines, type, options, help }) => options
         ? <FormSelect key={key} name={key} label={label} size="small" options={options} />
         : <FormText key={key} name={key} label={label} size="small" type={type} slotProps={type ? { inputLabel: { shrink: true } } : undefined} multiline={Boolean(lines)} minRows={lines} hint={help} />)}
+      {files}
       {children}
       <Trap />
       <Box><FormSubmit busyLabel="Sending…">{submitLabel}</FormSubmit></Box>

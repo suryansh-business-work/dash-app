@@ -1,4 +1,4 @@
-import { Card, DataTable, SectionHeader, StatusChip, TrendChart, usePortal, useApi, type DataColumn } from '@dashapp/platform-ui';
+import { Card, DataTable, SectionHeader, StatusChip, usePortal, useApi, type DataColumn } from '@dashapp/platform-ui';
 import Button from '@mui/material/Button';
 import Stack from '@mui/material/Stack';
 import Typography from '@mui/material/Typography';
@@ -6,6 +6,7 @@ import { useState } from 'react';
 import { analyticsApi, type EventRow, type EventsAnswer } from './api.ts';
 import { Explorer } from './Explorer.tsx';
 import { formatFigure } from './format.ts';
+import { PageChart } from './PageChart.tsx';
 import { PeriodBar, usePeriod } from './Period.tsx';
 import { Loaded, Truncated } from './Shared.tsx';
 
@@ -61,7 +62,7 @@ export function Events({ title }: Readonly<{ title: string }>) {
             </Card>
             {d.series ? (
               <>
-                <TrendChart
+                <PageChart
                   title={selected}
                   description="Sends and the people who sent them"
                   labels={d.series.buckets}

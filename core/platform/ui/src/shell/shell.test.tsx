@@ -332,6 +332,7 @@ describe('UserMenu', () => {
     await userEvent.click(screen.getByRole('button', { name: 'AR, Account: Asha Rao' }));
     const menu = screen.getByRole('menu');
     expect(within(menu).getByText('asha@acme.com')).toBeInTheDocument();
+    expect(within(menu).getByRole('menuitem', { name: 'Your profile' })).toHaveAttribute('href', 'https://app.dashapp.cloud/profile');
     expect(within(menu).getByRole('menuitem', { name: 'Sign out' })).toHaveAttribute('href', 'https://app.dashapp.cloud/logout');
     expect(within(menu).queryByRole('menuitem', { name: 'Super-admin' })).not.toBeInTheDocument();
     fireEvent.keyDown(menu, { key: 'Escape' });

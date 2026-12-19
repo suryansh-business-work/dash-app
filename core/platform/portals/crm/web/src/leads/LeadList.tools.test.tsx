@@ -93,7 +93,7 @@ describe('Leads table, page tools', () => {
     fireEvent.click(within(dialog).getByRole('button', { name: 'Close' }));
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
 
-    fireEvent.click(screen.getByRole('button', { name: 'Manage Services' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Manage Services' }));
     expect(screen.getByRole('status', { name: 'Location' })).toHaveTextContent('/o/acme/services-offered');
   });
 
@@ -181,7 +181,7 @@ describe('Leads table, page tools', () => {
     expect(await screen.findByText('1 lead within 5 km.')).toBeInTheDocument();
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
 
-    fireEvent.click(screen.getByRole('button', { name: 'Nearby' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Nearby' }));
     dialog = await screen.findByRole('dialog', { name: 'Nearby leads' });
     fireEvent.click(within(dialog).getByRole('button', { name: 'Near a place' }));
     await pick('City', 'Lucknow', dialog);

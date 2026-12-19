@@ -1,12 +1,12 @@
-import { zodResolver } from '@hookform/resolvers/zod';
 import { Alert, Box, Button, Stack } from '@mui/material';
 import { useState } from 'react';
 import { useForm } from 'react-hook-form';
-import type { z } from 'zod';
 import { fieldsFor, isSecret, type EnvKey, type IntegrationDef } from '../../../server/catalog/index.ts';
-import { buildSchema } from '../../../server/catalog/schema.ts';
 import type { IntegrationState } from '../../../server/integrations.ts';
-import { api, ApiError } from '../../api.ts';
+import { api } from '../../api.ts';
+import { checkWith } from '../../forms/check.ts';
+import { integrationForm } from '../../forms/integration.ts';
+import { fieldErrors } from '../login/submitError.ts';
 import { basePath, ENV_LABEL, initialValues, type Target } from './api.ts';
 import { DynamicFields } from './DynamicFields.tsx';
 
@@ -18,10 +18,9 @@ export function EnvForm({ def, target, state, env, onChange }: Props) {
   const fields = fieldsFor(def, target.scope);
   const saved = state.envs[env];
   const inherited = override ? state.global?.envs[env] : undefined;
-  const schema = buildSchema(def, target.scope, { blankSecretsAllowed: true, override }) as unknown as z.ZodType<Record<string, string>, Record<string, string>>;
   const [status, setStatus] = useState<{ ok: boolean; message: string } | null>(null);
   const { control, handleSubmit, setError, reset, setValue, formState: { errors, isSubmitting, isDirty } } = useForm<Record<string, string>>({
-    resolver: zodResolver(schema),
+    resolver: checkWith(integrationForm(def, target.scope, override)),
     values: initialValues(def, fields, saved, override),
   });
 
@@ -33,9 +32,7 @@ export function EnvForm({ def, target, state, env, onChange }: Props) {
       reset({ ...values, ...Object.fromEntries(fields.filter(isSecret).map((f) => [f.key, ''])) });
       setStatus({ ok: true, message: `${ENV_LABEL[env]} settings saved and encrypted. Run a connection test to confirm.` });
     } catch (error) {
-      if (error instanceof ApiError && Object.keys(error.fields).length > 0) {
-        for (const [field, message] of Object.entries(error.fields)) setError(field, { message });
-      } else setStatus({ ok: false, message: error instanceof Error ? error.message : 'Save failed' });
+      if (!fieldErrors(error, fields.map((field) => field.key), setError)) setStatus({ ok: false, message: error instanceof Error ? error.message : 'Save failed' });
     }
   });
 

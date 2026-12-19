@@ -132,13 +132,17 @@ export const movePost = (org: string, id: string, body: MoveInput) =>
   request<{ post: PortalRecord }>(`${orgApi(org)}/calendar/posts/${enc(id)}/move`, { method: 'POST', body: { ...body, tz: tzOffset() } });
 export const submitPost = (org: string, id: string) => request<unknown>(`${orgApi(org)}/posts/${enc(id)}/submit`, { method: 'POST', body: {} });
 export type ApprovalSummary = { awaiting: number; runningNow: number; failedThisWeek: number; medianDecisionHours: number | null };
+/** Which work of members waits for a yes. */
+export type ApprovalRules = { replies: boolean };
+export const approvalRulesPath = (org: string) => `${orgApi(org)}/approvals/rules`;
+export const saveApprovalRules = (org: string, body: ApprovalRules) => request<ApprovalRules>(approvalRulesPath(org), { method: 'PUT', body });
+/** For whoever asked: nobody has to decide it any more. */
+export const withdrawApproval = (org: string, id: string) => request(`${orgApi(org)}/approvals/${enc(id)}/withdraw`, { method: 'POST', body: {} });
 export const approvalsSummaryPath = (org: string) => `${orgApi(org)}/approvals/summary`;
 export const decide = (org: string, id: string, decision: string, note: string) =>
   request<{ approval: PortalRecord; post: PortalRecord | null }>(`${orgApi(org)}/approvals/${enc(id)}/decide`, { method: 'POST', body: { decision, note } });
 export type InboxCounts = { open: number; flagged: number; unassigned: number; mine: number };
 export const inboxSummaryPath = (org: string) => `${orgApi(org)}/inbox/summary`;
-export const replyTo = (org: string, id: string, text: string) =>
-  request<{ item: PortalRecord }>(`${orgApi(org)}/inbox/${enc(id)}/reply`, { method: 'POST', body: { text } });
 
 // ---- Preferences ----
 export type PreferenceSummary = {

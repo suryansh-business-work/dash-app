@@ -1,6 +1,7 @@
 /** The Returns section: the desk at `/o/:org/returns` and one return at `…/:id`, from the request to the refund. */
-import { ActionButton, Card, DetailHero, DetailPage, formatDateTime, formatMoney, FormDialog, FormText, ModuleDataTable, notifySuccess, request, rules, ScrollBox, SectionHeader, StatTile, UrlTabs, useApi, useChoices, usePortal, useSchemaForm, y, type ColumnFilter } from '@dashapp/platform-ui';
+import { ActionButton, Card, DetailHero, DetailPage, fileUrl, formatDateTime, formatMoney, FormDialog, FormText, ModuleDataTable, notifySuccess, request, rules, ScrollBox, SectionHeader, StatTile, UrlTabs, useApi, useChoices, usePortal, useSchemaForm, y, type ColumnFilter } from '@dashapp/platform-ui';
 import Box from '@mui/material/Box';
+import Link from '@mui/material/Link';
 import Stack from '@mui/material/Stack';
 import Table from '@mui/material/Table';
 import TableBody from '@mui/material/TableBody';
@@ -9,10 +10,12 @@ import TableHead from '@mui/material/TableHead';
 import TableRow from '@mui/material/TableRow';
 import Typography from '@mui/material/Typography';
 import { useState } from 'react';
-import { isCount, text, type Return } from '../api.ts';
+import { isCount, photosOf, text, type Return } from '../api.ts';
 import { fitted, linesAt } from '../checks.ts';
 import { AskDialog, ChoiceChip, Facts, Missing, Photo, RecordLink, Timeline, useSection, useShop, type Ask } from '../common.tsx';
 import { useMoneyAsks } from '../orders/OrderDialogs.tsx';
+import { ParcelCard } from '../orders/ParcelCard.tsx';
+import { BACK_LABELS } from '../parcel.tsx';
 import { useMethods } from '../programs/Answers.tsx';
 
 const VIEWS = [['all', 'All'], ['requested', 'Requested'], ['approved', 'On the way back'], ['received', 'To refund'], ['refunded', 'Refunded'], ['rejected', 'Rejected'], ['closed', 'Closed']]
@@ -94,10 +97,16 @@ function StepDialog({ step, data, onSaved, onClose }: DialogProps & Readonly<{ s
   return <AskDialog title={title} submitLabel={title} danger={danger} asks={[NOTE]} onClose={onClose} onSubmit={(values) => post('status', { version: data.record.version, status, ...values }, done)} />;
 }
 
+/** The courier that fetches the goods from the customer. */
+const BACK = {
+  title: 'Courier', labels: BACK_LABELS, booking: 'The courier fetches the goods from the customer, who gets an email about it.',
+  callBack: 'The courier does not fetch the goods. The return stays and a courier can be booked again.', none: 'A courier can be booked while the return is approved and its goods are not here.',
+};
+
 const BUTTONS: Array<[Step, string]> = [['approve', 'Approve'], ['receive', 'Goods are here'], ['refund', 'Refund'], ['reject', 'Reject'], ['close', 'Close']];
 
 function ReturnView({ id }: Readonly<{ id: string }>) {
-  const { api, manager } = useShop();
+  const { api, manager, org } = useShop();
   const { base } = useSection('returns');
   const loaded = useApi<Return>(`${api}/returns/${encodeURIComponent(id)}`);
   const [changed, setChanged] = useState<Return | null>(null);
@@ -106,6 +115,7 @@ function ReturnView({ id }: Readonly<{ id: string }>) {
   const data = changed ?? loaded.data;
   if (!data) return <DetailPage backTo={base} backLabel="Returns" hero={null} loading={!loaded.error} error={loaded.error} onRetry={loaded.reload} />;
   const { record } = data;
+  const photos = photosOf(record, 'photos');
   return (
     <DetailPage backTo={base} backLabel="Returns" hero={(
       <DetailHero title={text(record, 'number')} subtitle={`${text(record, 'customerName')} · ${formatDateTime(record.createdAt)}`}
@@ -115,7 +125,7 @@ function ReturnView({ id }: Readonly<{ id: string }>) {
           <StatTile label="Pieces" value={text(record, 'units')} />
           <StatTile label="Refund" value={formatMoney(Number(record.values.refundAmount))} />
         </>} />
-    )} side={(
+    )} side={<>
       <Facts title="About" columns={1} items={[
         ['Order', <RecordLink key="order" section="orders" id={text(record, 'order')}>{text(record, 'orderNumber')}</RecordLink>],
         ['Reason', reasons.label(record.values.reason)],
@@ -123,7 +133,20 @@ function ReturnView({ id }: Readonly<{ id: string }>) {
         ['Email', text(record, 'email')],
         ['Wants', data.toCredit && 'Store credit instead of the money'],
       ]} />
-    )}>
+      <ParcelCard<Return> path={`${api}/returns/${record.id}`} parcel={{ ...data.parcel, n: 1, lines: [], warehouse: '' }} from={data.parcel.from} words={BACK} onChange={setChanged}
+        about={data.parcel.warehouse && <Typography variant="body2" color="text.secondary">Brought to {data.parcel.warehouse}</Typography>} />
+    </>}>
+      {photos.length > 0 && (
+        <Card title="Photos of the customer">
+          <Stack direction="row" sx={{ gap: 1, flexWrap: 'wrap' }}>
+            {photos.map((p, i) => (
+              <Link key={p.id} href={fileUrl(org, p.id)} target="_blank" rel="noopener noreferrer">
+                <Box component="img" src={fileUrl(org, p.id)} alt={`Photo ${i + 1}`} loading="lazy" sx={{ width: 140, height: 140, objectFit: 'cover', borderRadius: 1, display: 'block' }} />
+              </Link>
+            ))}
+          </Stack>
+        </Card>
+      )}
       <Card title="What comes back">
         <ScrollBox label="What comes back">
           <Table size="small" aria-label="What comes back">

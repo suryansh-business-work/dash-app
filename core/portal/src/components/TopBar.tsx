@@ -15,7 +15,7 @@ import { Badge, Box, Button, ButtonBase, Divider, IconButton, ListItemIcon, List
 import { useEffect, useState, type ReactNode } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { api, type JobDetail, type PublicUser } from '../api.ts';
-import { useAuth, useIsAdmin } from '../auth.tsx';
+import { useAuth, useIsAdmin, useIsOnlyPartner } from '../auth.tsx';
 import type { ThemeMode } from '../theme.ts';
 import { isActive, navFor, type SidebarMode } from './Sidebar.tsx';
 import { UserAvatar } from './UserAvatar.tsx';
@@ -56,7 +56,7 @@ export function TopBar({ user, mode, onToggleMode, sidebarMode, onCycleSidebar }
   const running = useRunningJobs(admin);
   const [createAnchor, setCreateAnchor] = useState<HTMLElement | null>(null);
   const [userAnchor, setUserAnchor] = useState<HTMLElement | null>(null);
-  const page = navFor(admin).find((item) => isActive(location.pathname, item.to))?.label ?? 'Super-admin';
+  const page = navFor(admin, useIsOnlyPartner()).find((item) => isActive(location.pathname, item.to))?.label ?? 'Super-admin';
   const sidebarToggle = NEXT_MODE[sidebarMode];
 
   const go = (to: string) => {

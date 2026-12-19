@@ -126,6 +126,19 @@ describe('Payouts', () => {
     expect(api.to(`POST ${FIN}/payouts/p2/paid`)[0]?.body).toEqual({ outcome: 'paid', reference: 'UTR123', note: '' });
   });
 
+  it('keeps an approved release in the wallet of a payee with an address', async () => {
+    const asha = record({ ...approved.values, payeeEmail: 'asha@x.co' }, { id: 'p8' });
+    const api = mockApi(routes({ [`GET ${M('payouts')}`]: byStatus({ approved: [asha] }), [`POST ${FIN}/payouts/p8/paid`]: { record: asha } }));
+    page();
+    await userEvent.click(await screen.findByRole('button', { name: 'Record payout' }));
+    const dialog = screen.getByRole('dialog');
+    await userEvent.click(within(dialog).getByLabelText('Outcome'));
+    await userEvent.click(screen.getByRole('option', { name: 'Not paid out: it goes to their wallet' }));
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Record' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+    expect(api.to(`POST ${FIN}/payouts/p8/paid`)[0]?.body).toEqual({ outcome: 'wallet', reference: '', note: '' });
+  });
+
   it('shows the payout schedule and saves it for admins', async () => {
     const api = mockApi(routes({ [`PUT ${FIN}/settings`]: settingsAnswer({ partnerPayoutMode: 'weekly' }) }));
     page();
@@ -138,7 +151,7 @@ describe('Payouts', () => {
     await userEvent.type(time, '17:30');
     await userEvent.click(screen.getByRole('button', { name: 'Save' }));
     expect(await screen.findByText('Saved.')).toBeInTheDocument();
-    expect(api.to(`PUT ${FIN}/settings`)[0]?.body).toEqual({ partnerPayoutMode: 'immediate', supplierPayoutMode: 'immediate', payoutDay: 'mon', payoutTime: '17:30' });
+    expect(api.to(`PUT ${FIN}/settings`)[0]?.body).toEqual({ partnerPayoutMode: 'immediate', supplierPayoutMode: 'immediate', payoutDay: 'mon', payoutTime: '17:30', payoutsTo: 'bank' });
   });
 
   it('releases part of a request for a period with nothing collected yet', async () => {
@@ -181,10 +194,10 @@ describe('Payouts', () => {
     await userEvent.click(await screen.findByRole('button', { name: 'Review' }));
     await userEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Cancel' }));
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
-    await userEvent.click(screen.getByRole('button', { name: 'Record payout' }));
+    await userEvent.click(await screen.findByRole('button', { name: 'Record payout' }));
     await userEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Cancel' }));
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
-    await userEvent.click(screen.getByRole('button', { name: 'Record payout' }));
+    await userEvent.click(await screen.findByRole('button', { name: 'Record payout' }));
     const dialog = screen.getByRole('dialog');
     await userEvent.click(within(dialog).getByLabelText('Outcome'));
     await userEvent.click(await screen.findByRole('option', { name: 'Failed' }));

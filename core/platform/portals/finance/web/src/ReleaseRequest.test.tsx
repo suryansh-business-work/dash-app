@@ -15,7 +15,7 @@ const uma = record({ payee: 'Uma', amountRequested: 50, status: 'rejected' }, { 
 const lena = record({ payee: 'Lena', amountRequested: 20, status: 'approved' }, { id: 'p4' });
 const request = (over: Partial<ReleasePage> = {}): ReleasePage => ({
   request: 'rq1', title: 'Workshops in December', terms: 'Half of the tickets', periodStart: '2026-12-01', periodEnd: '2026-12-31', createdAt: '2026-12-02T10:00:00Z', createdBy: 'priya@acme.com', waiting: 2,
-  totals: { asked: 1450, approved: 400, paid: 400, toPay: 0 },
+  totals: { asked: 1450, approved: 400, paid: 400, toPay: 0, inWallet: 0 },
   rows: [{ record: asha, breakdown: [{ label: 'Teaching', amount: 1000 }, { label: 'Clay', amount: -100 }] }, { record: om, breakdown: [] }, { record: uma, breakdown: [] }, { record: lena, breakdown: [] }], ...over,
 });
 const path = `GET ${FIN}/releases/rq1`;
@@ -45,6 +45,9 @@ describe('AskDialog', () => {
     const first = within(dialog).getByRole('group', { name: 'Payee 1' });
     await userEvent.type(within(first).getByLabelText('Payee'), 'Asha');
     await userEvent.type(within(first).getByLabelText('Collected'), '2000');
+    await userEvent.type(within(first).getByLabelText('Earned'), '1000');
+    await userEvent.type(within(first).getByLabelText('Commission'), '80');
+    await userEvent.type(within(first).getByLabelText('Tax kept back'), '20');
     for (const [i, label, amount] of [[1, 'Teaching', '1000'], [2, 'Clay', '-100']] as const) {
       await userEvent.click(within(first).getByRole('button', { name: 'Add a part' }));
       const part = within(first).getByRole('group', { name: `Part ${i}` });
@@ -66,10 +69,23 @@ describe('AskDialog', () => {
     expect(sent.requestId).toBe((api.to(ask)[0]!.body as { requestId: string }).requestId);
     expect(sent.title).toBe('December');
     expect(sent.rows).toEqual([
-      { payee: 'Asha', payeeEmail: '', kind: 'partner', description: '', collected: 2000, amount: 900, breakdown: [{ label: 'Teaching', amount: 1000 }, { label: 'Clay', amount: -100 }] },
-      { payee: 'Om', payeeEmail: '', kind: 'partner', description: '', collected: null, amount: 500, breakdown: [] },
+      { payee: 'Asha', payeeEmail: '', kind: 'partner', description: '', collected: 2000, gross: 1000, commission: 80, tax: 20, amount: 900, breakdown: [{ label: 'Teaching', amount: 1000 }, { label: 'Clay', amount: -100 }] },
+      { payee: 'Om', payeeEmail: '', kind: 'partner', description: '', collected: null, gross: null, commission: null, tax: null, amount: 500, breakdown: [] },
     ]);
   }, 60_000);
+
+  it('shows what was earned, what was kept back and what stands in wallets', async () => {
+    const lena = record({ payee: 'Lena', amountRequested: 85, approvedAmount: 85, gross: 100, commission: 10, tax: 5, status: 'in-wallet' }, { id: 'p9' });
+    mockApi({ [path]: request({ totals: { asked: 85, approved: 85, paid: 0, toPay: 0, inWallet: 85 }, rows: [{ record: lena, breakdown: [] }] }) });
+    renderPage(<ReleaseDrawer id="rq1" onClose={vi.fn()} onChange={vi.fn()} />, { session: admin, definition });
+    expect(await screen.findByText('In wallets')).toBeInTheDocument();
+    const row = screen.getByRole('region', { name: 'Lena' });
+    for (const [label, value] of [['Earned', 100], ['Commission kept', 10], ['Tax kept back', 5]] as const) {
+      expect(within(row).getByText(label)).toBeInTheDocument();
+      expect(within(row).getByText(formatMoney(value))).toBeInTheDocument();
+    }
+    expect(within(row).getByText('In the wallet')).toBeInTheDocument();
+  });
 
   it('opens the request of a release from the lists', async () => {
     mockApi({

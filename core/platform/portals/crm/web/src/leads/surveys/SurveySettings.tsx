@@ -1,11 +1,12 @@
 /**
  * Settings › Lead surveys: the surveys a lead can be sent or filled for. Each has a title, a lead type and category
  * (which pick it on the lead's Survey tab), an active switch and questions: a Section starts a new step; Text, Long
- * text and Choice (one or several of the options) are answered, optionally required. Owners and admins change them.
+ * text, Choice (one or several of the options), Rating (1 to 5) and Recommend us (0 to 10, for the NPS) are answered,
+ * optionally required. Owners and admins change them; sharing with everybody and the numbers are in Survey results.
  */
 import {
   Card, Empty, errorMessage, FormCheckbox, FormDialog, FormSelect, FormSwitch, FormText, Loading, notifyError, notifySuccess, Problem, SectionHeader, StatusChip, useApi,
-  useConfirm, useFormScope, usePortal, useSchemaForm,
+  sectionPath, useConfirm, useFormScope, usePortal, useSchemaForm,
 } from '@dashapp/platform-ui';
 import AddOutlined from '@mui/icons-material/AddOutlined';
 import ArrowDownward from '@mui/icons-material/ArrowDownward';
@@ -17,12 +18,13 @@ import Paper from '@mui/material/Paper';
 import Stack from '@mui/material/Stack';
 import Typography from '@mui/material/Typography';
 import { useState } from 'react';
+import { Link } from 'react-router-dom';
 import { labelOf, useLeadTypes, useOfferedLeadTypes } from '../../common.tsx';
 import { moved } from '../../CustomFields.tsx';
 import { surveySchema } from '../../schemas.ts';
 import { deleteSurvey, saveSurvey, surveysPath, type Survey, type SurveyQuestionDef } from '../detail/tabsApi.ts';
 
-const KIND_LABEL: Record<SurveyQuestionDef['type'], string> = { SECTION: 'Section', TEXT: 'Text', TEXTAREA: 'Long text', MCQ: 'Choice' };
+const KIND_LABEL: Record<SurveyQuestionDef['type'], string> = { SECTION: 'Section', TEXT: 'Text', TEXTAREA: 'Long text', MCQ: 'Choice', RATING: 'Rating, 1 to 5', NPS: 'Recommend us, 0 to 10' };
 
 export const blankQuestion = (type: SurveyQuestionDef['type'] = 'TEXT'): SurveyQuestionDef => ({ qid: '', type, label: '', help: '', required: false, multi: false, options: [] });
 /** A question as its inputs hold it: the options as lines. */
@@ -107,7 +109,7 @@ export function SurveySettings({ title }: Readonly<{ title: string }>) {
   const typeLabel = (v: string) => (v ? labelOf(types, v) : 'Every type');
 
   const remove = async (s: Survey) => {
-    if (!(await confirm({ title: `Delete ${s.title}?`, message: 'Answers already logged on leads stay.', confirmLabel: 'Delete', destructive: true }))) return;
+    if (!(await confirm({ title: `Delete ${s.title}?`, message: 'Its open link stops, and the responses that came through it are deleted. Answers already logged on leads stay.', confirmLabel: 'Delete', destructive: true }))) return;
     try { await deleteSurvey(org.slug, s.id); notifySuccess('Survey deleted.'); data.reload(); } catch (e) { notifyError(errorMessage(e)); }
   };
 
@@ -123,6 +125,7 @@ export function SurveySettings({ title }: Readonly<{ title: string }>) {
             <Typography variant="body2" color="text.secondary" sx={{ flexGrow: 1 }}>
               {typeLabel(s.category)}{s.subCategory ? ` / ${s.subCategory}` : ''} · {s.questions.filter((q) => q.type !== 'SECTION').length} questions in {s.sections.length} step{s.sections.length === 1 ? '' : 's'}
             </Typography>
+            <Button size="small" color="inherit" component={Link} to={`${sectionPath(org.slug, 'survey-results')}/${s.id}`}>Share and results</Button>
             <Button size="small" color="inherit" onClick={() => setEditing(s)}>Edit</Button>
             <Button size="small" color="error" onClick={() => void remove(s)}>Delete</Button>
           </Stack>

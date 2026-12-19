@@ -1,16 +1,13 @@
 import { Alert, Box, Button, Card, CardContent, Dialog, DialogActions, DialogContent, DialogTitle, Stack, TextField, Typography } from '@mui/material';
 import { useState } from 'react';
-import { z } from 'zod';
 import type { ContactStarted } from '../../../server/account/contact.ts';
-import { confirmContactSchema, phoneSchema } from '../../../server/account/schemas.ts';
-import { emailSchema } from '../../../server/authSchemas.ts';
 import { api, type PublicUser } from '../../api.ts';
+import { confirmContactForm, contactForms } from '../../forms/account.ts';
 import { ConfirmDialog } from '../account/ConfirmDialog.tsx';
 import { useAccountForm } from '../account/useAccountForm.ts';
 import { FormError } from '../login/fields.tsx';
 
 type Kind = 'email' | 'phone';
-const SCHEMAS = { email: z.object({ value: emailSchema }), phone: z.object({ value: phoneSchema }) };
 const WORDS = {
   email: { title: 'Change your email', label: 'New email', hint: 'You sign in with it, and your access moves with it.', type: 'email', complete: 'email' },
   phone: { title: 'Change your phone number', label: 'New phone number', hint: 'With the country, such as +919876543210', type: 'tel', complete: 'tel' },
@@ -47,7 +44,7 @@ export function ContactCard({ user, onSaved }: Readonly<{ user: PublicUser; onSa
         <ConfirmDialog
           title={WORDS[open].title} action="Send the codes" onClose={() => setOpen(null)} text="We send one code to your old address and one to the new one."
           extra={{
-            schema: SCHEMAS[open], values: { value: '' },
+            schema: contactForms[open], values: { value: '' },
             fields: (form) => <TextField label={WORDS[open].label} type={WORDS[open].type} autoComplete={WORDS[open].complete} {...form.field('value', WORDS[open].hint)} />,
           }}
           onConfirm={async (values) => {
@@ -77,7 +74,7 @@ function Line({ label, value, children }: Readonly<{ label: string; value: strin
 }
 
 function CodesDialog({ started, onClose, onDone }: Readonly<{ started: ContactStarted; onClose: () => void; onDone: (user: PublicUser) => void }>) {
-  const form = useAccountForm(confirmContactSchema, { kind: started.kind, challenge: started.challenge, oldCode: '', newCode: '' }, async (values) => {
+  const form = useAccountForm(confirmContactForm, { kind: started.kind, challenge: started.challenge, oldCode: '', newCode: '' }, async (values) => {
     onDone(await api<PublicUser>('/profile/contact/confirm', { method: 'POST', body: values }));
   });
   const props = { autoComplete: 'one-time-code', slotProps: { htmlInput: { inputMode: 'numeric' as const, maxLength: 7 } } };

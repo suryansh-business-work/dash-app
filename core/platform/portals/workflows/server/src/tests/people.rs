@@ -40,6 +40,12 @@ fn routes(flow: &str, run: &str, ask: &str) -> Vec<(Method, String)> {
         (Method::DELETE, "/live"),
         (Method::POST, "/run"),
         (Method::GET, "/figures"),
+        (Method::GET, "/trust"),
+        (Method::PUT, "/trust"),
+        (Method::GET, "/ideas"),
+        (Method::POST, "/ideas"),
+        (Method::POST, "/ideas/x"),
+        (Method::DELETE, "/ideas/x"),
     ] {
         all.push((method, format!("flows/{flow}{rest}")));
     }
@@ -48,7 +54,7 @@ fn routes(flow: &str, run: &str, ask: &str) -> Vec<(Method, String)> {
 
 fn body_of(path: &str) -> Value {
     json!({ "name": "x", "number": 1, "base": 1, "drawing": Drawing::blank(), "choice": "approved", "right": true,
-        "stars": 5, "request": "Tell me when a lead comes in", "workflow": path })
+        "stars": 5, "request": "Tell me when a lead comes in", "workflow": path, "node": "a", "trusted": true, "revision": 1 })
 }
 
 #[tokio::test]

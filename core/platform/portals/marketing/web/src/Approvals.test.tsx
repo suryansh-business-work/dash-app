@@ -45,6 +45,51 @@ describe('Approvals', () => {
   });
 });
 
+describe('Approvals of answers and website campaigns', () => {
+  const RULES = `${API}/approvals/rules`;
+  const answer = record({ title: 'Answer to Asha (instagram)', kind: 'reply', status: 'pending', requestedBy: 'Sam@acme.com', inbox: 'i1' }, { id: 'a4' });
+  const message = record({ title: 'Message to Ben (instagram)', kind: 'reply', status: 'pending', requestedBy: 'kim@acme.com', work: 'c1' }, { id: 'a5' });
+  const site = record({ title: 'Website campaign: Sale', kind: 'web-campaign', status: 'pending', requestedBy: 'kim@acme.com', work: 'w1' }, { id: 'a6' });
+
+  it('shows where each one is and lets whoever asked take it back', async () => {
+    const api = mockApi({ [`GET ${API}/approvals/summary`]: summary, [`GET ${API}/m/approvals`]: list([answer, message, site]), [`POST ${API}/approvals/a4/withdraw`]: { status: 409, body: { error: 'Somebody decided it already.' } } });
+    renderPage(<Approvals title="Approvals" />, { definition, session: member });
+    expect(await screen.findByRole('link', { name: 'Open the inbox' })).toHaveAttribute('href', '/o/acme/inbox');
+    expect(screen.getByRole('link', { name: 'Open the chat' })).toHaveAttribute('href', '/o/acme/chats?chat=c1');
+    expect(screen.getByRole('link', { name: 'Open the website campaign' })).toHaveAttribute('href', '/o/acme/website?web=w1');
+    expect(screen.queryByText('What needs a yes')).toBeNull();
+    const back = async (sure: string) => {
+      await userEvent.click(screen.getByRole('button', { name: 'Take back' }));
+      await userEvent.click(within(await screen.findByRole('dialog', { name: 'Take the request back?' })).getByRole('button', { name: sure }));
+      await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    };
+    await back('Cancel');
+    expect(api.to(`POST ${API}/approvals/a4/withdraw`)).toHaveLength(0);
+    await back('Take it back');
+    expect(await screen.findByText('Somebody decided it already.')).toBeInTheDocument();
+    api.set(`POST ${API}/approvals/a4/withdraw`, {});
+    api.set(`GET ${API}/m/approvals`, list([message]));
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Take back' })).toBeEnabled());
+    await back('Take it back');
+    await waitFor(() => expect(screen.queryByText('Answer to Asha (instagram)')).toBeNull());
+  }, 20_000);
+
+  it('says what a yes does, and lets an owner decide what needs one', async () => {
+    const api = mockApi({ [`GET ${API}/approvals/summary`]: summary, [`GET ${API}/m/approvals`]: list([site]), [`GET ${RULES}`]: { status: 500, body: { error: 'No rules now' } }, [`PUT ${RULES}`]: { replies: true } });
+    renderPage(<Approvals title="Approvals" />, { definition, session: owner });
+    await userEvent.click(await screen.findByRole('button', { name: 'Decide' }));
+    expect(screen.getByText(/^Approving puts it on the website./)).toBeInTheDocument();
+    await userEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Cancel' }));
+    expect(await screen.findByText('No rules now')).toBeInTheDocument();
+    api.set(`GET ${RULES}`, { replies: false });
+    await userEvent.click(screen.getByRole('button', { name: 'Try again' }));
+    await userEvent.click(await screen.findByLabelText(/^Members’ answers to comments/));
+    await userEvent.click(screen.getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(api.to(`PUT ${RULES}`)[0]?.body).toEqual({ replies: true }));
+    expect(await screen.findByText('Saved.')).toBeInTheDocument();
+  }, 20_000);
+});
+
 describe('Approvals, more', () => {
   it('shows unknown kinds, due dates, no median and closes the dialog', async () => {
     const odd = record({ title: 'Flyer', kind: 'flyer', status: 'pending', requestedBy: 'sam@acme.com', reviewer: 'boss@acme.com', dueDate: '2026-12-20' }, { id: 'a2' });

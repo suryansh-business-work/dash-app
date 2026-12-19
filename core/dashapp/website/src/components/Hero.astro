@@ -1,6 +1,7 @@
 ---
 // Home hero: headline, CTAs and the interactive pipeline. The car of the reference design becomes the app itself:
 // one phone that shows what exists at each step, beside the status of every platform.
+import { AI_HREF } from '../data/ai';
 import { BUILD_HREF, PIPELINE, PLATFORMS } from '../data/site';
 import Icon from './Icon.astro';
 
@@ -12,21 +13,27 @@ const STATUS: Record<string, Status[]> = {
   validate: [['Live', 'on'], ['Live', 'on'], ['Live', 'on'], ['Live', 'on']],
   scale: [['Live', 'on'], ['Live', 'on'], ['Live', 'on'], ['Scaling', 'on']],
 };
+// Who does what at each step: the agents' part, then the person's.
+const CREW: Record<(typeof PIPELINE)[number]['id'], [agents: string, people: string]> = {
+  idea: ['Turn the PRD into a build plan', 'You sign off the scope'],
+  build: ['Write the API, the apps and the tests', 'Engineers review every change'],
+  launch: ['Prepare the store listings', 'You approve the release'],
+  validate: ['Answer questions about your data', 'You choose what to do next'],
+  scale: ['Reply on WhatsApp and run workflows', 'Your team takes over any chat'],
+};
 const bars = [3, 4, 3, 5, 6, 5, 7, 8];
 ---
 <section class="hero grid-bg" aria-labelledby="hero-title">
   <div class="container hero__top">
-    <span class="label reveal">/ai-powered mvp development platform</span>
-    <h1 class="h-hero reveal" id="hero-title">AI Makes Building Apps Easy.<br /> We Make Building the Right App Smarter.<span class="dots" aria-hidden="true"></span></h1>
-    <p class="hero__tag reveal" style="--delay: 60ms">Build lean. Validate early. Scale with confidence.</p>
+    <span class="label reveal">/ai-native software company</span>
+    <h1 class="h-hero reveal" id="hero-title"><span class="line">AI Agents Build Your App.</span> <span class="line">Then They Help You Run It.<span class="dots" aria-hidden="true"></span></span></h1>
     <p class="lede reveal" style="--delay: 80ms">
-      Launch a market-ready MVP without burning your budget. Gather real-world insights, validate market demand,
-      and scale your application on the same architecture — without rebuilding from scratch.
+      Agents write the plan, the code and the tests. Engineers review every change. In 30 days you have an iOS, Android
+      and web app, with portals where agents reply to customers and handle routine work.
     </p>
-    <p class="hero__close reveal" style="--delay: 110ms">Start Small. Validate First. Scale Without Limits.</p>
     <div class="btn-row reveal" style="--delay: 140ms">
       <a class="btn btn--primary btn--lg" href={BUILD_HREF} data-cta="hero-build">Build Your MVP <span class="arrow" aria-hidden="true">→</span></a>
-      <a class="btn btn--lg" href="/platform" data-cta="hero-platform">Explore the Platform</a>
+      <a class="btn btn--lg" href={AI_HREF} data-cta="hero-ai">See the Agents at Work</a>
     </div>
     <ul class="chips hero__platforms reveal" style="--delay: 200ms" aria-label="Platforms">
       {PLATFORMS.map((p) => <li class="chip chip--accent">{p}</li>)}
@@ -68,11 +75,11 @@ const bars = [3, 4, 3, 5, 6, 5, 7, 8];
                 <>
                   <p class="app-kicker">Build log</p>
                   <ul class="app-log">
-                    <li><span>Day 1</span>Scope and plan<i class="ok"></i></li>
-                    <li><span>Day 2</span>Design and data<i class="ok"></i></li>
-                    <li><span>Day 3–4</span>API, apps, portal<i class="ok"></i></li>
-                    <li><span>Day 5</span>Payments, SMS<i class="ok"></i></li>
-                    <li><span>Day 6</span>Tests and security<i class="run"></i></li>
+                    <li><span>Day 1–4</span>Scope and plan<i class="ok"></i></li>
+                    <li><span>Day 5–9</span>Design and data<i class="ok"></i></li>
+                    <li><span>Day 10–17</span>API, apps, portal<i class="ok"></i></li>
+                    <li><span>Day 18–21</span>Payments, SMS<i class="ok"></i></li>
+                    <li><span>Day 22–26</span>Tests and security<i class="run"></i></li>
                   </ul>
                   <div class="app-progress"><span style="--w: 86%"></span></div>
                   <p class="app-text mono">tests 214 passed · coverage 100%</p>
@@ -115,6 +122,10 @@ const bars = [3, 4, 3, 5, 6, 5, 7, 8];
             <span class="label">/{s.day.toLowerCase().replace(/[^a-z0-9]+/g, '-')}</span>
             <h2 class="stage__title">{s.title}</h2>
             <p class="muted">{s.body}</p>
+            <dl class="crew">
+              <div class="is-agent"><dt>Agents</dt><dd>{CREW[s.id][0]}</dd></div>
+              <div class="is-person"><dt>People</dt><dd>{CREW[s.id][1]}</dd></div>
+            </dl>
             <dl class="status">
               {PLATFORMS.map((p, n) => {
                 const [label, state] = STATUS[s.id]?.[n] ?? ['', 'off'];
@@ -138,10 +149,8 @@ const bars = [3, 4, 3, 5, 6, 5, 7, 8];
     .lede { margin-inline: auto; }
     .btn-row { justify-content: center; margin-top: var(--space-2); }
   }
-  // The headline is long, so it runs smaller than the default hero size.
-  .h-hero { font-size: clamp(2.25rem, 4.4vw, 3.5rem); max-width: 72rem; text-wrap: balance; }
-  .hero__tag { margin: 0 0 var(--space-3); font-family: var(--font-mono); font-size: var(--text-sm); color: var(--color-accent-text); }
-  .hero__close { margin: 0; font-weight: 600; }
+  .h-hero { font-size: clamp(2.25rem, 5.6vw, 4.5rem); max-width: 66rem; text-wrap: balance; }
+  .line { @include up($bp-md) { display: block; } }
   .hero__platforms { justify-content: center; margin-top: var(--space-8); }
 
   .stage {
@@ -213,7 +222,7 @@ const bars = [3, 4, 3, 5, 6, 5, 7, 8];
     display: flex; align-items: center; gap: 0.5rem; padding: 0.5rem 0.6rem; background: #1b1920; border-radius: 3px; font-size: 0.6875rem;
     em { margin-left: auto; color: #8a8594; font-style: normal; font-size: 0.625rem; }
   }
-  .app-log li { justify-content: space-between; span { color: #8a8594; font-family: var(--font-mono); font-size: 0.5625rem; min-width: 2.6rem; } }
+  .app-log li { justify-content: space-between; span { color: #8a8594; font-family: var(--font-mono); font-size: 0.5625rem; min-width: 3.6rem; } }
   .app-list i, .app-log i { width: 8px; height: 8px; border-radius: 1px; border: 1px solid #55505e; flex: none; }
   .app-log i { margin-left: auto; }
   i.ok { background: #6ce9a6; border-color: #6ce9a6; }

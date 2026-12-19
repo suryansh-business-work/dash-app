@@ -11,6 +11,7 @@ import { Loading, NETWORKS, networkName, Problem, Status, useModule, useRun } fr
 import { bulkPosts, checkPosts, plannerPath, postsPath, setGuard, type BulkAnswer, type Planner, type PostRow } from './api.ts';
 import { Composer, type Start } from './Composer.tsx';
 import { BulkDialog, IdeasDialog, SettingsDialog, StopDialog } from './dialogs.tsx';
+import { Labels } from './Labels.tsx';
 import { PostDrawer } from './PostDrawer.tsx';
 import { bulkText } from './rules.ts';
 
@@ -120,12 +121,12 @@ export function Posts({ title }: Readonly<{ title: string }>) {
   );
 }
 
-const COLUMNS: DataColumn<PostRow>[] = [
+const columnsOf = (colors: Record<string, string>): DataColumn<PostRow>[] => [
   { field: 'title', header: 'Post', hideable: false, value: (r) => str(r.values.title) },
   { field: 'network', header: 'Network', type: 'enum', options: Object.entries(NETWORKS).map(([value, label]) => ({ value, label })), value: (r) => r.values.network },
   { field: 'status', header: 'Status', type: 'enum', value: (r) => r.values.status, render: (r) => <Status value={r.values.status} /> },
   { field: 'scheduledAt', header: 'Planned for', type: 'datetime', value: (r) => r.values.scheduledAt },
-  { field: 'labels', header: 'Labels', value: (r) => list(r.values.labels).join(', ') },
+  { field: 'labels', header: 'Labels', value: (r) => list(r.values.labels).join(', '), render: (r) => <Labels names={list(r.values.labels)} colors={colors} /> },
   { field: 'score', header: 'Quality', type: 'number', value: (r) => r.score ?? null, render: (r) => (r.score === undefined ? '—' : <ScoreRing score={r.score} label={r.stale ? 'Quality before the last change' : 'Quality'} />) },
   { field: 'engagement', header: 'Likes, comments and shares', type: 'number', value: engagement },
   { field: 'views', header: 'Views', type: 'number', value: (r) => num(r.values.views), hidden: true },
@@ -145,7 +146,7 @@ function PostTable({ rows, queue, planner, onOpen, onDialog, onChanged }: Readon
   const { org } = usePortal();
   const confirm = useConfirm();
   const status = useModule('posts').fields.find((f) => f.key === 'status')!.options!;
-  const columns = useMemo(() => COLUMNS.map((c) => (c.field === 'status' ? { ...c, options: status } : c)), [status]);
+  const columns = useMemo(() => columnsOf(planner.settings.labelColors).map((c) => (c.field === 'status' ? { ...c, options: status } : c)), [status, planner.settings.labelColors]);
   const direct = planner.manager || !planner.settings.approvalRequired;
   const idsOf = (s: TableSelection<PostRow>) => (s as Extract<TableSelection<PostRow>, { kind: 'rows' }>).ids;
   const report = (r: BulkAnswer, what: string) => {

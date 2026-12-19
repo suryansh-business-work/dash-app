@@ -20,8 +20,8 @@ use serde_json::{Map, Value, json};
 use std::collections::HashMap;
 use std::sync::Arc;
 
-const TRANSLATIONS: &str = "_l10n_translations";
-const HISTORY: &str = "_l10n_history";
+pub const TRANSLATIONS: &str = "_l10n_translations";
+pub const HISTORY: &str = "_l10n_history";
 /// The most texts one request approves, sends back or imports.
 pub const BULK_MAX: usize = 500;
 
@@ -67,7 +67,10 @@ fn history(records: &Records) -> Collection<Document> {
 pub async fn ensure_indexes(records: &Records) -> Result<(), mongodb::error::Error> {
     let index = |keys: Document| IndexModel::builder().keys(keys).build();
     coll(records)
-        .create_index(index(doc! { "orgId": 1, "locale": 1 }))
+        .create_indexes([
+            index(doc! { "orgId": 1, "locale": 1 }),
+            index(doc! { "text": 1 }),
+        ])
         .await?;
     history(records)
         .create_index(index(doc! { "orgId": 1, "text": 1, "at": -1 }))
@@ -182,7 +185,7 @@ impl Saved {
     }
 }
 
-fn key(org: &str, locale: &str, text: &str, place: &str) -> String {
+pub fn key(org: &str, locale: &str, text: &str, place: &str) -> String {
     format!("{org}|{locale}|{text}|{place}")
 }
 

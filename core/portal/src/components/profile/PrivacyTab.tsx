@@ -1,15 +1,13 @@
 import { Alert, Box, Button, Card, CardContent, Link, Skeleton, Stack, TextField, Typography } from '@mui/material';
 import { useState } from 'react';
-import { z } from 'zod';
 import type { DeletionView } from '../../../server/account/deletion.ts';
-import { deletionSchema } from '../../../server/account/schemas.ts';
 import type { PrivacyView } from '../../../server/account/policy.ts';
 import { api, useApi, type PublicUser } from '../../api.ts';
 import { formatDate, formatDateTime } from '../../dates.tsx';
+import { deletionForm } from '../../forms/account.ts';
 import { ConfirmDialog } from '../account/ConfirmDialog.tsx';
 
 type Privacy = PrivacyView & { deletion: DeletionView };
-const deletionFields = z.object({ confirmEmail: deletionSchema.shape.confirmEmail, reason: deletionSchema.shape.reason });
 
 function saveFile(name: string, data: unknown): void {
   const url = URL.createObjectURL(new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' }));
@@ -101,7 +99,7 @@ export function PrivacyTab({ user }: Readonly<{ user: PublicUser }>) {
           title="Delete your account?" action="Delete my account" danger onClose={() => setOpen(null)}
           text={`You lose access to every organization. It happens after ${deletion.days} days.`}
           extra={{
-            schema: deletionFields, values: { confirmEmail: '', reason: '' },
+            schema: deletionForm, values: { confirmEmail: '', reason: '' },
             fields: (form) => <>
               <TextField label={`Type ${user.email}`} autoComplete="off" {...form.field('confirmEmail')} />
               <TextField label="Why are you leaving?" multiline minRows={2} {...form.field('reason', 'Optional')} />

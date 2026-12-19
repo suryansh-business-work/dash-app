@@ -1,6 +1,7 @@
 import Add from '@mui/icons-material/Add';
 import DeleteOutline from '@mui/icons-material/DeleteOutlineOutlined';
 import { Box, Button, Checkbox, FormControlLabel, IconButton, MenuItem, Stack, TextField, Tooltip, Typography } from '@mui/material';
+import { useId, type Ref } from 'react';
 import type { DnsRecord } from '../../../server/catalog/index.ts';
 
 const TYPES: DnsRecord['type'][] = ['A', 'AAAA', 'CNAME', 'TXT', 'MX'];
@@ -14,18 +15,19 @@ function parse(value: string): DnsRecord[] {
   }
 }
 
-type Props = Readonly<{ label: string; help: string; value: string; onChange: (value: string) => void; error?: string }>;
+type Props = Readonly<{ label: string; help: string; value: string; onChange: (value: string) => void; error?: string; groupRef?: Ref<HTMLElement> }>;
 
-/** Edits a list of DNS records stored as JSON. */
-export function RecordsEditor({ label, help, value, onChange, error }: Props) {
+/** Edits a list of DNS records stored as JSON. The records share one message, so a wrong one puts the focus on the whole group, which reads it out. */
+export function RecordsEditor({ label, help, value, onChange, error, groupRef }: Props) {
+  const id = useId();
   const records = parse(value);
   const update = (next: DnsRecord[]) => onChange(JSON.stringify(next));
   const patch = (index: number, changes: Partial<DnsRecord>) => update(records.map((record, i) => (i === index ? { ...record, ...changes } : record)));
 
   return (
-    <Box sx={{ gridColumn: '1 / -1' }}>
-      <Typography variant="subtitle2">{label}</Typography>
-      <Typography variant="caption" color={error ? 'error' : 'text.secondary'} sx={{ display: 'block', mb: 1 }}>{error ?? help}</Typography>
+    <Box ref={groupRef} tabIndex={-1} role="group" aria-labelledby={`${id}-label`} aria-describedby={`${id}-help`} sx={{ gridColumn: '1 / -1' }}>
+      <Typography id={`${id}-label`} variant="subtitle2">{label}</Typography>
+      <Typography id={`${id}-help`} variant="caption" color={error ? 'error' : 'text.secondary'} sx={{ display: 'block', mb: 1 }}>{error ?? help}</Typography>
       <Stack spacing={1}>
         {records.map((record, index) => (
           <Stack key={index} direction={{ xs: 'column', md: 'row' }} spacing={1} sx={{ alignItems: { md: 'center' } }}>

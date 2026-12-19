@@ -9,6 +9,7 @@ import Typography from '@mui/material/Typography';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { text, type Product, type Texts } from '../api.ts';
 import { AskDialog, Choice, Loaded, Row, useShop } from '../common.tsx';
+import { FormWarehouse } from '../shipping/warehouses.tsx';
 import { PARCEL } from './ManyProducts.tsx';
 import { choicesOf, fieldsOfCard, photosIn, productForm, productInput, productSchema, withOptions, writtenTexts, type VariantForm } from './productForm.ts';
 
@@ -137,7 +138,7 @@ export function ProductEditor({ module, product, onSaved, onCancel }: EditorProp
           <Stack spacing={1}>{variants.map((v, i) => <Variant key={v.options.join('\n')} index={i} variant={v} photos={photos} />)}</Stack>
         </Card>
         {!!filters?.length && <Filters filters={filters} />}
-        <Card title="Stock and tax">{plain('Stock and tax')}</Card>
+        <Card title="Stock and tax"><Stack spacing={1.5}>{plain('Stock and tax')}<FormWarehouse none="The main warehouse" /></Stack></Card>
         <Card title="Texts">
           <Stack spacing={1.5}>
             {plain('Texts')}
@@ -148,6 +149,17 @@ export function ProductEditor({ module, product, onSaved, onCancel }: EditorProp
             <Pairs name="specifications" label="Fact" names={['Name', 'Value']} />
             <Typography variant="subtitle2">Questions and answers</Typography>
             <Pairs name="questions" label="Question" names={['Question', 'Answer']} />
+          </Stack>
+        </Card>
+        <Card title="Subscribe and save">
+          <Stack spacing={1.5}>
+            <FormSwitch name="subscribe.on" label="Shoppers may get it again every few weeks" hint="Only while subscriptions are on in Shop settings." />
+            {values.subscribe.on && (
+              <Row>
+                <FormText name="subscribe.weeks" label="How often (weeks)" size="small" hint="Such as 2, 4, 8. Left empty, as Shop settings say." />
+                <FormText name="subscribe.percent" label="Subscribers pay less (%)" size="small" hint="Left empty, as Shop settings say." />
+              </Row>
+            )}
           </Stack>
         </Card>
         <Card title="Search engines">{plain('Search engines')}</Card>

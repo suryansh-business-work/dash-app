@@ -88,7 +88,7 @@ describe('the bots', () => {
     await userEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Cancel' }));
     expect(api.to(`DELETE ${API}/bots/b1`)).toHaveLength(0);
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
-    await userEvent.click(screen.getByRole('button', { name: 'Delete' }));
+    await userEvent.click(await screen.findByRole('button', { name: 'Delete' }));
     await userEvent.click(within(screen.getByRole('dialog', { name: 'Delete Front desk?' })).getByRole('button', { name: 'Delete' }));
     expect(await screen.findByText('Not now')).toBeInTheDocument();
   });
@@ -103,7 +103,7 @@ describe('the bots', () => {
     let dialog = within(screen.getByRole('dialog', { name: 'Start Front desk for a contact' }));
     await userEvent.click(dialog.getByRole('button', { name: 'Cancel' }));
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
-    await userEvent.click(screen.getByRole('button', { name: 'Start for a contact' }));
+    await userEvent.click(await screen.findByRole('button', { name: 'Start for a contact' }));
     dialog = within(screen.getByRole('dialog', { name: 'Start Front desk for a contact' }));
     await userEvent.click(dialog.getByRole('button', { name: 'Start' }));
     expect(dialog.getByText('Enter the phone number.')).toBeInTheDocument();

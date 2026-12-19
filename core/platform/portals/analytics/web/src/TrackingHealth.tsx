@@ -1,6 +1,6 @@
 import {
   canManage, Card, check, type DataColumn, DataTable, FormDialog, FormText, notifySuccess, request, rules, ScrollBox, SectionHeader, sectionPath, Stat, StatusChip, type Tone,
-  TrendChart, useApi, usePortal, useSchemaForm, y,
+  useApi, usePortal, useSchemaForm, y,
 } from '@dashapp/platform-ui';
 import Alert from '@mui/material/Alert';
 import Box from '@mui/material/Box';
@@ -17,6 +17,7 @@ import { useMemo, useState } from 'react';
 import { Link as RouterLink } from 'react-router-dom';
 import { analyticsApi, type Count, type EventName, type HealthAnswer, type SourceHealth } from './api.ts';
 import { when } from './format.ts';
+import { PageChart } from './PageChart.tsx';
 import { PeriodBar, usePeriod } from './Period.tsx';
 import { CountList, grid, halves, Loaded } from './Shared.tsx';
 
@@ -181,7 +182,7 @@ export function TrackingHealth({ title }: Readonly<{ title: string }>) {
                   <Stat label="Turned away" value={total(d.total.refused).toLocaleString()} hint="Batches refused" />
                   <Stat label="Sent twice" value={d.total.duplicates.toLocaleString()} hint="Events counted once" />
                 </Box>
-                <TrendChart title="Events a day" labels={d.days} series={[{ key: 'kept', label: 'Kept', data: d.accepted }, { key: 'left', label: 'Left out', data: d.left }, { key: 'refused', label: 'Batches turned away', data: d.refused }]} />
+                <PageChart title="Events a day" labels={d.days} series={[{ key: 'kept', label: 'Kept', data: d.accepted }, { key: 'left', label: 'Left out', data: d.left }, { key: 'refused', label: 'Batches turned away', data: d.refused }]} />
                 <Box sx={halves}>
                   <CountList title="Why events were left out" counts={ranked(d.total.left)} empty="Nothing was left out." label={reason} />
                   <CountList title="Why batches were turned away" counts={ranked(d.total.refused)} empty="Nothing was turned away." label={reason} />

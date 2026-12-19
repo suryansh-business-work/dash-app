@@ -10,6 +10,12 @@ export const PARCEL_LABELS: Record<string, string> = {
   'failed-delivery': 'Could not be delivered', delivered: 'Delivered', returning: 'Coming back', returned: 'Came back', lost: 'Lost', cancelled: 'Cancelled',
 };
 
+/** The same of the goods of a return, which a courier fetches from the customer: they go the other way. */
+export const BACK_LABELS: Record<string, string> = {
+  ...PARCEL_LABELS, 'picked-up': 'Fetched from the customer', 'out-for-delivery': 'Arrives today', 'failed-delivery': 'The shop could not be reached', delivered: 'Back at the shop',
+  returning: 'Going back to the customer', returned: 'Back at the customer',
+};
+
 /** A courier's time as people read it; a text that is no time stays as it is. */
 export const courierTime = (at: string): string => (Number.isNaN(Date.parse(at)) ? at : formatDateTime(at));
 

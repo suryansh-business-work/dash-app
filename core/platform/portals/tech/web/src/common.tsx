@@ -1,5 +1,5 @@
 /** Pieces every Tech page shares: loading and error states, empty lines, status chips and the module a page embeds. */
-import { DayBars, formatDateTime, ModuleSection, notifyError, notifySuccess, ScrollBox, Stat, StatusChip, useApi, useOrgStream, usePortal, type RecordEvent, type Tone } from '@dashapp/platform-ui';
+import { DayBars, formatDateTime, ModuleSection, notifyError, notifySuccess, ScrollBox, Stat, StatusChip, useApi, useOrgStream, usePortal, type AnyForm, type RecordEvent, type Tone } from '@dashapp/platform-ui';
 import Alert from '@mui/material/Alert';
 import Box from '@mui/material/Box';
 import Button from '@mui/material/Button';
@@ -11,7 +11,7 @@ import TableHead from '@mui/material/TableHead';
 import TableRow from '@mui/material/TableRow';
 import Typography from '@mui/material/Typography';
 import { useState, type ReactNode } from 'react';
-import type { Line } from './api.ts';
+import type { Line, Mail } from './api.ts';
 
 export function Loading() {
   return (
@@ -110,6 +110,11 @@ export const copy = async (text: string) => {
   await navigator.clipboard.writeText(text);
 };
 
+/** `website`: a field people never see; only robots fill it in. */
+export function RobotTrap({ form }: Readonly<{ form: AnyForm }>) {
+  return <Box aria-hidden sx={{ position: 'absolute', left: -9999 }}><input {...form.register('website')} tabIndex={-1} autoComplete="off" /></Box>;
+}
+
 export function Empty({ children }: Readonly<{ children: ReactNode }>) {
   return <Typography variant="body2" color="text.secondary" sx={{ py: 2 }}>{children}</Typography>;
 }
@@ -126,6 +131,19 @@ export function History({ lines, empty }: Readonly<{ lines: Line[]; empty: strin
         </Box>
       ))}
     </Box>
+  );
+}
+
+/** Emails about one thing: to whom, and whether they went out. */
+export function Mails({ mails, empty }: Readonly<{ mails: Mail[]; empty: string }>) {
+  return (
+    <Rows
+      label="Emails" head={['To', 'Subject', 'State', 'When']} empty={empty}
+      rows={mails.map((m) => ({
+        key: m.id,
+        cells: [m.to, m.subject, <div key="s"><Status value={m.status} /><Typography variant="caption" color="text.secondary" component="div">{m.error}</Typography></div>, formatDateTime(m.at)],
+      }))}
+    />
   );
 }
 
@@ -183,6 +201,21 @@ const TONES: Record<string, { label: string; tone: Tone }> = {
   matches: { label: 'As written', tone: 'good' },
   differs: { label: 'Different', tone: 'bad' },
   missing: { label: 'Not there', tone: 'bad' },
+  queued: { label: 'On its way', tone: 'info' },
+  sent: { label: 'Sent', tone: 'good' },
+  submitted: { label: 'At the store', tone: 'info' },
+  'rolling-out': { label: 'Rolling out', tone: 'warn' },
+  live: { label: 'Live', tone: 'good' },
+  halted: { label: 'Halted', tone: 'bad' },
+  built: { label: 'Built', tone: 'good' },
+  pass: { label: 'Fine', tone: 'good' },
+  warn: { label: 'Look first', tone: 'warn' },
+  stop: { label: 'Stops it', tone: 'bad' },
+  closed: { label: 'Closed', tone: 'bad' },
+  'coming-soon': { label: 'Coming soon', tone: 'info' },
+  none: { label: 'Newest', tone: 'good' },
+  available: { label: 'Can update', tone: 'warn' },
+  required: { label: 'Must update', tone: 'bad' },
   proxied: { label: 'Behind a proxy', tone: 'info' },
   unseen: { label: 'No answer', tone: 'warn' },
 };
@@ -198,5 +231,15 @@ export function EmbeddedModule({ module, title }: Readonly<{ module: string; tit
   const m = definition.modules.find((x) => x.id === module);
   return m ? <ModuleSection module={m} title={title ?? m.name} /> : null;
 }
+
+/** An instant as a `datetime-local` input wants it, on the viewer's clock; '' when there is none. */
+export function localInput(iso: string | null | undefined): string {
+  if (!iso) return '';
+  const at = new Date(iso);
+  return new Date(at.getTime() - at.getTimezoneOffset() * 60_000).toISOString().slice(0, 16);
+}
+
+/** What such an input holds, as an instant; '' stays ''. */
+export const instant = (local: string) => (local ? new Date(local).toISOString() : '');
 
 export const message = (e: unknown) => (e instanceof Error ? e.message : 'Something went wrong. Try again.');

@@ -1,11 +1,12 @@
 # Analytics portal
 
 `analytics.dashapp.cloud`: product analytics for an organization's own apps and websites, the growth funnel, revenue,
-provider costs, test health, dashboards people make themselves from the records of every portal, insights, goals, alerts
-and scheduled report mails.
+provider costs, test health, dashboards people make themselves from the records of every portal, insights, goals, alerts,
+scheduled report mails, monthly targets of people, a growth planner, app downloads, and dashboards of other departments:
+payments, payouts, support, people, staff targets, legal, website forms, links and coupons.
 
 Records (`portal.json`): goals, reports, sources, funnels, revenue (payments), costs, test runs, alerts, mail
-subscribers, deliveries and chart notes. The extension (`server/src`) adds event ingestion, the views computed from events, the
+subscribers, deliveries, Slack notices and chart notes. The extension (`server/src`) adds event ingestion, the views computed from events, the
 business dashboards, and the hourly alert checks and scheduled mails.
 
 ## Sending events
@@ -18,11 +19,12 @@ business dashboards, and the hourly alert checks and scheduled mails.
 <script defer src="https://analytics.dashapp.cloud/tracker.js" data-key="pak_…"></script>
 ```
 
-   It sends visits, pages (also of single-page apps), clicks, rage clicks, errors and time in front by itself.
-   `dashapp.track(name, properties)` sends an event of your own, `dashapp.identify(id)` names a signed-in person,
-   `dashapp.reset()` forgets them. `data-consent="required"` waits for `dashapp.consent(true)`; `data-private` on an
+   It sends visits, pages (also of single-page apps), clicks and where on the page they were, how far a page is
+   scrolled, rage clicks, errors and time in front by itself. `dashapp.track(name, properties)` sends an event of your
+   own, `dashapp.identify(id)` names a signed-in person, `dashapp.identify(id, { name, email, phone })` also says who
+   it is, `dashapp.reset()` forgets them. `data-version="2.1.0"` tells the version of the site. `data-consent="required"` waits for `dashapp.consent(true)`; `data-private` on an
    element keeps its text out, `data-track` names it. A browser that sends Do Not Track or Global Privacy Control is
-   never tracked. No cookie is set.
+   never tracked. No cookie is set. Somebody who puts the website on their device as an app sends `app_install`.
 4. An app or a server sends batches itself:
 
 ```
@@ -45,10 +47,16 @@ content-type: application/json
   `utmCampaign`, `utmTerm`, `utmContent`, `landingPath`, `language`, `timeZone`. The first batch of a session that
   tells something wins. The channel, browser, system and device type are worked out from it and the `User-Agent`; the
   country from the time zone. Neither the address nor the `User-Agent` is kept, and paths are kept without their query.
+- Optional `person` on the batch, `{ name, email, phone }`: who `userId` is. It is dropped unless the organization keeps
+  names (Tracking settings).
+- For heatmaps: `click_x` and `click_y` (0 to 100, from the left and top of the whole page) in the properties of
+  `element_click`, and `scroll_depth` (0 to 100, the furthest seen) in those of the next `screen_view` (with
+  `previousScreen`) and of `app_background`. Apps send them the same way.
 - A website source with a domain takes events only from pages of that domain and its subdomains (`403` otherwise).
   Web events of known robots are dropped. `DNT: 1` or `Sec-GPC: 1`, and stopped tracking, answer `202` with nothing
   accepted.
 - Events dated more than 5 minutes ahead are clamped to now; events older than 7 days are dropped.
+- `GET /api/analytics/site` with the same key header answers what the script does beside tracking: `{ googleTag }`.
 - Privacy: property names that look secret or personal (password, token, otp, card, email, phone, address…) and free
   text (message, body, comment…) are dropped; emails and long digit runs in text are masked.
 - Answers `202 { accepted, duplicates, dropped }`, `401` for a missing or revoked key, `403` for a paused or deleted
@@ -60,7 +68,15 @@ content-type: application/json
 
 Events the views read: `screen_view` (screens, entries, exits, time on screen), `element_click` (clickstream),
 `app_background` (ends foreground time), `app_crash`, `render_error`, `network_failure` (errors), `rage_click`,
-`dead_click`, `excessive_back` (frustration), `sign_up` and `purchase` (growth funnel, retention by sign-up).
+`dead_click`, `excessive_back` (frustration), `sign_up` and `purchase` (growth funnel, retention by sign-up),
+`app_install` (the first start of an app on a device, for App downloads).
+
+## Google tags
+
+A website's source may have the id of a Google tag (`G-…`, `GT-…`, `AW-…`) and a switch. The tracking script asks for it
+once an hour and loads it, only for visitors who may be tracked and not when the page loads it already; taking consent
+back switches it off. A site with a content security policy must allow `https://www.googletagmanager.com` and
+`https://*.google-analytics.com`.
 
 ## Identity
 
@@ -81,13 +97,21 @@ browsing before sign-in is not a second person; a device nobody signed in on is 
 | Funnels | `POST funnel` `{ steps, windowDays }`, `GET funnel-steps` (what was really sent, and ready-made funnels) |
 | Retention | `GET retention?basis=first-seen\|signed-up&weekly=` |
 | Time spent | `GET time-spent` |
-| Users | `GET users?q=`, `GET users/<id>` |
+| Heatmaps | `GET heatmap?screen=&by=before\|platform\|version&against=` (10 columns and 20 rows of the page, scroll depth, the difference in points) |
+| Users | `GET users?q=` (id, and name, email or phone where kept), `GET users/<id>` |
 | Tracking health | `GET tracking-health`, `GET event-names`, `PUT event-names/<name>` `{ description }` |
 | Predictions | `GET predictions` (below) |
 | Working time | `GET board/tracker` (from the events of the Time Tracker) |
+| App downloads | `GET board/installs`, `POST installs/import` `{ source, platform, file, preview }`, `GET installs/missing` (below) |
+| Payments, Payouts, Support, People, Staff targets, Legal, Website forms, Links and coupons | `GET board/<payments\|payouts\|support\|people\|staff\|legal\|forms\|links>` (below) |
+| Stored data | `GET storage`, `POST storage/count`, `GET stored-sources`, `POST bulk-delete/count`, `POST bulk-delete` (below) |
+| Background jobs | `GET jobs`, `GET jobs/<key>/runs?page=`, `POST jobs/<key>/run`, `GET/PUT storage/all` (platform team) |
+| Data access | `GET/POST grants`, `GET readers`, `PUT readers/<area>` |
 | Reports | `GET reports/<id>`, `POST reports/<id>/send` |
 | Dashboards | `GET/POST dashboards`, `GET/PUT/DELETE dashboards/<id>`, `GET dashboards/<id>/data`, `GET dashboards/<id>/export?format=`, `POST dashboards/<id>/send`, `GET metrics`, `POST metrics/<read\|behind\|explain>` (below) |
 | Insights | `GET insights`, `POST insights/explain` |
+| Team targets | `GET/POST team-targets?month=&person=&status=`, `GET/PUT/DELETE team-targets/<id>`, `POST team-targets/<id>/<report\|review\|reopen>`, `GET team-targets/summary`, `GET/PUT team-targets/settings` (below) |
+| Growth planner | `GET/POST planner/models`, `PUT/DELETE planner/models/<id>`, `POST planner/calculate`, `GET/POST planner/plans`, `GET/PUT/DELETE planner/plans/<id>` (below) |
 | Chart notes | `GET notes` (those of a period; written as records of `chart-notes`) |
 | Growth, Revenue, Costs, Testing | `GET board/<growth\|revenue\|costs\|testing>` (`suite=` for testing) |
 
@@ -106,6 +130,54 @@ Visitors groups visits by channel, source, medium, campaign, term, content, refe
 language, browser, system and device. A person counts once in each figure. Goals are the organization's goal events;
 their value is the `value`, `amount` or `total` property. A goal is credited to the visit it happened in, or to the
 person's first visit.
+
+Every chart can be saved as an image: the frames of a dashboard from their menu, the charts of the other pages with the
+button under them.
+
+## Dashboards of departments
+
+They count what other portals tell about single records. Nothing is read from another portal: `_facts` keeps one row per
+record with the few fields a dashboard needs, made from the record events in the table. Fields a portal calls private are
+never kept; employees and people who accepted are kept as a hash, agents and payees as they were told. Payments, payouts,
+tickets, forms and orders go three years after their last change. Counting starts with the first event that arrives; `since` in the answer says when, and a
+period is compared with the one before only when that was counted whole.
+
+| Dashboard | Made from | What it cannot know |
+| --- | --- | --- |
+| Payments | Finance: payments and failed payments | a try again at the provider that Finance does not record |
+| Payouts | Finance: payouts, withdrawals | |
+| Support | Support: tickets, with their first reply | |
+| People | HR: employees | who left before Analytics listened |
+| Staff targets | HR: targets, joined to the department of the employee | targets of people HR has no employee for |
+| Legal | Legal: policies, acceptances | who was never asked: the rate is of those who ever accepted it and, per policy, of those Legal told about the wording |
+| Website forms | Website: submissions; page views of your own tracking | views of a page without the tracking script |
+| Links and coupons | Marketing: links, their clicks (`marketing.link-clicks.updated`) and coupons; shop orders; visits of your own tracking | clicks from before Analytics listened, and the visits of a link without campaign tags, which look like any other |
+
+## App downloads
+
+Two numbers that are never mixed: **downloads** as a store counted them, and **first starts**, the devices that sent
+`app_install` for the first time. Sign-ups are the first starts whose device sent `sign_up` after it.
+
+Store numbers (`_installs_days`: one per organization, app, day, platform and country) come from a file on the page,
+which is checked before it is brought in, or from a job of your own:
+
+```
+POST /api/analytics/installs
+x-analytics-key: pak_…
+
+{ "days": [{ "day": "2026-12-01", "platform": "ios", "country": "IN", "installs": 42 }] }
+```
+
+It takes the key of an app or a server; a website's key is public and is refused. A day sent again replaces its number.
+Past days are brought in the same way. There is no direct connection to a store.
+
+## Who opens the ready dashboards
+
+Owners and admins decide per dashboard (`_board_readers`): as usual, owners and admins only, chosen members, or everybody
+in Analytics. As usual, the dashboard of a department opens for who may open the portal it is about. The rule is checked
+on the server for the page, its export, saved reports (they name what is closed), insights, alerts, figures on dashboards
+people make, and the AI tools. The record lists of Revenue and Costs are the engine's own and stay open to everybody in
+Analytics; Working time is always for owners and admins.
 
 ## Dashboards people make themselves
 
@@ -139,12 +211,37 @@ Insights compare a period with the one before: missed targets first, then bad ne
 few of one place. Small counts and small changes are left out. Chart notes say what happened on a day ("New prices") and
 are shown under every chart whose period has that day.
 
+## Team targets
+
+An owner or admin assigns a person a target for a month: 1 to 20 goals in the organization's own words, each with a figure
+and unit or without. The person reports how far they came (a percentage, and per goal the figure reached and a note) and may
+send it again until it is reviewed. A review fixes the percentage that counts and closes the month; it can be opened again
+with a reason. Every step is in the target's history, and changes are told to the audit log as `analytics.team-targets.*`.
+Members see and report on their own targets only. One target for each person and month; `409` when somebody else was first.
+
+People whose report is missing get one mail a day in the last days of the month and the first of the next (`settings`:
+on or off, how many days), from 9 in the morning in the organization's time zone. Mails are `deliveries` of the kind
+`target`, as all mails of this portal. What HR pays by stays HR's own target: nothing here touches pay.
+
+## Growth planner
+
+A model names what somebody types (inputs), what is calculated (results, each with a formula over inputs and the results
+above it: `+ - * /`, brackets, `ceil`, `floor`, `round`, `min`, `max`; a percentage of 20 counts as 0.2) and up to six
+charts. Three come ready (leads to revenue, capacity, subscriptions); owners and admins write the organization's own. A
+plan is a model with somebody's figures, kept under a name with a currency; it keeps the model it was made with. Everybody
+in the portal sees plans; who made one, owners and admins change it, the rest save a copy. All figures are calculated on
+the server, so the page, a saved plan and an assistant agree.
+
 ## Tracking settings
 
 `GET/PUT settings` (owners and admins change them; Tracking setup shows them): tracking on or off, the percentage of
 visitors tracked (chosen by device, so a visitor's path is whole or absent), events and paths left out, goal events,
-one UTC offset for everybody's reports (without daylight saving), and how long events and visits are kept (30 to 1095
-days, or forever, which is the default). Every 6 hours a sweep deletes what is older.
+one UTC offset for everybody's reports (without daylight saving), how long events are kept (30 to 1095 days, or forever,
+which is the default) and how long visits are (`visitRetentionDays`: null is as long as events, 0 is forever). Every 6
+hours a sweep deletes what is older.
+
+With `keep_names` (off at first) the names, email addresses and phone numbers the apps send are kept beside the id
+(`_known_people`), so that Users finds a person by them. Switching it off deletes them, and so does deleting a person's data.
 
 Single people are shown to members only while `members_see_people` is on; with `reason_to_open_people` everybody says why
 before opening one, and the reason goes to the audit log.
@@ -171,6 +268,20 @@ Owners and admins may do everything. A member gets more through a grant (`GET/PO
 single people, download, change tracking or delete data, for a reason and for at most 90 days. It ends by itself.
 `GET my-rights` says what the caller may do.
 
+## Stored data and jobs
+
+Once a day, and when an owner or admin asks, Analytics counts what each organization stores (`_storage_days`): rows and
+size per kind, and how fast it grows. The platform team can give an organization a limit (`_storage_limits`). Owners and
+admins are mailed at 80 and at 100 percent. **A limit only warns**: nothing is refused or deleted by itself.
+
+Who may delete tracking data deletes a part of it: a range of days, a source, events, visits or both. First it is
+counted; the delete takes the same choice with those counts and a reason, and `409` says when more arrived since.
+The audit log keeps it as `analytics.tracking-data.deleted`.
+
+Background jobs (platform team): alerts and mails every 5 minutes, deleting old data every 6 hours, counting storage
+every day. Each run is kept for 30 days (`_job_runs`) with how long it took and what it did. Run now leaves a wish
+(`_job_asks`) that the server doing the jobs picks up.
+
 ## Predictions
 
 `GET predictions` estimates for everybody seen in the last 28 days the chance that they do not come back, and that they reach
@@ -186,7 +297,7 @@ register of every event name (at most 500 an organization) with the meaning owne
 
 ## Files, targets and deleting
 
-- `GET export/<events|sessions|screens|clicks|product|growth|revenue|costs>?format=csv|xlsx|json` takes the filters of
+- `GET export/<events|sessions|screens|clicks|product|installs, or the area of a dashboard>?format=csv|xlsx|json` takes the filters of
   its page. Owners and admins only, at most 50,000 rows; `x-export-truncated: 1` says the file was cut.
 - `PUT targets/<tile key>` `{ value }` (null takes it away) sets what a figure should reach; owners and admins. Totals
   have a target for 30 days, scaled to the period. Every tile then answers `target: { goal, line, met }`.
@@ -194,7 +305,8 @@ register of every event name (at most 500 an organization) with the meaning owne
   one person or device for good (owners and admins), for a privacy request.
 - Changes that leave no record version are told to the audit log as `analytics.<what>`: `ingestion-keys.created` and
   `.revoked`, `tracking-settings.updated`, `mail-settings.updated`, `event-names.updated`, `targets.updated`,
-  `tracking-data.exported`, `tracking-data.deleted`.
+  `tracking-data.exported`, `tracking-data.deleted`, `app-downloads.imported` and `.recorded`, `dashboard-readers.updated`,
+  `storage-limit.updated`, `storage.near-limit`.
 
 ## Alerts and mails
 
@@ -202,6 +314,9 @@ register of every event name (at most 500 an organization) with the meaning owne
   <dashboard>/<figure>`, set by Watch it) (`ABOVE`, `BELOW`, `RISES BY %`, `FALLS BY %` against the period before). Active
   alerts are checked hourly; a trip mails the recipients at once, then once a day while it stays tripped. Owners and
   admins can check one by hand (`POST alerts/<id>/check`).
+- An alert may name a Slack channel too, or only that. The notice becomes an `alert-messages` record; Communications
+  hands it to the Slack that is connected under Integrations, and the reaction on
+  `communications.slack-messages.updated` copies sent or failed back.
 - Analytics mails: a schedule per organization (time, weekday for weekly mails, UTC offset; `GET/PUT mail-settings`)
   and subscribers who pick dashboards, daily or weekly. A server down through the send time sends when it is back.
 - Reports: dashboards saved under a name with a period. They open any time, go out by hand, or daily, weekly (on the
@@ -218,13 +333,25 @@ register of every event name (at most 500 an organization) with the meaning owne
 ## AI tools (MCP)
 
 Reading: `get_visitors_report`, `get_live_visitors`, `get_product_overview`, `get_tracked_events`,
-`get_screen_report`, `get_click_report`, `list_visits`, `compute_funnel`, `get_retention`, `get_time_spent`,
+`get_screen_report`, `get_click_report`, `list_visits`, `compute_funnel`, `get_retention`, `get_heatmap`, `get_time_spent`,
 `list_active_people`, `get_business_dashboard`, `get_tracking_settings`, `list_events`, `get_event`, `get_person`,
 `get_journeys`, `list_funnel_steps`, `get_tracking_health`, `list_event_names`, `get_saved_report`,
 `get_report_mail_status`, `count_person_data`, `list_figures_to_chart`, `read_figure`, `find_what_moved_a_figure`, `get_predictions`,
 `list_tracking_rules`, `explain_tracking`, `list_tracking_versions`, `export_tracking_settings`, `list_data_access`,
 `explain_figure`, `get_insights`, `list_chart_notes`, `list_dashboards`, `read_dashboard`. Changing, with the rights of the
-person: `create_dashboard`, `update_dashboard` and, after a confirmation, `delete_dashboard`. Changing, for owners and
+person: `create_dashboard`, `update_dashboard` and, after a confirmation, `delete_dashboard`.
+
+Targets and plans: `list_team_targets`, `get_team_target`, `get_team_target_summary`, `report_on_my_target`,
+`list_growth_models`, `calculate_growth`, `list_growth_plans`, `get_growth_plan`, `save_growth_plan`, `delete_growth_plan`; for
+owners and admins `assign_team_target`, `update_team_target`, `review_team_target`, `reopen_team_target`, `delete_team_target`,
+`get_target_reminders`, `set_target_reminders`, `save_growth_model`, `delete_growth_model`.
+
+Departments, downloads and stored data: `get_business_dashboard` reads every ready dashboard; `list_days_without_app_downloads`,
+`record_app_downloads`, `get_stored_data`, `count_stored_data`, `count_tracking_data`, `list_dashboard_readers`,
+`set_dashboard_readers` and, after a confirmation, `delete_tracking_data`. For the platform team `list_analytics_jobs`,
+`list_analytics_job_runs`, `run_analytics_job`, `list_storage_by_organization`, `set_storage_limit`.
+
+Changing, for owners and
 admins: `send_dashboard_mail` after a confirmation, `check_alert_now`,
 `describe_event_name`, `set_figure_target`, `save_tracking_rule`, `end_data_access`, and after a confirmation `update_tracking_settings`,
 `delete_tracking_rule`, `restore_tracking_version`, `reset_tracking_settings`, `import_tracking_settings`,

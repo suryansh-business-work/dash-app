@@ -1,5 +1,5 @@
 import {
-  Card, Form, FormNumber, FormSelect, FormSubmit, FormText, moduleApi, type RecordPage, request, ScrollBox, SectionHeader, TrendChart, useApi, usePortal, useSchemaForm, y,
+  Card, Form, FormNumber, FormSelect, FormSubmit, FormText, moduleApi, type RecordPage, request, ScrollBox, SectionHeader, useApi, usePortal, useSchemaForm, y,
 } from '@dashapp/platform-ui';
 import Autocomplete from '@mui/material/Autocomplete';
 import Box from '@mui/material/Box';
@@ -14,6 +14,7 @@ import TextField from '@mui/material/TextField';
 import { useState } from 'react';
 import { analyticsApi, type FunnelAnswer, type FunnelSteps, type StepChoice } from './api.ts';
 import { formatDuration, formatFigure } from './format.ts';
+import { PageChart } from './PageChart.tsx';
 import { PeriodBar, usePeriod } from './Period.tsx';
 import { CountList, halves, Records, Truncated } from './Shared.tsx';
 
@@ -119,7 +120,7 @@ export function Funnels({ title }: Readonly<{ title: string }>) {
       {answer && (
         <Stack spacing={2}>
           <Truncated truncated={answer.truncated} />
-          <TrendChart
+          <PageChart
             title="People at each step"
             type="bar"
             axis="category"

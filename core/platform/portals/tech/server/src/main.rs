@@ -7,27 +7,41 @@
 //! platform admins (Secrets), and the Razorpay account clients pay with (Payments).
 
 mod accounts;
+#[cfg(test)]
+mod app_tests;
+mod apps;
+mod changelog;
 mod clock;
+mod codes;
 mod deletions;
 mod desk;
 mod dns;
 mod domains;
 mod errors;
 mod flags;
+mod holdings;
 mod incidents;
+mod installs;
 mod keys;
 #[cfg(test)]
 mod limit_tests;
 mod limits;
 mod lookups;
+mod mails;
 mod manifest;
 mod mcp;
+mod modes;
 mod monitors;
+mod own_errors;
 mod packages;
+#[cfg(test)]
+mod page_tests;
+mod pages;
 mod payments;
 #[cfg(test)]
 mod people_tests;
 mod portals;
+mod preflight;
 mod probe;
 mod ratelimit;
 #[cfg(test)]
@@ -37,6 +51,7 @@ mod routes;
 mod runtime;
 mod schedule;
 mod secrets;
+mod selfservice;
 mod server;
 mod settings;
 mod signins;
@@ -44,12 +59,15 @@ mod status;
 #[cfg(test)]
 mod status_tests;
 mod store;
+mod subscribers;
 #[cfg(test)]
 mod tests;
 mod traces;
 mod trail;
+mod unlock;
 mod upkeep;
 
+use portal_engine::ai::PromptDef;
 use portal_engine::error::ApiResult;
 use portal_engine::events::Envelope;
 use portal_engine::extension::{BoxFuture, Draft, Extension};
@@ -88,18 +106,37 @@ impl Extension for Tech {
             limits::ensure_indexes(db).await.map_err(said)?;
             server::ensure_indexes(db).await.map_err(said)?;
             trail::ensure_indexes(db).await.map_err(said)?;
+            mails::ensure_indexes(db).await.map_err(said)?;
+            codes::ensure_indexes(db).await.map_err(said)?;
+            holdings::ensure_indexes(db).await.map_err(said)?;
+            subscribers::ensure_indexes(db).await.map_err(said)?;
+            apps::ensure_indexes(db).await.map_err(said)?;
+            installs::ensure_indexes(db).await.map_err(said)?;
+            own_errors::ensure_indexes(db).await.map_err(said)?;
             signins::ensure_indexes(db).await.map_err(said)
         })
     }
 
     fn bindings(&self) -> Vec<String> {
         let any = |what: &str| format!("*.{what}");
-        vec![
+        let mut all: Vec<String> = holdings::bindings().collect();
+        all.extend([
             errors::HEARD.to_owned(),
             portal_engine::setup::SNAPSHOT_REQUEST.to_owned(),
             any(&format!("{}.created", portal_engine::limits::BLOCKED)),
             any(portal_engine::limits::COUNTS),
-        ]
+        ]);
+        all.extend(mails::HEARD.map(str::to_owned));
+        all.extend(own_errors::BINDINGS.map(str::to_owned));
+        all
+    }
+
+    fn definitions(&self) -> bool {
+        true
+    }
+
+    fn ai_prompts(&self) -> Vec<PromptDef> {
+        changelog::prompts()
     }
 
     fn on_event<'a>(
@@ -110,6 +147,16 @@ impl Extension for Tech {
         Box::pin(async move {
             if ev.kind == errors::HEARD {
                 errors::heard(records, ev).await.map_err(|e| e.message)?;
+            }
+            if mails::HEARD.contains(&ev.kind.as_str()) {
+                mails::heard(records, ev).await.map_err(|e| e.message)?;
+            }
+            holdings::heard(records, ev).await.map_err(|e| e.message)?;
+            own_errors::heard(records, ev)
+                .await
+                .map_err(|e| e.message)?;
+            if ev.kind == portal_engine::setup::SNAPSHOT_REQUEST {
+                modes::tell(records, true).await.map_err(|e| e.message)?;
             }
             limits::on_event(records, ev).await.map_err(|e| e.message)?;
             Ok(())
@@ -146,6 +193,16 @@ impl Extension for Tech {
                     monitors::sweep(&records, &net).await
                 }
             }),
+            Schedule::every(
+                "tech.status-emails",
+                Duration::from_secs(60),
+                |records| async move { subscribers::sweep(&records).await },
+            ),
+            Schedule::every(
+                "tech.portal-modes",
+                Duration::from_secs(60),
+                |records| async move { modes::tell(&records, false).await.map_err(|e| e.message) },
+            ),
             Schedule::every("tech.limits", Duration::from_secs(60), move |records| {
                 let live = limits.clone();
                 async move { limits::sweep(&records, &live).await }
@@ -180,7 +237,7 @@ impl Extension for Tech {
     }
 
     fn public_pages(self: Arc<Self>) -> Vec<PublicPage> {
-        vec![status::page()]
+        vec![status::page(), subscribers::page(), selfservice::page()]
     }
 
     fn mcp_tools(self: Arc<Self>) -> Vec<McpTool> {
@@ -192,6 +249,8 @@ impl Extension for Tech {
             .merge(limits::public_router(self.limits.clone()))
             .merge(signins::public_router())
             .merge(reports::public_router())
+            .merge(apps::public_router())
+            .merge(installs::public_router())
     }
 
     fn routes(self: Arc<Self>) -> axum::Router<portal_engine::http::AppState> {
@@ -207,6 +266,11 @@ impl Extension for Tech {
             .merge(lookups::router(net.clone()))
             .merge(desk::router(net))
             .merge(accounts::router())
+            .merge(subscribers::router())
+            .merge(apps::router())
+            .merge(changelog::router())
+            .merge(modes::router())
+            .merge(unlock::router())
             .merge(signins::router())
             .merge(reports::router())
     }

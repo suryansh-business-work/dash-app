@@ -37,7 +37,7 @@ impl World {
         id
     }
 
-    async fn order_id(&self, number: &Value) -> String {
+    pub(super) async fn order_id(&self, number: &Value) -> String {
         let all = self
             .h
             .records

@@ -703,7 +703,7 @@ async fn the_exit_sweep_runs_on_schedule() {
 
 /// Nothing a tool answers may hold an amount, an account, a tax number or a home detail.
 pub fn assert_private(answer: &Value) {
-    let text = answer.to_string();
+    let text = portal_engine::testing::said(answer);
     for word in [
         "gross",
         "\"net\"",

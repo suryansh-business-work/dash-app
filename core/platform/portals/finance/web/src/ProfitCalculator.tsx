@@ -19,7 +19,7 @@ import TableRow from '@mui/material/TableRow';
 import Typography from '@mui/material/Typography';
 import { useRef, useState } from 'react';
 import { calculateProfit, jsonList, listPath, num, saveScenario, settingsPath, str, updateScenario, type ProfitEntry, type ProfitResult, type ProfitTotals, type RecordPage, type SettingsAnswer } from './api.ts';
-import { Loaded, Log, Rows, type Cell } from './common.tsx';
+import { Loaded, Log, Rows, WriteButton, type Cell } from './common.tsx';
 import { ProfitReport } from './ProfitReport.tsx';
 import { profitSchema } from './schemas.ts';
 
@@ -115,8 +115,8 @@ function Calculator({ title, defaults }: Readonly<{ title: string; defaults: Rec
         <Stack direction="row" useFlexGap spacing={1} sx={{ alignItems: 'flex-start', flexWrap: 'wrap' }}>
           <Button type="submit" variant="contained" color="inherit" disabled={form.busy} onClick={() => { wish.current = 'calculate'; }}>Calculate</Button>
           <FormText name="name" label="Scenario name" fullWidth={false} />
-          {opened && <Button disabled={form.busy} onClick={() => send('changes')}>Save changes</Button>}
-          <Button disabled={form.busy} onClick={() => send('new')}>{opened ? 'Save as new' : 'Save scenario'}</Button>
+          {opened && <WriteButton size="medium" color="primary" disabled={form.busy} onClick={() => send('changes')}>Save changes</WriteButton>}
+          <WriteButton size="medium" color="primary" disabled={form.busy} onClick={() => send('new')}>{opened ? 'Save as new' : 'Save scenario'}</WriteButton>
         </Stack>
       </Form>
       {shown && <Results entries={shown.entries} answer={shown} />}

@@ -13,6 +13,7 @@ import { Words } from './assistantParts.tsx';
 import { ms, useAct, useIsAdmin, when } from './common.tsx';
 import { LimitDialog, limitOf } from './LimitDialog.tsx';
 import { pictureSchema } from './schemas.ts';
+import { UploadNotice } from './UploadNotice.tsx';
 
 const RISK: Record<string, { label: string; tone: Tone }> = { low: { label: 'Low risk', tone: 'good' }, medium: { label: 'Medium risk', tone: 'warn' }, high: { label: 'High risk', tone: 'bad' } };
 const STATUS: Record<string, { label: string; tone: Tone }> = { failed: { label: 'Could not be checked', tone: 'bad' }, skipped: { label: 'Not checked', tone: 'neutral' } };
@@ -113,6 +114,7 @@ function AddDialog({ onDone, onClose }: Readonly<{ onDone: () => void; onClose: 
   });
   return (
     <FormDialog title="Have a picture checked" description="It counts against your own AI allowance." submitLabel="Add" onClose={onClose} form={form}>
+      <UploadNotice />
       <FormFile name="image" label="Picture" accept={['image/png', 'image/jpeg', 'image/webp']} maxSizeMb={3} required />
       <FormText name="folder" label="Where it is used (optional)" />
     </FormDialog>

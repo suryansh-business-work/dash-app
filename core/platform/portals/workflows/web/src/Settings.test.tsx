@@ -10,7 +10,7 @@ const READ = `GET ${API}/flow-settings`;
 const SAVE = `PUT ${API}/flow-settings`;
 const settings = (over: Partial<Values> = {}): Values => ({
   paused: false, pausedBy: '', pausedAt: null, maxParallelRuns: 5, maxRunsPerDay: 500, maxStepsPerRun: 200, maxTokensPerRun: 50000, approvalHours: 72, retentionDays: 90,
-  notifyApprovals: true, notifyFailures: true, askFirst: ['finance'], blocked: [], allowedHosts: [], version: 1, ...over,
+  notifyApprovals: true, notifyFailures: true, askFirst: ['finance'], blocked: [], allowedHosts: [], aiModel: '', version: 1, ...over,
 });
 function show(answer: unknown, routes: Record<string, unknown> = {}, session = admin) {
   const api = mockApi({ [READ]: answer, ...routes });
@@ -24,12 +24,13 @@ describe('settings', () => {
     expect(await screen.findByRole('button', { name: 'Save' })).toBeDisabled();
     fill('Runs in 24 hours', '100');
     fill('Ask before changing', 'finance\nhr');
+    fill('AI model', 'small-1');
     await userEvent.click(screen.getByRole('switch', { name: /asks them something/ }));
     await userEvent.click(screen.getByRole('switch', { name: /on its own fails/ }));
     api.set(READ, { settings: settings({ version: 2, maxRunsPerDay: 100 }), mayEdit: true });
     await userEvent.click(screen.getByRole('button', { name: 'Save' }));
     await waitFor(() => expect(screen.getByRole('button', { name: 'Save' })).toBeDisabled());
-    expect(api.to(SAVE)[0].body).toMatchObject({ maxRunsPerDay: 100, askFirst: ['finance', 'hr'], notifyApprovals: false, notifyFailures: false, version: 1 });
+    expect(api.to(SAVE)[0].body).toMatchObject({ maxRunsPerDay: 100, askFirst: ['finance', 'hr'], aiModel: 'small-1', notifyApprovals: false, notifyFailures: false, version: 1 });
     expect(screen.getByText('Saved')).toBeInTheDocument();
   });
 

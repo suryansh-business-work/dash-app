@@ -8,28 +8,39 @@ use crate::access::{self, Right, holder};
 use crate::alerts;
 use crate::audit;
 use crate::boards;
+use crate::bulk;
 use crate::dashboards;
+use crate::departments;
 use crate::erase;
 use crate::explain;
 use crate::explorer;
+use crate::google;
 use crate::habits;
 use crate::health;
+use crate::heatmap;
 use crate::ingest::{self, PLATFORMS};
 use crate::insights;
+use crate::installs;
 use crate::intake;
+use crate::jobs;
+use crate::known;
 use crate::live;
 use crate::mails::{self, Schedule};
-use crate::metrics::OWN_FIGURE;
+use crate::metrics::Viewer;
 use crate::notes;
 use crate::paths;
 use crate::period::{self, PeriodQuery, Window, day_key, iso};
 use crate::plan;
+use crate::planner;
 use crate::predictions;
 use crate::product::{self, Ev};
+use crate::readers;
 use crate::reports;
 use crate::settings::{self, Settings};
+use crate::storage;
 use crate::store::{self, EVENTS, KEYS, Narrow, SESSIONS};
 use crate::targets;
+use crate::team_targets;
 use crate::traffic;
 use axum::extract::{Path, Query, State};
 use axum::http::{HeaderMap, StatusCode};
@@ -57,7 +68,10 @@ pub const KEY_PREFIX: &str = "pak_";
 /// Ingestion, called by browsers and apps on the organization's own sites: exempt from the write guard, with CORS
 /// (the engine's `Extension::public_routes`), because the key in `x-analytics-key` is what authenticates it.
 pub fn public_router() -> Router<AppState> {
-    Router::new().route("/analytics/ingest", post(intake::ingest_batch))
+    Router::new()
+        .route("/analytics/ingest", post(intake::ingest_batch))
+        .route("/analytics/site", get(google::site))
+        .merge(installs::public_router())
 }
 
 pub fn router() -> Router<AppState> {
@@ -95,13 +109,21 @@ pub fn router() -> Router<AppState> {
             post(send_mail),
         )
         .merge(access::router())
+        .merge(readers::router())
+        .merge(jobs::router())
+        .merge(storage::router())
+        .merge(bulk::router())
+        .merge(installs::router())
         .merge(plan::router())
         .merge(predictions::router())
         .merge(explorer::router())
         .merge(paths::router())
         .merge(health::router())
+        .merge(heatmap::router())
         .merge(erase::router())
         .merge(targets::router())
+        .merge(team_targets::router())
+        .merge(planner::router())
         .merge(reports::router())
         .merge(dashboards::router())
         .merge(insights::router())
@@ -996,10 +1018,12 @@ pub async fn users_of(
         store::events_between(db, org, w.from, w.to, &narrow, Document::new()).await?;
     let owners = store::owners_for(db, org, &evs).await?;
     let needle = s.q.unwrap_or_default().trim().to_lowercase();
+    let named = known::find(db, org, &needle).await?;
     let mut people: HashMap<String, (i64, HashSet<&str>, i64, i64, &str)> = HashMap::new();
     for e in &evs {
         let a = product::actor(e, &owners);
-        if !needle.is_empty() && !a.to_lowercase().contains(&needle) {
+        let found = needle.is_empty() || named.contains(&a) || a.to_lowercase().contains(&needle);
+        if !found {
             continue;
         }
         let p = people
@@ -1023,6 +1047,14 @@ pub async fn users_of(
     list.sort_by(|a, b| b["lastSeenAt"].as_str().cmp(&a["lastSeenAt"].as_str()));
     let total = list.len();
     list.truncate(200);
+    let shown: Vec<String> = list
+        .iter()
+        .filter_map(|u| u["actor"].as_str().map(str::to_owned))
+        .collect();
+    let known = known::of(db, org, &shown).await?;
+    for u in &mut list {
+        u["known"] = json!(u["actor"].as_str().and_then(|a| known.get(a)));
+    }
     Ok(json!({ "window": window_json(&w), "total": total, "users": list, "truncated": truncated }))
 }
 
@@ -1092,8 +1124,10 @@ pub async fn profile_of(
         v["lastSeen"] = json!(iso(f.last_seen));
         v
     });
+    let known = known::of(db, org, &[actor.to_owned()]).await?;
     Ok(json!({
         "actor": actor,
+        "known": known.get(actor),
         "signedIn": !product::is_visitor(actor),
         "facts": facts,
         "appTime": app_time,
@@ -1118,11 +1152,7 @@ async fn board(
     Query(s): Query<SuiteQuery>,
 ) -> ApiResult<Json<Value>> {
     let (user, access) = state.org(&headers, &org).await?;
-    if area == boards::WORK && !can_manage(&user, &access) {
-        return Err(ApiError::forbidden(
-            "Everybody’s working time is for the organization’s owners and admins.",
-        ));
-    }
+    readers::allow(&state.records.db, &org, &Viewer::of(&user, &access), &area).await?;
     if area == "testing" && !user.admin {
         return Err(ApiError::forbidden(
             "Test runs are for dashapp's platform team.",
@@ -1160,7 +1190,9 @@ pub async fn board_of(
     let mut board = json!(b);
     let set = targets::of_org(db, org).await?;
     targets::attach(&mut board["tiles"], &set, w.days);
-    Ok(json!({ "window": window_json(&w), "board": board }))
+    // Where the numbers are other portals' records, they are known only from when Analytics listened.
+    let since = departments::since(db, org, area).await?.map(iso);
+    Ok(json!({ "window": window_json(&w), "board": board, "since": since }))
 }
 
 // ---- Alerts ----
@@ -1189,10 +1221,10 @@ async fn alert_state(
     let (user, access) = state.org(&headers, &org).await?;
     let mut rows = alerts::state_of(&state.records.db, &org).await?;
     if !can_manage(&user, &access) {
-        // An alert on somebody's own dashboard may watch a portal this person does not open: they see that it
-        // tripped, and the number only on that dashboard.
-        let own = doc! { "orgId": &org, "values.tile": OWN_FIGURE };
-        let hidden = state.records.coll("alerts").distinct("_id", own).await?;
+        // An alert may watch a dashboard or a portal this person does not open: they see that it tripped, not the
+        // number.
+        let viewer = Viewer::of(&user, &access);
+        let hidden = readers::hidden_alerts(&state.records, &org, &viewer).await?;
         for d in &mut rows {
             if d.get("recordId").is_some_and(|id| hidden.contains(id)) {
                 d.insert("value", Bson::Null);

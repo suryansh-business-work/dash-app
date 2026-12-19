@@ -9,7 +9,7 @@ import { ESTIMATE_NOTE } from '../../src/scripts/pricing';
 
 const dist = join(import.meta.dirname, '../../dist');
 const publicPages = [
-  'index.html', 'platform.html', 'mvp-development.html', 'market-validation.html', 'tech-stacks.html', 'solutions.html',
+  'index.html', 'ai.html', 'platform.html', 'mvp-development.html', 'market-validation.html', 'tech-stacks.html', 'solutions.html',
   'pricing.html', 'about.html', 'contact.html', 'build-your-mvp.html', 'privacy.html',
 ];
 const pages = [...publicPages, '404.html'];
@@ -100,6 +100,25 @@ describe('built site', () => {
   it('the MVP development page carries FAQPage, Service and breadcrumb data', () => {
     const types = graph(read('mvp-development.html')).map((n) => n['@type']);
     expect(types).toEqual(expect.arrayContaining(['FAQPage', 'Service', 'BreadcrumbList']));
+  });
+
+  // 2026-12-19: the build takes 30 days. Old copy and the share image still promised a week.
+  it.each(pages)('%s never promises a build in a week', (page) => {
+    expect(read(page)).not.toMatch(/\b(7|seven) (working )?days\b|in (just )?(a|one) week\b/i);
+  });
+
+  it('the home page and /ai say what agents do, what people approve and that the demo is an example', async () => {
+    const { AI_FAQ, DEMOS, GUARDRAILS } = await import('../../src/data/ai');
+    for (const page of ['index.html', 'ai.html']) {
+      const html = read(page);
+      for (const d of DEMOS) expect(html, page).toContain(`id="ag-${d.id}"`);
+      expect(html).toContain('Illustrative example');
+      expect(html).toContain('href="/ai"');
+    }
+    const ai = read('ai.html');
+    for (const [title] of GUARDRAILS) expect(ai).toContain(title);
+    expect(graph(ai).map((n) => n['@type'])).toContain('FAQPage');
+    expect(ai.match(/<details class="reveal"/g)).toHaveLength(AI_FAQ.length);
   });
 
   it('sitemap lists every public page and robots points to it', () => {

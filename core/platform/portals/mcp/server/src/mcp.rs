@@ -3,13 +3,13 @@
 //! person in the portal.
 
 use crate::connections::{self, End, MODULE, rows, theirs};
-use crate::{calls, rules, tools as catalogue};
+use crate::{calls, coverage, prompts, rules, tools as catalogue};
 use portal_engine::error::ApiResult;
 use portal_engine::mcp::{McpTool, ToolCall};
 use portal_engine::records::ListQuery;
 use schemars::JsonSchema;
 use serde::Deserialize;
-use serde_json::{Value, json};
+use serde_json::{Map, Value, json};
 
 /// Tools that fit in one answer.
 const FOUND: usize = 25;
@@ -61,6 +61,15 @@ struct CallsArgs {
 struct SearchArgs {
     /// Words of what you want to do, like "approve leave".
     words: String,
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+struct PromptArgs {
+    /// Id of the prompt (see list_ai_prompts).
+    id: String,
+    /// The values to fill in by name, like {"records": "leads"}; those with a fallback may stay out.
+    values: Option<Map<String, Value>>,
 }
 
 /// The email a caller's view is limited to: a plain member sees their own, owners, admins and the operator everyone's.
@@ -118,7 +127,51 @@ pub fn tools() -> Vec<McpTool> {
             },
         )
         .for_members(),
+        McpTool::read(
+            "list_ai_prompts",
+            "Ready-made instructions for common jobs, the organization's own first: what each does and the values it \
+             takes. Owners and admins add their own as records of the module prompts.",
+            list_prompts,
+        )
+        .for_members(),
+        McpTool::read(
+            "get_ai_prompt",
+            "One ready-made instruction with its values filled in. The person chose it: show it, then do it.",
+            |call: ToolCall, a: PromptArgs| async move {
+                let values = a.values.unwrap_or_default();
+                prompts::filled(&call.state.records, &call.org, &a.id, &values).await
+            },
+        )
+        .for_members(),
+        McpTool::read(
+            "ai_tool_coverage",
+            "What AI apps can do in each portal: how many tools read, change or ask first, which are switched off, \
+             which do not explain themselves, and portals without tools of their own.",
+            |call: ToolCall, _: Nothing| async move {
+                coverage::report(&call.state.records, &call.org, &portals(&call)).await
+            },
+        ),
     ]
+}
+
+/// The portals a caller may open: the operator every one.
+fn portals(call: &ToolCall) -> Vec<String> {
+    call.person.as_ref().map_or_else(
+        || portal_engine::catalog::catalog().ids(),
+        |p| p.access.portals.clone(),
+    )
+}
+
+async fn list_prompts(call: ToolCall, _: Nothing) -> ApiResult<Value> {
+    let all = prompts::all(&call.state.records, &call.org).await?;
+    let items: Vec<Value> = all
+        .iter()
+        .map(|p| {
+            json!({ "id": p.id, "name": p.name, "about": p.about, "portal": p.portal, "own": p.own,
+                "values": p.values() })
+        })
+        .collect();
+    Ok(json!({ "items": items }))
 }
 
 async fn list_connections(call: ToolCall, a: ConnectionsArgs) -> ApiResult<Value> {
@@ -177,11 +230,7 @@ async fn list_calls(call: ToolCall, a: CallsArgs) -> ApiResult<Value> {
 }
 
 async fn search_tools(call: ToolCall, a: SearchArgs) -> ApiResult<Value> {
-    let portals = call.person.as_ref().map_or_else(
-        || portal_engine::catalog::catalog().ids(),
-        |p| p.access.portals.clone(),
-    );
-    let all = catalogue::catalogue(&call.state.records, &portals).await?;
+    let all = catalogue::catalogue(&call.state.records, &portals(&call)).await?;
     Ok(search(&all, &a.words))
 }
 

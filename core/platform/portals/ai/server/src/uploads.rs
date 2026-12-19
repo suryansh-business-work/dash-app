@@ -62,6 +62,30 @@ impl Desk {
         }))
     }
 
+    /// The notice as every member sees it where pictures are checked; an empty text is the usual one.
+    pub async fn upload_notice(&self) -> ApiResult<Value> {
+        let usual = default_monitoring();
+        let saved = self.monitoring().await?.map(|s| s.values);
+        let saved = saved.unwrap_or_default();
+        let say = |key: &str| text(&saved, key).unwrap_or_else(|| text_or(&usual, key));
+        // Texts that were cleared on purpose stay away.
+        let kept = |key: &str| match saved.contains_key(key) {
+            true => text_or(&saved, key),
+            false => text_or(&usual, key),
+        };
+        let points = kept("dialogPoints");
+        let points: Vec<&str> = points
+            .lines()
+            .map(str::trim)
+            .filter(|l| !l.is_empty())
+            .collect();
+        Ok(json!({
+            "shown": saved.get("chipEnabled").and_then(Value::as_bool) != Some(false),
+            "label": say("chipLabel"), "title": say("dialogTitle"), "intro": kept("dialogIntro"), "points": points,
+            "footnote": kept("dialogFootnote"), "close": say("dismissLabel"),
+        }))
+    }
+
     /// Save the notice and the image prompt. The prompt text lives in the library (`monitoring.image-check`), so its
     /// versions and approval work like every other prompt's.
     pub async fn save_monitoring(&self, input: &Map<String, Value>) -> ApiResult<Value> {

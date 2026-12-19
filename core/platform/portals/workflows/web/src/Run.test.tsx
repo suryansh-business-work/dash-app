@@ -75,6 +75,20 @@ describe('a run', () => {
     expect(screen.getByText('Waiting')).toBeInTheDocument();
   });
 
+  it('tells what an AI agent did, with its reasons', async () => {
+    const log = [
+      { why: 'The city is missing.', tool: 'change_record', args: { portal: 'crm' }, result: { record: 'l1' }, done: true },
+      { why: '', tool: 'nonsense', args: null, result: { error: 'Use one of your tools.' }, done: true },
+      { why: 'Two fit.', tool: 'ask_person', args: { question: 'Which?' }, result: null, done: false },
+    ];
+    await show(runDetail({ status: 'waiting', stepRows: [stepRow('mail', { kind: 'agent', title: 'Sorter', status: 'waiting', wait: 'approval', log })] }));
+    await userEvent.click(button(/^Sorter/));
+    const did = within(screen.getByRole('list', { name: 'What Sorter did' }));
+    for (const text of ['Changed a record', 'The city is missing.', 'nonsense', 'Asked a person (waiting)']) expect(did.getByText(text)).toBeInTheDocument();
+    expect(did.getByLabelText('Turn 1: what came back')).toHaveTextContent('l1');
+    expect(did.getByLabelText('Turn 3: what it asked for')).toHaveTextContent('Which?');
+  });
+
   it('shows one step when it is picked on the drawing', async () => {
     await show(runDetail({ test: true, trigger: 'hand' }));
     expect(screen.getByText(/^Test/)).toBeInTheDocument();

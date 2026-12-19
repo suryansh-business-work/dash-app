@@ -23,7 +23,7 @@ import Tabs from '@mui/material/Tabs';
 import TextField from '@mui/material/TextField';
 import { useEffect, useRef, useState } from 'react';
 import { chatAction, chatPath, listPath, nameVisitor, num, reopenChat, sayTyping, sendChatMessage, str, type ChatDetail } from './api.ts';
-import { Attach, Chip, Empty, filesOf, Loading, Message, Problem, useParam, wasRead } from './common.tsx';
+import { Attach, ByDay, Chip, Empty, filesOf, Loading, Message, Problem, useParam, wasRead } from './common.tsx';
 import { chime, useLiveReload } from './live.ts';
 import { replySchema, visitorSchema } from './schemas.ts';
 import { ReopenDialog } from './Tickets.tsx';
@@ -190,12 +190,12 @@ export function ChatPane({ id, onChanged }: Readonly<{ id: string; onChanged: ()
           <Box sx={{ typography: 'caption', color: 'text.secondary' }}>{[str(v.email), str(v.phone), str(v.pageUrl)].filter(Boolean).join(' · ')}</Box>
         )}
         <Stack spacing={1} sx={{ maxHeight: 480, overflowY: 'auto', py: 1 }} aria-label="Messages">
-          {data.messages.length === 0 ? <Empty>No messages yet.</Empty> : data.messages.map((m) => {
+          {data.messages.length === 0 ? <Empty>No messages yet.</Empty> : <ByDay items={data.messages} at={(m) => m.createdAt}>{(m) => {
             const role = str(m.values.role);
             const kind = role === 'system' ? 'system' : role === 'visitor' ? 'theirs' : 'mine';
             const who = role === 'agent' && str(m.values.authorEmail) === session.user.email ? 'You' : str(m.values.author);
-            return <Message key={m.id} who={who} when={formatDateTime(m.createdAt)} body={str(m.values.body) || 'Attachment'} kind={kind} files={filesOf(m.values.attachments)} read={role === 'agent' && wasRead(m.createdAt, v.visitorReadAt)} />;
-          })}
+            return <Message who={who} when={formatDateTime(m.createdAt)} body={str(m.values.body) || 'Attachment'} kind={kind} files={filesOf(m.values.attachments)} read={role === 'agent' && wasRead(m.createdAt, v.visitorReadAt)} />;
+          }}</ByDay>}
         </Stack>
         <Box role="status" sx={{ typography: 'caption', color: 'text.secondary' }}>{typing ? `${str(v.visitor)} is typing…` : ''}</Box>
         <Form form={form} spacing={1}>

@@ -44,6 +44,8 @@ describe('the tours of a portal', () => {
   it('offers the short one once, shows each part, and remembers it for the person', async () => {
     const api = open({ ...session, tours: [] });
     const offer = await screen.findByRole('complementary', { name: 'Guided tour' });
+    // It has a place of its own and never lies on the page's buttons.
+    expect(offer).not.toHaveStyle({ position: 'fixed' });
     await userEvent.click(within(offer).getByRole('button', { name: 'Show me' }));
     const first = await step('The menu');
     expect(first).toHaveAccessibleDescription(/Every page of CRM is here/);

@@ -263,6 +263,20 @@ pub async fn look(ext: &Integrations, records: &Records, conn: &Conn) -> ApiResu
 /// The kinds WhatsApp bills by.
 pub const CATEGORIES: [&str; 4] = ["marketing", "utility", "authentication", "service"];
 
+/// One of [`CATEGORIES`], from the word a provider or a portal uses for it.
+pub fn kind(word: &str) -> Option<&'static str> {
+    let word = word.trim().to_lowercase();
+    let word = match word.as_str() {
+        // Meta's names for the same kind at another price.
+        "authentication_international" => "authentication",
+        "marketing_lite" => "marketing",
+        // An answer to somebody who came from an advert.
+        "referral_conversion" => "service",
+        other => other,
+    };
+    CATEGORIES.into_iter().find(|c| *c == word)
+}
+
 /// What `count` messages of a category cost to one number (or to a country's calling code): the price with the
 /// longest code that fits, else the one without a code. None when the list has no price for it.
 pub async fn cost(

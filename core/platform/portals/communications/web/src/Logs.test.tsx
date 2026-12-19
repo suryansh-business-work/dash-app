@@ -187,12 +187,12 @@ describe('Email logs', () => {
     const age = Date.now() - new Date((asked[0]!.body as { before: string }).before).getTime();
     expect(Math.round(age / 86_400_000)).toBe(365);
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
-    await userEvent.click(screen.getByRole('button', { name: 'Delete old rows' }));
+    await userEvent.click(await screen.findByRole('button', { name: 'Delete old rows' }));
     dialog = screen.getByRole('dialog');
     await userEvent.click(within(dialog).getByRole('button', { name: 'Delete' }));
     expect(await screen.findByText('0 rows deleted.')).toBeInTheDocument();
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
-    await userEvent.click(screen.getByRole('button', { name: 'Delete old rows' }));
+    await userEvent.click(await screen.findByRole('button', { name: 'Delete old rows' }));
     await userEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Cancel' }));
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
   });
@@ -378,7 +378,7 @@ describe('Slack, sign-in code and call logs', () => {
     expect(screen.queryByText(/^Call: /)).not.toBeInTheDocument();
     await userEvent.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Close' }));
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
-    await userEvent.click(screen.getByRole('tab', { name: /^Error/ }));
+    await userEvent.click(await screen.findByRole('tab', { name: /^Error/ }));
     await waitFor(() => expect(api.to(`GET ${API}/logs/call-events`).at(-1)!.query.get('f.level')).toBe('error'));
   });
 });

@@ -1,6 +1,7 @@
 //! The log of calls: every portal tells each tool call (`<portal>.mcp-calls.created`) with who, app, tool and outcome,
-//! never its arguments or its answer.
+//! never its arguments or its answer, at most how long those were.
 
+use crate::prices::{self, Prices, tokens};
 use crate::store::{CALLS, KEEP_CALLS_DAYS, USED, coll, iso};
 use axum::extract::{Path, Query, State};
 use axum::http::HeaderMap;
@@ -52,6 +53,7 @@ pub async fn keep(records: &Records, ev: &Envelope) -> Result<(), String> {
                 "kind": text("kind"), "module": text("module"), "reason": text("reason"), "error": text("error"),
                 "client": text("client"), "connection": text("connection"), "ok": v["ok"] == true,
                 "operator": v["operator"] == true, "ms": v["ms"].as_i64().unwrap_or(0),
+                "askedChars": v["askedChars"].as_i64(), "answerChars": v["answerChars"].as_i64(),
             } },
         )
         .upsert(true)
@@ -200,17 +202,23 @@ async fn usage(
     Ok(Json(v))
 }
 
-/// A group of calls as the pipeline counts it.
-fn counted(d: &Document) -> Value {
+/// A group of calls as the pipeline counts it. `read` and `written` are about how many tokens the model read (the
+/// answers) and wrote (the arguments) in the `measured` calls: those whose portal told their length.
+fn counted(d: &Document, prices: &Prices) -> Value {
     let count = |k: &str| d.get_i64(k).unwrap_or(0);
-    json!({ "calls": count("calls"), "failed": count("failed"), "ms": d.get_f64("ms").unwrap_or(0.0).round() })
+    let (read, written) = (tokens(count("answer")), tokens(count("asked")));
+    json!({ "calls": count("calls"), "failed": count("failed"), "ms": d.get_f64("ms").unwrap_or(0.0).round(),
+        "measured": count("measured"), "read": read, "written": written, "cost": prices.cost(read, written) })
 }
 
 fn group(by: impl Into<Bson>, top: i64) -> Bson {
     let failed = doc! { "$cond": ["$ok", 0_i64, 1_i64] };
+    let sum = |field: &str| doc! { "$sum": { "$ifNull": [field, 0_i64] } };
+    let measured = doc! { "$cond": [{ "$gte": ["$answerChars", 0_i64] }, 1_i64, 0_i64] };
     let stages: [Document; 3] = [
         doc! { "$group": { "_id": by.into(), "calls": { "$sum": 1_i64 }, "failed": { "$sum": failed },
-        "ms": { "$avg": "$ms" } } },
+        "ms": { "$avg": "$ms" }, "asked": sum("$askedChars"), "answer": sum("$answerChars"),
+        "measured": { "$sum": measured } } },
         doc! { "$sort": { "calls": -1, "_id": 1 } },
         doc! { "$limit": top },
     ];
@@ -242,6 +250,8 @@ pub async fn figures(records: &Records, org: &str, ask: &Ask, days: i64) -> ApiR
         .await?
         .try_collect()
         .await?;
+    let prices = prices::of(records, org).await?;
+    let counted = |d: &Document| counted(d, &prices);
     let rows = |k: &str| -> Vec<Document> {
         let list = facets.first().and_then(|f| f.get_array(k).ok());
         list.into_iter()
@@ -288,6 +298,6 @@ pub async fn figures(records: &Records, org: &str, ask: &Ask, days: i64) -> ApiR
         .collect();
     Ok(
         json!({ "days": days, "total": total, "perDay": per_day, "tools": tools, "people": named("people"),
-        "portals": named("portals"), "clients": named("clients") }),
+        "portals": named("portals"), "clients": named("clients"), "currency": prices.currency }),
     )
 }

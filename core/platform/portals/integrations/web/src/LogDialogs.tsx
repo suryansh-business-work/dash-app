@@ -57,7 +57,7 @@ export const Rows = ({ children }: Readonly<{ children: ReactNode }>) => (
   </Stack>
 );
 
-const WHAT: Record<WebhookEntry['items'][number]['what'], string> = { report: 'Report', message: 'Message', payment: 'Payment news' };
+const WHAT: Record<WebhookEntry['items'][number]['what'], string> = { report: 'Report', message: 'Message', payment: 'Payment news', comment: 'Comment', mention: 'Mention', account: 'Account' };
 
 const STATE_ICON: Record<Check['state'], ReactNode> = {
   ok: <CheckCircleIcon color="success" fontSize="small" titleAccess="Good" />,

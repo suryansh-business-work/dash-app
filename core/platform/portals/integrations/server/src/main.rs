@@ -85,8 +85,13 @@ mod shiprocket;
 mod signatures;
 mod slack;
 mod social;
+mod social_read;
+mod social_sync;
+#[cfg(test)]
+mod social_sync_tests;
 #[cfg(test)]
 mod social_tests;
+mod social_work;
 mod storage;
 mod store;
 mod stores;
@@ -149,6 +154,7 @@ impl Extension for Integrations {
             shipping::init(db).await.map_err(|e| e.to_string())?;
             payments::init(db).await.map_err(|e| e.to_string())?;
             mailbox::init(db).await.map_err(|e| e.to_string())?;
+            social_sync::init(db).await.map_err(|e| e.to_string())?;
             sends::init(db).await.map_err(|e| e.to_string())
         })
     }
@@ -204,6 +210,16 @@ impl Extension for Integrations {
             if ev.kind == social::REMOVALS {
                 return social::on_removal(self, records, ev).await;
             }
+            if ev.kind == social_work::REQUESTS {
+                // Threads takes a moment to read a reply.
+                let (ext, records, ev) = (self.clone(), records.clone(), ev.clone());
+                tokio::spawn(async move {
+                    if let Err(e) = social_work::on_request(&ext, &records, &ev).await {
+                        tracing::error!(org = %ev.org_id, request = %ev.id, error = %e, "work on a social account failed");
+                    }
+                });
+                return Ok(());
+            }
             if payments::is_request(ev) {
                 // A gateway may take a minute. What breaks off here is taken up again by the schedule.
                 let (ext, records, ev) = (self.clone(), records.clone(), ev.clone());
@@ -248,6 +264,7 @@ impl Extension for Integrations {
             .merge(reconcile::routes(self.clone()))
             .merge(shipping::routes(self.clone()))
             .merge(mailbox::routes(self.clone()))
+            .merge(social_sync::routes(self.clone()))
             .merge(portals_map::routes())
             .merge(health::routes(self))
     }
@@ -262,6 +279,7 @@ impl Extension for Integrations {
     }
 
     fn schedules(self: Arc<Self>) -> Vec<Schedule> {
+        let social = self.clone();
         let (sending, reading, asking, listing, following, opening, paying, settling, testing) = (
             self.clone(),
             self.clone(),
@@ -298,6 +316,11 @@ impl Extension for Integrations {
             Schedule::every("mailboxes.read", Duration::from_secs(60), move |records| {
                 let ext = opening.clone();
                 async move { mailbox::sweep(&ext, &records).await }
+            })
+            .lease(Duration::from_secs(900)),
+            Schedule::every("social.read", Duration::from_secs(60), move |records| {
+                let ext = social.clone();
+                async move { social_sync::sweep(&ext, &records).await }
             })
             .lease(Duration::from_secs(900)),
             Schedule::every(

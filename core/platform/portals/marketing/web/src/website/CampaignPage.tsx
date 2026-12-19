@@ -1,6 +1,6 @@
 /** One website campaign: its figures, which version does better, its pages, its leads and what it was before. */
 import {
-  canManage, Card, DataTable, DetailHero, formatDateTime, StatTile, StatusChip, TrendChart, UrlTabs, useApi, useConfirm, usePortal, type DataColumn,
+  canManage, Card, DataTable, DetailHero, formatDateTime, sectionPath, StatTile, StatusChip, TrendChart, UrlTabs, useApi, useConfirm, usePortal, type DataColumn,
 } from '@dashapp/platform-ui';
 import Alert from '@mui/material/Alert';
 import Box from '@mui/material/Box';
@@ -10,8 +10,10 @@ import Stack from '@mui/material/Stack';
 import TextField from '@mui/material/TextField';
 import Typography from '@mui/material/Typography';
 import { useState } from 'react';
+import { Link } from 'react-router-dom';
 import { Empty, Loading, plural, Problem, Status, useRun } from '../common.tsx';
-import { act, campaignPath, DEVICES, KINDS, TRIGGERS, type Detail, type Figures, type WebCampaign } from './api.ts';
+import { act, askCampaign, campaignPath, DEVICES, KINDS, shownState, TRIGGERS, type Detail, type Figures, type WebCampaign } from './api.ts';
+import { SubmitDialog } from '../campaigns/dialogs.tsx';
 import { CampaignDialog } from './CampaignDialog.tsx';
 import { Leads } from './Leads.tsx';
 import { Preview } from './Preview.tsx';
@@ -40,13 +42,19 @@ export function CampaignPage({ id, onOpen, onBack }: Readonly<{ id: string; onOp
   const page = useApi<Detail>(`${campaignPath(org.slug, id)}?days=${days}`);
   const confirm = useConfirm();
   const [busy, run] = useRun();
-  const [editing, setEditing] = useState(false);
+  const [dialog, setDialog] = useState<'edit' | 'ask' | null>(null);
   const d = page.data;
   const back = <Box><Button color="inherit" onClick={onBack}>Back to the website campaigns</Button></Box>;
   if (!d) return <Stack spacing={1.5}>{back}{page.error ? <Problem error={page.error} retry={page.reload} /> : <Loading />}</Stack>;
   const c = d.campaign;
   const running = c.state === 'live' || c.state === 'scheduled';
+  const waits = c.state === 'waiting';
+  const draft = c.state === 'draft';
   const many = c.variants.length > 1;
+  const reread = () => {
+    setDialog(null);
+    page.reload();
+  };
 
   const go = async (action: string, done: string) => {
     if (await run(() => act(org.slug, id, action), done)) page.reload();
@@ -72,15 +80,16 @@ export function CampaignPage({ id, onOpen, onBack }: Readonly<{ id: string; onOp
       <DetailHero
         title={c.name}
         subtitle={datesText(c)}
-        chips={<><Status value={c.state} /><StatusChip label={KINDS[c.kind]!} /></>}
-        actions={manager && (
+        chips={<><Status value={shownState(c.state)} /><StatusChip label={KINDS[c.kind]!} /></>}
+        actions={(
           <>
-            {!running && <Button variant="contained" disabled={busy} onClick={() => void start()}>Start</Button>}
-            {running && button('Pause', () => void go('pause', 'Paused.'))}
-            {(running || c.state === 'paused') && button('Stop', () => void go('stop', 'Stopped.'))}
-            {button('Edit', () => setEditing(true))}
+            {manager && !running && <Button variant="contained" disabled={busy} onClick={() => void start()}>{waits ? 'Approve and start' : 'Start'}</Button>}
+            {draft && button('Ask for approval', () => setDialog('ask'))}
+            {manager && running && button('Pause', () => void go('pause', 'Paused.'))}
+            {manager && (running || c.state === 'paused') && button('Stop', () => void go('stop', 'Stopped.'))}
+            {(draft || (manager && !waits)) && button('Edit', () => setDialog('edit'))}
             {button('Copy', () => void copy())}
-            {c.state !== 'live' && button('Delete', () => void remove(), 'error')}
+            {manager && c.state !== 'live' && !waits && button('Delete', () => void remove(), 'error')}
           </>
         )}
         stats={(
@@ -94,6 +103,11 @@ export function CampaignPage({ id, onOpen, onBack }: Readonly<{ id: string; onOp
           </>
         )}
       />
+      {waits && (
+        <Alert severity="info" action={<Button color="inherit" size="small" component={Link} to={sectionPath(org.slug, 'approvals')}>Open the approvals</Button>}>
+          It waits for an owner or admin and cannot change until then. Whoever asked can take the request back.
+        </Alert>
+      )}
       {c.meets.length > 0 && (
         <Alert severity="info">It shares pages and days with {c.meets.map((m) => `${m.name} (priority ${m.priority})`).join(', ')}. Only the one with the highest priority shows; this one has {c.priority}.</Alert>
       )}
@@ -131,7 +145,7 @@ export function CampaignPage({ id, onOpen, onBack }: Readonly<{ id: string; onOp
                   {d.versions.map((v) => (
                     <Stack key={v.id} component="li" direction="row" spacing={2} sx={{ alignItems: 'center' }}>
                       <Typography variant="body2" sx={{ flex: 1 }}>{v.name}, until {v.by} changed it on {formatDateTime(v.at)}</Typography>
-                      {manager && button('Put this back', () => void go(`versions/${v.id}`, 'It is as it was.'))}
+                      {(draft || (manager && !waits)) && button('Put this back', () => void go(`versions/${v.id}`, 'It is as it was.'))}
                     </Stack>
                   ))}
                 </Stack>
@@ -140,15 +154,14 @@ export function CampaignPage({ id, onOpen, onBack }: Readonly<{ id: string; onOp
           },
         ]}
       />
-      {editing && (
-        <CampaignDialog
-          campaign={c}
-          kind={c.kind}
-          onClose={() => setEditing(false)}
-          onDone={() => {
-            setEditing(false);
-            page.reload();
-          }}
+      {dialog === 'edit' && <CampaignDialog campaign={c} kind={c.kind} onClose={() => setDialog(null)} onDone={reread} />}
+      {dialog === 'ask' && (
+        <SubmitDialog
+          what="It"
+          approving="Approving it puts it on the website."
+          send={(reviewer, note) => askCampaign(org.slug, id, reviewer, note)}
+          onClose={() => setDialog(null)}
+          onDone={reread}
         />
       )}
     </Stack>

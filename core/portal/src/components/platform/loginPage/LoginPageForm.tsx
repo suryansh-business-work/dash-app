@@ -4,8 +4,9 @@ import {
 } from '@mui/material';
 import { useState } from 'react';
 import { Controller } from 'react-hook-form';
-import { contrast, LOGIN_LOGO_MAX_BYTES, loginPageSchema, textOn, type LoginPageSettings } from '../../../../server/platform/loginPageSchemas.ts';
+import { contrast, LOGIN_LOGO_MAX_BYTES, textOn, type LoginPageSettings } from '../../../../server/platform/loginPageRules.ts';
 import type { LoginPageView } from '../../../../server/platform/loginPages.ts';
+import { loginPageForm } from '../../../forms/loginPage.ts';
 import { ImageField } from './ImageField.tsx';
 import { LinkSection } from './LinkSection.tsx';
 import { LoginPreview } from './LoginPreview.tsx';
@@ -17,16 +18,20 @@ import { useSetupForm } from './useSetupForm.ts';
 
 const LOGO = { maxBytes: LOGIN_LOGO_MAX_BYTES, maxSide: 600, keepAlpha: true };
 
+/** From the top of the page down. React Hook Form puts the focus in the first wrong field by the order it met them, and would meet the controlled ones last. */
+const PAGE_ORDER = ['slug', 'enabled', 'panelTitle', 'panelText', 'imageSide', 'imageAlt', 'heading', 'text', 'brandColor', 'support', 'showSignUp'] as const;
+
 type Props = Readonly<{ view: LoginPageView; onView: (view: LoginPageView) => void }>;
 
 /** Everything about an organization's page in one form with one Save, next to a live preview. */
 export function LoginPageForm({ view, onView }: Props) {
   const setup = useSetupForm<LoginPageSettings, LoginPageView>({
-    path: `/platform/orgs/${encodeURIComponent(view.org.slug)}/login-page`, view, onView, schema: loginPageSchema, toForm,
+    path: `/platform/orgs/${encodeURIComponent(view.org.slug)}/login-page`, view, onView, schema: loginPageForm, toForm,
     saved: (next) => (next.settings.enabled ? 'Saved. The login page is on.' : 'Saved. The login page is off.'),
   });
   const { values, images, imageErrors, setImage, busy, working } = setup;
   const { control, register, setValue, formState: { errors } } = setup.form;
+  for (const name of PAGE_ORDER) register(name);
   const [confirm, setConfirm] = useState<'link' | 'reset' | null>(null);
   const saved = view.settings;
 
@@ -46,18 +51,18 @@ export function LoginPageForm({ view, onView }: Props) {
             <CardContent>
               <Typography variant="h6" component="h3" sx={{ mb: 2.5 }}>Link</Typography>
               <Stack spacing={2.5}>
-                <LinkSection
-                  org={view.org.slug} base={view.linkBase} value={values.slug} error={errors.slug?.message} saved={{ slug: saved.slug, enabled: saved.enabled }}
+                <Controller control={control} name="slug" render={({ field }) => <LinkSection
+                  inputRef={field.ref} org={view.org.slug} base={view.linkBase} value={values.slug} error={errors.slug?.message} saved={{ slug: saved.slug, enabled: saved.enabled }}
                   onChange={(slug) => setValue('slug', slug, { shouldDirty: true, shouldValidate: true })}
                   onCreated={(slug) => {
                     setValue('enabled', true, { shouldDirty: true });
                     setValue('slug', slug, { shouldDirty: true, shouldValidate: true });
                     setup.setMessage(null);
                   }}
-                />
+                />} />
                 <Box>
                   <Controller control={control} name="enabled" render={({ field }) => (
-                    <FormControlLabel control={<Switch checked={field.value} onChange={field.onChange} onBlur={field.onBlur} slotProps={{ input: { ref: field.ref } }} />} label="Use this login page" />
+                    <FormControlLabel control={<Switch checked={field.value} onChange={field.onChange} onBlur={field.onBlur} slotProps={{ input: { ref: field.ref } }} />} label="Use this login page" sx={{ minHeight: 44 }} />
                   )} />
                   <FormHelperText sx={{ mx: 0 }}>{values.enabled ? 'The link shows your page. The standard sign-in page keeps working too.' : 'Off: the link shows the standard sign-in page.'}</FormHelperText>
                 </Box>
@@ -87,7 +92,7 @@ export function LoginPageForm({ view, onView }: Props) {
                   label="Text" multiline minRows={2} maxRows={6} {...register('text')} error={!!errors.text}
                   helperText={errors.text?.message ?? `${values.text.length} of 300`} slotProps={{ inputLabel: { shrink: true } }}
                 />
-                <Controller control={control} name="brandColor" render={({ field }) => (
+                <Controller control={control} name="brandColor" render={({ field: { ref, ...field } }) => (
                   <Stack direction="row" spacing={1.5} sx={{ alignItems: 'flex-start' }}>
                     <Box
                       component="input" type="color" aria-label="Pick the brand colour" value={preview.brandColor}
@@ -95,18 +100,18 @@ export function LoginPageForm({ view, onView }: Props) {
                       sx={{ width: 48, height: 48, p: 0.5, border: 1, borderColor: 'divider', borderRadius: 1, bgcolor: 'background.paper', cursor: 'pointer', flexShrink: 0 }}
                     />
                     <TextField
-                      label="Brand colour" {...field} fullWidth error={!!errors.brandColor}
+                      label="Brand colour" {...field} inputRef={ref} fullWidth error={!!errors.brandColor}
                       helperText={errors.brandColor?.message ?? `Button text is ${buttonText === '#ffffff' ? 'white' : 'black'}, so it stays readable (${contrast(preview.brandColor, buttonText).toFixed(1)}:1).`}
                     />
                   </Stack>
                 )} />
                 <TextField
                   label="Help contact" placeholder="help@example.com" {...register('support')} error={!!errors.support}
-                  helperText={errors.support?.message ?? 'An email address or an https link, shown under the form.'} slotProps={{ inputLabel: { shrink: true } }}
+                  helperText={errors.support?.message ?? 'An email address or an https link, shown under the form. Terms and Privacy come from Branding in the Admin portal.'} slotProps={{ inputLabel: { shrink: true } }}
                 />
                 <Box>
                   <Controller control={control} name="showSignUp" render={({ field }) => (
-                    <FormControlLabel control={<Switch checked={field.value} onChange={field.onChange} onBlur={field.onBlur} slotProps={{ input: { ref: field.ref } }} />} label="Show “Create an account”" />
+                    <FormControlLabel control={<Switch checked={field.value} onChange={field.onChange} onBlur={field.onBlur} slotProps={{ input: { ref: field.ref } }} />} label="Show “Create an account”" sx={{ minHeight: 44 }} />
                   )} />
                   <FormHelperText sx={{ mx: 0 }}>For people you invited who have no account yet. Email and password sign-in is always shown.</FormHelperText>
                 </Box>

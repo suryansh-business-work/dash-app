@@ -39,7 +39,7 @@ describe('the builder', () => {
     await userEvent.click(within(screen.getByRole('dialog', { name: 'Leave without saving?' })).getByRole('button', { name: 'Cancel' }));
     expect(onBack).not.toHaveBeenCalled();
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
-    await userEvent.click(screen.getByRole('button', { name: 'Save' }));
+    await userEvent.click(await screen.findByRole('button', { name: 'Save' }));
     expect(await screen.findByText('Saved. Fix the problems before it goes live.')).toBeInTheDocument();
     const body = api.to(`PUT ${BOT}`)[0]!.body as { version: number; graph: { nodes: unknown[] }; values: unknown };
     expect(body.version).toBe(1);
@@ -164,7 +164,7 @@ describe('the builder', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Test' }));
     await userEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Cancel' }));
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
-    await userEvent.click(screen.getByRole('button', { name: 'Start for a contact' }));
+    await userEvent.click(await screen.findByRole('button', { name: 'Start for a contact' }));
     await userEvent.click(within(screen.getByRole('dialog', { name: 'Start Front desk for a contact' })).getByRole('button', { name: 'Cancel' }));
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
   });

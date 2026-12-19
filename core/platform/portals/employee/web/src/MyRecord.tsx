@@ -2,7 +2,7 @@
  * My record: the signed-in person's HR record. Job, work arrangement, pay account and dates change only through HR;
  * the contact details, the emergency contact, the photo, bio and links are theirs to change (HR's record follows).
  */
-import { Card, formatDate, FormDialog, FormText, KeyValues, SectionHeader, StatusChip, useApi, useChoices, usePortal, useSchemaForm, type PortalRecord } from '@dashapp/platform-ui';
+import { Card, formatDate, FormDialog, FormText, KeyValues, SectionHeader, sectionPath, StatusChip, useApi, useChoices, usePortal, useSchemaForm, type PortalRecord } from '@dashapp/platform-ui';
 import Alert from '@mui/material/Alert';
 import Button from '@mui/material/Button';
 import Stack from '@mui/material/Stack';
@@ -10,7 +10,8 @@ import Typography from '@mui/material/Typography';
 import { useState } from 'react';
 import { mePath, saveContact, str, num, type Me } from './api.ts';
 import { AboutCard, WorkCard } from './about.tsx';
-import { BalanceTable, Loading, NoRecord, Problem } from './common.tsx';
+import { policiesPath, type Papers } from './desk.ts';
+import { BalanceTable, Loaded, Loading, NoRecord, Problem } from './common.tsx';
 import { contactSchema } from './schemas.ts';
 
 const STATUS: Record<string, string> = { onboarding: 'Onboarding', active: 'Active', 'on-notice': 'On notice', exited: 'Exited' };
@@ -84,6 +85,7 @@ export function MyRecord({ title }: Readonly<{ title: string }>) {
       <Card title={me.data?.balances ? `Leave balances ${formatDate(me.data.balances.from)} – ${formatDate(me.data.balances.to)}` : 'Leave balances'}>
         <BalanceTable balances={me.data?.balances?.balances ?? []} />
       </Card>
+      {!exited && <PapersCard />}
       {editing && (
         <ContactDialog
           profile={profile}
@@ -95,6 +97,25 @@ export function MyRecord({ title }: Readonly<{ title: string }>) {
         />
       )}
     </Stack>
+  );
+}
+
+/** What I accepted and signed, and what still waits; more on its own page. */
+function PapersCard() {
+  const { org } = usePortal();
+  const state = useApi<Papers>(policiesPath(org.slug));
+  return (
+    <Card title="Policies and papers" action={<Button size="small" href={sectionPath(org.slug, 'policies')}>Open</Button>}>
+      <Loaded state={state}>
+        {({ policies, papers }) => (
+          <KeyValues columns={3} items={[
+            ['Policies to accept', policies.filter((p) => p.waits).length],
+            ['Policies accepted', policies.filter((p) => p.acceptedAt).length],
+            ['Papers to sign', papers.filter((p) => p.status === 'sent' || p.status === 'opened').length],
+          ]} />
+        )}
+      </Loaded>
+    </Card>
   );
 }
 

@@ -307,6 +307,42 @@
             {
               "value": "costs",
               "label": "Costs"
+            },
+            {
+              "value": "installs",
+              "label": "App downloads"
+            },
+            {
+              "value": "payments",
+              "label": "Payments health"
+            },
+            {
+              "value": "payouts",
+              "label": "Payouts"
+            },
+            {
+              "value": "support",
+              "label": "Support"
+            },
+            {
+              "value": "people",
+              "label": "People"
+            },
+            {
+              "value": "staff",
+              "label": "Staff targets"
+            },
+            {
+              "value": "legal",
+              "label": "Legal"
+            },
+            {
+              "value": "forms",
+              "label": "Website forms"
+            },
+            {
+              "value": "links",
+              "label": "Links and coupons"
             }
           ]
         },
@@ -502,6 +538,19 @@
             }
           ],
           "help": "A paused source keeps its data, but new events from it are refused."
+        },
+        {
+          "key": "googleTag",
+          "label": "Google tag",
+          "type": "text",
+          "help": "For a website: the id of its Google tag, like G-AB12CD34EF."
+        },
+        {
+          "key": "googleTagOn",
+          "label": "Load the Google tag",
+          "type": "boolean",
+          "defaultValue": false,
+          "help": "The tracking script on the site loads it, for visitors who may be tracked."
         },
         {
           "key": "owner",
@@ -1227,6 +1276,146 @@
               "label": "Testing: stress p95 latency (ms)"
             },
             {
+              "value": "installs-store",
+              "label": "Downloads: in the stores"
+            },
+            {
+              "value": "installs-started",
+              "label": "Downloads: first starts"
+            },
+            {
+              "value": "installs-sign-ups",
+              "label": "Downloads: signed up after that"
+            },
+            {
+              "value": "installs-start-rate",
+              "label": "Downloads: first start to sign-up"
+            },
+            {
+              "value": "payments-success-rate",
+              "label": "Payments: success rate"
+            },
+            {
+              "value": "payments-failed",
+              "label": "Payments: failed"
+            },
+            {
+              "value": "payments-failed-amount",
+              "label": "Payments: amount failed"
+            },
+            {
+              "value": "payments-won-back",
+              "label": "Payments: won back"
+            },
+            {
+              "value": "payments-open-cases",
+              "label": "Payments: failed ones to look at"
+            },
+            {
+              "value": "payouts-paid",
+              "label": "Payouts: paid out"
+            },
+            {
+              "value": "payouts-waiting",
+              "label": "Payouts: still to pay"
+            },
+            {
+              "value": "payouts-overdue",
+              "label": "Payouts: past their due day"
+            },
+            {
+              "value": "payouts-failed",
+              "label": "Payouts: failed"
+            },
+            {
+              "value": "support-tickets",
+              "label": "Support: new tickets"
+            },
+            {
+              "value": "support-open",
+              "label": "Support: open now"
+            },
+            {
+              "value": "support-first-reply",
+              "label": "Support: first reply after"
+            },
+            {
+              "value": "support-in-time",
+              "label": "Support: first reply in time"
+            },
+            {
+              "value": "support-solve-days",
+              "label": "Support: solved after"
+            },
+            {
+              "value": "support-rating",
+              "label": "Support: rating"
+            },
+            {
+              "value": "people-headcount",
+              "label": "People: headcount"
+            },
+            {
+              "value": "people-joined",
+              "label": "People: joined"
+            },
+            {
+              "value": "people-left",
+              "label": "People: left"
+            },
+            {
+              "value": "people-attrition",
+              "label": "People: attrition"
+            },
+            {
+              "value": "people-attrition-year",
+              "label": "People: attrition in a year"
+            },
+            {
+              "value": "staff-achieved",
+              "label": "Staff targets: achieved"
+            },
+            {
+              "value": "staff-reported",
+              "label": "Staff targets: reported"
+            },
+            {
+              "value": "staff-missed",
+              "label": "Staff targets: not reported in time"
+            },
+            {
+              "value": "legal-acceptances",
+              "label": "Legal: acceptances"
+            },
+            {
+              "value": "legal-current",
+              "label": "Legal: accepted the wording of now"
+            },
+            {
+              "value": "forms-sent",
+              "label": "Website forms: sent"
+            },
+            {
+              "value": "forms-rate",
+              "label": "Website forms: view to sent"
+            },
+            {
+              "value": "links-visits",
+              "label": "Links: visits"
+            },
+            {
+              "value": "links-goals",
+              "label": "Links: goals"
+            },
+            {
+              "value": "links-coupon-orders",
+              "label": "Coupons: orders"
+            },
+            {
+              "value": "links-coupon-discount",
+              "label": "Coupons: given as discount"
+            },
+            {
               "value": "dashboard-figure",
               "label": "A figure of a dashboard of ours"
             }
@@ -1305,6 +1494,12 @@
           "help": "Email addresses mailed when it trips, then once a day while it stays tripped."
         },
         {
+          "key": "slackChannel",
+          "label": "Slack channel",
+          "type": "text",
+          "help": "A channel told at the same time, like #alerts. Connect Slack under Integrations and invite its app to the channel."
+        },
+        {
           "key": "active",
           "label": "Active",
           "type": "boolean",
@@ -1368,6 +1563,42 @@
             {
               "value": "costs",
               "label": "Costs"
+            },
+            {
+              "value": "installs",
+              "label": "App downloads"
+            },
+            {
+              "value": "payments",
+              "label": "Payments health"
+            },
+            {
+              "value": "payouts",
+              "label": "Payouts"
+            },
+            {
+              "value": "support",
+              "label": "Support"
+            },
+            {
+              "value": "people",
+              "label": "People"
+            },
+            {
+              "value": "staff",
+              "label": "Staff targets"
+            },
+            {
+              "value": "legal",
+              "label": "Legal"
+            },
+            {
+              "value": "forms",
+              "label": "Website forms"
+            },
+            {
+              "value": "links",
+              "label": "Links and coupons"
             },
             {
               "value": "testing",
@@ -1481,6 +1712,10 @@
             {
               "value": "alert",
               "label": "Alert"
+            },
+            {
+              "value": "target",
+              "label": "Target"
             }
           ]
         },
@@ -1510,6 +1745,84 @@
             {
               "value": "skipped",
               "label": "Skipped"
+            },
+            {
+              "value": "failed",
+              "label": "Failed"
+            }
+          ]
+        },
+        {
+          "key": "sentAt",
+          "label": "Sent",
+          "type": "datetime",
+          "list": true
+        },
+        {
+          "key": "error",
+          "label": "Error",
+          "type": "text"
+        }
+      ]
+    },
+    {
+      "id": "alert-messages",
+      "name": "Slack notices",
+      "singular": "Slack notice",
+      "description": "Alert notices for Slack: the Communications portal hands them to Integrations, and how each went comes back here.",
+      "titleField": "subject",
+      "writes": "extension",
+      "boardField": "status",
+      "defaultSort": {
+        "field": "createdAt",
+        "dir": "desc"
+      },
+      "fields": [
+        {
+          "key": "subject",
+          "label": "Subject",
+          "type": "text",
+          "required": true,
+          "list": true,
+          "search": true
+        },
+        {
+          "key": "channel",
+          "label": "Sent by",
+          "type": "text",
+          "required": true,
+          "defaultValue": "slack"
+        },
+        {
+          "key": "to",
+          "label": "Channel",
+          "type": "text",
+          "required": true,
+          "list": true,
+          "search": true
+        },
+        {
+          "key": "body",
+          "label": "Message",
+          "type": "longtext",
+          "required": true
+        },
+        {
+          "key": "status",
+          "label": "Status",
+          "type": "select",
+          "required": true,
+          "defaultValue": "queued",
+          "list": true,
+          "filter": true,
+          "options": [
+            {
+              "value": "queued",
+              "label": "Queued"
+            },
+            {
+              "value": "sent",
+              "label": "Sent"
             },
             {
               "value": "failed",
@@ -1910,6 +2223,12 @@
       "group": "Product"
     },
     {
+      "id": "heatmaps",
+      "label": "Heatmaps",
+      "kind": "custom",
+      "group": "Product"
+    },
+    {
       "id": "funnels",
       "label": "Funnels",
       "kind": "custom",
@@ -1948,6 +2267,12 @@
       "group": "Product"
     },
     {
+      "id": "google-tags",
+      "label": "Google tags",
+      "kind": "custom",
+      "group": "Product"
+    },
+    {
       "id": "tracking-health",
       "label": "Tracking health",
       "kind": "custom",
@@ -1966,8 +2291,20 @@
       "group": "Product"
     },
     {
+      "id": "stored-data",
+      "label": "Stored data",
+      "kind": "custom",
+      "group": "Product"
+    },
+    {
       "id": "growth",
       "label": "Growth funnel",
+      "kind": "custom",
+      "group": "Business"
+    },
+    {
+      "id": "installs",
+      "label": "App downloads",
       "kind": "custom",
       "group": "Business"
     },
@@ -1997,6 +2334,66 @@
       "kind": "module",
       "module": "goals",
       "group": "Business"
+    },
+    {
+      "id": "payments",
+      "label": "Payments health",
+      "kind": "custom",
+      "group": "Departments"
+    },
+    {
+      "id": "payouts",
+      "label": "Payouts",
+      "kind": "custom",
+      "group": "Departments"
+    },
+    {
+      "id": "support",
+      "label": "Support",
+      "kind": "custom",
+      "group": "Departments"
+    },
+    {
+      "id": "people",
+      "label": "People",
+      "kind": "custom",
+      "group": "Departments"
+    },
+    {
+      "id": "staff",
+      "label": "Staff targets",
+      "kind": "custom",
+      "group": "Departments"
+    },
+    {
+      "id": "legal",
+      "label": "Legal",
+      "kind": "custom",
+      "group": "Departments"
+    },
+    {
+      "id": "forms",
+      "label": "Website forms",
+      "kind": "custom",
+      "group": "Departments"
+    },
+    {
+      "id": "links",
+      "label": "Links and coupons",
+      "kind": "custom",
+      "group": "Departments"
+    },
+    {
+      "id": "team-targets",
+      "label": "Team targets",
+      "kind": "custom",
+      "group": "Targets"
+    },
+    {
+      "id": "planner",
+      "label": "Growth planner",
+      "kind": "custom",
+      "group": "Targets"
     },
     {
       "id": "testing",
@@ -2046,6 +2443,20 @@
       "kind": "module",
       "module": "deliveries",
       "group": "Settings"
+    },
+    {
+      "id": "slack-notices",
+      "label": "Slack notices",
+      "kind": "module",
+      "module": "alert-messages",
+      "group": "Settings"
+    },
+    {
+      "id": "jobs",
+      "label": "Jobs",
+      "kind": "custom",
+      "group": "Settings",
+      "admin": true
     }
   ],
   "subscribe": [
@@ -2087,6 +2498,26 @@
       "module": "deliveries",
       "set": {
         "status": "$values.status",
+        "error": "$values.error"
+      }
+    },
+    {
+      "on": "communications.slack-messages.updated",
+      "when": [
+        {
+          "field": "status",
+          "op": "in",
+          "value": [
+            "sent",
+            "failed"
+          ]
+        }
+      ],
+      "action": "update",
+      "module": "alert-messages",
+      "set": {
+        "status": "$values.status",
+        "sentAt": "$values.sentAt",
         "error": "$values.error"
       }
     },

@@ -1,7 +1,7 @@
 /**
  * Where a person is signed in. Every browser and every sign-in of the mobile app has a session of its own, and ending
  * one ends it here at once. The organization portals check a token of their own (platform/sso.ts, 12 hours at most)
- * that carries the session's id, so they hear of it with `superadmin.sessions.revoked`:
+ * that carries the session's id, so they hear of it (and refuse it from then on) with `superadmin.sessions.revoked`:
  *
  *   { user, email, session: id | null (all of them), except: id | null, before: seconds }
  */

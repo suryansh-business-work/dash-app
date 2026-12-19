@@ -30,7 +30,7 @@ describe('Alerts', () => {
     expect(screen.getByText('There is no earlier figure to compare with.')).toBeInTheDocument();
     expect(screen.getByText('Paused')).toBeInTheDocument();
     await userEvent.click(screen.getAllByRole('button', { name: 'Check now' })[0]!);
-    expect(await screen.findByText('Big day tripped and its recipients were mailed.')).toBeInTheDocument();
+    expect(await screen.findByText('Big day tripped and its recipients were told.')).toBeInTheDocument();
     expect(api.to(`GET ${API}/alerts/state`).length).toBeGreaterThan(1);
   });
 

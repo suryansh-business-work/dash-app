@@ -59,7 +59,7 @@ impl World {
         r
     }
 
-    async fn contract(&self) -> String {
+    pub(super) async fn contract(&self) -> String {
         let c = self
             .make(
                 "contracts",
@@ -77,7 +77,7 @@ impl World {
         v
     }
 
-    async fn answer(&self, token: &str, body: Value) -> (StatusCode, Value) {
+    pub(super) async fn answer(&self, token: &str, body: Value) -> (StatusCode, Value) {
         let from = [("x-real-ip", "203.0.113.7"), ("user-agent", "Browser 1")];
         self.h
             .call_with(
@@ -103,7 +103,7 @@ impl World {
     }
 
     /// The newest request sent to `email`.
-    async fn request(&self, email: &str) -> RecordView {
+    pub(super) async fn request(&self, email: &str) -> RecordView {
         let mut all = self.all("signature-requests").await;
         all.retain(|r| r.values["signerEmail"] == email);
         all.sort_by(|a, b| a.created_at.cmp(&b.created_at));
@@ -111,7 +111,7 @@ impl World {
     }
 }
 
-fn signed_answer(fingerprint: &Value) -> Value {
+pub(super) fn signed_answer(fingerprint: &Value) -> Value {
     json!({
         "action": "sign", "fullName": "Asha Rao", "designation": "Director", "initials": "AR",
         "method": "type", "image": PNG, "agree": true, "fingerprint": fingerprint,

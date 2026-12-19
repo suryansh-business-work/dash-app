@@ -1,11 +1,12 @@
-import { zodResolver } from '@hookform/resolvers/zod';
 import { useState, type FormEvent } from 'react';
-import { useForm, type DefaultValues, type FieldValues, type Path, type Resolver } from 'react-hook-form';
+import { useForm, type DefaultValues, type FieldValues, type Path } from 'react-hook-form';
+import type { AnyObjectSchema } from 'yup';
+import { checkWith } from '../../forms/check.ts';
 import { submitError } from '../login/submitError.ts';
 
-/** A form that checks with the server's own schema, and shows its answer on the fields or above the buttons. */
-export function useAccountForm<T extends FieldValues>(schema: Parameters<typeof zodResolver>[0], defaultValues: DefaultValues<T>, send: (values: T) => Promise<unknown>) {
-  const form = useForm<T>({ resolver: zodResolver(schema as never) as unknown as Resolver<T>, defaultValues });
+/** A form with the server's rules (src/forms), which shows the server's answer on the fields or above the buttons. */
+export function useAccountForm<T extends FieldValues>(schema: AnyObjectSchema, defaultValues: DefaultValues<T>, send: (values: T) => Promise<unknown>) {
+  const form = useForm<T>({ resolver: checkWith<T>(schema), defaultValues });
   const [problem, setProblem] = useState<string | null>(null);
   const busy = form.formState.isSubmitting;
   const run = form.handleSubmit(async (values) => {
@@ -13,7 +14,8 @@ export function useAccountForm<T extends FieldValues>(schema: Parameters<typeof 
     try {
       await send(values);
     } catch (error) {
-      submitError(error, Object.keys(defaultValues) as Array<Path<T>>, form.setError, setProblem);
+      // In the order of the page, and only fields that are on it: a message for another one shows above the buttons.
+      submitError(error, [...form.control._names.mount] as Array<Path<T>>, form.setError, setProblem);
     }
   });
   const errorOf = (name: Path<T>): string | undefined => form.getFieldState(name, form.formState).error?.message;

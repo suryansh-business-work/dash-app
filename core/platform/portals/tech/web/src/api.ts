@@ -147,10 +147,11 @@ export const liftBlock = (org: string, clientId: string) => request<{ client: Po
 
 export type RateLimitSettings = { enabled: boolean; monitorOnly: boolean; exemptRoles: string[]; allowIps: string; blockIps: string; defaultMessage: string; headers: boolean; logBlocks: boolean; logDays: number; alertAfter: number; portals: boolean };
 export type AuthSettings = { jwtExpiresIn: string | null; jwtNoExpiry: boolean };
-export type DeletionSettings = { retentionDays: number; places: string[]; autoComplete: boolean };
+export type DeletionSettings = { retentionDays: number; places: string[]; autoComplete: boolean; pageTitle: string; pageIntro: string };
 export type SignInSettings = { keepDays: number; logDays: number; exceptionHours: number };
 export type BackupSettings = { enabled: boolean; frequency: 'daily' | 'weekly'; timeOfDay: string; weekday: number; keepLast: number; utcOffset: string };
-export type StatusPageSettings = { title: string; intro: string; acceptReports: boolean };
+export type StatusPageSettings = { title: string; intro: string; acceptReports: boolean; acceptSubscribers: boolean };
+export type ReleaseSettings = { recipients: string[]; auto: boolean };
 export type Settings = {
   'rate-limits': RateLimitSettings;
   authentication: AuthSettings;
@@ -158,6 +159,7 @@ export type Settings = {
   'sign-ins': SignInSettings;
   backups: BackupSettings;
   'status-page': StatusPageSettings;
+  releases: ReleaseSettings;
 };
 /** The sections the person may see: an organization gets its own, the platform team all of them. */
 export type SettingsAnswer = { settings: Partial<Settings>; canManage: boolean };
@@ -179,9 +181,21 @@ export type Line = { id: string; what: string; by: string; at: string };
 export type DeletionRow = PortalRecord & { daysRemaining: number | null };
 export type Deletions = { items: DeletionRow[]; retentionDays: number; autoComplete: boolean; canManage: boolean };
 export type Place = { name: string; done: boolean; by: string | null; at: string | null };
-export type DeletionDetail = { request: DeletionRow; places: Place[]; traces: Array<{ what: string; count: number }>; history: Line[]; canManage: boolean };
+/** What other portals said they keep about somebody: how many records of one list, and how many of them are in its bin. */
+export type Holding = { portal: string; list: string; count: number; deleted: number; url: string | null };
+export type DeletionDetail = {
+  request: DeletionRow;
+  places: Place[];
+  traces: Array<{ what: string; count: number }>;
+  elsewhere: { since: string | null; items: Holding[] };
+  /** What no portal can remove. */
+  stays: string[];
+  history: Line[];
+  canManage: boolean;
+};
 export const deletionsPath = (org: string) => at(org, '/deletions');
 export const deletionPath = (org: string, requestId: string) => `${deletionsPath(org)}/${id(requestId)}`;
+export const deletionPagePath = (org: string) => `${deletionsPath(org)}/page`;
 export const requestDeletion = (org: string, body: { email: string; name: string; reason: string; channel: string }) =>
   request<{ request: PortalRecord }>(deletionsPath(org), { method: 'POST', body });
 export type DeletionStep = 'complete' | 'reject' | 'cancel' | 'schedule';
@@ -378,6 +392,7 @@ export type PublicStatus = {
   title: string;
   intro: string;
   acceptReports: boolean;
+  acceptSubscribers: boolean;
   overall: string;
   checkedAt: string | null;
   services: PageService[];
@@ -385,10 +400,21 @@ export type PublicStatus = {
   past: PageIncident[];
   maintenance: Array<{ title: string; details: string | null; services: string[] | null; startsAt: string; endsAt: string; status: string }>;
 };
-export type StatusDesk = { link: { url: string; createdAt: string } | null; page: PublicStatus; open: Array<{ incident: PortalRecord; updates: Update[] }>; quiet: number; canManage: boolean };
+/** Where a public page is online. */
+export type PageLink = { url: string; createdAt: string };
+export type StatusDesk = { link: PageLink | null; subscribers: number; page: PublicStatus; open: Array<{ incident: PortalRecord; updates: Update[] }>; quiet: number; canManage: boolean };
 export const statusPath = (org: string) => at(org, '/status');
-export const publishStatus = (org: string) => request<unknown>(at(org, '/status/link'), { method: 'POST' });
-export const withdrawStatus = (org: string) => request<null>(at(org, '/status/link'), { method: 'DELETE' });
+export const statusLinkPath = (org: string) => at(org, '/status/link');
+/** Puts a public page online at a new address, or takes it offline. */
+export const publishPage = (path: string) => request<unknown>(path, { method: 'POST' });
+export const withdrawPage = (path: string) => request<null>(path, { method: 'DELETE' });
+
+export type Subscriber = { id: string; email: string; confirmed: boolean; askedAt: string };
+export const subscribersPath = (org: string) => at(org, '/status/subscribers');
+export const removeSubscriber = (org: string, who: string) => request<null>(`${subscribersPath(org)}/${id(who)}`, { method: 'DELETE' });
+/** An email Tech asked Communications to send, and how that went. */
+export type Mail = { id: string; to: string; subject: string; status: string; error: string | null; by: string; at: string };
+export const incidentMailsPath = (org: string, incidentId: string) => at(org, `/status/mails/${id(incidentId)}`);
 
 type Certificate = { issuer: string | null; validTo: string; daysLeft: number };
 export type MonitorState = {
@@ -475,6 +501,8 @@ export type PortalHealthRow = {
   ms: number;
   state: string;
   error: string | null;
+  /** "maintenance" or "coming-soon" while it is closed. */
+  mode?: string | null;
   database?: string | null;
   events?: string | null;
   cache?: { status: string; hits?: number; misses?: number } | null;
@@ -486,3 +514,60 @@ export const failuresPath = (org: string, hours: number, of: 'page' | 'operation
 
 export type PlanRow = { key: string; name: string; does: string; changes: string[] };
 export const previewImport = (org: string, file: unknown) => request<{ plan: PlanRow[] }>(`${flagsPath(org)}/import?preview=true`, { method: 'POST', body: file });
+
+// ---- The portals that are closed for a while ----
+
+export type PortalMode = { portal: string; name: string; mode: string; message: string; startsAt?: string | null; endsAt?: string | null; by?: string; at?: string | null; now: boolean };
+export const modesPath = (org: string) => at(org, '/portal-modes');
+export const saveMode = (org: string, portal: string, body: object) => request<unknown>(`${modesPath(org)}/${id(portal)}`, { method: 'PUT', body });
+
+// ---- The code before the server's keys ----
+
+export type Unlock = { on: boolean; openUntil: string | null; minutes: number; history: Line[] };
+export const unlockPath = (org: string) => `${secretsPath(org)}/unlock`;
+export const askUnlockCode = (org: string) => request<{ ask: string; minutes: number }>(`${unlockPath(org)}/code`, { method: 'POST' });
+export const unlock = (org: string, body: { ask: string; code: string; on?: boolean }) => request<unknown>(unlockPath(org), { method: 'POST', body });
+
+// ---- What goes wrong inside DashApp itself ----
+
+export type OwnErrors = {
+  total: number;
+  days: Array<{ day: string; count: number }>;
+  portals: Array<{ name: string; page: number; server: number }>;
+  top: Array<{ id: string; portal: string; side: string; name: string; message: string; page: string; release: string; count: number; last: string }>;
+};
+export const ownErrorsPath = (org: string, span: number) => at(org, `/runtime/own?days=${span}`);
+
+// ---- Apps in stores ----
+
+export type StoreApp = { id: string; name: string; platform: string; identifier: string; storeUrl: string | null; minimumVersion: string | null; notice: string };
+export type AppRelease = { id: string; version: string; number: number; track: string; state: string; percent: number; notes: string; why: string; by: string; at: string; changedAt: string };
+export type AppRow = StoreApp & { latest: string | null; devices: number; outdated: number; running: AppRelease | null };
+export type AppBuild = {
+  id: string; version: string; number: number; environment: string; status: string; by: string; at: string;
+  identifier: string | null; commit: string | null; url: string | null; signingExpires: string | null; notes: string | null;
+};
+export type Installs = {
+  days: number; devices: number; outdated: number; blocked: number; noticed: number; latest: string | null;
+  versions: Array<{ version: string; count: number; update: string }>;
+  systems: Array<{ name: string; count: number }>;
+};
+export type AppDetail = { app: StoreApp; installs: Installs; builds: AppBuild[]; releases: AppRelease[]; history: Line[]; canManage: boolean };
+export type Plan = { build: string; track: string; notes: string };
+export type Checked = { verdict: string; checks: Array<{ key: string; label: string; state: string; detail: string }> };
+export const appsPath = (org: string) => at(org, '/apps');
+export const appPath = (org: string, app: string) => `${appsPath(org)}/${id(app)}`;
+export const saveApp = (org: string, app: string | null, body: object) => request<{ app: StoreApp }>(app ? appPath(org, app) : appsPath(org), { method: app ? 'PUT' : 'POST', body });
+export const removeApp = (org: string, app: string) => request<null>(appPath(org, app), { method: 'DELETE' });
+export const addBuild = (org: string, app: string, body: object) => request<unknown>(`${appPath(org, app)}/builds`, { method: 'POST', body });
+export const checkRelease = (org: string, app: string, body: Plan) => request<Checked>(`${appPath(org, app)}/check`, { method: 'POST', body });
+export const startRelease = (org: string, app: string, body: Plan & { accept: boolean; confirm: string }) => request<unknown>(`${appPath(org, app)}/releases`, { method: 'POST', body });
+export const moveRelease = (org: string, app: string, release: string, body: object) => request<unknown>(`${appPath(org, app)}/releases/${id(release)}`, { method: 'PUT', body });
+
+// ---- Release notes by email ----
+
+export type ReleaseNotes = { release: PortalRecord; recipients: string[]; mails: Mail[]; canManage: boolean };
+export type NotesDraft = { notes: string; by: string; why?: string };
+export const notesPath = (org: string, release: string) => at(org, `/releases/${id(release)}/notes`);
+export const draftNotes = (org: string, release: string, body: { commits: string; ai: boolean }) => request<NotesDraft>(`${notesPath(org, release)}/draft`, { method: 'POST', body });
+export const sendNotes = (org: string, release: string, body: object) => request<{ sent: number }>(`${notesPath(org, release)}/send`, { method: 'POST', body });

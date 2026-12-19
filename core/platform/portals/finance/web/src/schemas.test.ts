@@ -134,6 +134,12 @@ describe('schemas', () => {
     const ask = { title: 'December', terms: '', periodStart: '', periodEnd: '', rows: [row] };
     expect(check(askSchema, ask).errors['rows.0.amount']).toBe('Enter an amount greater than 0.');
     expect(check(askSchema, { ...ask, rows: [{ ...row, breakdown: [{ label: 'Clay', amount: '-100' }] }] }).ok).toBe(true);
+    const split = (more: object) => check(askSchema, { ...ask, rows: [{ ...row, amount: '85', ...more }] }).errors['rows.0.gross'];
+    expect(split({ gross: '100', commission: '10', tax: '5' })).toBeUndefined();
+    expect(split({ gross: '100', commission: '10' })).toBe('This, less commission and tax, is not the amount.');
+    expect(split({ tax: '5' })).toBe('Enter what was earned before commission and tax.');
+    expect(split({ gross: '90', amount: '', breakdown: [{ label: 'Work', amount: '80' }, { label: 'Travel', amount: '10' }] })).toBeUndefined();
+    expect(split({ gross: '90', amount: '' })).toBeUndefined();
     expect(check(askSchema, { ...ask, periodStart: '2026-12-02', periodEnd: '2026-12-01' }).errors.periodEnd).toBe('The end is before the start.');
     expect(check(askSchema, { ...ask, periodStart: '2026-12-02', rows: [{ ...row, amount: '5' }] }).ok).toBe(true);
   });

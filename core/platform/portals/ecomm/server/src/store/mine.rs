@@ -2,9 +2,10 @@
 //! address and contact details covered. What changes something (cancelling, sending back, reviewing) needs the key the
 //! browser got at the checkout, both the email and the phone number, or the account the order belongs to.
 
-use super::{Answer, FORMS, opened, read, robot, shopper};
+use super::{Answer, FORMS, PHOTOS, opened, read, robot, shopper};
 use crate::accounts;
 use crate::money;
+use crate::notices::SHOPPER;
 use crate::orders::{self, Detail, steps};
 use crate::parcels;
 use crate::products;
@@ -19,8 +20,10 @@ use axum::http::HeaderMap;
 use futures::TryStreamExt;
 use mongodb::bson::{Bson, Document, doc};
 use portal_engine::error::{ApiError, ApiResult};
+use portal_engine::files;
 use portal_engine::http::AppState;
 use portal_engine::links::token_hash;
+use portal_engine::media::IMAGE_TYPES;
 use portal_engine::records::Records;
 use serde::Deserialize;
 use serde_json::{Map, Value, json};
@@ -181,17 +184,19 @@ async fn view(
         .collect();
     let couriers = records.choices(org, orders::MODULE, "courier");
     let courier = couriers.iter().find(|(k, _)| k == s(v, "courier"));
-    let (parcel, free) = parcels::for_shopper(records, org, &o).await?;
+    let sending = parcels::for_shopper(records, org, &o).await?;
+    let free = sending.free;
     let due = d.due(status == "cancelled");
     let cod = yes(v, "payOnDelivery");
     let note = (due > 0 && !cod && settings.page.pay_later).then_some(&settings.page.pay_note);
-    let returns: Vec<Value> = sent
-        .iter()
-        .map(|r| {
-            let r = r.values();
-            json!({ "number": r["number"], "status": r["status"], "items": r["items"], "refundAmount": r["refundAmount"] })
-        })
-        .collect();
+    let mut returns = Vec::new();
+    for r in &sent {
+        let fetched = parcels::back::for_shopper(records, org, r.id()).await?;
+        let r = r.values();
+        returns.push(json!({
+            "number": r["number"], "status": r["status"], "items": r["items"], "refundAmount": r["refundAmount"], "parcel": fetched,
+        }));
+    }
     let mut out = json!({
         "number": v["number"], "status": status, "paymentStatus": v["paymentStatus"], "placedAt": o.view.created_at,
         "lines": lines, "events": events, "full": full,
@@ -201,7 +206,7 @@ async fn view(
         "due": money::major(due), "creditUsed": money::major(d.credit_used), "payOnDelivery": cod, "payNote": note,
         // Money can become store credit when there is a customer to have it.
         "toCredit": full && opt(v, "customer").is_some(), "test": d.test,
-        "courier": courier.map(|(_, label)| label), "parcel": parcel,
+        "courier": courier.map(|(_, label)| label), "parcel": sending.first, "parcels": sending.all,
         "trackingNumber": v["trackingNumber"], "trackingUrl": v["trackingUrl"],
         "email": covered(email), "city": d.delivery.city,
         "canCancel": full && free && settings.page.may_cancel, "canReturn": full && back,
@@ -231,6 +236,30 @@ pub async fn find(
 }
 
 #[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Asked {
+    proof: Proof,
+}
+
+/// The invoice of an order, to print or keep.
+pub async fn invoice(
+    State(st): State<AppState>,
+    Path(org): Path<String>,
+    h: HeaderMap,
+    Json(body): Json<Value>,
+) -> Answer {
+    let settings = opened(&st, &h, &org, FORMS).await?;
+    let f: Asked = read(body)?;
+    let records = &st.records;
+    let who = accounts::signed_in(records, &org, &settings, &h).await?;
+    let (o, _) = owned(records, &org, &f.proof, who.as_ref()).await?;
+    if s(o.values(), "status") == "cancelled" {
+        return Err(conflict("A cancelled order has no invoice."));
+    }
+    Ok(Json(orders::invoice(&o, &settings)?))
+}
+
+#[derive(Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 struct CancelForm {
     proof: Proof,
@@ -249,8 +278,8 @@ pub async fn cancel(
     let records = &st.records;
     let who = accounts::signed_in(records, &org, &settings, &h).await?;
     let (o, _) = owned(records, &org, &f.proof, who.as_ref()).await?;
-    let (_, free) = parcels::for_shopper(records, &org, &o).await?;
-    if !free || !settings.page.may_cancel {
+    let sending = parcels::for_shopper(records, &org, &o).await?;
+    if !sending.free || !settings.page.may_cancel {
         return Err(conflict(
             "This order can no longer be cancelled here. Please write to the shop.",
         ));
@@ -284,6 +313,64 @@ struct ReturnForm {
     /// Store credit instead of the money.
     #[serde(default)]
     to_credit: bool,
+    /// Ids that `photo` answered.
+    #[serde(default)]
+    photos: Vec<String>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct PhotoForm {
+    proof: Proof,
+    /// The picture in base64.
+    photo: String,
+}
+
+/// The bytes that `text` says in base64.
+fn decoded(text: &str) -> Option<Vec<u8>> {
+    let (mut out, mut bits, mut count) = (Vec::new(), 0u32, 0);
+    for c in text.trim_end_matches('=').bytes() {
+        let value = match c {
+            b'A'..=b'Z' => c - b'A',
+            b'a'..=b'z' => c - b'a' + 26,
+            b'0'..=b'9' => c - b'0' + 52,
+            b'+' => 62,
+            b'/' => 63,
+            _ => return None,
+        };
+        bits = (bits << 6 | u32::from(value)) & 0xff_ffff;
+        count += 6;
+        if count >= 8 {
+            count -= 8;
+            out.push((bits >> count & 0xff) as u8);
+        }
+    }
+    Some(out)
+}
+
+/// Keeps a photo for a return that is asked for next; one that no return takes is gone after a day.
+pub async fn photo(
+    State(st): State<AppState>,
+    Path(org): Path<String>,
+    h: HeaderMap,
+    Json(body): Json<Value>,
+) -> Answer {
+    let settings = opened(&st, &h, &org, PHOTOS).await?;
+    let f: PhotoForm = read(body)?;
+    let records = &st.records;
+    let who = accounts::signed_in(records, &org, &settings, &h).await?;
+    let (o, _) = owned(records, &org, &f.proof, who.as_ref()).await?;
+    let picture = decoded(&f.photo).unwrap_or_default();
+    let mime = files::sniff(&picture, "").filter(|m| IMAGE_TYPES.contains(m));
+    let mime = mime.ok_or_else(|| bad_field("photos", "Choose a picture."))?;
+    let name = photo_name(&o);
+    let kept = files::save(records, &org, SHOPPER, &name, mime, &picture).await?;
+    Ok(Json(json!({ "id": kept.id })))
+}
+
+/// What a photo is called: it says the order, so that no return takes one of another order.
+fn photo_name(o: &Stored) -> String {
+    format!("Return of {}", s(o.values(), "number"))
 }
 
 pub async fn send_back(
@@ -297,6 +384,10 @@ pub async fn send_back(
     let records = &st.records;
     let who = accounts::signed_in(records, &org, &settings, &h).await?;
     let (o, _) = owned(records, &org, &f.proof, who.as_ref()).await?;
+    let theirs = files::lookup(&records.db, &org, &f.photos).await?;
+    if theirs.values().any(|p| p.name != photo_name(&o)) {
+        return Err(bad_field("photos", "Choose the photos once more."));
+    }
     let input = returns::Input {
         order: o.id().to_owned(),
         lines: f.lines,
@@ -304,6 +395,7 @@ pub async fn send_back(
         comments: f.comments,
         late: false,
         to_credit: f.to_credit && opt(o.values(), "customer").is_some(),
+        photos: f.photos,
     };
     returns::open(records, &org, &input, false, &shopper()).await?;
     Ok(Json(
@@ -378,5 +470,19 @@ mod tests {
         assert!(!same_phone("", ""));
         assert_eq!(covered("asha@example.com"), "a***@example.com");
         assert_eq!(covered(""), "");
+    }
+
+    #[test]
+    fn reads_base64() {
+        for (text, said) in [
+            ("", ""),
+            ("Zg==", "f"),
+            ("Zm8=", "fo"),
+            ("Zm9vYmFy", "foobar"),
+        ] {
+            assert_eq!(decoded(text).unwrap(), said.as_bytes());
+        }
+        assert_eq!(decoded("+/+/").unwrap(), [0xfb, 0xff, 0xbf]);
+        assert!(decoded("data:image/png").is_none());
     }
 }

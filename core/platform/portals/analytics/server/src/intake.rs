@@ -4,6 +4,7 @@
 use crate::health::{self, Left, Tally};
 use crate::history;
 use crate::ingest;
+use crate::known;
 use crate::routes::{KEY_PREFIX, hash_key};
 use crate::store::{self, KEYS};
 use crate::visit;
@@ -15,7 +16,7 @@ use mongodb::bson::{Bson, DateTime, doc};
 use portal_engine::error::{ApiError, ApiResult};
 use portal_engine::http::AppState;
 use portal_engine::ratelimit::{Limit, client_ip};
-use serde_json::{Value, json};
+use serde_json::{Map, Value, json};
 use std::collections::HashSet;
 
 /// The header an ingestion key travels in.
@@ -51,17 +52,46 @@ fn answer(accepted: usize, duplicates: usize, dropped: usize) -> Response {
     (StatusCode::ACCEPTED, Json(body)).into_response()
 }
 
-pub async fn ingest_batch(
-    State(state): State<AppState>,
-    headers: HeaderMap,
-    Json(body): Json<Value>,
-) -> ApiResult<Response> {
+/// The source a request's key stands for.
+pub struct Sender {
+    pub org: String,
+    pub source: String,
+    /// The source's record.
+    pub values: Map<String, Value>,
+    key_id: String,
+    /// The site the request came from.
+    site: String,
+    /// The domain the key is for, when the request came from another one.
+    foreign: Option<String>,
+}
+
+impl Sender {
+    fn told(&self, k: &str) -> &str {
+        self.values
+            .get(k)
+            .and_then(Value::as_str)
+            .unwrap_or_default()
+    }
+
+    /// A browser names the site it is on. The key is in that site's page for anyone to copy, so it works nowhere else.
+    pub fn at_home(&self) -> ApiResult<()> {
+        match &self.foreign {
+            None => Ok(()),
+            Some(domain) => Err(ApiError::forbidden(format!(
+                "This key is for {domain}: events from another website are not taken."
+            ))),
+        }
+    }
+}
+
+/// Who the key in the request's header belongs to; a refusal for one that is not valid.
+pub async fn source_of(state: &AppState, headers: &HeaderMap) -> ApiResult<Sender> {
     let db = &state.records.db;
-    let ip = client_ip(&headers);
+    let ip = client_ip(headers);
     state
         .limiter
         .check("analytics-knock", ip.as_deref(), "", KNOCK_LIMIT)?;
-    let key = header(&headers, KEY_HEADER);
+    let key = header(headers, KEY_HEADER);
     if !key.starts_with(KEY_PREFIX) {
         return Err(ApiError::new(
             StatusCode::UNAUTHORIZED,
@@ -84,33 +114,43 @@ pub async fn ingest_batch(
         .await?
         .filter(|s| s.deleted_at.is_none())
         .ok_or_else(|| ApiError::forbidden("The source of this key was deleted."))?;
-    let told = |k: &str| {
-        live.values
-            .get(k)
-            .and_then(Value::as_str)
-            .unwrap_or_default()
+    let mut sender = Sender {
+        org: org.to_owned(),
+        source: source.to_owned(),
+        key_id: store::s(&found, "_id"),
+        site: String::new(),
+        foreign: None,
+        values: live.values,
     };
+    let origin = header(headers, "origin");
+    sender.site = visit::host_of(origin);
+    if !origin.is_empty() && matches!(sender.told("kind"), "website" | "web-app") {
+        let domain = visit::domain_of(sender.told("domain"));
+        sender.foreign =
+            (!domain.is_empty() && !visit::within(&sender.site, &domain)).then_some(domain);
+    }
+    Ok(sender)
+}
+
+pub async fn ingest_batch(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Json(body): Json<Value>,
+) -> ApiResult<Response> {
+    let db = &state.records.db;
+    let from = source_of(&state, &headers).await?;
+    let (org, source) = (from.org.as_str(), from.source.as_str());
     let now = store::now();
-    if told("status") == "paused" {
+    if from.told("status") == "paused" {
         health::refused(db, org, source, now, "paused").await;
         return Err(ApiError::forbidden(
             "This source is paused: its events are not taken.",
         ));
     }
-    // A browser names the site it is on. The key is in that site's page for anyone to copy, so it works nowhere else.
-    let origin = header(&headers, "origin");
-    let domain = if matches!(told("kind"), "website" | "web-app") {
-        visit::domain_of(told("domain"))
-    } else {
-        String::new()
-    };
-    let site = visit::host_of(origin);
-    if !origin.is_empty() && !domain.is_empty() && !visit::within(&site, &domain) {
+    if from.foreign.is_some() {
         health::refused(db, org, source, now, "domain").await;
-        return Err(ApiError::forbidden(format!(
-            "This key is for {domain}: events from another website are not taken."
-        )));
     }
+    from.at_home()?;
 
     let batch = match ingest::parse_batch(&body) {
         Ok(b) => b,
@@ -148,11 +188,17 @@ pub async fn ingest_batch(
         why.is_none()
     });
     let fresh = store::store_events(db, org, source, &docs).await?;
-    let from = visit::read(batch.context.as_ref(), agent, &site);
-    store::roll_up(db, org, source, &ingest::session_deltas(&fresh), &from).await?;
+    let came = visit::read(batch.context.as_ref(), agent, &from.site);
+    store::roll_up(db, org, source, &ingest::session_deltas(&fresh), &came).await?;
+    if let (Some(user), Some(who)) = (&batch.user_id, &batch.person)
+        && plan.settings.keep_names
+        && docs.iter().any(|e| e.user_id.as_ref() == Some(user))
+    {
+        known::keep(db, org, user, who).await?;
+    }
     store::coll(db, KEYS)
         .update_one(
-            doc! { "_id": found.get_str("_id").unwrap_or_default() },
+            doc! { "_id": &from.key_id },
             doc! { "$set": { "lastUsedAt": DateTime::now() } },
         )
         .await?;

@@ -1,5 +1,5 @@
 /** The shopper's account: signing in with a code from an email, and their orders, returns, addresses, store credit, friends and details. */
-import { ApiError, Card, Empty, formatDate, formatDateTime, FormDialog, Loading, notifySuccess, StatusChip, useApi, useConfirm } from '@dashapp/platform-ui';
+import { Card, Empty, formatDate, formatDateTime, FormDialog, Loading, notifySuccess, StatusChip, useConfirm } from '@dashapp/platform-ui';
 import Alert from '@mui/material/Alert';
 import Box from '@mui/material/Box';
 import Button from '@mui/material/Button';
@@ -10,14 +10,17 @@ import Tab from '@mui/material/Tab';
 import Tabs from '@mui/material/Tabs';
 import TextField from '@mui/material/TextField';
 import Typography from '@mui/material/Typography';
-import { useEffect, useState, type ReactNode } from 'react';
+import { useState, type ReactNode } from 'react';
+import { flushSync } from 'react-dom';
 import { Link as RouterLink, useLocation, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { NO_ADDRESS, type SavedAddress } from '../api.ts';
 import { act, AddressFields, AddressText, Field, Row, Toggle, type Errors } from '../common.tsx';
 import { CREDIT_LABELS, toneOf } from '../labels.ts';
 import { post, useStore, type Account, type MyCredit, type MyOrders, type MyReturns } from './api.ts';
-import { Filled, useForm } from './forms.tsx';
-import { Nothing, Shown, Title, To, useTitle } from './parts.tsx';
+import { Filled, useForm, useMine } from './forms.tsx';
+import { useTitle } from './head.ts';
+import { Nothing, Shown, Title, To } from './parts.tsx';
+import { MySubscriptions } from './Subscriptions.tsx';
 import { RETURNS, STATUS } from './TrackPage.tsx';
 
 type Mine = { account: Account };
@@ -36,7 +39,7 @@ function SignIn() {
   const [ticket, setTicket] = useState('');
   const [code, setCode] = useState('');
   const form = useForm();
-  useTitle('Sign in');
+  useTitle('Sign in', { hidden: true });
   const ask = async () => setTicket((await post<{ ticket: string }>(`${api}/account/code`, { email })).ticket);
   const verify = async () => {
     const { account } = await post<Mine>(`${api}/account/verify`, { ticket, code, name, referral: friend });
@@ -68,15 +71,6 @@ function SignIn() {
       <To to="/track">Look for one order without signing in</To>
     </Stack>
   );
-}
-
-/** Something of the account; whoever is not signed in any more sees the sign-in again. */
-function useMine<T>(path: string) {
-  const { api, setAccount } = useStore();
-  const state = useApi<T>(`${api}/account/${path}`);
-  const ended = state.error instanceof ApiError && state.error.status === 401;
-  useEffect(() => { if (ended) setAccount(null); }, [ended]);
-  return state;
 }
 
 /** A page of a list with the ways to the others. */
@@ -272,7 +266,7 @@ function Friends({ of }: Readonly<{ of: NonNullable<Account['referral']> }>) {
 }
 
 function Details({ account }: Readonly<{ account: Account }>) {
-  const { api, setAccount } = useStore();
+  const { api, setAccount, emptyBag } = useStore();
   const [me, setMe] = useState({ name: account.name, phone: account.phone ?? '', marketing: account.marketing });
   const form = useForm();
   const save = form.submit(async () => {
@@ -281,7 +275,9 @@ function Details({ account }: Readonly<{ account: Account }>) {
   });
   const leave = (everywhere: boolean) => void act(async () => {
     await post(`${api}/account/sign-out`, { everywhere });
-    setAccount(null);
+    // First nobody is signed in, then the cart empties: otherwise the account's would too.
+    flushSync(() => setAccount(null));
+    emptyBag();
   }, 'You are signed out.');
   return (
     <Stack spacing={2} sx={{ maxWidth: 640 }}>
@@ -308,12 +304,13 @@ function Details({ account }: Readonly<{ account: Account }>) {
 }
 
 function Mine({ account }: Readonly<{ account: Account }>) {
-  const { money } = useStore();
+  const { facts, money } = useStore();
   const part = useParams().part ?? 'orders';
-  useTitle('Your account');
+  useTitle('Your account', { hidden: true });
   const parts: Array<[string, string, ReactNode]> = [
     ['orders', 'Orders', <Orders key="orders" />],
     ['returns', 'Returns', <Returns key="returns" />],
+    ...(facts.subscriptionsOn ? [['subscriptions', 'Subscriptions', <MySubscriptions key="subscriptions" />] as [string, string, ReactNode]] : []),
     ['addresses', 'Addresses', <Addresses key="addresses" account={account} />],
     ['credit', 'Store credit', <Credit key="credit" account={account} />],
     ...(account.referral ? [['friends', 'Friends', <Friends key="friends" of={account.referral} />] as [string, string, ReactNode]] : []),

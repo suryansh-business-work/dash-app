@@ -26,7 +26,7 @@ import {
   type LeadSurveys, type Survey, type SurveyEntry,
 } from './tabsApi.ts';
 
-const SOURCE: Record<SurveyEntry['source'], string> = { MANUAL: 'Manual', LINK: 'Link', APP: 'App' };
+const SOURCE: Record<SurveyEntry['source'], string> = { MANUAL: 'Manual', LINK: 'Link', APP: 'App', OPEN: 'Open link' };
 const STATUS: Record<SurveyEntry['status'], { label: string; tone: Tone }> = {
   pending: { label: 'Waiting for answers', tone: 'info' },
   filled: { label: 'Filled', tone: 'good' },

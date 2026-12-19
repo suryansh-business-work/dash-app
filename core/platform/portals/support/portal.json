@@ -99,6 +99,7 @@
         { "key": "authorEmail", "label": "Email", "type": "email", "search": true },
         { "key": "role", "label": "Role", "type": "select", "required": true, "defaultValue": "agent", "list": true, "filter": true, "options": [{ "value": "customer", "label": "Customer" }, { "value": "agent", "label": "Agent" }, { "value": "note", "label": "Internal note" }, { "value": "system", "label": "System" }] },
         { "key": "body", "label": "Message", "type": "longtext", "required": true, "list": true, "search": true },
+        { "key": "bodyHtml", "label": "Message with formatting", "type": "longtext", "maxLength": 100000 },
         { "key": "attachments", "label": "Attachments", "type": "file", "multiple": true }
       ]
     },
@@ -218,6 +219,27 @@
         { "key": "key", "label": "Key", "type": "text", "required": true, "list": true, "search": true, "pattern": "^[a-z0-9]+(-[a-z0-9]+)*$", "patternMessage": "Use lowercase letters, numbers and hyphens" },
         { "key": "sortOrder", "label": "Order", "type": "number", "defaultValue": 0, "list": true },
         { "key": "active", "label": "Active", "type": "boolean", "defaultValue": true, "list": true, "filter": true }
+      ]
+    },
+    {
+      "id": "learning-subtitles",
+      "name": "Learning subtitles",
+      "singular": "Subtitles",
+      "description": "What is said in a learning's video, with its times: one track per language.",
+      "titleField": "language",
+      "writes": "extension",
+      "defaultSort": { "field": "createdAt", "dir": "desc" },
+      "fields": [
+        { "key": "learning", "label": "Learning", "type": "ref", "module": "learnings", "required": true, "list": true, "filter": true },
+        { "key": "language", "label": "Language", "type": "text", "required": true, "list": true, "search": true },
+        { "key": "madeBy", "label": "Made by", "type": "select", "required": true, "defaultValue": "person", "list": true, "filter": true, "options": [
+          { "value": "person", "label": "A person" },
+          { "value": "translation", "label": "AI translation" },
+          { "value": "speech", "label": "Speech to text" }
+        ] },
+        { "key": "checked", "label": "Checked by a person", "type": "boolean", "list": true, "filter": true },
+        { "key": "videoUrl", "label": "Made for the video", "type": "url" },
+        { "key": "vtt", "label": "Subtitles", "type": "longtext", "required": true, "maxLength": 200000 }
       ]
     },
     {
@@ -396,6 +418,7 @@
         { "key": "acknowledgedAt", "label": "Taken at", "type": "datetime" },
         { "key": "resolvedBy", "label": "Resolved by", "type": "email" },
         { "key": "resolvedAt", "label": "Resolved at", "type": "datetime" },
+        { "key": "photos", "label": "Pictures", "type": "file", "multiple": true, "accept": ["image/*"], "maxSizeMb": 10 },
         { "key": "resolution", "label": "How it ended", "type": "longtext" },
         { "key": "ticket", "label": "Ticket", "type": "ref", "module": "tickets", "filter": true }
       ]
@@ -469,6 +492,7 @@
   ],
   "sections": [
     { "id": "overview", "label": "Overview", "kind": "overview" },
+    { "id": "dashboard", "label": "Dashboard", "kind": "custom" },
     { "id": "sos", "label": "Urgent alerts", "kind": "custom", "module": "sos-alerts", "group": "Queues" },
     { "id": "tickets", "label": "Tickets", "kind": "custom", "module": "tickets", "group": "Queues" },
     { "id": "callbacks", "label": "Callbacks", "kind": "custom", "module": "callbacks", "group": "Queues" },
@@ -482,6 +506,7 @@
     { "id": "faq-submissions", "label": "FAQ submissions", "kind": "custom", "module": "faq-submissions", "group": "Knowledge" },
     { "id": "learnings", "label": "Learnings", "kind": "custom", "module": "learnings", "group": "Learnings" },
     { "id": "learning-topics", "label": "Topics", "kind": "module", "module": "learning-topics", "group": "Learnings" },
+    { "id": "learning-subtitles", "label": "Subtitles", "kind": "module", "module": "learning-subtitles", "group": "Learnings" },
     { "id": "learning-insights", "label": "Insights", "kind": "custom", "module": "learning-activity", "group": "Learnings" },
     { "id": "mail-automation", "label": "Mail automation", "kind": "custom", "module": "mailboxes", "group": "Automation" },
     { "id": "outbox", "label": "Outgoing messages", "kind": "module", "module": "outbox", "group": "Automation" },

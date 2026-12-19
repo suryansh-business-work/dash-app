@@ -11,7 +11,7 @@ import ToggleButton from '@mui/material/ToggleButton';
 import ToggleButtonGroup from '@mui/material/ToggleButtonGroup';
 import Typography from '@mui/material/Typography';
 import { useCallback, useEffect, useState } from 'react';
-import { num, text, yes, type Order } from '../api.ts';
+import { num, parcelsOf, text, yes, type Order, type Parcel } from '../api.ts';
 import { AddressText, useShop } from '../common.tsx';
 import { Barcode } from '../print/Barcode.tsx';
 import { LABELS, PrintDialog } from '../print/PrintDialog.tsx';
@@ -21,27 +21,34 @@ import { Sheet, shopName } from './Invoice.tsx';
 const KINDS = { invoice: 'Invoices', slip: 'Packing slips', address: 'Address labels', manifest: 'Courier list' };
 type Kind = keyof typeof KINDS;
 
+/** One parcel of an order: most orders are one, those from several warehouses are more. */
+type Sent = { key: string; order: Order; parcel: Parcel; /** It is all of the order. */ whole: boolean };
+const sentOf = (order: Order): Sent[] => parcelsOf(order).map((parcel, _, all) => ({ key: `${order.record.id}-${parcel.n}`, order, parcel, whole: all.length === 1 }));
+
 /** What the courier takes at the door. */
-const toCollect = ({ record }: Order) => (yes(record, 'payOnDelivery') ? num(record, 'due') : 0);
-const awbOf = ({ record, parcel }: Order) => parcel.awb || text(record, 'trackingNumber');
+const toCollect = ({ order: { record }, parcel, whole }: Sent) => (yes(record, 'payOnDelivery') ? (whole ? num(record, 'due') : parcel.collect) : 0);
+const awbOf = ({ order, parcel, whole }: Sent) => parcel.awb || (whole ? text(order.record, 'trackingNumber') : '');
+const numberOf = ({ order, parcel, whole }: Sent) => (whole ? text(order.record, 'number') : parcel.number);
+const piecesOf = ({ order, parcel, whole }: Sent) => (whole ? num(order.record, 'units') : parcel.lines.reduce((all, l) => all + l.quantity, 0));
 const kilos = (grams: number) => `${Math.round(grams / 10) / 100} kg`;
 
 function useCourier() {
   const { label } = useChoices('orders', 'courier');
-  return ({ record, parcel }: Order) => parcel.courier || label(record.values.courier);
+  return ({ order, parcel }: Sent) => parcel.courier || label(order.record.values.courier);
 }
 
-function AddressLabel({ order }: Readonly<{ order: Order }>) {
-  const courier = useCourier()(order);
-  const { record, delivery, shop, parcel } = order;
-  const collect = toCollect(order);
-  const number = text(record, 'number');
+function AddressLabel({ sent }: Readonly<{ sent: Sent }>) {
+  const courier = useCourier()(sent);
+  const { order, parcel } = sent;
+  const { record, delivery, shop } = order;
+  const collect = toCollect(sent);
+  const number = numberOf(sent);
   return (
     <Box className="print-label" component="article" aria-label={`Address label ${number}`}>
       <Typography variant="caption">To</Typography>
       <AddressText value={{ ...delivery, name: delivery.name || text(record, 'customerName'), phone: delivery.phone || text(record, 'phone') }} />
       {collect > 0 && <Typography sx={{ fontWeight: 700, my: 0.5 }}>Collect {formatMoney(collect)}</Typography>}
-      <Barcode text={awbOf(order) || number} />
+      <Barcode text={awbOf(sent) || number} />
       <Typography variant="body2">{[courier, number, kilos(parcel.size.weight)].filter(Boolean).join(' · ')}</Typography>
       <Typography variant="caption" component="div" sx={{ whiteSpace: 'pre-line', overflowWrap: 'anywhere' }}>From {[shopName(order), shop.address, shop.phone].filter(Boolean).join(', ')}</Typography>
     </Box>
@@ -49,14 +56,14 @@ function AddressLabel({ order }: Readonly<{ order: Order }>) {
 }
 
 /** One courier's parcels, with a place to sign for them. */
-function Manifest({ courier, orders }: Readonly<{ courier: string; orders: Order[] }>) {
+function Manifest({ courier, parcels }: Readonly<{ courier: string; parcels: Sent[] }>) {
   const title = courier || 'No courier yet';
-  const sum = (of: (o: Order) => number) => orders.reduce((all, o) => all + of(o), 0);
+  const sum = (of: (s: Sent) => number) => parcels.reduce((all, s) => all + of(s), 0);
   return (
     <Stack className="print-sheet" component="article" aria-label={title} spacing={1.5}>
       <Box>
         <Typography variant="h2">{title}</Typography>
-        <Typography variant="body2">{shopName(orders[0]!)} · {formatDate(new Date().toISOString().slice(0, 10))} · {orders.length} {orders.length === 1 ? 'parcel' : 'parcels'}</Typography>
+        <Typography variant="body2">{shopName(parcels[0]!.order)} · {formatDate(new Date().toISOString().slice(0, 10))} · {parcels.length} {parcels.length === 1 ? 'parcel' : 'parcels'}</Typography>
       </Box>
       <ScrollBox label={title}>
         <Table size="small" aria-label={title}>
@@ -67,22 +74,22 @@ function Manifest({ courier, orders }: Readonly<{ courier: string; orders: Order
             </TableRow>
           </TableHead>
           <TableBody>
-            {orders.map((o) => (
-              <TableRow key={o.record.id}>
-                <TableCell>{text(o.record, 'number')}</TableCell>
-                <TableCell>{awbOf(o)}</TableCell>
-                <TableCell>{[text(o.record, 'customerName'), o.delivery.city, o.delivery.postalCode].filter(Boolean).join(', ')}</TableCell>
-                <TableCell align="right">{num(o.record, 'units')}</TableCell>
-                <TableCell align="right">{kilos(o.parcel.size.weight)}</TableCell>
-                <TableCell align="right">{toCollect(o) > 0 && formatMoney(toCollect(o))}</TableCell>
+            {parcels.map((s) => (
+              <TableRow key={s.key}>
+                <TableCell>{numberOf(s)}</TableCell>
+                <TableCell>{awbOf(s)}</TableCell>
+                <TableCell>{[text(s.order.record, 'customerName'), s.order.delivery.city, s.order.delivery.postalCode].filter(Boolean).join(', ')}</TableCell>
+                <TableCell align="right">{piecesOf(s)}</TableCell>
+                <TableCell align="right">{kilos(s.parcel.size.weight)}</TableCell>
+                <TableCell align="right">{toCollect(s) > 0 && formatMoney(toCollect(s))}</TableCell>
                 <TableCell sx={{ minWidth: 90 }} />
               </TableRow>
             ))}
             <TableRow sx={{ '& td': { fontWeight: 700 } }}>
               <TableCell colSpan={3}>Together</TableCell>
-              <TableCell align="right">{sum((o) => num(o.record, 'units'))}</TableCell>
-              <TableCell align="right">{kilos(sum((o) => o.parcel.size.weight))}</TableCell>
-              <TableCell align="right">{formatMoney(sum((o) => Math.round(toCollect(o) * 100)) / 100)}</TableCell>
+              <TableCell align="right">{sum(piecesOf)}</TableCell>
+              <TableCell align="right">{kilos(sum((s) => s.parcel.size.weight))}</TableCell>
+              <TableCell align="right">{formatMoney(sum((s) => Math.round(toCollect(s) * 100)) / 100)}</TableCell>
               <TableCell />
             </TableRow>
           </TableBody>
@@ -95,8 +102,9 @@ function Manifest({ courier, orders }: Readonly<{ courier: string; orders: Order
 
 function Pages({ orders, kind }: Readonly<{ orders: Order[]; kind: Kind }>) {
   const courierOf = useCourier();
-  if (kind === 'address') return <Box sx={{ ...LABELS, gridTemplateColumns: 'repeat(auto-fill, minmax(280px, 1fr))' }}>{orders.map((o) => <AddressLabel key={o.record.id} order={o} />)}</Box>;
-  if (kind === 'manifest') return [...new Set(orders.map(courierOf))].sort().map((courier) => <Manifest key={courier} courier={courier} orders={orders.filter((o) => courierOf(o) === courier)} />);
+  const parcels = orders.flatMap(sentOf);
+  if (kind === 'address') return <Box sx={{ ...LABELS, gridTemplateColumns: 'repeat(auto-fill, minmax(280px, 1fr))' }}>{parcels.map((s) => <AddressLabel key={s.key} sent={s} />)}</Box>;
+  if (kind === 'manifest') return [...new Set(parcels.map(courierOf))].sort().map((courier) => <Manifest key={courier} courier={courier} parcels={parcels.filter((s) => courierOf(s) === courier)} />);
   return orders.map((o) => <Sheet key={o.record.id} order={o} kind={kind} />);
 }
 

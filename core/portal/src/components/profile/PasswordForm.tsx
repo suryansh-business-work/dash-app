@@ -1,15 +1,17 @@
-import { zodResolver } from '@hookform/resolvers/zod';
 import { Alert, Button, Card, CardContent, Stack, TextField, Typography } from '@mui/material';
 import { useState } from 'react';
 import { useForm } from 'react-hook-form';
-import { passwordChangeSchema, type PasswordChangeInput } from '../../../server/authSchemas.ts';
-import { api, ApiError } from '../../api.ts';
+import type { PasswordChangeInput } from '../../../server/authSchemas.ts';
+import { api } from '../../api.ts';
+import { passwordChangeForm } from '../../forms/auth.ts';
+import { checkWith } from '../../forms/check.ts';
+import { fieldErrors } from '../login/submitError.ts';
 
 /** Changes the password (a temporary one from an access email, too); other sessions are signed out. */
 export function PasswordForm({ onChanged }: Readonly<{ onChanged?: () => void }>) {
   const [status, setStatus] = useState<{ ok: boolean; message: string } | null>(null);
   const { register, handleSubmit, setError, reset, formState: { errors, isSubmitting } } = useForm<PasswordChangeInput>({
-    resolver: zodResolver(passwordChangeSchema),
+    resolver: checkWith(passwordChangeForm),
     defaultValues: { currentPassword: '', newPassword: '' },
   });
 
@@ -21,11 +23,7 @@ export function PasswordForm({ onChanged }: Readonly<{ onChanged?: () => void }>
       setStatus({ ok: true, message: r.signedOut > 0 ? `Password changed. ${r.signedOut} other session${r.signedOut === 1 ? ' was' : 's were'} signed out.` : 'Password changed.' });
       onChanged?.();
     } catch (error) {
-      if (error instanceof ApiError && Object.keys(error.fields).length > 0) {
-        for (const [field, message] of Object.entries(error.fields)) setError(field as keyof PasswordChangeInput, { message });
-      } else {
-        setStatus({ ok: false, message: error instanceof Error ? error.message : 'Password change failed' });
-      }
+      if (!fieldErrors(error, ['currentPassword', 'newPassword'], setError)) setStatus({ ok: false, message: error instanceof Error ? error.message : 'Password change failed' });
     }
   });
 

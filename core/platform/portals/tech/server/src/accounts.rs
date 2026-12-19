@@ -8,7 +8,7 @@ use crate::deletions::{self, NOTE_MAX, RequestInput, check_note};
 use crate::desk::Answer;
 use crate::monitors::whole;
 use crate::routes::{can_manage, every, field_error, manager, member};
-use crate::{settings, store, traces, trail};
+use crate::{holdings, selfservice, settings, store, traces, trail};
 use axum::extract::{Path, State};
 use axum::http::{HeaderMap, StatusCode};
 use axum::routing::{get, post, put};
@@ -109,8 +109,21 @@ pub async fn detail(records: &Records, org: &str, id: &str) -> ApiResult<Value> 
         .map(|(what, count)| json!({ "what": what, "count": count }))
         .collect();
     Ok(json!({
+        "elsewhere": holdings::of(records, org, &email).await?, "stays": holdings::STAYS,
         "request": shown(&r, &today()), "places": places(records, org, id).await?, "traces": found,
         "history": trail::of(records, org, &thing(id)).await?,
+    }))
+}
+
+/// The request of this address that still waits.
+pub async fn waiting_for(
+    records: &Records,
+    org: &str,
+    email: &str,
+) -> ApiResult<Option<RecordView>> {
+    Ok(every(records, org, DELETIONS).await?.into_iter().find(|r| {
+        text(&r.values, "status").as_deref() == Some("pending")
+            && text(&r.values, "email").is_some_and(|e| same_email(&e, email))
     }))
 }
 
@@ -118,11 +131,7 @@ pub async fn ask(records: &Records, org: &str, input: &RequestInput, by: &str) -
     let days = wishes(records, org).await?.retention_days;
     let values = deletions::check_request(input, &today(), days).map_err(ApiError::invalid)?;
     let email = text(&values, "email").unwrap_or_default();
-    let waiting = every(records, org, DELETIONS).await?.iter().any(|r| {
-        text(&r.values, "status").as_deref() == Some("pending")
-            && text(&r.values, "email").is_some_and(|e| same_email(&e, &email))
-    });
-    if waiting {
+    if waiting_for(records, org, &email).await?.is_some() {
         return Err(clash("This person already has a deletion request waiting."));
     }
     let made = create(records, org, DELETIONS, values, by).await?;
@@ -202,6 +211,7 @@ pub async fn complete(
     }
     let email = text(&r.values, "email").unwrap_or_default();
     let mut log: Vec<String> = Vec::new();
+    let left = holdings::left(&holdings::of(records, org, &email).await?);
     for (what, n) in traces::erase(records, org, &email, by).await? {
         if n > 0 {
             log.push(format!("Tech: {n} {what}"));
@@ -213,6 +223,9 @@ pub async fn complete(
     }
     if !typed.is_empty() {
         log.push(typed.to_owned());
+    }
+    if !left.is_empty() {
+        log.push(format!("Records still there: {}", left.join("; ")));
     }
     let log = Some(log.join("\n")).filter(|l| !l.is_empty());
     close(records, org, &r, "completed", note, log, by).await
@@ -330,7 +343,10 @@ async fn due(records: &Records, org: &str) -> ApiResult<()> {
             continue;
         }
         let ready = unticked(&places(records, org, &r.id).await?).is_empty();
-        if auto && ready {
+        let email = text(&r.values, "email").unwrap_or_default();
+        let left = holdings::left(&holdings::of(records, org, &email).await?);
+        // Nobody looks at a request that closes by itself, so it only does when nothing is known to be left.
+        if auto && ready && left.is_empty() {
             complete(records, org, &r.id, &Closing::default(), SYSTEM).await?;
             continue;
         }
@@ -350,6 +366,10 @@ pub fn router() -> Router<AppState> {
     let t = "/o/{org}/tech/deletions";
     Router::new()
         .route(t, get(list_them).post(record))
+        .route(
+            &format!("{t}/page"),
+            get(page).post(publish_page).delete(withdraw_page),
+        )
         .route(&format!("{t}/{{id}}"), get(one))
         .route(&format!("{t}/{{id}}/complete"), post(finish))
         .route(&format!("{t}/{{id}}/reject"), post(refuse_it))
@@ -363,6 +383,29 @@ async fn list_them(State(s): State<AppState>, h: HeaderMap, Path(org): Path<Stri
     let mut v = list(&s.records, &org).await?;
     v["canManage"] = json!(can_manage(&user, &access));
     Ok(Json(v))
+}
+
+/// The link of the page where customers ask themselves.
+async fn page(State(s): State<AppState>, h: HeaderMap, Path(org): Path<String>) -> Answer {
+    member(&s, &h, &org).await?;
+    let link = selfservice::PAGE.link(&s.records, &org).await?;
+    Ok(Json(json!({ "link": link })))
+}
+
+async fn publish_page(State(s): State<AppState>, h: HeaderMap, Path(org): Path<String>) -> Answer {
+    let by = manager(&s, &h, &org).await?.email;
+    let made = selfservice::PAGE.publish(&s.records, &org, &by).await?;
+    Ok(Json(made))
+}
+
+async fn withdraw_page(
+    State(s): State<AppState>,
+    h: HeaderMap,
+    Path(org): Path<String>,
+) -> ApiResult<StatusCode> {
+    manager(&s, &h, &org).await?;
+    selfservice::PAGE.withdraw(&s.records, &org).await?;
+    Ok(StatusCode::NO_CONTENT)
 }
 
 async fn record(

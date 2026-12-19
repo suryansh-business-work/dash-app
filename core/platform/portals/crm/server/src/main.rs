@@ -131,7 +131,7 @@ impl Extension for Crm {
     }
 
     /// Marketing's social inbox and the forms of Website and Marketing, mirrored for a lead's Social chats and Form
-    /// responses; emails to the connected inboxes, for the communication log.
+    /// responses; the people Marketing passes on from a chat; who became a partner in Admin; emails to the connected inboxes, for the communication log.
     fn bindings(&self) -> Vec<String> {
         vec![
             leads::social::INBOX_EVENTS.to_owned(),
@@ -140,6 +140,8 @@ impl Extension for Crm {
             leads::comms::CALL_EVENTS.to_owned(),
             leads::inbound::MAIL_EVENT.to_owned(),
             leads::inbound::FORM_EVENTS.to_owned(),
+            leads::chats::EVENT.to_owned(),
+            leads::joined::EVENT.to_owned(),
         ]
     }
 
@@ -152,6 +154,8 @@ impl Extension for Crm {
             leads::social::on_event(records, ev).await?;
             leads::campaigns::on_event(records, ev).await?;
             leads::comms::on_event(records, ev).await?;
+            leads::chats::on_event(records, ev).await?;
+            leads::joined::on_event(records, ev).await?;
             leads::inbound::on_event(records, ev).await
         })
     }
@@ -161,7 +165,10 @@ impl Extension for Crm {
     }
 
     fn public_pages(self: Arc<Self>) -> Vec<portal_engine::links::PublicPage> {
-        vec![leads::surveys::public_page()]
+        vec![
+            leads::surveys::public_page(),
+            leads::open_surveys::public_page(),
+        ]
     }
 
     fn media(&self) -> Vec<portal_engine::media::MediaSpec> {

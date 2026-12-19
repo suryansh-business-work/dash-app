@@ -5,11 +5,12 @@ use super::{Detail, MISSING, MODULE};
 use crate::in_tx;
 use crate::money::{self, Money};
 use crate::notices::{self, SHOPPER};
+use crate::parcels::{self, CallBack};
 use crate::settings::Settings;
 use crate::stock::{self, Why};
 use crate::tx::{Save, Stored, Tx, next_number, same_version};
 use crate::util::{Values, bad_field, clean, conflict, int, now_iso, opt, s, yes};
-use crate::{coupons, credit, customers, parcels, referrals};
+use crate::{coupons, credit, customers, referrals};
 use futures::TryStreamExt;
 use mongodb::bson::{Bson, DateTime, Document, doc};
 use portal_engine::error::ApiResult;
@@ -487,7 +488,11 @@ pub async fn cancel(
             }
             _ => {}
         }
-        if parcels::call_back(tx, &before, input).await? {
+        let back = parcels::call_back(tx, &before, input).await?;
+        if back == CallBack::Waits {
+            return Ok(before);
+        }
+        if back == CallBack::Asked {
             let text = "Asked the courier to cancel the parcel, to cancel the order";
             d.event(tx, "parcel", text, &note);
             return tx

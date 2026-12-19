@@ -3,7 +3,10 @@
 //! only for fields marked as filters; this one also answers dates, text, several values and whose a ticket is.
 //! With it, one change for many tickets at once.
 
-use crate::routes::{TriageInput, field_error, person, refuse, set_status, settings, triage};
+use crate::routes::{
+    TriageInput, field_error, ignore, live, obj, person, refuse, remove, save, set_status,
+    settings, triage,
+};
 use crate::rules::{self, iso, now_ms, parse_ms};
 use axum::extract::{Path, State};
 use axum::http::HeaderMap;
@@ -21,7 +24,7 @@ use serde::Deserialize;
 use serde_json::{Value, json};
 
 /// The modules whose pages use it.
-pub const TABLES: [&str; 7] = [
+pub const TABLES: [&str; 9] = [
     "tickets",
     "callbacks",
     "problems",
@@ -29,6 +32,8 @@ pub const TABLES: [&str; 7] = [
     "faq-submissions",
     "learnings",
     "sos-alerts",
+    "mailboxes",
+    "alert-rules",
 ];
 const PAGE_SIZES: [i64; 4] = [10, 25, 50, 100];
 /// Tickets one bulk change may cover.
@@ -313,6 +318,24 @@ async fn run(
     Ok(rows)
 }
 
+/// How many records of `module` the filters leave.
+pub async fn count(
+    records: &Records,
+    org: &str,
+    module: &str,
+    filters: Vec<Filter>,
+    offset: i64,
+) -> ApiResult<u64> {
+    let def = records.def_for(org);
+    let module = portal_engine::records::module_of(&def, module)?;
+    let q = Query {
+        filters,
+        ..Query::default()
+    };
+    let filter = matching(module, org, &q, offset)?;
+    Ok(records.coll(&module.id).count_documents(filter).await?)
+}
+
 /// One page of `module`: the rows (with their links' titles) and how many match.
 #[allow(clippy::cast_possible_wrap)]
 pub async fn page(
@@ -356,7 +379,7 @@ async fn table_route(
     Ok(Json(json!({ "items": items, "total": total })))
 }
 
-/// Which tickets a bulk change is for: the ticked ones, or rows `from` to `to` (counted from 1) of a query; without
+/// Which records a bulk change is for: the ticked ones, or rows `from` to `to` (counted from 1) of a query; without
 /// them every row of it.
 #[derive(Debug, Clone, Default, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
@@ -376,13 +399,19 @@ pub struct Change {
 }
 
 #[allow(clippy::cast_possible_wrap)]
-async fn chosen(records: &Records, org: &str, s: &Selection) -> ApiResult<Vec<String>> {
-    let too_many = || refuse(format!("Change at most {BULK_MAX} tickets at a time."));
+async fn chosen(
+    records: &Records,
+    org: &str,
+    module: &str,
+    s: &Selection,
+) -> ApiResult<Vec<String>> {
+    let things = if module == "tickets" { "ticket" } else { "row" };
+    let too_many = || refuse(format!("Change at most {BULK_MAX} {things}s at a time."));
     let ids = match &s.query {
         None => s.ids.clone(),
         Some(q) => {
             let def = records.def_for(org);
-            let module = portal_engine::records::module_of(&def, "tickets")?;
+            let module = portal_engine::records::module_of(&def, module)?;
             let offset = settings(records, org).await?.utc_offset_minutes;
             let mut pipeline = vec![doc! { "$match": matching(module, org, q, offset)? }];
             pipeline.extend(ordering(module, q, now_ms())?);
@@ -400,7 +429,7 @@ async fn chosen(records: &Records, org: &str, s: &Selection) -> ApiResult<Vec<St
         return Err(too_many());
     }
     if ids.is_empty() {
-        return Err(refuse("Pick at least one ticket."));
+        return Err(refuse(format!("Pick at least one {things}.")));
     }
     Ok(ids)
 }
@@ -428,7 +457,7 @@ pub async fn bulk(
             return Err(field_error(key, "Choose one of the options."));
         }
     }
-    let ids = chosen(records, org, selection).await?;
+    let ids = chosen(records, org, "tickets", selection).await?;
     let sorting = TriageInput {
         priority: change.priority.clone(),
         category: None,
@@ -448,19 +477,90 @@ pub async fn bulk(
         };
         match one.await {
             Ok(()) => changed += 1,
-            Err(e) => {
-                let why = e
-                    .extra
-                    .as_ref()
-                    .and_then(|(_, v)| v.as_object())
-                    .and_then(|o| o.values().next())
-                    .and_then(Value::as_str)
-                    .map_or(e.message, str::to_owned);
-                failed.push(json!({ "id": id, "error": why }));
-            }
+            Err(e) => failed.push(json!({ "id": id, "error": why(e) })),
         }
     }
     Ok(json!({ "changed": changed, "failed": failed }))
+}
+
+/// What went wrong in one line: the first field's message, when it is about a field.
+fn why(e: ApiError) -> String {
+    e.extra
+        .as_ref()
+        .and_then(|(_, v)| v.as_object())
+        .and_then(|o| o.values().next())
+        .and_then(Value::as_str)
+        .map_or(e.message, str::to_owned)
+}
+
+/// Does one thing to many rows of another table: `ignore` questions, switch alert rules `on` or `off`, or `delete`
+/// them. Each goes the way its own button does; one that fails does not stop the rest.
+pub async fn act(
+    records: &Records,
+    org: &str,
+    module: &str,
+    selection: &Selection,
+    action: &str,
+    email: &str,
+) -> ApiResult<Value> {
+    let known = match module {
+        "faq-submissions" => action == "ignore",
+        "alert-rules" => ["on", "off", "delete"].contains(&action),
+        _ => false,
+    };
+    if !known {
+        return Err(ApiError::not_found("This cannot be done here."));
+    }
+    let ids = chosen(records, org, module, selection).await?;
+    let mut changed = 0;
+    let mut failed = Vec::new();
+    for id in &ids {
+        let one = async {
+            match action {
+                "ignore" => ignore(records, org, id, email).await.map(|_| ()),
+                "delete" => remove(records, org, module, id, email).await,
+                _ => {
+                    let current = live(records, org, module, id).await?;
+                    let set = obj(json!({ "active": action == "on" }));
+                    save(records, org, module, &current, set, email)
+                        .await
+                        .map(|_| ())
+                }
+            }
+        };
+        match one.await {
+            Ok(()) => changed += 1,
+            Err(e) => failed.push(json!({ "id": id, "error": why(e) })),
+        }
+    }
+    Ok(json!({ "changed": changed, "failed": failed }))
+}
+
+#[derive(Deserialize, Default)]
+#[serde(default)]
+struct ActInput {
+    selection: Selection,
+    action: String,
+}
+
+async fn act_route(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Path((org, module)): Path<(String, String)>,
+    Json(input): Json<ActInput>,
+) -> ApiResult<Json<Value>> {
+    let (email, _) = person(&state, &headers, &org).await?;
+    let records = &state.records;
+    let done = act(
+        records,
+        &org,
+        &module,
+        &input.selection,
+        &input.action,
+        &email,
+    )
+    .await?;
+    Ok(Json(done))
 }
 
 #[derive(Deserialize, Default)]
@@ -494,4 +594,5 @@ pub fn router() -> Router<AppState> {
         // A query reads, but travels as a body: filters do not fit a URL well.
         .route("/o/{org}/support/table/{module}", post(table_route))
         .route("/o/{org}/support/tickets/bulk", post(bulk_route))
+        .route("/o/{org}/support/table/{module}/bulk", post(act_route))
 }

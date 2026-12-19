@@ -64,6 +64,13 @@ describe('DataAccess', () => {
     expect(await screen.findByText('This access has ended already.')).toBeInTheDocument();
   });
 
+  it('has who opens the ready dashboards beside it', async () => {
+    mockApi({ [`GET ${GRANTS}`]: { grants: [], members: [] }, [`GET ${API}/readers`]: { members: [], boards: [{ area: 'growth', label: 'Growth', who: 'usual', emails: [], portals: [] }] } });
+    show(<DataAccess title="Data access" />);
+    await userEvent.click(screen.getByRole('tab', { name: 'Ready dashboards' }));
+    expect(await screen.findByRole('row', { name: /^Growth Everybody in Analytics/ })).toBeInTheDocument();
+  });
+
   it('is for owners and admins', () => {
     mockApi({});
     show(<DataAccess title="Data access" />, member);

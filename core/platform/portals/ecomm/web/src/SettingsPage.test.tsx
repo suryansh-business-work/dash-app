@@ -81,6 +81,21 @@ test('carts: more reminders need the hours between them, and the note its times'
   expect(api.to(PUT)[0]!.body).toMatchObject({ cartsOn: true, cartMost: 3, cartAgainHours: 48, cartNudgeOn: true, cartNudgeMinutes: 5, cartNudgeSeconds: 8 });
 });
 
+test('subscriptions: how often is a list of whole numbers', async () => {
+  const api = mockApi({ [GET]: settings(), [PUT]: settings({ version: 5 }) });
+  show();
+  fireEvent.click(await screen.findByLabelText('Shoppers may get a product again every few weeks'));
+  expect(screen.getByLabelText('How often it can come (weeks)')).toHaveValue('2, 4, 8');
+  type('How often it can come (weeks)', '2, often');
+  click('Save the settings');
+  expect(await screen.findByText('Enter whole numbers, such as 2, 4, 8.')).toBeInTheDocument();
+  type('How often it can come (weeks)', '1 4,12');
+  type('Subscribers pay less (%)', '15');
+  click('Save the settings');
+  await waitFor(() => expect(api.to(PUT)).toHaveLength(1));
+  expect(api.to(PUT)[0]!.body).toMatchObject({ subscriptionsOn: true, subscriptionWeeks: [1, 4, 12], subscriptionPercent: 15 });
+});
+
 test('booking couriers needs a usual box', async () => {
   const api = mockApi({ [GET]: settings(), [PUT]: settings({ version: 5, shippingOn: true }) });
   show();
@@ -134,4 +149,15 @@ test('test orders are deleted once somebody is sure', async () => {
     expect(api.to(CLEAR)).toHaveLength(calls);
   }
   expect(await screen.findByText('The test orders were deleted.')).toBeInTheDocument();
+});
+
+test('the deals page has the steps of the shop, or none', async () => {
+  const api = mockApi({ [GET]: settings({ pageOn: true }), [PUT]: settings({ version: 5, pageOn: true, dealSteps: [] }) });
+  show();
+  expect(await screen.findByLabelText('Tabs of the deals page (% off)')).toHaveValue('10, 20, 30');
+  expect(screen.getByRole('link', { name: 'its sitemap' })).toHaveAttribute('href', expect.stringMatching(/^\/p\/[a-z]+\/sitemap\.xml$/));
+  type('Tabs of the deals page (% off)', '');
+  click('Save the settings');
+  await waitFor(() => expect(api.to(PUT)).toHaveLength(1));
+  expect(api.to(PUT)[0]!.body).toMatchObject({ dealSteps: [] });
 });

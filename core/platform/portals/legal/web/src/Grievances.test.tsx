@@ -77,7 +77,7 @@ describe('Grievances, more', () => {
     await userEvent.click(await screen.findByRole('button', { name: 'Log grievance' }));
     await userEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Cancel' }));
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
-    await userEvent.click(screen.getByRole('button', { name: 'Log grievance' }));
+    await userEvent.click(await screen.findByRole('button', { name: 'Log grievance' }));
     const form = screen.getByRole('dialog');
     expect(within(form).getByText('Optional for grievances that came by email.')).toBeInTheDocument();
     await userEvent.click(within(form).getByRole('combobox', { name: /Raised via/ }));

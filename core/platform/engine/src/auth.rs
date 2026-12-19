@@ -3,6 +3,9 @@
 use axum::http::HeaderMap;
 use jsonwebtoken::{Algorithm, DecodingKey, Validation, decode};
 use serde::Deserialize;
+use std::sync::Arc;
+
+use crate::revoked::{Revoked, SignIn};
 
 pub const COOKIE: &str = "dashapp_sso";
 pub const ISSUER: &str = "app.dashapp.cloud";
@@ -17,23 +20,38 @@ pub struct User {
 
 #[derive(Deserialize)]
 struct Claims {
+    /// The account's id.
+    sub: String,
     email: String,
     #[serde(default)]
     name: String,
     #[serde(default)]
     adm: bool,
+    /// When the token was made; without it the token is older than any sign-out.
+    #[serde(default)]
+    iat: i64,
+    /// The sign-in at the super-admin it belongs to.
+    #[serde(default)]
+    sid: Option<String>,
 }
 
 pub enum Auth {
     Sso {
         key: Box<DecodingKey>,
         validation: Box<Validation>,
+        /// Who was signed out since.
+        revoked: Arc<Revoked>,
     },
     Dev(User),
 }
 
 impl Auth {
     pub fn sso(pem: &[u8]) -> Result<Self, String> {
+        Self::sso_unless(pem, Arc::default())
+    }
+
+    /// [`Auth::sso`] that refuses the sign-ins in `revoked`.
+    pub fn sso_unless(pem: &[u8], revoked: Arc<Revoked>) -> Result<Self, String> {
         let key = DecodingKey::from_ed_pem(pem).map_err(|e| format!("SSO public key: {e}"))?;
         let mut validation = Validation::new(Algorithm::EdDSA);
         validation.set_issuer(&[ISSUER]);
@@ -43,6 +61,7 @@ impl Auth {
         Ok(Self::Sso {
             key: Box::new(key),
             validation: Box::new(validation),
+            revoked,
         })
     }
 
@@ -58,11 +77,24 @@ impl Auth {
     pub fn user(&self, headers: &HeaderMap) -> Option<User> {
         match self {
             Self::Dev(u) => Some(u.clone()),
-            Self::Sso { key, validation } => {
+            Self::Sso {
+                key,
+                validation,
+                revoked,
+            } => {
                 // Browsers send the cookie; the Kotlin app sends the same token as a bearer token.
                 let token = cookie(headers, COOKIE).or_else(|| bearer(headers))?;
                 let claims = decode::<Claims>(token, key, validation).ok()?.claims;
                 let email = claims.email.trim().to_lowercase();
+                let sign_in = SignIn {
+                    user: &claims.sub,
+                    email: &email,
+                    session: claims.sid.as_deref(),
+                    made: claims.iat,
+                };
+                if revoked.ended(sign_in) {
+                    return None;
+                }
                 crate::values::is_email(&email).then(|| User {
                     name: if claims.name.trim().is_empty() {
                         email.clone()

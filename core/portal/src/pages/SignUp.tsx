@@ -1,15 +1,18 @@
-import { zodResolver } from '@hookform/resolvers/zod';
 import { Stack } from '@mui/material';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useForm } from 'react-hook-form';
 import { useSearchParams } from 'react-router-dom';
-import { signUpSchema, type SignUpInput } from '../../server/authSchemas.ts';
+import type { SignUpStep } from '../../server/account/signUp.ts';
+import type { SignUpInput } from '../../server/authSchemas.ts';
 import { api, ApiError, useApi, type PublicUser } from '../api.ts';
 import { safeNext, useAuth } from '../auth.tsx';
 import { AuthShell } from '../components/AuthShell.tsx';
 import { AuthField, AuthLink, FormError, FormNote, PasswordField, SubmitButton } from '../components/login/fields.tsx';
+import { SignUpCodeForm } from '../components/login/SignUpCodeForm.tsx';
 import { submitError } from '../components/login/submitError.ts';
 import { Terms } from '../components/profile/PrivacyTab.tsx';
+import { signUpForm } from '../forms/auth.ts';
+import { checkWith } from '../forms/check.ts';
 import type { AuthPageProps } from './SignIn.tsx';
 
 export function SignUpPage({ base, page, notice }: AuthPageProps) {
@@ -21,28 +24,48 @@ export function SignUpPage({ base, page, notice }: AuthPageProps) {
   const { data: rules } = useApi<{ minAge: number; termsUrl: string; privacyUrl: string }>('/auth/signup-rules');
   // An organization can ask for an age of its own; the server says so once it knows the email.
   const [asksAge, setAsksAge] = useState(false);
+  const [step, setStep] = useState<SignUpStep['verify'] | null>(null);
+  /** What went wrong. Shown after the next render, when the field it is about is on the page: the age, or all of them after the code. */
+  const [failed, setFailed] = useState<{ error: unknown } | null>(null);
   const showAge = asksAge || (rules?.minAge ?? 0) > 0;
   const { register, handleSubmit, setError, formState: { errors, isSubmitting } } = useForm<SignUpInput>({
-    resolver: zodResolver(signUpSchema),
+    resolver: checkWith(signUpForm),
     defaultValues: { name: '', email: '', password: '', dob: '' },
   });
+
+  const showError = (error: unknown) => {
+    if (error instanceof ApiError && error.fields.dob) setAsksAge(true);
+    setFailed({ error });
+  };
+  useEffect(() => {
+    if (failed) submitError(failed.error, ['name', 'email', 'password', 'dob'], setError, setFormError);
+  }, [failed, setError]);
+
+  const signedUp = async () => {
+    const target = safeNext(next);
+    // The same as after signing in (SignIn.tsx).
+    if (target?.kind === 'server' && !base) window.location.assign(target.to);
+    else await refresh();
+  };
 
   const onSubmit = handleSubmit(async (values) => {
     setFormError(null);
     try {
-      await api<PublicUser>('/auth/signup', { method: 'POST', body: values });
-      const target = safeNext(next);
-      // The same as after signing in (SignIn.tsx).
-      if (target?.kind === 'server' && !base) {
-        window.location.assign(target.to);
-        return;
-      }
-      await refresh();
+      const reply = await api<PublicUser | SignUpStep>('/auth/signup', { method: 'POST', body: values });
+      if ('verify' in reply) setStep(reply.verify);
+      else await signedUp();
     } catch (error) {
-      if (error instanceof ApiError && error.fields.dob) setAsksAge(true);
-      submitError(error, ['name', 'email', 'password', 'dob'], setError, setFormError);
+      showError(error);
     }
   });
+
+  if (step) {
+    return (
+      <AuthShell page={page} title="Check your email" subtitle="Enter the code to show that this address is yours. Then your account is made.">
+        <SignUpCodeForm step={step} color={page?.brandColor} onDone={signedUp} onBack={(error) => { setStep(null); if (error) showError(error); }} />
+      </AuthShell>
+    );
+  }
 
   return (
     <AuthShell

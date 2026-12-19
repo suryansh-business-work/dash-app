@@ -51,12 +51,66 @@ describe('Inbox', () => {
     expect(api.to(`POST ${API}/inbox/i3/reply`)[0]?.body).toEqual({ text: 'From 9 every day!' });
   });
 
+  it('says that an answer waits for a yes, and takes no second one', async () => {
+    const asked = { ...nobody, values: { ...nobody.values, delivery: 'asking' } };
+    mockApi({ [`GET ${API}/inbox/summary`]: { open: 1, flagged: 1, unassigned: 1, mine: 0 }, [`GET ${API}/m/inbox`]: page([asked]) });
+    renderPage(<Inbox title="Social inbox" />, { definition, session: member });
+    expect(await screen.findByText(/^An answer waits for the yes of an owner or admin/)).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Reply' })).toBeNull();
+  });
+
   it('assigns an item to me', async () => {
     const api = mockApi({ [`GET ${API}/inbox/summary`]: { open: 1, flagged: 1, unassigned: 1, mine: 0 }, [`GET ${API}/m/inbox`]: page([nobody]), [`PUT ${API}/m/inbox/i3`]: nobody });
     renderPage(<Inbox title="Social inbox" />, { definition, session: member });
     await userEvent.click(await screen.findByRole('button', { name: 'Assign to me' }));
     expect(api.to(`PUT ${API}/m/inbox/i3`)[0]?.body).toMatchObject({ values: { assignee: 'sam@acme.com' }, version: 1 });
   });
+});
+
+describe('Several messages', () => {
+  it('change together and are narrowed to one account', async () => {
+    const named = record({ message: 'Hi', author: 'Asha', network: 'x', status: 'open' }, { id: 'i5' });
+    const api = mockApi({
+      [`GET ${API}/inbox/summary`]: { open: 2, flagged: 0, unassigned: 2, mine: 0 }, [`GET ${API}/m/inbox`]: page([nobody, named]),
+      [`GET ${API}/m/channels`]: page([record({ name: 'Acme shop' }, { id: 'ch1' })]), [`POST ${API}/inbox/bulk`]: { status: 409, body: { error: 'Try again' } }, [`POST ${API}/inbox/read`]: { read: 2 },
+    });
+    renderPage(<Inbox title="Social inbox" />, { definition, session: member });
+    const bar = within(await screen.findByRole('group', { name: 'Several at once' }));
+    const all = () => bar.getByRole('checkbox');
+    const change = async (name: string) => {
+      await waitFor(() => expect(bar.getByLabelText('Change them')).not.toHaveAttribute('aria-disabled', 'true'));
+      await userEvent.click(bar.getByLabelText('Change them'));
+      await userEvent.click(await screen.findByRole('option', { name }));
+    };
+    const sent = () => api.to(`POST ${API}/inbox/bulk`).map((c) => c.body);
+    expect(bar.queryByLabelText('Change them')).toBeNull();
+    await userEvent.click(screen.getByRole('checkbox', { name: 'Pick the message of Asha' }));
+    expect(bar.getByText('1 picked')).toBeInTheDocument();
+    await change('Assign to me');
+    expect(await screen.findByText('Try again')).toBeInTheDocument();
+    expect(bar.getByText('1 picked')).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('checkbox', { name: 'Pick the message of Asha' }));
+    expect(bar.getByText('Pick all')).toBeInTheDocument();
+    api.set(`POST ${API}/inbox/bulk`, { changed: 2 });
+    const ids = ['i3', 'i5'];
+    for (const [name, set] of [['Take the assignee off', { assignee: '' }], ['Mark done', { status: 'done' }], ['Open again', { status: 'open' }], ['Mark as spam', { status: 'spam' }], ['Flag', { flagged: true }], ['Take the flag off', { flagged: false }]] as const) {
+      await userEvent.click(all());
+      await change(name);
+      await waitFor(() => expect(sent().at(-1)).toEqual({ ids, ...set }));
+      await waitFor(() => expect(bar.getByText('Pick all')).toBeInTheDocument());
+    }
+    expect(sent()[0]).toEqual({ ids: ['i5'], assignee: 'sam@acme.com' });
+    await userEvent.click(all());
+    await userEvent.click(all());
+    expect(bar.getByText('Pick all')).toBeInTheDocument();
+    await userEvent.click(all());
+    await userEvent.click(bar.getByRole('button', { name: 'Read with AI' }));
+    await waitFor(() => expect(api.to(`POST ${API}/inbox/read`)[0]?.body).toEqual({ ids }));
+    await waitFor(() => expect(bar.getByText('Pick all')).toBeInTheDocument());
+    await userEvent.click(screen.getByLabelText('Account'));
+    await userEvent.click(await screen.findByRole('option', { name: 'Acme shop' }));
+    await waitFor(() => expect(api.to(`GET ${API}/m/inbox`).at(-1)?.query.get('f.account')).toBe('ch1'));
+  }, 40_000);
 });
 
 describe('Inbox, more', () => {

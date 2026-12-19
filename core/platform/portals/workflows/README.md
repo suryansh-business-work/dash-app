@@ -12,7 +12,7 @@ Work that runs by itself (workflows.dashapp.cloud): a drawing of steps, started 
 | --- | --- |
 | Dashboard | Runs, how many succeeded, time, AI tokens, what waits for a person and the latest failures. |
 | Workflows | The list with each one's last 30 days. A new one starts from a template, from a description that AI draws, or empty. |
-| A workflow | The builder (drag, connect, undo, zoom, tidy up, change with AI, figures on the steps), its runs, figures and trust, versions, and details. |
+| A workflow | The builder (drag, connect, undo, zoom, tidy up, change with AI, figures on the steps), its runs, figures with AI's ideas to improve it (one press draws an idea into a new version), versions, and details. |
 | Runs | Every run one may see. A run shows each step's input, output, time and error, follows along live, can be replayed on the drawing, paused, stopped, retried, run again, undone and rated. |
 | Approvals | Questions runs ask people, answered with a press. |
 | Schedules | Live workflows on a clock, in a time zone, with the next times shown before saving. |
@@ -26,7 +26,7 @@ A run is a record in `flow_runs`, its steps in `flow_steps`. The background job 
 Steps:
 
 - **Portals**: change a record, send a message, run a workflow.
-- **AI**: write text or data, decide (one of the choices, with how sure it is; below the limit it asks a person, takes the "not sure" exit or stops).
+- **AI**: write text or data, decide (one of the choices, with how sure it is; below the limit it asks a person, takes the "not sure" exit or stops), agent (below).
 - **Logic**: condition, switch, for each, merge, wait.
 - **Data**: set values, change a list, web request.
 - **People**: ask a person (with a time limit), tell the team. **Finish** ends a run early.
@@ -34,6 +34,16 @@ Steps:
 A step reads values as `{{input.key}}`, `{{event.values.key}}`, `{{steps.id.key}}`, `{{vars.key}}`, `{{item}}`, with pipes such as `{{ input.name | upper }}`. Steps that reach outside can be tried again, skipped or led to an error exit when they fail.
 
 A **test** runs the latest version and sends or changes nothing.
+
+### The AI agent
+
+The step gets a goal and works in turns. Each turn AI picks one tool and says why; the portal does it and tells the next turn what came back (`server/src/agent.rs`). The step names what it may do: the records it may change (`portal.module`), the web addresses it may read, and whether it may email colleagues, message people outside and ask a person. Everything else is refused, and told to the AI. It ends with its answer, after its turns are used up, or when it does the same thing three times.
+
+Every turn and every action is a pass of its own with the log saved in between, so a restart does nothing twice. The log is on the run's page, and "Undo" puts back what the agent changed. It cannot look up records: the step gives it what it should know.
+
+### Trust
+
+A change in a portal of "Ask before changing", and every message an agent writes to people outside, waits for an owner or admin. An owner or admin can trust such a step on the drawing. Trust belongs to the step's exact settings: once they change, it asks again. Only people give trust; no MCP tool does.
 
 ### Safety
 
@@ -63,6 +73,8 @@ A **test** runs the latest version and sends or changes nothing.
 | `POST`, `DELETE flows/:id/live` | Makes the newest version live; pauses it. |
 | `POST flows/:id/run` | Runs the live version, or tests the newest (`test: true`), with `inputs`. |
 | `GET flows/:id/figures?days=` | Runs, success, trust, and the same per step. |
+| `GET`, `PUT flows/:id/trust` | Which steps act without asking, with how people answered them; trust one or take it back (`node`, `trusted`, `revision`). |
+| `GET`, `POST flows/:id/ideas`, `POST`, `DELETE flows/:id/ideas/:idea` | AI's ideas from the last 30 days; new ones; draws one into a new version; puts one aside. |
 | `GET flow-catalog`, `flow-templates`, `POST flow-drafts` | What the builder offers; templates; a drawing by AI (new, or a change of `drawing`). |
 | `GET flow-dashboard?days=&offset=` | The dashboard; `offset` is the viewer's minutes from UTC. |
 | `GET flow-runs`, `flow-runs/:id` | Runs (`workflow`, `status`, `trigger`, `test`, `page`, `pageSize`); one with its steps. |
@@ -89,11 +101,11 @@ In:
 
 ## MCP tools
 
-- Read: `workflow_figures`, `list_workflows`, `get_workflow`, `workflow_building_blocks`, `list_workflow_templates`, `draw_workflow`, `list_workflow_versions`, `list_workflow_runs`, `get_workflow_run`, `list_workflow_approvals`, `list_workflow_schedules`, `workflow_settings`.
-- Write: `create_workflow`, `save_workflow_drawing`, `restore_workflow_version`, `rate_workflow_run`, `review_ai_decision`, `save_workflow_schedule` and the ones below.
+- Read: `workflow_figures`, `list_workflows`, `get_workflow`, `workflow_building_blocks`, `list_workflow_templates`, `draw_workflow`, `list_workflow_versions`, `list_workflow_runs`, `get_workflow_run`, `list_workflow_approvals`, `list_workflow_schedules`, `list_workflow_ideas`, `workflow_settings`.
+- Write: `create_workflow`, `save_workflow_drawing`, `restore_workflow_version`, `rate_workflow_run`, `review_ai_decision`, `save_workflow_schedule`, `suggest_workflow_ideas`, `apply_workflow_idea`, `dismiss_workflow_idea` and the ones below.
 - Write, asked again first: `pause_workflow`, `delete_workflow`, `run_workflow`, `control_workflow_run`, `answer_workflow_approval`, `delete_workflow_schedule`, `pause_all_workflows`.
 
-No tool makes a workflow live: that is for a person, in the portal.
+No tool makes a workflow live or trusts a step: that is for a person, in the portal.
 
 ## Tests
 

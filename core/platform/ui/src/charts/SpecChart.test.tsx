@@ -55,6 +55,19 @@ describe('SpecChart', () => {
     expect(options.scales.x.ticks.maxTicksLimit).toBe(8);
   });
 
+  it('fills the box around it on a TV, with labels that grow with the text', () => {
+    const big = (chart: ChartSpec) => render(<ColorModeProvider initial="light"><SpecChart spec={chart} height="fill" /></ColorModeProvider>);
+    document.documentElement.style.fontSize = '40px';
+    big(spec());
+    expect(last().options.font).toEqual({ size: 34 });
+    document.documentElement.style.fontSize = '';
+    big(spec());
+    expect(last().options.font).toEqual({ size: 14 });
+    big(spec({ labels: [], series: [{ key: 'count', label: 'Deals', data: [] }] }));
+    expect(screen.getByText('Add records to see this chart.')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Table' })).not.toBeInTheDocument();
+  });
+
   it('fills a single line', () => {
     show(spec({ type: 'line' }));
     expect(last().data.datasets[0]).toMatchObject({ fill: true });

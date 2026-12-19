@@ -1,9 +1,9 @@
-import { render, screen, within } from '@testing-library/react';
+import { render, screen, within, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { PortalApp } from './PortalApp.tsx';
 import { definition, jsonResponse, record, session } from './test/fixtures.ts';
-import type { PortalDefinition, SectionKind, Session } from './types.ts';
+import type { Brand, PortalDefinition, SectionKind, Session } from './types.ts';
 
 type Call = { url: string; init: RequestInit };
 
@@ -45,6 +45,21 @@ describe('PortalApp', () => {
     expect(screen.getByText('Deals by stage')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Acme Corp' })).toHaveAccessibleDescription('Switch organization');
     expect(screen.getByRole('link', { name: 'dashapp.cloud website' })).toHaveAttribute('href', 'https://dashapp.cloud/');
+  });
+
+  it('shows the organization as its brand says', async () => {
+    const brand: Brand = {
+      name: 'Acme Studio', tagline: '', emailFooter: '', supportEmail: '', supportPhone: '', primary: '#0b5cad', accent: '', primaryDark: '', accentDark: '',
+      website: '', termsUrl: 'https://acme.com/terms', privacyUrl: '', colorMode: 'system', tokens: { light: {}, dark: {} }, logo: '/brand/l', logoDark: null, favicon: null, emailLogo: null,
+    };
+    mockServer({ ...session, orgs: session.orgs.map((org) => ({ ...org, brand })) });
+    goTo('/o/acme');
+    render(<PortalApp definition={definition} />);
+    expect(await screen.findByRole('button', { name: 'Acme Studio' })).toBeInTheDocument();
+    expect(screen.getByRole('img', { name: 'Acme Studio logo' })).toHaveAttribute('src', '/brand/l');
+    expect(screen.getByRole('link', { name: 'Terms' })).toHaveAttribute('href', 'https://acme.com/terms');
+    await waitFor(() => expect(document.title).toBe('Acme Studio · CRM · DashApp'));
+    expect(document.head.textContent).toContain('--dash-button:#0b5cad');
   });
 
   it('puts the portal’s own part in the header of every page of an organization', async () => {
@@ -150,7 +165,7 @@ describe('PortalApp sections and loading states', () => {
     goTo(path);
     render(<PortalApp definition={wide} />);
     expect(await screen.findByRole('heading', { level: 1, name: title })).toBeInTheDocument();
-    expect(document.title).toBe(`${title} · Acme Corp · CRM · DashApp`);
+    await waitFor(() => expect(document.title).toBe(`${title} · Acme Corp · CRM · DashApp`));
   });
 
   it('shows nothing for a section kind it does not know', async () => {
@@ -158,7 +173,7 @@ describe('PortalApp sections and loading states', () => {
     goTo('/o/acme/future');
     render(<PortalApp definition={wide} />);
     await screen.findByRole('button', { name: 'Acme Corp' });
-    expect(document.title).toBe('Future · Acme Corp · CRM · DashApp');
+    await waitFor(() => expect(document.title).toBe('Future · Acme Corp · CRM · DashApp'));
     expect(screen.queryByRole('heading', { level: 1 })).not.toBeInTheDocument();
   });
 
@@ -176,7 +191,7 @@ describe('PortalApp sections and loading states', () => {
     mockServer();
     render(<PortalApp definition={wide} custom={{ overview: ({ title }) => <h2>{`Own ${title}`}</h2> }} />);
     expect(await screen.findByText('Own Overview')).toBeInTheDocument();
-    expect(document.title).toBe('Acme Corp · CRM · DashApp');
+    await waitFor(() => expect(document.title).toBe('Acme Corp · CRM · DashApp'));
   });
 
   it('goes to the overview for a section it does not have, and home for other paths', async () => {

@@ -1,10 +1,14 @@
-import type { CustomSections } from '@dashapp/platform-ui';
+import { type CustomSections, useApi, usePortal } from '@dashapp/platform-ui';
+import Alert from '@mui/material/Alert';
 import { Access } from './Access.tsx';
 import { Alerts } from './Alerts.tsx';
 import { BankChecks } from './BankChecks.tsx';
+import { Budgets } from './Budgets.tsx';
 import { Cancellations } from './Cancellations.tsx';
+import { RightsProvider, useManager } from './common.tsx';
 import { Deductions } from './Deductions.tsx';
 import { ExpenseDashboard } from './ExpenseDashboard.tsx';
+import { myAccessPath } from './desk.ts';
 import { DocSettings } from './DocSettings.tsx';
 import { Expenses } from './Expenses.tsx';
 import { ExpenseSettings } from './ExpenseSettings.tsx';
@@ -30,8 +34,8 @@ import { ThisMonth } from './ThisMonth.tsx';
 import { Trace } from './Trace.tsx';
 import { Withdrawals } from './Withdrawals.tsx';
 
-/** Pages for the `custom` sections in portal.json. */
-export const custom: CustomSections = {
+export const PAGES: CustomSections = {
+  budgets: Budgets,
   month: ThisMonth,
   startup: Startup,
   cancellations: Cancellations,
@@ -63,3 +67,24 @@ export const custom: CustomSections = {
   alerts: Alerts,
   access: Access,
 };
+
+/** A page for this person: someone who may only read Finance is told so, and gets no buttons that change things. */
+function withRights(Page: CustomSections[string]): CustomSections[string] {
+  return function Section(props) {
+    const { org } = usePortal();
+    const manager = useManager();
+    const mine = useApi<{ readOnly: boolean }>(manager ? null : myAccessPath(org.slug));
+    const reads = mine.data?.readOnly === true;
+    // Nothing that changes things is offered before the answer is known; without an answer the server decides.
+    const writes = manager || mine.data?.readOnly === false || !!mine.error;
+    return (
+      <RightsProvider value={writes}>
+        {reads && <Alert severity="info" sx={{ mb: 2 }}>You can read Finance but not change it. Ask an owner or admin for more.</Alert>}
+        <Page {...props} />
+      </RightsProvider>
+    );
+  };
+}
+
+/** Pages for the `custom` sections in portal.json. */
+export const custom: CustomSections = Object.fromEntries(Object.entries(PAGES).map(([id, Page]) => [id, withRights(Page)]));

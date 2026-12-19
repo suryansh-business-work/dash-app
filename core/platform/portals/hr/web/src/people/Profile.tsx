@@ -23,10 +23,16 @@ import { HISTORY, LEAVE_STATUS, LEAVE_TONE, JOB_REASON, LINE_KIND, PAY_REASON, S
 import { BankDialog, CancelExitDialog, ExitDialog, JobDialog, PayDialog, PersonalDialog, RehireDialog } from './dialogs.tsx';
 import { AboutDialog, WorkDialog } from './DetailDialogs.tsx';
 import { WORK_FROM, WORK_TIME, type Details } from './details.ts';
+import { AccountPanel } from './AccountPanel.tsx';
+import { EmailCard } from './EmailCard.tsx';
+import { PapersPanel } from './PapersPanel.tsx';
+import { PayChoice } from './PayChoice.tsx';
+import { WriteDialog } from '../mails/Emails.tsx';
 import { useEmployees, useSettings } from './fields.tsx';
 import { photoUrl } from './photo.ts';
+import { byRate } from './schemas.ts';
 
-type Dialog = 'personal' | 'job' | 'pay' | 'bank' | 'exit' | 'cancel-exit' | 'rehire' | 'adjust' | 'work' | 'about' | null;
+type Dialog = 'personal' | 'job' | 'pay' | 'bank' | 'exit' | 'cancel-exit' | 'rehire' | 'adjust' | 'work' | 'about' | 'email' | null;
 
 /** Someone else's name, opening their profile. */
 const PersonLink = ({ id, name }: Readonly<{ id: string; name: string }>) => <Link component={RouterLink} to={`?employee=${encodeURIComponent(id)}`}>{name}</Link>;
@@ -80,22 +86,28 @@ function ProfileBody({ org, profile, canAct, reload }: Readonly<{ org: string; p
             <Button size="small" variant="outlined" color="inherit" onClick={() => setDialog('bank')}>Edit bank details</Button>
             <Button size="small" variant="outlined" color="inherit" onClick={() => setDialog('adjust')}>Adjust leave</Button>
           </>}
+          <Button size="small" variant="outlined" color="inherit" onClick={() => setDialog('email')}>Send an email</Button>
           {(status === 'active' || status === 'onboarding') && <Button size="small" variant="outlined" color="error" onClick={() => setDialog('exit')}>Record exit</Button>}
           {status === 'on-notice' && <Button size="small" variant="outlined" color="inherit" onClick={() => setDialog('cancel-exit')}>Cancel exit</Button>}
           {status === 'exited' && <Button size="small" variant="outlined" color="inherit" onClick={() => setDialog('rehire')}>Rehire</Button>}
         </Stack>
       )}
       <UrlTabs label={`About ${text(e, 'name')}`} items={[
-        { value: 'overview', label: 'Overview', content: <OverviewTab org={org} profile={profile} /> },
+        { value: 'overview', label: 'Overview', content: <OverviewTab org={org} profile={profile} canAct={canAct} reload={reload} /> },
         { value: 'job', label: 'Job', content: <JobTab profile={profile} /> },
         { value: 'pay', label: 'Pay', content: <PayTab org={org} profile={profile} canAct={canAct} reload={reload} /> },
         { value: 'bank', label: 'Bank & IDs', content: <BankTab employee={e} /> },
         { value: 'leave', label: 'Leave', content: <LeaveTab profile={profile} /> },
         { value: 'targets', label: 'Targets', content: <TargetsTab targets={profile.targets} /> },
+        ...(canAct ? [
+          { value: 'papers', label: 'To sign', content: <PapersPanel org={org} employee={e} /> },
+          { value: 'account', label: 'Account', content: <AccountPanel org={org} employee={e} onChanged={reload} /> },
+        ] : []),
         { value: 'history', label: 'History', content: <HistoryTab history={profile.history} /> },
       ]} />
 
       {dialog === 'personal' && <PersonalDialog {...base} />}
+      {dialog === 'email' && <WriteDialog org={org} employee={e} onClose={close} onDone={close} />}
       {dialog === 'work' && <WorkDialog {...base} details={profile.details} />}
       {dialog === 'about' && <AboutDialog {...base} details={profile.details} />}
       {dialog === 'job' && <JobDialog {...base} {...lists} />}
@@ -109,7 +121,7 @@ function ProfileBody({ org, profile, canAct, reload }: Readonly<{ org: string; p
   );
 }
 
-function OverviewTab({ org, profile }: Readonly<{ org: string; profile: ProfileData }>) {
+function OverviewTab({ org, profile, canAct, reload }: Readonly<{ org: string; profile: ProfileData; canAct: boolean; reload: () => void }>) {
   const exits = useChoices('employees', 'exitType');
   const genders = useChoices('employees', 'gender');
   const { employee: e, details } = profile;
@@ -122,6 +134,7 @@ function OverviewTab({ org, profile }: Readonly<{ org: string; profile: ProfileD
           ['Address', text(e, 'address')], ['Permanent address', text(e, 'permanentAddress')], ['Emergency contact', text(e, 'emergencyContact')],
         ]} />
       </Card>
+      {canAct && profile.emails && <EmailCard org={org} id={e.id} emails={profile.emails} onChanged={reload} />}
       <Card title="Direct reports">
         {profile.reports.length === 0 ? <Typography variant="body2" color="text.secondary">No one reports to this person.</Typography> : (
           <List dense disablePadding>{profile.reports.map((r) => <ListItem key={r.id} disableGutters><ListItemText primary={<PersonLink id={r.id} name={r.name} />} secondary={r.jobTitle ?? undefined} /></ListItem>)}</List>
@@ -192,6 +205,9 @@ function WorkCard({ details: d }: Readonly<{ details: Details }>) {
   );
 }
 
+/** "₹500.00 for an hour" of a pay revision by rate. */
+const rateOf = (rec: Rec) => `${formatMoney(num(rec, 'rate'), text(rec, 'currency') || undefined)} for ${rec.values.basis === 'day' ? 'a day' : 'an hour'}`;
+
 function PayTab({ org, profile, canAct, reload }: Readonly<{ org: string; profile: ProfileData; canAct: boolean; reload: () => void }>) {
   const today = dates.todayKey();
   const [problem, setProblem] = useState<string | null>(null);
@@ -205,10 +221,11 @@ function PayTab({ org, profile, canAct, reload }: Readonly<{ org: string; profil
     }
   };
   const c = profile.current;
+  const now = profile.compensation.find((r) => text(r, 'effectiveFrom') <= today);
   return (
     <Stack spacing={1.5}>
       <Card title="In force">
-        {c ? (
+        {now && byRate(now.values.basis) ? <KeyValues items={[['Pay type', text(now, 'payType')], ['Rate', rateOf(now)]]} /> : c ? (
           <KeyValues columns={4} items={[
             ['Gross / month', formatMoney(c.gross)], ['Target-linked', formatMoney(c.variable)], ['Deductions', formatMoney(c.deductions)],
             ['Net / month', formatMoney(c.net)], ['Employer cost', formatMoney(c.employer)], ['Annual CTC', formatMoney(c.annualCtc)],
@@ -216,6 +233,7 @@ function PayTab({ org, profile, canAct, reload }: Readonly<{ org: string; profil
         ) : <Typography variant="body2" color="text.secondary">No pay recorded yet.</Typography>}
       </Card>
       {problem && <Alert severity="error">{problem}</Alert>}
+      {canAct && <PayChoice org={org} id={profile.employee.id} />}
       <Card title="Pay history">
         {profile.compensation.length === 0 ? <Typography variant="body2" color="text.secondary">No pay recorded yet.</Typography> : (
           <Stack spacing={1.5}>
@@ -226,11 +244,12 @@ function PayTab({ org, profile, canAct, reload }: Readonly<{ org: string; profil
                 <Box key={rec.id}>
                   <Stack direction="row" sx={{ alignItems: 'center', gap: 1 }}>
                     <Typography variant="body2" sx={{ fontWeight: 600, flexGrow: 1 }}>
-                      From {formatDate(text(rec, 'effectiveFrom'))} · {label(PAY_REASON, rec.values.reason)}
+                      From {formatDate(text(rec, 'effectiveFrom'))} · {label(PAY_REASON, rec.values.reason)}{text(rec, 'payType') && ` · ${text(rec, 'payType')}`}
                     </Typography>
                     {upcoming && <StatusChip label="Upcoming" tone="info" />}
                     {upcoming && canAct && <Button size="small" color="error" onClick={() => void withdraw(rec)}>Withdraw</Button>}
                   </Stack>
+                  {byRate(rec.values.basis) && <Typography variant="body2" color="text.secondary">{rateOf(rec)}</Typography>}
                   {lines.map((l, i) => (
                     <Typography key={i} variant="body2" color="text.secondary">
                       {l.label} · {label(LINE_KIND, l.kind)} · {formatMoney(l.amount)}{l.targetLinked ? ' · Target-linked' : ''}

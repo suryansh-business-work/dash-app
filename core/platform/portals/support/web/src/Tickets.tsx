@@ -6,7 +6,7 @@
  */
 import {
   type BulkAction, Card, type ColumnFilter, errorMessage, type FileValue, Form, formatDateTime, FormDialog, FormNumber, FormSelect, FormStaff, FormSubmit, FormText, KeyValues,
-  notify, notifySuccess, notifyWarning, type PortalRecord, SectionHeader, StaffPicker, type TableSelection, useApi, useChoices, useOrgStream, usePortal, useSchemaForm,
+  notify, notifySuccess, type PortalRecord, SectionHeader, StaffPicker, type TableSelection, useApi, useChoices, useOrgStream, usePortal, useSchemaForm,
 } from '@dashapp/platform-ui';
 import Alert from '@mui/material/Alert';
 import Box from '@mui/material/Box';
@@ -21,11 +21,11 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   changeTickets, linkPayment, num, openTicket, rateTicket, ratingLink, reopenTicket, replyToTicket, setTicketStatus, str, ticketPath, triageTicket, type TicketChange, type TicketDetail,
 } from './api.ts';
-import { Attach, CHANNELS, Chip, Empty, filesOf, labelOf, Loading, Message, PRIORITIES, Problem, SelectField, SLA_TEXT, TICKET_STATUSES, useParam, wasRead } from './common.tsx';
-import { CustomerCard } from './Customers.tsx';
+import { Attach, ByDay, CHANNELS, Chip, Empty, filesOf, FormRich, labelOf, Loading, Message, PRIORITIES, Problem, SelectField, SLA_TEXT, TICKET_STATUSES, useParam, wasRead } from './common.tsx';
+import { CustomerCard, CustomerPicker } from './Customers.tsx';
 import { chime, useLiveReload } from './live.ts';
-import { QueueTable, type Cells } from './QueueTable.tsx';
-import { changeSchema, feedbackSchema, paymentSchema, reasonSchema, replySchema, ticketSchema } from './schemas.ts';
+import { QueueTable, sayDone, type Cells } from './QueueTable.tsx';
+import { changeSchema, feedbackSchema, paymentSchema, reasonSchema, richReplySchema, ticketSchema } from './schemas.ts';
 import { TranscriptMenu } from './Transcript.tsx';
 
 export function Tickets({ title }: Readonly<{ title: string }>) {
@@ -61,10 +61,7 @@ function TicketQueue({ title, onOpen }: Readonly<{ title: string; onOpen: (id: s
   const me = session.user.email;
 
   const change = useCallback(async (selection: TableSelection<PortalRecord>, to: TicketChange) => {
-    const { changed, failed } = await changeTickets(org.slug, selection, to, urgentFirst);
-    const done = `${tickets(changed)} changed`;
-    if (failed.length) notifyWarning(`${done}, ${failed.length} could not be: ${failed[0]!.error}`);
-    else notifySuccess(`${done}.`);
+    sayDone(await changeTickets(org.slug, selection, to, urgentFirst), (n) => `${tickets(n)} changed`);
     reload.current?.();
   }, [org.slug, urgentFirst]);
   const actions = useMemo<BulkAction<PortalRecord>[]>(() => [
@@ -149,13 +146,13 @@ export function NewTicketDialog({ onClose, onDone }: Readonly<{ onClose: () => v
     defaultValues: {
       subject: '', customer: '', email: '', phone: '', channel: 'email', category: categories.initial('question'), priority: 'medium', description: '', assignee: '', attachments: [] as FileValue[],
     },
-    onSubmit: async (values) => onDone((await openTicket(org.slug, values)).ticket.id),
+    onSubmit: async ({ description, ...values }) => onDone((await openTicket(org.slug, { ...values, descriptionHtml: description })).ticket.id),
   });
   return (
     <FormDialog form={form} title="New ticket" submitLabel="Open ticket" onClose={onClose}>
       <FormText name="subject" label="Subject" size="small" />
       <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1.5}>
-        <FormText name="customer" label="Customer name" size="small" />
+        <CustomerPicker />
         <FormText name="email" label="Customer email" size="small" />
         <FormText name="phone" label="Phone" size="small" />
       </Stack>
@@ -164,7 +161,7 @@ export function NewTicketDialog({ onClose, onDone }: Readonly<{ onClose: () => v
         <FormSelect name="category" label="Category" size="small" options={categories.offered(form.watch('category'))} />
         <FormSelect name="priority" label="Priority" size="small" options={PRIORITIES} />
       </Stack>
-      <FormText name="description" label="Message" size="small" multiline minRows={4} />
+      <FormRich name="description" label="Message" />
       <Attach module="ticket-replies" />
       <FormStaff name="assignee" label="Assign to" hint="Leave empty to keep it in the queue." />
     </FormDialog>
@@ -182,10 +179,10 @@ export function TicketPage({ id, onBack }: Readonly<{ id: string; onBack: () => 
   const [problem, setProblem] = useState<string | null>(null);
   const [acting, setActing] = useState(false);
   const [dialog, setDialog] = useState<'reopen' | 'feedback' | null>(null);
-  const form = useSchemaForm(replySchema(), {
+  const form = useSchemaForm(richReplySchema, {
     defaultValues: { body: '', attachments: [] as FileValue[] },
-    onSubmit: async (reply) => {
-      setFresh(await replyToTicket(org.slug, id, { ...reply, role: mode }));
+    onSubmit: async ({ body, attachments }) => {
+      setFresh(await replyToTicket(org.slug, id, { bodyHtml: body, attachments, role: mode }));
       form.reset();
     },
   });
@@ -248,22 +245,19 @@ export function TicketPage({ id, onBack }: Readonly<{ id: string; onBack: () => 
       <Box sx={{ display: 'grid', gap: 2, gridTemplateColumns: { xs: '1fr', md: '2fr 1fr' }, alignItems: 'start' }}>
         <Card title="Conversation">
           <Stack spacing={1} sx={{ mb: 2 }}>
-            {data.replies.length === 0 ? <Empty>No messages yet.</Empty> : data.replies.map((r) => (
-              <Message key={r.id} who={who(r)} when={formatDateTime(r.createdAt)} body={str(r.values.body)} kind={kindOf(r)} files={filesOf(r.values.attachments)} read={str(r.values.role) === 'agent' && wasRead(r.createdAt, v.customerReadAt)} />
-            ))}
+            {data.replies.length === 0 ? <Empty>No messages yet.</Empty> : <ByDay items={data.replies} at={(r) => r.createdAt}>{(r) => (
+              <Message who={who(r)} when={formatDateTime(r.createdAt)} body={str(r.values.body)} html={str(r.values.bodyHtml)} kind={kindOf(r)} files={filesOf(r.values.attachments)} read={str(r.values.role) === 'agent' && wasRead(r.createdAt, v.customerReadAt)} />
+            )}</ByDay>}
           </Stack>
           <Form form={form} spacing={1}>
             <ToggleButtonGroup size="small" exclusive disabled={busy} value={mode} onChange={(_, m: 'agent' | 'note' | null) => m && setMode(m)} aria-label="Reply or note">
               <ToggleButton value="agent">Reply to customer</ToggleButton>
               <ToggleButton value="note">Internal note</ToggleButton>
             </ToggleButtonGroup>
-            <FormText
+            <FormRich
               name="body"
               label={mode === 'agent' ? 'Reply' : 'Note'}
               disabled={busy}
-              multiline
-              minRows={3}
-              size="small"
               hint={mode === 'note' ? 'Only your team sees notes.' : str(v.email) ? `Emailed to ${str(v.email)}.` : 'The customer has no email on file.'}
             />
             <Attach module="ticket-replies" />

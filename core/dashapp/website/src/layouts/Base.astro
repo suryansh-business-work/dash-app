@@ -28,6 +28,8 @@ const org = {
   logo: `${site}/logo.svg`,
   email: 'hello@dashapp.cloud',
   slogan: TAGLINE,
+  description: 'AI-native software company: agents build apps and help run them, people approve.',
+  knowsAbout: ['AI agents', 'MVP development', 'Model Context Protocol', 'Mobile app development'],
 };
 const graph: Record<string, unknown>[] = [org, ...schema];
 if (crumb) {
@@ -92,6 +94,7 @@ const year = new Date().getFullYear();
           <div class="footer-col">
             <h2>/platform</h2>
             <ul>
+              <li><a href="/ai">AI-native</a></li>
               <li><a href="/platform">Platform</a></li>
               <li><a href="/mvp-development">MVP Development</a></li>
               <li><a href="/market-validation">Market Validation</a></li>

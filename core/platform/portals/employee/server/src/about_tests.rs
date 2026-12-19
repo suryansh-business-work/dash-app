@@ -135,7 +135,7 @@ async fn colleagues_see_what_a_person_shows_and_nothing_private() {
     assert_eq!(asha["bio"], "I draw");
     assert!(asha["photo"].is_string());
     assert_eq!(all["items"][2]["photo"], Value::Null);
-    let text = all.to_string();
+    let text = portal_engine::testing::said(&all);
     for private in ["Cares for", "HDFC", "9012", "base64", "hoursPerDay"] {
         assert!(!text.contains(private), "{private}");
     }

@@ -9,6 +9,7 @@ import { currentSession, currentTokenHash, refreshSso, requireUserDoc, toPublic,
 import { emailChangeSchema } from '../authSchemas.ts';
 import { queueEvent } from '../platform/events.ts';
 import { followEmail } from '../platform/memberChanges.ts';
+import { isPartner } from '../platform/partners.ts';
 import { isEnvironmentAdmin, refreshSuperAdmins, superAdmins } from '../platform/superAdmins.ts';
 import { invited, isPlatformAdmin, members, removeMember, upsertMember } from '../platform/tenants.ts';
 import { PUBLIC_MODE } from '../publicMode.ts';
@@ -23,8 +24,13 @@ export const EMAIL_CHANGED_EVENT = 'superadmin.member.email-changed';
 
 export type ContactStarted = { challenge: string; kind: 'email' | 'phone'; oldTo: string; newTo: string };
 
-function assertMayLeave(user: UserDoc): void {
-  if (isEnvironmentAdmin(user.email)) throw new HttpError(409, 'value: This address is set in the server configuration (PORTAL_ALLOWED_EMAILS). Change it there first.');
+/**
+ * An address this server does not decide about stays. Which address a partner has is written in the organization's
+ * Admin portal: whoever made an account with the one left behind would open the partner's page.
+ */
+async function assertMayLeave(user: UserDoc, field: 'email' | 'value'): Promise<void> {
+  if (isEnvironmentAdmin(user.email)) throw new HttpError(409, `${field}: This address is set in the server configuration (PORTAL_ALLOWED_EMAILS). Change it there first.`);
+  if (await isPartner(user.email)) throw new HttpError(409, `${field}: You are a partner of an organization with this address. Ask the organization to change it first, then change it here.`);
 }
 
 /** `POST /api/profile/contact/start`: sends both codes. Whether the new address already has an account is not told. */
@@ -32,7 +38,7 @@ export async function startContact(req: IncomingMessage, body: unknown): Promise
   const user = await requireUserDoc(req);
   const { kind, value, ...proof } = parseInput(contactSchema, body);
   if (value === (kind === 'email' ? user.email : user.phone)) throw new HttpError(400, `value: This is already your ${kind === 'email' ? 'email address' : 'number'}`);
-  if (kind === 'email') assertMayLeave(user);
+  if (kind === 'email') await assertMayLeave(user, 'value');
   const ready = await channelsReady();
   const channel: Channel = kind === 'email' ? 'email' : 'sms';
   // A first phone number is approved from the email address; after that from the old number.
@@ -91,7 +97,7 @@ export async function confirmContact(req: IncomingMessage, res: ServerResponse, 
   const { value } = await finish(challenge, kind, user, { old: oldCode, new: newCode });
   let updated: UserDoc | null;
   if (kind === 'email') {
-    assertMayLeave(user);
+    await assertMayLeave(user, 'value');
     updated = await setEmail(user, value);
     await moveAccess(user.email, value);
     noticeSoon(user.email, { name: user.name, subject: 'Your sign-in email was changed', lines: [`You now sign in with ${masked(value)}.`, 'If this was not you, tell your administrator now.'] });
@@ -130,7 +136,7 @@ export async function changeEmail(req: IncomingMessage, body: unknown): Promise<
   await checkCurrentPassword(req, user, input.currentPassword);
   if (input.email === user.email) throw new HttpError(400, 'email: This is already your email address');
   if (PUBLIC_MODE.origin !== null) {
-    if (isEnvironmentAdmin(user.email)) throw new HttpError(409, 'email: This address is set in the server configuration (PORTAL_ALLOWED_EMAILS)');
+    await assertMayLeave(user, 'email');
     if (isPlatformAdmin(input.email) || (await invited(input.email))) throw new HttpError(409, 'email: This address cannot be used. Choose another.');
   }
   const updated = await setEmail(user, input.email);

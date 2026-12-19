@@ -63,6 +63,8 @@ On app.dashapp.cloud the portal is also the super-admin of the multi-tenant [org
   fails, the temporary password is shown once to the platform admin instead; it is never stored or logged.
 - **Invitations**: an invited email may sign up even when it is not in `PORTAL_ALLOWED_EMAILS`. Invited people see only
   **My organizations** and the portals they may open; the standards and app pages stay with platform admins.
+- **Partners**: the email of a partner an active organization approved in its Admin portal may sign up and sign in, too,
+  and gets one way on: the Client portal's partner page. A partner is not a member. See [Partners](#partners).
 - **Login page** (an organization → Login page; owners and admins also find it under My organizations): the
   organization's own sign-in page. See [Organization login pages](#organization-login-pages).
 - **Apps**: every portal as a tree by group, with its use case.
@@ -73,7 +75,31 @@ On app.dashapp.cloud the portal is also the super-admin of the multi-tenant [org
   remove people in their own Admin portal. Those changes are checked again and applied here. See
   [Access changes](#access-changes-from-the-admin-portal).
 - **Events**: each change is written to an outbox in the same step and published to RabbitMQ with confirms. A portal
-  that starts asks for a snapshot and gets every organization and member again.
+  that starts asks for a snapshot and gets every organization and member again. At every connection this server asks
+  the Admin portals for the partners of each organization with `superadmin.partners.requested` (no data).
+
+### Partners
+
+The Admin portal publishes `admin.partner-accounts.snapshot` with a partner of an organization: its emails, and whether it
+is active. `server/platform/partners.ts` keeps that in `platformPartners`, only from the source `admin` and only for an
+organization that exists; the newest word wins, also when events arrive out of order. An email that is in an active
+partner of an active organization
+
+- may sign up and sign in. Signing up takes two steps, because whoever has the address opens the partner page: the form,
+  then a six digit code sent to that address (`server/account/signUp.ts`). Until the code is right there is no account,
+  session or consent; the form waits ten minutes in `accountChallenges`, with the password as a hash. Five tries, six
+  codes an hour to one address, ten requests per IP address in 15 minutes. A server that cannot send email refuses.
+  Someone who is also a member, or a super-admin, signs up in one step like everybody else;
+- follows the rules of that organization as its members do: minimum age and two-step sign-in. An address that is no
+  partner's gets the same refusal as always;
+- has no role, no portals and no data of the organization, and is in no member list and no count. `GET /api/auth/me`
+  answers `partner: true` when the account is in no organization, `GET /api/platform/me` has the `partnerUrl`, and the menu
+  shows only **My partner page** and **Profile**. Every other route answers as it does to an account that is nowhere
+  (`partnerAccess.test.ts` goes through all of them);
+- keeps its address while the partner is active: the organization changes it first, then the person here.
+
+When the partner is no longer active, or the email is no longer its own, that right ends at once. The account stays, with
+only its profile, like the account of someone who was removed from an organization.
 
 ### Access changes from the Admin portal
 
@@ -125,7 +151,9 @@ Every organization can have its own sign-in page at `https://app.dashapp.cloud/l
   their file signature, no SVG) with their description and position (left, right or behind the form), the title and
   subtitle on the panel (the organization's name when there is no title), heading and text of the form, logo (the organization's own
   unless another is uploaded, up to 256 KB), brand colour, a help contact (`mailto:` or `https:` only) and whether
-  "Create an account" is shown. Text on the brand colour is black or white, whichever reaches 4.5:1; one always does.
+  "Create an account" is shown. The organization's Terms and Privacy pages are linked under the form when it has them:
+  they are chosen under Branding in its Admin portal and arrive with `admin.brand.snapshot`
+  (`server/platform/legalLinks.ts`; only web addresses, the newest wins). Text on the brand colour is black or white, whichever reaches 4.5:1; one always does.
   The browser makes pictures smaller and encodes them again before upload, which drops camera metadata.
 - **The link**: **Create link** proposes a free one from the organization's name and turns the page on; it works after
   Save. 3 to 40 lowercase letters, digits and dashes, unique, not a reserved word, a portal's id or another
@@ -177,11 +205,10 @@ Set `PORTAL_MONGODB_URI` to use another MongoDB. The portal starts without the d
   Only its SHA-256 hash is stored (`passwordResets`), and the token is after the `#` of the address, so no log sees it.
   The answer is the same whether the address has an account or not. Limits: 10 requests and 20 tries per IP address in 15
   minutes, 3 emails per account in an hour. The new password ends every session of the account, and an email says so; a
-  portal of an organization that is already open closes once it handles `superadmin.sessions.revoked`, and at the latest
-  when its own sign-in expires (12 hours). Asking
+  portal of an organization that is already open closes as soon as it hears `superadmin.sessions.revoked`. Asking
   changes nothing, so a temporary password keeps working. Without a mail server a super-admin gives a new temporary
   password.
-- Every API route except sign-up, its rules, sign-in and its second step, the forgotten password, the app token, the session check and the public [login pages](#organization-login-pages) requires a signed-in user.
+- Every API route except sign-up, its code and its rules, sign-in and its second step, the forgotten password, the app token, the session check and the public [login pages](#organization-login-pages) requires a signed-in user.
 - The DashApp mobile app signs in with `POST /api/auth/token` (`{ email, password }`, the same checks and rate limits
   as sign-in) and gets the portals' sign-in token (`{ token, expiresAt, user }`), which it sends as `Authorization:
   Bearer`. For an account with two-step sign-in it answers 401 `code: …` until the same request also has `code` (from
@@ -223,7 +250,7 @@ Super-admins set them under Configuration → Portal settings → Account rules 
 switched off.
 
 - **Minimum age** at sign-up, 0 to 120. The date of birth is checked on the server. An organization can ask for more than
-  that of the people it invited.
+  that of the people it invited and of its partners.
 - **Terms and privacy policy** with a version. People agree at sign-up, and everyone is asked again when the version
   changes. Every agreement stays in `accountConsents`.
 - **Deleting an account**: whether people may delete their own, and after how many days it happens (1 to 90).
@@ -308,7 +335,7 @@ Members of an organization ask for a provider in their Integrations portal. That
 - Secrets are encrypted with AES-256-GCM (key in `data/secret.key`) and never sent back to the browser; only a hint is shown. Leave a secret blank to keep it.
 - Connection tests are read-only where the provider allows (list one file, model, domain or template; read the account). Storage tests can also upload a tiny `dashapp-portal-test/connection-test.txt` and show its public URL; email tests send a test email only when a recipient is entered. Where a provider has no read-only check (Wapi; Mixpanel, Amplitude, Clarity and Plausible without their management credential) the result is a **warning**. MSG91 can only be fully verified with a live OTP to a test number (its balance check returns 0 for invalid keys too), and AiSensy only with a live message, so both show **warning** until then. The Postal test checks the API key and, if set, logs in over SMTP with STARTTLS or TLS; it never sends credentials over an unencrypted connection.
 - MongoDB is always included in new apps (required by the database standard); its test connects and pings the database. Server (SSH deploy) values are marked deployment-only: they are synced to the GitHub environments but never written to `server/.env.*`.
-- To add a service, add a definition to `server/catalog/` (slot, fields, environment variable names, scopes) and, optionally, a tester in `server/testers.ts` (HTTP clients live in `server/clients/`). The forms, validation, `.env` export and GitHub sync follow automatically.
+- To add a service, add a definition to `server/catalog/` (slot, fields, environment variable names, scopes) and, optionally, a tester in `server/testers.ts` (HTTP clients live in `server/clients/`). The forms, validation, `.env` export and GitHub sync follow automatically; a new kind of field also needs its check in `src/forms/integration.ts`.
 
 ### App environments and DNS
 
@@ -382,7 +409,7 @@ Every app has five portals at `/projects/<project id>/portal/<portal>`. The side
 
 Each portal is plain data in `server/portals/defs/` (shared by the server and the browser): its modules (record types with typed fields), KPIs, charts, integrations and sections. From it:
 
-- the server creates each module's collection with MongoDB JSON Schema validation and indexes, validates every write with the same Zod schema the form uses, and computes KPIs and charts with aggregations in the viewer's time zone;
+- the server creates each module's collection with MongoDB JSON Schema validation and indexes, validates every write with the same rules the form uses (`server/portals/recordValue.ts`), and computes KPIs and charts with aggregations in the viewer's time zone;
 - the browser builds the navigation, tables (server-side search, filters, sorting, paging), boards, forms (MUI X date pickers), stat tiles and charts (with **Table** view and a written takeaway).
 
 To add a portal, add a definition to `server/portals/defs/` and list it in `server/portals/registry.ts`; every app gets it, with no new routes or pages. New section kinds need a component in `src/components/portal/PortalSection.tsx`.
@@ -464,7 +491,13 @@ npm test
 npm run build
 ```
 
-`npm test` runs the server tests and renders the sign-in pages to HTML. The tests that need MongoDB (a
+The server checks what it gets with Zod. The web forms use React Hook Form with Yup: their schemas are in `src/forms/`, and
+`src/forms/parity.test.ts` gives both the same values and expects the same messages and results, so a rule that changes on one
+side only fails there. What both sides need (limits, words, defaults) is in server files without Zod, which keeps Zod out
+of the browser's bundle.
+
+`npm test` runs the server tests, renders the sign-in pages to HTML, and fills in the forms in a page made by jsdom
+(`src/testBrowser.ts`). The tests that need MongoDB (a
 replica set) skip when none is running on port 27017 (`npm run db:start`). Each test file uses a new database of its own and
 drops it.
 

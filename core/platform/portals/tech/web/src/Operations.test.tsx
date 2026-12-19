@@ -1,4 +1,4 @@
-import { mockApi, record, renderPage } from '@dashapp/platform-ui/testing';
+import { mockApi, record, renderPage, sessionAs } from '@dashapp/platform-ui/testing';
 import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it } from 'vitest';
@@ -32,6 +32,14 @@ describe('Runtime health', () => {
     await userEvent.click(await screen.findByRole('option', { name: 'Last 7 days' }));
     expect(await screen.findByRole('list', { name: 'Errors per day' })).toBeInTheDocument();
     expect(api.to(`GET ${TECH}/runtime`).map((c) => c.query.get('hours'))).toContain('168');
+  });
+});
+
+describe('Runtime health for the platform team', () => {
+  it('adds what goes wrong inside the portals themselves', async () => {
+    mockApi({ [`GET ${TECH}/runtime`]: runtime(24), [`GET ${M}/runtime-errors`]: emptyPage, [`GET ${TECH}/runtime/own`]: { total: 0, days: [], portals: [], top: [] } });
+    renderPage(<RuntimeHealth title="Runtime health" />, options(sessionAs('tech', 'member', 'root@dashapp.cloud', true)));
+    expect(await screen.findByText('No portal reported an error in these days.')).toBeInTheDocument();
   });
 });
 
@@ -140,9 +148,9 @@ describe('Operations: every state', () => {
         at: '2026-12-19T10:00:00Z',
         items: [
           { ...well, id: 'crm', name: 'CRM', state: 'ok', cache: { status: 'ok', hits: 3, misses: 1 } },
-          { ...well, id: 'hr', name: 'HR', state: 'degraded', events: 'down', cache: { status: 'off' } },
+          { ...well, id: 'hr', name: 'HR', state: 'degraded', mode: 'maintenance', events: 'down', cache: { status: 'off' } },
           { id: 'old', name: 'Old', url: 'http://old', ms: 6000, state: 'down', error: 'No answer within 6 seconds.' },
-          { ...well, id: 'cms', name: 'CMS', state: 'ok', cache: { status: 'ok', hits: 0, misses: 2 } },
+          { ...well, id: 'cms', name: 'CMS', state: 'ok', mode: 'coming-soon', cache: { status: 'ok', hits: 0, misses: 2 } },
           { ...well, id: 'ai', name: 'AI', state: 'ok', cache: { status: 'ok', hits: 2 } },
         ],
       },
@@ -150,6 +158,8 @@ describe('Operations: every state', () => {
     renderPage(<PortalHealth title="Portal health" />, options());
     expect(await screen.findByText('ok, 75% of 4 answers')).toBeInTheDocument();
     expect(screen.getByText('ok, 0% of 2 answers')).toBeInTheDocument();
+    expect(screen.getByText('Closed')).toBeInTheDocument();
+    expect(screen.getByText('Coming soon')).toBeInTheDocument();
     expect(screen.getByText('ok, 100% of 2 answers')).toBeInTheDocument();
     expect(screen.getByText('off')).toBeInTheDocument();
     expect(screen.getByText('No answer within 6 seconds.')).toBeInTheDocument();

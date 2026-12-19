@@ -80,7 +80,12 @@ impl World {
     }
 }
 
-fn answer_to(org: &str, id: &str, asked: &Value, outcome: Result<Value, &str>) -> Envelope {
+pub(super) fn answer_to(
+    org: &str,
+    id: &str,
+    asked: &Value,
+    outcome: Result<Value, &str>,
+) -> Envelope {
     let values = json!({
         "kind": asked["kind"], "order": asked["order"], "status": if outcome.is_ok() { "completed" } else { "failed" },
         "error": outcome.as_ref().err(), "data": outcome.as_ref().ok(),

@@ -34,6 +34,8 @@ const KEEP_ALIVE: Duration = Duration::from_secs(15);
 const RECHECK: Duration = Duration::from_secs(60);
 const BUFFER: usize = 1024;
 const RELAY_BYTES: i64 = 16 * 1024 * 1024;
+/// Tells every stream (nobody's browser) that someone was signed out or lost access: check again now.
+const LOOK_AGAIN: &str = "engine.look-again";
 
 /// Who may see an event.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -119,6 +121,8 @@ pub struct Live {
     relay: Arc<AtomicBool>,
     db: Database,
     portal: Arc<str>,
+    /// Who was signed out: shared with the check of every request ([`crate::auth`]), told to other replicas here.
+    pub(crate) revoked: Arc<crate::revoked::Revoked>,
 }
 
 impl std::fmt::Debug for Live {
@@ -137,7 +141,26 @@ impl Live {
             relay: Arc::new(AtomicBool::new(false)),
             db: db.clone(),
             portal: portal.into(),
+            revoked: Arc::default(),
         }
+    }
+
+    /// [`Live::new`] that shares who was signed out.
+    pub(crate) fn knowing(mut self, revoked: Arc<crate::revoked::Revoked>) -> Self {
+        self.revoked = revoked;
+        self
+    }
+
+    /// The open streams of `email` (or, without one, of everybody in `org`) check now whether they may go on, on
+    /// every replica.
+    pub(crate) async fn look_again(&self, org: &str, email: &str) {
+        self.send(LiveEvent {
+            org: org.to_owned(),
+            name: LOOK_AGAIN.to_owned(),
+            data: json!({ "email": email }),
+            audience: Audience::default(),
+        })
+        .await;
     }
 
     /// Pushes `<portal>.<name>` with `data` to the streams of `audience` in `org`. Best effort: nobody listening
@@ -271,6 +294,9 @@ async fn tail(live: &Live) -> Result<(), mongodb::error::Error> {
             .ok()
             .and_then(|b| serde_json::from_str(b).ok())
             .unwrap_or(Value::Null);
+        if row.get_str("name").ok() == Some(LOOK_AGAIN) {
+            live.revoked.refresh(&live.db).await;
+        }
         let _ = live.tx.send(Arc::new(LiveEvent {
             org: row.get_str("org").unwrap_or_default().to_owned(),
             name: row.get_str("name").unwrap_or_default().to_owned(),
@@ -291,6 +317,14 @@ struct Viewer {
 }
 
 impl Viewer {
+    /// Is this `LOOK_AGAIN` about them?
+    fn concerned(&self, ev: &LiveEvent) -> bool {
+        match ev.data["email"].as_str() {
+            Some(email) if !email.is_empty() => email == self.user.email,
+            _ => ev.org == self.org,
+        }
+    }
+
     fn new(org: &str, user: User, access: &OrgAccess, modules: Option<Vec<String>>) -> Self {
         let admin = !limited(&user, access);
         Self {
@@ -345,7 +379,7 @@ pub async fn stream(
             .to_string(),
     );
     let rx = live.subscribe();
-    let events = frames(s, viewer, rx, slot, ready);
+    let events = frames(s, headers, viewer, rx, slot, ready);
     let mut res = Sse::new(events)
         .keep_alive(KeepAlive::new().interval(KEEP_ALIVE))
         .into_response();
@@ -356,6 +390,8 @@ pub async fn stream(
 
 struct StreamState {
     s: AppState,
+    /// The sign-in the stream was opened with.
+    headers: HeaderMap,
     viewer: Viewer,
     rx: broadcast::Receiver<Arc<LiveEvent>>,
     _slot: StreamSlot,
@@ -363,8 +399,25 @@ struct StreamState {
     recheck: tokio::time::Interval,
 }
 
+impl StreamState {
+    /// Is the person still signed in and allowed here? Also takes over what they may see now.
+    async fn may_go_on(&mut self) -> bool {
+        let records = &self.s.records;
+        let Ok((user, access)) = self.s.org(&self.headers, &self.viewer.org).await else {
+            return false; // signed out, removed, or the database is down
+        };
+        let Ok(modules) = crate::access::modules(records, &user, &self.viewer.org).await else {
+            return false;
+        };
+        self.viewer.admin = !limited(&user, &access);
+        self.viewer.modules = modules;
+        true
+    }
+}
+
 fn frames(
     s: AppState,
+    headers: HeaderMap,
     viewer: Viewer,
     rx: broadcast::Receiver<Arc<LiveEvent>>,
     slot: StreamSlot,
@@ -374,6 +427,7 @@ fn frames(
     recheck.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
     let state = StreamState {
         s,
+        headers,
         viewer,
         rx,
         _slot: slot,
@@ -390,6 +444,12 @@ fn frames(
             tokio::select! {
                 got = st.rx.recv() => match got {
                     Ok(ev) => {
+                        if ev.name == LOOK_AGAIN {
+                            if st.viewer.concerned(&ev) && !st.may_go_on().await {
+                                return None;
+                            }
+                            continue;
+                        }
                         if let Some(frame) = st.viewer.frame(&ev) {
                             return Some((Ok(frame), st));
                         }
@@ -402,23 +462,8 @@ fn frames(
                     Err(broadcast::error::RecvError::Closed) => return None,
                 },
                 _ = st.recheck.tick() => {
-                    let still = crate::tenancy::access(
-                        &st.s.records.db,
-                        &st.viewer.user,
-                        &st.s.records.def.id,
-                        &st.viewer.org,
-                        &crate::catalog::catalog().ids(),
-                    )
-                    .await;
-                    let (records, viewer) = (&st.s.records, &st.viewer);
-                    let modules = crate::access::modules(records, &viewer.user, &viewer.org).await;
-                    match (still, modules) {
-                        (Ok(Some(access)), Ok(modules)) => {
-                            st.viewer.admin = !limited(&st.viewer.user, &access);
-                            st.viewer.modules = modules;
-                        }
-                        // Removed from the organization (or the database is down): end the stream.
-                        _ => return None,
+                    if !st.may_go_on().await {
+                        return None;
                     }
                 }
             }

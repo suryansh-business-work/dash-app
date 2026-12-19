@@ -5,7 +5,7 @@
  * on), the reply time; they also keep its word rules and its incoming address (MailSorting.tsx). Below them, the latest emails with what became of each.
  */
 import {
-  canManage, Card, errorMessage, formatDateTime, FormDialog, FormNumber, FormSelect, FormSwitch, FormText, moduleApi, type PortalRecord, type RecordPage, request, ScrollBox,
+  canManage, Card, type DataColumn, errorMessage, formatDateTime, FormDialog, FormNumber, FormSelect, FormSwitch, FormText, moduleApi, type PortalRecord, request, ScrollBox,
   SectionHeader, sectionPath, useApi, usePortal, useSchemaForm, Wizard,
 } from '@dashapp/platform-ui';
 import Alert from '@mui/material/Alert';
@@ -20,12 +20,13 @@ import TableCell from '@mui/material/TableCell';
 import TableHead from '@mui/material/TableHead';
 import TableRow from '@mui/material/TableRow';
 import Typography from '@mui/material/Typography';
-import { useState } from 'react';
+import { useCallback, useMemo, useRef, useState } from 'react';
 import { Link as RouterLink } from 'react-router-dom';
-import { addressesPath, listPath, num, previewMail, saveMailRule, str, threadsPath, type MailSources, type MailThread } from './api.ts';
+import { addressesPath, num, previewMail, saveMailRule, str, threadsPath, type ConnectedInbox, type MailSources, type MailThread } from './api.ts';
 import { Chip, Empty, Loading, Problem } from './common.tsx';
 import { useLiveReload } from './live.ts';
 import { IncomingAddress, rowsOf, WordRules } from './MailSorting.tsx';
+import { QueueTable, type Cells } from './QueueTable.tsx';
 import { mailboxSchema, mailRuleSchema } from './schemas.ts';
 
 const TICKET_TYPES = [
@@ -34,17 +35,61 @@ const TICKET_TYPES = [
 ];
 export const VARIABLES = ['{{sender_name}}', '{{sender_email}}', '{{ticket_no}}', '{{subject}}', '{{sla}}', '{{sla_min_hours}}', '{{sla_max_hours}}', '{{mailbox}}'];
 
+const BY_ADDRESS = { field: 'mailbox', dir: 'asc' } as const;
+const SHOWN = ['mailbox', 'ticketType', 'active', 'lastReceivedAt'];
+const CELLS: Cells = {
+  mailbox: (m) => `${str(m.values.mailbox)}${str(m.values.displayName) ? ` (${str(m.values.displayName)})` : ''}`,
+  ticketType: (m) => TICKET_TYPES.find((t) => t.value === m.values.ticketType)?.label ?? '—',
+  active: (m) => <Chip value={m.values.active === false ? 'closed' : 'active'} />,
+  lastReceivedAt: (m) => (
+    <>
+      {str(m.values.lastReceivedAt) ? formatDateTime(str(m.values.lastReceivedAt)) : 'None yet'}
+      {str(m.values.lastError) && <Typography variant="caption" color="error" component="p">{str(m.values.lastError)}</Typography>}
+    </>
+  ),
+};
+const replyTime = (m: PortalRecord) => `${num(m.values.slaMinHours) ?? 24}–${num(m.values.slaMaxHours) ?? 48} hours`;
+
+/** How a mailbox gets its emails, and whether the email account behind it still works. */
+function wayOf(m: PortalRecord, inbox: ConnectedInbox | undefined, address: boolean): string {
+  const account = !inbox ? 'Connected inbox, no email heard yet' : { connected: 'Connected inbox', failed: 'Connected inbox stopped working', expiring: 'Connected inbox, sign-in ends soon' }[inbox.state];
+  return [m.values.fromInbox === true && account, address && 'In use'].filter(Boolean).join(', ') || 'None';
+}
+
 export function MailAutomation({ title }: Readonly<{ title: string }>) {
   const { org, session } = usePortal();
   const manager = canManage(session, org);
-  const list = useApi<RecordPage>(listPath(org.slug, 'mailboxes', {}, '', { field: 'mailbox', dir: 'asc' }));
+  const table = useRef<(() => void) | null>(null);
   const [editing, setEditing] = useState<PortalRecord | null>(null);
   const [adding, setAdding] = useState(false);
   const [sorting, setSorting] = useState<PortalRecord | null>(null);
   const [addressing, setAddressing] = useState<PortalRecord | null>(null);
   const addresses = useApi<MailSources>(addressesPath(org.slug));
   const waiting = addresses.data?.inboxes?.filter((i) => !i.taken) ?? [];
+  const broken = addresses.data?.inboxes?.filter((i) => i.taken && i.state !== 'connected') ?? [];
   const addressOf = (m: PortalRecord) => addresses.data?.items.find((a) => a.mailbox === m.id);
+  const more = useMemo<DataColumn<PortalRecord>[]>(() => {
+    const inboxOf = (m: PortalRecord) => addresses.data?.inboxes?.find((i) => i.mailbox === str(m.values.mailbox).toLowerCase());
+    const way = (m: PortalRecord) => wayOf(m, inboxOf(m), Boolean(addresses.data?.items.some((a) => a.mailbox === m.id)));
+    return [
+      { field: 'replyTime', header: 'Reply time', sortable: false, filterable: false, value: replyTime },
+      { field: 'wordRules', header: 'Word rules', sortable: false, filterable: false, value: (m) => rowsOf(m).length || 'None' },
+      {
+        field: 'incoming', header: 'Incoming emails', sortable: false, filterable: false, value: way,
+        render: (m) => {
+          const why = m.values.fromInbox === true ? inboxOf(m)?.why : null;
+          return <>{way(m)}{why && <Typography variant="caption" color="error" component="p">{why}</Typography>}</>;
+        },
+      },
+    ];
+  }, [addresses.data]);
+  const actions = useCallback((m: PortalRecord) => (
+    <Stack direction="row" sx={{ justifyContent: 'flex-end' }}>
+      <Button size="small" onClick={() => setEditing(m)}>Change rule</Button>
+      {m.values.ticketType !== 'problem' && <Button size="small" onClick={() => setSorting(m)}>Word rules</Button>}
+      <Button size="small" onClick={() => setAddressing(m)}>Address</Button>
+    </Stack>
+  ), []);
 
   if (editing) {
     return (
@@ -52,7 +97,6 @@ export function MailAutomation({ title }: Readonly<{ title: string }>) {
         mailbox={editing}
         onDone={() => {
           setEditing(null);
-          list.reload();
           addresses.reload();
         }}
       />
@@ -72,57 +116,29 @@ export function MailAutomation({ title }: Readonly<{ title: string }>) {
           Integrations reads {waiting.map((i) => i.mailbox).join(', ')}, and Support takes none of those emails. To take them, add the address as a mailbox and choose the connected inbox in its rule.
         </Alert>
       )}
-      <Card>
-        {list.error && !list.data ? <Problem error={list.error} retry={list.reload} /> : list.loading && !list.data ? <Loading /> : !list.data?.items.length ? (
-          <Empty>No support mailboxes yet.</Empty>
-        ) : (
-          <ScrollBox label="Mailboxes">
-            <Table size="small" aria-label="Mailboxes">
-              <TableHead>
-                <TableRow>
-                  <TableCell>Mailbox</TableCell>
-                  <TableCell>Opens</TableCell>
-                  <TableCell>Reply time</TableCell>
-                  <TableCell>Word rules</TableCell>
-                  <TableCell>Incoming address</TableCell>
-                  <TableCell>State</TableCell>
-                  <TableCell>Last email</TableCell>
-                  <TableCell />
-                </TableRow>
-              </TableHead>
-              <TableBody>
-                {list.data?.items.map((m) => (
-                  <TableRow key={m.id}>
-                    <TableCell>{str(m.values.mailbox)}{str(m.values.displayName) ? ` (${str(m.values.displayName)})` : ''}</TableCell>
-                    <TableCell>{TICKET_TYPES.find((t) => t.value === m.values.ticketType)?.label ?? '—'}</TableCell>
-                    <TableCell>{num(m.values.slaMinHours) ?? 24}–{num(m.values.slaMaxHours) ?? 48} hours</TableCell>
-                    <TableCell>{rowsOf(m).length || 'None'}</TableCell>
-                    <TableCell>{[m.values.fromInbox === true && 'Connected inbox', addressOf(m) && 'In use'].filter(Boolean).join(', ') || 'None'}</TableCell>
-                    <TableCell><Chip value={m.values.active === false ? 'closed' : 'active'} /></TableCell>
-                    <TableCell>
-                      {str(m.values.lastReceivedAt) ? formatDateTime(str(m.values.lastReceivedAt)) : 'None yet'}
-                      {str(m.values.lastError) && <Typography variant="caption" color="error" component="p">{str(m.values.lastError)}</Typography>}
-                    </TableCell>
-                    <TableCell align="right">
-                      {manager && (
-                        <Stack direction="row" sx={{ justifyContent: 'flex-end' }}>
-                          <Button size="small" onClick={() => setEditing(m)}>Change rule</Button>
-                          {m.values.ticketType !== 'problem' && <Button size="small" onClick={() => setSorting(m)}>Word rules</Button>}
-                          <Button size="small" onClick={() => setAddressing(m)}>Address</Button>
-                        </Stack>
-                      )}
-                    </TableCell>
-                  </TableRow>
-                ))}
-              </TableBody>
-            </Table>
-          </ScrollBox>
-        )}
-      </Card>
+      {broken.length > 0 && (
+        <Alert severity="warning">
+          {broken.map((i) => `${i.mailbox}: ${i.state === 'failed' ? 'its email account stopped working' : 'the sign-in of its email account ends soon'}`).join('. ')}. An admin puts it right in Integrations.
+        </Alert>
+      )}
+      <QueueTable
+        module="mailboxes"
+        ariaLabel="Mailboxes"
+        shown={SHOWN}
+        cells={CELLS}
+        createdLabel="Added"
+        sort={BY_ADDRESS}
+        more={more}
+        actions={manager ? actions : undefined}
+        nameField="mailbox"
+        reloadRef={table}
+        emptyText="No support mailboxes match."
+        searchPlaceholder="Address or name"
+      />
       <Threads />
-      {sorting && <WordRules mailbox={sorting} onClose={() => setSorting(null)} onDone={() => { setSorting(null); list.reload(); }} />}
+      {sorting && <WordRules mailbox={sorting} onClose={() => setSorting(null)} onDone={() => { setSorting(null); table.current?.(); }} />}
       {addressing && <IncomingAddress mailbox={addressing} address={addressOf(addressing)} onClose={() => setAddressing(null)} onChanged={addresses.reload} />}
-      {adding && <AddMailbox onClose={() => setAdding(false)} onDone={() => { setAdding(false); list.reload(); }} />}
+      {adding && <AddMailbox onClose={() => setAdding(false)} onDone={() => { setAdding(false); table.current?.(); }} />}
     </Stack>
   );
 }

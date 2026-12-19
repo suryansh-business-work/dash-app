@@ -1,6 +1,6 @@
 import { Box, Stack, Typography, useTheme } from '@mui/material';
 import { useState, type ReactNode } from 'react';
-import { PANEL, STANDARD_PANEL, type LoginPanel, type PublicLoginPage } from '../../../server/platform/loginPageSchemas.ts';
+import { PANEL, STANDARD_PANEL, type LoginPanel, type PublicLoginPage } from '../../../server/platform/loginPageRules.ts';
 import { Brand, BRAND_BARS, BRAND_DOTS } from '../Brand.tsx';
 
 /** The look of a login page: an organization's own, or null for the standard one. */

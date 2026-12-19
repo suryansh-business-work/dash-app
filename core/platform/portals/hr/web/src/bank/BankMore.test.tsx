@@ -55,7 +55,7 @@ describe('Bank changes, more', () => {
     await userEvent.click(screen.getByLabelText('Status'));
     await userEvent.click(screen.getByRole('option', { name: 'All' }));
     await vi.waitFor(() => expect([last().get('f.status'), last().get('page')]).toEqual([null, '1']));
-    await userEvent.click(screen.getByLabelText('Status'));
+    await userEvent.click(await screen.findByRole('combobox', { name: 'Status' }));
     await userEvent.click(screen.getByRole('option', { name: 'Declined' }));
     await vi.waitFor(() => expect(last().get('f.status')).toBe('rejected'));
     api.set(`GET ${M('bank-requests')}`, page([]));

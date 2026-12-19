@@ -231,7 +231,7 @@ describe('Usage and limits', () => {
     expect(within(dialog).getByLabelText('Note')).toHaveValue('VIP');
     await userEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }));
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
-    await userEvent.click(screen.getByRole('button', { name: 'Change ravi@acme.com' }));
+    await userEvent.click(await screen.findByRole('button', { name: 'Change ravi@acme.com' }));
     await userEvent.click(screen.getByRole('menuitem', { name: 'Set limit' }));
     dialog = screen.getByRole('dialog', { name: 'Limit for ravi@acme.com' });
     expect(within(dialog).getByRole('switch', { name: 'No limit' })).toBeChecked();
@@ -263,7 +263,7 @@ describe('Usage and limits', () => {
     expect(api.to(`POST ${API}/limits/reset`)[0]?.body).toEqual({ scope: 'person', target: 'asha@acme.com' });
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
 
-    await userEvent.click(screen.getByRole('button', { name: 'Change asha@acme.com' }));
+    await userEvent.click(await screen.findByRole('button', { name: 'Change asha@acme.com' }));
     await userEvent.click(screen.getByRole('menuitem', { name: 'Give extra this period' }));
     const extra = screen.getByRole('dialog', { name: 'Give asha@acme.com extra this period' });
     await userEvent.type(within(extra).getByLabelText(/Extra USD/), '2');

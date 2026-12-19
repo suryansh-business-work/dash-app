@@ -39,7 +39,7 @@ export function CourierLabels({ ids, onClose }: Readonly<{ ids: string[]; onClos
         {busy && !found && <Loading />}
         <Stack component="ul" spacing={1} sx={{ listStyle: 'none', m: 0, p: 0 }}>
           {found?.map((o) => (
-            <Stack component="li" key={o.id}>
+            <Stack component="li" key={`${o.id}-${o.n}`}>
               <Typography variant="body2" sx={{ fontWeight: 600 }}>{o.number || 'An order'}</Typography>
               <State order={o} />
             </Stack>

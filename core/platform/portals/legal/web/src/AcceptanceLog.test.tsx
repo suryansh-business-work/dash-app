@@ -117,10 +117,10 @@ describe('Acceptance log, more', () => {
     expect(await screen.findByText('Accepted version 1; the policy has changed since.')).toBeInTheDocument();
     await userEvent.click(screen.getByRole('button', { name: 'Close' }));
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
-    await userEvent.click(screen.getByRole('button', { name: 'Record acceptance' }));
+    await userEvent.click(await screen.findByRole('button', { name: 'Record acceptance' }));
     await userEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Cancel' }));
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
-    await userEvent.click(screen.getByRole('button', { name: 'Record acceptance' }));
+    await userEvent.click(await screen.findByRole('button', { name: 'Record acceptance' }));
     const dialog = screen.getByRole('dialog');
     fireEvent.change(within(dialog).getByLabelText('Email'), { target: { value: 'b@x.com' } });
     await waitFor(() => expect(api.to(`GET ${M}/policies`)).toHaveLength(2));

@@ -2,12 +2,14 @@
 //! dashboard, projects with milestones and updates, invoices and payments, support tickets with a live chat, and its
 //! CRM and Marketing results measured against sales benchmarks. Every page is an SDUI screen built here
 //! (`screens.rs`), so the React portal and the Kotlin app render the same answer; open screens refresh through
-//! server signals (`signals.rs`).
+//! server signals (`signals.rs`). People outside an organization apply to become its partner and, once approved, see their
+//! own side (`partners.rs`).
 
 mod analytics;
 mod fmt;
 mod lists;
 mod mirror;
+mod partners;
 mod razorpay;
 mod routes;
 mod screens;
@@ -57,6 +59,9 @@ impl Extension for Client {
         Box::pin(async move {
             signals::ensure_indexes(&records.db)
                 .await
+                .map_err(|e| e.to_string())?;
+            partners::ensure_indexes(records)
+                .await
                 .map_err(|e| e.to_string())
         })
     }
@@ -65,6 +70,7 @@ impl Extension for Client {
         mirror::BINDINGS
             .iter()
             .chain([razorpay::BINDING].iter())
+            .chain(partners::hear::BINDINGS.iter())
             .map(|b| (*b).to_owned())
             .collect()
     }
@@ -76,6 +82,10 @@ impl Extension for Client {
     ) -> BoxFuture<'a, Result<(), String>> {
         Box::pin(async move {
             if razorpay::remember(&records.db, ev).await? {
+                return Ok(());
+            }
+            let ours = partners::hear::on_event(records, ev).await;
+            if ours.map_err(|e| e.message)? {
                 return Ok(());
             }
             if let Some(module) = mirror::apply(records, ev).await? {
@@ -94,6 +104,8 @@ impl Extension for Client {
 
     fn routes(self: Arc<Self>) -> axum::Router<portal_engine::http::AppState> {
         routes::router(self)
+            .merge(partners::apply::router())
+            .merge(partners::area::router())
     }
 
     fn public_routes(self: Arc<Self>) -> axum::Router<portal_engine::http::AppState> {

@@ -1,7 +1,9 @@
-import { zodResolver } from '@hookform/resolvers/zod';
 import { useEffect, useState } from 'react';
-import { useForm, useWatch, type DefaultValues, type FieldValues, type Path, type Resolver } from 'react-hook-form';
+import { useForm, useWatch, type DefaultValues, type FieldValues, type Path } from 'react-hook-form';
+import type { AnyObjectSchema } from 'yup';
 import { api, ApiError } from '../../../api.ts';
+import { checkWith } from '../../../forms/check.ts';
+import { fieldErrors } from '../../login/submitError.ts';
 import type { ImageChange } from './ImageField.tsx';
 
 export type ImageName = 'image' | 'imageDark' | 'logo';
@@ -14,7 +16,7 @@ type Options<S extends FieldValues, V> = {
   path: string;
   view: V & { settings: S; version: number };
   onView: (view: V & { settings: S; version: number }) => void;
-  schema: Parameters<typeof zodResolver>[0];
+  schema: AnyObjectSchema;
   toForm?: (settings: S) => S;
   saved: (view: V & { settings: S; version: number }) => string;
 };
@@ -24,7 +26,7 @@ const CHECK_FIELDS: SetupMessage = { kind: 'error', text: 'Nothing was saved. Ch
 /** What both login page forms share: the settings and images in one save, the messages, and warnings about lost work. */
 export function useSetupForm<S extends FieldValues, V>({ path, view, onView, schema, toForm = (settings) => settings, saved }: Options<S, V>) {
   type View = V & { settings: S; version: number };
-  const form = useForm<S>({ resolver: zodResolver(schema as never) as unknown as Resolver<S>, defaultValues: toForm(view.settings) as DefaultValues<S> });
+  const form = useForm<S>({ resolver: checkWith<S>(schema), defaultValues: toForm(view.settings) as DefaultValues<S> });
   const values = useWatch({ control: form.control }) as S;
   const [images, setImages] = useState<Partial<Record<ImageName, ImageChange>>>({});
   const [imageErrors, setImageErrors] = useState<Partial<Record<ImageName, string | undefined>>>({});
@@ -51,11 +53,10 @@ export function useSetupForm<S extends FieldValues, V>({ path, view, onView, sch
 
   const failed = (error: unknown) => {
     if (!(error instanceof ApiError)) return setMessage({ kind: 'error', text: 'Could not reach the server. Your changes are still here; try again.' });
-    const named = Object.keys(view.settings).filter((field) => error.fields[field]);
-    named.forEach((field, i) => form.setError(field as Path<S>, { message: error.fields[field] ?? '' }, { shouldFocus: i === 0 }));
+    const named = fieldErrors(error, [...form.control._names.mount] as Array<Path<S>>, form.setError);
     const marked = Object.fromEntries(IMAGES.map((name) => [name, error.fields[name] ?? error.fields[`${name}.data`]]));
     setImageErrors(marked);
-    if (named.length > 0 || IMAGES.some((name) => marked[name])) setMessage(CHECK_FIELDS);
+    if (named || IMAGES.some((name) => marked[name])) setMessage(CHECK_FIELDS);
     else setMessage({ kind: error.status === 409 ? 'stale' : 'error', text: error.message });
   };
 

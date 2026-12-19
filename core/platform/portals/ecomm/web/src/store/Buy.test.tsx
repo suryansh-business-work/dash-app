@@ -219,11 +219,52 @@ describe('an order', () => {
     expect(screen.getByText('T1')).toBeInTheDocument();
     expect(screen.getByText('Discount')).toBeInTheDocument();
     unmount();
-    own({ status: 'delivered', due: 0, canReturn: true, lines: [...order().lines, gone], returns: [{ number: 'RET-1', status: 'refunded', items: '1 x Mug', refundAmount: 10 }, { number: 'RET-2', status: 'odd', items: '1 x Mug', refundAmount: null }] });
+    own({ status: 'delivered', due: 0, canReturn: true, lines: [...order().lines, gone], returns: [{ number: 'RET-1', status: 'refunded', items: '1 x Mug', refundAmount: 10, parcel: null }, { number: 'RET-2', status: 'odd', items: '1 x Mug', refundAmount: null, parcel: null }] });
     expect(await screen.findByText('Old cup')).toBeInTheDocument();
     expect(screen.getByText('Money given back')).toBeInTheDocument();
     expect(screen.getByText('odd')).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Send something back' })).not.toBeInTheDocument();
+  });
+
+  test('whoever can prove the order gets its invoice', async () => {
+    const paper = {
+      record: { createdAt: '2026-12-01T10:00:00Z', values: { number: 'ORD-1', customerName: 'Asha Rao', note: '', paid: 0, refunded: 0, due: 20 } }, shop: { shopName: 'Acme Store', legalName: 'Acme Ltd', taxNumber: 'T1', address: '', email: '', phone: '', website: '', invoiceNote: 'Thank you' },
+      lines: [{ product: 'p1', variant: 'v1', name: 'Mug', options: '', title: 'Mug', sku: 'MUG', image: null, quantity: 2, price: 10, taxName: '', taxCode: '', taxRate: 0, gross: 20, off: 0, tax: 0, total: 20, returnable: true }],
+      delivery: { name: 'Asha Rao', phone: '', line1: '1 High Street', line2: '', city: 'Pune', region: '', postalCode: '411001', country: 'India' }, billing: null,
+      subtotal: 20, discount: 0, pointsUsed: 0, pointsWorth: 0, shipping: 0, shippingName: '', fee: 0, pricesIncludeTax: true, taxes: [], roundOff: { minus: false, amount: 0 }, total: 20, creditUsed: 0,
+    };
+    const { api, unmount } = own({}, { [POST('/orders/invoice')]: { status: 409, body: { error: 'A cancelled order has no invoice.' } } });
+    fireEvent.click(await screen.findByRole('button', { name: 'Invoice' }));
+    expect(await screen.findByText('A cancelled order has no invoice.')).toBeInTheDocument();
+    api.set(POST('/orders/invoice'), paper);
+    click('Invoice');
+    const sheet = await screen.findByRole('article', { name: 'Invoice ORD-1' });
+    expect(within(sheet).getByText('Acme Ltd')).toBeInTheDocument();
+    // In the money of the shop, not of whoever looks.
+    expect(within(sheet).getAllByText('€20.00').length).toBeGreaterThan(0);
+    expect(api.to(POST('/orders/invoice'))[0]!.body).toEqual({ proof: { order: 'ORD-1', key: 'k1' } });
+    click('Close');
+    await waitFor(() => expect(screen.queryByRole('article')).not.toBeInTheDocument());
+    unmount();
+    own({ full: false });
+    await screen.findByText(/Enter the email and the phone number/);
+    expect(screen.queryByRole('button', { name: 'Invoice' })).not.toBeInTheDocument();
+  });
+
+  test('a courier fetches a return at the customer', async () => {
+    const parcel = { status: 'booked', courier: 'Steady', trackingNumber: 'R9', trackingUrl: 'https://x.example/R9', labelUrl: 'https://x.example/R9.pdf', pickupAt: 'Monday', eta: '', steps: [{ at: 'Today', text: 'Booked', place: '' }] };
+    const back = { number: 'RET-1', status: 'approved', items: '1 x Mug', refundAmount: null, parcel };
+    const { unmount } = own({ status: 'delivered', due: 0, returns: [back, { ...back, number: 'RET-2', parcel: { ...parcel, status: 'odd', trackingUrl: '', labelUrl: '', steps: [] } }] });
+    expect(await screen.findByText('A courier fetches it · Steady · R9 · Comes on Monday')).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Open the label: RET-1' })).toHaveAttribute('href', 'https://x.example/R9.pdf');
+    expect(screen.getByRole('link', { name: 'Follow the courier: RET-1' })).toHaveAttribute('href', 'https://x.example/R9');
+    expect(screen.getByText('Today · Booked')).toBeInTheDocument();
+    expect(screen.getByText('odd')).toBeInTheDocument();
+    expect(screen.getAllByRole('link', { name: /Follow the courier/ })).toHaveLength(1);
+    unmount();
+    own({ status: 'delivered', due: 0, returns: [{ ...back, status: 'received', parcel: { ...parcel, status: 'delivered' } }] });
+    expect(await screen.findByText('Back at the shop')).toBeInTheDocument();
+    expect(screen.getByText('A courier fetches it · Steady · R9')).toBeInTheDocument();
   });
 
   test('says where the courier has the parcel', async () => {
@@ -237,9 +278,27 @@ describe('an order', () => {
     expect(screen.queryByText('Where the parcel was')).not.toBeInTheDocument();
   });
 
-  test('is cancelled once the courier keeps the parcel', async () => {
-    const parcel = { status: 'booked', courier: 'Steady', eta: '', steps: [], cancelling: true };
-    own({ canCancel: true }, { [POST('/orders/cancel')]: order({ parcel }) });
+  test('shows each parcel of an order that comes in several', async () => {
+    const steps = [{ at: 'Today', text: 'Reached the hub', place: 'Pune' }];
+    const sent = { number: 'ORD-1', status: 'in-transit', courier: 'Steady', eta: 'Tomorrow', steps, cancelling: false, trackingNumber: 'T1', trackingUrl: 'https://x.example/T1', lines: [{ title: 'Mug', quantity: 2 }] };
+    const parcels = [sent, { ...sent, number: 'ORD-1-2', status: '', courier: '', eta: '', steps: [], trackingNumber: '', trackingUrl: '', cancelling: true, lines: [{ title: 'Bowl', quantity: 1 }, { title: 'Cup', quantity: 3 }] }];
+    own({ status: 'paid', parcel: { ...sent }, parcels, trackingUrl: 'https://x.example/T1' });
+    const list = await screen.findByRole('list', { name: 'Parcels' });
+    const [first, second] = within(list).getAllByRole('listitem').filter((l) => l.parentElement === list);
+    expect(first).toHaveTextContent('Steady · T1 · Expected Tomorrow');
+    expect(first).toHaveTextContent('Today · Reached the hub · Pune');
+    expect(second).toHaveTextContent('ORD-1-2Being prepared1 x Bowl, 3 x Cup');
+    expect(screen.getAllByRole('link', { name: /Follow/ })).toHaveLength(1);
+    expect(screen.getByRole('link', { name: 'Follow parcel ORD-1' })).toHaveAttribute('href', 'https://x.example/T1');
+    expect(screen.getByText(/The order is being cancelled/)).toBeInTheDocument();
+    expect(screen.queryByText('Expected')).not.toBeInTheDocument();
+  });
+
+  test('is cancelled once the courier keeps its parcels', async () => {
+    const parcel = { status: 'booked', courier: 'Steady', eta: '', steps: [], cancelling: false };
+    const first = { ...parcel, number: 'ORD-1', trackingNumber: '', trackingUrl: '', lines: [{ title: 'Mug', quantity: 1 }] };
+    const parcels = [first, { ...first, number: 'ORD-1-2', cancelling: true }];
+    own({ canCancel: true }, { [POST('/orders/cancel')]: order({ parcel, parcels }) });
     fireEvent.click(await screen.findByRole('button', { name: 'Cancel the order' }));
     click('Cancel the order', await dialog());
     expect(await screen.findByText('The shop calls the parcel back.')).toBeInTheDocument();
@@ -276,12 +335,55 @@ describe('an order', () => {
     type('Tell the shop more', 'A crack', box);
     click('Ask for the return', box);
     expect(await screen.findByText(/has your return/)).toBeInTheDocument();
-    expect(api.to(RETURN)[1]!.body).toEqual({ proof: { order: 'ORD-1', key: 'k1' }, lines: [{ variant: 'v1', quantity: 1 }], why: 'damaged', comments: 'A crack', toCredit: false });
+    expect(api.to(RETURN)[1]!.body).toEqual({ proof: { order: 'ORD-1', key: 'k1' }, lines: [{ variant: 'v1', quantity: 1 }], why: 'damaged', comments: 'A crack', toCredit: false, photos: [] });
     unmount();
     own({ status: 'delivered', canReturn: true, lines: [line, { ...line, variant: 'v2', title: 'Cup' }] });
     fireEvent.click(await screen.findByRole('button', { name: 'Send something back' }));
     box = await dialog();
     expect(within(box).getByRole('textbox', { name: 'Send back Cup' })).toHaveValue('0');
+  });
+
+  test('photos go with a return', async () => {
+    const PHOTO = POST('/orders/photo');
+    const RETURN = POST('/orders/return');
+    const draw = vi.fn();
+    // A browser draws pictures; here one of 2800 x 1400 becomes small enough at the second try.
+    vi.stubGlobal('createImageBitmap', vi.fn((file: File) => (file.name === 'notes.txt' ? Promise.reject(new Error('no')) : Promise.resolve({ width: 2800, height: 1400 }))));
+    vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue({ drawImage: draw } as never);
+    const data = vi.spyOn(HTMLCanvasElement.prototype, 'toDataURL').mockReturnValue('data:image/jpeg;base64,QUJD').mockReturnValueOnce(`data:image/jpeg;base64,${'A'.repeat(240_000)}`);
+    const line = { ...order().lines[0]!, returnable: 1 };
+    const { api } = own({ status: 'delivered', canReturn: true, lines: [line] }, { [PHOTO]: { id: 'f9' }, [RETURN]: { status: 422, body: { error: 'Look again.', fields: { photos: 'Choose the photos once more.' } } } });
+    fireEvent.click(await screen.findByRole('button', { name: 'Send something back' }));
+    const box = await dialog();
+    const add = (...names: string[]) => fireEvent.change(within(box).getByLabelText('Add photos', { selector: 'input' }), { target: { files: names.map((n) => new File(['x'], n)) } });
+    const sent = () => within(within(box).getByRole('list', { name: 'Photos you send' })).getAllByRole('img').map((p) => p.getAttribute('alt'));
+    add('crack.jpg', 'notes.txt');
+    expect(await within(box).findByText('notes.txt is not a picture this browser can read.')).toBeInTheDocument();
+    expect(sent()).toEqual(['crack.jpg']);
+    expect(draw.mock.calls.map((c) => c.slice(3))).toEqual([[1400, 700], [1000, 500]]);
+    expect(api.to(PHOTO)[0]!.body).toEqual({ proof: { order: 'ORD-1', key: 'k1' }, photo: 'QUJD' });
+    await waitFor(() => expect(within(box).getByText('Add photos')).toBeInTheDocument());
+    api.set(PHOTO, { status: 429, body: { error: 'Try again later.' } });
+    add('two.jpg', 'three.jpg');
+    expect(await within(box).findByText('Try again later.')).toBeInTheDocument();
+    expect(api.to(PHOTO)).toHaveLength(2);
+    await waitFor(() => expect(within(box).getByText('Add photos')).toBeInTheDocument());
+    api.set(PHOTO, { id: 'f10' });
+    data.mockReturnValue(`data:image/jpeg;base64,${'A'.repeat(240_000)}`);
+    add('2.jpg', '3.jpg', '4.jpg', '5.jpg', '6.jpg');
+    expect(await within(box).findByText('Only 5 photos fit.')).toBeInTheDocument();
+    await waitFor(() => expect(sent()).toEqual(['crack.jpg', '2.jpg', '3.jpg', '4.jpg', '5.jpg']));
+    await waitFor(() => expect(within(box).queryByLabelText('Add photos', { selector: 'input' })).not.toBeInTheDocument());
+    for (const n of [2, 3, 4, 5]) click(`Remove ${n}.jpg`, box);
+    expect(sent()).toEqual(['crack.jpg']);
+    add();
+    await waitFor(() => expect(within(box).queryByText('Only 5 photos fit.')).not.toBeInTheDocument());
+    await waitFor(() => expect(within(box).getByText('Add photos')).toBeInTheDocument());
+    click('Ask for the return', box);
+    expect(await within(box).findByText('Choose the photos once more.')).toBeInTheDocument();
+    expect(api.to(RETURN)[0]!.body).toMatchObject({ photos: ['f9'] });
+    vi.restoreAllMocks();
+    vi.unstubAllGlobals();
   });
 
   test('is reviewed', async () => {

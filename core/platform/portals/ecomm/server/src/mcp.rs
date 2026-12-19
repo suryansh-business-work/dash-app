@@ -1,8 +1,12 @@
 //! The shop's MCP tools, next to the engine's generic record tools. They call the same functions as the routes, so the
 //! same rules hold. Amounts are in the organization's currency, with at most two decimals.
 
+mod back;
+mod page;
+
 use crate::orders::steps::{self, Cancel, Pay, Refund, Step};
 use crate::own::Find;
+use crate::parcels::packs::first;
 use crate::parcels::{self, Act, Book, Measure, Tell, desk};
 use crate::routes::{change_settings, full_product};
 use crate::settings::{Patch, Settings};
@@ -10,7 +14,8 @@ use crate::stock::{self, LevelQuery};
 use crate::util::managers_only;
 use crate::{
     activity, ai, alerts, bulk, carts, collections, coupons, credit, customers, dashboard,
-    giftcards, orders, postcodes, products, referrals, remittances, returns, reviews, tx,
+    giftcards, orders, postcodes, products, referrals, remittances, returns, reviews,
+    subscriptions, tx, warehouses,
 };
 use portal_engine::error::ApiResult;
 use portal_engine::mcp::{McpTool, ToolCall};
@@ -34,9 +39,22 @@ struct OrderKey {
 
 #[derive(Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
+struct ParcelKey {
+    /// The order's record id or number (ORD-1001).
+    order: String,
+    /// Which parcel of the order, for one that goes out in several (`n` of `otherParcels`); the first when left out.
+    #[serde(default = "first")]
+    n: usize,
+}
+
+#[derive(Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
 struct ParcelPrices {
     /// The order's record id or number (ORD-1001).
     order: String,
+    /// Which parcel of the order, for one that goes out in several (`n` of `otherParcels`); the first when left out.
+    #[serde(default = "first")]
+    n: usize,
     #[serde(default)]
     parcel: Measure,
 }
@@ -46,6 +64,9 @@ struct ParcelPrices {
 struct ParcelBook {
     /// The order's record id or number (ORD-1001).
     order: String,
+    /// Which parcel of the order, for one that goes out in several (`n` of `otherParcels`); the first when left out.
+    #[serde(default = "first")]
+    n: usize,
     #[serde(default)]
     book: Book,
 }
@@ -67,6 +88,9 @@ enum Answer {
 struct ParcelAnswer {
     /// The order's record id or number (ORD-1001).
     order: String,
+    /// Which parcel of the order, for one that goes out in several (`n` of `otherParcels`); the first when left out.
+    #[serde(default = "first")]
+    n: usize,
     answer: Answer,
     #[serde(default)]
     tell: Tell,
@@ -108,6 +132,14 @@ struct CardAgain {
     /// Another email address to send it to; left out, the one it has.
     #[serde(default)]
     email: String,
+}
+
+#[derive(Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+struct SubscriptionChange {
+    /// The subscription's id.
+    id: String,
+    change: subscriptions::Change,
 }
 
 #[derive(Deserialize, JsonSchema)]
@@ -154,6 +186,14 @@ struct SaveCollection {
     /// The collection's record id; leave it out to create one.
     id: Option<String>,
     collection: collections::Input,
+}
+
+#[derive(Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+struct SaveWarehouse {
+    /// The warehouse's id; leave it out to add one.
+    id: Option<String>,
+    warehouse: warehouses::Input,
 }
 
 #[derive(Deserialize, JsonSchema)]
@@ -286,7 +326,10 @@ async fn return_view(call: &ToolCall, r: &tx::Stored) -> ApiResult<Value> {
 }
 
 /// What the shop's staff (plain members) may use, as in the portal; the other tools are for owners and admins.
-const STAFF: [&str; 55] = [
+const STAFF: [&str; 59] = [
+    "list_subscriptions",
+    "get_subscription",
+    "change_subscription",
     "get_coupon",
     "get_product_activity",
     "list_parcels_needing_action",
@@ -342,6 +385,7 @@ const STAFF: [&str; 55] = [
     "list_carts",
     "send_cart_reminder",
     "list_delivery_postcodes",
+    "list_warehouses",
 ];
 
 /// The operator, or an owner or admin of the organization.
@@ -354,13 +398,18 @@ pub fn tools() -> Vec<McpTool> {
     all.extend(shelf_tools());
     all.extend(order_tools());
     all.extend(parcel_tools());
+    all.extend(back::tools());
+    all.extend(page::tools());
     all.extend(desk_tools());
     all.extend(people_tools());
     all.extend(program_tools());
     all.extend(postcode_tools());
+    all.extend(warehouse_tools());
     all.into_iter()
         .map(|t| {
-            if STAFF.contains(&t.name.as_str()) {
+            let name = t.name.as_str();
+            let staff = STAFF.iter().chain(&back::STAFF).chain(&page::STAFF);
+            if { staff }.any(|s| *s == name) {
                 t.for_members()
             } else {
                 t
@@ -369,11 +418,48 @@ pub fn tools() -> Vec<McpTool> {
         .collect()
 }
 
+fn warehouse_tools() -> Vec<McpTool> {
+    vec![
+        McpTool::read(
+            "list_warehouses",
+            "Where products lie and couriers fetch parcels, the main one first. An order with products of two warehouses goes out in two parcels. `courier` says whether the courier knows the address: ready, waiting (it checks), failed, or empty when nobody asked.",
+            |c: ToolCall, _: Nothing| async move {
+                warehouses::list(&c.state.records, &c.org).await
+            },
+        ),
+        McpTool::write(
+            "save_warehouse",
+            "Adds or changes a warehouse. The main one holds every product that names none; making another one the main one takes it from the old one. Put products there with change_products.",
+            |c: ToolCall, a: SaveWarehouse| async move {
+                let id = a.id.as_deref();
+                warehouses::save(&c.state.records, &c.org, id, &a.warehouse, &c.actor).await
+            },
+        )
+        .confirmed(),
+        McpTool::write(
+            "delete_warehouse",
+            "Deletes a warehouse nothing lies in and nothing is sent from.",
+            |c: ToolCall, a: Id| async move {
+                warehouses::delete(&c.state.records, &c.org, &a.id, &c.actor).await
+            },
+        )
+        .confirmed(),
+        McpTool::write(
+            "register_warehouse",
+            "Tells the courier about a warehouse's address, or asks how far that is. The answer comes a moment later: list the warehouses again.",
+            |c: ToolCall, a: Id| async move {
+                warehouses::register(&c.state.records, &c.org, &a.id, &c.actor).await
+            },
+        )
+        .confirmed(),
+    ]
+}
+
 fn shelf_tools() -> Vec<McpTool> {
     vec![
         McpTool::write(
             "change_products",
-            "Files up to 100 products under a category or brand, or sets the parcel (grams, centimetres) of all their variants. Answers what became of each.",
+            "Files up to 100 products under a category or brand, puts them into a warehouse, or sets the parcel (grams, centimetres) of all their variants. Answers what became of each.",
             |c: ToolCall, a: bulk::Set| async move {
                 bulk::set(&c.state.records, &c.org, &a, &c.actor).await
             },
@@ -662,12 +748,12 @@ fn order_tools() -> Vec<McpTool> {
     ]
 }
 
-async fn parcel_act(c: ToolCall, a: OrderKey, what: Act) -> ApiResult<Value> {
+async fn parcel_act(c: ToolCall, a: ParcelKey, what: Act) -> ApiResult<Value> {
     let id = order_id(&c, &a.order).await?;
     let o = parcels::act(
         &c.state.records,
         &c.org,
-        &id,
+        (&id, a.n),
         what,
         &Tell::default(),
         &c.actor,
@@ -692,12 +778,12 @@ fn desk_tools() -> Vec<McpTool> {
                 let id = order_id(&c, &a.order).await?;
                 let o = match a.answer {
                     Answer::Retry => {
-                        parcels::act(r, &c.org, &id, Act::Retry, &a.tell, &c.actor).await?
+                        parcels::act(r, &c.org, (&id, a.n), Act::Retry, &a.tell, &c.actor).await?
                     }
                     Answer::Return => {
-                        parcels::act(r, &c.org, &id, Act::Return, &a.tell, &c.actor).await?
+                        parcels::act(r, &c.org, (&id, a.n), Act::Return, &a.tell, &c.actor).await?
                     }
-                    Answer::Done => parcels::settle(r, &c.org, &id, &a.tell, &c.actor).await?,
+                    Answer::Done => parcels::settle(r, &c.org, (&id, a.n), &a.tell, &c.actor).await?,
                 };
                 order_view(&c, &o).await
             },
@@ -747,10 +833,10 @@ fn parcel_tools() -> Vec<McpTool> {
     vec![
         McpTool::write(
             "ask_parcel_prices",
-            "Asks the couriers what they want for an order's parcel. Nothing is booked. Weight (grams) and size (centimetres) come from the products and the settings unless you give them. The answer comes a moment later: read the order until `parcel.waiting` is null, then `parcel.prices` has the couriers.",
+            "Asks the couriers what they want for an order's parcel. Nothing is booked. Weight (grams) and size (centimetres) come from the products and the settings unless you give them. The answer comes a moment later: read the order until `parcel.waiting` is null, then `parcel.prices` has the couriers. An order with products of several warehouses goes out in several parcels: `otherParcels` has the second and later ones.",
             |c: ToolCall, a: ParcelPrices| async move {
                 let id = order_id(&c, &a.order).await?;
-                let o = parcels::rates(&c.state.records, &c.org, &id, &a.parcel, &c.actor).await?;
+                let o = parcels::rates(&c.state.records, &c.org, &id, a.n, &a.parcel, &c.actor).await?;
                 order_view(&c, &o).await
             },
         ),
@@ -759,7 +845,7 @@ fn parcel_tools() -> Vec<McpTool> {
             "Books a courier for an order, which costs money: tell the person the courier and the price first. Ask for the prices before. Works once; the order becomes packed when the courier answers (`parcel.status` is booked).",
             |c: ToolCall, a: ParcelBook| async move {
                 let id = order_id(&c, &a.order).await?;
-                let o = parcels::book(&c.state.records, &c.org, &id, &a.book, &c.actor).await?;
+                let o = parcels::book(&c.state.records, &c.org, &id, a.n, &a.book, &c.actor).await?;
                 order_view(&c, &o).await
             },
         )
@@ -767,17 +853,17 @@ fn parcel_tools() -> Vec<McpTool> {
         McpTool::write(
             "get_parcel_label",
             "Asks the courier for the label of a booked parcel; `parcel.labelUrl` has it a moment later.",
-            |c: ToolCall, a: OrderKey| parcel_act(c, a, Act::Label),
+            |c: ToolCall, a: ParcelKey| parcel_act(c, a, Act::Label),
         ),
         McpTool::write(
             "track_parcel",
             "Asks the courier where a parcel is now; `parcel.status` and `parcel.steps` have it a moment later. It is also asked by itself every few hours.",
-            |c: ToolCall, a: OrderKey| parcel_act(c, a, Act::Track),
+            |c: ToolCall, a: ParcelKey| parcel_act(c, a, Act::Track),
         ),
         McpTool::write(
             "cancel_parcel",
             "Calls a booked parcel back before the courier fetched it. The order stays and can be booked again.",
-            |c: ToolCall, a: OrderKey| parcel_act(c, a, Act::Cancel),
+            |c: ToolCall, a: ParcelKey| parcel_act(c, a, Act::Cancel),
         )
         .confirmed(),
     ]
@@ -877,7 +963,7 @@ fn program_tools() -> Vec<McpTool> {
         .confirmed(),
         McpTool::read(
             "list_gift_cards",
-            "Digital gift cards with what they come to by status: waiting (for the payment), scheduled, active, used, expired or cancelled. Codes are never shown, only their last four characters.",
+            "Gift cards with what they come to by status: waiting (for the payment), printed (on paper, not sold yet), scheduled, active, used, expired or cancelled. Codes are never shown, only their last four characters.",
             |c: ToolCall, a: Find| async move {
                 giftcards::list(&c.state.records, &c.org, &a).await
             },
@@ -899,7 +985,7 @@ fn program_tools() -> Vec<McpTool> {
         .confirmed(),
         McpTool::write(
             "record_gift_card_payment",
-            "Records the money for a whole gift card purchase and emails the codes, or keeps them for their day.",
+            "Records the money for a whole gift card purchase and emails the codes, or keeps them for their day. Of a printed card it sells only that card, and its code works from then on.",
             |c: ToolCall, a: CardPaid| async move {
                 giftcards::pay(&c.state.records, &c.org, &a.id, &a.payment, &c.actor).await
             },
@@ -941,6 +1027,29 @@ fn program_tools() -> Vec<McpTool> {
             "Chooses what a coupon counts for; nothing named is every product. Replaces the rules there were. Orders already placed keep their discount.",
             |c: ToolCall, a: CouponRules| async move {
                 coupons::set_rules(&c.state.records, &c.org, &a.id, &a.rules, &c.actor).await
+            },
+        )
+        .confirmed(),
+        McpTool::read(
+            "list_subscriptions",
+            "What shoppers get again every few weeks, what comes next first, with how many are active, paused, failing and due within a week. `status` is active, paused, cancelled or failing (an order could not be placed).",
+            |c: ToolCall, a: Find| async move {
+                subscriptions::list(&c.state.records, &c.org, &a).await
+            },
+        ),
+        McpTool::read(
+            "get_subscription",
+            "A subscription with its address, the day of the next order and its history.",
+            |c: ToolCall, a: Id| async move {
+                subscriptions::view(&c.state.records, &c.org, &a.id).await
+            },
+        ),
+        McpTool::write(
+            "change_subscription",
+            "Pauses, resumes, skips the next one of or cancels a shopper's subscription, or changes how many, how often and where. The shopper gets an email about it.",
+            |c: ToolCall, a: SubscriptionChange| async move {
+                let r = &c.state.records;
+                subscriptions::change(r, &c.org, None, &a.id, &a.change, &c.actor).await
             },
         )
         .confirmed(),

@@ -17,7 +17,6 @@ use portal_engine::error::ApiResult;
 use portal_engine::links::NewLink;
 use portal_engine::money::money;
 use portal_engine::records::{Actor, ListQuery, RecordView, Records};
-use portal_engine::values::FieldErrors;
 use schemars::JsonSchema;
 use serde::Deserialize;
 use serde_json::{Map, Value, json};
@@ -83,7 +82,7 @@ async fn chosen(records: &Records, org: &str, q: &LogQuery) -> ApiResult<Vec<Rec
     Ok(out)
 }
 
-fn received(r: &RecordView) -> bool {
+pub(crate) fn received(r: &RecordView) -> bool {
     matches!(
         status_of(r).as_str(),
         "success" | "partially-refunded" | "refunded"
@@ -256,11 +255,11 @@ pub async fn send_receipt(
 
 // ---- One payment and its story ----
 
-fn step(at: &str, kind: &str, what: String, by: &str, amount: Option<f64>) -> Value {
+pub(crate) fn step(at: &str, kind: &str, what: String, by: &str, amount: Option<f64>) -> Value {
     json!({ "at": at, "kind": kind, "what": what, "by": by, "amount": amount })
 }
 
-fn log_of(r: &RecordView) -> Vec<Value> {
+pub(crate) fn log_of(r: &RecordView) -> Vec<Value> {
     text(&r.values, "log")
         .and_then(|s| serde_json::from_str(&s).ok())
         .unwrap_or_default()
@@ -542,7 +541,7 @@ async fn rule_pct(records: &Records, org: &str) -> ApiResult<f64> {
     Ok(number(&s, "cancellationDeductionPct"))
 }
 
-fn free_to_refund(p: &RecordView) -> f64 {
+pub(crate) fn free_to_refund(p: &RecordView) -> f64 {
     round2(number(&p.values, "total") - number(&p.values, "refundedAmount"))
 }
 
@@ -585,6 +584,22 @@ pub async fn refund(
 ) -> ApiResult<(RecordView, RecordView)> {
     let request = r.request_id.trim();
     let source = (!request.is_empty()).then(|| format!("finance.request:{request}"));
+    refund_as(records, org, by, id, r, source, Map::new()).await
+}
+
+/// What a person may ask a refund for; the other kinds come with what they are about.
+const KINDS: [&str; 4] = ["order", "cancellation", "goodwill", "other"];
+
+/// The same with the source it is known by, so asking again answers the same refund, and `more` of its values.
+pub async fn refund_as(
+    records: &Records,
+    org: &str,
+    by: &str,
+    id: &str,
+    r: &RefundRequest,
+    source: Option<String>,
+    more: Map<String, Value>,
+) -> ApiResult<(RecordView, RecordView)> {
     hold(records, org, MONEY_LOCK, async {
         let payment = one(records, org, "payments", id).await?;
         if let Some(s) = &source
@@ -618,20 +633,17 @@ pub async fn refund(
                 format!("At most {left:.2} is left to refund."),
             );
         }
-        let pick = |given: &str, first: &str, options: &[&str], key: &str, why: &str, e: &mut FieldErrors| {
-            let v = if given.is_empty() { first } else { given };
-            if !options.contains(&v) {
-                e.insert(key.to_owned(), why.to_owned());
-            }
-            v.to_owned()
-        };
-        let modes = ["to-source", "bank-transfer", "upi", "cash", "manual"];
-        let mode = pick(&r.mode, "to-source", &modes, "mode", "Choose how the money goes back.", &mut e);
-        let kinds = ["order", "cancellation", "goodwill", "other"];
-        let kind = pick(&r.kind, "order", &kinds, "kind", "Choose what the refund is for.", &mut e);
+        let mode = if r.mode.is_empty() { "to-source" } else { &r.mode };
+        if !["to-source", "bank-transfer", "upi", "cash", "manual"].contains(&mode) {
+            e.insert("mode".into(), "Choose how the money goes back.".into());
+        }
+        let kind = if r.kind.is_empty() { "order" } else { &r.kind };
+        if more.is_empty() && !KINDS.contains(&kind) {
+            e.insert("kind".into(), "Choose what the refund is for.".into());
+        }
         check(e)?;
         let reference = text(&payment.values, "reference").unwrap_or_default();
-        let values = obj(json!({
+        let mut values = obj(json!({
             "reference": format!("{reference}-R{}", fresh_id()),
             "payment": payment.id, "paymentReference": reference,
             "customer": payment.values.get("customer"),
@@ -640,6 +652,7 @@ pub async fn refund(
             "reason": r.note.trim(), "initiatedBy": by, "breakdown": breakdown(&payment, r, left, rule).to_string(),
             "log": json!([{ "at": rules::now_rfc3339(), "by": by, "action": "asked", "note": r.note.trim() }]).to_string(),
         }));
+        values.extend(more);
         let refund = records
             .create(
                 org,

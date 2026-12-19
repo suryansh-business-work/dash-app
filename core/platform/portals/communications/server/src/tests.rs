@@ -161,6 +161,85 @@ async fn previews_a_template_through_its_fragment() {
 }
 
 #[tokio::test]
+async fn the_general_fragment_gives_way_to_the_organizations_brand() {
+    let (w, general, _) = world().await;
+    let mut email = json!({ "body": "<p>Hi {{name}}</p>", "subject": "Hello", "fragment": general, "footerNote": "You joined {{company}}.",
+        "vars": { "name": "Asha", "company": "Acme" } });
+    let html = async |email: &Value| {
+        let (s, r) = w.post("/email/render", email.clone()).await;
+        assert_eq!(s, StatusCode::OK, "{r}");
+        assert_eq!(r["warnings"], json!([]));
+        r["html"].as_str().unwrap().to_owned()
+    };
+    let brand = json!({ "values": { "name": "Acme Ltd", "primary": "#1d4ed8", "emailFooter": "1 Main Road" } });
+    for org in [ORG, "globex"] {
+        let mut theirs = brand.clone();
+        if org != ORG {
+            theirs["values"]["name"] = json!("Globex");
+        }
+        w.h.send(portal_engine::events::Envelope::new(
+            portal_engine::brand::EVENT,
+            "admin",
+            org,
+            "",
+            0,
+            theirs,
+        ))
+        .await;
+    }
+    // A general fragment somebody wrote themselves is their design.
+    assert_eq!(
+        html(&email).await,
+        "<header>Acme</header>\n<p>Hi Asha</p>\n<footer>You joined Acme.</footer>"
+    );
+
+    // The ready-made one makes room: one frame, the brand's, with the footer sentence under the email.
+    let path = format!("/library/fragments/{general}/reset");
+    let (s, _) = w.post(&path, json!({})).await;
+    assert_eq!(s, StatusCode::OK);
+    let framed = html(&email).await;
+    for part in [
+        "Acme Ltd",
+        "#1d4ed8",
+        "1 Main Road",
+        "<p>Hi Asha</p>",
+        "You joined Acme.",
+    ] {
+        assert!(framed.contains(part), "{part} in {framed}");
+    }
+    assert_eq!(framed.matches("<!doctype html>").count(), 1);
+    assert_eq!(framed.matches("</html>").count(), 1);
+    assert!(
+        !framed.contains("Globex")
+            && !framed.contains("background:#ffffff\">\n<p style=\"font-size:18px")
+    );
+    assert!(
+        framed.find("Hi Asha") < framed.find("You joined")
+            && framed.find("You joined") < framed.find("1 Main Road")
+    );
+    // A notice of the library uses it too, and what is sent is what was shown.
+    let (_, notice) = w.get("/notices/employee-leave/preview").await;
+    let shown = notice["html"].as_str().unwrap_or_default();
+    assert!(shown.contains("1 Main Road"), "{notice}");
+
+    // Without a brand the ready-made header and footer stay.
+    w.h.records
+        .db
+        .collection::<mongodb::bson::Document>(portal_engine::brand::BRANDS)
+        .delete_one(mongodb::bson::doc! { "_id": ORG })
+        .await
+        .unwrap();
+    email["vars"]["company"] = json!("Plain Co");
+    let plain = html(&email).await;
+    assert!(
+        plain.contains("font-weight:bold;margin:0 0 24px\">Plain Co</p>"),
+        "{plain}"
+    );
+    assert!(!plain.contains("1 Main Road"));
+    w.h.drop().await;
+}
+
+#[tokio::test]
 async fn sends_a_test_to_one_address() {
     let (w, _, welcome) = world().await;
     for bad in [

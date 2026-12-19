@@ -1,21 +1,19 @@
 /**
  * The status page: what every service does now and did the last 90 days, open incidents with their updates, planned
- * work and what is over. Visitors read it at `/s/<token>` without sign-in and may report a problem; the Status page
- * section shows the same board as a preview.
+ * work and what is over. Visitors read it without sign-in, may report a problem and ask for emails about incidents; the
+ * Status page section shows the same board as a preview.
  */
-import { ApiError, Card, ColorModeProvider, Form, formatDateTime, FormSelect, FormSubmit, FormText, request, useApi, useSchemaForm } from '@dashapp/platform-ui';
+import { Card, Form, formatDateTime, FormSelect, FormSubmit, FormText, request, useSchemaForm } from '@dashapp/platform-ui';
 import Alert from '@mui/material/Alert';
 import Box from '@mui/material/Box';
+import Button from '@mui/material/Button';
 import Stack from '@mui/material/Stack';
 import Typography from '@mui/material/Typography';
 import { useState } from 'react';
 import type { PageIncident, PublicStatus } from './api.ts';
-import { Loading, percent, Status, UptimeBars } from './common.tsx';
+import { percent, RobotTrap, Status, UptimeBars, useAct } from './common.tsx';
 import { PictureField, type Sent } from './pictures.tsx';
-import { reportSchema } from './schemas.ts';
-
-/** The token of a status page's address, or null for the portal itself. */
-export const statusToken = (pathname: string) => /^\/s\/([\w-]+)\/?$/.exec(pathname)?.[1] ?? null;
+import { reportSchema, subscribeSchema } from './schemas.ts';
 
 const OVERALL: Record<string, { tone: 'success' | 'warning' | 'error' | 'info'; text: string }> = {
   operational: { tone: 'success', text: 'Everything works.' },
@@ -94,7 +92,7 @@ export function StatusBoard({ page }: Readonly<{ page: PublicStatus }>) {
   );
 }
 
-/** "Something is wrong?": what a visitor saw. `website` is a field people never see; only robots fill it in. */
+/** "Something is wrong?": what a visitor saw. */
 function ReportForm({ token, path, services }: Readonly<{ token: string; path: string; services: string[] }>) {
   const [sent, setSent] = useState(false);
   const [pictures, setPictures] = useState<Sent[]>([]);
@@ -114,7 +112,7 @@ function ReportForm({ token, path, services }: Readonly<{ token: string; path: s
           <FormText name="details" label="What were you doing?" multiline minRows={3} />
           <PictureField token={token} sent={pictures} onChange={setPictures} />
           <FormText name="email" label="Your email (optional)" type="email" autoComplete="email" />
-          <Box aria-hidden sx={{ position: 'absolute', left: -9999 }}><input {...form.register('website')} tabIndex={-1} autoComplete="off" /></Box>
+          <RobotTrap form={form} />
           <FormSubmit busyLabel="Sending…" sx={{ alignSelf: 'flex-start' }}>Send report</FormSubmit>
         </Form>
       )}
@@ -122,38 +120,60 @@ function ReportForm({ token, path, services }: Readonly<{ token: string; path: s
   );
 }
 
-type Answer = { org: { name: string; logo: string | null }; page: PublicStatus };
+export type MailState = { state: string; email?: string };
 
-function Visitor({ token }: Readonly<{ token: string }>) {
-  const path = `/api/t/${encodeURIComponent(token)}`;
-  const { data, error } = useApi<Answer>(path);
-  if (!data) {
-    if (!error) return <Loading />;
-    const gone = error instanceof ApiError && error.status < 500;
-    return <Alert severity="info">{gone ? 'There is no status page at this address.' : 'This page could not be opened. Please try again in a moment.'}</Alert>;
-  }
-  const { org, page } = data;
+/** Emails about incidents: the address is asked to confirm, so nobody subscribes somebody else. */
+function SubscribeForm({ path }: Readonly<{ path: string }>) {
+  const [sent, setSent] = useState(false);
+  const form = useSchemaForm(subscribeSchema, {
+    defaultValues: { email: '', website: '' },
+    onSubmit: async (who) => {
+      await request(path, { method: 'POST', body: { step: 'subscribe', ...who } });
+      setSent(true);
+    },
+  });
   return (
-    <Stack spacing={2}>
-      <Box>
-        {org.logo && <Box component="img" src={org.logo} alt="" sx={{ maxHeight: 48, maxWidth: 200, mb: 1 }} />}
-        <Typography variant="subtitle1" component="p">{org.name}</Typography>
-        <Typography variant="h1">{page.title}</Typography>
-        {page.intro && <Typography variant="body2" color="text.secondary" sx={{ mt: 0.5 }}>{page.intro}</Typography>}
-      </Box>
-      <StatusBoard page={page} />
-      {page.acceptReports && <ReportForm token={token} path={path} services={page.services.map((s) => s.name)} />}
-    </Stack>
+    <Card title="Hear about incidents by email">
+      {sent ? <Alert severity="success">Look in your inbox: the emails start once you confirm the address there.</Alert> : (
+        <Form form={form}>
+          <Typography variant="body2">An email when something breaks, when there is news, and when it works again. Every one has a link to stop them.</Typography>
+          <FormText name="email" label="Your email address" type="email" autoComplete="email" required />
+          <RobotTrap form={form} />
+          <FormSubmit busyLabel="Sending…" sx={{ alignSelf: 'flex-start' }}>Send me emails</FormSubmit>
+        </Form>
+      )}
+    </Card>
   );
 }
 
-/** The public page with the dashapp theme (light or dark, as the visitor's system prefers). */
-export function PublicPage({ token }: Readonly<{ token: string }>) {
+const MAIL: Record<string, { text: string; to: boolean; button: string }> = {
+  waiting: { text: 'gets an email about every incident once you confirm it.', to: true, button: 'Yes, send me emails' },
+  confirmed: { text: 'gets an email about every incident.', to: false, button: 'Stop the emails' },
+  gone: { text: 'gets no emails any more.', to: true, button: 'Send them again' },
+};
+
+/** Where the link in an email leads: confirming the address, or stopping the emails. Opening it changes nothing. */
+export function StatusMail({ path, first }: Readonly<{ path: string; first: MailState }>) {
+  const { busy, act } = useAct();
+  const [now, setNow] = useState(first);
+  const { text, to, button } = MAIL[now.state] ?? MAIL.gone!;
+  const choose = () => act(async () => setNow({ email: first.email, ...(await request<MailState>(path, { method: 'POST', body: { get: to } })) }), 'Saved.');
   return (
-    <ColorModeProvider>
-      <Box component="main" sx={{ minHeight: '100vh', bgcolor: 'background.default', py: { xs: 2, sm: 6 }, px: 2 }}>
-        <Box sx={{ maxWidth: 840, mx: 'auto' }}><Visitor token={token} /></Box>
-      </Box>
-    </ColorModeProvider>
+    <Card>
+      <Stack spacing={1.5} sx={{ alignItems: 'flex-start' }}>
+        <Typography variant="body2" sx={{ overflowWrap: 'anywhere' }}><strong>{now.email || 'This address'}</strong> {text}</Typography>
+        <Button variant="contained" color="inherit" disabled={busy} onClick={() => void choose()}>{button}</Button>
+      </Stack>
+    </Card>
+  );
+}
+
+export function StatusVisitor({ token, path, page }: Readonly<{ token: string; path: string; page: PublicStatus }>) {
+  return (
+    <>
+      <StatusBoard page={page} />
+      {page.acceptSubscribers && <SubscribeForm path={path} />}
+      {page.acceptReports && <ReportForm token={token} path={path} services={page.services.map((s) => s.name)} />}
+    </>
   );
 }

@@ -4,12 +4,12 @@
 use super::*;
 use crate::period::{DAY_MS, day_key};
 
-fn link(org: &str) -> String {
+pub(super) fn link(org: &str) -> String {
     format!("https://analytics.example.test/o/{org}")
 }
 
 /// What another portal tells about one of its records, `days` ago.
-fn record(kind: &str, days: i64, values: Value, changed: &[&str]) -> Envelope {
+pub(super) fn record(kind: &str, days: i64, values: Value, changed: &[&str]) -> Envelope {
     let portal = kind.split('.').next().unwrap();
     let data = json!({ "id": store::uuid_like(), "title": "Secret title", "values": values, "changed": changed, "source": null });
     let mut ev = Envelope::new(kind, portal, ORG, "asha@acme.com", 0, data);
@@ -56,7 +56,7 @@ impl World {
         }
     }
 
-    async fn post(&self, who: &str, path: &str, body: Value) -> (StatusCode, Value) {
+    pub(super) async fn post(&self, who: &str, path: &str, body: Value) -> (StatusCode, Value) {
         self.call(who, Method::POST, path, Some(body)).await
     }
 

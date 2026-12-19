@@ -5,8 +5,10 @@ use crate::rules::{self, WorkRules, same_email, text};
 use axum::http::StatusCode;
 use mongodb::bson::{Bson, DateTime, Document, doc};
 use mongodb::error::{Error, ErrorKind, WriteFailure};
+use mongodb::options::ReturnDocument;
 use portal_engine::def::Dir;
 use portal_engine::error::{ApiError, ApiResult};
+use portal_engine::events::{Envelope, OUTBOX};
 use portal_engine::records::{Actor, Outcome, RecordView, Records};
 use serde_json::{Map, Value, json};
 use std::future::Future;
@@ -14,6 +16,8 @@ use std::future::Future;
 pub const NO_RECORD: &str = "HR has not added your employee record yet";
 /// One running action per person and kind (asking for leave, changing the bank account).
 const LOCKS: &str = "_person_locks";
+/// The last number given, per organization and module.
+const COUNTERS: &str = "_counters";
 /// A lock left by a server that stopped in the middle is free again after this.
 const LOCK_MS: i64 = 15_000;
 
@@ -168,6 +172,43 @@ pub async fn save(
         Outcome::Conflict(_) => Err(changed_under_you()),
         Outcome::NotFound => Err(ApiError::not_found("That record no longer exists.")),
     }
+}
+
+/// The next number of a module in an organization: `EXP-00001`.
+pub async fn next_number(
+    records: &Records,
+    org: &str,
+    module: &str,
+    prefix: &str,
+) -> ApiResult<String> {
+    let counters = records.db.collection::<Document>(COUNTERS);
+    let next = || {
+        counters
+            .find_one_and_update(
+                doc! { "_id": format!("{org}|{module}") },
+                doc! { "$inc": { "n": 1_i64 } },
+            )
+            .upsert(true)
+            .return_document(ReturnDocument::After)
+    };
+    let row = match next().await {
+        // Two first ones at once: the other one made the counter.
+        Err(e) if duplicate(&e) => next().await?,
+        other => other?,
+    };
+    let n = row.and_then(|d| d.get_i64("n").ok()).unwrap_or(1);
+    Ok(format!("{prefix}-{n:05}"))
+}
+
+/// Tells other portals about something that is no record of the definition; answers when it happened.
+pub async fn announce(me: &Me<'_>, kind: &str, data: Value) -> ApiResult<String> {
+    let ev = Envelope::new(kind, "employee", me.org, me.email, 0, data);
+    if me.records.events {
+        let outbox = me.records.db.collection::<Document>(OUTBOX);
+        outbox.insert_one(ev.outbox_doc()).await?;
+        me.records.outbox_ready.notify_one();
+    }
+    Ok(ev.occurred_at)
 }
 
 /// `{ key: value }` pairs as the values to save.

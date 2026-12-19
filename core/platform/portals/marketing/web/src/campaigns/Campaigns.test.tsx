@@ -156,9 +156,10 @@ describe('Sending rules', () => {
   const rules = { quietOn: true, quietFrom: 21, quietTo: 9, offset: 330, emailPerMinute: 60, whatsappPerMinute: 30, cap: 3, capDays: 7, testAddresses: ['qa@acme.com'], utm: true, attributionDays: 7, conversionSources: ['orders', 'leads'], version: 2 };
   const media = { image: '', video: '', document: 'https://acme.com/menu.pdf' };
   const M = `${API}/whatsapp/media`;
+  const looks = { [`GET ${API}/contact-fields`]: { items: [] }, [`GET ${API}/email-theme`]: { status: 500, body: { error: 'No look' } } };
 
   it('lets a manager change them', async () => {
-    const api = mockApi({ [`GET ${C}/settings`]: rules, [`PUT ${C}/settings`]: { ...rules, version: 3 }, [`GET ${M}`]: media, [`PUT ${M}`]: media });
+    const api = mockApi({ [`GET ${C}/settings`]: rules, [`PUT ${C}/settings`]: { ...rules, version: 3 }, [`GET ${M}`]: media, [`PUT ${M}`]: media, ...looks });
     show('rules');
     await userEvent.click(await screen.findByLabelText(/Add the campaign's name to links/));
     await userEvent.clear(screen.getByLabelText('Emails a minute'));
@@ -185,7 +186,7 @@ describe('Sending rules', () => {
   });
 
   it('shows what is wrong, and an odd clock', async () => {
-    const api = mockApi({ [`GET ${C}/settings`]: { ...rules, offset: 765 }, [`GET ${M}`]: media, [`PUT ${C}/settings`]: { status: 422, body: { error: 'Check the form', fields: { cap: 'Use 0 for no limit, or up to 100' } } } });
+    const api = mockApi({ [`GET ${C}/settings`]: { ...rules, offset: 765 }, [`GET ${M}`]: media, ...looks, [`PUT ${C}/settings`]: { status: 422, body: { error: 'Check the form', fields: { cap: 'Use 0 for no limit, or up to 100' } } } });
     show('rules');
     expect(await screen.findByText('UTC+12:45')).toBeInTheDocument();
     await userEvent.click(screen.getByRole('button', { name: 'Save rules' }));
@@ -198,7 +199,7 @@ describe('Sending rules', () => {
   });
 
   it('only shows them to a member, and an error', async () => {
-    const api = mockApi({ [`GET ${C}/settings`]: rules, [`GET ${M}`]: media });
+    const api = mockApi({ [`GET ${C}/settings`]: rules, [`GET ${M}`]: media, ...looks });
     const { unmount } = show('rules', member);
     expect(await screen.findByText('Only managers change these rules.')).toBeInTheDocument();
     expect(await screen.findByLabelText('Document address')).toBeDisabled();

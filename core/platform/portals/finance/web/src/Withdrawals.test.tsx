@@ -103,6 +103,21 @@ describe('Withdrawals', () => {
     expect(api.to(settle)[0]?.body).toEqual({ outcome: 'processing', reference: '', note: '' });
   }, 20_000);
 
+  it('rejects one the bank sent back', async () => {
+    const back = record({ payee: 'Tara', amountRequested: 90, approvedAmount: 90, status: 'failed', accountVerified: true, method: 'upi', upiId: 'tara@okbank' }, { id: 'w7' });
+    const decide = `POST ${FIN}/withdrawals/w7/decide`;
+    const api = mockApi(routes({ [`GET ${M('withdrawals')}`]: byStatus({ failed: [back] }), [decide]: { record: back } }));
+    page();
+    await userEvent.click(within(await screen.findByRole('table', { name: 'Failed' })).getByRole('button', { name: 'Reject' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Withdrawal by Tara' });
+    expect(within(dialog).getByText('When it came from their wallet, the money goes back there.')).toBeInTheDocument();
+    expect(within(dialog).queryByLabelText('Decision')).not.toBeInTheDocument();
+    await userEvent.type(within(dialog).getByLabelText('Reason'), 'Account closed');
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Reject' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+    expect(api.to(decide)[0]?.body).toMatchObject({ decision: 'reject', reason: 'Account closed' });
+  });
+
   it('keeps members to reading', async () => {
     mockApi(routes());
     page(member);

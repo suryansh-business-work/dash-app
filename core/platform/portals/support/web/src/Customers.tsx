@@ -2,7 +2,11 @@
  * Customer history: everything one person asked Support, found by their email or phone number. A ticket's page shows
  * the same in short (`CustomerCard`).
  */
-import { Card, formatDateTime, KeyValues, ScrollBox, SectionHeader, sectionPath, useApi, usePortal } from '@dashapp/platform-ui';
+import {
+  Card, formatDateTime, KeyValues, ScrollBox, SectionHeader, sectionPath, useApi, useDebounced, useFormField, useFormScope, usePortal,
+} from '@dashapp/platform-ui';
+import Autocomplete from '@mui/material/Autocomplete';
+import Box from '@mui/material/Box';
 import Button from '@mui/material/Button';
 import Link from '@mui/material/Link';
 import Stack from '@mui/material/Stack';
@@ -14,7 +18,7 @@ import TableRow from '@mui/material/TableRow';
 import TextField from '@mui/material/TextField';
 import { useState, type FormEvent } from 'react';
 import { Link as RouterLink, useSearchParams } from 'react-router-dom';
-import { customerPath, type CustomerHistory, type HistoryItem } from './api.ts';
+import { customerPath, findCustomersPath, type CustomerHistory, type HistoryItem, type KnownCustomer } from './api.ts';
 import { Chip, Empty, Loading, Problem } from './common.tsx';
 
 /** What each record is called, and the page that opens it. */
@@ -130,5 +134,49 @@ export function CustomerCard({ email, phone, ticket }: Readonly<{ email: string;
         </Stack>
       )}
     </Card>
+  );
+}
+
+const waysOf = (c: KnownCustomer) => [c.email, c.phone].filter(Boolean).join(' · ');
+
+/** A form's customer name that looks people up while it is typed: who is picked fills in the name, email and phone. */
+export function CustomerPicker() {
+  const { org } = usePortal();
+  const { value, onChange, onBlur, inputRef, error } = useFormField<string>('customer');
+  const form = useFormScope();
+  const [typed, setTyped] = useState('');
+  const asked = useDebounced(typed.trim());
+  const found = useApi<{ items: KnownCustomer[] }>(asked.length > 1 ? findCustomersPath(org.slug, asked) : null);
+  const people = asked.length > 1 ? found.data?.items ?? [] : [];
+  return (
+    <Autocomplete<KnownCustomer, false, false, true>
+      freeSolo
+      fullWidth
+      options={people}
+      loading={found.loading}
+      filterOptions={(all) => all}
+      inputValue={value}
+      onInputChange={(_, next, reason) => {
+        if (reason === 'reset') return;
+        onChange(next);
+        setTyped(next);
+      }}
+      onChange={(_, picked) => {
+        if (!picked || typeof picked === 'string') return;
+        for (const [name, next] of [['customer', picked.name], ['email', picked.email], ['phone', picked.phone]] as const) {
+          form.setValue(name, next ?? '', { shouldDirty: true, shouldValidate: true });
+        }
+        setTyped('');
+      }}
+      onBlur={onBlur}
+      getOptionLabel={(c) => (typeof c === 'string' ? c : c.name ?? waysOf(c))}
+      renderOption={({ key: _, ...props }, c) => (
+        <Box component="li" {...props} key={`${c.email}|${c.phone}`} sx={{ minHeight: 44, display: 'block !important' }}>
+          <Box>{c.name ?? waysOf(c)}</Box>
+          <Box sx={{ typography: 'caption', color: 'text.secondary', overflowWrap: 'anywhere' }}>{waysOf(c)} · {c.records} {c.records === 1 ? 'request' : 'requests'}</Box>
+        </Box>
+      )}
+      renderInput={(params) => <TextField {...params} name="customer" inputRef={inputRef} label="Customer name" size="small" error={Boolean(error)} helperText={error ?? 'Type to find someone who wrote before.'} />}
+    />
   );
 }

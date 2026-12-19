@@ -23,16 +23,16 @@ export function DynamicFields({ fields, control, errors, saved, inherited }: Pro
           key={field.key}
           name={field.key}
           control={control}
-          render={({ field: input }) => {
+          render={({ field: { ref, ...input } }) => {
             const error = errors[field.key]?.message;
             if (field.type === 'records') {
-              return <RecordsEditor label={field.label} help={field.help} value={input.value} onChange={input.onChange} error={error} />;
+              return <RecordsEditor label={field.label} help={field.help} value={input.value} onChange={input.onChange} error={error} groupRef={ref} />;
             }
             if (field.type === 'boolean') {
               return (
                 <FormControlLabel
-                  control={<Switch checked={input.value === 'true'} onChange={(event) => input.onChange(event.target.checked ? 'true' : 'false')} />}
-                  label={field.label}
+                  control={<Switch checked={input.value === 'true'} onChange={(event) => input.onChange(event.target.checked ? 'true' : 'false')} slotProps={{ input: { ref } }} />}
+                  label={field.label} sx={{ minHeight: 44 }}
                 />
               );
             }
@@ -48,6 +48,7 @@ export function DynamicFields({ fields, control, errors, saved, inherited }: Pro
             return (
               <TextField
                 {...input}
+                inputRef={ref}
                 select={field.type === 'select'}
                 label={label}
                 placeholder={inheritedValue || field.placeholder}

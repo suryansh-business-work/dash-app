@@ -5,7 +5,8 @@
  * Platform admins are the PORTAL_ALLOWED_EMAILS plus the super-admins added on the Super-admins page (everyone on a
  * local, non-public super-admin). They manage every
  * organization. Members are invited by email: they can sign up with that email and open the portals they were given
- * (owners and admins of an organization open all of them).
+ * (owners and admins of an organization open all of them). Partners of an organization (partners.ts) can sign up too and
+ * are no members.
  */
 import { MongoServerError } from 'mongodb';
 import { z } from 'zod';
@@ -17,10 +18,13 @@ import { appUrl, catalog, portalIds } from './catalog.ts';
 import { onSnapshotRequest, queueEvent } from './events.ts';
 import { readImage, type StoredImage } from './imageFile.ts';
 import { loginPages } from './loginPageStore.ts';
+import { isPartner, partnerPage } from './partners.ts';
 
 export type OrgDoc = {
   _id: string; name: string; status: 'active' | 'suspended'; version: number;
   logo: StoredImage | null; createdAt: Date; updatedAt: Date; createdBy: string;
+  /** Its Terms and Privacy pages, as the Admin portal last told them (legalLinks.ts). */
+  legal?: { termsUrl: string; privacyUrl: string; at: Date };
 };
 export type Role = 'owner' | 'admin' | 'member';
 export type MemberDoc = {
@@ -46,9 +50,19 @@ export function requirePlatformAdmin(email: string): void {
   if (!isPlatformAdmin(email)) throw new HttpError(403, 'Only platform administrators can do this');
 }
 
-/** May this email sign up? Platform admins and invited people. */
+/** Is this email in this organization, or in any? Its partners are not. */
+export async function isMember(email: string, org?: string): Promise<boolean> {
+  return (await members().countDocuments({ email: email.trim().toLowerCase(), ...(org ? { org } : {}) }, { limit: 1 })) > 0;
+}
+
+/** May this email sign up? Invited people, and partners an organization approved. (Platform admins may as well.) */
 export async function invited(email: string): Promise<boolean> {
-  return (await members().countDocuments({ email: email.trim().toLowerCase() }, { limit: 1 })) > 0;
+  return (await isMember(email)) || isPartner(email);
+}
+
+/** An account that only its partner page opens: what is for people of an organization is not for it. */
+export async function isOnlyPartner(email: string): Promise<boolean> {
+  return !isPlatformAdmin(email) && !(await isMember(email)) && isPartner(email);
 }
 
 const slugSchema = z.string().trim().toLowerCase().regex(/^[a-z0-9][a-z0-9-]{0,38}[a-z0-9]$/, 'Use 2–40 lowercase letters, digits and dashes');
@@ -167,6 +181,7 @@ export async function deleteOrg(slug: string, confirm: unknown, actor: string) {
   await getDb().collection('platformPortalLooks').deleteMany({ org: slug });
   await getDb().collection<{ _id: string }>('platformOrgSecurity').deleteOne({ _id: slug });
   await getDb().collection('platformMemberChanges').deleteMany({ org: slug });
+  await getDb().collection('platformPartners').deleteMany({ org: slug });
   await orgs().deleteOne({ _id: slug });
   await queueEvent('superadmin.org.deleted', slug, actor, { slug });
   return { deleted: slug };
@@ -212,6 +227,8 @@ export async function myOrgs(email: string) {
   const mine = admin ? [] : await members().find({ email: address }).toArray();
   return {
     admin,
+    /** The partner page, for someone an organization approved as its partner. */
+    partnerUrl: (await isPartner(address)) ? partnerPage() : null,
     orgs: list.flatMap((o) => {
       const m = mine.find((x) => x.org === o._id);
       if (!admin && !m) return [];

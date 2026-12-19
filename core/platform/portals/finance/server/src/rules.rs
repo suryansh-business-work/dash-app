@@ -125,6 +125,13 @@ pub fn stamped(
         "statusAt".into(),
         kept.unwrap_or_else(|| json!(now_rfc3339())),
     );
+    if module == "payouts" {
+        // What the payee gets: what was approved, until then what was asked for.
+        let net = ["approvedAmount", "amountRequested"]
+            .iter()
+            .find_map(|k| values.get(*k).filter(|n| n.is_number()));
+        values.insert("net".into(), net.cloned().unwrap_or(Value::Null));
+    }
     if module == "payments"
         && status.as_deref() == Some("success")
         && text(&values, "paidAt").is_none()
@@ -132,6 +139,26 @@ pub fn stamped(
         values.insert("paidAt".into(), json!(now_rfc3339()));
     }
     values
+}
+
+/// What is wrong with how a release of `amount` came about: `gross` less `commission` and `tax` is the amount. A
+/// release may leave all three out; commission and tax alone say nothing.
+pub fn split_problem(v: &Map<String, Value>, amount: f64) -> Option<(&'static str, &'static str)> {
+    let part = |key: &str| v.get(key).and_then(Value::as_f64);
+    for key in ["gross", "commission", "tax"] {
+        if part(key).is_some_and(|n| !n.is_finite() || n < 0.0) {
+            return Some((key, "Enter 0 or more."));
+        }
+    }
+    let kept = part("commission").unwrap_or(0.0) + part("tax").unwrap_or(0.0);
+    match part("gross") {
+        None if kept > 0.0 => Some(("gross", "Enter what was earned before commission and tax.")),
+        Some(g) if ((g - kept) * 100.0).round() != (amount * 100.0).round() => Some((
+            "gross",
+            "What was earned, less commission and tax, is not the amount.",
+        )),
+        _ => None,
+    }
 }
 
 /// The day an approved payee is paid: partners and suppliers follow their payout cycle (at once, on a day of the
@@ -867,7 +894,7 @@ pub const MAX_MIN_WITHDRAWAL: i64 = 1_000_000;
 
 /// The keys each settings page may save, and their bounds. Unknown keys are refused.
 pub fn check_settings(v: &Map<String, Value>) -> FieldErrors {
-    const ALLOWED: [&str; 30] = [
+    const ALLOWED: [&str; 31] = [
         "taxKind",
         "priceIncludes",
         "taxName",
@@ -888,6 +915,7 @@ pub fn check_settings(v: &Map<String, Value>) -> FieldErrors {
         "supplierPayoutMode",
         "payoutDay",
         "payoutTime",
+        "payoutsTo",
         "rentalsEnabled",
         "rentalCommissionPct",
         "rentalCutoffHours",
@@ -957,6 +985,14 @@ pub fn check_settings(v: &Map<String, Value>) -> FieldErrors {
     }) {
         e.insert("payoutDay".into(), "Choose a day of the week.".into());
     }
+    if v.get("payoutsTo")
+        .is_some_and(|t| !matches!(t.as_str(), Some("bank" | "wallet")))
+    {
+        e.insert(
+            "payoutsTo".into(),
+            "Choose where approved money goes.".into(),
+        );
+    }
     if v.get("payoutTime")
         .is_some_and(|t| !t.as_str().is_some_and(|t| TIME.is_match(t)))
     {
@@ -981,7 +1017,7 @@ pub fn setting_defaults() -> Map<String, Value> {
         "taxKind": null, "priceIncludes": "both", "gstRegistered": false, "gstin": null, "gstPct": 18, "platformFeePct": 5, "partnerCommissionPct": 10,
         "supplierCommissionPct": 10, "productCommissionPct": 5, "channelCutPct": 3, "cancellationDeductionPct": 0,
         "minWithdrawalPartner": 1000, "minWithdrawalSupplier": 1000, "minWithdrawalAffiliate": 1000, "minWithdrawalContractor": 1000,
-        "partnerPayoutMode": "immediate", "supplierPayoutMode": "immediate", "payoutDay": "mon", "payoutTime": "18:00",
+        "partnerPayoutMode": "immediate", "supplierPayoutMode": "immediate", "payoutDay": "mon", "payoutTime": "18:00", "payoutsTo": "bank",
         "rentalsEnabled": true, "rentalCommissionPct": 10, "rentalCutoffHours": 2, "rentalAutoReleaseDays": 3,
         "rentRefundableOnCancel": true, "depositRefundable": true, "rentalTerms": null,
         "cashInBank": 0, "fixedExpensesMonthly": 0, "adSpend": 0

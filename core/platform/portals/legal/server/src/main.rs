@@ -1,12 +1,14 @@
 //! The Legal portal (legal.dashapp.cloud). The definition (`../portal.json`) holds the records; this crate adds what
 //! a plain record write cannot express: reference numbers, the versions every edit of a document or policy keeps,
 //! templates with variables, signing by email with its evidence (and the lock that follows), PDFs, acceptances per
-//! wording, the emails people get, the grievance and appeal decisions, the verdicts on reported content, reminders, the
+//! wording (also of what people accept and sign in the Employee portal), the emails people get, the grievance and appeal decisions, the verdicts on reported content, reminders, the
 //! public legal pages, and what the organization's own apps ask with a key.
 
 mod apikeys;
 mod apps;
 mod copies;
+mod from_employee;
+mod from_hr;
 mod from_support;
 mod html;
 mod intake;
@@ -17,6 +19,7 @@ mod routes;
 mod rules;
 mod settings;
 mod signing;
+mod snapshots;
 #[cfg(test)]
 mod tests;
 mod tools;
@@ -32,6 +35,7 @@ use portal_engine::mail::MailOutbox;
 use portal_engine::mcp::McpTool;
 use portal_engine::records::Records;
 use portal_engine::schedule::Schedule;
+use portal_engine::setup::SNAPSHOT_REQUEST;
 use std::process::ExitCode;
 use std::sync::Arc;
 
@@ -59,6 +63,11 @@ impl Extension for Legal {
                 kind if from_support::EVENTS.contains(&kind) => {
                     from_support::take(records, ev).await
                 }
+                kind if from_hr::EVENTS.contains(&kind) => from_hr::take(records, ev).await,
+                kind if from_employee::EVENTS.contains(&kind) => {
+                    from_employee::take(records, ev).await
+                }
+                SNAPSHOT_REQUEST if records.events => snapshots::retell(records, ev).await,
                 _ => Ok(()),
             };
             done.map_err(|e| format!("{e:?}"))
@@ -67,7 +76,9 @@ impl Extension for Legal {
 
     fn bindings(&self) -> Vec<String> {
         let mut all = from_support::EVENTS.to_vec();
-        all.push(ACCOUNT_DELETED);
+        all.extend(from_hr::EVENTS);
+        all.extend(from_employee::EVENTS);
+        all.extend([ACCOUNT_DELETED, SNAPSHOT_REQUEST]);
         all.into_iter().map(Into::into).collect()
     }
 

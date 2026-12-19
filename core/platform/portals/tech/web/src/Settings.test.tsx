@@ -9,9 +9,10 @@ import { parseExpiry, Settings, TableApi } from './Settings.tsx';
 const settings: All = {
   'rate-limits': { enabled: true, monitorOnly: false, exemptRoles: [], allowIps: '', blockIps: '', defaultMessage: 'Too many requests. Please slow down and try again shortly.', headers: true, logBlocks: true, logDays: 30, alertAfter: 10, portals: false },
   authentication: { jwtExpiresIn: '12h', jwtNoExpiry: false },
-  deletions: { retentionDays: 30, places: ['Shop'], autoComplete: false },
+  deletions: { retentionDays: 30, places: ['Shop'], autoComplete: false, pageTitle: 'Delete your account', pageIntro: '' },
+  releases: { recipients: ['ana@example.com'], auto: false },
   'sign-ins': { keepDays: 180, logDays: 365, exceptionHours: 24 },
-  'status-page': { title: 'Service status', intro: '', acceptReports: true },
+  'status-page': { title: 'Service status', intro: '', acceptReports: true, acceptSubscribers: true },
   backups: { enabled: false, frequency: 'daily', timeOfDay: '03:00', weekday: 0, keepLast: 7, utcOffset: '+00:00' },
 };
 
@@ -42,7 +43,25 @@ describe('Settings', () => {
     fireEvent.change(screen.getByLabelText('Where customers are kept'), { target: { value: 'Shop\n\n Newsletter ' } });
     await userEvent.click(screen.getByRole('button', { name: 'Save' }));
     expect(await screen.findByText('Settings saved.')).toBeInTheDocument();
-    expect(api.to(`PUT ${TECH}/settings/deletions`)[0]?.body).toEqual({ retentionDays: 14, places: ['Shop', 'Newsletter'], autoComplete: true });
+    expect(api.to(`PUT ${TECH}/settings/deletions`)[0]?.body).toEqual({ retentionDays: 14, places: ['Shop', 'Newsletter'], autoComplete: true, pageTitle: 'Delete your account', pageIntro: '' });
+  });
+
+  it('asks for people before the notes go out by themselves', async () => {
+    const api = mockApi({ [`GET ${TECH}/settings`]: { settings, canManage: true }, [`PUT ${TECH}/settings/releases`]: { settings } });
+    renderPage(<Settings title="Settings" />, options());
+    await userEvent.click(await screen.findByRole('tab', { name: 'Release notes' }));
+    const people = screen.getByLabelText('Who gets the notes');
+    await userEvent.clear(people);
+    await userEvent.click(screen.getByRole('switch', { name: /Send the notes by themselves/ }));
+    await userEvent.click(screen.getByRole('button', { name: 'Save' }));
+    expect(await screen.findByText('Choose who gets the notes first.')).toBeInTheDocument();
+    fireEvent.change(people, { target: { value: 'ana@example.com\nnobody' } });
+    await userEvent.click(screen.getByRole('button', { name: 'Save' }));
+    expect(await screen.findByText('"nobody" is not an email address.')).toBeInTheDocument();
+    fireEvent.change(people, { target: { value: 'ana@example.com\nbo@example.com' } });
+    await userEvent.click(screen.getByRole('button', { name: 'Save' }));
+    expect(await screen.findByText('Settings saved.')).toBeInTheDocument();
+    expect(api.to(`PUT ${TECH}/settings/releases`)[0]?.body).toEqual({ recipients: 'ana@example.com\nbo@example.com', auto: true });
   });
 
   it('checks and saves how long sign-ins are kept', async () => {
@@ -104,7 +123,7 @@ describe('Settings', () => {
     await userEvent.click(screen.getByRole('switch', { name: 'Visitors can report a problem' }));
     await userEvent.click(screen.getByRole('button', { name: 'Save' }));
     expect(await screen.findByText('Settings saved.')).toBeInTheDocument();
-    expect(api.to(`PUT ${TECH}/settings/status-page`)[0]?.body).toEqual({ title: 'Acme status', intro: '', acceptReports: false });
+    expect(api.to(`PUT ${TECH}/settings/status-page`)[0]?.body).toEqual({ title: 'Acme status', intro: '', acceptReports: false, acceptSubscribers: true });
   });
 
   it("leaves the platform team's sections out for an organization", async () => {

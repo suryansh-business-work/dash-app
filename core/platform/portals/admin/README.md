@@ -8,14 +8,16 @@ the super-admin's event says it is applied. The person's details and custom role
 
 | Group | Section | Kind | What it does |
 | --- | --- | --- | --- |
-| People | Members | custom (`member-profiles`) | Everyone with role, portals, details, what is missing and what waits; `/members/<email>` is the person's page (details, access, the days they were here in the last year, badges, history). Plain members see a short list and can ask for portals. |
+| People | Members | custom (`member-profiles`) | Everyone with role, portals, details, what is missing and what waits; `/members/<email>` is the person's page (details, access, the days they were here in the last year, the health of the account, badges, history). Plain members see a short list and can ask for portals. |
 | People | Access changes | custom (`member-changes`) | Invites, access changes, suspensions, removals; waiting ones can be taken back. |
 | People | Member history | custom (`member-history`) | What changed, who did it and why. Private values only say that they changed. |
 | People | Members dashboard | custom | Counts by role, portal and department, and who needs attention. For owners and admins also who joined, left and was active in 7, 30, 90 or 365 days next to the period before, against the targets of the app settings, and the cities. |
+| People | Live board | custom | How many people are on now, today and in the last hours and days, by portal and by city; numbers only, never who. For owners and admins, with a TV view and links (`core/platform/README.md`, "Boards"). They can also look at one city or at an earlier day. |
 | People | Roles and permissions | custom (`roles`) | Roles with a level per portal (none, view, edit, manage), copies of a role, who has it and what changed about it. |
 | People | Role history | custom (`role-history`) | Every role that was made, changed or deleted: who, when, why, and what it was before. |
-| People | Approvals | custom (`approvals`) | Requests from every portal; anyone can ask and take an own waiting request back; approve or deny (a denial needs a reason). Approving a request for portals also asks for that access. A request from another portal links to its page there. |
+| People | Approvals | custom (`approvals`) | Requests from every portal; anyone can ask and take an own waiting request back; approve or deny (a denial needs a reason). Approving a request for portals also asks for that access. A request from another portal links to its page there. One that names a change of access (HR) makes that change once it is approved, on its day ("Access that another portal asks for"). |
 | Organization | Departments, Locations, Policies, Partners | custom, over the module list | Plain records that owners and admins write and everyone reads. Locations nest (`parent`) and have a launch status. Partners have a tab with the people who work for each company, whether they sign in here, and an invitation for those who do not. |
+| Organization | Partner onboarding | custom, with Partners | Who applied, sent documents or asked something in the Client portal: the list by kind and state, the review with checks, notes, questions and the decision, the figures, and the settings (the word for a partner, the form, documents, checks, waits). For owners and admins. |
 | Organization | Service areas | custom (`locations`) | The zones and PIN codes each location serves, zones the AI suggests, and a check of one PIN code. |
 | Organization | Categories | custom (`categories`) | Three-level tree: super category, category, sub-category, with icons (also one for dark), an image, a gallery and a lock. |
 | Membership | Plans, Benefits | custom | Plans and the benefits table that compares them (cells keyed by plan key). |
@@ -42,9 +44,14 @@ module API refuses to write them, so their rules cannot be skipped. For the othe
 | `GET access?keys=a,b` | The strongest level per portal that these (non-archived) roles give. |
 | `POST approvals` (any member) | `{ values }`: raises a request; it starts `pending`, asked by the caller, undecided. |
 | `POST approvals/{id}/withdraw` | `{ version }`: takes back an own request that still waits. |
-| `POST approvals/{id}/decide` | `{ decision: approve\|deny, notes, version }`. 409 once decided, 403 for your own request. |
+| `POST approvals/{id}/decide` | `{ decision: approve\|deny, notes, version }`. 409 once decided, 403 for your own request, and for one about your own access. |
+| `POST approvals/{id}/cancel-access` | `{ reason }`: takes back a change of access that was approved for a later day. 409 once it has begun. |
 | `GET/PUT settings/branding`, `GET/PUT settings/app` | The settings record, created on the first save; branding also answers `warnings` about colours that are hard to read; colours, links, formats, time zone, age, portals and targets are checked. |
 | `PUT partners/{id}/people` | `{ people: [{ name, email, phone, role }], version }`: who works for a partner, up to 100. The generic module API leaves them as they are. |
+| `GET/PUT partner-settings` | Owners and admins: how joining works, with `version`. Applications open only with a consent text. |
+| `GET partner-cases?kind=&state=todo\|waiting\|done&q=&page=`, `GET partner-cases/{id}` | Owners and admins: the requests of partners and applicants. |
+| `POST partner-cases/{id}` | `{ action: take\|check\|note\|ask\|reply\|close\|approve\|decline, text, key, done, partner, version }`. An application is approved once its required checks are done; it makes a partner, or adds the person to `partner`. Never about oneself or a partner one works for. 409 once decided. |
+| `GET partner-cases/figures?days=` | Applications per day, kind and stage over 7 to 365 days, the median time to a decision, how many were approved, and what is late. |
 | `POST categories`, `PUT/DELETE categories/{id}` | Level rules for the parent, unique names among siblings, slug from the name; level and parent are fixed after creation; delete takes the branch. |
 | `PUT categories/{id}/lock` | `{ locked, version }`, owners only: a locked category keeps its name and state and cannot be deleted. |
 | `PUT locations/{id}/zones` | `{ zones: [{ name, pins }], version }`: a PIN code is in one zone of a location. |
@@ -59,6 +66,10 @@ module API refuses to write them, so their rules cannot be skipped. For the othe
 | `GET members`, `GET members/{email}`, `GET members/{email}/history` | The people, one person and their history. Plain members get short lines about others, and no reasons about themselves. |
 | `GET member-stats?days=` | Owners and admins: who joined, left and was active per day over 7 to 365 days, with the totals of the period before, the cities and the targets. Joins come from the "Joined on" date; `undated` says how many have none. |
 | `GET members/{email}/activity` | The days of the last year a person was here; their own, or for owners and admins. |
+| `GET members/{email}/health` | The health of an account: `{ base, sum, score, band, items }`. Everyone starts with 100. Their own, or for owners and admins. |
+| `POST members/{email}/health`, `PUT members/{email}/health/{id}`, `POST members/{email}/health/{id}/remove` | Owners and admins, never for themselves: `{ points, reason }` gives (1 to 100) or takes (-1 to -100) points or corrects an entry, `{ reason }` takes one back. Nothing is deleted. |
+| `GET boards/live` (under `/api/o/{org}`) | The live board. |
+| `GET live-figures?city=&date=&tz=` | Owners and admins: the live board for one city (as people wrote it in their profile), an earlier day up to 399 days ago, or both. `{ kpis, charts }`. Hours and portals only for today and yesterday. |
 | `PUT members/{email}/profile` | `{ values, version?, reason? }`: own contact details for everyone, work details for owners and admins. |
 | `PUT members/{email}/roles` | `{ roles, reason }`: the custom roles someone holds. |
 | `POST member-changes`, `POST member-changes/{id}/cancel` | `{ action: invite\|access\|suspend\|restore\|remove, email, name?, role?, portals?, reason }`: asks for a change, or takes one back. |
@@ -85,30 +96,53 @@ in Role history, which nobody can edit.
 
 | Event | Use |
 | --- | --- |
+| `admin.brand.snapshot` (sent) | The brand of one organization with its pictures, after a save and to a portal that starts. Every portal and the emails show it (`core/platform/README.md`, "An organization's brand"). |
 | `admin.member-changes.created` / `.updated` (sent) | A change of access that waits, or was taken back. |
+| `admin.partner-forms.snapshot`, `admin.partner-accounts.snapshot` (sent) | `{ org, values }`, without an organization on the event, so that they stay out of audit logs: how joining works, and a partner with its people. After a change, and when the Client portal or the sign-in portal (`superadmin.partners.requested`) starts. |
+| `admin.partner-answers.created` (sent) | `{ case, status, text, partner, by }`: a question, an answer or the decision, for the Client portal. |
+| `admin.partner-joined.created` (sent) | `{ partner, name, contactName, email, phone, kind, application, joinedAt }`: an application was approved. A CRM can mark the lead with that email as won. |
+| `client.partner-cases.*` (read) | What came in. Admin keeps its own copy with the checks, notes and decision; from the Client portal only a withdrawal and new lines count. |
 | `superadmin.member.upserted` / `.removed` (read) | The access someone really has: settles the waiting change and adds a history line. |
-| `superadmin.member.email-changed` (read) | `{ org, from, to }`: details, custom roles, badges, waiting requests, activity and the people they manage move to the new address; the old one is marked as left. |
+| `superadmin.member.email-changed` (read) | `{ org, from, to }`: details, custom roles, badges, waiting requests, activity, health points and the people they manage move to the new address; the old one is marked as left. |
 | `superadmin.member.seen` (read) | `{ org, email, day }`: someone was here that day. Kept for 400 days in `member_days`, without time, place or device. |
-| `<portal>.approval-requests.asked` (read) | `{ ref, title, requestedBy, type?, summary?, details?, subjectName?, subjectEmail?, dueDate?, link? }`: a request from another portal, once per `ref`. `link` is a path of that portal. |
-| `<portal>.approval-requests.closed` (read) | `{ ref }`: the portal no longer needs the answer; the request counts as taken back. |
-| `admin.approvals.updated` (sent) | The decision. `source` is `<portal>:<ref>`, so the portal that asked finds its own request. |
+| `<portal>.presence.snapshot` (read) | Who used a portal in the last half minute. Kept as who was where in which half hour, for two days (`presence`); only counts are shown. |
+| `legal.appeals.*` (read) | An appeal by a person that quotes the number of a deduction (`P-…`) in its subject, account, remark or message shows with the points; once accepted, they no longer count. |
+| `<portal>.approval-requests.asked` (read) | `{ ref, title, requestedBy, type?, summary?, details?, subjectName?, subjectEmail?, dueDate?, link?, access? }`: a request from another portal, once per `ref`. `link` is a path of that portal. `access` is `{ action, email, name?, role?, portals? }`, see below. |
+| `<portal>.approval-requests.closed` (read) | `{ ref }`: the portal no longer needs the answer; the request counts as taken back. A change of access that was approved for a later day is dropped. |
+| `admin.approvals.updated` (sent) | The decision. `source` is `<portal>:<ref>`, so the portal that asked finds its own request. Sent again when its change of access moves on (`accessStatus`, `accessAnswer`). |
 | `superadmin.member-change.updated` (read) | `{ id, status: "refused", response }`: the change was refused. |
 
+## Access that another portal asks for
+
+A request of the type `access` can carry `access: { action: invite|access|suspend|restore|remove, email, name, role, portals }`
+and a `dueDate`. Once an owner or admin approves it, Admin asks for that change itself, under the name of who approved it and by
+the same rules as on the Members page, at the start of that day in the organization's time zone (at once without a day, or when
+it has passed). `accessStatus` goes `planned`, `asked`, then `done` or `refused` with the reason in `accessAnswer`; `cancelled` when it
+was taken back before. Each step is an `admin.approvals.updated` for the portal that asked, and a line in the person's history.
+
+- Only owners and admins who belong to the organization approve it: not the platform team, and not the operator's MCP key.
+- Nobody decides about their own access, gives a role above their own, or touches the last owner.
+- All of that holds again on the day. Whoever approved it must still be an owner or admin then.
+- `access` that is not clear (an unknown action, no address, a day that is no date) makes an ordinary request: a yes changes nobody.
+
 ## Schedule and AI
+
+`admin.access-requests` makes the approved changes of access whose day has come, every ten minutes, and finishes those a restart
+interrupted; each is made once.
 
 `admin.badges` gives the badges whose rule is met, every six hours. The AI prompts `admin.zones.system` and
 `admin.zones.suggest` can be edited in the AI portal.
 
 ## MCP tools (`tools.rs`)
 
-Members, their history, details and custom roles, the figures of the members dashboard and the days someone was here; the people of a partner; access changes (need a confirmation); roles, permissions and their history;
+Members, their history, details and custom roles, the figures of the members dashboard and the days someone was here; the health of an account with giving, correcting and taking back points; the people of a partner; requests of partners (list, read, answer, decide, figures) and the settings of joining, without phone numbers and files; access changes, and taking back one that is approved for a later day (need a confirmation); the live board for a city or a day; roles, permissions and their history;
 asking for, taking back and deciding approvals; organization settings; categories and their lock; service areas and zones;
 interest in plans; badges (progress, give, revoke); checking an address, the counts and the log. Every tool checks the
 caller's role on the server; members only get `list_approvals`, `raise_approval`, `withdraw_approval`, `check_service_area`,
-`get_member_activity` and `get_badge_progress` of these new ones, with their own data.
+`get_member_activity`, `get_member_health` and `get_badge_progress` of these new ones, with their own data.
 
-The rules live in `access.rs`, `people.rs`, `rbac.rs`, `approvals.rs`, `categories.rs`, `settings.rs`, `email.rs`,
-`email_reports.rs`, `roles.rs`, `locations.rs`, `plans.rs`, `awards.rs`, `activity.rs`, `intake.rs` and `partners.rs`; `tests.rs` and `tests/` run the routes end to end against MongoDB (`TEST_MONGODB_URI`) with a fake mail verifier.
+The rules live in `access.rs`, `access_requests.rs`, `people.rs`, `rbac.rs`, `approvals.rs`, `categories.rs`, `settings.rs`, `email.rs`,
+`email_reports.rs`, `roles.rs`, `locations.rs`, `plans.rs`, `awards.rs`, `activity.rs`, `live.rs`, `health.rs`, `intake.rs`, `partners.rs` and `onboarding/`; `tests.rs` and `tests/` run the routes end to end against MongoDB (`TEST_MONGODB_URI`) with a fake mail verifier.
 
 ## Web (`web/src`)
 

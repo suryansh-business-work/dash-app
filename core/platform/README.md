@@ -188,6 +188,22 @@ another currency keeps its own. Amounts are not converted. A portal that starts 
 | Extension | `records.def_for(org)`; `records.choices(org, module, field)` (code and label, hidden ones included) to check and name; `records.offered(…)` for forms; `records.currency(org)`; `money::money(amount, &currency)` for text such as `₹12,34,567` |
 | Web | `useChoices(module, field)` → `{ options, label(value), offered(current?), initial(preferred) }`; `formatValue(amount, 'currency')`; `moneyLabel('Amount ({currency})')` |
 
+## An organization's brand
+
+What owners and admins save under Branding in Admin shows in every portal of the organization and in its emails, with
+nothing to do in a portal. Admin sends `admin.brand.snapshot` after a save and to every portal that starts; each keeps its
+own copy, pictures included (`engine/src/brand.rs`, collection `_brands`), and gives it with the session (`orgs[].brand`).
+
+- **Portals** (`ui/src/brand`): name, logo of the mode, tab icon, colours in light and dark, the mode of people who chose
+  none, and links to the terms and the privacy policy in the footer. Every text stays at WCAG AA: a colour that cannot be
+  read where it is used is moved towards black (light) or white (dark) until it can, and a background that no text could
+  be read on is left out. Never pick colours of a brand yourself: `tokens` and `paletteOf(theme)` already hold them.
+- **Emails**: Integrations puts the message of any portal (`<portal>.messages.created`, channel email) into the
+  organization's frame: logo or name on top, its colour, footer, support address and links below. A message that is a
+  whole HTML document, or uses a template of the provider, has a design of its own and stays as it is.
+- Pictures over 500 KB, and other kinds than PNG, JPEG, WebP and GIF, do not travel. Fonts do not apply: portals keep
+  Inter, because pages load nothing from other sites.
+
 ## Languages
 
 The screens speak the language each person chose in the account menu, else the organization's default, and write dates
@@ -220,8 +236,9 @@ JSON bodies are limited to 256 KB and uploads to 25 MB (413 beyond). A value alr
 
 | Method | Path | Answer |
 | --- | --- | --- |
-| GET | `/health` | `{ status: "ok", database: "ok", events: "ok"/"off"/"down", cache: { status: "ok"/"off"/"down", hits, misses } }` |
+| GET | `/health` | `{ status: "ok", database: "ok", events: "ok"/"off"/"down", cache: { status: "ok"/"off"/"down", hits, misses }, mode: "live"/"maintenance"/"coming-soon" }`; 200 also while the portal is closed (Portals that are closed) |
 | GET | `/api/session` | `Session` (401 `{ error, login }` when not signed in) |
+| GET | `/brand/:hash` | a picture of an organization's brand, by its content: public, for a year in the browser's cache |
 | GET | `/api/orgs/:org/logo` | the organization's logo image (cached; `?v=` busts) |
 | GET | `/api/o/:org/i18n/:locale?v=` | `{ locale, texts, places }`: the approved texts of this portal in a language the organization has on, cached by version |
 | PUT | `/api/o/:org/language` `{ language }` | `{ locale, chosen }`: the caller's own language, `null` for the organization's default |
@@ -314,7 +331,10 @@ finds the sign-in. A person's call is never allowed more than the web app allows
   record's history names the person.
 - A member who may only read is not offered the tools that change data. A member limited to some pages reaches the
   records of those pages, and none of the portal's own tools.
-- `delete_record`, `delete_records`, `set_member_access` and `.confirmed()` tools need `confirm: true`.
+- `delete_record`, `delete_records`, `set_member_access`, `share_dashboard`, `revoke_dashboard_link` and `.confirmed()` tools need `confirm: true`.
+
+Every portal also has `list_live_dashboards`, `get_live_dashboard`, `list_dashboard_links`, `share_dashboard` and
+`revoke_dashboard_link` ("Boards").
 
 The MCP portal tells the others its public keys, the settings and the connections (a personal token only as its SHA-256
 hash) with `mcp.access.snapshot`; only that portal may publish `mcp.*`. Every portal answers `mcp.tool-requests.created`
@@ -409,6 +429,7 @@ guard, `:org` access); "admins" means the organization's owners and admins and p
 | Guided tours | `tours.rs` | always; a portal's own by `tours` in `portal.json` | `/api/tours/:id` |
 | DashApp's own errors | `screen_errors.rs` | always | `/api/o/:org/screen-errors` |
 | Rate limits on DashApp's own requests | `limits/` | always (the rules come from Tech) | none |
+| Portals that are closed for a while | `modes.rs` | always, but never the Tech portal (Tech says who is closed) | none |
 | Live push (server-sent events) | `live.rs` | always | `/api/o/:org/live` |
 | Scheduled jobs, one replica per tick | `schedule.rs` | `Extension::schedules` | none |
 | AI calls (prompt keys, strict JSON, usage limits) | `ai.rs` | `Extension::ai_prompts` | `/api/o/:org/ai/…` |
@@ -421,6 +442,8 @@ guard, `:org` access); "admins" means the organization's owners and admins and p
 | Spreadsheets: CSV and Excel (xlsx) read and write | `sheets.rs` | always | `/api/o/:org/sheets/inspect`, `/api/o/:org/m/:module/export` |
 | Throttled sender (caps, quiet hours, random gaps) | `sender.rs` | `Extension::senders` | `/api/o/:org/sending/…` |
 | Public token pages (no sign-in, rate limited) | `links.rs` | `Extension::public_pages` | `/api/t/:token`, `/api/o/:org/links…` |
+| Boards: TV view and links without sign-in ("Boards") | `boards.rs` | always for the overview, `Extension::boards` | `/api/o/:org/boards/…`, `/api/shared/:token` |
+| Who uses a portal right now | `presence.rs` | always, with RabbitMQ | none: the event `<portal>.presence.snapshot` |
 | Image groups per record | `media.rs` | `Extension::media` | `/api/o/:org/media/…` |
 | Languages of the screens | `i18n.rs` | always | `/api/o/:org/i18n/:locale`, `/api/o/:org/language` |
 | Read, create and save one record for a person (404 and 409 in words) | `writes.rs` | always | none |
@@ -457,6 +480,27 @@ stopped, so a wrong rule can be undone.
 watches): the rule, the address, the person, and the path without ids and link tokens; it goes to the organization whose
 rules they are. `<portal>.traffic.snapshot` has the counts of a minute. Keys and tokens count only by their hash.
 
+### Portals that are closed
+
+Platform admins close a portal in the Tech portal: `maintenance`, or `coming-soon` for one that is not open yet, with a
+message and maybe an end. Tech tells all of them with `tech.portal-modes.snapshot`, organization `platform`,
+`{ closed: [{ portal, mode, message, endsAt }], at }`; who is not in the list is open. Each portal keeps the newest one
+(`at`) about itself in `_portal_mode`, so a restart changes nothing and an older one that arrives late counts for nothing.
+
+While a portal is closed, everything under `/api` and its `/mcp` answer 503
+`{ error, closed: { mode, message, endsAt } }`, with `Retry-After` when an end is set. That includes the routes without a
+sign-in: shared links, webhooks, files for emails. Whoever calls them has to try again. These go on:
+
+- platform admins in the web app, with `portal.closed` in their `Session`, and the operator's token over MCP; a person's
+  own AI app waits, also a platform admin's
+- background jobs, schedules and events
+- signing in, and `/health` (200, with `mode`)
+- pages outside `/api`, such as the website and the shop
+- the Tech portal, which can never be closed
+
+It opens when Tech says so, or by itself when `endsAt` has passed. The shared web app shows the message on the whole
+screen, over what was open, with "Try again" (it also looks each minute), and platform admins a line above every page.
+
 ### Change log
 
 Every write of a record, whoever makes it, keeps a row in `_changes` in the same transaction: who, when, and the old and
@@ -475,6 +519,27 @@ or rows `from` to `to`; with `count` nothing is deleted when the list changed si
 records which deletes them one by one under the rules of a single delete (`before_write`, `writes`, `owner`, history,
 events). Progress, Cancel and the failures are in the header of every portal. For 30 minutes after it ended
 `POST jobs/:id/undo` brings back what it deleted and nobody touched since; its starter or an admin, once.
+
+### Boards
+
+A board is a dashboard without records, only headline numbers and charts, that can be shown on a TV and shared by a link.
+Every portal has its overview as the board `overview`; an extension adds its own, for owners and admins:
+
+```rust
+fn boards(self: Arc<Self>) -> Vec<Board> {
+    // The id of the section that shows it, its name, its figures ({ kpis, charts }), and how many seconds they are good for.
+    vec![Board::new("live", "Live board", |ctx: BoardCtx| async move { figures(&ctx).await }).every(15)]
+}
+```
+
+- **Web**: `<BoardPage id="live" title={title} description="…" />` is the whole page of a board, `<BoardActions id name />`
+  only its buttons. "TV view" opens `/tv/:org/:board`: one screen without a menu, type that grows with it, kept awake,
+  read again every `every` seconds; more than four charts take turns, and a person can stop that.
+- **Links** are made, listed and revoked by owners and admins under "Share": a label, 1 to 365 days, and a password if
+  wanted. `/shared/<token>` (with `?tv` for a TV) opens for anyone, without a session, and shows that board and the
+  organization's name and look, nothing else. The token is shown once and kept as a hash, the password as a slow hash.
+  Wrong passwords are limited to 5 a minute per address. Views are counted once per opening.
+- `<portal>.board-links.created` and `.deleted` tell who made or revoked one, never the address.
 
 ### Guided tours
 
@@ -621,6 +686,13 @@ createdAt: string; updatedAt: string }`. `state` is the table's own JSON (column
 **Dashboard layouts** (per person and board id, same id rules): `GET /api/o/:org/layouts/:board` answers
 `{ board, layout: unknown | null, updatedAt: string | null }`; `PUT` with `{ layout }` (any JSON, at most 64 KB)
 answers the same; `DELETE` (reset to the default) answers 204.
+
+**Boards** (`tz` and `today` are the viewer's): `GET /api/o/:org/boards/:board?tz=&today=` answers
+`{ id, name, every, at, kpis, charts }`. `GET …/links` lists `{ id, label, locked, status, uses, createdBy, createdAt,
+expiresAt, lastUsedAt }`; `POST …/links` `{ label, days, password? }` answers the same with `url`, once;
+`POST …/links/:id/revoke` ends it. `POST /api/shared/:token` `{ password?, pass?, again?, tz?, today? }` needs no session:
+the board with `org: { name, brand }`, `expiresAt` and `pass` (opens it again without the password; `again` is a refresh
+and not counted). 423 `{ locked: true }` while it needs a password, 410 when it ended or was revoked, 429 when too fast.
 
 **Near search** (modules the extension locates, `Extension::geo_modules`; 404 for others):
 `GET /api/o/:org/m/:module/near?lat=&lng=&radiusKm=5&q=&f.<field>=&page=&pageSize=` answers
@@ -933,6 +1005,13 @@ Secure, SameSite=Lax, 12 hours): an Ed25519 JWT with `iss: "app.dashapp.cloud"`,
 expired, a portal answers 401 with `login: https://app.dashapp.cloud/sso?return=<url>`; the super-admin sends the person
 back once signed in (`return` must be `https://*.dashapp.cloud/…` or `http://localhost:*`).
 
+The token also has `sid`, the sign-in at the super-admin it belongs to. When someone is signed out (one device, all others,
+everywhere, a new password), `superadmin.sessions.revoked` says so and every portal refuses those tokens from then on, on
+every route, and ends the live streams opened with them (`engine/src/revoked.rs`). A portal keeps this in `_revoked` for 13
+hours, longer than a token lives, and in memory, so a request costs no database read. Someone removed from an
+organization, and everyone of a suspended one, is out with that event in the same way. Connections of AI apps have tokens
+of their own: they stop with the membership, and people end them in the MCP portal.
+
 Who may open what:
 - **Platform admins** (emails in the super-admin's `PORTAL_ALLOWED_EMAILS`) open every organization and portal.
 - **Members** are invited by email to an organization with a role. Owners and admins open every portal of that
@@ -959,8 +1038,12 @@ automations) hears of it with the texts replaced by "(hidden)".
 | `superadmin.org.deleted` | super-admin | `{ slug }` |
 | `superadmin.member.upserted` | super-admin | `{ org, email, role, portals, version }` |
 | `superadmin.member.removed` | super-admin | `{ org, email }` |
+| `superadmin.sessions.revoked` | super-admin | `{ user, email, session, except, before }`: one `session` ended, or all but `except`, of the tokens made until `before` (seconds) |
+| `<portal>.presence.snapshot` | every portal, every 30 seconds while someone is there | `{ people: [email] }` who used it since the last one; not counted or logged as activity |
+| `<portal>.board-links.created`, `.deleted` | a portal where someone shared a dashboard, or ended a link | `{ id, title, board, expiresAt }`, never the address |
 | `platform.snapshot.requested` | a portal at start | `{ portal }`: the super-admin republishes every organization and member, Admin the organizations' currencies |
 | `admin.app-settings.snapshot` | Admin, as that answer | `{ id, title, values: { currency } }`; not counted or logged as activity |
+| `admin.brand.snapshot` | Admin, after a save of Branding and to every portal that starts | `{ org, at, …texts and colours, tokens, pictures }`; the engine keeps it ("An organization's brand") |
 | `admin.pricing.snapshot` | Admin, after a change of plans or benefits and when Website starts | `{ org, at, plans, benefits }`, the public price list of one organization; without an organization on the event itself |
 | `localization.languages.snapshot`, `localization.texts-<portal>.snapshot`, `localization.people.snapshot` | Localization, after a change and when a portal starts | an organization's languages; a portal's approved texts in one language; who chose which language |
 | `localization.text-requests.created` | Localization at start | asks every portal for its texts |
@@ -972,6 +1055,7 @@ automations) hears of it with the texts replaced by "(hidden)".
 | `<portal>.definition-requests.created` | a portal that keeps definitions, at start | `{}`: every portal tells its definition again |
 | `<portal>.screen-errors.created`, `<portal>.server-errors.created` | every portal, when something broke | `{ title, values: { errors: [{ name, message, stack, component, page, release }], person } }`, organization `platform` (DashApp's own errors) |
 | `tech.traffic-rules.snapshot` | Tech, after a change of the rules and when a portal starts | the rules that count for DashApp's own requests (Rate limits) |
+| `tech.portal-modes.snapshot` | Tech, after a change and when a portal starts | which portals are closed now (Portals that are closed) |
 | `<portal>.blocked-requests.created`, `<portal>.traffic.snapshot` | every portal | a caller who went over a limit; the counts of a minute |
 | `<portal>.member-access.updated` | a portal where an owner or admin limited a member | `{ title, values: { email, readOnly, pages }, changed }` |
 | `<portal>.tours-seen.updated` | a portal where someone took the short tour | `{ title, email, at }`, without an organization |
@@ -981,7 +1065,7 @@ automations) hears of it with the texts replaced by "(hidden)".
 | `<portal>.record-action-results.created` | the portal named, as that answer | `{ values: { status, record, before, after, error }, source }` |
 | `<portal>.<module>.created/updated/deleted/restored` | every portal | `{ id, title, values, changed: [keys], source }` |
 
-Every portal binds `superadmin.#`, `admin.app-settings.*`, `*.definition-requests.created`, `tech.traffic-rules.snapshot`, `*.tours-seen.updated`, `*.option-lists.updated` when it has lists, and each `on` of its reactions; `subscribe` adds more (`#` for logs and analytics).
+Every portal binds `superadmin.#`, `admin.app-settings.*`, `*.definition-requests.created`, `tech.traffic-rules.snapshot`, `tech.portal-modes.snapshot` (not Tech itself), `*.tours-seen.updated`, `*.option-lists.updated` when it has lists, and each `on` of its reactions; `subscribe` adds more (`#` for logs and analytics).
 A portal writes events to `_outbox` in the same step as the record and a publisher sends them with confirms, so
 nothing is lost while RabbitMQ is down. Events made by a reaction carry `hops + 1`; reactions stop at 4 hops (enough for a record → its Communications message → the Integrations delivery → the result back).
 

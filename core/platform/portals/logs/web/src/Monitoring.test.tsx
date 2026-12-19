@@ -17,7 +17,7 @@ const figures = {
     topErrors: [{ summary: 'Checkout / Pay', errorName: 'TypeError', page: 'Checkout', count: 4, lastSeen: '2026-12-12T09:00:00Z', id: 'log1' }],
     errors: { current: 4, previous: 2, ratio: 1 },
   },
-  messages: [{ channel: 'whatsapp', total: 4, sent: 4, delivered: 3, failed: 1, rate: 0.75 }],
+  messages: [{ channel: 'whatsapp', total: 4, sent: 4, delivered: 3, failed: 1, cost: 1234.5, rate: 0.75 }],
   payments: { total: 3, captured: 2, capturedAmount: 1500, failed: 1, refunded: 0, successRate: 0.6667 },
   blocked: { enforced: 5, monitored: 2, topRules: [{ name: 'login-burst', count: 5 }] },
   events: { total: 9, bySource: [{ name: 'crm', count: 6 }] },
@@ -116,7 +116,7 @@ describe('Monitoring', () => {
         ...figures.telemetry, byLevel: { error: 1 },
         topErrors: [{ ...figures.telemetry.topErrors[0]!, errorName: '', summary: 'Home / Nav' }],
       },
-      messages: [{ channel: 'push', total: 1, sent: 1, delivered: 0, failed: 0, rate: null }],
+      messages: [{ channel: 'push', total: 1, sent: 1, delivered: 0, failed: 0, cost: 0, rate: null }],
       payments: { ...figures.payments, successRate: null },
       alerts: [
         { id: 'a2', name: 'Slow pages', raised: 0, watch: 'events', pattern: 'web.#', severity: 'warning', matched: 1 },

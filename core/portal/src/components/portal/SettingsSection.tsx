@@ -1,5 +1,5 @@
 import { Stack, Typography } from '@mui/material';
-import { EMPTY_CUSTOMIZATION } from '../../../server/portals/customize.ts';
+import { EMPTY_CUSTOMIZATION } from '../../../server/portals/types.ts';
 import type { PortalDef } from '../../../server/portals/types.ts';
 import { portalApi, type PortalState } from './api.ts';
 import { DatabaseCard } from './DatabaseCard.tsx';

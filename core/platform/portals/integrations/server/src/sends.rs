@@ -9,8 +9,9 @@ use crate::Integrations;
 use crate::adapters::{self, Outbound, Sent};
 use crate::dispatch::{self, MODULE, Plan, now_iso};
 use crate::http::{Call, may_retry};
+use crate::providers::Category;
 use crate::store::{self, Conn};
-use crate::{attachments, calls, inbound, push, receipts, templates, webhooks};
+use crate::{attachments, calls, inbound, push, receipts, templates, webhooks, whatsapp};
 use futures::StreamExt;
 use mongodb::bson::{self, Bson, DateTime, Document, doc};
 use mongodb::options::ReturnDocument;
@@ -75,6 +76,8 @@ fn portal_name(id: &str) -> String {
 /// What a send through one connection came to.
 pub struct Went {
     pub result: Result<Sent, String>,
+    /// What WhatsApp bills the message as; empty for other channels and for a template that is not known here.
+    pub category: String,
     pub conn: Conn,
     pub calls: Vec<Call>,
 }
@@ -92,6 +95,16 @@ pub async fn send_with(
     key.clone_into(&mut conn.key);
     let mut out = out.clone();
     templates::resolve(records, &conn, &mut out).await?;
+    let category = match &out {
+        _ if conn.provider.category != Category::Whatsapp => String::new(),
+        Outbound::Message {
+            template: Some(_),
+            options,
+            ..
+        } => options.category.clone(),
+        // Without a template it can only be an answer within 24 hours.
+        _ => "service".into(),
+    };
     if let Outbound::Message { options, .. } = &mut out
         && !options.links.is_empty()
     {
@@ -120,6 +133,7 @@ pub async fn send_with(
     }
     Ok(Went {
         result,
+        category,
         conn,
         calls,
     })
@@ -327,6 +341,12 @@ async fn run(ext: &Integrations, records: &Records, job: &Job) -> Result<(), Str
             put("provider", json!(went.conn.provider.name));
             put("connection", json!(went.conn.name));
             put("connectionId", json!(went.conn.id));
+            if p.channel == "whatsapp" {
+                // Of a template that is not known here, the portal that asked may know the kind.
+                let told = job.values.get("category").and_then(Value::as_str);
+                let category = whatsapp::kind(&went.category).or(told.and_then(whatsapp::kind));
+                put("category", json!(category));
+            }
             match went.result {
                 Ok(sent) => {
                     put("status", json!(sent.status));

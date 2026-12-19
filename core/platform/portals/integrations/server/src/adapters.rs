@@ -34,6 +34,8 @@ pub struct Options {
     pub named: Vec<(String, String)>,
     /// WhatsApp: a sign-in template, whose button copies the code.
     pub code_button: bool,
+    /// WhatsApp: the kind the template is billed as; empty when the template is not known here.
+    pub category: String,
     /// Email
     pub cc: Vec<String>,
     pub bcc: Vec<String>,

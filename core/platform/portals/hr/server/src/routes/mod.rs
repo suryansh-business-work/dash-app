@@ -7,11 +7,15 @@ pub mod desk;
 pub mod directory;
 pub mod leave;
 pub mod org;
+pub mod pay_month;
 pub mod payroll;
 pub mod people;
 pub mod shares;
 
-use crate::{Hr, attendance, checklists, details, exits, notify, papers, setup};
+use crate::{
+    Hr, access, attendance, checklists, details, exits, legal_asks, letters, mails, notify, papers,
+    pay_rules, reports, setup, verify,
+};
 use axum::Router;
 use axum::http::HeaderMap;
 use axum::routing::{delete, get, post, put};
@@ -54,11 +58,69 @@ pub fn router(ext: Arc<Hr>) -> Router<AppState> {
         )
         // Without a session: the grant of the Employee portal says who may open which file.
         .route("/papers/{grant}", get(papers::open))
+        // Without a session as well: the long key in the address belongs to one email.
+        .route("/mail-files/{key}", get(mails::open_file))
+        .route("/o/{org}/hr/mails", get(mails::list).post(mails::send))
+        .route("/o/{org}/hr/reports", get(reports::list))
+        .route("/o/{org}/hr/reports/{id}", get(reports::read))
+        .route(
+            "/o/{org}/hr/letters",
+            get(letters::list).post(letters::send),
+        )
+        .route("/o/{org}/hr/letters/draft", post(letters::draft_one))
+        .route("/o/{org}/hr/letters/preview", post(letters::preview))
+        .route("/o/{org}/hr/letter-templates", post(letters::add_template))
+        .route(
+            "/o/{org}/hr/letter-templates/{id}",
+            put(letters::put_template).delete(letters::remove_template),
+        )
+        .route(
+            "/o/{org}/hr/legal",
+            get(legal_asks::list).post(legal_asks::send),
+        )
+        .route(
+            "/o/{org}/hr/legal/{id}/withdraw",
+            post(legal_asks::withdraw),
+        )
+        .route(
+            "/o/{org}/hr/employees/{id}/legal",
+            get(legal_asks::of_person),
+        )
+        .route("/o/{org}/hr/access", get(access::offered))
+        .route(
+            "/o/{org}/hr/employees/{id}/access",
+            get(access::read)
+                .post(access::send)
+                .delete(access::withdraw),
+        )
+        .route(
+            "/o/{org}/hr/employees/{id}/access/mail",
+            post(access::sign_in_mail),
+        )
+        .route(
+            "/o/{org}/hr/employees/{id}/emails/{which}/code",
+            post(verify::send),
+        )
+        .route(
+            "/o/{org}/hr/employees/{id}/emails/{which}/verify",
+            post(verify::confirm),
+        )
         .route("/o/{org}/hr/setup", get(setup::list))
         .route("/o/{org}/hr/setup/{kind}", post(setup::add))
         .route(
             "/o/{org}/hr/setup/{kind}/{id}",
             put(setup::change).delete(setup::remove),
+        )
+        .route("/o/{org}/hr/pay-rules", get(pay_rules::list))
+        .route("/o/{org}/hr/pay-rules/try", post(pay_rules::try_rules))
+        .route("/o/{org}/hr/pay-rules/{part}", post(pay_rules::add))
+        .route(
+            "/o/{org}/hr/pay-rules/{part}/{id}",
+            put(pay_rules::save).delete(pay_rules::remove),
+        )
+        .route(
+            "/o/{org}/hr/employees/{id}/pay-rules",
+            get(pay_rules::of_person).put(pay_rules::put_person),
         )
         .route("/o/{org}/hr/exits", get(exits::list).post(exits::start))
         .route("/o/{org}/hr/exits/{id}", put(exits::change))
@@ -147,6 +209,10 @@ pub fn router(ext: Arc<Hr>) -> Router<AppState> {
             post(payroll::release),
         )
         .route(
+            "/o/{org}/hr/payroll/runs/{id}/payslips/email",
+            get(mails::payslips_sent).post(mails::payslips),
+        )
+        .route(
             "/o/{org}/hr/payroll/lines/{id}/adjustments",
             post(payroll::add_adjustment),
         )
@@ -154,6 +220,7 @@ pub fn router(ext: Arc<Hr>) -> Router<AppState> {
             "/o/{org}/hr/payroll/lines/{id}/adjustments/{index}",
             delete(payroll::remove_adjustment),
         )
+        .route("/o/{org}/hr/payroll/lines/{id}/units", post(payroll::units))
         .route(
             "/o/{org}/hr/payroll/lines/{id}/payslip",
             get(payroll::payslip_pdf),

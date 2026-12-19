@@ -1009,6 +1009,192 @@
           "type": "date"
         }
       ]
+    },
+    {
+      "id": "partner-cases",
+      "name": "Partner requests",
+      "singular": "Partner request",
+      "description": "Applications, documents, requests and questions of people outside the organization. They are answered in the Admin portal.",
+      "titleField": "title",
+      "writes": "extension",
+      "owner": "email",
+      "unique": [
+        [
+          "number"
+        ]
+      ],
+      "defaultSort": {
+        "field": "createdAt",
+        "dir": "desc"
+      },
+      "fields": [
+        {
+          "key": "title",
+          "label": "Title",
+          "type": "text",
+          "required": true,
+          "list": true,
+          "search": true
+        },
+        {
+          "key": "number",
+          "label": "Number",
+          "type": "text",
+          "required": true,
+          "list": true,
+          "search": true
+        },
+        {
+          "key": "kind",
+          "label": "Kind",
+          "type": "select",
+          "required": true,
+          "list": true,
+          "filter": true,
+          "options": [
+            {
+              "value": "application",
+              "label": "Application"
+            },
+            {
+              "value": "document",
+              "label": "Document"
+            },
+            {
+              "value": "service",
+              "label": "Another service"
+            },
+            {
+              "value": "support",
+              "label": "Question"
+            }
+          ]
+        },
+        {
+          "key": "status",
+          "label": "Status",
+          "type": "select",
+          "required": true,
+          "defaultValue": "open",
+          "list": true,
+          "filter": true,
+          "options": [
+            {
+              "value": "open",
+              "label": "Waiting for review"
+            },
+            {
+              "value": "in-review",
+              "label": "In review"
+            },
+            {
+              "value": "waiting",
+              "label": "Waiting for an answer"
+            },
+            {
+              "value": "approved",
+              "label": "Approved"
+            },
+            {
+              "value": "declined",
+              "label": "Declined"
+            },
+            {
+              "value": "closed",
+              "label": "Done"
+            },
+            {
+              "value": "withdrawn",
+              "label": "Taken back"
+            }
+          ]
+        },
+        {
+          "key": "email",
+          "label": "Email",
+          "type": "email",
+          "required": true,
+          "list": true,
+          "search": true
+        },
+        {
+          "key": "name",
+          "label": "Name",
+          "type": "text",
+          "search": true
+        },
+        {
+          "key": "company",
+          "label": "Company",
+          "type": "text",
+          "search": true
+        },
+        {
+          "key": "phone",
+          "label": "Phone",
+          "type": "text",
+          "private": true
+        },
+        {
+          "key": "partner",
+          "label": "Partner",
+          "type": "text",
+          "help": "The id of the partner in the Admin portal."
+        },
+        {
+          "key": "about",
+          "label": "About",
+          "type": "text",
+          "help": "The kind of partner, or the document, it is about."
+        },
+        {
+          "key": "answers",
+          "label": "Answers",
+          "type": "longtext",
+          "private": true,
+          "maxLength": 100000,
+          "help": "Kept as JSON."
+        },
+        {
+          "key": "files",
+          "label": "Files",
+          "type": "file",
+          "multiple": true,
+          "private": true,
+          "maxSizeMb": 10,
+          "accept": [
+            "image/*",
+            "application/pdf",
+            "application/msword",
+            "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+            "application/vnd.ms-excel",
+            "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+          ]
+        },
+        {
+          "key": "thread",
+          "label": "Conversation",
+          "type": "longtext",
+          "private": true,
+          "maxLength": 200000,
+          "help": "Kept as JSON."
+        },
+        {
+          "key": "consentAt",
+          "label": "Agreed at",
+          "type": "datetime"
+        },
+        {
+          "key": "consentText",
+          "label": "Agreed to",
+          "type": "longtext"
+        },
+        {
+          "key": "decidedOn",
+          "label": "Decided on",
+          "type": "date"
+        }
+      ]
     }
   ],
   "kpis": [
@@ -1229,6 +1415,14 @@
       "label": "Campaigns",
       "kind": "module",
       "module": "campaigns",
+      "group": "Team records",
+      "admin": true
+    },
+    {
+      "id": "partner-cases",
+      "label": "Partner requests",
+      "kind": "module",
+      "module": "partner-cases",
       "group": "Team records",
       "admin": true
     }

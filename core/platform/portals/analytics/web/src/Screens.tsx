@@ -1,4 +1,4 @@
-import { Card, DataTable, SectionHeader, StatusChip, TrendChart, usePortal, useApi, type DataColumn } from '@dashapp/platform-ui';
+import { Card, DataTable, SectionHeader, StatusChip, usePortal, useApi, type DataColumn } from '@dashapp/platform-ui';
 import Box from '@mui/material/Box';
 import Stack from '@mui/material/Stack';
 import Typography from '@mui/material/Typography';
@@ -6,6 +6,7 @@ import { useState } from 'react';
 import { analyticsApi, type ElementRow, type ElementsAnswer, type ScreenRow, type ScreensAnswer } from './api.ts';
 import { ExportButton } from './Exports.tsx';
 import { formatDuration, formatFigure, personLabel } from './format.ts';
+import { PageChart } from './PageChart.tsx';
 import { PeriodBar, usePeriod } from './Period.tsx';
 import { CountList, halves, Loaded, Truncated } from './Shared.tsx';
 
@@ -74,7 +75,7 @@ export function Screens({ title }: Readonly<{ title: string }>) {
             </Card>
             {d.detail && (
               <>
-                <TrendChart
+                <PageChart
                   title={d.detail.screenName}
                   description={`${d.detail.views.toLocaleString()} views, ${formatDuration(d.detail.avgTimeMs)} on average`}
                   labels={d.detail.series.buckets}
@@ -109,7 +110,7 @@ export function Clickstream({ title }: Readonly<{ title: string }>) {
         {(d) => (
           <Stack spacing={2}>
             <Truncated truncated={d.truncated} />
-            <TrendChart title="Clicks" labels={d.series.buckets} series={[{ key: 'clicks', label: 'Clicks', data: d.series.counts }, { key: 'people', label: 'People', data: d.series.people }]} />
+            <PageChart title="Clicks" labels={d.series.buckets} series={[{ key: 'clicks', label: 'Clicks', data: d.series.counts }, { key: 'people', label: 'People', data: d.series.people }]} />
             <Card title="Elements">
               {d.elements.length === 0 ? (
                 <Typography variant="body2" color="text.secondary">No clicks in this period. Send an element_click event with an elementId or elementName.</Typography>
@@ -131,7 +132,7 @@ export function Clickstream({ title }: Readonly<{ title: string }>) {
             </Card>
             {d.detail && selected && (
               <>
-                <TrendChart
+                <PageChart
                   title={`Clicks on ${selected.elementName || selected.elementId}`}
                   description={`${d.detail.clicks.toLocaleString()} clicks by ${d.detail.uniqueUsers.toLocaleString()} people on ${selected.screenName || 'a screen with no name'}`}
                   labels={d.detail.series.buckets}

@@ -17,6 +17,7 @@ A portal saves a request record with status `queued`. Integrations listens for t
 | `marketing.posts` | post | The connection of the post's network. |
 | `marketing.customer-notifications` | push | App push (`fcm`) for device tokens, Browser push (`web-push`) for browser subscriptions. |
 | `marketing.post-removals` | post | The connection that published the post. |
+| `marketing.social-requests` | social | The connection it names. |
 | `<portal>.ai-requests` | ai | The model chosen for the kind of question, else the default AI connection usable by the portal (OpenAI, Claude, Gemini and the others in `ai.rs`). With `values.ask` (`prompt`, `model`, `images`) a person picked the model, which must be one the connection offers, or sent pictures along. |
 | `<portal>.lookup-requests` | lookup | The default connection of the kind's slot usable by the portal (`lookups.rs`, `services.rs`). |
 | `<portal>.shipping-requests` | shipping | The default courier connection usable by the portal (`shipping.rs`). |
@@ -90,6 +91,36 @@ post that is already gone counts as deleted, and it may be asked again after a f
 Microsoft 365 lets no app set `List-Unsubscribe`: the email goes out without it, so keep a link in the text. Mailflare
 takes no CC, BCC or files (such an email fails with that reason) and no reply-to or unsubscribe header. An HTML body goes out as HTML, except through Mailflare.
 
+### Social accounts (`social_read.rs`, `social_sync.rs`, `social_work.rs`)
+
+Three switches of a connection say what it tells of; each asks for its own permissions, so press Authorize again after a change.
+
+| Switch | Networks | What comes |
+| --- | --- | --- |
+| Read figures and comments | Facebook, Instagram, Threads, YouTube, X | Followers, the latest 25 posts with their figures, new comments |
+| Direct messages | Facebook, Instagram | Chats: what people write and what is answered, also from Meta's own inbox |
+| Mentions and tags | Facebook (with the Instagram account linked to the Page), Threads; X tells them with its replies | Posts that name or tag the account, and the top posts of a hashtag |
+
+Accounts are read every 15 minutes (X every 6 hours, as it bills each read; **Read the account now** does it at once). The first time
+the last seven days are read. LinkedIn opens neither figures nor comments of a person's profile to apps, so nothing is read there.
+Facebook and Instagram also post news at once to the connection's address (**Receive comments and chats**): the signature is checked
+with the app secret, a post without a right one is refused, and an entry about an account the organization does not have is left
+alone. Reading and webhooks make the same event of the same comment or message, with an id that never changes.
+
+| Event | Values (with `connection` and `network`) |
+| --- | --- |
+| `integrations.social-accounts.updated` | `name`, `handle`, `url`, `picture`, `followers`, `following`, `posts`, `label`, `status` (connected, reconnect, error, off), `error`, `can`, `webhooks`, `expiresAt`, `at`. Once a day, and when something changed |
+| `integrations.social-posts.updated` | `posts`: `id`, `text`, `url`, `at`, `picture`, `likes`, `comments`, `shares`, `views`, `record` (the Marketing post it is, when it went out from here). Only the changed ones |
+| `integrations.social-comments.created` | `comment`, `post`, `postText`, `postUrl`, `parent`, `text`, `author`, `authorId`, `url`, `at`. The account's own are not told |
+| `integrations.social-messages.created` | `message`, `person`, `name`, `handle`, `picture`, `text`, `files` (`kind`, `url`), `out` (written by the account), `at` |
+| `integrations.social-mentions.created` | `id`, `kind` (mention, tagged), `text`, `author`, `url`, `picture`, `likes`, `comments`, `at` |
+
+Marketing asks with `marketing.social-requests.created`: `{ "status": "queued", "kind", "connection", … }`. Kinds: `sync`; `reply`
+(`target` comment, `post`, `text`); `hide`, `unhide` and `delete` (`target`; Threads and X only hide, YouTube refuses the
+comment); `message` (`person`, `text`, `picture`, `late` for Meta's human agent tag); `private-reply` (`target`, `text`); and
+`hashtag` (`tag`). Each request is done once. `integrations.social-answers.created` says `{ status, kind, connection, reference,
+found, error }`, with the request as `source`. A request older than ten minutes is not sent any more, and none is tried twice.
+
 ### Sent once, tried again
 
 Each request is claimed (`_sends`, kept 4 days) before its provider is called, so a repeated event or a restart never
@@ -131,24 +162,29 @@ A portal that holds orders asks a courier with an event; it never sees the couri
 
 | `kind` | Also needed | Optional |
 | --- | --- | --- |
-| `rates` | `toPostcode`, `weightKg` | `fromPostcode` (else the pickup address), `lengthCm`, `widthCm`, `heightCm` (10 each), `cod` |
+| `rates` | `toPostcode`, `weightKg` | `fromPostcode` (else the pickup address), `lengthCm`, `widthCm`, `heightCm` (10 each), `cod`. For a return `back: true` and `fromPostcode` (the customer's); then `toPostcode` may be left out |
 | `book` | `order`, `weightKg`, `to` `{ name, phone, email, line1, line2, city, state, postcode, country }`, `items` `[{ name, sku, hsn, quantity, price, tax }]` | `value` (else the sum of the items), the sizes, `cod` (what is collected at the door), `orderDate`, `courier` (an id from the rates), `pickup` (the name of the pickup address) |
-| `cancel`, `label`, `track` | `order` | |
+| `book-return` | `order` (a number of its own, not the one of the parcel that went out), `weightKg`, `from` (the customer, with the same parts as `to`), `items` | `value`, the sizes, `orderDate`, `courier`, `pickup` (the registered address it comes back to). Nothing is paid at the door |
+| `pickup` | `pickup` (the name to give it), `name`, `phone`, `line1`, `city`, `state`, `postcode` (no `order`) | `email`, `line2`, `country` |
+| `cancel`, `label`, `track` | `order` (of a parcel or of a return) | |
 | `retry`, `return` | `order` | `note`, `date`: only for a parcel with the status `failed-delivery` |
 
-`to` and `items` may be objects or JSON text. A request older than 15 minutes is refused, not carried out.
+`to`, `from` and `items` may be objects or JSON text. A request older than 15 minutes is refused, not carried out.
 
 **Answer**: `integrations.shipping-answers.created`, whose `source` is `<portal>.shipping-requests:<id>`:
 `{ kind, status: "completed"|"failed", order, data, error }`.
 
 - `rates`: `{ currency, fromPostcode, toPostcode, rates: [{ courier, name, price, days, cod, recommended }] }`
-- the others: the parcel `{ shipment, order, status, statusText, courier, awb, trackingUrl, labelUrl, pickupAt, eta, price, currency,
+- `pickup`: `{ status: "ready"|"waiting", note }`. `waiting`: the courier checks the address first; ask the same again later, it is
+  registered once. The courier cannot change an address, so a name it has for another one is refused: give a new name
+- the others, `book-return` too: the parcel `{ shipment, order, status, statusText, courier, awb, trackingUrl, labelUrl, pickupAt, eta, price, currency,
   deliveredAt, error }`, and for `track` also `steps`
 
 **News**: every parcel is a record of `shipments` whose `source` is the booking request. It is asked about every three hours until it
 is delivered, returned, lost or cancelled (at most 45 days); each change is `integrations.shipments.updated`. `status` is one of
 `created`, `booked`, `picked-up`, `in-transit`, `out-for-delivery`, `failed-delivery`, `delivered`, `returning`, `returned`, `lost`,
-`cancelled`; old news never sets it back.
+`cancelled`; old news never sets it back. `direction` is `out`, or `return` for a parcel that comes from the customer: there
+`delivered` means that it is back at the shop.
 
 An order is booked once, however often it is asked; a booking that broke off goes on from where it was. After a cancel the same
 order can be booked again. A parcel that was picked up cannot be cancelled. The customer's name, phone and address go to the
@@ -222,6 +258,9 @@ drafts, spam and trash are not told. SMTP connections cannot be read: IMAP would
 
 A gateway's post is refused when its connection has no webhook secret.
 
+A WhatsApp delivery names what it is billed as in `category`: `marketing`, `utility`, `authentication` or `service`. It is the kind of
+its template, `service` without one, else the `category` the portal gave; what Meta's report says wins. Empty: not known.
+
 Signatures are compared in constant time; a wrong one is refused with 403. Posts are limited to 256 KB and to a number
 per minute and address. A report finds its delivery by the provider's message id and changes it like a "sent" does, so
 the asking portal hears `integrations.deliveries.updated` with `status`, `error`, `deliveredAt`, `readAt`,
@@ -258,7 +297,7 @@ content, and the site's service worker then fetches the newest notification.
 
 Working connections are tested once a day (not those whose test costs something). `GET /attention` lists what needs a
 person, worst first. `GET /connections/{id}/diagnostics` checks everything about one connection without calling its
-provider. The credit limit for the low-credit alert is a field of the connection.
+provider. The credit limit for the low-credit alert is a field of the connection; the courier's wallet counts as credit too.
 
 ## What an account has
 
@@ -293,6 +332,7 @@ Reading connections and `attention` is open to members; everything else asks for
 | `PUT /ai-models/{id}/price`, `PUT /ai-model-limits`, `PUT /ai-defaults` | An own price or end date; when a model counts as dear and how early its end is told; the model per kind of question |
 | `POST /connections/{id}/rates`, `POST /shipments/{id}/{track,label,cancel,retry,return}` | What a courier asks; where a parcel is, its label, calling it back, another try or the way back after a failed delivery |
 | `POST /connections/{id}/mail` | Read the inbox now; `{told, busy, started}` |
+| `POST /connections/{id}/social`, `…/social/subscribe` | Read a social account now, `{told, busy}`; ask Meta to post its news to the address, `{fields}` |
 | `GET /connections/{id}/number`, `POST /connections/{id}/preflight` | How a WhatsApp number stands; check a message (the body of `/send`) |
 | `GET /whatsapp-cost?category=&to=&count=` | What messages cost by the price list (members) |
 | `GET, PUT /portals` | Which connection each portal uses (members may read); `{"portal", "slot", "connection"}`, empty for the default |
@@ -307,7 +347,7 @@ Reading connections and `attention` is open to members; everything else asks for
 `assign_portal_connection`, `get_slack_workspace`, `join_slack_channel`, `set_slack_default_channel`, `check_whatsapp_number`,
 `check_whatsapp_message`, `estimate_whatsapp_cost`, `list_ai_models`, `set_ai_model`, `list_ai_catalogue`, `sync_ai_models`,
 `set_ai_model_price`, `set_ai_default`, `set_ai_cost_limits`, `get_shipping_rates`, `track_shipment`, `get_shipping_label`,
-`cancel_shipment`, `read_mailbox`, `remove_published_post`, `search_stock_media`, `transcribe_recording`, `check_tax_number`,
+`cancel_shipment`, `read_mailbox`, `read_social_account`, `subscribe_social_webhooks`, `remove_published_post`, `search_stock_media`, `transcribe_recording`, `check_tax_number`,
 `upload_file_to_storage`, `get_gateway_payment` (what a gateway says of one payment now), `read_gateway_settlements` and
 `refresh_delivery_status`, for owners and admins. No tool takes or shows a key. Making another connection the default, switching one on or off, giving a portal another
 one, joining a channel, choosing a default channel or a model, cancelling a parcel, deleting a post and checking a tax number ask

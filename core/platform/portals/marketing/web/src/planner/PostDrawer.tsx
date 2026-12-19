@@ -2,7 +2,6 @@
 import { Card, DetailDrawer, formatDateTime, FormDate, FormDialog, FormStaff, FormText, KeyValues, PanelSection, ScoreRing, useApi, useConfirm, usePortal, useSchemaForm, type ConfirmOptions, type PortalRecord } from '@dashapp/platform-ui';
 import Alert from '@mui/material/Alert';
 import Button from '@mui/material/Button';
-import Chip from '@mui/material/Chip';
 import Stack from '@mui/material/Stack';
 import Table from '@mui/material/Table';
 import TableBody from '@mui/material/TableBody';
@@ -16,6 +15,7 @@ import { Loading, networkName, Problem, Status, useRun } from '../common.tsx';
 import { handSchema, postedSchema } from '../schemas.ts';
 import { actOn, analysePost, byHand, checkPosts, markPosted, postPath, type Analysis, type Check, type Kept, type Planner, type PostAction, type PostDetail } from './api.ts';
 import { Shown } from './Composer.tsx';
+import { Labels } from './Labels.tsx';
 import { FORMATS, mediaOf, WEEKDAYS } from './rules.ts';
 
 const FIGURES: Record<string, string> = { views: 'Views', likes: 'Likes', comments: 'Comments', shares: 'Shares', engagement: 'Likes, comments and shares' };
@@ -99,7 +99,7 @@ export function PostDrawer({ id, planner, onClose, onEdit, onChanged }: Props) {
         {d && (
           <Stack spacing={2}>
             <Notes detail={d} before={before} />
-            <Written values={v} />
+            <Written values={v} colors={planner.settings.labelColors} />
             <Figures detail={d} />
             <Quality
               kept={d.check}
@@ -135,7 +135,7 @@ function Notes({ detail: { post: { values: v }, problems, note }, before }: Read
   );
 }
 
-function Written({ values: v }: Readonly<{ values: PortalRecord['values'] }>) {
+function Written({ values: v, colors }: Readonly<{ values: PortalRecord['values']; colors: Record<string, string> }>) {
   const at = (k: string) => (str(v[k]) ? formatDateTime(str(v[k])) : null);
   const labels = list(v.labels);
   const media = mediaOf(str(v.mediaUrl), str(v.mediaUrls));
@@ -144,8 +144,8 @@ function Written({ values: v }: Readonly<{ values: PortalRecord['values'] }>) {
       <div><Status value={v.status} /></div>
       {media.map((m, n) => <Shown key={m} address={m} name={media.length > 1 ? `Picture or video ${n + 1}` : undefined} />)}
       <Typography variant="body1" sx={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>{str(v.text) || 'No text.'}</Typography>
-      {labels.length > 0 && <Stack direction="row" sx={{ gap: 1, flexWrap: 'wrap' }}>{labels.map((l) => <Chip key={l} label={l} />)}</Stack>}
-      <KeyValues items={[['Format', FORMATS[str(v.format)] ?? null], ['First comment', str(v.firstComment) || null], ['Planned for', at('scheduledAt')], ['Published', at('publishedAt')], ['Link in the post', str(v.link) || null]]} />
+      {labels.length > 0 && <Labels names={labels} colors={colors} />}
+      <KeyValues items={[['Format', FORMATS[str(v.format)] ?? null], ['First comment', str(v.firstComment) || null], ['What the picture shows', str(v.altText) || null], ['Made together with', list(v.collaborators).map((c) => `@${c}`).join(', ') || null], ['Planned for', at('scheduledAt')], ['Published', at('publishedAt')], ['Link in the post', str(v.link) || null]]} />
       {str(v.postUrl) && <div><Button href={str(v.postUrl)} target="_blank" rel="noreferrer">Open it on the network</Button></div>}
     </Stack>
   );

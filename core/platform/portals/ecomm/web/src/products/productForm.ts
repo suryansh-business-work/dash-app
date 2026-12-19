@@ -1,6 +1,6 @@
 /** What a person types for a product, its rules, and the product the server is sent. */
 import { recordSchema, rules, y, type Field, type FileValue, type Module, type PortalRecord } from '@dashapp/platform-ui';
-import { isAmount, linesOf, type Pair, type Product, type Texts } from '../api.ts';
+import { isAmount, isCount, linesOf, numbersOf, type Pair, type Product, type Texts } from '../api.ts';
 import { count, fits } from '../checks.ts';
 import { formValues, type Values } from '../values.ts';
 
@@ -23,6 +23,8 @@ export type ProductForm = {
   images: FileValue[]; options: OptionForm[]; variants: VariantForm[]; highlights: string; specifications: Pair[]; questions: Pair[]; howToUse: string; care: string;
   /** The chosen values by filter id. */
   facets: Record<string, string[]>;
+  subscribe: { on: boolean; weeks: string; percent: string };
+  warehouse: string;
 };
 
 export const fieldsOf = (module: Module): Field[] => CARDS.flatMap(([, keys]) => keys.map((key) => module.fields.find((f) => f.key === key)!));
@@ -42,6 +44,8 @@ export function productForm(module: Module, product?: Product): ProductForm {
     })) ?? [NEW_VARIANT],
     ...(product ? { ...product.content, highlights: product.content.highlights.join('\n') } : { highlights: '', specifications: [], questions: [], howToUse: '', care: '' }),
     facets: Object.fromEntries((product?.facets ?? []).map((f) => [f.filter, f.values])),
+    subscribe: product ? { on: product.subscribe.on, weeks: product.subscribe.weeks.join(', '), percent: typed(product.subscribe.percent) } : { on: false, weeks: '', percent: '' },
+    warehouse: product?.warehouse ?? '',
   };
 }
 
@@ -92,6 +96,8 @@ const ownSchema = y.object({
   options: y.array(y.object({ name: rules.text(40).required('Name the option.'), values: y.array(y.string().defined()).min(1, 'Add at least one value.').defined() })).defined(),
   variants: y.array(variantSchema).defined(), highlights: rules.text(5000), specifications: pairs(), questions: pairs(), howToUse: rules.text(20_000), care: rules.text(20_000),
   facets: y.mixed<Record<string, string[]>>().defined(),
+  subscribe: y.object({ on: y.boolean().defined(), weeks: fits((text) => numbersOf(text).every(isCount), 'Enter whole numbers, such as 2, 4, 8.'), percent: count() }),
+  warehouse: y.string().defined(),
 });
 type Own = ReturnType<typeof ownSchema.validateSync>;
 export const productSchema = (module: Module) => recordSchema(fieldsOf(module)).concat(ownSchema) as unknown as typeof ownSchema;
@@ -101,14 +107,14 @@ export const productSchema = (module: Module) => recordSchema(fieldsOf(module)).
  * `filters`: the shop's filters; until they are loaded the product keeps what it has of them.
  */
 export function productInput(checked: Own, version?: number, filters?: readonly PortalRecord[]): Record<string, unknown> {
-  const { options, variants, highlights, specifications, questions, howToUse, care, facets, ...values } = checked as Own & { images: FileValue[] | null };
+  const { options, variants, highlights, specifications, questions, howToUse, care, facets, subscribe, warehouse, ...values } = checked as Own & { images: FileValue[] | null };
   const photos = (values.images ?? []).map((photo) => photo.id);
   const number = (text: string) => (text ? Number(text) : null);
   // A value that left its filter leaves the product with the next save.
   const kept = filters?.map((f) => ({ filter: f.id, values: (facets[f.id] ?? []).filter((v) => choicesOf(f).includes(v)) })).filter((f) => f.values.length);
   return {
     ...(version === undefined ? {} : { version }),
-    values, options,
+    values, options, warehouse,
     variants: variants.map((v) => ({
       ...(v.id ? { id: v.id } : { stock: Number(v.stock) }),
       options: v.options, sku: v.sku, barcode: v.barcode, price: v.price, compareAtPrice: v.compareAtPrice || null, cost: v.cost || null,
@@ -116,6 +122,7 @@ export function productInput(checked: Own, version?: number, filters?: readonly 
       batch: v.batch, madeOn: v.madeOn || null, expiresOn: v.expiresOn || null, least: number(v.least), most: number(v.most),
     })),
     content: { highlights: linesOf(highlights), specifications, questions, howToUse, care },
+    subscribe: { on: subscribe.on, weeks: numbersOf(subscribe.weeks).map(Number), percent: number(subscribe.percent) },
     ...(kept ? { facets: kept } : {}),
   };
 }

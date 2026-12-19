@@ -4,8 +4,8 @@ import type { IncomingMessage, ServerResponse } from 'node:http';
 import { z } from 'zod';
 import { findAgentBinary, isSkillLinked, linkSkill, type AgentKind } from './agents.ts';
 import { accountRoutes } from './account/routes.ts';
-import { changePassword, currentSession, refreshSso, requireUser, signOut, signUp, toPublic } from './auth.ts';
-import { isPlatformAdmin } from './platform/tenants.ts';
+import { changePassword, currentSession, refreshSso, requireUser, signOut, toPublic } from './auth.ts';
+import { isOnlyPartner, isPlatformAdmin } from './platform/tenants.ts';
 import { startChange } from './changeApp.ts';
 import { APPS_DIR, REPO_ROOT, SKILL_DIR } from './config.ts';
 import { createApp } from './createApp.ts';
@@ -29,8 +29,11 @@ export type Context = { req: IncomingMessage; res: ServerResponse; url: URL; par
 type Handler = (context: Context) => Promise<unknown>;
 /**
  * Routes are private (signed-in users only) unless `public` is true. Private routes are for platform admins only
- * unless `member` is true: invited members may use their profile and the organization launcher, nothing else. While an
- * organization waits for the person's second step, only the routes with `setup` answer.
+ * unless `member` is true: those answer every account, so each of them is about the person's own account, or checks
+ * itself that the person is in the organization it is about. Invited members use their profile and the organization
+ * launcher. Partners of an organization (platform/partners.ts) and people who are in none any more use their profile;
+ * everything else answers both alike. While an organization waits for the person's second step, only the routes with
+ * `setup` answer.
  */
 export type Route = { method: string; pattern: RegExp; handler: Handler; public?: boolean; member?: boolean; setup?: boolean };
 
@@ -51,7 +54,6 @@ function openFolder(target: string): void {
 
 export const routes: Route[] = [
   ...accountRoutes,
-  { method: 'POST', pattern: /^\/api\/auth\/signup$/, public: true, handler: async ({ req, res, body }) => signUp(req, res, body) },
   { method: 'POST', pattern: /^\/api\/auth\/forgot$/, public: true, handler: async ({ req, body }) => requestPasswordReset(req, body) },
   { method: 'POST', pattern: /^\/api\/auth\/reset$/, public: true, handler: async ({ req, body }) => resetPassword(req, body) },
   {
@@ -61,7 +63,8 @@ export const routes: Route[] = [
       if (!open) return { user: null, admin: false, db: status };
       // Keep the portals' sign-in fresh while the super-admin is open.
       const setup = await refreshSso(res, open.user, open.session._id);
-      return { user: toPublic(open.user), admin: isPlatformAdmin(open.user.email), db: status, ...(setup ? { setup } : {}) };
+      const { email } = open.user;
+      return { user: toPublic(open.user), admin: isPlatformAdmin(email), partner: await isOnlyPartner(email), db: status, ...(setup ? { setup } : {}) };
     },
   },
   { method: 'POST', pattern: /^\/api\/auth\/signout$/, member: true, setup: true, handler: async ({ req, res }) => signOut(req, res) },

@@ -3,7 +3,8 @@ import { screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { Banners, layout, wrap } from './Banners.tsx';
-import { API, definition, member } from './fixtures.ts';
+import { API, definition, member, owner } from './fixtures.ts';
+import { choose, planner } from './planner/fixtures.ts';
 
 const page = (items: unknown[]) => ({ items, total: items.length, page: 1, pageSize: 100 });
 const logo = record({ name: 'Brand logo', kind: 'logo', file: { id: 'f1', name: 'logo.png', mime: 'image/png', size: 2000 } }, { id: 'm1' });
@@ -100,6 +101,77 @@ describe('Banners', () => {
     await userEvent.click(within(dialog).getByRole('button', { name: 'Save banner' }));
     await vi.waitFor(() => expect(api.to(`PUT ${API}/m/banners/b1`)).toHaveLength(1));
     expect(api.to(`PUT ${API}/m/banners/b1`)[0]?.body).toMatchObject({ version: 1, values: { headline: 'Last days', size: 'square', style: 'night' } });
+  });
+});
+
+describe('One banner', () => {
+  const open = (d: unknown, routes: Record<string, unknown> = {}) => {
+    const api = mockApi({ [`GET ${API}/m/banners`]: page([sale]), [`GET ${API}/m/media`]: page([]), [`GET ${API}/m/campaigns`]: page([]), [`GET ${API}/banners/b1/detail`]: d, ...routes });
+    renderPage(<Banners title="Banners" />, { definition, session: owner });
+    return api;
+  };
+  const address = 'https://m.example/api/p/acme/banners/b1/sig/spring.png';
+  const press = async (name: string, scope?: HTMLElement) => userEvent.click(await (scope ? within(scope) : screen).findByRole('button', { name }));
+  const gone = (name: string) => vi.waitFor(() => expect(screen.queryByRole('dialog', { name })).toBeNull());
+
+  it('becomes a post, with its picture and words filled in', async () => {
+    const down = { status: 500, body: { error: 'Not now' } };
+    const api = open(down, { [`GET ${API}/planner`]: down, [`GET ${API}/planner/times`]: { times: [] }, [`POST ${API}/planner/posts`]: { posts: [] } });
+    await press('Open Spring sale');
+    expect(await screen.findByText('Not now')).toBeInTheDocument();
+    api.set(`GET ${API}/banners/b1/detail`, { banner: sale, address, usedIn: [{ module: 'posts', id: 'p1', title: 'Launch', status: 'draft' }] });
+    await press('Try again');
+    const d = await screen.findByRole('dialog', { name: 'Spring sale' });
+    for (const text of ['Square 1080×1080', 'Night', 'Shop now', 'Used in (1)']) expect(within(d).getByText(text)).toBeInTheDocument();
+    expect(within(d).getByRole('link', { name: 'Launch' })).toBeInTheDocument();
+    await press('Write a post', d);
+    await within(d).findByText('Not now');
+    api.set(`GET ${API}/planner`, planner);
+    await press('Try again', d);
+    expect(await screen.findByLabelText('Image or video address')).toHaveValue(address);
+    expect(screen.getByLabelText('What the picture shows')).toHaveValue('Spring sale');
+    await press('Cancel');
+    await vi.waitFor(() => expect(screen.queryByLabelText('Image or video address')).toBeNull());
+    await press('Write a post');
+    await userEvent.click(await screen.findByRole('checkbox', { name: 'LinkedIn' }));
+    await press('Create post');
+    expect(await screen.findByText('The post is under Social posts.')).toBeInTheDocument();
+    expect(api.to(`POST ${API}/planner/posts`)[0]?.body).toMatchObject({ title: 'Spring sale', media_url: address, alt_text: 'Spring sale' });
+  });
+
+  it('gets a tracked link with a QR code, and copies its address', async () => {
+    const user = userEvent.setup();
+    const api = open({ banner: sale, address, usedIn: [] }, { [`POST ${API}/links/new`]: { link: sale, shortUrl: 'https://m.example/l/abc' } });
+    await press('Open Spring sale');
+    expect(await screen.findByText('No post, link or campaign uses it yet.')).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Copy public address' }));
+    expect(await screen.findByText('Public address copied.')).toBeInTheDocument();
+    expect(await navigator.clipboard.readText()).toBe(address);
+    await press('Make a tracked link');
+    await press('Cancel', await screen.findByRole('dialog', { name: 'New short link' }));
+    await gone('New short link');
+    await press('Make a tracked link');
+    const d = await screen.findByRole('dialog', { name: 'New short link' });
+    await userEvent.type(within(d).getByLabelText(/^Destination/), 'https://acme.example/sale');
+    await choose(/^Created for/, 'Instagram', d);
+    await choose(/^Medium/, 'Social', d);
+    await press('Create link', d);
+    expect(await screen.findByRole('img', { name: 'QR code for https://m.example/l/abc' })).toBeInTheDocument();
+    expect(api.to(`POST ${API}/links/new`)[0]?.body).toMatchObject({ label: 'Spring sale', destination: 'https://acme.example/sale', previewTitle: 'Spring sale', previewImage: address });
+    await press('Close', await screen.findByRole('dialog', { name: 'QR code' }));
+    await gone('QR code');
+    await press('Close');
+    await gone('Spring sale');
+  });
+
+  it('has to be drawn first', async () => {
+    const bare = { ...sale, values: { ...sale.values, image: null, ctaText: null } };
+    open({ banner: bare, address: null, usedIn: [] });
+    await press('Open Spring sale');
+    expect(await screen.findByText(/^This banner has no picture yet\./)).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Write a post' })).toBeNull();
+    await press('Edit', screen.getByRole('dialog', { name: 'Spring sale' }));
+    expect(await screen.findByRole('dialog', { name: 'Edit Spring sale' })).toBeInTheDocument();
   });
 });
 

@@ -12,7 +12,7 @@ use futures::TryStreamExt;
 use mongodb::bson::{Document, doc};
 use portal_engine::error::ApiResult;
 use portal_engine::http::AppState;
-use portal_engine::records::{Actor, Records};
+use portal_engine::records::{Actor, RecordView, Records};
 use serde::Deserialize;
 use serde_json::{Map, Value, json};
 use std::collections::HashMap;
@@ -255,7 +255,6 @@ async fn shape(
     Ok(values)
 }
 
-/// Creates a link under the path asked for, or a short random one.
 async fn create(
     State(state): State<AppState>,
     headers: HeaderMap,
@@ -263,14 +262,22 @@ async fn create(
     Json(input): Json<Value>,
 ) -> ApiResult<Json<Value>> {
     let who = viewer(&state, &headers, &org).await?;
-    let records = &state.records;
+    let link = make(&state.records, &org, &input, &who.email).await?;
+    let code = text(&link.values, "code").unwrap_or_default();
+    Ok(Json(
+        json!({ "link": link.json(), "shortUrl": short_url(&state, &org, &code) }),
+    ))
+}
+
+/// Creates a link under the path asked for, or a short random one.
+pub async fn make(records: &Records, org: &str, input: &Value, by: &str) -> ApiResult<RecordView> {
     let wanted = s(&input["code"]).to_lowercase();
     let problem = if wanted.is_empty() {
         None
     } else {
-        code_problem(records, &org, &wanted).await?
+        code_problem(records, org, &wanted).await?
     };
-    let mut values = shape(records, &org, &input, problem).await?;
+    let mut values = shape(records, org, input, problem).await?;
     values.insert("active".into(), json!(true));
     values.insert("clicks".into(), json!(0));
     let custom = !wanted.is_empty();
@@ -284,17 +291,15 @@ async fn create(
                 .collect();
             links::generate_code(&random)
         };
-        if !custom && taken(records, &org, &code).await? {
+        if !custom && taken(records, org, &code).await? {
             continue;
         }
         values.insert("code".into(), json!(code));
         let link = records
-            .create(&org, "links", &values, None, &Actor::person(&who.email))
+            .create(org, "links", &values, None, &Actor::person(by))
             .await;
         return match link {
-            Ok(r) => Ok(Json(
-                json!({ "link": r.json(), "shortUrl": short_url(&state, &org, &code) }),
-            )),
+            Ok(r) => Ok(r),
             Err(e) if custom => Err(e),
             Err(_) => continue,
         };

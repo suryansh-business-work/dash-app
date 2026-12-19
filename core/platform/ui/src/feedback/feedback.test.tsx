@@ -21,7 +21,7 @@ describe('ConfirmProvider and useConfirm', () => {
     await waitFor(() => expect(answers).toEqual([true]));
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
 
-    await userEvent.click(screen.getByRole('button', { name: 'ask Delete Asha?' }));
+    await userEvent.click(await screen.findByRole('button', { name: 'ask Delete Asha?' }));
     await userEvent.click(screen.getByRole('button', { name: 'Cancel' }));
     await waitFor(() => expect(answers).toEqual([true, false]));
   });

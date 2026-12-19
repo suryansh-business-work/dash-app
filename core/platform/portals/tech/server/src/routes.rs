@@ -57,6 +57,7 @@ pub fn router(live: Live) -> Router<AppState> {
         .route(&format!("{t}/backups/prune"), post(prune_backups))
         .route(&format!("{t}/runtime"), get(runtime_health))
         .route(&format!("{t}/runtime/failures"), get(route_failures))
+        .route(&format!("{t}/runtime/own"), get(own_errors))
         .route(&format!("{t}/packages"), get(package_report))
         .route(&format!("{t}/packages/check"), post(check_package))
         .route(&format!("{t}/environments"), get(environments))
@@ -1026,6 +1027,19 @@ async fn prune_backups(
 #[derive(Deserialize)]
 struct HoursQuery {
     hours: Option<String>,
+}
+
+/// What broke in DashApp's own portals in the last days.
+async fn own_errors(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Path(org): Path<String>,
+    Query(q): Query<HashMap<String, String>>,
+) -> ApiResult<Json<Value>> {
+    platform(&state, &headers, &org).await?;
+    let days = q.get("days").and_then(|d| d.parse().ok()).unwrap_or(7);
+    let v = crate::own_errors::overview(&state.records, days).await?;
+    Ok(Json(v))
 }
 
 async fn runtime_health(

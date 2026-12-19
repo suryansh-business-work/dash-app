@@ -1,6 +1,7 @@
 //! What an organization keeps: which levels are stored, for how many days, how long message logs stay, and the targets
 //! the Monitoring page measures against. A clean-up once a day deletes what is older.
 
+use crate::cost::{self, MessagePrice};
 use crate::find::{self, LOGS, MESSAGES};
 use crate::{groups, own};
 use mongodb::bson::{DateTime, Document, doc, from_document, to_document};
@@ -52,6 +53,9 @@ pub struct Settings {
     pub levels: BTreeMap<String, Level>,
     /// Days message logs stay, 1 to 3650; 0 keeps them for ever.
     pub message_days: i64,
+    /// What one message costs, to write its cost on the log when it goes out.
+    #[serde(default)]
+    pub message_prices: Vec<MessagePrice>,
     #[serde(default)]
     pub targets: Targets,
 }
@@ -68,6 +72,7 @@ impl Default for Settings {
                 .map(|l| ((*l).to_owned(), level.clone()))
                 .collect(),
             message_days: 0,
+            message_prices: Vec::new(),
             targets: Targets::default(),
         }
     }
@@ -93,6 +98,7 @@ impl Settings {
         if !(0..=MAX_DAYS).contains(&self.message_days) {
             wrong.insert("messageDays".into(), days.into());
         }
+        cost::check(&self.message_prices, &mut wrong);
         let t = &self.targets;
         for (key, share) in [
             ("deliveryRate", t.delivery_rate),

@@ -6,13 +6,14 @@ automation and alerts. Two kinds of page open without sign-in: `/s/<token>` (a p
 closed ticket, read and answer one ticket, or all the tickets of an address) and `/help/<organization>` (the public help
 page, once it is turned on in Settings; with live chat, My tickets and urgent help when Settings adds them).
 
-- `portal.json`: 17 modules, KPIs, charts, sections and reactions.
+- `portal.json`: 18 modules, KPIs, charts, sections and reactions.
 - `server/`: the engine plus an `Extension`. `src/routes.rs` has the routes, `src/rules.rs` the logic and its unit
   tests, `table.rs` the server side tables, `transcripts.rs` and `docx.rs` the transcripts, `customers.rs` the
   customer history, `rating.rs`, `my_tickets.rs` and `help.rs` the public pages, `visitor_chat.rs` the customer's side of
   live chat, `sos.rs` urgent alerts, `payments.rs` the payment a ticket is about, `mail_rules.rs` word rules and incoming
-  addresses, `mail_in.rs` what an arriving email does, `inbox.rs` the inboxes connected in Integrations, `alerts.rs` alert rules, `ask.rs` the AI prompts, `mcp.rs` the MCP tools. End-to-end tests are in
-  `src/tests.rs`, `src/more_tests.rs` and `src/new_tests.rs`.
+  addresses, `mail_in.rs` what an arriving email does, `dashboard.rs` the dashboard, `rich.rs` the formatted text of replies, `uploads.rs` the files of
+  people who do not sign in, `subtitles.rs` the subtitles of learnings, `inbox.rs` the inboxes connected in Integrations, `alerts.rs` alert rules, `ask.rs` the AI prompts, `mcp.rs` the MCP tools. End-to-end tests are in
+  `src/tests.rs`, `src/more_tests.rs`, `src/new_tests.rs`, `src/file_tests.rs`, `src/dashboard_tests.rs`, `src/inbox_tests.rs` and `src/subtitles_tests.rs`.
 - `web/`: the generated app plus pages of its own (`src/custom.tsx`), each with a vitest test next to it;
   `public/chat.js` is the chat button for other websites.
 
@@ -26,6 +27,7 @@ page, once it is turned on in Settings; with live chat, My tickets and urgent he
 | `callbacks` | Callback requests (`CB-XXXXXX`) and the call outcome (length, what was agreed). |
 | `faqs`, `faq-submissions` | Published FAQs with a category, a topic and who they are for (the organization's own lists), and questions people asked (new, converted, ignored). |
 | `learnings`, `learning-topics`, `learning-activity` | Help videos by topic, their counters, and every view, play, like, comment, save, share, download and rating. |
+| `learning-subtitles` | The subtitles of a learning, one track per language: who or what wrote them, and whether a person checked them. Written through their own routes only. |
 | `problems` | Report a Problem submissions (`RPT-000001`), device details and screenshots. |
 | `mailboxes` | Support mailboxes and their rule: reply template, ticket or problem, reply time, word rules, and whether it reads the connected inbox. |
 | `outbox` | Every message Support wants sent: automatic replies, agent replies, updates, alerts. |
@@ -38,7 +40,9 @@ page, once it is turned on in Settings; with live chat, My tickets and urgent he
 
 | Route | Does |
 | --- | --- |
-| `POST table/:module` | One page of the `tickets`, `callbacks`, `problems`, `sos-alerts` or `learnings` table: search, column filters, sort and, for tickets, urgent and overdue first. |
+| `GET dashboard?from&to` | What waits right now, and a period of at most 366 days next to the same number of days before it. Each number is counted with the filters its tile opens the list with. |
+| `POST table/:module` | One page of a queue's table (tickets, callbacks, problems, urgent alerts, learnings, questions, mailboxes, alert rules …): search, column filters, sort and, for tickets, urgent and overdue first. |
+| `POST table/:module/bulk` | `ignore` many questions, or switch `on`, `off` or `delete` many alert rules. Takes the same selection as `tickets/bulk` and answers how many changed and why others could not. |
 | `GET/PUT settings` | Read (everyone) or change (owners and admins) the settings, checked. |
 | `POST tickets` | Opens a ticket: number, first-reply due time from the priority, first message, `ticket-created` alert. |
 | `GET tickets/:id` | Ticket, conversation, first-reply state (`met`, `late`, `overdue`, `due-soon`, `on-track`) and reopen window. |
@@ -48,6 +52,7 @@ page, once it is turned on in Settings; with live chat, My tickets and urgent he
 | `POST tickets/:id/rating-link` | A link the customer can rate a resolved or closed ticket with, once, within 30 days. |
 | `PUT tickets/:id/payment` | The payment, refund or order a ticket is about (`reference`; empty takes it off). Finance's and the shop's events then keep its status; a finished refund tells the customer and resolves the ticket. |
 | `GET tickets/:id/transcript?format=txt\|docx`, `POST tickets/:id/transcript/email` | The transcript without internal notes, as a text or Word file, or emailed to `to`. The same two exist for `chats/:id`. |
+| `GET customers?q` | People who wrote before, by name, email or phone, for the customer picker of a new ticket. |
 | `GET customer?email&phone` | Everything one customer asked: tickets, callbacks, chats, reported problems and questions, newest first, with their open tickets and average rating. |
 | `POST callbacks`, `callbacks/:id/outcome` | New request; `contacted` or `close` with minutes and conclusion. |
 | `POST callbacks/check` | AI says whether a callback reason is clear, and what to ask when it is not. |
@@ -59,9 +64,11 @@ page, once it is turned on in Settings; with live chat, My tickets and urgent he
 | `POST problems` | Report a problem with the Settings categories and minimum length. |
 | `POST learnings`, `PUT learnings/:id`, `POST learnings/:id/activity`, `GET insights?from&to&learning` | Learnings checked against the Settings rules; activity counted; insights over at most 366 days. |
 | `POST learnings/:id/status`, `DELETE learnings/:id` | Publishes a learning or takes it back to draft, with the same checks; deletes it. |
+| `GET learnings/:id/subtitles`, `PUT/DELETE .../:language` | The tracks of a learning; saves one from a WebVTT or SubRip file (200 KB) or from typed lines, or deletes it. `GET .../:language/file` is the track as WebVTT for the player. |
+| `POST learnings/:id/subtitles/:language/translate`, `.../listen` | AI translates a track line by line; a speech service of Integrations writes the first one. Both stay unchecked until a person saves them, and neither writes over a checked track. |
 | `PUT mailboxes/:id/rule`, `POST mail/preview`, `POST mail/inbound`, `GET mail/threads?mailbox` | Mailbox rule (owners and admins), reply preview (worded by AI when the rule says so; the template when AI does not answer), the latest emails with what became of each, and an email that arrived (new thread: ticket or problem plus auto-reply; known thread: added to its ticket). |
 | `PUT mailboxes/:id/words` | A mailbox's word rules (owners and admins): when an email says one of the words, its ticket gets the rule's category, priority and colleague. The first rule that fits wins; at most 20. |
-| `GET mail/addresses` (also answers `inboxes`: the connected inboxes mails were told of, and whether a mailbox takes them), `POST/DELETE mailboxes/:id/address` | The mailboxes with an incoming address; makes one (shown once; a new one replaces the old) or stops it (owners and admins). |
+| `GET mail/addresses` (also answers `inboxes`: the connected inboxes mails were told of, whether a mailbox takes them, and whether the email account behind each still works), `POST/DELETE mailboxes/:id/address` | The mailboxes with an incoming address; makes one (shown once; a new one replaces the old) or stops it (owners and admins). |
 
 ### Without sign-in
 
@@ -74,10 +81,19 @@ page, once it is turned on in Settings; with live chat, My tickets and urgent he
 | `POST .../tickets/link` | Emails an address the link to its tickets. The answer is the same for an address nobody knows. |
 | `POST .../sos` | An urgent alert: a phone or an email, and what and where when known. An organization's own app sends `"app": true`. |
 | `POST .../chats`, `.../chats/{look,messages,assistant,person,close,rating}` | The visitor's side of live chat. Starting one answers a `key`; every later call sends it in the body. `assistant` asks AI for its answer, `person` asks for a colleague. |
+| `POST .../files`, `.../files/:upload/:n`, `.../files/:upload/done` | A picture for a problem report or an urgent alert, or a file in live chat, in pieces of 200 KB and at most 10 MB. |
 | `POST /api/public/support/mail/:key` | An email from a mail provider, to a mailbox's incoming address. |
 
 Forms take 5 a minute from one address and 300 for one organization, reads 60 and 6000, chats 120 and 12000; past that
 the answer is 429. A form whose hidden `website` box is filled is thanked and dropped.
+
+Files of visitors are checked by their bytes, never by their name: pictures only with a problem report or an urgent alert,
+pictures, PDFs and office files without macros in a chat. 10 a minute and 60 a day from one address; files nobody used hold at most
+60 MB for one address and 500 MB for one organization, and go within a day. A file belongs to the organization and the
+kind of form it was sent for.
+
+Replies may be formatted (bold, lists, quotes, links). `rich.rs` writes the text anew from a short list of tags, so nothing
+that runs is ever stored; emails, transcripts and tools use the same text without formatting.
 
 Personal links, chat keys and incoming addresses open something to whoever has them, so only their SHA-256 is kept, and
 no record, event or screen of a member shows one. An incoming address is shown once, to the manager who makes it.
@@ -103,13 +119,14 @@ also need a person's yes.
 
 | Tools | For |
 | --- | --- |
-| `support_list`, `support_get_ticket`, `support_customer_history`, `support_transcript`, `support_mail_threads` | Reading a queue, one ticket, one customer, a transcript, the latest emails. |
+| `support_dashboard`, `support_list`, `support_get_ticket`, `support_find_customers`, `support_customer_history`, `support_transcript`, `support_mail_threads` | Reading a queue, one ticket, one customer, a transcript, the latest emails. |
 | `support_open_ticket`, `support_reply_to_ticket`, `support_set_ticket_status`, `support_triage_ticket`, `support_reopen_ticket`, `support_change_tickets`*, `support_rating_link`, `support_email_transcript`*, `support_link_payment` | Working on tickets. |
 | `support_raise_urgent_alert`, `support_take_urgent_alert`, `support_resolve_urgent_alert`, `support_urgent_alert_to_ticket` | Urgent alerts. |
 | `support_request_callback`, `support_check_callback_reason`, `support_record_call` | Callbacks. |
 | `support_get_chat`, `support_reply_to_chat`, `support_close_chat`, `support_chat_to_ticket`, `support_name_chat_visitor` | Live chat. |
 | `support_set_mail_words`, `support_list_inboxes`, `support_read_inbox`*, `support_alert_results`, `support_test_alert`* | Word rules of a mailbox and the connected inbox it reads (owners and admins), alert rules. |
 | `support_publish_learning`, `support_delete_learning`* | Learnings. |
+| `support_list_subtitles`, `support_save_subtitles`, `support_translate_subtitles`, `support_write_subtitles_from_speech`, `support_delete_subtitles`* | The subtitles of a learning. |
 | `support_publish_question`, `support_ignore_question`, `support_report_problem` | Questions and problem reports. |
 
 The engine's record tools cover the other modules.
@@ -128,6 +145,8 @@ takes it. `support.chat-typing` says that a visitor is typing.
 - Listens to `ai.assistant-handovers.created`: a question the AI assistant could not answer becomes a ticket (category
   `question`, channel `app`) of the person who asked. When an admin answers it in the AI portal (`.updated`), the ticket says so.
 - Listens to `integrations.inbound-emails.created`: see "Connected inboxes".
+- Listens to `integrations.alerts.created`: the news that an email account stopped working, works again or must sign in again
+  shows at the mailboxes that read it. A mail that comes through clears it.
 - Listens to `communications.messages.updated` and `communications.slack-messages.updated` (sent or failed): the
   outbox record it came from gets the result. When a message to a ticket's customer failed or was skipped, the
   ticket's conversation says so once.
@@ -159,7 +178,8 @@ inbox** in its rule; it is off until then, and members cannot change it through 
 - The reopen window counts calendar days in a fixed offset from UTC (Settings), not a named time zone.
 - Video size and orientation cannot be checked for linked videos; length and format are.
 - Files in a reply are kept with the ticket. The customer's email says they were added but does not carry them.
-- The help page has no captcha; the hidden box and the limits above stand in for it. Visitors cannot send screenshots.
+- The help page has no captcha; the hidden box and the limits above stand in for it. Files are not scanned for viruses: only
+  pictures, PDFs and office files without macros are taken, and browsers open them in a sandbox or download them.
 - AI uses the organization's own connection in Integrations. Without one, replies use the template, callback reasons are
   taken as they are, and a chat that AI was to answer goes to the team.
 - Support reads no mailbox itself: Integrations does (Gmail and Microsoft 365), or a mail provider posts each email to the

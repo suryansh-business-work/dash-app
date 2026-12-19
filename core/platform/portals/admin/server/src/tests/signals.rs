@@ -2,6 +2,7 @@
 //! people of partner companies and the theme colours, which the generic pages do not write.
 
 use super::*;
+use mongodb::bson::doc;
 
 impl World {
     /// Something the super-admin says.
@@ -372,5 +373,58 @@ async fn the_brand_keeps_theme_colours() {
     );
     let (_, v) = put(json!("")).await;
     assert!(v["record"]["values"]["tokens"].is_null());
+    w.h.drop().await;
+}
+
+#[tokio::test]
+async fn every_portal_hears_how_the_organization_looks() {
+    let w = world_with(true).await;
+    let outbox = w.h.records.coll("_outbox");
+    let told = async || {
+        let row = outbox
+            .find_one(doc! { "routingKey": portal_engine::brand::EVENT })
+            .await
+            .unwrap();
+        let body = row.map(|r| r.get_str("body").unwrap().to_owned());
+        body.map(|b| serde_json::from_str::<Envelope>(&b).unwrap())
+    };
+    let png = b"\x89PNG\r\n\x1a\n and more";
+    let (s, logo) =
+        w.h.upload("/api/o/acme/files", "logo.png", png, Some(&w.owner))
+            .await;
+    assert_eq!(s, StatusCode::CREATED, "{logo}");
+    let mut huge = png.to_vec();
+    huge.resize(portal_engine::brand::PICTURE_MAX + 1, 0);
+    let (_, huge) =
+        w.h.upload("/api/o/acme/files", "big.png", &huge, Some(&w.owner))
+            .await;
+    let body = json!({ "values": { "appName": "Acme Foods", "primaryColor": "#115e59", "logo": logo, "emailLogo": huge,
+        "tokens": { "light": { "surface": "#fafafa" } } } });
+    let (s, v) = w
+        .call(&w.owner, Method::PUT, "/settings/branding", Some(body))
+        .await;
+    assert_eq!(s, StatusCode::OK, "{v}");
+    assert!(
+        v["warnings"][0]
+            .as_str()
+            .unwrap()
+            .starts_with("The email logo is not shown")
+    );
+    let ev = told().await.expect("the event");
+    assert_eq!(ev.org_id, ORG);
+    let values = &ev.data["values"];
+    assert_eq!(
+        (&values["name"], &values["primary"]),
+        (&json!("Acme Foods"), &json!("#115e59"))
+    );
+    assert_eq!(values["tokens"]["light"]["surface"], "#fafafa");
+    assert!(values["pictures"]["logo"].is_string() && values["pictures"]["emailLogo"].is_null());
+    // Here at once, and for a portal that starts later.
+    let mine = w.h.records.brand(ORG).await.unwrap().unwrap();
+    assert!(mine.name() == "Acme Foods" && mine.picture("logo").is_some());
+    outbox.delete_many(doc! {}).await.unwrap();
+    let start = Envelope::new(setup::SNAPSHOT_REQUEST, "crm", "", "", 0, json!({}));
+    w.h.send(start).await;
+    assert_eq!(told().await.expect("the event again").id, ev.id);
     w.h.drop().await;
 }

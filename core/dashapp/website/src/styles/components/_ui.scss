@@ -226,3 +226,25 @@
   p { margin: 0; }
   strong { color: var(--color-text-primary); }
 }
+
+// ---- FAQ list ----
+.faq { display: grid; border-top: 1px solid var(--color-border); max-width: 52rem; }
+.faq details { border-bottom: 1px solid var(--color-border); }
+.faq summary {
+  list-style: none; cursor: pointer; display: flex; justify-content: space-between; gap: var(--space-4);
+  padding: var(--space-5) 0; font-weight: 600;
+  &::-webkit-details-marker { display: none; }
+  &::after { content: '+'; font-family: var(--font-mono); color: var(--color-accent-text); transition: transform var(--motion-fast); }
+}
+.faq details[open] summary::after { transform: rotate(45deg); }
+.faq p { margin: 0 0 var(--space-5); max-width: 44rem; }
+
+// ---- Who does what: the agents' part, then the person's. ----
+.crew {
+  display: grid; gap: var(--space-2); margin: 0; font-size: var(--text-sm);
+  div { display: grid; grid-template-columns: 4.5rem minmax(0, 1fr); gap: var(--space-3); padding-left: var(--space-3); border-left: 3px solid; }
+  dt { color: var(--color-text-muted); }
+  dd { margin: 0; font-weight: 600; }
+  .is-agent { border-color: var(--color-violet); }
+  .is-person { border-color: var(--color-accent); }
+}

@@ -494,7 +494,7 @@ async fn one_persons_data_is_counted_then_deleted() {
     assert_eq!(s, StatusCode::UNPROCESSABLE_ENTITY);
     assert_eq!(
         count(&w.owner, "asha").await.1,
-        json!({ "person": "asha", "events": 3, "sessions": 3, "devices": 2 })
+        json!({ "person": "asha", "events": 3, "sessions": 3, "devices": 2, "named": false })
     );
     let delete = async |who: &str, person: &str, reason: &str| {
         let body = json!({ "person": person, "reason": reason });

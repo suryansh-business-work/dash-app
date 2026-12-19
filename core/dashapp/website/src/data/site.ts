@@ -29,6 +29,7 @@ export const MENU: MenuGroup[] = [
     id: 'platform',
     label: 'Platform',
     items: [
+      { href: '/ai', icon: 'spark', title: 'AI-native', desc: 'What our agents do, where they stop and who approves.' },
       { href: '/platform', icon: 'grid', title: 'Platform overview', desc: 'Apps, portals and services on one shared core.' },
       { href: '/mvp-development', icon: 'rocket', title: 'MVP Development', desc: '30 days from a signed PRD to a working product.' },
       { href: '/market-validation', icon: 'chart', title: 'Market Validation', desc: 'Analytics from the first user, and what to do next.' },
@@ -69,12 +70,12 @@ export const MENU: MenuGroup[] = [
   },
 ];
 
-export const TAGLINE = 'Build Fast. Validate Early. Scale Confidently.';
+export const TAGLINE = 'Agents build. People decide.';
 
 // ---- Hero pipeline ----
 export const PIPELINE = [
   { id: 'idea', label: 'Idea', day: 'Day 0', title: 'Your idea, written down', body: 'One page that says who the app is for, the problem it solves and what the first release must do.' },
-  { id: 'build', label: 'MVP Development', day: 'Day 1–29', title: 'Built against a fixed standard', body: 'Design, API, database and apps, built with AI-assisted engineering and tested as they are written.' },
+  { id: 'build', label: 'MVP Development', day: 'Day 1–29', title: 'Agents write it, engineers review it', body: 'Design, API, database and apps, built to our written standards and tested as they are written.' },
   { id: 'launch', label: 'Market Launch', day: 'Day 30', title: 'Live and in review', body: 'Mobile web goes live on your domain. iOS and Android builds go to App Store and Google Play review.' },
   { id: 'validate', label: 'Validation', day: 'Month 2+', title: 'Real users, real numbers', body: 'Sign-ups, activation, retention and feedback, in one dashboard you can act on.' },
   { id: 'scale', label: 'Scale', day: 'Next', title: 'Grow the same app', body: 'Add modules, integrations and capacity to the codebase you already have. No rebuild.' },
@@ -94,13 +95,13 @@ export const PROBLEMS = [
 
 // ---- Advantage (bento) ----
 export const ADVANTAGES = [
-  { id: 'seven', title: '30-Day MVP Development', body: 'A fixed, agreed scope built and shipped in 30 working days once the PRD is signed off.', size: 'wide' },
+  { id: 'seven', title: '30-Day MVP Development', body: 'A fixed, agreed scope built and shipped in 30 days once the PRD is signed off.', size: 'wide' },
   { id: 'native', title: 'Native Mobile Applications', body: 'One Kotlin Multiplatform codebase compiles to real native Android and iOS apps.', size: 'tall' },
-  { id: 'ai', title: 'AI-Powered Engineering', body: 'Agents write the plan and the code against written engineering standards. People review every change.', size: '' },
+  { id: 'ai', title: 'Agents on the Team', body: 'Agents write the plan, the code and the tests against written engineering standards. People review every change.', size: '' },
   { id: 'validate', title: 'Real-Time Market Validation', body: 'Analytics wired in from day one, so the first users already produce data.', size: '' },
   { id: 'scale', title: 'Scalable Architecture', body: 'A Rust API and MongoDB from the start, so growth means more capacity, not a rewrite.', size: '' },
   { id: 'multi', title: 'Multi-Application Management', body: 'Run many apps from one portal, each with its own database, settings and releases.', size: 'wide' },
-  { id: 'ops', title: 'Integrated Business Operations', body: 'Admin and dashboard portals, email, SMS and WhatsApp, configured per app.', size: '' },
+  { id: 'ops', title: 'Operations Agents Can Help Run', body: 'Admin, CRM and support portals with AI agents, email, SMS and WhatsApp, configured per app.', size: '' },
   { id: 'cloud', title: 'Flexible Cloud Infrastructure', body: 'Docker containers on a server you choose, with HTTPS and automated deploys.', size: 'wide' },
 ] as const;
 
@@ -117,7 +118,7 @@ export const JOURNEY = [
     gets: 'Screen designs and the data model', you: 'Review the main flows',
   },
   {
-    day: 'Day 10–17', title: 'AI-assisted frontend and backend',
+    day: 'Day 10–17', title: 'Agents build the frontend and backend',
     does: 'The API, database and apps are built with AI agents working to our standards. Every change is reviewed and tested as it lands.',
     gets: 'A working build on your phone', you: 'Try it and leave comments',
   },
@@ -173,7 +174,9 @@ export const MODULE_GROUPS = [
       { name: 'Application Publishing', kind: 'standard', note: 'Store builds from CI' },
       { name: 'Notification Management', kind: 'config', note: 'Email, SMS, WhatsApp, push' },
       { name: 'Payment Integrations', kind: 'config', note: 'With the gateway you choose' },
-      { name: 'AI Integrations', kind: 'config', note: 'MCP tools and model APIs' },
+      { name: 'MCP Server', kind: 'standard', note: 'Connect Claude, ChatGPT or Cursor' },
+      { name: 'WhatsApp Agents', kind: 'config', note: 'Answer, collect details, hand over' },
+      { name: 'AI Workflows', kind: 'config', note: 'Decide, or ask a person when unsure' },
     ],
   },
 ] as const satisfies readonly { name: string; modules: readonly { name: string; kind: ModuleKind; note: string }[] }[];
@@ -236,7 +239,7 @@ export const MULTI_CAPABILITIES = [
 
 // ---- Engineering ----
 export const PRINCIPLES = [
-  ['AI-assisted engineering', 'Agents draft plans and code against written standards; people review and approve.'],
+  ['AI-native engineering', 'Agents write plans, code and tests against written standards; people review and approve.'],
   ['Native platform capabilities', 'Kotlin Multiplatform with Compose: real native apps with camera, location and notifications.'],
   ['Reusable, modular architecture', 'Shared design tokens, components and modules mean less code written twice.'],
   ['API-first development', 'A typed GraphQL API that the apps, portals and MCP tools all use.'],
@@ -263,7 +266,7 @@ export const STACK = [
 export const STAGES = [
   { n: '01', name: 'MVP', body: 'Essential features, rapid development and the first launch.' },
   { n: '02', name: 'Validation', body: 'Real users, analytics, feedback and demand testing.' },
-  { n: '03', name: 'Growth', body: 'More modules, integrations, automation and infrastructure.' },
+  { n: '03', name: 'Growth', body: 'More modules, integrations, agents and infrastructure.' },
   { n: '04', name: 'Enterprise', body: 'Advanced architecture, dedicated infrastructure, security reviews and operational scale.' },
 ] as const;
 
@@ -285,7 +288,8 @@ export const USE_CASES = [
 export const COMPARISON = [
   ['Development timeline', 'Usually months for a first release.', '30 days for an agreed MVP scope, plus store review.'],
   ['Initial investment', 'Paid before anything is validated.', 'Sized to the first release only.'],
-  ['AI-assisted engineering', 'Depends on the team.', 'Built into the process, with human review.'],
+  ['AI in the build', 'Depends on the team.', 'Agents write plans, code and tests. Engineers review every change.'],
+  ['AI after launch', 'Often bought and connected separately.', 'Agents in the portals, plus MCP for your own AI apps.'],
   ['Native application support', 'Often separate Android and iOS teams.', 'One Kotlin Multiplatform codebase, two native apps.'],
   ['Integrated business tools', 'Bought and connected separately.', 'Admin and dashboard portals in the same platform.'],
   ['Market validation', 'Added after launch, if at all.', 'Analytics live from the first release.'],

@@ -1,15 +1,17 @@
-import { zodResolver } from '@hookform/resolvers/zod';
 import { Alert, Button, Card, CardContent, Stack, TextField, Typography } from '@mui/material';
 import { useState } from 'react';
 import { useForm } from 'react-hook-form';
-import { emailChangeSchema, type EmailChangeInput } from '../../../server/authSchemas.ts';
-import { api, ApiError, type PublicUser } from '../../api.ts';
+import type { EmailChangeInput } from '../../../server/authSchemas.ts';
+import { api, type PublicUser } from '../../api.ts';
+import { emailChangeForm } from '../../forms/auth.ts';
+import { checkWith } from '../../forms/check.ts';
+import { fieldErrors } from '../login/submitError.ts';
 
 /** Changes the sign-in email; requires the current password (reauthentication, per standards/AUTH.md). */
 export function EmailForm({ user, onSaved }: Readonly<{ user: PublicUser; onSaved: (user: PublicUser) => void }>) {
   const [status, setStatus] = useState<{ ok: boolean; message: string } | null>(null);
   const { register, handleSubmit, setError, reset, formState: { errors, isSubmitting } } = useForm<EmailChangeInput>({
-    resolver: zodResolver(emailChangeSchema),
+    resolver: checkWith(emailChangeForm),
     defaultValues: { email: '', currentPassword: '' },
   });
 
@@ -21,11 +23,7 @@ export function EmailForm({ user, onSaved }: Readonly<{ user: PublicUser; onSave
       reset({ email: '', currentPassword: '' });
       setStatus({ ok: true, message: `Your email is now ${saved.email}. Use it the next time you sign in.` });
     } catch (error) {
-      if (error instanceof ApiError && Object.keys(error.fields).length > 0) {
-        for (const [field, message] of Object.entries(error.fields)) setError(field as keyof EmailChangeInput, { message });
-      } else {
-        setStatus({ ok: false, message: error instanceof Error ? error.message : 'Email change failed' });
-      }
+      if (!fieldErrors(error, ['email', 'currentPassword'], setError)) setStatus({ ok: false, message: error instanceof Error ? error.message : 'Email change failed' });
     }
   });
 

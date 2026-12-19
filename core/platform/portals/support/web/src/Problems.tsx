@@ -127,6 +127,7 @@ export function ProblemPage({ id, onBack }: Readonly<{ id: string; onBack: () =>
         priority: 'medium',
         description: str(v.message),
         assignee: '',
+        attachments: filesOf(v.screenshots),
       });
       return saveRecord(org.slug, 'problems', p, { ticket: made.ticket.id, status: str(v.status) === 'open' ? 'in-review' : str(v.status) });
     });

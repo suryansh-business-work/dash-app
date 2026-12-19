@@ -22,7 +22,7 @@ export const tableRows = (org: string, module: string, body: ReturnType<typeof t
 
 type AlertAnswer = { alert: PortalRecord };
 const sosPath = (org: string) => `${supportApi(org)}/sos`;
-export type UrgentInput = { name: string; phone: string; email: string; message: string; place: string };
+export type UrgentInput = { name: string; phone: string; email: string; message: string; place: string; photos: FileValue[] };
 export const raiseAlert = (org: string, body: UrgentInput) => request<AlertAnswer>(sosPath(org), { method: 'POST', body });
 export const takeAlert = (org: string, alert: string) => request<AlertAnswer>(`${sosPath(org)}/${id(alert)}/acknowledge`, { method: 'POST', body: {} });
 export const resolveAlert = (org: string, alert: string, resolution: string) =>
@@ -32,13 +32,16 @@ export const alertToTicket = (org: string, alert: string) =>
 
 export type TicketChange = { status?: string; priority?: string; assignee?: string };
 export type BulkAnswer = { changed: number; failed: Array<{ id: string; error: string }> };
+const selectionBody = (selection: TableSelection<PortalRecord>, urgentFirst = false) => (selection.kind === 'rows'
+  ? { ids: selection.ids }
+  : { query: tableBody(selection.query, urgentFirst), ...(selection.kind === 'range' ? { from: selection.from, to: selection.to } : {}) });
 /** Changes the tickets a table selection covers. */
-export function changeTickets(org: string, selection: TableSelection<PortalRecord>, change: TicketChange, urgentFirst = false) {
-  const body = selection.kind === 'rows'
-    ? { ids: selection.ids }
-    : { query: tableBody(selection.query, urgentFirst), ...(selection.kind === 'range' ? { from: selection.from, to: selection.to } : {}) };
-  return request<BulkAnswer>(`${supportApi(org)}/tickets/bulk`, { method: 'POST', body: { selection: body, change } });
-}
+export const changeTickets = (org: string, selection: TableSelection<PortalRecord>, change: TicketChange, urgentFirst = false) =>
+  request<BulkAnswer>(`${supportApi(org)}/tickets/bulk`, { method: 'POST', body: { selection: selectionBody(selection, urgentFirst), change } });
+export type RowsAction = 'ignore' | 'on' | 'off' | 'delete';
+/** Does one thing to every row of another table's selection. */
+export const actOnRows = (org: string, module: string, selection: TableSelection<PortalRecord>, action: RowsAction) =>
+  request<BulkAnswer>(`${supportApi(org)}/table/${id(module)}/bulk`, { method: 'POST', body: { selection: selectionBody(selection), action } });
 
 // ---- settings ----
 
@@ -86,19 +89,21 @@ export type TicketDetail = {
 };
 export type NewTicket = {
   subject: string;
+  /** The message in plain text, or with its formatting (the server then makes the plain text itself). */
+  description?: string;
+  descriptionHtml?: string;
   customer: string;
   email: string;
   phone: string;
   channel: string;
   category: string;
   priority: string;
-  description: string;
   assignee: string;
   attachments?: FileValue[];
 };
 export const ticketPath = (org: string, ticket: string) => `${supportApi(org)}/tickets/${id(ticket)}`;
 export const openTicket = (org: string, body: NewTicket) => request<{ ticket: PortalRecord }>(`${supportApi(org)}/tickets`, { method: 'POST', body });
-export const replyToTicket = (org: string, ticket: string, body: { body: string; role: 'agent' | 'note' | 'customer'; attachments: FileValue[] }) =>
+export const replyToTicket = (org: string, ticket: string, body: { bodyHtml: string; role: 'agent' | 'note' | 'customer'; attachments: FileValue[] }) =>
   request<TicketDetail>(`${ticketPath(org, ticket)}/replies`, { method: 'POST', body });
 export const setTicketStatus = (org: string, ticket: string, status: string) =>
   request<TicketDetail>(`${ticketPath(org, ticket)}/status`, { method: 'POST', body: { status } });
@@ -130,6 +135,9 @@ export type CustomerHistory = {
   counts: Record<HistoryItem['module'], number>;
   items: HistoryItem[];
 };
+/** Someone who wrote or called before. */
+export type KnownCustomer = { name: string | null; email: string | null; phone: string | null; lastSeen: string; records: number };
+export const findCustomersPath = (org: string, q: string) => withQuery(`${supportApi(org)}/customers`, new URLSearchParams({ q }).toString());
 export const customerPath = (org: string, email: string, phone: string) => `${supportApi(org)}/customer?${new URLSearchParams({ email, phone }).toString()}`;
 
 // ---- callbacks ----
@@ -196,6 +204,31 @@ export const publishLearning = (org: string, learning: string, status: 'draft' |
   request<{ learning: PortalRecord }>(`${learningPath(org, learning)}/status`, { method: 'POST', body: { status } });
 export const deleteLearning = (org: string, learning: string) => request<null>(learningPath(org, learning), { method: 'DELETE' });
 
+/** One line of a track, in milliseconds. */
+export type SubtitleCue = { start: number; end: number; text: string };
+export type SubtitleTrack = {
+  id: string;
+  version: number;
+  language: string;
+  madeBy: 'person' | 'translation' | 'speech';
+  checked: boolean;
+  videoChanged: boolean;
+  cues: SubtitleCue[];
+  updatedAt: string;
+};
+/** `canListen`: a speech service is connected, so a track can be written from the video. */
+export type SubtitleTracks = { items: SubtitleTrack[]; canListen: boolean };
+export const subtitlesPath = (org: string, learning: string) => `${learningPath(org, learning)}/subtitles`;
+const trackPath = (org: string, learning: string, language: string) => `${subtitlesPath(org, learning)}/${id(language)}`;
+/** The version makes a player load a changed file again. */
+export const subtitlesFile = (org: string, learning: string, t: SubtitleTrack) => `${trackPath(org, learning, t.language)}/file?v=${t.version}`;
+export const saveSubtitles = (org: string, learning: string, language: string, body: { file?: string; cues?: SubtitleCue[]; version?: number }) =>
+  request<{ items: SubtitleTrack[] }>(trackPath(org, learning, language), { method: 'PUT', body });
+export const deleteSubtitles = (org: string, learning: string, language: string) => request<{ items: SubtitleTrack[] }>(trackPath(org, learning, language), { method: 'DELETE' });
+export const translateSubtitles = (org: string, learning: string, language: string, to: string) =>
+  request<{ items: SubtitleTrack[] }>(`${trackPath(org, learning, language)}/translate`, { method: 'POST', body: { to } });
+export const listenForSubtitles = (org: string, learning: string) => request<{ items: SubtitleTrack[] }>(`${subtitlesPath(org, learning)}/listen`, { method: 'POST', body: {} });
+
 export type Metrics = { views: number; plays: number; likes: number; comments: number; saves: number; shares: number; downloads: number; helpful: number; notHelpful: number };
 export type Insights = Metrics & {
   from: string;
@@ -213,6 +246,24 @@ export type Insights = Metrics & {
 };
 export const insightsPath = (org: string, from: string, to: string, learning = '') =>
   `${supportApi(org)}/insights?${new URLSearchParams({ from, to, ...(learning ? { learning } : {}) }).toString()}`;
+
+// ---- dashboard ----
+
+/** A number, and the list it counts: the page and its filters as an address has them; no page when none lists it. */
+export type BoardTile = { id: string; label: string; hint: string; value: number; section: string | null; filters: Record<string, string> };
+export type Quality = { onTime: number; due: number; replied: number; firstReplyMinutes: number | null; solvingMinutes: number | null; rated: number; satisfied: number };
+export type Board = {
+  from: string;
+  to: string;
+  days: number;
+  now: BoardTile[];
+  period: Array<BoardTile & { before: number }>;
+  daily: Array<{ date: string; opened: number; resolved: number }>;
+  quality: Quality & { parts: Record<'status' | 'priority' | 'category' | 'channel', Array<{ key: string; count: number }>> };
+  before: Quality;
+  agents: Array<{ agent: string; resolved: number; rated: number; rating: number | null; solvingMinutes: number | null }>;
+};
+export const dashboardPath = (org: string, from: string, to: string) => `${supportApi(org)}/dashboard?${new URLSearchParams({ from, to }).toString()}`;
 
 // ---- mail automation ----
 
@@ -245,8 +296,8 @@ export const saveWords = (org: string, mailbox: string, rules: WordRule[]) =>
   request<{ mailbox: PortalRecord }>(`${mailboxPath(org, mailbox)}/words`, { method: 'PUT', body: { rules } });
 /** The mailboxes with an incoming address. The address itself is shown once, when it is made. */
 export type MailAddress = { mailbox: string; since: string; lastUsedAt: string | null };
-/** An inbox connected in Integrations that mails were told of, and whether a support mailbox takes them. */
-export type ConnectedInbox = { mailbox: string; taken: boolean; lastAt: string };
+/** An inbox connected in Integrations that mails were told of, whether a support mailbox takes them, and whether its email account works. */
+export type ConnectedInbox = { mailbox: string; taken: boolean; lastAt: string; state: 'connected' | 'failed' | 'expiring'; why: string | null };
 export type MailSources = { items: MailAddress[]; inboxes?: ConnectedInbox[] };
 export const addressesPath = (org: string) => `${supportApi(org)}/mail/addresses`;
 export const makeAddress = (org: string, mailbox: string) => request<{ url: string }>(`${mailboxPath(org, mailbox)}/address`, { method: 'POST', body: {} });

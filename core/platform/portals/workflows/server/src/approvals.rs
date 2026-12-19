@@ -1,5 +1,6 @@
 //! Questions to people: who may answer, what an answer does to the run, and what it teaches about the AI's decisions.
 
+use crate::agent;
 use crate::flows::{Who, patch};
 use crate::runner::{fail, pass, settle};
 use crate::runs::busy;
@@ -112,6 +113,14 @@ pub async fn decide(
                 step.allowed = true;
                 step.wait = None;
                 step.wake_at = None;
+            }
+            "allow" if step.kind == agent::KIND => {
+                let why = format!("{by} refused this. {comment}");
+                agent::answered(step, &json!({ "error": why.trim() }));
+            }
+            _ if step.kind == agent::KIND => {
+                let said = json!({ "answer": option.label, "comment": comment, "by": by });
+                agent::answered(step, &said);
             }
             "allow" => fail(
                 step,

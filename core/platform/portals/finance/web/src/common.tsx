@@ -2,6 +2,7 @@
 import { canManage, Card, dates, errorMessage, fileUrl, ModuleSection, notifyError, notifySuccess, RevealNumber, ScrollBox, Stat, StatusChip, useApi, usePortal, type FileValue, type PortalRecord, type Tone } from '@dashapp/platform-ui';
 import Alert from '@mui/material/Alert';
 import Box from '@mui/material/Box';
+import Button, { type ButtonProps } from '@mui/material/Button';
 import Link from '@mui/material/Link';
 import Stack from '@mui/material/Stack';
 import Table from '@mui/material/Table';
@@ -11,7 +12,7 @@ import TableHead from '@mui/material/TableHead';
 import TableRow from '@mui/material/TableRow';
 import TextField from '@mui/material/TextField';
 import Typography from '@mui/material/Typography';
-import { useEffect, type ReactNode } from 'react';
+import { createContext, useContext, useEffect, type ReactNode } from 'react';
 import { accountNumber, financeApi, listPath, str, type RecordPage } from './api.ts';
 
 // Loading, error and empty states are the shared kit's; re-exported so the pages keep importing them from here.
@@ -29,7 +30,7 @@ const STATUS: Record<string, [string, Tone]> = {
   partial: ['Partly paid back', 'info'], full: ['Paid back', 'good'], draft: ['Draft', 'neutral'], sent: ['Sent', 'info'],
   'partially-paid': ['Part paid', 'info'], overdue: ['Overdue', 'bad'], dropped: ['Dropped', 'neutral'],
   waiting: ['To pay', 'warn'], held: ['Held', 'neutral'], completed: ['Paid', 'good'], verified: ['Verified', 'good'],
-  unsent: ['Not sent', 'warn'], 'by-hand': ['Settled by hand', 'neutral'],
+  unsent: ['Not sent', 'warn'], 'in-wallet': ['In the wallet', 'good'], 'by-hand': ['Settled by hand', 'neutral'],
 };
 
 export function Status({ value }: Readonly<{ value: unknown }>) {
@@ -43,7 +44,20 @@ export function useManager(): boolean {
   return canManage(session, org);
 }
 
+const Rights = createContext(true);
+/** Says to everything inside whether this person may change things (`custom.tsx` asks the server). */
+export const RightsProvider = Rights.Provider;
+/** False for a member who may only read Finance (the Read-only people page). The server refuses their changes too. */
+export const useMayWrite = () => useContext(Rights);
+
+/** A button that changes something: someone who may only read does not get it. */
+export function WriteButton(props: ButtonProps) {
+  return useMayWrite() ? <Button size="small" color="inherit" {...props} /> : null;
+}
+
+/** Why a member sees the queues without their buttons; someone who may only read already knows. */
 export function ReadOnlyNote() {
+  if (!useMayWrite()) return null;
   return <Alert severity="info">Only an owner or admin of the organization can make these decisions.</Alert>;
 }
 
@@ -176,12 +190,14 @@ export function PaysTo({ record: r, module }: Readonly<{ record: PortalRecord; m
   );
 }
 
-/** Every record of a module (the log): search, filters, detail, edit, as the engine's module page. */
-export function Log({ module, title }: Readonly<{ module: string; title: string }>) {
+/** Every record of a module (the log): search, filters, detail, edit, as the engine's module page; without edit for someone who may only read. */
+export function Log({ module, title, level }: Readonly<{ module: string; title: string; level?: 1 }>) {
   const { definition, org } = usePortal();
   const m = definition.modules.find((x) => x.id === module);
   const createUrl = INTAKE_MODULES.includes(module) ? `${financeApi(org.slug)}/new/${encodeURIComponent(module)}` : undefined;
-  return m ? <ModuleSection module={m} title={title} createUrl={createUrl} /> : null;
+  const writes = useMayWrite();
+  if (!m) return null;
+  return writes ? <ModuleSection module={m} title={title} level={level} createUrl={createUrl} /> : <ModuleSection module={{ ...m, writes: 'extension' }} title={title} level={level} />;
 }
 
 /** "+12.5%" / "−3%" for a change on the previous period. */

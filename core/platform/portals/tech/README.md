@@ -25,7 +25,8 @@ Engineering issues, releases and incidents, plus the technical records an organi
 **The server itself is for dashapp's platform admins only.** Runtime health, package updates, environments, staging
 hosts, port mapping, certificates, rate limits (with systems and blocked clients), backups, server keys, the server and
 its database describe the one server every organization shares, so an organization's owners and admins do not see those sections and get 403 from
-their routes and records. Of the settings they see and change only their own (deletions, sign-ins and the status page). Portal health is for platform admins too.
+their routes and records. Of the settings they see and change only their own (deletions, sign-ins, release notes and the status page). Portal health, portal modes and the errors inside
+the portals themselves are for platform admins too.
 
 ## Status page and monitors
 
@@ -40,6 +41,18 @@ their routes and records. Of the settings they see and change only their own (de
   it a new address or take it offline. It shows public monitors, incidents and planned work only, and no internal
   addresses, names of people or error texts. Visitors may report a problem when Settings allows it, with up to three
   pictures (the browser makes them at most 240 KB each).
+- Visitors may ask for emails about incidents (`acceptSubscribers` in Settings). The address gets a link and counts only
+  once it is confirmed there (`tech_subscribers`; an address that does not confirm is forgotten after 7 days). The
+  schedule `tech.status-emails` sends one email when a public incident starts, has a new update or is over, and
+  `tech_told` remembers what was said, so nothing is said twice. Every email has a link (kind `status-mail`) that stops them.
+
+## Emails
+
+Tech sends no email itself. It publishes `tech.mails.created` (secret: it may hold a code or a private link) and
+Communications sends it; `communications.messages.*` says what became of it. `tech_mails` keeps to whom and which
+subject for 90 days, never the text. While an organization has
+email paused in Communications, a code is skipped and other emails wait. The emails that a deletion request is in, done or refused come from Communications,
+which hears `tech.deletion-requests.*`.
 
 ## Problem reports
 
@@ -63,7 +76,39 @@ The organization lists the places it keeps customers in (Settings). Each is tick
 the person's sign-ins, their name on reports and issues, their place in flag targeting and their table token. Other
 portals are places to tick: they hear `tech.deletion-requests.updated`, but Tech does not delete there. `tech.deletions`
 runs hourly, writes into the history that a day has come, and closes a due request by itself when Settings says so and
-every place is ticked.
+every place is ticked and no portal is known to keep a record of the person.
+
+**The public page** (`/s/<token>`, kind `account-deletion`; Account deletions puts it online) lets people ask
+themselves, or take their request back. They name their address and type the code that was sent there: 6 digits, kept only
+as a hash (`tech_codes`), 15 minutes, 5 tries, 3 codes an hour for an address and 300 a day for an organization. The page
+answers the same for every address until the code is right, so it never says whether an address is known.
+
+**What other portals keep.** Tech hears `*.*.created`, `updated`, `deleted` and `restored` and remembers which records
+name an address, with the address hashed (`tech_holdings`). A request shows those lists with links. It knows only what was
+said since it began to listen, and it only points: no portal lets another one erase its records. The request also says
+what stays: backups, the audit history in Logs, messages that were sent, and records older than that.
+
+## Apps in stores
+
+Mobile apps keeps the apps (`tech_apps`), their builds (`tech_app_builds`), their releases (`tech_app_releases`) and the
+devices that checked in (`tech_installs`, forgotten when they do not come back). Before a release the server checks the
+build, its name, number, signing date, file and notes, that it was built for production, that the version is newer, went to
+testers, has no open error of its own, and that no other release of the app runs; one thing that stops it refuses the
+release, a warning has to be accepted. **Tech does not call the stores and sends no push message**: somebody sends the build
+and writes down where the release stands. An app that checks in hears whether it can or must update.
+
+## Release notes
+
+The notes of a release are written by hand, by the AI (prompts `tech.release-notes` and `tech.release-notes.system`) or,
+when no AI answers, from how the commits begin (`feat:`, `fix:` …). Owners and admins send them to the people they choose;
+with `auto` in Settings a production release reported with a key sends them once by itself.
+
+## Portal modes
+
+Platform admins close a portal (`maintenance` or `coming-soon`) with a message and hours (`tech_portal_modes`). Tech publishes
+`tech.portal-modes.snapshot` (`{closed: [{portal, mode, message, endsAt}], at}`) on every change, when a time comes and
+when a portal that starts asks for snapshots. The engine of each portal goes
+by it ("Portals that are closed" in `core/platform/README.md`): everybody but platform admins gets the message.
 
 ## Errors and releases
 
@@ -71,7 +116,8 @@ every place is ticked.
 `error-groups`. A resolved error that comes again opens by itself and counts as a regression; an ignored one stays
 ignored. "Create an issue" writes an issue here. "Create a bug" publishes `tech.bug-requests.created` with `title`,
 `description`, `severity`, `reportedBy`, `app`, `page`, `component`, `environment`, `release`, `fingerprint` and
-`error` (the group's id): the Tests portal can make its bug from it. dashapp's own `runtime-errors` stay apart.
+`error` (the group's id): the Tests portal can make its bug from it. dashapp's own `runtime-errors` stay apart. What goes wrong inside the portals
+themselves is counted per day for the platform team (`tech_own_errors`, 30 days) and shown under Runtime health.
 
 ## Domains from the internet
 
@@ -130,13 +176,16 @@ see, with sizes and counts only.
 | Route | Use | Does |
 | --- | --- | --- |
 | `POST /api/tech/v1/flags` | `flags` | `{email?, environment?}` → `{flags: {key: true or false}}`. |
-| `POST /api/tech/v1/releases` | `releases` | `{release, environment?, status?, name?, notes?, releaseDate?}`: makes or updates that release. |
+| `POST /api/tech/v1/releases` | `releases` | `{release, environment?, status?, name?, notes?, commits?, releaseDate?}`: makes or updates that release; `commits` (a list) make the notes when there are none. |
+| `POST /api/tech/v1/builds` | `releases` | `{platform, app, version, number, environment?, status?, identifier?, commit?, url?, signingExpires?, notes?}`: adds a build of an app in a store. |
+| `POST /api/tech/v1/apps/check-in` | `installs` | `{platform, app, version, device, os?}` → `{latest, minimum, update, storeUrl, notice}`; `update` is `none`, `available` or `required`. |
 | `POST /api/tech/v1/sign-ins` | `sign-ins` | `{email, outcome, method?, name?, app?, ip?, location?, latitude?, longitude?, accuracy?, device?, locationError?, exceptionReason?, attemptedAt?}` → `{id, allowed, exception, validUntil?, note?}`. |
 | `POST /api/tech/v1/sign-ins/check` | `sign-ins` | `{email}` → whether an exception lets this person in now. |
 | `POST /api/tech/v1/sign-ins/{id}/exception` | `sign-ins` | `{reason}`: the person asks for an exception after a failed sign-in. |
 | `POST /api/tech/v1/limits/check` | `limits` | One request in, whether it may pass out ("Rate limits at work"). |
 
-Send it as `Authorization: Bearer dtk_…`. Keep it on a server, not in a page.
+Send it as `Authorization: Bearer dtk_…`. Keep it on a server, not in a page; only an `installs` key may sit inside an app,
+because it opens nothing but the check-in.
 
 Without a key: `POST /api/tech/status/{token}/screenshots` takes one picture of a visitor of the status page as the whole
 body (10 a minute per visitor) and answers the id the report names in `screenshots`.
@@ -148,10 +197,15 @@ body (10 a minute per visitor) and answers the id the report names in `screensho
 | `GET/POST flags`, `PUT/DELETE flags/{id}`, `POST flags/{id}/toggle` | Flags with their effective state; key rules, one-level groups, a group with children cannot be deleted. |
 | `GET flags/export`, `POST flags/import`, `POST flags/evaluate` | JSON file matched on keys (`?preview=true` only says what would change); what one person gets and why (exclusions, targeting, stable rollout bucket). A `protected` flag is changed by owners and admins only. |
 | `GET status`, `POST/DELETE status/link` | The status page as visitors see it, its address and the open incidents; publishing and taking it offline (owners and admins). |
+| `GET status/subscribers`, `DELETE status/subscribers/{id}`, `GET status/mails/{incident}` | Who gets emails about incidents, taking one off, and the emails of one incident (owners and admins). |
 | `GET monitors`, `GET monitors/{id}`, `POST monitors/{id}/check` | State, uptime and 90 days per monitor; one with its last checks and incidents; a check now (20 a minute). |
 | `GET/POST incidents/{id}/updates`, `PUT/DELETE incidents/{id}/updates/{update}` | The updates of an incident; posting one also moves the incident. |
 | `GET errors/summary`, `GET/PUT errors/{id}`, `POST errors/{id}/issue`, `POST errors/{id}/bug` | Errors per day and what is new; one error with its days; assigning, resolving, ignoring; an issue or a bug from it. |
 | `GET releases/compare` | Errors three days before and after each release, and which errors began with it. |
+| `GET releases/{id}/notes`, `POST releases/{id}/notes/draft`, `POST releases/{id}/notes/send` | The notes of a release and who got them; a draft from commits (10 a minute); sending them (owners and admins). |
+| `GET/POST apps`, `GET/PUT/DELETE apps/{id}`, `POST apps/{id}/builds` | Apps in stores with their installs; one with its builds, releases and history; adding a build (any member). |
+| `POST apps/{id}/check`, `POST apps/{id}/releases`, `PUT apps/{id}/releases/{release}` | The checks of a build; a release (testers: any member; everyone: owners and admins, with the version typed again); where it stands. |
+| `GET portal-modes`, `PUT portal-modes/{portal}` | Platform admins: which portals are closed, with message and hours. |
 | `POST domains/check` | Looks every domain up now (once a minute). |
 | `GET/POST dns/live` | Every DNS record with what the internet answered last; asks again now (4 a minute). |
 | `GET dns/found?domain=`, `POST dns/found` | The records of a domain nobody wrote down; writes the chosen ones down. |
@@ -165,17 +219,19 @@ body (10 a minute per visitor) and answers the id the report names in `screensho
 | `POST rate-limits/rules`, `PUT/DELETE rate-limits/rules/{id}`, `POST rate-limits/rules/{id}/switch` | The rule editor's checks; deleting a rule; on or off. |
 | `GET rate-limits/stats` | The last 24 hours: requests and refusals per hour, per rule, and the busiest callers. |
 | `POST rate-limits/test`, `POST rate-limits/simulate`, `GET rate-limits/systems`, `POST blocked/{id}/lift`, `POST blocked/lift-all` | Which rules count a request; a rule played against request times (fixed window, sliding window, token bucket, cool-off); systems with their requests; lifting a block, or all. |
-| `GET settings`, `PUT settings/{rate-limits,authentication,deletions,sign-ins,backups,status-page}` | Organization settings (owners and admins change them). |
+| `GET settings`, `PUT settings/{rate-limits,authentication,deletions,sign-ins,backups,status-page,releases}` | Organization settings (owners and admins change them). |
 | `GET/POST deletions`, `GET deletions/{id}`, `POST deletions/{id}/{complete,reject,cancel}`, `PUT deletions/{id}/schedule`, `POST deletions/{id}/places` | Requests scheduled by the retention days, with days remaining; one with its places, traces and history; closing, moving and ticking (owners and admins; anyone records and cancels). |
+| `GET/POST/DELETE deletions/page` | The address of the page where customers ask themselves; owners and admins put it online and take it offline. |
 | `GET sign-ins`, `GET sign-ins/{id}`, `GET sign-ins/seen` | Owners and admins: the sign-in log with search and figures, one sign-in with its whole address, and who looked. |
 | `GET backups/summary`, `POST backups/prune` | Last and next scheduled run at the organization's UTC offset, whether one is owed; expiring old scheduled backups. |
-| `GET runtime?hours=` | Totals, per app, failing routes and operations, hourly or daily trend and releases in the window (1 to 720 hours). `GET runtime/failures?page=` or `?operation=` opens one failing route. |
+| `GET runtime?hours=` | Totals, per app, failing routes and operations, hourly or daily trend and releases in the window (1 to 720 hours). `GET runtime/failures?page=` or `?operation=` opens one failing route. `GET runtime/own?days=` (1 to 30): errors inside dashapp's own portals. |
 | `GET packages`, `POST packages/refresh`, `POST packages/import`, `POST packages/check` | Grades (major, minor, patch, up to date, internal, unknown) and packages projects declare differently; asking the registries; a project's manifest `{project, text}`. |
 | `GET verifications`, `POST verifications/{id}/decide` | Exception requests (members: their own); decided once, never by the person who asked. |
 | `GET environments`, `POST environments/names`, `POST environments/server` | Keys by service and environment: set, missing or not used; adding names; comparing with this server's keys file. |
 | `GET server?days=`, `GET database?name=` | The machine now and over 1, 7 or 30 days, with advice; health, sizes and collections of the database. |
 | `GET/POST/DELETE table-token`, `GET /api/tech/table/{org}/{module}?token=` | A personal token (stored hashed, shown once) that reads a module's records as its owner. |
 | `GET secrets`, `POST secrets/{id}/reveal` | The server's keys (Server keys page): name, service, file, fingerprint; the value only on reveal. Platform admins only. |
+| `GET/POST secrets/unlock`, `POST secrets/unlock/code` | Whether a key needs a code first, and until when it is open for you; a code by email; opening, or switching the lock. |
 
 Settings live in `tech_settings` (one document per organization) and tokens in `tech_table_tokens`.
 
@@ -189,7 +245,9 @@ Besides the engine's record tools: `status_page`, `publish_status_page` (confirm
 `complete_deletion_request` (confirmed), `sign_in_log`, `sign_in_details`, `sign_in_exceptions`,
 `decide_sign_in_exception` (confirmed), `problem_reports_summary`, `problem_report`, `move_problem_report`,
 `create_incident_from_report`, `create_issue_from_report`, `dns_seen`, `check_dns`, `find_dns_records`,
-`write_down_dns_records`, `api_keys`, `create_api_key` and `revoke_api_key` (both
+`write_down_dns_records`, `status_subscribers`, `remove_status_subscriber`, `deletion_page`,
+`publish_deletion_page`, `apps_in_stores`, `app_in_stores`, `add_app_build`, `check_app_release`,
+`record_app_release`, `move_app_release`, `draft_release_notes`, `email_release_notes` (those that change something are confirmed), `api_keys`, `create_api_key` and `revoke_api_key` (both
 confirmed). Each asks for the same rights as its page.
 
 ## Server keys
@@ -200,6 +258,9 @@ organization owners and admins get 403. `deploy.sh` rewrites them on every deplo
 (mode 400, owned by the container's user), mounted read-only at `TECH_SECRETS_FILE`. Values are read from that file
 only when revealed and are never stored in the database; each reveal is logged in `_secret_reveals` and shown on the
 page. Fingerprints (the first 12 hex characters of the value's SHA-256) let you match a key against a backup.
+
+"A code before every key" (off at first) asks for a code from an email before a reveal and then stays open for that admin
+for 15 minutes. Switching it on or off needs a code too, so it cannot be on while the emails do not arrive.
 
 ## Payments
 

@@ -14,6 +14,8 @@ export type PlannerSettings = {
   minScore: number;
   times: Slot[];
   labels: string[];
+  /** A label's colour, like `#1565c0`; one without has the plain look. */
+  labelColors: Record<string, string>;
   hashtagGroups: TagGroup[];
   goals: Record<string, number>;
   voice: string;
@@ -57,6 +59,8 @@ export type Compose = {
   media_urls: string[];
   formats: Record<string, string>;
   first_comment: string;
+  alt_text: string;
+  collaborators: string[];
   link: string;
   campaign: string;
   labels: string[];

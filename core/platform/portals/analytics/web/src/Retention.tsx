@@ -13,6 +13,7 @@ import Typography from '@mui/material/Typography';
 import { useState } from 'react';
 import { analyticsApi, type RetentionAnswer } from './api.ts';
 import { formatFigure } from './format.ts';
+import { WithImage } from './PageChart.tsx';
 import { PeriodBar, usePeriod } from './Period.tsx';
 import { Loaded, Truncated } from './Shared.tsx';
 
@@ -49,7 +50,7 @@ export function Retention({ title }: Readonly<{ title: string }>) {
               {d.retention.rows.length === 0 ? (
                 <Typography variant="body2" color="text.secondary">Nobody started in this period.</Typography>
               ) : (
-                <ScrollBox label="Cohorts">
+                <WithImage name="Cohorts" part="table"><ScrollBox label="Cohorts">
                   <Table size="small" aria-label="Cohorts">
                     <TableHead>
                       <TableRow>
@@ -75,7 +76,7 @@ export function Retention({ title }: Readonly<{ title: string }>) {
                       </TableRow>
                     </TableBody>
                   </Table>
-                </ScrollBox>
+                </ScrollBox></WithImage>
               )}
             </Card>
           </Stack>

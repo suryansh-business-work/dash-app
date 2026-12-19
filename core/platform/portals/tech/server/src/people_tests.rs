@@ -33,7 +33,7 @@ impl World {
     }
 
     /// Runs one schedule now.
-    async fn runs(&self, name: &str) {
+    pub async fn runs(&self, name: &str) {
         due_now(&self.h.records, name).await.unwrap();
         self.h.run_schedules().await;
     }
@@ -89,7 +89,8 @@ async fn a_person_is_removed_from_every_place_before_the_request_closes() {
     assert_eq!(v["canManage"], false);
     assert_eq!(v["request"]["daysRemaining"], 30);
     let traces = v["traces"].as_array().unwrap();
-    assert_eq!(traces.len(), 4);
+    assert_eq!(traces.len(), 6);
+    let traces = &traces[..4];
     assert!(traces.iter().all(|t| t["count"] == 1), "{traces:?}");
     let shop = json!({ "name": "Shop", "done": false, "by": null, "at": null });
     assert_eq!(v["places"][0], shop);

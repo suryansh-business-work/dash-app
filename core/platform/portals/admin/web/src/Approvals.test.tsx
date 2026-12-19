@@ -136,6 +136,66 @@ describe('Approvals, asking and taking back', () => {
   });
 });
 
+describe('Approvals, changes of access', () => {
+  const asked = { title: 'Remove Ravi', type: 'access', status: 'pending', requestedBy: 'hr@acme.com', sourcePortal: 'hr', subjectName: 'Ravi', subjectEmail: 'ravi@acme.com', accessAction: 'remove', dueDate: '2027-01-03' };
+  const DECIDE = `POST ${ADMIN}/approvals/c1/decide`;
+  const open = async (values: Record<string, unknown>, session = owner, more = {}) => {
+    const approval = record(values, { id: 'c1', version: 4 });
+    const api = mockApi({ [`GET ${M}/approvals`]: pageOf([approval]), [DECIDE]: approval, ...more });
+    const shown = page(session);
+    await userEvent.click(await screen.findByRole('row', { name: `Open ${String(values.title)}` }));
+    return { api, dialog: within(screen.getByRole('dialog')), close: shown.unmount };
+  };
+
+  it('says what approving does, and when', async () => {
+    const later = await open(asked);
+    expect(later.dialog.getByText('Remove')).toBeInTheDocument();
+    expect(later.dialog.getByText(/^When you approve it, their access changes on .*2027/)).toBeInTheDocument();
+    expect(later.dialog.queryByText('Due')).not.toBeInTheDocument();
+    await userEvent.click(later.dialog.getByRole('button', { name: 'Approve request' }));
+    await waitFor(() => expect(later.api.to(DECIDE)).toHaveLength(1));
+    later.close();
+    const now = await open({ ...asked, title: 'Invite Ravi', accessAction: 'invite', accessRole: 'member', accessPortals: ['crm', 'hr'], dueDate: undefined });
+    for (const text of ['Invite', 'Member', 'CRM, HR', 'As soon as it is approved', 'When you approve it, their access changes right away.']) {
+      expect(now.dialog.getByText(text)).toBeInTheDocument();
+    }
+  });
+
+  it('lets nobody decide about their own access', async () => {
+    const { dialog } = await open({ ...asked, subjectEmail: 'Owner@acme.com' });
+    expect(dialog.getByText('This request is about your own access. Another owner or admin has to decide it.')).toBeInTheDocument();
+    expect(dialog.queryByRole('button', { name: 'Approve request' })).not.toBeInTheDocument();
+  });
+
+  it.each([
+    ['planned', undefined, /^Their access changes in a few minutes\.$/],
+    ['asked', undefined, /^Their access is being changed\.$/],
+    ['done', 'It was so already.', /^Their access was changed\. It was so already\.$/],
+    ['refused', 'The organization needs at least one owner.', /^Their access was not changed\. The organization needs/],
+    ['cancelled', 'Stays after all', /^This change was taken back\..*Stays after all$/],
+  ])('shows what became of it: %s', async (accessStatus, accessAnswer, says) => {
+    const { dialog } = await open({ ...asked, status: 'approved', accessStatus, accessAnswer, dueDate: undefined }, member);
+    expect(dialog.getByText(says)).toBeInTheDocument();
+    expect(dialog.queryByRole('button', { name: 'Take this change back' })).not.toBeInTheDocument();
+  });
+
+  it('takes a planned change back, with a reason', async () => {
+    const BACK = `POST ${ADMIN}/approvals/c1/cancel-access`;
+    const { api, dialog } = await open({ ...asked, status: 'approved', accessStatus: 'planned' }, owner, { [BACK]: record(asked, { id: 'c1' }) });
+    expect(dialog.getByText(/^Their access changes on .*2027/)).toBeInTheDocument();
+    await userEvent.click(dialog.getByRole('button', { name: 'Take this change back' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Take this change back' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Take it back' }));
+    expect(api.to(BACK)).toHaveLength(0);
+    await userEvent.type(screen.getByLabelText(/Reason/), 'Stays after all');
+    await userEvent.click(screen.getByRole('button', { name: 'Take it back' }));
+    expect(await screen.findByText('Change taken back.')).toBeInTheDocument();
+    expect(api.to(BACK)[0]?.body).toEqual({ reason: 'Stays after all' });
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+  });
+});
+
 describe('Approvals, more cases', () => {
   const reviewed = record(
     {

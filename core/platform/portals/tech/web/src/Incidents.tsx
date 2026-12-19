@@ -1,6 +1,6 @@
 /** Incidents: one incident's updates, newest first, the form that posts the next one, and all the records. */
 import {
-  Card, formatDateTime, FormDialog, FormSelect, FormText, listQuery, moduleApi, type PortalRecord, type RecordPage, SectionHeader, useConfirm, usePortal, useSchemaForm, withQuery,
+  canManage, Card, formatDateTime, FormDialog, FormSelect, FormText, listQuery, moduleApi, PanelSection, type PortalRecord, type RecordPage, SectionHeader, useConfirm, usePortal, useSchemaForm, withQuery,
 } from '@dashapp/platform-ui';
 import Alert from '@mui/material/Alert';
 import Box from '@mui/material/Box';
@@ -10,15 +10,15 @@ import Stack from '@mui/material/Stack';
 import TextField from '@mui/material/TextField';
 import Typography from '@mui/material/Typography';
 import { useState } from 'react';
-import { postUpdate, removeUpdate, rewordUpdate, str, timelinePath, type Timeline, type Update } from './api.ts';
-import { EmbeddedModule, Empty, Loaded, Status, useAct } from './common.tsx';
+import { incidentMailsPath, postUpdate, removeUpdate, rewordUpdate, str, timelinePath, type Mail, type Timeline, type Update } from './api.ts';
+import { EmbeddedModule, Empty, Loaded, Mails, Status, useAct } from './common.tsx';
 import { INCIDENT_STEPS, updateSchema } from './schemas.ts';
 
 const LIVE = ['incidents'];
 const RECENT = listQuery({ sort: { field: 'startedAt', dir: 'desc' }, page: 1, pageSize: 50 });
 
 export function Incidents({ title }: Readonly<{ title: string }>) {
-  const { org } = usePortal();
+  const { org, session } = usePortal();
   const [picked, setPicked] = useState('');
   return (
     <Stack spacing={2}>
@@ -34,6 +34,13 @@ export function Incidents({ title }: Readonly<{ title: string }>) {
                   {items.map((i) => <MenuItem key={i.id} value={i.id}>{str(i.values.title)}</MenuItem>)}
                 </TextField>
                 <Loaded<Timeline> key={current.id} path={timelinePath(org.slug, current.id)} live={LIVE}>{(t, reload) => <Updates timeline={t} reload={reload} />}</Loaded>
+                {canManage(session, org) && (
+                  <PanelSection title="Emails about it">
+                    <Loaded<{ items: Mail[] }> key={current.id} path={incidentMailsPath(org.slug, current.id)} live={LIVE}>
+                      {({ items: mails }) => <Mails mails={mails} empty="No email went out. They go to the confirmed addresses of the status page, for incidents that are on it." />}
+                    </Loaded>
+                  </PanelSection>
+                )}
               </Stack>
             </Card>
           );

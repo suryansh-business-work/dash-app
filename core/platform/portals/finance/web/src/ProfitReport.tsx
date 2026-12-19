@@ -5,6 +5,7 @@ import Button from '@mui/material/Button';
 import Stack from '@mui/material/Stack';
 import { useState } from 'react';
 import { str, type ProfitEntry, type ProfitResult, type ProfitTotals } from './api.ts';
+import { useManager } from './common.tsx';
 import { mailScenario, profitPdf } from './desk.ts';
 
 const MAIL = y.object({ to: y.string().required('Choose who gets it.'), note: rules.text(1000) });
@@ -22,6 +23,7 @@ export function ProfitReport({ name, entries, notes, answer, saved }: Readonly<{
   name: string; entries: ProfitEntry[]; notes: string; answer: { results: ProfitResult[]; totals: ProfitTotals }; saved: PortalRecord | null;
 }>) {
   const { org } = usePortal();
+  const manager = useManager();
   const [busy, setBusy] = useState(false);
   const [mailing, setMailing] = useState(false);
   const save = async () => {
@@ -38,7 +40,7 @@ export function ProfitReport({ name, entries, notes, answer, saved }: Readonly<{
     <Card title="Report" action={(
       <Stack direction="row" useFlexGap spacing={1} sx={{ flexWrap: 'wrap' }}>
         <Button size="small" color="inherit" loading={busy} onClick={() => void save()}>Download PDF</Button>
-        {saved && <Button size="small" color="inherit" onClick={() => setMailing(true)}>Email it</Button>}
+        {saved && manager && <Button size="small" color="inherit" onClick={() => setMailing(true)}>Email it</Button>}
       </Stack>
     )}>
       <Box sx={{ display: 'grid', gap: 2, gridTemplateColumns: { xs: 'minmax(0, 1fr)', md: 'repeat(2, minmax(0, 1fr))' } }}>

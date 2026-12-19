@@ -38,6 +38,7 @@ const PAGE: PublicLoginPage = {
   name: 'Acme', heading: 'Welcome <b>back</b>', text: 'Use your work email.', imageUrl: '/api/login-pages/acme/image?v=1', imageDarkUrl: null, imageAlt: 'Our workshop', imageSide: 'left',
   panelTitle: 'Made by <i>hand</i>', panelText: 'Since 1990.',
   brandColor: '#ffd400', logoUrl: '/api/login-pages/acme/logo?v=1.1', support: 'mailto:help@acme.com', showSignUp: true,
+  termsUrl: 'https://acme.com/terms', privacyUrl: 'https://acme.com/privacy?a=1&b=2',
 };
 
 /** Every input has a label of its own, and what describes it exists. */
@@ -81,6 +82,9 @@ test("an organization's page shows its texts (as text), image, logo, contact and
   assert.match(page, /src="\/api\/login-pages\/acme\/logo\?v=1\.1" alt="Acme"/);
   assert.match(page, /href="mailto:help@acme\.com"/);
   assert.match(page, /href="\/login\/acme\/signup"/);
+  assert.match(page, /<nav[^>]*aria-label="Legal"/);
+  assert.match(page, /href="https:\/\/acme\.com\/terms"[^>]*>Terms</);
+  assert.match(page, /href="https:\/\/acme\.com\/privacy\?a=1&amp;b=2"[^>]*>Privacy</);
   assert.match(page, /href="\/login\/acme\/forgot"/);
   assert.match(page, /Made by &lt;i&gt;hand&lt;\/i&gt;.*Since 1990\./s, 'the words on the panel');
   const signUp = await html('/src/pages/SignUp.tsx', 'SignUpPage', { base: '/login/acme', page: PAGE });
@@ -88,7 +92,8 @@ test("an organization's page shows its texts (as text), image, logo, contact and
 });
 
 test('without its own texts and pictures the page names the organization, and can hide sign-up', async () => {
-  const page = await html('/src/pages/SignIn.tsx', 'SignInPage', { base: '/login/acme', page: { ...PAGE, heading: '', text: '', imageUrl: null, logoUrl: null, support: '', showSignUp: false } });
+  const page = await html('/src/pages/SignIn.tsx', 'SignInPage', { base: '/login/acme', page: { ...PAGE, heading: '', text: '', imageUrl: null, logoUrl: null, support: '', showSignUp: false, termsUrl: '', privacyUrl: '' } });
+  assert.doesNotMatch(page, /aria-label="Legal"|Terms|Privacy/);
   assert.match(page, /<h1[^>]*>Sign in to Acme<\/h1>/);
   assert.doesNotMatch(page, /<img|Create an account/);
   assert.match(page, /Need help\? Ask an administrator of Acme/);
@@ -149,7 +154,7 @@ test('the page for a missing second step says who asks for it, and lets people l
 });
 
 test('the preview follows the form, with what is not valid yet left out', () => {
-  const view = { org: { slug: 'acme', name: 'Acme', logoUrl: '/org-logo' }, settings: { ...DEFAULT_SETTINGS, support: 'mailto:old@acme.com' }, imageUrl: '/saved', imageDarkUrl: null, logoUrl: '/own-logo' };
+  const view = { org: { slug: 'acme', name: 'Acme', logoUrl: '/org-logo', termsUrl: 'https://acme.com/terms', privacyUrl: '' }, settings: { ...DEFAULT_SETTINGS, support: 'mailto:old@acme.com' }, imageUrl: '/saved', imageDarkUrl: null, logoUrl: '/own-logo' };
   const values = toForm(view.settings);
   assert.equal(values.support, 'old@acme.com', 'people edit an address, not a mailto: link');
   const same = previewOf(view, values, {});

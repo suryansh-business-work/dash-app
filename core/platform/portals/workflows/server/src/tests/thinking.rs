@@ -3,7 +3,7 @@
 use super::*;
 
 /// Runs a workflow while AI answers each question in turn.
-async fn with_ai(w: &World, run: &str, answers: &[Result<&str, &str>]) -> Value {
+pub async fn with_ai(w: &World, run: &str, answers: &[Result<&str, &str>]) -> Value {
     let reply = async {
         for a in answers {
             w.h.ai_reply("acme", *a, 40).await;
@@ -13,7 +13,7 @@ async fn with_ai(w: &World, run: &str, answers: &[Result<&str, &str>]) -> Value 
     w.after(run).await
 }
 
-async fn start(w: &World, d: &Drawing) -> String {
+pub async fn start(w: &World, d: &Drawing) -> String {
     let id = w.live("Think", d).await;
     w.run(CEO, &id, json!({})).await
 }

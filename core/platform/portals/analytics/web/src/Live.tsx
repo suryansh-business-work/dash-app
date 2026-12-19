@@ -1,4 +1,4 @@
-import { Card, ScrollBox, SectionHeader, Stat, TrendChart, usePolling, usePortal, useApi } from '@dashapp/platform-ui';
+import { Card, ScrollBox, SectionHeader, Stat, usePolling, usePortal, useApi } from '@dashapp/platform-ui';
 import Box from '@mui/material/Box';
 import Button from '@mui/material/Button';
 import Stack from '@mui/material/Stack';
@@ -10,6 +10,7 @@ import Typography from '@mui/material/Typography';
 import { useState } from 'react';
 import { analyticsApi, type LiveAnswer } from './api.ts';
 import { describeEvent, originLabel, personLabel, when } from './format.ts';
+import { PageChart } from './PageChart.tsx';
 import { CountList, grid, halves, Loaded, Truncated } from './Shared.tsx';
 
 const REFRESH_MS = 10_000;
@@ -40,7 +41,7 @@ export function Live({ title }: Readonly<{ title: string }>) {
               <Stat label="Signed in" value={d.signedIn.toLocaleString()} />
               <Stat label="Open visits" value={d.sessions.toLocaleString()} />
             </Box>
-            <TrendChart title="People per minute" description="The last half hour" type="bar" axis="category" labels={minutes(d.perMinute.length)} series={[{ key: 'people', label: 'People', data: d.perMinute }]} />
+            <PageChart title="People per minute" description="The last half hour" type="bar" axis="category" labels={minutes(d.perMinute.length)} series={[{ key: 'people', label: 'People', data: d.perMinute }]} />
             <Box sx={halves}>
               <CountList title="Pages open now" counts={d.screens} empty={NOBODY} />
               <CountList title="Where they came from" counts={d.channels} empty={NOBODY} label={(k) => originLabel('channel', k)} />

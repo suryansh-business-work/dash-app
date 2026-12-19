@@ -40,6 +40,11 @@ export const palettes: Readonly<Record<Mode, Palette>> = {
   },
 };
 
+// The palette a theme was made with, so `paletteOf` also answers for an organization's own colours.
+declare module '@mui/material/styles' {
+  interface Theme { dash?: Palette }
+}
+
 const kebab = (key: string) => key.replace(/[A-Z]/g, (c) => `-${c.toLowerCase()}`);
 
 /** Phones, and tablets that are used with a finger. */
@@ -85,10 +90,10 @@ const SIZES = {
 } as const;
 
 /** `--dash-<token>` for every colour of a mode and the frame's sizes: CssBaseline puts the active set on `:root`. */
-export function cssVariables(mode: Mode, density: Density = 'comfortable'): Record<string, string> {
+export function cssVariables(mode: Mode, density: Density = 'comfortable', palette: Palette = palettes[mode]): Record<string, string> {
   const { header, nav, navIcons, section, page } = SIZES[density];
   return {
-    ...Object.fromEntries(Object.entries(palettes[mode]).map(([k, v]) => [`--dash-${kebab(k)}`, v])),
+    ...Object.fromEntries(Object.entries(palette).map(([k, v]) => [`--dash-${kebab(k)}`, v])),
     '--dash-header': header, '--dash-nav': nav, '--dash-nav-icons': navIcons, '--dash-section': section, '--dash-page-padding': page,
   };
 }
@@ -99,7 +104,7 @@ type FrameTokens = { readonly header: string; readonly nav: string; readonly nav
 /**
  * Semantic tokens for `sx` and styles. Colours are CSS variables (`var(--dash-card)`), so one value follows the
  * active light or dark mode; never pass them to code that needs a concrete colour (Chart.js, canvas, MUI's
- * `alpha()`): use `palettes[theme.palette.mode]` there. The frame's sizes follow the density the same way: the header's
+ * `alpha()`): use `paletteOf(theme)` there. The frame's sizes follow the density the same way: the header's
  * height, the menu's widths, the room between a page's sections and around the page.
  */
 export const tokens: ColorTokens & FrameTokens & { radius: number; font: string; mono: string } = {
@@ -113,23 +118,22 @@ export const tokens: ColorTokens & FrameTokens & { radius: number; font: string;
 /** `sx` of text that only screen readers get. */
 export const hiddenText = { position: 'absolute', width: '1px', height: '1px', overflow: 'hidden', clip: 'rect(0 0 0 0)', whiteSpace: 'nowrap' } as const;
 
-/** The concrete colours of the theme's mode. */
+/** The concrete colours of the theme: the mode's, or the open organization's own. */
 export function paletteOf(theme: Theme): Palette {
-  return palettes[theme.palette.mode === 'dark' ? 'dark' : 'light'];
+  return theme.dash ?? palettes[theme.palette.mode === 'dark' ? 'dark' : 'light'];
 }
 
 /**
  * The theme of one mode and density, with thin borders, 4px corners and no shadows. Components leave sizes to it:
  * a `size="small"` button is the smaller button of the density, and on touch screens every button, menu item and input
- * is at least 44px high in both densities.
+ * is at least 44px high in both densities. `p`: the colours, for an organization with its own (`brandPalette`).
  */
-export function makeTheme(mode: Mode, density: Density = 'comfortable'): Theme {
-  const p = palettes[mode];
+export function makeTheme(mode: Mode, density: Density = 'comfortable', p: Palette = palettes[mode]): Theme {
   const d = SIZES[density];
   const comfortable = density === 'comfortable';
   const dense = { defaultProps: { dense: d.dense } };
   const square = (size: number) => ({ minWidth: size, minHeight: size });
-  return createTheme({
+  const made = createTheme({
     palette: {
       mode, contrastThreshold: 4.5,
       primary: { main: p.accent, dark: p.accentText, contrastText: p.onAccent },
@@ -164,7 +168,7 @@ export function makeTheme(mode: Mode, density: Density = 'comfortable'): Theme {
     components: {
       MuiCssBaseline: {
         styleOverrides: {
-          ':root': { ...cssVariables(mode, density), '@media (max-width: 599.95px)': { '--dash-header': d.headerPhone } },
+          ':root': { ...cssVariables(mode, density, p), '@media (max-width: 599.95px)': { '--dash-header': d.headerPhone } },
           html: { colorScheme: mode },
           body: { backgroundColor: p.page },
           '*': { scrollbarWidth: 'thin', scrollbarColor: `${p.borderStrong} transparent` },
@@ -293,6 +297,7 @@ export function makeTheme(mode: Mode, density: Density = 'comfortable'): Theme {
       MuiDialogActions: { styleOverrides: { root: { padding: d.dialogActions } } },
     },
   });
+  return Object.assign(made, { dash: p });
 }
 
 /** The ready themes, by density and mode. */

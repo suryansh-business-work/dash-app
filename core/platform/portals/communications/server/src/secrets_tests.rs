@@ -8,6 +8,7 @@ use axum::body::{Body, to_bytes};
 use axum::http::{Method, StatusCode};
 use mongodb::bson::{Bson, DateTime, Document, doc};
 use portal_engine::events::Envelope;
+use portal_engine::testing::sso;
 use serde_json::{Value, json};
 
 const CODE: &str = "482913";
@@ -317,6 +318,324 @@ async fn gift_cards_signing_links_and_marked_messages_are_hidden_too() {
         shop.contains(&json!([false, "About order-placed", "queued"])),
         "{shop:?}"
     );
+    w.h.drop().await;
+}
+
+#[tokio::test]
+async fn a_payslip_of_hr_goes_out_once_with_its_file_and_nobody_reads_it_here() {
+    let (w, _, _) = world().await;
+    let file = format!(
+        "{}/api/mail-files/{}",
+        portal_engine::config::portal_url("hr"),
+        "k".repeat(32)
+    );
+    let mail = json!({
+        "status": "queued", "channel": "email", "kind": "payslip", "category": "transactional", "email": "asha@example.com",
+        "subject": "Payslip for June", "body": "<p>You earned 4,711.</p>", "attachments": file, "secret": true,
+    });
+    for _ in 0..2 {
+        w.hear_from("hr.mails.created", "p1", mail.clone()).await;
+    }
+    // Signing in is asked for by its category; a letter without a file has none.
+    let mut code = mail.clone();
+    code["category"] = json!("authentication");
+    code["attachments"] = Value::Null;
+    w.hear_from("hr.mails.created", "p2", code).await;
+    let mut draft = mail.clone();
+    draft["status"] = json!("failed");
+    w.hear_from("hr.mails.created", "p3", draft).await;
+
+    let all = w.messages().await;
+    assert_eq!(all.len(), 2);
+    let m = all
+        .iter()
+        .find(|m| m["source"] == "hr.mails:p1")
+        .expect("the payslip");
+    let (mid, v) = (id(m), &m["values"]);
+    assert_eq!(
+        json!([
+            v["status"],
+            v["category"],
+            v["recipient"],
+            v["secret"],
+            v["body"],
+            v["attachments"],
+            v["origin"]
+        ]),
+        json!([
+            "sending",
+            "transactional",
+            "asha@example.com",
+            true,
+            null,
+            null,
+            "automation"
+        ])
+    );
+    let mut seen = w.stored().await;
+    for path in [
+        "/m/messages".to_owned(),
+        "/logs/messages?f.channel=email".to_owned(),
+        format!("/messages/{mid}/delivery"),
+    ] {
+        seen.push_str(&w.get(&path).await.1.to_string());
+    }
+    let mut mcp = w.h.mcp().await;
+    for (tool, args) in [
+        (
+            "get_record",
+            json!({ "org": ORG, "module": "messages", "id": mid }),
+        ),
+        (
+            "search_message_log",
+            json!({ "org": ORG, "log": "messages" }),
+        ),
+    ] {
+        seen.push_str(&mcp.call(tool, args).await.unwrap().to_string());
+    }
+    for hidden in ["4,711", "Payslip for June", "mail-files"] {
+        assert!(!seen.contains(hidden), "{hidden} in {seen}");
+    }
+
+    // Integrations gets it whole, once, and HR hears about it by its own source.
+    w.echo().await;
+    let handed = w.handed().await;
+    let of = |source: &str| -> Vec<&Envelope> {
+        handed
+            .iter()
+            .filter(|e| e.data["source"] == source)
+            .collect()
+    };
+    assert_eq!((of("hr.mails:p1").len(), of("hr.mails:p2").len()), (1, 1));
+    let sent = &of("hr.mails:p1")[0].data["values"];
+    assert_eq!(
+        json!([
+            sent["status"],
+            sent["subject"],
+            sent["body"],
+            sent["attachments"],
+            sent["template"]
+        ]),
+        json!([
+            "queued",
+            "Payslip for June",
+            "<p>You earned 4,711.</p>",
+            file,
+            null
+        ])
+    );
+    // Again while it is sent, and after it arrived: nothing goes twice and nothing is taken back.
+    w.hear_from("hr.mails.created", "p1", mail.clone()).await;
+    w.answer("messages", &mid, 1, json!({ "status": "delivered" }))
+        .await;
+    w.hear_from("hr.mails.created", "p1", mail).await;
+    let told = w.out("communications.messages.updated").await;
+    assert!(
+        told.iter().any(|e| e.data["source"] == "hr.mails:p1" && e.data["values"]["status"] == "delivered"),
+        "HR hears that it arrived"
+    );
+    w.echo().await;
+    assert_eq!(w.handed().await.len(), 2);
+    assert!(w.docs(TEXTS).await.is_empty());
+    assert_eq!(w.message(&mid).await["status"], "delivered");
+    assert!(!w.stored().await.contains("mail-files"));
+
+    // Another organization sees none of it.
+    let none = serde_json::Map::new();
+    let other = w.h.records.all("globex", "messages", &none).await;
+    assert!(other.unwrap().is_empty());
+    let outsider = sso("x@other.com", false);
+    let path = format!("/api/o/{ORG}/m/messages/{mid}");
+    let (s, _) = w.h.call(Method::GET, &path, None, Some(&outsider)).await;
+    assert_eq!(s, StatusCode::FORBIDDEN);
+    w.h.drop().await;
+}
+
+#[tokio::test]
+async fn letters_of_tech_go_out_once_and_only_from_tech() {
+    let (w, _, _) = world().await;
+    let mail = |kind: &str, category: &str, subject: &str, body: &str| {
+        json!({
+            "status": "queued", "channel": "email", "kind": kind, "category": category, "email": "asha@example.com",
+            "subject": subject, "body": body, "attachments": null, "secret": true,
+        })
+    };
+    let letters = [
+        ("t1", "code", "authentication", "Your code", BODY),
+        (
+            "t2",
+            "status-confirm",
+            "transactional",
+            "Confirm it",
+            "<a href=\"https://x.test/s/482913\">Confirm</a>",
+        ),
+        (
+            "t3",
+            "status-incident",
+            "transactional",
+            "Payments: solved",
+            "<p>Case 482913</p>",
+        ),
+        (
+            "t4",
+            "release-notes",
+            "transactional",
+            "What is new in Shop",
+            "<p>Build 482913</p>",
+        ),
+    ];
+    for _ in 0..2 {
+        for (id, kind, category, subject, body) in letters {
+            let values = mail(kind, category, subject, body);
+            w.hear_from("tech.mails.created", id, values).await;
+        }
+    }
+    // The same event from somebody else is nothing.
+    let values = mail("code", "authentication", "Your code", BODY);
+    let data = json!({ "id": "t5", "title": "x", "values": values, "changed": [], "source": null });
+    let forged = Envelope::new("tech.mails.created", "crm", ORG, "a@events", 0, data);
+    w.h.send(forged).await;
+
+    let all = w.messages().await;
+    assert_eq!(all.len(), 4);
+    for m in &all {
+        let v = &m["values"];
+        assert_eq!(
+            json!([v["status"], v["secret"], v["body"], v["origin"]]),
+            json!(["sending", true, null, "automation"])
+        );
+    }
+    let by = |source: &str| all.iter().find(|m| m["source"] == source).unwrap();
+    assert_eq!(by("tech.mails:t1")["values"]["category"], "authentication");
+    assert_eq!(by("tech.mails:t4")["values"]["category"], "transactional");
+    let log = w.get("/logs/messages?f.channel=email").await.1.to_string();
+    for hidden in [CODE, "Payments: solved"] {
+        assert!(!log.contains(hidden) && !w.stored().await.contains(hidden));
+    }
+    w.echo().await;
+    let mut handed: Vec<String> = w
+        .handed()
+        .await
+        .iter()
+        .map(|e| e.data["values"]["body"].to_string())
+        .collect();
+    handed.retain(|b| b.contains(CODE));
+    assert_eq!(handed.len(), 4, "Integrations gets each once, whole");
+    w.h.drop().await;
+}
+
+#[tokio::test]
+async fn the_rules_hold_for_letters_of_tech_too() {
+    let (w, _, _) = world().await;
+    let pause = json!({ "version": 0, "rules": { "paused": true } });
+    let (s, r) = w
+        .boss(Method::PUT, "/sending-rules/email", Some(pause))
+        .await;
+    assert_eq!(s, StatusCode::OK, "{r}");
+    for (id, category) in [("t1", "authentication"), ("t2", "transactional")] {
+        let values = json!({ "status": "queued", "email": "asha@example.com", "category": category,
+            "subject": "Your code", "body": BODY, "secret": true });
+        w.hear_from("tech.mails.created", id, values).await;
+    }
+    let all = w.messages().await;
+    let status = |source: &str| {
+        let m = all.iter().find(|m| m["source"] == source).unwrap();
+        m["values"]["status"].clone()
+    };
+    assert_eq!(status("tech.mails:t1"), "skipped", "a late code is no use");
+    assert_eq!(status("tech.mails:t2"), "held");
+    assert!(w.handed().await.is_empty() && !w.stored().await.contains(CODE));
+    w.h.drop().await;
+}
+
+#[tokio::test]
+async fn survey_codes_survey_copies_and_slack_alerts_go_out_once() {
+    let (w, _, _) = world().await;
+    let mail = |kind: &str, body: &str| json!({ "subject": "About your answers", "email": "asha@example.com", "kind": kind, "body": body, "status": "queued", "secret": kind == "code" });
+    let alert = json!({ "subject": "Visits fell", "channel": "slack", "to": "#growth", "body": "Visits fell by 40%", "status": "queued" });
+    let tell = async || {
+        w.hear_from("crm.survey-mails.created", "s1", mail("code", BODY))
+            .await;
+        w.hear_from(
+            "crm.survey-mails.created",
+            "s2",
+            mail("copy", "<p>You said yes.</p>"),
+        )
+        .await;
+        w.hear_from("analytics.alert-messages.created", "a1", alert.clone())
+            .await;
+    };
+    tell().await;
+    let mut other = alert.clone();
+    other["channel"] = json!("email");
+    w.hear_from("analytics.alert-messages.created", "a2", other)
+        .await;
+
+    let all = w.messages().await;
+    let of = |source: &str| all.iter().find(|m| m["source"] == source).unwrap();
+    let shown = |source: &str| {
+        let v = &of(source)["values"];
+        json!([
+            v["category"],
+            v["status"],
+            v["secret"],
+            v["body"],
+            v["recipient"]
+        ])
+    };
+    assert_eq!(all.len(), 2);
+    assert_eq!(
+        shown("crm.survey-mails:s1"),
+        json!(["authentication", "sending", true, null, "asha@example.com"])
+    );
+    assert_eq!(
+        shown("crm.survey-mails:s2"),
+        json!([
+            "transactional",
+            "queued",
+            false,
+            "<p>You said yes.</p>",
+            "asha@example.com"
+        ])
+    );
+    let slack = || async { w.get("/m/slack-messages").await.1["items"].clone() };
+    let posts = slack().await;
+    assert_eq!(posts.as_array().unwrap().len(), 1, "{posts}");
+    let v = &posts[0]["values"];
+    assert_eq!(
+        json!([
+            posts[0]["source"],
+            v["title"],
+            v["channel"],
+            v["text"],
+            v["origin"],
+            v["status"]
+        ]),
+        json!([
+            "analytics.alert-messages:a1",
+            "Visits fell",
+            "#growth",
+            "Visits fell by 40%",
+            "automation",
+            "queued"
+        ])
+    );
+
+    // Once they are out, the same events change nothing.
+    let copy = id(of("crm.survey-mails:s2"));
+    w.answer("messages", &copy, 1, json!({ "status": "sent" }))
+        .await;
+    w.answer(
+        "slack-messages",
+        &id(&posts[0]),
+        1,
+        json!({ "status": "sent" }),
+    )
+    .await;
+    tell().await;
+    assert_eq!(w.message(&copy).await["status"], "sent");
+    assert_eq!(slack().await[0]["values"]["status"], "sent");
+    assert_eq!(w.messages().await.len(), 2);
     w.h.drop().await;
 }
 

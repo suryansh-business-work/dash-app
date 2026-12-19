@@ -76,6 +76,8 @@ export type InboundAddress = {
   reports: boolean;
   /** It tells of payments, refunds and payouts instead. */
   payments?: boolean;
+  /** It tells of comments, chats and mentions of a social account. */
+  social?: boolean;
   automatic: boolean;
 };
 export const inboundAddress = (org: string, id: string, renew: boolean) => request<InboundAddress>(`${one(org, id)}/inbound`, { method: 'POST', body: { renew } });
@@ -94,6 +96,10 @@ export const readBalance = (org: string, id: string) => request<{ balance: { amo
 export const syncTemplates = (org: string, id: string) => request<{ count: number | null; busy: boolean }>(`${one(org, id)}/templates/sync`, { method: 'POST' });
 /** Reads the inbox now. `started`: it was the first time, which only says from when on mails are told. */
 export const readMail = (org: string, id: string) => request<{ told: number | null; busy: boolean; started: boolean }>(`${one(org, id)}/mail`, { method: 'POST' });
+/** Reads a social account now. */
+export const readSocial = (org: string, id: string) => request<{ told: number | null; busy: boolean }>(`${one(org, id)}/social`, { method: 'POST' });
+/** Asks Meta to post what happens on the account to the app's address. */
+export const subscribeSocial = (org: string, id: string) => request<{ fields: string[] }>(`${one(org, id)}/social/subscribe`, { method: 'POST' });
 /** Asks the provider about what is still "sent"; `news`: how many it had an answer for. */
 export const askStatus = (org: string, id: string) => request<{ asked: number; news: number }>(`${one(org, id)}/reconcile`, { method: 'POST' });
 

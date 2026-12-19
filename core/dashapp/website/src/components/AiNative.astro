@@ -1,0 +1,44 @@
+---
+// What AI-native means at DashApp: who does what in each of the three places, then agents at work. Home and /ai.
+import { AI_HREF, PILLARS } from '../data/ai';
+import AgentDemo from './AgentDemo.astro';
+import Icon from './Icon.astro';
+import SectionHead from './SectionHead.astro';
+
+interface Props { link?: boolean }
+const { link = true } = Astro.props;
+---
+<section class="section section--line" id="ai-native" aria-labelledby="ain-title">
+  <div class="container">
+    <SectionHead label="/ai-native" id="ain-title" title="Agents Do the Work. People Make the Calls." align="split"
+      lede="Agents take the repeatable work, from writing code to answering customers. A person owns each decision." />
+    <ul class="pillars reveal">
+      {PILLARS.map((p) => (
+        <li>
+          <div class="icon"><Icon name={p.icon} /></div>
+          <h3>{p.title}</h3>
+          <p class="muted">{p.body}</p>
+          <dl class="crew">
+            <div class="is-agent"><dt>Agents</dt><dd>{p.agent}</dd></div>
+            <div class="is-person"><dt>People</dt><dd>{p.person}</dd></div>
+          </dl>
+        </li>
+      ))}
+    </ul>
+    <AgentDemo />
+    {link && <p class="more reveal"><a class="btn btn--lg" href={AI_HREF} data-cta="home-ai">See how our agents work <span class="arrow" aria-hidden="true">→</span></a></p>}
+  </div>
+</section>
+
+<style lang="scss">
+  @use '../styles/abstracts/mixins' as *;
+  .pillars {
+    list-style: none; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 1px; margin-bottom: var(--space-8);
+    background: var(--color-border); border: 1px solid var(--color-border); border-radius: var(--radius-md); overflow: hidden;
+    @include down($bp-md) { grid-template-columns: minmax(0, 1fr); }
+    > li { display: flex; flex-direction: column; padding: clamp(1.25rem, 3vw, 2rem); background: var(--color-surface-page); }
+    h3 { font-size: var(--text-xl); letter-spacing: -0.03em; line-height: 1.15; margin-bottom: var(--space-3); }
+    .crew { margin-top: auto; padding-top: var(--space-4); }
+  }
+  .more { margin: var(--space-8) 0 0; text-align: center; }
+</style>

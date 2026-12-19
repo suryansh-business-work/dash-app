@@ -76,7 +76,7 @@ describe('Exits', () => {
     await userEvent.click(await screen.findByRole('option', { name: /Ravi Kumar/ }));
     await userEvent.click(form.getByRole('button', { name: 'Approve' }));
     expect(await screen.findByText('Asha Rao: Approved.', undefined, { timeout: 10_000 })).toBeInTheDocument();
-    expect(api.to(`POST ${HR}/exits/x1/stage`)[0]!.body).toEqual({ stage: 'approved', note: '', exitDate: '2026-12-31', eligibleForRehire: true, handOverTo: 'e2' });
+    expect(api.to(`POST ${HR}/exits/x1/stage`)[0]!.body).toEqual({ stage: 'approved', note: '', exitDate: '2026-12-31', eligibleForRehire: true, handOverTo: 'e2', removeAccess: true });
   }, 30_000);
 
   it('moves on, and asks why someone stays', async () => {

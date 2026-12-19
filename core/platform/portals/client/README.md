@@ -40,6 +40,57 @@ milestones and updates, confirm payments, plus the raw records under "Team recor
 | Report a payment | | yes | yes |
 | Create and change projects, milestones, updates, invoices; confirm payments | | | yes |
 
+## Partners
+
+A partner is whoever works with an organization from outside: a supplier, a seller, a host, an agency. The word, the
+kinds, the questions, the documents and the checks are settings of each organization in the **Admin** portal (Partner
+onboarding), which also reviews and decides. This portal holds what the person outside sees and sends
+(`server/src/partners/`, `web/src/partners/`).
+
+| Page | Who | What |
+| --- | --- | --- |
+| `/apply/{org}` | anybody, once the organization opened it | Confirm an email address with a code, fill in the form, attach files, follow the application, answer questions, withdraw, apply again after the wait |
+| `/partner`, `/partner/{org}/{partner}/…` | a person of an active partner, signed in with their DashApp account, when the organization lets partners in | Home, documents, requests and support, policies and answers, money |
+
+**The code.** Six digits by email, good for 15 minutes and 5 tries; 5 codes an hour for one address, 6 a minute for one
+caller. Only hashes are stored. The answer is the same for a known and an unknown address. The right code gives a key
+for a day (header `x-apply-key`) that opens the applications of that address at that organization, and nothing else.
+
+**Files.** At most 5 a request, 10 MB each, sent in pieces; the first bytes must fit the kind of file. A file belongs to
+its request: only that partner opens it here, and owners and admins of the organization from their review.
+
+**Requests.** One module, `partner-cases`, for four kinds: application, document, support and service (a partner that wants
+to be one of another kind too). A decided request cannot change; the person can withdraw one that waits. A document or a
+service waits once at a time, and 20 requests of a kind at most.
+
+**Safety.** Every read and write filters by organization and by partner. Somebody who is not a person of that partner gets
+the same 404 as for a partner that does not exist, also owners and admins. `server/src/tests/partners.rs` proves it for
+another partner and another organization.
+
+| Route | Does |
+| --- | --- |
+| `GET /api/apply/{org}` | The form |
+| `POST …/code`, `POST …/key` | Sends a code; gives a key for the right one |
+| `POST …/files` | A piece of a file |
+| `GET/POST …/mine`, `POST …/mine/reply`, `POST …/mine/withdraw` | The applications of that address |
+| `GET /api/partner` | The partners this person belongs to, over all organizations |
+| `GET /api/partner/{org}/{partner}` | Home: what waits, documents, newest requests, money in short |
+| `GET/POST …/cases`, `GET/POST …/cases/{id}`, `POST …/cases/{id}/withdraw`, `GET …/cases/{id}/files/{file}`, `POST …/files` | Requests |
+| `GET …/reading` | Published policies, and the answers for everyone by topic |
+| `GET …/money`, `GET …/statement?from=&to=` | Payments Finance told of, and the statement as a PDF |
+
+| Event | Use |
+| --- | --- |
+| `admin.partner-forms.snapshot`, `admin.partner-accounts.snapshot` (read) | `{ org, values }`: the settings, and a partner with its people |
+| `admin.partner-answers.created` (read) | A question, an answer or the decision |
+| `finance.payouts.*`, `finance.withdrawals.*` (read) | Money, matched by the payee's email with the people of the partner |
+| `legal.policies.*`, `support.faqs.*` (read) | Published policies; active answers for everyone |
+| `client.partner-cases.*` (sent) | A request came in or got new lines; Admin reads it |
+| `client.mails.created` (sent, secret) | A letter (code, received, question, decision) for Communications to send |
+
+Finance does not tell a balance, what may be withdrawn, the accounts of a payee, or commission and tax of a payment. The
+money page says so and shows none of them, and there is no withdrawal from here.
+
 ## API (`/api/o/{org}/client/…`)
 
 | Route | |

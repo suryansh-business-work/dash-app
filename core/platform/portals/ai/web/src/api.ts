@@ -348,6 +348,9 @@ export type Models = { rangeDays: number; totals: Totals; allTime: { calls: numb
 export type TestStep = { node: string; kind: string; exit: string | null; note: string; at?: string };
 export type TestRun = { status: string; steps: TestStep[]; vars: Record<string, string>; error: string | null };
 
+/** What people read where they upload pictures AI checks. */
+export type Notice = { shown: boolean; label: string; title: string; intro: string; points: string[]; footnote: string; close: string };
+
 export type MonitoringView = {
   id: string | null;
   version: number | null;
@@ -377,6 +380,7 @@ export const historyPath = (org: string, n: number, filters: Record<string, stri
 export const personPath = (org: string, email: string, n: number) => query(`${api(org)}/limits/person`, { email, days: n });
 export const subscriptionsPath = (org: string, n: number) => `${api(org)}/limits/subscriptions${days(n)}`;
 export const modelsPath = (org: string, n: number) => `${api(org)}/models${days(n)}`;
+export const noticePath = (org: string) => `${api(org)}/monitoring/notice`;
 export const monitoringPath = (org: string) => `${api(org)}/monitoring/settings`;
 /** Every record of a module the page needs at once (the module API's largest page). */
 export const listPath = (org: string, module: string) => `${moduleApi(org, module)}?pageSize=100`;

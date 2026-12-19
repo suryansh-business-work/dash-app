@@ -10,6 +10,7 @@ An audit trail of every change in every portal, the apps' telemetry and errors, 
 
 - `integrations.deliveries.created` / `.updated` (email, SMS, WhatsApp): a message log row, kept up to date with the delivery's status.
 - `<portal>.blocked-requests.created` from the rate limiter in every portal ("Rate limits" in `core/platform/README.md`): a blocked request, in the organization whose rules they are. Nobody writes one by hand.
+- When a message goes out, its cost is written on the log (`server/src/cost.rs`), from the prices in Settings: one for a channel, a calling code (the longest that fits wins) and a kind of WhatsApp message (`category`: `marketing`, `utility`, `authentication` or `service`, which Integrations puts on its deliveries), where the code counts before the kind. A kind that is only known with the delivery report finds its price then. A later price changes no older log; a WhatsApp message that fails after all costs nothing. Logs from before a price was set have no cost.
 - `finance.invoices.updated` to `paid`: a payment log row.
 - Communications: what became of a raised alert's message (its status, when it was sent, the error).
 
@@ -17,11 +18,11 @@ An audit trail of every change in every portal, the apps' telemetry and errors, 
 
 | Route | What it does |
 | --- | --- |
-| `GET monitoring?days=` or `?from=&to=` | Telemetry by level and day with the noisiest errors, delivery rates per channel, payment success, blocked requests per rule, events per portal, how often each enabled alert rule matched and told somebody, the period before, and the targets. At most 366 days. Any member. |
+| `GET monitoring?days=` or `?from=&to=` | Telemetry by level and day with the noisiest errors, delivery rates and cost per channel, payment success, blocked requests per rule, events per portal, how often each enabled alert rule matched and told somebody, the period before, and the targets. At most 366 days. Any member. |
 | `POST logs/{module}/search` | `telemetry`, `message-logs` or `payment-logs` by words (`q`), `filters` on any field, `sort`, `page` and `pageSize`. Answers `{ items, total, page, pageSize, at }`, and `totals` per status for payments. Any member. |
 | `POST logs/{module}/delete` | `{ ids }` (at most 1,000), or the words and filters of a search with its `at` as `before`: logs that came in later stay. Payments cannot be deleted. Owners and admins. |
 | `POST telemetry/import` | Load a logs file (the explorer's export, `{ dashapp_logs_export: 1, ... }`, or a plain list) into telemetry. Logs keep their `logId`, so the same file loads once; a file with one unreadable log is refused whole. Owners and admins. |
-| `GET log-settings`, `PUT log-settings` | Which levels are kept and for how many days (0 is for ever), how long message logs stay, and the targets of Monitoring. Members read; owners and admins save. |
+| `GET log-settings`, `PUT log-settings` | Which levels are kept and for how many days (0 is for ever), how long message logs stay, what messages cost (`messagePrices`), and the targets of Monitoring. Members read; owners and admins save. |
 | `GET log-keys`, `POST log-keys`, `DELETE log-keys/{id}` | The organization's API keys, at most 25. A key is shown once, when it is made; only its hash is kept. A key that sends may name the `sites` it works on. Owners and admins. |
 | `GET error-groups?status=&q=&app=&environment=&sort=&page=`, `GET error-groups/{id}` | Errors that are the same one: how often, first and last, how many people, releases, state; one with its stack, its last 30 days and its newest logs. Any member. |
 | `PUT error-groups/{id}` `{ status, note }`, `POST error-groups/{id}/bug` `{ title, severity, description }` | Resolve, ignore or open again; ask the Tests portal for a bug, once until it is resolved and comes back (409). Any member. |

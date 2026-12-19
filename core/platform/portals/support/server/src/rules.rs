@@ -692,6 +692,8 @@ pub struct TicketInput {
     pub category: Option<String>,
     pub priority: Option<String>,
     pub description: String,
+    /// The message with its formatting; the description is then its plain text.
+    pub description_html: Option<String>,
     pub assignee: String,
     pub attachments: Vec<Value>,
 }
@@ -706,6 +708,8 @@ pub fn check_ticket(t: &TicketInput) -> FieldErrors {
     }
     if t.description.trim().is_empty() {
         e.insert("description".into(), "Message is required".into());
+    } else if t.description.trim().chars().count() > 10_000 {
+        e.insert("description".into(), "Use at most 10000 characters".into());
     }
     if t.customer.trim().chars().count() > 120 {
         e.insert("customer".into(), "Use at most 120 characters".into());

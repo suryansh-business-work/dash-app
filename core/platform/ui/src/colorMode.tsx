@@ -10,7 +10,10 @@
 import CssBaseline from '@mui/material/CssBaseline';
 import { ThemeProvider } from '@mui/material/styles';
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
-import { allThemes, palettes, type Density, type Mode } from './theme.ts';
+import { WearBrand } from './brand/brand.ts';
+import { brandPalette } from './brand/palette.ts';
+import { allThemes, makeTheme, palettes, type Density, type Mode } from './theme.ts';
+import type { Brand } from './types.ts';
 
 export type ColorChoice = 'system' | Mode;
 
@@ -34,9 +37,11 @@ export function cookieValue(cookies: string, name: string): string | null {
   return null;
 }
 
+const savedChoice = (cookies: string, stored: string | null) => parseChoice(cookieValue(cookies, COOKIE)) ?? parseChoice(stored);
+
 /** The saved choice: the shared cookie first, then this host's storage, else System. */
 export function readChoice(cookies: string, stored: string | null): ColorChoice {
-  return parseChoice(cookieValue(cookies, COOKIE)) ?? parseChoice(stored) ?? 'system';
+  return savedChoice(cookies, stored) ?? 'system';
 }
 
 export function resolveMode(choice: ColorChoice, prefersDark: boolean): Mode {
@@ -105,12 +110,12 @@ export function saveDensity(density: Density): void {
 }
 
 /** Marks the page with the mode (data-theme, color-scheme, the browser's theme colour), as the website does. */
-export function applyMode(mode: Mode): void {
+export function applyMode(mode: Mode, page = palettes[mode].page): void {
   const root = document.documentElement;
   root.setAttribute('data-theme', mode);
   root.style.colorScheme = mode;
   for (const meta of document.querySelectorAll<HTMLMetaElement>('meta[name="theme-color"]')) {
-    meta.content = palettes[mode].page;
+    meta.content = page;
   }
 }
 
@@ -125,9 +130,14 @@ export function useColorMode(): ColorModeValue {
   return useContext(ColorModeContext);
 }
 
-/** The MUI theme of the saved choice (following the device while it is System) and density, with CssBaseline. */
+/**
+ * The MUI theme of the saved choice (following the device while it is System) and density, with CssBaseline. The open
+ * organization's brand (`useBrand`) puts its colours in, and its mode for people who chose none.
+ */
 export function ColorModeProvider({ children, initial }: Readonly<{ children: ReactNode; initial?: ColorChoice }>) {
-  const [choice, setState] = useState<ColorChoice>(() => initial ?? storedChoice());
+  const [saved, setState] = useState<ColorChoice | null>(() => initial ?? savedChoice(document.cookie, stored(STORAGE_KEY)));
+  const [brand, wear] = useState<Brand | null>(null);
+  const choice = saved ?? brand?.colorMode ?? 'system';
   const [density, setDensityState] = useState<Density>(storedDensity);
   const [dark, setDark] = useState(prefersDark);
   const mode = resolveMode(choice, dark);
@@ -140,7 +150,10 @@ export function ColorModeProvider({ children, initial }: Readonly<{ children: Re
     return () => query.removeEventListener?.('change', onChange);
   }, []);
 
-  useEffect(() => applyMode(mode), [mode]);
+  const own = useMemo(() => brand && brandPalette(brand, mode), [brand, mode]);
+  const theme = useMemo(() => (own ? makeTheme(mode, density, own) : allThemes[density][mode]), [own, mode, density]);
+
+  useEffect(() => applyMode(mode, own?.page), [mode, own]);
 
   const setChoice = useCallback((next: ColorChoice) => {
     saveChoice(next);
@@ -155,10 +168,12 @@ export function ColorModeProvider({ children, initial }: Readonly<{ children: Re
   const value = useMemo(() => ({ choice, mode, setChoice, density, setDensity }), [choice, mode, setChoice, density, setDensity]);
   return (
     <ColorModeContext.Provider value={value}>
-      <ThemeProvider theme={allThemes[density][mode]}>
-        <CssBaseline />
-        {children}
-      </ThemeProvider>
+      <WearBrand.Provider value={wear}>
+        <ThemeProvider theme={theme}>
+          <CssBaseline />
+          {children}
+        </ThemeProvider>
+      </WearBrand.Provider>
     </ColorModeContext.Provider>
   );
 }

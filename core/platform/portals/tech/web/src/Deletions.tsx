@@ -3,19 +3,22 @@
  * from, what Tech itself still knows about them, and every step so far.
  */
 import {
-  Card, DetailDrawer, formatDate, formatDateTime, FormDate, FormDialog, FormSelect, FormText, KeyValues, PanelSection, SectionHeader, useParam, usePortal, useSchemaForm,
+  canManage, Card, DetailDrawer, formatDate, formatDateTime, FormDate, FormDialog, FormSelect, FormText, KeyValues, PanelSection, SectionHeader, useParam, usePortal, useSchemaForm,
 } from '@dashapp/platform-ui';
 import Alert from '@mui/material/Alert';
+import Box from '@mui/material/Box';
 import Button from '@mui/material/Button';
 import Checkbox from '@mui/material/Checkbox';
 import FormControlLabel from '@mui/material/FormControlLabel';
+import Link from '@mui/material/Link';
 import MenuItem from '@mui/material/MenuItem';
 import Stack from '@mui/material/Stack';
 import TextField from '@mui/material/TextField';
 import Typography from '@mui/material/Typography';
 import { useState } from 'react';
-import { deletionPath, deletionsPath, requestDeletion, stepDeletion, str, tickPlace, type DeletionDetail, type DeletionRow, type Deletions, type DeletionStep } from './api.ts';
+import { deletionPagePath, deletionPath, deletionsPath, requestDeletion, stepDeletion, str, tickPlace, type DeletionDetail, type DeletionRow, type Deletions, type DeletionStep, type PageLink } from './api.ts';
 import { Empty, History, Loaded, Rows, Stats, Status, useAct } from './common.tsx';
+import { PageAddress } from './PageAddress.tsx';
 import { cancelSchema, completeSchema, deletionRequestSchema, moveSchema, rejectSchema } from './schemas.ts';
 
 const LIVE = ['deletion-requests'];
@@ -26,7 +29,7 @@ const left = (d: DeletionRow) => (d.daysRemaining === null ? '—' : d.daysRemai
 const day = (v: unknown) => (str(v) ? formatDate(str(v)) : '—');
 
 export function AccountDeletions({ title }: Readonly<{ title: string }>) {
-  const { org } = usePortal();
+  const { org, session } = usePortal();
   const [opened, setOpened] = useParam('request');
   const [adding, setAdding] = useState(false);
   return (
@@ -36,6 +39,14 @@ export function AccountDeletions({ title }: Readonly<{ title: string }>) {
         description="A request waits before the account is deleted, so the person can change their mind. The wait, and the places customers are kept in, are set under Settings."
         actions={<Button variant="contained" color="inherit" onClick={() => setAdding(true)}>Record a request</Button>}
       />
+      <Loaded<{ link: PageLink | null }> path={deletionPagePath(org.slug)}>
+        {({ link }, again) => (
+          <PageAddress
+            title="The page where customers ask" name="deletion page" path={deletionPagePath(org.slug)} link={link} canManage={canManage(session, org)} reload={again}
+            opens="people ask there themselves and prove their address with a code. The stores ask for such an address."
+          />
+        )}
+      </Loaded>
       <Loaded<Deletions> path={deletionsPath(org.slug)} live={LIVE}>
         {(d, reload) => (
           <>
@@ -92,7 +103,7 @@ function Requests({ items, open }: Readonly<{ items: DeletionRow[]; open: (id: s
   );
 }
 
-function Request({ detail: { request: r, places, traces, history, canManage: manage }, reload }: Readonly<{ detail: DeletionDetail; reload: () => void }>) {
+function Request({ detail: { request: r, places, traces, elsewhere, stays, history, canManage: manage }, reload }: Readonly<{ detail: DeletionDetail; reload: () => void }>) {
   const { org } = usePortal();
   const { busy, act } = useAct();
   const [step, setStep] = useState<DeletionStep | null>(null);
@@ -130,6 +141,22 @@ function Request({ detail: { request: r, places, traces, history, canManage: man
           <Typography variant="caption" color="text.secondary" component="p" sx={{ mt: 1 }}>This goes by itself when the request is closed as deleted.</Typography>
         </PanelSection>
       )}
+      <PanelSection title="What other portals keep">
+        <Rows
+          label="Other portals" head={['List', 'Records', 'In the bin', 'Open']} empty="No portal has told Tech about a record with this address."
+          rows={elsewhere.items.map((h) => ({
+            key: `${h.portal}${h.list}`,
+            cells: [`${h.portal}: ${h.list}`, h.count, h.deleted, h.url ? <Link key="o" href={h.url} target="_blank" rel="noreferrer" aria-label={`Open ${h.list} in ${h.portal}`} sx={{ display: 'inline-block', py: 1.5 }}>Open</Link> : '—'],
+          }))}
+        />
+        <Typography variant="caption" color="text.secondary" component="p" sx={{ mt: 1 }}>
+          {elsewhere.since ? `Tech has listened since ${formatDate(elsewhere.since)}; older records show once they change. ` : 'Tech starts to listen now; a record shows once it changes. '}
+          Each portal deletes its own records: open the list, delete them and empty its bin.
+        </Typography>
+      </PanelSection>
+      <PanelSection title="What stays even then">
+        <Box component="ul" sx={{ m: 0, pl: 2.5 }}>{stays.map((line) => <Typography key={line} component="li" variant="body2">{line}</Typography>)}</Box>
+      </PanelSection>
       <PanelSection title="Details">
         <KeyValues
           items={[

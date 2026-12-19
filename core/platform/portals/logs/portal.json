@@ -553,6 +553,20 @@
           "type": "text"
         },
         {
+          "key": "category",
+          "label": "WhatsApp kind",
+          "type": "select",
+          "filter": true,
+          "help": "What WhatsApp bills the message as. Empty for other channels, or while nobody knows.",
+          "options": [
+            { "value": "marketing", "label": "Marketing" },
+            { "value": "utility", "label": "Utility" },
+            { "value": "authentication", "label": "Sign-in code" },
+            { "value": "service", "label": "Answer within 24 hours" }
+          ]
+        },
+        { "key": "cost", "label": "Cost", "type": "number", "list": true, "help": "From the message prices in Settings on the day it went out, in the currency of the organization." },
+        {
           "key": "sentAt",
           "label": "Sent at",
           "type": "datetime",
@@ -1558,6 +1572,7 @@
         "summary": "$title",
         "channel": "$values.channel",
         "status": "$values.status",
+        "category": "$values.category",
         "recipient": "$values.recipient",
         "provider": "$values.provider",
         "connection": "$values.connection",
@@ -1600,6 +1615,7 @@
         "summary": "$title",
         "channel": "$values.channel",
         "status": "$values.status",
+        "category": "$values.category",
         "recipient": "$values.recipient",
         "provider": "$values.provider",
         "connection": "$values.connection",

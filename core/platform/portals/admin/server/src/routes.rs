@@ -3,13 +3,17 @@
 
 use crate::Admin;
 use crate::access::Rank;
+use crate::access_requests;
 use crate::activity;
 use crate::approvals::{self, Decision, Refusal};
 use crate::awards;
 use crate::categories;
 use crate::email;
 use crate::email_reports;
+use crate::health;
+use crate::live;
 use crate::locations;
+use crate::onboarding;
 use crate::partners;
 use crate::people::{self, Caller};
 use crate::people_routes;
@@ -38,6 +42,10 @@ pub fn router(ext: Arc<Admin>) -> Router<AppState> {
         .route("/o/{org}/admin/approvals/{id}/decide", post(decide))
         .route("/o/{org}/admin/approvals/{id}/withdraw", post(withdraw))
         .route(
+            "/o/{org}/admin/approvals/{id}/cancel-access",
+            post(cancel_access),
+        )
+        .route(
             "/o/{org}/admin/settings/branding",
             get(get_branding).put(put_branding),
         )
@@ -59,7 +67,10 @@ pub fn router(ext: Arc<Admin>) -> Router<AppState> {
         .merge(locations::router())
         .merge(awards::router())
         .merge(activity::router())
+        .merge(health::router())
+        .merge(live::router())
         .merge(partners::router())
+        .merge(onboarding::router())
         .merge(plans::router())
         .layer(Extension(ext))
 }
@@ -241,7 +252,8 @@ struct DecideInput {
 }
 
 /// Approves or denies a request. Approving a request for portals also asks for that change of access, under the
-/// reviewer's name and the same rules as on the Members page; when those refuse it, nothing is decided.
+/// reviewer's name and the same rules as on the Members page; when those refuse it, nothing is decided. So does a
+/// request of another portal that names a change of access, on its day ([`access_requests`]).
 pub async fn settle(
     records: &Records,
     org: &str,
@@ -272,10 +284,19 @@ pub async fn settle(
             json!(people::address(&current.created_by)),
         );
     }
-    if decision == Decision::Approve {
+    let access = access_requests::has(&current);
+    if access && str_of(&current.values, "subjectEmail") == reviewer {
+        return Err(ApiError::forbidden(
+            "This request is about your own access. Another owner or admin has to decide it.",
+        ));
+    }
+    let access = access && decision == Decision::Approve;
+    if access {
+        set.extend(access_requests::approve(records, org, who, &current).await?);
+    } else if decision == Decision::Approve {
         people::grant_portals(records, org, who, &current).await?;
     }
-    save(
+    let saved = save(
         records,
         org,
         "approvals",
@@ -284,7 +305,30 @@ pub async fn settle(
         version,
         &who.email,
     )
-    .await
+    .await?;
+    if !access {
+        return Ok(saved);
+    }
+    // It is approved now, whatever happens next: what does not work out at once is tried again by the schedule.
+    access_requests::run(records, org, &saved).await.ok();
+    live(records, org, "approvals", id).await
+}
+
+#[derive(Deserialize)]
+struct WhyInput {
+    reason: String,
+}
+
+async fn cancel_access(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Path((org, id)): Path<(String, String)>,
+    Json(input): Json<WhyInput>,
+) -> ApiResult<Json<Value>> {
+    let who = Caller::signed_in(&state, &headers, &org).await?;
+    let records = &state.records;
+    let view = access_requests::cancel(records, &org, &who, &id, &input.reason).await?;
+    Ok(Json(answer(records, &org, "approvals", view).await?))
 }
 
 async fn decide(
@@ -405,7 +449,18 @@ pub async fn save_branding(
     }
     values.insert("key".into(), json!("default"));
     let existing = settings_record(records, org, "branding", "key", "default").await?;
-    upsert(records, org, "branding", existing, values, version, by).await
+    let saved = upsert(records, org, "branding", existing, values, version, by).await?;
+    // It is saved. If telling fails (the error is in the log), the portals hear of it with the next save or when they
+    // start.
+    let _ = crate::brand::tell(records, org).await;
+    Ok(saved)
+}
+
+/// What to look at in a saved brand: colours that are hard to read, pictures the portals cannot show.
+pub fn brand_warnings(values: &Map<String, Value>) -> Vec<String> {
+    let mut out = settings::hard_to_read(values);
+    out.extend(crate::brand::too_large(values));
+    out
 }
 
 /// Saves the app settings; values left out stay as they are.
@@ -458,7 +513,7 @@ fn settings_answer(record: Option<&RecordView>) -> Value {
 /// The brand with what is hard to read in it.
 fn branding_answer(record: Option<&RecordView>) -> Value {
     let mut out = settings_answer(record);
-    out["warnings"] = json!(record.map_or_else(Vec::new, |r| settings::hard_to_read(&r.values)));
+    out["warnings"] = json!(record.map_or_else(Vec::new, |r| brand_warnings(&r.values)));
     out
 }
 

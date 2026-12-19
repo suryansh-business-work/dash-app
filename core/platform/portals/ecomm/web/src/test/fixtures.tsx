@@ -59,7 +59,7 @@ const NO_ACTIONS: Order['actions'] = { change: false, contact: false, pack: fals
 export const home = { name: 'Asha Rao', phone: '', line1: '1 Park Street', line2: '', city: 'Pune', region: 'MH', postalCode: '411001', country: 'India' };
 
 export const parcel = ({ can, ...change }: Partial<Omit<Parcel, 'can'>> & { can?: Partial<Parcel['can']> } = {}): Parcel => ({
-  on: true, status: '', text: '', courier: '', awb: '', trackingUrl: '', labelUrl: '', pickupAt: '', eta: '', price: null, currency: '', steps: [], error: '', waiting: null,
+  on: true, n: 1, number: 'ORD-1001', warehouse: '', lines: [{ title: 'Cotton shirt (M)', sku: 'SKU-1', quantity: 2 }], status: '', text: '', courier: '', awb: '', trackingUrl: '', labelUrl: '', pickupAt: '', eta: '', price: null, currency: '', steps: [], error: '', waiting: null,
   size: { weight: 800, length: 20, width: 15, height: 10 }, collect: 0, prices: null, cancelling: false, can: { rates: false, book: false, label: false, track: false, cancel: false, answer: false, ...can }, ...change,
 });
 type OrderChange = Partial<Omit<Order, 'record' | 'actions'>> & { values?: PortalRecord['values']; actions?: Partial<Order['actions']>; version?: number };
@@ -70,9 +70,9 @@ export const order = ({ values, actions, version = 3, ...change }: OrderChange =
   }, { id: 'o1', version, refs: { customer: { id: 'c1', title: 'Asha Rao', deleted: false } } }),
   lines: [line()], delivery: home, billing: null, discountKind: 'amount', discountValue: 10, shippingRate: null, coupon: null, fromShopPage: false, fee: 0, shippingName: '', shippingTax: 0, pricesIncludeTax: true,
   taxes: [{ name: 'GST 5', rate: 5, taxable: 180.95, tax: 9.05 }], pointsUsed: 0, pointsWorth: 0, pointsEarned: 0, subtotal: 200, discount: 10, shipping: 0, tax: 9.05,
-  roundOff: { minus: false, amount: 0 }, total: 190, creditUsed: 0, credit: 0, creditOn: true, test: false, events: [{ at: '2026-12-01T10:00:00Z', kind: 'placed', text: 'Order placed', note: '', by: 'asha@acme.com' }],
+  roundOff: { minus: false, amount: 0 }, total: 190, creditUsed: 0, credit: 0, creditOn: true, test: false, subscription: null, events: [{ at: '2026-12-01T10:00:00Z', kind: 'placed', text: 'Order placed', note: '', by: 'asha@acme.com' }],
   actions: { ...NO_ACTIONS, ...actions }, refundable: 0, refundableMoney: change.refundable ?? 0, payments: [], returns: [],
-  shop: { shopName: 'Acme Shop', legalName: '', taxNumber: '', address: '', email: '', phone: '', website: '', invoiceNote: '' }, parcel: parcel({ on: false }), ...change,
+  shop: { shopName: 'Acme Shop', legalName: '', taxNumber: '', address: '', email: '', phone: '', website: '', invoiceNote: '' }, parcel: parcel({ on: false }), otherParcels: [], ...change,
 });
 export const quote = (change: Partial<Quote> = {}): Quote => ({
   ...order(), due: 190, lines: [{ ...line(), left: 4, short: false }], shippingRates: [{ id: 's1', name: 'Courier', amount: 40, deliveryTime: '3 days' }, { id: 's2', name: 'Pick up', amount: 0, deliveryTime: null }], pointsEarned: 2, ...change,
@@ -84,7 +84,7 @@ type ReturnChange = { values?: PortalRecord['values']; actions?: Partial<Return[
 export const returned = ({ values, actions, version = 2, ...change }: ReturnChange = {}): Return => ({
   record: record({ number: 'RET-1001', status: 'requested', order: 'o1', orderNumber: 'ORD-1001', customerName: 'Asha Rao', email: 'asha@acme.com', reason: 'damaged', units: 2, refundAmount: 190, comments: 'A hole', items: '2 x Cotton shirt', ...values }, { id: 'r1', version }),
   lines: [{ product: 'p1', variant: 'v1', title: 'Cotton shirt (M)', sku: 'SKU-1', image: 'f1', quantity: 2, amount: 190, restocked: 0 }],
-  events: [], worth: 190, toCredit: false, actions: { approve: false, reject: false, receive: false, refund: false, close: false, ...actions }, ...change,
+  events: [], worth: 190, toCredit: false, parcel: { ...parcel({ on: false, number: 'RET-1001' }), from: null, warehouse: null }, actions: { approve: false, reject: false, receive: false, refund: false, close: false, ...actions }, ...change,
 });
 
 export const buyer = record({
@@ -104,7 +104,7 @@ export const product = ({ values, ...change }: ProductChange = {}): Product => (
   }, { id: 'p1', version: 6, refs: { category: { id: 'cat1', title: 'Shirts', deleted: false } } }),
   options: [{ name: 'Size', values: ['M'] }], variants: [variant()],
   content: { highlights: ['Soft'], specifications: [{ name: 'Material', value: 'Cotton' }], questions: [{ name: 'Does it shrink?', value: 'No' }], howToUse: 'Wear it', care: 'Wash cold' },
-  facets: [],
+  facets: [], subscribe: { on: false, weeks: [], percent: null }, warehouse: '', warehouseName: null,
   checks: [{ id: 'photo', label: 'At least one photo', ok: true, needed: true }, { id: 'category', label: 'A category', ok: false, needed: true }, { id: 'description', label: 'A description', ok: false, needed: false }],
   lowStockAt: 5, recent: { orders: 3, units: 4, sales: 400 }, ...change,
 });
@@ -126,5 +126,6 @@ export const settings = (change: Partial<Settings> = {}): Settings => ({
   giftCardsOn: false, giftAmounts: [500, 1000], giftMin: 100, giftMax: 10000, giftDays: 365, giftMost: 5,
   referralsOn: false, referralReward: 'credit', referralAmount: 100, referralCoupon: '', referralFriendCoupon: '', referralMinOrder: 0, referralMessage: '',
   cartsOn: false, cartHours: 4, cartAgainHours: 24, cartMost: 1, cartCoupon: '', cartNudgeOn: false, cartNudgeMinutes: 10, cartNudgeSeconds: 8,
+  dealSteps: [10, 20, 30], subscriptionsOn: false, subscriptionWeeks: [2, 4, 8], subscriptionPercent: 10,
   shippingOn: false, parcelWeight: 500, parcelLength: 20, parcelWidth: 15, parcelHeight: 10, pickupName: '', pickupPostcode: '', ...change,
 });

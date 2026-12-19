@@ -13,11 +13,12 @@ pub use api::{router, tools};
 pub use public::{path_of, public_router};
 pub use results::{LEADS, PEOPLE, STATS, new_leads};
 
-use crate::common::{conflict, fields, refuse, settings};
+use crate::asks::{self, Ask};
+use crate::common::{Viewer, conflict, fields, refuse, settings};
 use crate::store::{self, Kept, Row};
 use crate::util::{DAY_MS, instant, now_ms, parse_instant};
 use mongodb::bson::doc;
-use portal_engine::error::ApiResult;
+use portal_engine::error::{ApiError, ApiResult};
 use portal_engine::mcp::schemars::JsonSchema;
 use portal_engine::records::Records;
 use portal_engine::values::{days_from_civil, parse_date};
@@ -76,7 +77,7 @@ pub struct WebCampaign {
     pub name: String,
     /// bar (top of the page), popup, card (corner) or look (a seasonal look: an accent colour and a ribbon).
     pub kind: String,
-    /// draft, on, paused or ended; changed with start, pause and stop only.
+    /// draft, waiting (for approval), on, paused or ended; changed with start, pause and stop only.
     pub status: String,
     /// From when and until when, as ISO 8601 instants; open when empty.
     pub starts_at: String,
@@ -220,10 +221,11 @@ impl WebCampaign {
         (Some(next), Some(next + (end - start)))
     }
 
-    /// draft, paused, ended, scheduled or live.
+    /// draft, waiting, paused, ended, scheduled or live.
     pub fn state(&self, now: i64) -> &'static str {
         match self.status.as_str() {
             "draft" => return "draft",
+            "waiting" => return "waiting",
             "paused" => return "paused",
             "on" => {}
             _ => return "ended",
@@ -438,7 +440,7 @@ fn view(row: &Row<WebCampaign>, others: &[Row<WebCampaign>], now: i64) -> Value 
     v["until"] = json!(end.map(instant));
     // A draft says what it would meet once it is started.
     let mut started = row.data.clone();
-    if ["draft", "paused"].contains(&row.data.state(now)) {
+    if ["draft", "waiting", "paused"].contains(&row.data.state(now)) {
         started.status = "on".into();
     }
     v["meets"] = others
@@ -466,6 +468,9 @@ async fn save(
     let row = if let Some(id) = id {
         let mut row = store::get::<WebCampaign>(records, org, id).await?;
         store::fresh(&row, rev)?;
+        if row.data.status == "waiting" {
+            return Err(asks::waits());
+        }
         next.status.clone_from(&row.data.status);
         if next != row.data {
             keep_version(records, org, &row, by).await?;
@@ -524,11 +529,86 @@ async fn restore(
     save(records, org, Some(id), v.data.was, None, by).await
 }
 
-/// Starts, pauses or stops a campaign.
-async fn act(records: &Records, org: &str, id: &str, action: &str) -> ApiResult<Value> {
+/// Members write drafts; what is or was on the website is for owners and admins.
+async fn may_change(records: &Records, org: &str, id: &str, who: &Viewer) -> ApiResult<()> {
+    let row = store::get::<WebCampaign>(records, org, id).await?;
+    if who.manager || ["draft", "waiting"].contains(&row.data.status.as_str()) {
+        return Ok(());
+    }
+    Err(ApiError::forbidden(
+        "Only an owner or admin changes a campaign that is or was on the website. Copy it and ask for approval.",
+    ))
+}
+
+const OVER: &str = "Its last day is over. Change the dates first.";
+
+/// Sends a draft to the approval queue; nobody changes it until somebody decided.
+pub async fn ask(
+    records: &Records,
+    org: &str,
+    id: &str,
+    reviewer: &str,
+    note: &str,
+    by: &str,
+) -> ApiResult<Value> {
+    let mut row = store::get::<WebCampaign>(records, org, id).await?;
+    if row.data.status != "draft" {
+        return Err(conflict("Only a draft can be sent for approval."));
+    }
+    row.data.status = "on".into();
+    if row.data.state(now_ms()) == "ended" {
+        return Err(refuse(OVER));
+    }
+    let says: Vec<&str> = row.data.variants.iter().map(|v| v.title.as_str()).collect();
+    let request = Ask {
+        kind: asks::WEBSITE,
+        title: format!("Website campaign: {}", row.data.name),
+        reviewer,
+        details: format!("{note}\n\nIt says: {}", says.join(" / ")),
+        about: vec![("work", id.to_owned())],
+    };
+    let approval = asks::open(records, org, request, by).await?;
+    row.data.status = "waiting".into();
+    let row = store::put(records, &row).await?;
+    let campaign = shown(records, org, &row).await?;
+    Ok(json!({ "campaign": campaign, "approval": approval.json() }))
+}
+
+/// What a decided request does: approved puts the campaign on the website, anything else makes it a draft again.
+pub async fn decided(
+    records: &Records,
+    org: &str,
+    id: &str,
+    decision: &str,
+    by: &str,
+) -> ApiResult<Value> {
+    let yes = decision == "approved";
+    let Some(mut row) = store::seek::<WebCampaign>(records, org, id).await? else {
+        return if yes {
+            Err(asks::gone("This campaign"))
+        } else {
+            Ok(Value::Null)
+        };
+    };
+    if row.data.status != "waiting" {
+        return Ok(Value::Null);
+    }
+    if yes {
+        return act(records, org, id, "start", by).await;
+    }
+    row.data.status = "draft".into();
+    let row = store::put(records, &row).await?;
+    shown(records, org, &row).await
+}
+
+/// Starts, pauses or stops a campaign. Starting one that waits for approval approves it.
+async fn act(records: &Records, org: &str, id: &str, action: &str, by: &str) -> ApiResult<Value> {
     let now = now_ms();
     let mut row = store::get::<WebCampaign>(records, org, id).await?;
     let state = row.data.state(now);
+    if state == "waiting" && action != "start" {
+        return Err(asks::waits());
+    }
     let running = ["live", "scheduled"].contains(&state);
     row.data.status = match action {
         "start" if running => return Err(conflict("It is on already.")),
@@ -541,9 +621,12 @@ async fn act(records: &Records, org: &str, id: &str, action: &str) -> ApiResult<
     }
     .into();
     if action == "start" && row.data.state(now) == "ended" {
-        return Err(refuse("Its last day is over. Change the dates first."));
+        return Err(refuse(OVER));
     }
     let row = store::put(records, &row).await?;
+    if state == "waiting" {
+        asks::close(records, org, ("work", id), "approved", "Started", by).await?;
+    }
     shown(records, org, &row).await
 }
 
@@ -575,6 +658,9 @@ async fn forget(records: &Records, org: &str, id: &str) -> ApiResult<Value> {
     let row = store::get::<WebCampaign>(records, org, id).await?;
     if row.data.state(now_ms()) == "live" {
         return Err(conflict("It is on the website now. Stop it first."));
+    }
+    if row.data.status == "waiting" {
+        return Err(asks::waits());
     }
     for coll in [STATS, PEOPLE] {
         store::remove(records, org, coll, doc! { "campaign": id }).await?;

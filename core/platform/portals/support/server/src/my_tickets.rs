@@ -116,7 +116,7 @@ async fn conversation(records: &Records, org: &str, ticket: RecordView) -> ApiRe
         };
         let body = text(v, "body").filter(|b| b != "(attachment)");
         messages.push(
-            json!({ "id": r.id, "who": who, "name": name, "body": body, "files": rules::files_of(v), "at": r.created_at }),
+            json!({ "id": r.id, "who": who, "name": name, "body": body, "html": text(v, "bodyHtml"), "files": rules::files_of(v), "at": r.created_at }),
         );
     }
     let status = text(&ticket.values, "status").unwrap_or_default();
@@ -205,7 +205,7 @@ async fn submit(ctx: PageCtx, body: Value) -> ApiResult<Value> {
                 &t,
                 "customer",
                 author.as_str().into(),
-                &body,
+                &body.as_str().into(),
                 &[],
                 &email,
             )

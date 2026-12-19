@@ -273,3 +273,83 @@ async fn the_shop_gives_and_stops_gift_cards() {
     assert!(said.contains("could be redeemed until"), "{said}");
     w.h.drop().await;
 }
+
+#[tokio::test]
+async fn cards_on_paper_work_once_they_are_sold() {
+    let w = shop_with_accounts().await;
+    w.settings(json!({ "customerEmails": true })).await;
+    let path = "/gift-cards/print";
+    let three = json!({ "amount": 250, "quantity": 3, "note": "Christmas market" });
+    w.refused(path, three.clone(), FORBIDDEN, "").await;
+    for (body, field) in [
+        (json!({ "amount": 0, "quantity": 3 }), "amount"),
+        (json!({ "amount": 250, "quantity": 101 }), "quantity"),
+        (
+            json!({ "amount": 250, "quantity": 1, "note": "x".repeat(201) }),
+            "note",
+        ),
+    ] {
+        let (s, v) = w.call(&w.owner, Method::POST, path, Some(body)).await;
+        assert!(s == INVALID && v["fields"][field].is_string(), "{v}");
+    }
+    let made = w.managed(path, three).await;
+    let of = |i: usize, k: &str| made["cards"][i][k].as_str().unwrap().to_owned();
+    assert_eq!(made["cards"].as_array().unwrap().len(), 3);
+    assert_eq!(of(2, "number"), format!("{}-3", of(0, "number")));
+    let list = w.get("/gift-cards?status=printed").await;
+    assert_eq!(list["figures"]["printed"]["amount"], 750);
+    let one = w.get(&format!("/gift-cards/{}", of(0, "id"))).await;
+    assert!(!format!("{list}{one}").contains(&of(0, "code")));
+
+    // On the shelf a code is worth nothing.
+    let (bela, _) = w
+        .signed("bela@example.com", json!({ "name": "Bela" }))
+        .await;
+    let redeem = |i: usize| Some(json!({ "code": of(i, "code") }));
+    let (s, _) = w.as_shopper(&bela, "/account/redeem", redeem(0)).await;
+    assert_eq!(s, INVALID);
+    let sell = format!("/gift-cards/{}/payment", of(0, "id"));
+    let v = w.done(&sell, json!({ "method": "cash" })).await;
+    assert_eq!(
+        (&v["status"], &v["others"][0]["status"]),
+        (&json!("active"), &json!("printed"))
+    );
+    assert!(v["until"].is_string());
+    w.refused(&sell, json!({ "method": "cash" }), CONFLICT, "")
+        .await;
+    assert_eq!(w.list("payments").await[0]["amount"], 250.0);
+    w.shopper(&bela, "/account/redeem", redeem(0)).await;
+    let me = w.shopper(&bela, "/account", None).await;
+    assert_eq!(me["account"]["credit"], 250);
+
+    // A lost one gets another code by email.
+    let second = format!("/gift-cards/{}", of(1, "id"));
+    w.done(&format!("{second}/payment"), json!({ "method": "cash" }))
+        .await;
+    let again = format!("{second}/send");
+    let (s, v) = w
+        .call(&w.owner, Method::POST, &again, Some(json!({})))
+        .await;
+    assert!(s == INVALID && v["fields"]["email"].is_string(), "{v}");
+    w.managed(&again, json!({ "email": "bela@example.com" }))
+        .await;
+    let (s, _) = w.as_shopper(&bela, "/account/redeem", redeem(1)).await;
+    assert_eq!(s, INVALID, "the code on paper stopped");
+
+    // What is left of a batch goes together.
+    let two = json!({ "amount": 100, "quantity": 2 });
+    let batch = w.managed(path, two).await;
+    let first = batch["cards"][0]["id"].as_str().unwrap();
+    let stop = json!({ "note": "Misprint", "all": true });
+    let v = w
+        .managed(&format!("/gift-cards/{first}/cancel"), stop)
+        .await;
+    assert_eq!(v["others"][0]["status"], "cancelled");
+    let left = w.get("/gift-cards?status=printed").await;
+    assert_eq!(left["total"], 1, "the other batch stays");
+    // Another organization has none of them.
+    let theirs = format!("/api/o/other/shop/gift-cards/{first}");
+    let (s, _) = w.h.call(Method::GET, &theirs, None, Some(&w.other)).await;
+    assert_eq!(s, NOT_FOUND);
+    w.h.drop().await;
+}

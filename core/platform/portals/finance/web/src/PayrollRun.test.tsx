@@ -50,7 +50,7 @@ describe('PayrollRunDrawer', () => {
     expect(within(await screen.findByRole('dialog', { name: 'Chand' })).getByText('Notice period')).toBeInTheDocument();
     await userEvent.click(within(screen.getByRole('dialog', { name: 'Chand' })).getByRole('button', { name: 'Close' }));
     await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Chand' })).not.toBeInTheDocument());
-    await userEvent.click(screen.getByRole('button', { name: 'Close' }));
+    await userEvent.click(await screen.findByRole('button', { name: 'Close' }));
     expect(props.onClose).toHaveBeenCalled();
   }, 20_000);
 
@@ -92,7 +92,7 @@ describe('PayrollRunDrawer', () => {
     expect(within(dialog).getByLabelText('What went wrong')).toBeInTheDocument();
     await userEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }));
     await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Mark as failed: 1 person' })).not.toBeInTheDocument());
-    await userEvent.click(screen.getByRole('button', { name: 'Clear selection' }));
+    await userEvent.click(await screen.findByRole('button', { name: 'Clear selection' }));
     await tick('Bela');
     await userEvent.click(screen.getByRole('button', { name: 'Sent to the bank' }));
     dialog = await screen.findByRole('dialog', { name: 'Mark as sent to the bank: 1 person' });
@@ -139,7 +139,7 @@ describe('PayrollRunDrawer', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Mark the whole run paid' }));
     await userEvent.click(within(await screen.findByRole('dialog', { name: 'Mark payroll for 2026-12 paid' })).getByRole('button', { name: 'Cancel' }));
     await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Mark payroll for 2026-12 paid' })).not.toBeInTheDocument());
-    await userEvent.click(screen.getByRole('button', { name: 'Mark the whole run paid' }));
+    await userEvent.click(await screen.findByRole('button', { name: 'Mark the whole run paid' }));
     const dialog = await screen.findByRole('dialog', { name: 'Mark payroll for 2026-12 paid' });
     await userEvent.click(within(dialog).getByRole('button', { name: 'Mark paid' }));
     expect(await within(dialog).findByText('Enter the bank reference.')).toBeInTheDocument();

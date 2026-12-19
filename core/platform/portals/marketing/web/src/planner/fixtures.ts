@@ -8,7 +8,7 @@ export const planner: Planner = {
   goals: [{ network: 'instagram', goal: 3, published: 1, planned: 1 }],
   best: [{ weekday: 2, time: '18:00', posts: 4, engagement: 120 }],
   settings: {
-    approvalRequired: false, parameters: ['Clear'], minScore: 70, times: [{ weekday: 1, time: '09:30', network: '' }], labels: ['launch', 'offer'],
+    approvalRequired: false, parameters: ['Clear'], minScore: 70, times: [{ weekday: 1, time: '09:30', network: '' }], labels: ['launch', 'offer'], labelColors: { launch: '#1565c0' },
     hashtagGroups: [{ name: 'Brand', tags: ['acme', 'new'] }], goals: { instagram: 3 }, voice: 'Friendly', version: 2,
   },
   rules: [

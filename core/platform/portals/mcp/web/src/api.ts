@@ -24,17 +24,30 @@ export type Call = {
 };
 export type CallPage = { items: Call[]; total: number; page: number; pageSize: number; all: boolean; keptDays: number };
 
-type Count = { calls: number; failed: number; ms: number };
+/** `read` and `written` are about how many tokens the AI app's model read and wrote in the `measured` calls. */
+type Count = { calls: number; failed: number; ms: number; measured: number; read: number; written: number; cost: number | null };
 export type Named = Count & { name: string };
 export type Usage = {
   days: number; total: Count & { people: number }; perDay: Array<Count & { day: string }>; tools: Array<Named & { portal: string }>;
-  people: Named[]; portals: Named[]; clients: Named[]; all: boolean;
+  people: Named[]; portals: Named[]; clients: Named[]; currency: string; all: boolean;
 };
 
 export type Rules = {
   enabled: boolean; readOnly: boolean; portals: string[] | null; blockedTools: string[]; who: 'admins' | 'everyone'; perHour: number;
   trustedHosts: string[]; version: number; savedBy: string | null; savedAt: string | null;
 };
+
+export type PromptPart = { text: string } | { value: string; fallback: string | null };
+export type Prompt = { id: string; name: string; about: string; portal: string | null; own: boolean; parts: PromptPart[] };
+export type PromptList = { items: Prompt[]; manage: boolean };
+
+export type CoveredPortal = {
+  id: string; name: string; at: string | null; tools: number; read: number; write: number; confirm: number; managers: number; off: number;
+  unclear: Array<{ tool: string; explained: boolean; values: string[] }>;
+};
+export type CoverageReport = { common: number; portals: CoveredPortal[] };
+
+export type Prices = { input: number | null; output: number | null; currency: string; version: number; savedBy: string | null; savedAt: string | null };
 
 export type Asking = {
   app: { name: string; place: string }; portal: { id: string; name: string; summary: string }; person: { email: string; name: string };
@@ -51,6 +64,7 @@ export const endConnection = (org: string, id: string) => request<Connection>(ap
 export type NewToken = { name: string; portals: string[]; write: boolean; days: number };
 export const makeToken = (org: string, body: NewToken) => request<{ connection: Connection; token: string }>(api(org, 'tokens'), { method: 'POST', body });
 export const saveRules = (org: string, body: Omit<Rules, 'savedBy' | 'savedAt'>) => request<Rules>(api(org, 'settings'), { method: 'PUT', body });
+export const savePrices = (org: string, body: Omit<Prices, 'savedBy' | 'savedAt'>) => request<Prices>(api(org, 'prices'), { method: 'PUT', body });
 export const decide = (body: { request: Record<string, string>; allow: boolean; org: string; write: boolean }) => request<{ redirect: string }>('/api/oauth/decision', { method: 'POST', body });
 
 /** The name of a portal, or its id when the list does not have it. */

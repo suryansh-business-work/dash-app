@@ -20,7 +20,7 @@ const edit = async () => {
 
 describe('Learnings', () => {
   it('lists learnings with their topic and counts', async () => {
-    mockApi({ [`GET ${M('learning-topics')}`]: page([topic]), [T('learnings')]: rows([learning]), [ONE('l1')]: learning });
+    mockApi({ [`GET ${M('learning-topics')}`]: page([topic]), [T('learnings')]: rows([learning]), [ONE('l1')]: learning, [`GET ${API}/learnings/l1/subtitles`]: { items: [], canListen: false } });
     render();
     expect(await screen.findByText('Getting started')).toBeInTheDocument();
     expect(screen.getAllByText('Basics').length).toBeGreaterThan(0);
@@ -78,7 +78,7 @@ describe('Learnings', () => {
   it('saves a change with the version it was read at', async () => {
     const api = mockApi({
       [`GET ${M('learning-topics')}`]: page([topic]),
-      [T('learnings')]: rows([learning]), [ONE('l1')]: learning,
+      [T('learnings')]: rows([learning]), [ONE('l1')]: learning, [`GET ${API}/learnings/l1/subtitles`]: { items: [], canListen: false },
       [`PUT ${API}/learnings/l1`]: { learning },
     });
     render('/o/acme?learning=l1');
@@ -142,7 +142,7 @@ describe('One learning', () => {
   const STATUS = `POST ${API}/learnings/l1/status`;
   const DELETE = `DELETE ${API}/learnings/l1`;
   const full = { ...learning, values: { ...learning.values, description: 'Two minutes to start.', thumbnail: { id: 'f1', name: 'start.png', size: 10, mime: 'image/png' } } };
-  const routes = { [`GET ${M('learning-topics')}`]: page([topic]), [T('learnings')]: rows([full]), [ONE('l1')]: full };
+  const routes = { [`GET ${M('learning-topics')}`]: page([topic]), [T('learnings')]: rows([full]), [ONE('l1')]: full, [`GET ${API}/learnings/l1/subtitles`]: { items: [], canListen: false } };
   const open = async () => {
     render('/o/acme?learning=l1');
     return within(await screen.findByRole('dialog', { name: 'Getting started' }));

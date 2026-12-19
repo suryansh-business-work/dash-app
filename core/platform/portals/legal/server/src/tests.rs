@@ -3,6 +3,8 @@
 
 mod content;
 mod flows;
+mod from_employee;
+mod from_hr;
 mod public;
 
 use crate::Legal;
@@ -71,7 +73,12 @@ impl World {
 }
 
 async fn world() -> World {
-    let h = Harness::with_ext(DEFINITION, true, false, Some(Arc::new(Legal))).await;
+    world_with(false).await
+}
+
+/// `events`: what the portal tells the others is kept in `_outbox`.
+async fn world_with(events: bool) -> World {
+    let h = Harness::with_ext(DEFINITION, true, events, Some(Arc::new(Legal))).await;
     h.send(org_event(ORG, 1, "Acme")).await;
     h.send(member_event(ORG, "nisha@acme.com", "member", &["legal"], 1))
         .await;

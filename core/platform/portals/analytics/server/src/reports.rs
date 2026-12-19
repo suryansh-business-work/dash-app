@@ -4,7 +4,9 @@
 
 use crate::boards;
 use crate::mails::{self, Cover, Every};
+use crate::metrics::Viewer;
 use crate::period::{PeriodQuery, iso};
+use crate::readers;
 use crate::routes::{self, manager, portal_link};
 use crate::store;
 use axum::extract::{Path, State};
@@ -64,15 +66,26 @@ pub async fn find(records: &Records, org: &str, id: &str) -> ApiResult<RecordVie
         .ok_or_else(|| ApiError::not_found("No such report."))
 }
 
-/// The report as it reads now: each of its dashboards over its days, against the days before.
-pub async fn make(db: &Database, org: &str, report: &RecordView) -> ApiResult<Value> {
+/// The report as it reads now: each of its dashboards over its days, against the days before. The ones this person
+/// may not open are only named.
+pub async fn make(
+    db: &Database,
+    org: &str,
+    viewer: &Viewer,
+    report: &RecordView,
+) -> ApiResult<Value> {
+    let rules = readers::rules_of(db, org).await?;
     let q = PeriodQuery {
         days: Some(days_of(report)),
         ..PeriodQuery::default()
     };
     let mut window = Value::Null;
-    let mut pages = Vec::new();
+    let (mut pages, mut closed) = (Vec::new(), Vec::new());
     for area in mails::pages_of(&report.values) {
+        if !rules.open(viewer, &area) {
+            closed.push(boards::area_label(&area).to_owned());
+            continue;
+        }
         let b = routes::board_of(db, org, &area, &q, None).await?;
         window = b["window"].clone();
         pages
@@ -81,7 +94,7 @@ pub async fn make(db: &Database, org: &str, report: &RecordView) -> ApiResult<Va
     Ok(json!({
         "id": report.id, "name": boards::text(&report.values, "name"),
         "description": boards::text(&report.values, "description"),
-        "madeAt": iso(store::now()), "window": window, "pages": pages,
+        "madeAt": iso(store::now()), "window": window, "pages": pages, "closed": closed,
     }))
 }
 
@@ -132,9 +145,10 @@ async fn view(
     headers: HeaderMap,
     Path((org, id)): Path<(String, String)>,
 ) -> ApiResult<Json<Value>> {
-    state.org(&headers, &org).await?;
+    let (user, access) = state.org(&headers, &org).await?;
+    let viewer = Viewer::of(&user, &access);
     let report = find(&state.records, &org, &id).await?;
-    Ok(Json(make(&state.records.db, &org, &report).await?))
+    Ok(Json(make(&state.records.db, &org, &viewer, &report).await?))
 }
 
 async fn send(

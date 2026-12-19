@@ -14,7 +14,7 @@ import Stack from '@mui/material/Stack';
 import Typography from '@mui/material/Typography';
 import { useCallback, useMemo, useRef, useState } from 'react';
 import { deleteLedger, jsonList, ledgerNamesPath, ledgerPath, num, optionsPath, str, type LedgerNames, type LedgerPage, type LedgerRefund, type Options } from './api.ts';
-import { Empty, Status, useManager } from './common.tsx';
+import { Empty, Status, useManager, WriteButton } from './common.tsx';
 import { billOf, LedgerDialog, RefundsDialog } from './LedgerDialogs.tsx';
 import { labelOf, LedgerFilters, NO_FILTER } from './LedgerFilters.tsx';
 
@@ -61,7 +61,7 @@ export function Ledger({ title }: Readonly<{ title: string }>) {
 
   return (
     <Stack spacing={2}>
-      <SectionHeader title={title} description="Company spend, who paid it and what is still owed back." actions={<Button variant="contained" color="inherit" onClick={() => setEditing('new')}>New expense</Button>} />
+      <SectionHeader title={title} description="Company spend, who paid it and what is still owed back." actions={<WriteButton variant="contained" size="medium" onClick={() => setEditing('new')}>New expense</WriteButton>} />
       <LedgerFilters value={filter} onChange={setFilter} options={options.data} names={names.data} />
       <Box sx={{ display: 'grid', gap: 1.5, gridTemplateColumns: { xs: '1fr 1fr', md: 'repeat(4, 1fr)' } }}>
         <Stat label="Spent" value={formatMoney(sums?.amount ?? 0)} />
@@ -113,9 +113,9 @@ function LedgerDrawer({ entry, options, onClose, onEdit, onRefunds, onDeleted }:
       open onClose={onClose} title={str(v.description)} subtitle={formatDate(str(v.date))} actions={<Status value={v.compensationStatus} />}
       footer={(
         <Stack direction="row" useFlexGap spacing={1} sx={{ flexWrap: 'wrap' }}>
-          <Button size="small" variant="contained" color="inherit" onClick={onEdit}>Edit</Button>
-          <Button size="small" color="inherit" onClick={onRefunds}>Refunds</Button>
-          {(manager || mine) && <Button size="small" color="error" onClick={() => void remove()}>Delete</Button>}
+          <WriteButton variant="contained" onClick={onEdit}>Edit</WriteButton>
+          <WriteButton onClick={onRefunds}>Refunds</WriteButton>
+          {(manager || mine) && <WriteButton color="error" onClick={() => void remove()}>Delete</WriteButton>}
         </Stack>
       )}
     >

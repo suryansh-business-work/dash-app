@@ -9,6 +9,7 @@ use crate::net::{Net, Request};
 use crate::prompts;
 use crate::store::{Answer, Approval, Run, Settings, Step, later, new_id, now, short, word};
 use crate::values::{self, rule_text, rules_hold, text_of};
+use crate::{agent, trust};
 use mongodb::bson::DateTime;
 use portal_engine::ai::AiAsk;
 use portal_engine::error::ApiResult;
@@ -53,6 +54,8 @@ pub enum Did {
         send: Option<Send>,
     },
     Items(Vec<Value>),
+    /// An agent did something and goes on.
+    Go,
     /// The run ends here.
     End(Value),
     /// `again`: trying once more may help.
@@ -68,6 +71,8 @@ pub struct Made {
     pub tokens: i64,
     /// The record an update is about to change (so its own event does not start the workflow again).
     pub changed: Option<String>,
+    /// What an agent did so far, when that changed.
+    pub log: Option<Vec<agent::Turn>>,
 }
 
 impl From<Did> for Made {
@@ -76,6 +81,7 @@ impl From<Did> for Made {
             did,
             tokens: 0,
             changed: None,
+            log: None,
         }
     }
 }
@@ -108,7 +114,7 @@ pub fn failed(why: impl Into<String>) -> Did {
     }
 }
 
-fn try_again(why: impl Into<String>) -> Did {
+pub fn try_again(why: impl Into<String>) -> Did {
     Did::Failed {
         why: why.into(),
         again: true,
@@ -117,7 +123,7 @@ fn try_again(why: impl Into<String>) -> Did {
 
 /// Kinds that may take long, so the runner starts them with a fresh time limit.
 pub fn slow(kind: &str) -> bool {
-    ["ai_write", "ai_decide", "http"].contains(&kind)
+    ["ai_write", "ai_decide", "agent", "http"].contains(&kind)
 }
 
 /// `[{ key, value }]` rows as an object.
@@ -154,16 +160,16 @@ pub fn rendered(node: &Node, config: &Map<String, Value>, scope: &Value) -> Valu
 }
 
 impl Ctx<'_> {
-    fn text(&self, key: &str) -> String {
+    pub fn text(&self, key: &str) -> String {
         word(self.input, key)
     }
 
-    fn number(&self, key: &str, default: i64) -> i64 {
+    pub fn number(&self, key: &str, default: i64) -> i64 {
         #[allow(clippy::cast_possible_truncation)]
         self.input[key].as_f64().map_or(default, |n| n as i64)
     }
 
-    fn is(&self, key: &str) -> bool {
+    pub fn is(&self, key: &str) -> bool {
         self.input[key] == json!(true)
     }
 
@@ -176,7 +182,13 @@ impl Ctx<'_> {
     }
 
     /// A question to a person about this step.
-    fn ask(&self, kind: &str, title: String, message: String, options: Vec<Answer>) -> Approval {
+    pub fn ask(
+        &self,
+        kind: &str,
+        title: String,
+        message: String,
+        options: Vec<Answer>,
+    ) -> Approval {
         let hours = self.number("expiresHours", self.settings.approval_hours);
         Approval {
             id: new_id(),
@@ -215,7 +227,7 @@ pub fn actor(run: &Run) -> Actor {
     }
 }
 
-fn wait_for(approval: Approval, on: &'static str, output: Value) -> Did {
+pub fn wait_for(approval: Approval, on: &'static str, output: Value) -> Did {
     Did::Wait {
         on,
         until: approval.expires_at,
@@ -246,10 +258,11 @@ pub async fn execute(c: &Ctx<'_>) -> Made {
         "http" => http(c).await.into(),
         "ai_write" => ai_write(c).await,
         "ai_decide" => ai_decide(c).await,
+        agent::KIND => agent::execute(c).await,
         "approval" => approval(c).into(),
         "notify" => notify(c).await.into(),
         "send_message" => send_message(c).await.into(),
-        "change_record" => change_record(c),
+        "change_record" => change_record(c).await,
         "run_workflow" => run_workflow(c).into(),
         "finish" => Did::End(
             json!({ "status": c.text("status"), "output": c.input["output"],
@@ -414,12 +427,17 @@ pub fn json_in(text: &str) -> Option<Value> {
 }
 
 /// AI's answer with the tokens it took, or why there is none.
-async fn ask_ai(c: &Ctx<'_>, ask: AiAsk) -> Result<(String, i64), String> {
+pub async fn ask_ai(c: &Ctx<'_>, ask: AiAsk) -> Result<(String, i64), String> {
     let wait = u64::try_from(c.number("timeout", 60))
         .unwrap_or(60)
         .clamp(5, 90);
+    // The step's own model, else the one of the settings, else what AI settings say.
+    let model = match c.text("model") {
+        m if m.is_empty() => c.settings.ai_model.clone(),
+        m => m,
+    };
     let ai = c.records.ai();
-    let asked = ai.ask_text(&c.run.org_id, ask);
+    let asked = ai.ask_text(&c.run.org_id, ask.model(&model));
     match tokio::time::timeout(std::time::Duration::from_secs(wait), asked).await {
         Err(_) => Err("AI did not answer in time.".into()),
         Ok(Err(e)) => Err(e.message),
@@ -462,7 +480,7 @@ async fn ai_write(c: &Ctx<'_>) -> Made {
 }
 
 /// The lessons told to the AI: the organization's and this workflow's own.
-async fn lessons(c: &Ctx<'_>) -> String {
+pub async fn lessons(c: &Ctx<'_>) -> String {
     let on = Map::from_iter([("active".to_owned(), json!(true))]);
     let all = c.records.all(&c.run.org_id, "lessons", &on).await;
     all.unwrap_or_default()
@@ -610,7 +628,7 @@ pub async fn queue(records: &Records, run: &Run, source: &str, m: &Message) -> A
 }
 
 /// The workflow's owner, else whoever the run acts for.
-async fn owner(c: &Ctx<'_>) -> String {
+pub async fn owner(c: &Ctx<'_>) -> String {
     let record = c
         .records
         .get(&c.run.org_id, "workflows", &c.run.workflow)
@@ -621,6 +639,18 @@ async fn owner(c: &Ctx<'_>) -> String {
         .and_then(|r| r.values.get("owner").map(text_of))
         .filter(|o| !o.is_empty())
         .unwrap_or_else(|| c.run.person.clone())
+}
+
+/// May this person be told as a colleague? Else why not, and whether asking again may help.
+pub async fn colleague(c: &Ctx<'_>, person: &str) -> Result<(), (String, bool)> {
+    match c.records.staff().is_staff(&c.run.org_id, person).await {
+        Ok(false) if *person != c.run.person => Err((
+            format!("{person} is not a colleague here. Use \"Send a message\" for others."),
+            false,
+        )),
+        Ok(_) => Ok(()),
+        Err(e) => Err((e.message, true)),
+    }
 }
 
 async fn notify(c: &Ctx<'_>) -> Did {
@@ -640,15 +670,8 @@ async fn notify(c: &Ctx<'_>) -> Did {
     to.sort();
     to.dedup();
     for person in &to {
-        match c.records.staff().is_staff(&c.run.org_id, person).await {
-            Ok(true) => {}
-            Ok(false) if *person == c.run.person => {}
-            Ok(false) => {
-                return failed(format!(
-                    "{person} is not a colleague here. Use \"Send a message\" for others."
-                ));
-            }
-            Err(e) => return try_again(e.message),
+        if let Err((why, again)) = colleague(c, person).await {
+            return Did::Failed { why, again };
         }
     }
     let mail = |to: &String| Message {
@@ -669,6 +692,17 @@ async fn notify(c: &Ctx<'_>) -> Did {
     next(json!({ "to": to, "test": c.run.test }))
 }
 
+/// Why a message cannot go to its address.
+pub fn bad_address(m: &Message) -> Option<String> {
+    let (good, kind) = if m.channel == "email" {
+        (portal_engine::values::is_email(&m.to), "an email address")
+    } else {
+        let digits = m.to.chars().filter(char::is_ascii_digit).count();
+        (digits >= 7, "a phone number")
+    };
+    (!good).then(|| format!("\"{}\" is not {kind}.", m.to))
+}
+
 async fn send_message(c: &Ctx<'_>) -> Did {
     let m = Message {
         channel: c.text("channel"),
@@ -677,21 +711,8 @@ async fn send_message(c: &Ctx<'_>) -> Did {
         body: c.text("body"),
         template: c.text("template"),
     };
-    let good = if m.channel == "email" {
-        portal_engine::values::is_email(&m.to)
-    } else {
-        m.to.chars().filter(char::is_ascii_digit).count() >= 7
-    };
-    if !good {
-        return failed(format!(
-            "\"{}\" is not {}.",
-            m.to,
-            if m.channel == "email" {
-                "an email address"
-            } else {
-                "a phone number"
-            }
-        ));
+    if let Some(why) = bad_address(&m) {
+        return failed(why);
     }
     if c.run.test {
         return next(json!({ "test": true, "to": m.to, "status": "not sent" }));
@@ -710,70 +731,124 @@ async fn send_message(c: &Ctx<'_>) -> Did {
     }
 }
 
-fn change_record(c: &Ctx<'_>) -> Made {
-    let (portal, module) = (c.text("portal"), c.text("module"));
-    let (action, record) = (c.text("action"), c.text("record"));
-    let target = format!("{portal}.{module}");
-    if closed(&c.settings.blocked, &portal, &module) {
-        return failed(format!("Settings do not let workflows change {target}.")).into();
+/// A change of a record in another portal; without `record` a new one.
+#[derive(Debug, Clone)]
+pub struct Change {
+    pub portal: String,
+    pub module: String,
+    pub record: Option<String>,
+    pub values: Map<String, Value>,
+}
+
+impl Change {
+    fn target(&self) -> String {
+        format!("{}.{}", self.portal, self.module)
     }
-    if action == "update" && record.is_empty() {
-        return failed("The record's id is empty.").into();
+
+    /// What a person is asked to allow.
+    pub fn question(&self) -> String {
+        match &self.record {
+            None => format!("Create a record in {}?", self.target()),
+            Some(id) => format!("Change {} {id}?", self.target()),
+        }
     }
-    let values: Map<String, Value> = c.input["values"]
-        .as_object()
-        .into_iter()
-        .flatten()
-        .map(|(k, v)| (k.clone(), known::fit(&portal, &module, k, v.clone())))
-        .collect();
-    let record = (action == "update").then_some(record);
-    if c.run.test {
-        return next(json!({ "test": true, "record": record, "after": values })).into();
-    }
-    let title = match c.text("title") {
-        t if t.is_empty() => format!("{}: {}", c.run.name, c.step.title),
-        t => t,
-    };
-    if c.settings.ask_first.contains(&portal) && !c.step.allowed {
-        let lines: Vec<String> = values
+
+    /// The values, one per line.
+    pub fn lines(&self) -> String {
+        self.values
             .iter()
             .map(|(k, v)| format!("{k}: {}", text_of(v)))
-            .collect();
-        let what = record.as_ref().map_or_else(
-            || format!("Create a record in {target}?"),
-            |id| format!("Change {target} {id}?"),
-        );
-        let options = [("allow", "Allow"), ("refuse", "Refuse")]
-            .map(|(key, label)| Answer {
-                key: key.into(),
-                label: label.into(),
-            })
-            .to_vec();
-        let asked = c.ask("allow", what, lines.join("\n"), options);
-        return wait_for(asked, "allow", Value::Null).into();
+            .collect::<Vec<_>>()
+            .join("\n")
     }
-    let changed = record.as_ref().map(|id| format!("{target}:{id}"));
+}
+
+pub fn allow_or_refuse() -> Vec<Answer> {
+    [("allow", "Allow"), ("refuse", "Refuse")]
+        .map(|(key, label)| Answer {
+            key: key.into(),
+            label: label.into(),
+        })
+        .to_vec()
+}
+
+/// Asks the portal for the change and waits for its answer. `id` names the change: the same one is done once.
+/// `event` names this try of it.
+pub fn send_change(c: &Ctx<'_>, change: &Change, title: &str, id: &str, event: &str) -> Did {
+    let action = if change.record.is_some() {
+        "update"
+    } else {
+        "create"
+    };
     let mut ev = Envelope::new(
         "workflows.record-actions.created",
         "workflows",
         &c.run.org_id,
         &c.run.person,
         c.actor().hops,
-        json!({ "id": c.step.id, "title": short(&title, 200), "changed": [], "source": null, "values": {
-            "status": "queued", "portal": portal, "module": module, "action": action, "record": record,
-            "values": values, "person": c.run.person, "platformAdmin": c.run.platform_admin, "run": c.run.id } }),
+        json!({ "id": id, "title": short(title, 200), "changed": [], "source": null, "values": {
+            "status": "queued", "portal": change.portal, "module": change.module, "action": action,
+            "record": change.record, "values": change.values, "person": c.run.person,
+            "platformAdmin": c.run.platform_admin, "run": c.run.id } }),
     );
+    event.clone_into(&mut ev.id);
+    Did::Wait {
+        on: "record",
+        until: later(ANSWER_SECONDS),
+        output: Value::Null,
+        send: Some(Send::Event(Box::new(ev))),
+    }
+}
+
+async fn change_record(c: &Ctx<'_>) -> Made {
+    let (portal, module) = (c.text("portal"), c.text("module"));
+    let record = c.text("record");
+    let update = c.text("action") == "update";
+    if closed(&c.settings.blocked, &portal, &module) {
+        let why = format!("Settings do not let workflows change {portal}.{module}.");
+        return failed(why).into();
+    }
+    if update && record.is_empty() {
+        return failed("The record's id is empty.").into();
+    }
+    let values = c.input["values"]
+        .as_object()
+        .into_iter()
+        .flatten()
+        .map(|(k, v)| (k.clone(), known::fit(&portal, &module, k, v.clone())))
+        .collect();
+    let change = Change {
+        portal,
+        module,
+        record: update.then_some(record),
+        values,
+    };
+    if c.run.test {
+        let output = json!({ "test": true, "record": change.record, "after": change.values });
+        return next(output).into();
+    }
+    if c.settings.ask_first.contains(&change.portal) && !c.step.allowed && !trust::trusted(c).await
+    {
+        let asked = c.ask(
+            "allow",
+            change.question(),
+            change.lines(),
+            allow_or_refuse(),
+        );
+        return wait_for(asked, "allow", Value::Null).into();
+    }
+    let title = match c.text("title") {
+        t if t.is_empty() => format!("{}: {}", c.run.name, c.step.title),
+        t => t,
+    };
     // The same attempt sent twice is one event.
-    ev.id = format!("{}-{}", c.step.id, c.step.attempt);
+    let event = format!("{}-{}", c.step.id, c.step.attempt);
     Made {
-        did: Did::Wait {
-            on: "record",
-            until: later(ANSWER_SECONDS),
-            output: Value::Null,
-            send: Some(Send::Event(Box::new(ev))),
-        },
-        tokens: 0,
-        changed,
+        changed: change
+            .record
+            .as_ref()
+            .map(|id| format!("{}:{id}", change.target())),
+        ..send_change(c, &change, &title, &c.step.id, &event).into()
     }
 }
 

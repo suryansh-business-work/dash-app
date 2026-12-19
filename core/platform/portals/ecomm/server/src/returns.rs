@@ -1,9 +1,11 @@
 //! Returns: goods that come back from delivered orders, what goes back on the shelf and the money for them.
 
 use crate::in_tx;
+use crate::links;
 use crate::money;
 use crate::notices::{self, SHOPPER};
-use crate::orders::{self, Detail as Order, steps};
+use crate::orders::{self, Address, Detail as Order, steps};
+use crate::parcels::back;
 use crate::pricing::share;
 use crate::settings::Settings;
 use crate::stock::{self, Change, Why};
@@ -41,16 +43,18 @@ pub struct Detail {
     pub to_credit: bool,
     /// The order was only a test.
     pub test: bool,
+    /// Where a courier fetches the goods, when that is not where the order was delivered.
+    pub from: Option<Address>,
     pub lines: Vec<Line>,
     pub events: Vec<orders::Event>,
 }
 
 impl Detail {
     /// The most this return is worth: its pieces at what the customer paid for them.
-    fn worth(&self) -> i64 {
+    pub fn worth(&self) -> i64 {
         self.lines.iter().map(|l| l.amount).sum()
     }
-    fn event(&mut self, by: &Actor, kind: &str, text: &str, note: &str) {
+    pub fn event(&mut self, by: &Actor, kind: &str, text: &str, note: &str) {
         self.events.push(orders::Event {
             at: now_iso(),
             kind: kind.to_owned(),
@@ -82,7 +86,12 @@ pub struct Input {
     pub late: bool,
     /// The customer wants store credit instead of the money.
     pub to_credit: bool,
+    /// Ids of up to 5 uploaded photos of what comes back.
+    pub photos: Vec<String>,
 }
+
+/// The most photos of one return.
+const PHOTOS: usize = 5;
 
 /// Is it too late to return what this order delivered?
 pub fn too_late(order: &Values, settings: &Settings) -> bool {
@@ -125,6 +134,13 @@ pub async fn open(
             "Only the organization's owners and admins can take back goods this late.",
         ));
     }
+    if input.photos.len() > PHOTOS {
+        let why = format!("Add at most {PHOTOS} photos.");
+        return Err(bad_field("photos", why));
+    }
+    let mut photos = Map::new();
+    photos.insert("photos".into(), json!(input.photos));
+    links::check(records, org, MODULE, &mut photos, None).await?;
     let mut number = String::new();
     in_tx!(records, org, actor, |tx| {
         let order = tx.live(orders::MODULE, order.id(), orders::MISSING).await?;
@@ -200,6 +216,7 @@ pub async fn open(
             ("refundAmount", money::major(d.worth())),
             ("restocked", json!(false)),
             ("comments", json!(comments)),
+            ("photos", photos["photos"].clone()),
         ] {
             v.insert(k.into(), x);
         }
@@ -283,6 +300,9 @@ pub async fn step(
         let now = s(before.values(), "status").to_owned();
         if !from.contains(&now.as_str()) {
             return Err(conflict(format!("A return that is {now} cannot be {to}.")));
+        }
+        if to == "rejected" {
+            back::none_comes(tx, &before).await?;
         }
         let mut d: Detail = before.detail()?;
         let mut values = before.values().clone();
@@ -427,6 +447,7 @@ pub async fn view(records: &Records, org: &str, r: &Stored) -> ApiResult<Value> 
         "toCredit": d.to_credit,
         "lines": lines,
         "events": d.events,
+        "parcel": back::view(records, org, r, &d).await?,
         "worth": money::major(d.worth().min(left.max(0))),
         "actions": {
             "approve": status == "requested",

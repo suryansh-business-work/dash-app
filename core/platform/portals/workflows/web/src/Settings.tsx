@@ -46,7 +46,7 @@ const lines = y.array(y.string().defined()).defined().transform((_, typed: strin
 const RULES = y.object({
   ...Object.fromEntries(NUMBERS.map(([key, low, high]) => [key, rules.whole(low, high)])),
   ...Object.fromEntries(LISTS.map(([key]) => [key, lines])),
-  notifyApprovals: y.boolean(), notifyFailures: y.boolean(), version: y.number(),
+  aiModel: rules.text(100), notifyApprovals: y.boolean(), notifyFailures: y.boolean(), version: y.number(),
 });
 
 function RulesForm({ org, answer, onSaved }: Readonly<{ org: string; answer: Answer; onSaved: () => void }>) {
@@ -71,6 +71,9 @@ function RulesForm({ org, answer, onSaved }: Readonly<{ org: string; answer: Ans
         <Box sx={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(280px, 1fr))', gap: 1.5 }}>
           {LISTS.map(([key, label, help]) => <FormText key={key} name={key} label={label} multiline minRows={3} disabled={off} hint={help} />)}
         </Box>
+      </Card>
+      <Card title="AI">
+        <FormText name="aiModel" label="AI model" disabled={off} hint="For every AI step that names none. Empty: the one AI settings choose." sx={{ maxWidth: 360 }} />
       </Card>
       <Card title="Emails">
         <Stack>

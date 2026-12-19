@@ -10,6 +10,7 @@ use crate::payees::{self, AccountCheck, Cycle};
 use crate::payments::{self, PlanQuery};
 use crate::reconcile::{self, Explain};
 use crate::releases::{self, ApproveAll, NewRelease, Proof};
+use crate::rentals::{self, Again, Close, PaidWith, Photos};
 use crate::report::{self, MailReport};
 use crate::routes::{Scenario, manager, member, writer};
 use crate::rules::{is_day, today};
@@ -23,7 +24,7 @@ use axum::{Extension, Json, Router};
 use portal_engine::error::ApiResult;
 use portal_engine::http::AppState;
 use serde::Deserialize;
-use serde_json::Value;
+use serde_json::{Value, json};
 
 /// The day it is for the person looking; today on the server when they do not say.
 #[derive(Deserialize, Default)]
@@ -119,6 +120,7 @@ pub fn router(keys: Keys) -> Router<AppState> {
         .merge(through_gateway().layer(Extension(keys)))
         .merge(money_in())
         .merge(money_out())
+        .merge(rented())
         .merge(figures())
 }
 
@@ -170,6 +172,7 @@ fn through_gateway() -> Router<AppState> {
             "/o/{org}/finance/gateway/ask",
             does!(post, manager, Question, gateway::ask),
         )
+        .route("/o/{org}/finance/payments/{id}/retry", post(payment_retry))
         .route(
             "/o/{org}/finance/withdrawals/{id}/check-with-bank",
             post(gateway_check),
@@ -220,6 +223,19 @@ async fn gateway_send(
 ) -> Answer {
     let by = manager(&s, &h, &org).await?;
     gateway::send_all(&s.records, &keys, &org, &by, &what)
+        .await
+        .map(Json)
+}
+
+async fn payment_retry(
+    State(s): State<AppState>,
+    Extension(keys): Extension<Keys>,
+    h: HeaderMap,
+    Path((org, id)): OrgId,
+    Json(what): Json<steps::Retry>,
+) -> Answer {
+    let by = manager(&s, &h, &org).await?;
+    steps::retry(&s.records, &keys, &org, &by, &id, &what)
         .await
         .map(Json)
 }
@@ -281,6 +297,37 @@ fn figures() -> Router<AppState> {
             "/o/{org}/finance/access",
             get(access_list).merge(does!(put, manager, Access, access::set)),
         )
+        .route("/o/{org}/finance/access/me", get(access_mine))
+}
+
+/// Rented items, from the booking to the deposit that goes back.
+fn rented() -> Router<AppState> {
+    Router::new()
+        .route("/o/{org}/finance/rentals/{id}", asks_of!(rentals::detail))
+        .route(
+            "/o/{org}/finance/rentals/{id}/close",
+            does_to!(manager, Close, rentals::close),
+        )
+        .route(
+            "/o/{org}/finance/rentals/{id}/refund",
+            does_to!(manager, Again, rentals::refund_again),
+        )
+        .route(
+            "/o/{org}/finance/rentals/{id}/payment",
+            does_to!(manager, PaidWith, rentals::set_payment),
+        )
+        .route(
+            "/o/{org}/finance/rentals/{id}/photos",
+            does_to!(writer, Photos, rentals::add_photos),
+        )
+        .route("/o/{org}/finance/rentals/{id}/terms", post(rental_terms))
+}
+
+async fn rental_terms(State(s): State<AppState>, h: HeaderMap, Path((org, id)): OrgId) -> Answer {
+    let by = manager(&s, &h, &org).await?;
+    rentals::send_terms(&s.records, &org, &by, &id)
+        .await
+        .map(Json)
 }
 
 async fn reconcile_list(
@@ -336,6 +383,12 @@ async fn profit_pdf(
 async fn alert_test(State(s): State<AppState>, h: HeaderMap, Path((org, id)): OrgId) -> Answer {
     let by = manager(&s, &h, &org).await?;
     alerts::test(&s.records, &org, &by, &id).await.map(Json)
+}
+
+async fn access_mine(State(s): State<AppState>, h: HeaderMap, Path(org): Org) -> Answer {
+    let email = member(&s, &h, &org).await?;
+    let reads = access::reads_only(&s.records, &org, &email).await?;
+    Ok(Json(json!({ "readOnly": reads })))
 }
 
 async fn access_list(State(s): State<AppState>, h: HeaderMap, Path(org): Org) -> Answer {

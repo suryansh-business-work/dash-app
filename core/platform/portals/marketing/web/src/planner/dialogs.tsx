@@ -13,6 +13,7 @@ import { createRecord } from '../api.ts';
 import { choices, useRun } from '../common.tsx';
 import { bulkSchemas, ideasSchema, plannerSchema, reasonSchema } from '../schemas.ts';
 import { bulkPosts, findIdeas, savePlanner, setGuard, type Idea, type Planner } from './api.ts';
+import { LabelColors } from './Labels.tsx';
 import { bulkText, entries, WEEKDAYS } from './rules.ts';
 
 type Close = Readonly<{ onClose: () => void; onDone: () => void }>;
@@ -80,7 +81,7 @@ export function SettingsDialog({ planner, onClose, onDone }: Close & Readonly<{ 
   const networks = planner.rules.map((r) => ({ value: r.id, label: r.name }));
   const form = useSchemaForm(plannerSchema, {
     defaultValues: {
-      approvalRequired: s.approvalRequired, voice: s.voice, minScore: String(s.minScore), parameters: s.parameters.join('\n'), labels: s.labels.join('\n'),
+      approvalRequired: s.approvalRequired, voice: s.voice, minScore: String(s.minScore), parameters: s.parameters.join('\n'), labels: s.labels.join('\n'), labelColors: s.labelColors,
       goals: Object.fromEntries(Object.entries(s.goals).map(([n, g]) => [n, String(g)])) as Record<string, string>,
       times: s.times.map((t) => ({ ...t, weekday: String(t.weekday) })), hashtagGroups: s.hashtagGroups.map((g) => ({ name: g.name, tags: g.tags.join(', ') })),
     },
@@ -100,6 +101,9 @@ export function SettingsDialog({ planner, onClose, onDone }: Close & Readonly<{ 
       <FormText name="parameters" label="What the AI checks" hint="One a line." multiline minRows={3} />
       <FormNumber name="minScore" label="Lowest good score" hint="From 0 to 100. Posts below it are marked." />
       <FormText name="labels" label="Labels" hint="One a line. People can still type others." multiline />
+      <FormField<Record<string, string>> name="labelColors">
+        {({ value, onChange, error }) => <LabelColors names={entries(form.watch('labels'))} colors={value} onChange={onChange} error={error} />}
+      </FormField>
       <Typography variant="h3" component="h3">Posts a week</Typography>
       <FormField<Record<string, string>> name="goals">
         {({ value, onChange, error }) => (

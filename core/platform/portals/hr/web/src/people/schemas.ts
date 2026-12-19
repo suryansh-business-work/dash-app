@@ -32,6 +32,8 @@ export const MSG = {
   probationBeforeJoining: 'Probation must end on or after the joining date',
   noticeInvalid: `Enter whole days from 0 to ${L.noticeDaysMax}`,
   codeInvalid: 'Use letters, digits and dashes',
+  rateInvalid: 'Enter a rate above zero',
+  portalsRequired: 'Choose at least one portal',
   payLabelRequired: 'Name this pay line',
   amountInvalid: `Enter an amount from 0 to ${L.amountMax}`,
   earningRequired: 'Add at least one earning above zero',
@@ -135,14 +137,17 @@ export const rehireSchema = (lastWorkingDay: string) => y.object({
   ...jobShape(),
   joinDate: needed().test('after', MSG.rejoinAfterExit, (v) => !(v <= lastWorkingDay)),
   reason: reasonRule(MSG.reasonRequired),
+  restoreAccess: y.boolean(),
 });
 
 // ---- Pay ----
 
 export type PayLineValues = { label: string; kind: LineKind; amount: string; targetLinked: boolean };
-export type PayValues = { currency: string; effectiveFrom: string; reason: string; note: string; lines: PayLineValues[] };
+export type PayValues = { currency: string; effectiveFrom: string; reason: string; note: string; lines: PayLineValues[]; payType: string; basis: string; rate: string };
 export const emptyLine = (label = ''): PayLineValues => ({ label, kind: 'earning', amount: '', targetLinked: false });
-export const emptyPay = (effectiveFrom = '', reason = 'revision'): PayValues => ({ currency: orgCurrency(), effectiveFrom, reason, note: '', lines: [emptyLine('Basic')] });
+export const emptyPay = (effectiveFrom = '', reason = 'revision'): PayValues => ({ currency: orgCurrency(), effectiveFrom, reason, note: '', lines: [emptyLine('Basic')], payType: '', basis: '', rate: '' });
+/** Is pay of this kind a rate for the time worked, without monthly lines? */
+export const byRate = (basis: unknown) => basis === 'day' || basis === 'hour';
 
 const payLine = y.object({
   label: optional(L.componentLabelMax).required(MSG.payLabelRequired),
@@ -158,10 +163,17 @@ export const paySchema = () => y.object({
   effectiveFrom: needed().test('joined', MSG.payBeforeJoining, function joined(v) { return !(v < this.from?.[1]?.value.joinDate); }),
   reason: y.string().required(),
   note: optional(),
-  lines: y.array().of(payLine).required().max(L.componentsMax, MSG.payLinesMax)
+  payType: optional(),
+  /** Follows the pay type; it is not sent. */
+  basis: optional(),
+  rate: rules.money().max(L.amountMax, MSG.amountInvalid).when('basis', ([basis], rate) => (byRate(basis) ? rate.required(MSG.rateInvalid).moreThan(0, MSG.rateInvalid) : rate.transform(() => undefined))),
+  lines: y.array().of(payLine).required().when('basis', ([basis], lines) => (byRate(basis) ? lines.transform(() => []) : lines.max(L.componentsMax, MSG.payLinesMax)
     // What is wrong in a line comes first.
-    .test('earning', MSG.earningRequired, (lines) => !lines.every((line) => payLine.isValidSync(line)) || lines.some((line) => line.kind === 'earning' && line.amount > 0)),
+    .test('earning', MSG.earningRequired, (all) => !all.every((line) => payLine.isValidSync(line)) || all.some((line) => line.kind === 'earning' && line.amount > 0)))),
 });
+
+/** Pay as the API takes it. */
+export const payBody = <T extends { basis?: unknown }>({ basis: _basis, ...pay }: T) => pay;
 
 /** The month's totals of pay lines as typed (unparseable amounts count as 0); the same sums the server keeps. */
 export function payTotals(lines: ReadonlyArray<{ kind: LineKind; amount: string | number; targetLinked?: boolean }>): CompTotals {
@@ -199,10 +211,19 @@ const bankShape = (account: boolean) => {
 /** The bank dialog: the account and why it changes. */
 export const bankChangeSchema = () => y.object({ ...bankShape(true), reason: reasonRule(MSG.reasonRequired) });
 
+// ---- Account ----
+
+export type AccountValues = { role: string; portals: string[] };
+export const accountShape = {
+  role: y.string().oneOf(['member', 'admin'] as const).required(),
+  portals: y.array().of(y.string().required()).required().min(1, MSG.portalsRequired),
+};
+
 // ---- Hire ----
 
 export type HireValues = PersonalValues & JobValues & {
-  candidateId: string; employeeCode: string; email: string; joinDate: string; includePay: boolean; compensation: PayValues; bank: BankValues;
+  candidateId: string; member?: string; employeeCode: string; email: string; joinDate: string; includePay: boolean; compensation: PayValues; bank: BankValues;
+  askAccount: boolean; account: AccountValues;
 };
 
 /** The whole hire: a valid code, the personal details, the job, pay only when added now, bank. */
@@ -216,11 +237,16 @@ export const hireSchema = (today: string = dates.todayKey()) => y.object({
   includePay: y.boolean().required(),
   compensation: y.mixed().when('includePay', ([on]) => (on ? paySchema() : y.mixed().strip())),
   bank: y.object(bankShape(false)),
+  /** What Admin is asked for; nothing when they have an account or get one later. */
+  askAccount: y.boolean().required(),
+  /** Only fills in the work email. */
+  member: y.string().strip(),
+  account: y.mixed().when('askAccount', ([on]) => (on ? y.object(accountShape) : y.mixed().strip())),
 });
 
 /** What a hire sends. */
-export function hireBody({ includePay: _pay, bank, ...rest }: InferType<ReturnType<typeof hireSchema>>) {
-  return { ...personalBody(rest), bank: Object.keys(bank).length > 0 ? bank : undefined };
+export function hireBody({ includePay: _pay, askAccount: _ask, bank, compensation, ...rest }: InferType<ReturnType<typeof hireSchema>>) {
+  return { ...personalBody(rest), compensation: compensation && payBody(compensation as PayValues), bank: Object.keys(bank).length > 0 ? bank : undefined };
 }
 
 // ---- Exit ----
@@ -234,5 +260,6 @@ export const exitSchema = (joinDate: string, hasReports = false) => y.object({
     .test('joined', MSG.lastDayBeforeJoining, (v) => !(v < joinDate)),
   reason: optional(),
   eligibleForRehire: y.boolean().required(),
+  removeAccess: y.boolean(),
   handOverTo: hasReports ? optional().required(MSG.handOverRequired) : optional(),
 });

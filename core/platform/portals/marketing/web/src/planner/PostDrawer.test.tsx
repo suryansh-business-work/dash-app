@@ -27,7 +27,7 @@ describe('Post drawer', () => {
   });
 
   it('shows a draft with what it still needs, its approvals and tasks', async () => {
-    open(detail({ text: null, labels: ['launch'], network: 'x', scheduledAt: '2026-12-24T10:00:00Z', link: 'https://a.example' }, {
+    open(detail({ text: null, labels: ['launch', 'plain'], network: 'x', scheduledAt: '2026-12-24T10:00:00Z', link: 'https://a.example' }, {
       problems: { text: 'Write the text for X' },
       approvals: [record({ status: 'pending' }, { id: 'a1' }), record({ status: 'rejected', reviewer: 'boss@acme.com', note: 'Too long' }, { id: 'a2' })],
       tasks: [record({ status: 'open', assignee: 'sam@acme.com' }, { id: 't1' }), record({ status: 'done', assignee: 'kim@acme.com', dueDate: '2026-12-24', note: 'Morning' }, { id: 't2' })],
@@ -35,6 +35,8 @@ describe('Post drawer', () => {
     expect(await screen.findByText('Before it can go out: Write the text for X.')).toBeInTheDocument();
     for (const text of ['No text.', 'launch', 'Anyone who may approve', 'boss@acme.com: Too long', 'sam@acme.com', 'kim@acme.com, due 2026-12-24: Morning']) expect(screen.getByText(text)).toBeInTheDocument();
     expect(screen.getByText('11 characters, 0 hashtags.')).toBeInTheDocument();
+    expect(screen.getByText('launch').querySelector('[data-color]')).toHaveAttribute('data-color', '#1565c0');
+    expect(screen.getByText('plain').querySelector('[data-color]')).toBeNull();
     expect(screen.queryByRole('table')).toBeNull();
   });
 
@@ -120,10 +122,10 @@ describe('Post drawer', () => {
   });
 
   it('deletes a published post at its network, and says what the network answered', async () => {
-    const out = { status: 'published', network: 'x', error: 'The post is out, its first comment is not: Not allowed', mediaUrl: 'https://cdn.example/a.jpg', mediaUrls: 'https://cdn.example/b.jpg', format: 'carousel', firstComment: 'Book now' };
+    const out = { status: 'published', network: 'x', error: 'The post is out, its first comment is not: Not allowed', mediaUrl: 'https://cdn.example/a.jpg', mediaUrls: 'https://cdn.example/b.jpg', format: 'carousel', firstComment: 'Book now', altText: 'Our door', collaborators: ['ben', 'cafe.one'] };
     const { api, onChanged } = open(detail(out, { note: 'X takes no picture' }), { [`POST ${P}/do/take-down`]: { post: {} } });
     expect((await screen.findByText(out.error)).closest('.MuiAlert-root')).toHaveClass('MuiAlert-colorWarning');
-    for (const text of ['Carousel', 'Book now', 'Open picture or video 1', 'Open picture or video 2']) expect(screen.getByText(text)).toBeInTheDocument();
+    for (const text of ['Carousel', 'Book now', 'Our door', '@ben, @cafe.one', 'Open picture or video 1', 'Open picture or video 2']) expect(screen.getByText(text)).toBeInTheDocument();
     expect(screen.queryByText(/takes no picture/)).toBeNull();
     expect(screen.queryByRole('button', { name: 'Publish by hand' })).toBeNull();
     await press('Delete at the network');

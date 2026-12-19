@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { collectMessages, costUsd, findRates, loadPricing, attribute, buildWindows, modelNames, addModels } from '../lib/ai-cost.mjs';
 import { belowFloor, rustUnits, testsPassed } from '../lib/coverage.mjs';
-import { areaOf, counts, linesByArea, regressions } from '../lib/duplication.mjs';
+import { areaOf, counts, linesByArea, regressions, withoutImports } from '../lib/duplication.mjs';
 import { cargoFindings, judge, npmFindings } from '../lib/security.mjs';
 
 test('duplicated lines are counted once per file and area', () => {
@@ -15,6 +15,13 @@ test('duplicated lines are counted once per file and area', () => {
   assert.deepEqual(regressions(areas, { areas: { ui: 10, portal: 4 } }), [{ area: 'portals/crm', now: 10, was: 0 }, { area: 'portal', now: 10, was: 4 }]);
   assert.equal(areaOf('core/platform/engine/src/http.rs'), 'engine');
   assert.deepEqual(['core/a/x.ts', 'core/a/x.test.ts', 'core/a/src/tests/x.rs', 'core/a/src/tests.rs', 'core/a/x.png'].map(counts), [true, false, false, false, false]);
+});
+
+test('lists of imports are no repeated code, and every line keeps its number', () => {
+  const rust = 'use crate::a::{\n    b, c,\n};\npub(crate) use d::e;\nfn used() {\n    use_it();\n}\n';
+  assert.equal(withoutImports('x.rs', rust), '\n\n\n\nfn used() {\n    use_it();\n}\n');
+  const ts = "import './a.css';\nimport type {\n  B,\n} from 'b';\nexport const c = 'import';\nconst d = await import('d');\n";
+  assert.equal(withoutImports('x.tsx', ts), "\n\n\n\nexport const c = 'import';\nconst d = await import('d');\n");
 });
 
 test('high advisories and secrets stop, moderate ones and accepted ones do not', () => {

@@ -13,8 +13,12 @@ use portal_engine::testing::{Harness, member_event, org_event, sso};
 use serde_json::{Map, Value, json};
 use std::sync::Arc;
 
+mod access_requests;
 mod areas;
 mod awards;
+mod health;
+mod live;
+mod onboarding;
 mod people;
 mod requests;
 mod roles;

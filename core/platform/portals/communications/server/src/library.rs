@@ -6,6 +6,7 @@ use crate::routes::{BODY_MAX, refuse, template};
 use crate::rules::Fragment;
 use crate::{outbox, rules};
 use portal_engine::ai::{AiAsk, PromptDef};
+use portal_engine::config::portal_url;
 use portal_engine::error::{ApiError, ApiResult};
 use portal_engine::records::{Actor, Outcome, RecordView, Records};
 use portal_engine::values::FieldErrors;
@@ -333,6 +334,10 @@ const STARTERS: [Starter; 24] = [
 const HEADER: &str = "<!doctype html>\n<html>\n<body style=\"margin:0;background:#f4f5f7;font-family:Arial,Helvetica,sans-serif;color:#1f2937\">\n<div style=\"max-width:600px;margin:0 auto;padding:24px;background:#ffffff\">\n<p style=\"font-size:18px;font-weight:bold;margin:0 0 24px\">{{company}}</p>";
 const FOOTER: &str = "<hr style=\"border:0;border-top:1px solid #e5e7eb;margin:24px 0\">\n<p style=\"font-size:12px;color:#6b7280\">{{footer_note}}</p>\n<p style=\"font-size:12px;color:#6b7280\">{{company}}</p>\n</div>\n</body>\n</html>";
 
+/// Where the email goes in the brand's frame, and the sentence under it.
+const EMAIL: &str = "<!--email-->";
+const NOTE: &str = "<p style=\"font-size:12px;color:#4b5563;margin:24px 0 0\">{{footer_note}}</p>";
+
 /// The texts a reset puts back.
 const TEMPLATE_KEYS: [&str; 6] = [
     "category",
@@ -394,6 +399,32 @@ async fn general(records: &Records, org: &str) -> ApiResult<Option<RecordView>> 
         .find(|f| rules::text(&f.values, "key") == GENERAL))
 }
 
+/// A fragment as emails use it. The general one, as long as nobody wrote their own, gives way to the organization's
+/// brand: the engine's frame ([`Brand::dress`](portal_engine::brand::Brand::dress)), which other emails get from
+/// Integrations, around the email and its footer sentence.
+pub async fn as_sent(
+    records: &Records,
+    org: &str,
+    values: &Map<String, Value>,
+) -> ApiResult<Fragment> {
+    let text = |k: &str| rules::text(values, k);
+    let mut fragment = Fragment {
+        name: text("name"),
+        header: text("header"),
+        footer: text("footer"),
+        active: values.get("active").and_then(Value::as_bool) != Some(false),
+    };
+    let ready_made = text("key") == GENERAL && !differs(values, &fragment_values(), &FRAGMENT_KEYS);
+    if ready_made && let Some(brand) = records.brand(org).await? {
+        let framed = brand.dress(EMAIL, &portal_url("communications"));
+        if let Some((above, below)) = framed.split_once(EMAIL) {
+            above.clone_into(&mut fragment.header);
+            fragment.footer = format!("{NOTE}{below}");
+        }
+    }
+    Ok(fragment)
+}
+
 /// The sample values of a ready-made template.
 pub fn samples(name: &str) -> HashMap<String, String> {
     STARTERS
@@ -418,13 +449,7 @@ pub async fn ready_made(
     let wrap = general(records, org)
         .await?
         .map_or_else(fragment_values, |f| f.values);
-    let text = |k: &str| rules::text(&wrap, k);
-    let fragment = Fragment {
-        name: text("name"),
-        header: text("header"),
-        footer: text("footer"),
-        active: wrap.get("active").and_then(Value::as_bool) != Some(false),
-    };
+    let fragment = as_sent(records, org, &wrap).await?;
     Ok((starter_values(starter), Some(Ok(fragment))))
 }
 

@@ -14,7 +14,7 @@ import TextField from '@mui/material/TextField';
 import Typography from '@mui/material/Typography';
 import { useEffect, useState } from 'react';
 import { Link as RouterLink, useNavigate } from 'react-router-dom';
-import { at, flowPage, runAt, runPage, type Catalog, type RunDetail, type RunLine, type StepRow } from './api.ts';
+import { at, flowPage, runAt, runPage, type Catalog, type RunDetail, type RunLine, type StepRow, type Turn } from './api.ts';
 import { QuestionCard } from './Approvals.tsx';
 import { Canvas, type Mark } from './Canvas.tsx';
 import { count, Data, ENDED, Figures, KindIcon, lasted, Status, statusOf, triggerOf, useAct, WAITS, when } from './common.tsx';
@@ -34,6 +34,27 @@ export function marksOf(rows: readonly StepRow[]): Record<string, Mark> {
 }
 
 const took = (r: StepRow) => (r.startedAt && r.finishedAt ? `${((Date.parse(r.finishedAt) - Date.parse(r.startedAt)) / 1000).toFixed(1)} s` : '');
+
+const TOOLS: Record<string, string> = {
+  change_record: 'Changed a record', read_web: 'Read a web address', tell_team: 'Emailed a colleague', send_message: 'Sent a message', ask_person: 'Asked a person',
+  finish: 'Finished', retried: 'Went on after a retry',
+};
+
+/** What an AI agent did, turn by turn, with its reasons. */
+function Turns({ log, title }: Readonly<{ log: readonly Turn[]; title: string }>) {
+  return (
+    <Stack component="ol" aria-label={`What ${title} did`} spacing={1} sx={{ m: 0, pl: 2.5 }}>
+      {log.map((t, n) => (
+        <Box component="li" key={n}>
+          <Typography variant="body2" sx={{ fontWeight: 600 }}>{`${TOOLS[t.tool] ?? t.tool}${t.done ? '' : ' (waiting)'}`}</Typography>
+          {t.why && <Typography variant="body2" color="text.secondary">{t.why}</Typography>}
+          {t.args !== null && <Data label={`Turn ${n + 1}: what it asked for`} value={t.args} />}
+          {t.result !== null && <Data label={`Turn ${n + 1}: what came back`} value={t.result} />}
+        </Box>
+      ))}
+    </Stack>
+  );
+}
 
 function StepCard({ row }: Readonly<{ row: StepRow }>) {
   const shown = (v: unknown) => v !== null && v !== undefined;
@@ -58,6 +79,7 @@ function StepCard({ row }: Readonly<{ row: StepRow }>) {
             ...(row.tokens ? [['AI tokens', count(row.tokens)] as [string, string]] : []), ...(row.changed ? [['Changed', row.changed] as [string, string]] : []),
           ]} />
           {shown(row.input) && <><Typography variant="caption">What it got</Typography><Data label={`Input of ${row.title}`} value={row.input} /></>}
+          {row.log.length > 0 && <><Typography variant="caption">What it did</Typography><Turns log={row.log} title={row.title} /></>}
           {shown(row.output) && <><Typography variant="caption">What it gave</Typography><Data label={`Output of ${row.title}`} value={row.output} /></>}
         </Stack>
       </AccordionDetails>

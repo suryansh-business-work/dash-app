@@ -43,6 +43,10 @@ pub async fn save(records: &Records, org: &str, who: &Who, mut next: Settings) -
     next.ask_first = tidy(&next.ask_first);
     next.blocked = tidy(&next.blocked);
     next.allowed_hosts = tidy(&next.allowed_hosts);
+    next.ai_model = next.ai_model.trim().to_owned();
+    if next.ai_model.chars().count() > 100 {
+        wrong.insert("aiModel".into(), "Use at most 100 characters.".into());
+    }
     let portals = portal_engine::catalog::catalog().ids();
     let known = |p: &str| portals.iter().any(|id| id == p);
     if let Some(p) = next.ask_first.iter().find(|p| !known(p)) {

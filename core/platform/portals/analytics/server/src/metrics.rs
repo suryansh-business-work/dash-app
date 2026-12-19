@@ -11,6 +11,7 @@ use crate::boards;
 use crate::business::{Board, Breakdown};
 use crate::ingest::{ERROR_EVENTS, FRUSTRATION_EVENTS, SCREEN_VIEW, is_event_name};
 use crate::period::{Window, series_from_days};
+use crate::readers::{self, Rules};
 use crate::store::{self, EVENTS, SESSIONS};
 use futures::TryStreamExt;
 use mongodb::Database;
@@ -23,7 +24,7 @@ use portal_engine::http::limited;
 use portal_engine::mcp::ToolCall;
 use portal_engine::mcp::schemars::{self, JsonSchema};
 use portal_engine::records::Records;
-use portal_engine::tenancy::{Member, OrgAccess};
+use portal_engine::tenancy::{self, Member, OrgAccess};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use std::collections::HashMap;
@@ -116,6 +117,19 @@ impl Viewer {
             Some(p) => Self::of(&p.user, &p.access),
             None => Self::everything(&call.actor.email),
         }
+    }
+
+    /// The person behind a write: a member with their own portals; else the operator or the platform team, who were
+    /// let in without being members.
+    pub async fn of_actor(records: &Records, org: &str, email: &str) -> DbResult<Self> {
+        let members = tenancy::members(&records.db, org).await?;
+        let one = members.iter().find(|m| m.email.eq_ignore_ascii_case(email));
+        Ok(one.map_or_else(|| Self::everything(email), Self::of_member))
+    }
+
+    /// Whether this person may open the portal.
+    pub fn opens(&self, portal: &str) -> bool {
+        self.all || self.portals.iter().any(|p| p == portal)
     }
 
     fn sees_module(&self, portal: &str, m: &ModuleInfo) -> bool {
@@ -427,6 +441,7 @@ pub struct Reader<'a> {
     viewer: &'a Viewer,
     w: &'a Window,
     since: Option<String>,
+    rules: Rules,
     made: HashMap<String, Option<Board>>,
 }
 
@@ -443,6 +458,7 @@ impl<'a> Reader<'a> {
             viewer,
             w,
             since: activity::since(&records.db, org).await?,
+            rules: readers::rules_of(&records.db, org).await?,
             made: HashMap::new(),
         })
     }
@@ -456,8 +472,14 @@ impl<'a> Reader<'a> {
         Ok(self.made.get(area).and_then(Option::as_ref))
     }
 
+    /// Whether this person may know the figure: it is of a portal, and on a dashboard, they may open.
+    fn open(&self, m: &Metric) -> bool {
+        self.viewer.sees(m, &self.records.definitions())
+            && (m.source != "figures" || self.rules.open(self.viewer, boards::area_of(&m.figure)))
+    }
+
     pub async fn read(&mut self, m: &Metric) -> DbResult<Reading> {
-        if !self.viewer.sees(m, &self.records.definitions()) {
+        if !self.open(m) {
             return Ok(Reading::empty("hidden", String::new()));
         }
         let label = label_of(self.records, m);
@@ -574,7 +596,7 @@ impl<'a> Reader<'a> {
 
     /// What is behind a figure: each way to take it apart, the parts that moved the most first.
     pub async fn behind(&mut self, m: &Metric) -> DbResult<Vec<Split>> {
-        if !self.viewer.sees(m, &self.records.definitions()) || check(self.records, m).is_err() {
+        if !self.open(m) || check(self.records, m).is_err() {
             return Ok(Vec::new());
         }
         match m.source.as_str() {
@@ -688,7 +710,7 @@ fn named(mut parts: Vec<Part>, f: &FieldInfo) -> Vec<Part> {
 }
 
 /// Everything this person can put on a dashboard.
-pub fn catalog(records: &Records, viewer: &Viewer) -> Value {
+pub fn catalog(records: &Records, viewer: &Viewer, rules: &Rules) -> Value {
     let pair = |(k, l): (&str, &str)| json!({ "value": k, "label": l });
     let field = |f: &FieldInfo| {
         let options: Vec<Value> = if f.kind == FieldType::Boolean {
@@ -719,7 +741,8 @@ pub fn catalog(records: &Records, viewer: &Viewer) -> Value {
             (!modules.is_empty()).then(|| json!({ "id": p.id, "name": p.name, "modules": modules }))
         })
         .collect();
-    let figures = figure_options(records);
+    let mut figures = figure_options(records);
+    figures.retain(|(k, _)| rules.open(viewer, boards::area_of(k)));
     json!({
         "portals": portals,
         "figures": figures.iter().map(|(k, l)| pair((k, l))).collect::<Vec<_>>(),

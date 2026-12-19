@@ -2,18 +2,23 @@
 //! a module page cannot do on its own: the people of the organization with their profiles, access and history, the
 //! roles' permission matrix, deciding approval requests, the settings records (branding, app settings) with their
 //! rules, the category tree's levels and cascade delete, the zones a place serves, the badges people hold, the public
-//! list of plans, who was here on which day, the people of partner companies, approval requests of other portals, and
-//! email validation (DNS and SMTP checks, kept as a log).
+//! list of plans, who was here on which day and who is here now (the live board), the points of an account, the people
+//! of partner companies, approval requests of other portals and the changes of access they ask for, and email validation (DNS and SMTP checks, kept as a log).
 
 mod access;
+mod access_requests;
 mod activity;
 mod approvals;
 mod awards;
+mod brand;
 mod categories;
 mod email;
 mod email_reports;
+mod health;
 mod intake;
+mod live;
 mod locations;
+mod onboarding;
 mod partners;
 mod people;
 mod people_routes;
@@ -27,12 +32,13 @@ mod tests;
 mod tools;
 
 use portal_engine::ai::PromptDef;
+use portal_engine::boards::Board;
 use portal_engine::error::ApiResult;
 use portal_engine::extension::{BoxFuture, Draft, Extension, Via};
 use portal_engine::mcp::McpTool;
 use portal_engine::records::Records;
 use portal_engine::schedule::Schedule;
-use portal_engine::{setup, tenancy};
+use portal_engine::{presence, setup, tenancy};
 use std::process::ExitCode;
 use std::sync::Arc;
 
@@ -43,7 +49,12 @@ pub struct Admin {
 
 impl Extension for Admin {
     fn init<'a>(&'a self, records: &'a Records) -> BoxFuture<'a, Result<(), String>> {
-        Box::pin(async move { activity::ensure(records).await.map_err(|e| e.to_string()) })
+        Box::pin(async move {
+            activity::ensure(records).await.map_err(|e| e.to_string())?;
+            live::ensure(records).await.map_err(|e| e.to_string())?;
+            health::ensure(records).await.map_err(|e| e.to_string())?;
+            onboarding::ensure(records).await.map_err(|e| e.message)
+        })
     }
 
     fn routes(self: Arc<Self>) -> axum::Router<portal_engine::http::AppState> {
@@ -85,6 +96,9 @@ impl Extension for Admin {
         let mut all = vec![setup::SNAPSHOT_REQUEST.to_owned()];
         all.extend(plans::bindings());
         all.extend(intake::bindings());
+        all.extend(live::bindings());
+        all.extend(health::bindings());
+        all.extend(onboarding::bindings());
         all
     }
 
@@ -94,8 +108,15 @@ impl Extension for Admin {
         ev: &'a portal_engine::events::Envelope,
     ) -> BoxFuture<'a, Result<(), String>> {
         Box::pin(async move {
+            if onboarding::on_event(records, ev)
+                .await
+                .map_err(|e| e.message)?
+            {
+                return Ok(());
+            }
             if ev.kind == setup::SNAPSHOT_REQUEST {
                 setup::send_settings(records).await?;
+                brand::tell_all(records).await.map_err(|e| e.message)?;
                 if ev.source == plans::READER {
                     plans::tell_all(records).await.map_err(|e| e.message)?;
                 }
@@ -103,6 +124,10 @@ impl Extension for Admin {
                 return activity::seen(records, &ev.data)
                     .await
                     .map_err(|e| e.message);
+            } else if ev.kind.ends_with(presence::SUFFIX) {
+                return live::seen(records, ev).await.map_err(|e| e.message);
+            } else if ev.kind.starts_with(health::APPEALS) {
+                return health::on_appeal(records, ev).await.map_err(|e| e.message);
             } else if ev.kind.contains(".approval-requests.") {
                 return intake::on_event(records, ev).await.map_err(|e| e.message);
             } else if ev.kind.starts_with("admin.membership-") {
@@ -118,8 +143,14 @@ impl Extension for Admin {
         tools::tools(&self)
     }
 
+    fn boards(self: Arc<Self>) -> Vec<Board> {
+        vec![live::board()]
+    }
+
     fn schedules(self: Arc<Self>) -> Vec<Schedule> {
-        awards::schedules()
+        let mut all = awards::schedules();
+        all.push(access_requests::schedule());
+        all
     }
 
     fn ai_prompts(&self) -> Vec<PromptDef> {

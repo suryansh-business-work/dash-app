@@ -98,5 +98,5 @@ test('someone who is not signed in only sees it load while the sign-in opens', a
 
 test('sends back only the known parts of the address, and every section has a page', () => {
   expect(requestOf(QUERY)).toEqual(REQUEST);
-  expect(Object.keys(custom).sort()).toEqual(portal.sections.map((s) => s.id).sort());
+  expect(Object.keys(custom).sort()).toEqual(portal.sections.filter((s) => s.kind !== 'module').map((s) => s.id).sort());
 });

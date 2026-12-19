@@ -32,12 +32,12 @@ const sumOf = (parts: readonly PartDraft[]) => Math.round(parts.reduce((sum, p) 
 export function AskDialog({ onClose, onDone }: Readonly<{ onClose: () => void; onDone: (request: string) => void }>) {
   const { org } = usePortal();
   const kinds = useChoices('payouts', 'kind');
-  const blank = () => ({ payee: '', payeeEmail: '', kind: kinds.initial('partner'), description: '', collected: '', amount: '', breakdown: [] as PartDraft[] });
+  const blank = () => ({ payee: '', payeeEmail: '', kind: kinds.initial('partner'), description: '', collected: '', gross: '', commission: '', tax: '', amount: '', breakdown: [] as PartDraft[] });
   const [requestId] = useState(newRequestId);
   const form = useSchemaForm(askSchema, {
     defaultValues: { title: '', terms: '', periodStart: '', periodEnd: '', rows: [blank()] },
     onSubmit: async ({ rows, ...head }) => {
-      const page = await askReleases(org.slug, { ...head, requestId, rows: rows.map((r) => ({ ...r, collected: r.collected ?? null, amount: r.amount ?? sumOf(r.breakdown) })) });
+      const page = await askReleases(org.slug, { ...head, requestId, rows: rows.map((r) => ({ ...r, collected: r.collected ?? null, gross: r.gross ?? null, commission: r.commission ?? null, tax: r.tax ?? null, amount: r.amount ?? sumOf(r.breakdown) })) });
       onDone(page.request);
     },
   });
@@ -69,6 +69,9 @@ function PayeeFields({ nameOf, kinds }: Readonly<{ nameOf: (field: string) => st
         {parts.length > 0
           ? <TextField label="Amount" value={formatMoney(sumOf(parts))} helperText="The parts together." disabled fullWidth />
           : <FormMoney name={nameOf('amount')} label="Amount" />}
+        <FormMoney name={nameOf('gross')} label="Earned" hint="Before commission and tax. They see it in their statement." />
+        <FormMoney name={nameOf('commission')} label="Commission" />
+        <FormMoney name={nameOf('tax')} label="Tax kept back" />
       </Two>
       <FormRows name={nameOf('breakdown')} label="Parts" newRow={(): PartDraft => ({ label: '', amount: '' })} addLabel="Add a part" rowTitle={(_, i) => `Part ${i + 1}`}>
         {(part) => (
@@ -101,7 +104,7 @@ export function ReleaseDrawer({ id, onClose, onChange }: Readonly<{ id: string; 
         {(p) => (
           <Stack spacing={2}>
             {left.length > 0 && <Alert severity="warning">{left.map((l) => <div key={l.id}>{`${l.payee} is not approved: ${l.why}`}</div>)}</Alert>}
-            <Tiles items={[['Asked for', formatMoney(p.totals.asked)], ['Approved', formatMoney(p.totals.approved)], ['To pay', formatMoney(p.totals.toPay)], ['Paid', formatMoney(p.totals.paid)]]} />
+            <Tiles items={[['Asked for', formatMoney(p.totals.asked)], ['Approved', formatMoney(p.totals.approved)], ['To pay', formatMoney(p.totals.toPay)], ['Paid', formatMoney(p.totals.paid)], ...(p.totals.inWallet > 0 ? [['In wallets', formatMoney(p.totals.inWallet)] as [string, string]] : [])]} />
             <KeyValues items={[['Period from', p.periodStart && formatDate(p.periodStart)], ['Period to', p.periodEnd && formatDate(p.periodEnd)], ['Agreed terms', p.terms]]} />
             <PanelSection title="Payees">
               <Stack spacing={2.5}>{p.rows.map((r) => <PayeePart key={r.record.id} record={r.record} parts={r.breakdown} onChange={changed} />)}</Stack>
@@ -117,6 +120,7 @@ export function ReleaseDrawer({ id, onClose, onChange }: Readonly<{ id: string; 
 }
 
 const CLOSED = ['paid', 'rejected'];
+const SPLIT = [['gross', 'Earned'], ['commission', 'Commission kept'], ['tax', 'Tax kept back']] as const;
 
 /** One payee of a request: the parts of the amount, its status and its files. */
 function PayeePart({ record: r, parts, onChange }: Readonly<{ record: PortalRecord; parts: Part[]; onChange: () => void }>) {
@@ -140,7 +144,7 @@ function PayeePart({ record: r, parts, onChange }: Readonly<{ record: PortalReco
         <Typography variant="body2" sx={{ ml: 'auto' }}>{formatMoney(num(v.approvedAmount) ?? num(v.amountRequested))}</Typography>
       </Stack>
       {str(v.description) && <Typography variant="body2" color="text.secondary">{str(v.description)}</Typography>}
-      {parts.map((p, i) => (
+      {[...parts, ...SPLIT.filter(([key]) => num(v[key])).map(([key, label]) => ({ label, amount: num(v[key])! }))].map((p, i) => (
         <Stack key={i} direction="row" sx={{ justifyContent: 'space-between' }}><Typography variant="body2">{p.label}</Typography><Typography variant="body2">{formatMoney(p.amount)}</Typography></Stack>
       ))}
       {str(v.approvalReason) && <Typography variant="body2" sx={{ mt: 0.5 }}>{`Reason: ${str(v.approvalReason)}`}</Typography>}

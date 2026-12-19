@@ -340,6 +340,17 @@ export const surveySchema = y.object({
   })).default([]).test('some', 'Add at least one question.', (list) => list.some((q) => q.type !== 'SECTION')),
 });
 
+export const surveyShareSchema = y.object({
+  mode: y.string().oneOf(['anonymous', 'verified'], 'Pick how people answer.').default('anonymous'),
+  thanks: under('thank-you text', 1000).trim(),
+});
+export const surveyEmailSchema = y.object({
+  email: y.string().trim().required('Enter your email address.').email('Enter an email address like name@example.com.').default(''),
+});
+export const surveyCodeSchema = y.object({
+  code: y.string().transform((v: string) => v.replace(/\D/g, '')).length(6, 'Enter the six digits from the email.').default(''),
+});
+
 // ---- Data ----
 
 const { nameMin, nameMax, descriptionMax, contextMin, contextMax } = CALL_PROMPT_LIMITS;

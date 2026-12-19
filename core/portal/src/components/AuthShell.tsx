@@ -2,7 +2,7 @@ import DarkMode from '@mui/icons-material/DarkModeOutlined';
 import LightMode from '@mui/icons-material/LightModeOutlined';
 import { Alert, Button, IconButton, Stack, Typography } from '@mui/material';
 import { useEffect, type ReactNode } from 'react';
-import { supportLabel, type PublicLoginPage } from '../../server/platform/loginPageSchemas.ts';
+import { supportLabel, type PublicLoginPage } from '../../server/platform/loginPageRules.ts';
 import { useAuth } from '../auth.tsx';
 import { useThemeMode } from '../themeMode.tsx';
 import { AuthLink, TAP } from './login/fields.tsx';
@@ -34,7 +34,7 @@ export function AuthShell({ title, subtitle, page = null, notice, children }: Pr
     <LoginFrame
       look={page} standard={standard} title={title} subtitle={subtitle}
       corner={<IconButton onClick={toggle} aria-label={dark ? 'Switch to light theme' : 'Switch to dark theme'} sx={{ width: TAP, height: TAP }}>{dark ? <LightMode fontSize="small" /> : <DarkMode fontSize="small" />}</IconButton>}
-      footer={state.status === 'signedIn' ? undefined : <SignInHelp support={page?.support ?? ''} organization={page?.name ?? null} />}
+      footer={state.status === 'signedIn' ? undefined : <SignInFooter page={page} />}
     >
       <Stack spacing={3}>
         {notice}
@@ -57,8 +57,23 @@ export const signInWords = (page: Pick<PublicLoginPage, 'name' | 'heading' | 'te
     ? { title: page.heading || `Sign in to ${page.name}`, subtitle: page.text || undefined }
     : { title: 'Sign in', subtitle: 'Welcome back. Sign in to open your organizations and their portals.' };
 
+/** Under the form: who to ask, and the organization's own Terms and Privacy pages when it has them. */
+export function SignInFooter({ page }: Readonly<{ page: PublicLoginPage | null }>) {
+  const links = [['Terms', page?.termsUrl], ['Privacy', page?.privacyUrl]].filter((link): link is [string, string] => Boolean(link[1]));
+  return (
+    <>
+      <SignInHelp support={page?.support ?? ''} organization={page?.name ?? null} />
+      {links.length > 0 && (
+        <Stack component="nav" aria-label="Legal" direction="row" spacing={3}>
+          {links.map(([label, href]) => <AuthLink key={label} href={href}>{label}</AuthLink>)}
+        </Stack>
+      )}
+    </>
+  );
+}
+
 /** Who to ask: the organization's own contact, or the person who invited them. */
-export function SignInHelp({ support, organization }: Readonly<{ support: string; organization: string | null }>) {
+function SignInHelp({ support, organization }: Readonly<{ support: string; organization: string | null }>) {
   if (support) {
     return (
       <Typography component="p" sx={{ fontSize: 15, color: 'text.secondary' }}>

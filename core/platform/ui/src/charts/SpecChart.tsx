@@ -24,7 +24,12 @@ ChartJS.register(CategoryScale, LinearScale, BarElement, LineElement, PointEleme
 ChartJS.defaults.font.family = tokens.font;
 ChartJS.defaults.font.size = 13;
 
-type Props = Readonly<{ spec: ChartSpec; height?: number }>;
+/** `fill`: as high as the box around it, with larger labels (a TV). */
+type Props = Readonly<{ spec: ChartSpec; height?: number | 'fill' }>;
+
+const FILL = { display: 'flex', flexDirection: 'column' } as const;
+/** Labels of a chart on a TV: they grow with the text around them. */
+const tvFont = () => ({ size: Math.round(Number.parseFloat(getComputedStyle(document.documentElement).fontSize) * 0.85) });
 
 const prefersReducedMotion = () => typeof window.matchMedia === 'function' && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 
@@ -35,6 +40,7 @@ export function SpecChart({ spec, height = 240 }: Props) {
   const mode = theme.palette.mode === 'dark' ? 'dark' : 'light';
   const c = paletteOf(theme);
   const summary = summarize(spec);
+  const fill = height === 'fill';
   const empty = summary === t('No data yet.');
   // A doughnut is only for up to six parts of a whole; otherwise bars read better.
   const type = spec.type === 'doughnut' && spec.labels.length > 6 ? 'bar' : spec.type;
@@ -52,6 +58,7 @@ export function SpecChart({ spec, height = 240 }: Props) {
   const categoryAxis = { grid: { display: false }, ticks: { color: c.textMuted, maxTicksLimit: spec.axis === 'date' ? 8 : 12, autoSkip: true } };
   const options = {
     responsive: true,
+    ...(fill && { font: tvFont() }),
     maintainAspectRatio: false,
     animation: prefersReducedMotion() ? (false as const) : undefined,
     interaction: { mode: type === 'doughnut' ? ('nearest' as const) : ('index' as const), intersect: false },
@@ -65,23 +72,23 @@ export function SpecChart({ spec, height = 240 }: Props) {
   const named = { 'aria-label': `${spec.title}. ${summary}` };
 
   return (
-    <Card sx={{ height: '100%', minWidth: 0 }}>
-      <CardContent>
+    <Card sx={{ height: '100%', minWidth: 0, ...(fill && { ...FILL, minHeight: 0 }) }}>
+      <CardContent sx={fill ? { ...FILL, flexGrow: 1, minHeight: 0 } : undefined}>
         <Stack direction="row" spacing={1} sx={{ alignItems: 'flex-start' }}>
           <Box sx={{ flexGrow: 1, minWidth: 0 }}>
             <Typography variant="h3">{spec.title}</Typography>
             <Typography variant="caption" component="p">{spec.description}</Typography>
           </Box>
-          {!empty && <Button size="small" color="inherit" onClick={() => setAsTable(!asTable)}>{asTable ? t('Chart') : t('Table')}</Button>}
+          {!empty && !fill && <Button size="small" color="inherit" onClick={() => setAsTable(!asTable)}>{asTable ? t('Chart') : t('Table')}</Button>}
         </Stack>
         <Typography variant="body2" sx={{ my: 0.75, fontWeight: 500 }}>{summary}</Typography>
         {empty && (
-          <Box sx={{ height: height / 2, display: 'grid', placeItems: 'center', border: 1, borderColor: 'divider', borderStyle: 'dashed', borderRadius: 1 }}>
+          <Box sx={{ ...(fill ? { flexGrow: 1 } : { height: height / 2 }), display: 'grid', placeItems: 'center', border: 1, borderColor: 'divider', borderStyle: 'dashed', borderRadius: 1 }}>
             <Typography variant="caption">{t('Add records to see this chart.')}</Typography>
           </Box>
         )}
         {!empty && !asTable && (
-          <Box sx={{ height, position: 'relative' }} >
+          <Box sx={{ ...(fill ? { flexGrow: 1, minHeight: 0 } : { height }), position: 'relative' }}>
             {type === 'line' && <Line {...named} data={data} options={options} />}
             {type === 'bar' && <Bar {...named} data={data} options={options} />}
             {type === 'doughnut' && <Doughnut {...named} data={data} options={{ ...options, cutout: '62%' }} />}

@@ -12,13 +12,14 @@ use serde_json::{Value, json};
 
 pub const COLL: &str = "_shop_settings";
 /// What a product can be asked to have before it goes on sale (a price always).
-pub const NEEDS: [&str; 6] = [
+pub const NEEDS: [&str; 7] = [
     "photo",
     "category",
     "description",
     "stock",
     "taxCode",
     "parcel",
+    "warehouse",
 ];
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -85,6 +86,8 @@ pub struct ShopPage {
     pub test: bool,
     /// Deliver only to the postal codes of the shop's own list.
     pub postcodes_only: bool,
+    /// The tabs of the deals page: at least so many percent off.
+    pub deals: Vec<i64>,
 }
 
 impl Default for ShopPage {
@@ -110,6 +113,7 @@ impl Default for ShopPage {
             team_email: String::new(),
             test: false,
             postcodes_only: false,
+            deals: vec![10, 20, 30],
         }
     }
 }
@@ -251,6 +255,39 @@ impl Default for Carts {
     }
 }
 
+/// Products shoppers get again every few weeks.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct Subscriptions {
+    /// Shoppers may subscribe to the products that allow it.
+    pub on: bool,
+    /// How often it can come: every so many weeks.
+    pub weeks: Vec<i64>,
+    /// What a subscriber pays less, in whole percent.
+    pub percent: i64,
+}
+
+impl Default for Subscriptions {
+    fn default() -> Self {
+        Self {
+            on: false,
+            weeks: vec![2, 4, 8],
+            percent: 10,
+        }
+    }
+}
+
+/// The choices of how often something comes, each once and in order, or what is wrong with them.
+pub fn clean_weeks(weeks: &[i64]) -> Result<Vec<i64>, String> {
+    let mut weeks = weeks.to_vec();
+    weeks.sort_unstable();
+    weeks.dedup();
+    if weeks.len() > 6 || weeks.iter().any(|w| !(1..=52).contains(w)) {
+        return Err("Use at most 6 whole numbers from 1 to 52.".into());
+    }
+    Ok(weeks)
+}
+
 /// Parcels that couriers fetch. Integrations has the courier's account.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
@@ -324,6 +361,7 @@ pub struct Settings {
     pub gifts: Gifts,
     pub referrals: Referrals,
     pub carts: Carts,
+    pub subscriptions: Subscriptions,
     pub shipping: Shipping,
     /// What shoppers see and may do on the shop's own page.
     pub page: ShopPage,
@@ -361,6 +399,7 @@ impl Default for Settings {
             gifts: Gifts::default(),
             referrals: Referrals::default(),
             carts: Carts::default(),
+            subscriptions: Subscriptions::default(),
             shipping: Shipping::default(),
             page: ShopPage::default(),
         }
@@ -417,6 +456,8 @@ pub struct Patch {
     /// The shop page is open to everyone with its address.
     pub page_on: Option<bool>,
     pub tagline: Option<String>,
+    /// The tabs of the deals page: up to 6 whole percentages from 1 to 99. Empty: no tabs.
+    pub deal_steps: Option<Vec<i64>>,
     /// A line over every page of the shop.
     pub announcement: Option<String>,
     pub whatsapp: Option<String>,
@@ -497,6 +538,12 @@ pub struct Patch {
     pub cart_nudge_seconds: Option<i64>,
     /// A coupon code in that email.
     pub cart_coupon: Option<String>,
+    /// Shoppers may get a product again every few weeks for less. Needs accounts; each product says whether it can.
+    pub subscriptions_on: Option<bool>,
+    /// How often a subscription can come: up to 6 numbers of weeks, 1 to 52.
+    pub subscription_weeks: Option<Vec<i64>>,
+    /// What a subscriber pays less, in whole percent from 0 to 90. Subscriptions there are keep theirs.
+    pub subscription_percent: Option<i64>,
     /// Give orders to a courier from the order page. Integrations needs a courier account for it.
     pub shipping_on: Option<bool>,
     /// Grams of a product without a weight of its own.
@@ -546,7 +593,7 @@ impl Settings {
         });
         let p = &self.page;
         let page = json!({
-            "pageOn": p.on, "tagline": p.tagline, "announcement": p.announcement, "whatsapp": p.whatsapp,
+            "pageOn": p.on, "tagline": p.tagline, "dealSteps": p.deals, "announcement": p.announcement, "whatsapp": p.whatsapp,
             "socialLinks": p.social_links, "codOn": p.cod, "codFee": money::major(p.cod_fee),
             "codMin": money::major(p.cod_min), "codMax": money::major(p.cod_max), "codBlocked": p.cod_blocked,
             "payLaterOn": p.pay_later, "payNote": p.pay_note, "holdDays": p.hold_days,
@@ -566,6 +613,8 @@ impl Settings {
             "cartsOn": self.carts.on, "cartHours": self.carts.hours, "cartAgainHours": self.carts.again,
             "cartMost": self.carts.most, "cartCoupon": self.carts.coupon, "cartNudgeOn": self.carts.nudge,
             "cartNudgeMinutes": self.carts.nudge_minutes, "cartNudgeSeconds": self.carts.nudge_seconds,
+            "subscriptionsOn": self.subscriptions.on, "subscriptionWeeks": self.subscriptions.weeks,
+            "subscriptionPercent": self.subscriptions.percent,
         });
         let s = &self.shipping;
         let shipping = json!({
@@ -582,7 +631,7 @@ impl Settings {
         out
     }
 
-    /// Applies what `p` says about accounts, store credit, gift cards, friends and carts.
+    /// Applies what `p` says about accounts, store credit, gift cards, friends, carts and subscriptions.
     fn programs(&mut self, p: &Patch, errors: &mut FieldErrors) {
         for (to, from) in [
             (&mut self.accounts.on, p.accounts_on),
@@ -592,6 +641,7 @@ impl Settings {
             (&mut self.referrals.on, p.referrals_on),
             (&mut self.carts.on, p.carts_on),
             (&mut self.carts.nudge, p.cart_nudge_on),
+            (&mut self.subscriptions.on, p.subscriptions_on),
             (&mut self.shipping.on, p.shipping_on),
             (&mut self.page.test, p.test_on),
             (&mut self.page.postcodes_only, p.postcodes_only),
@@ -624,7 +674,7 @@ impl Settings {
         let of = |m: Option<Money>| m.map(|m| m.0);
         let parcel = &mut self.shipping;
         let c = &mut self.carts;
-        let numbers: [Number<'_>; 16] = [
+        let numbers: [Number<'_>; 17] = [
             (
                 "parcelWeight",
                 &mut parcel.weight,
@@ -666,6 +716,13 @@ impl Settings {
                 0,
                 money::MAX,
             ),
+            (
+                "subscriptionPercent",
+                &mut self.subscriptions.percent,
+                p.subscription_percent,
+                0,
+                90,
+            ),
             ("cartHours", &mut c.hours, p.cart_hours, 0, 720),
             ("cartAgainHours", &mut c.again, p.cart_again_hours, 1, 720),
             ("cartMost", &mut c.most, p.cart_most, 1, 20),
@@ -705,6 +762,15 @@ impl Settings {
             }
             self.gifts.amounts = amounts;
         }
+        if let Some(weeks) = &p.subscription_weeks {
+            match clean_weeks(weeks) {
+                Ok(w) if !w.is_empty() => self.subscriptions.weeks = w,
+                Ok(_) => {
+                    drop(errors.insert("subscriptionWeeks".into(), "Give at least one.".into()))
+                }
+                Err(why) => drop(errors.insert("subscriptionWeeks".into(), why)),
+            }
+        }
         if self.gifts.max < self.gifts.min {
             let why = "Must be at least the smallest amount.";
             errors.insert("giftMax".into(), why.into());
@@ -720,6 +786,10 @@ impl Settings {
         if self.referrals.on && !self.accounts.on {
             let why = "Let shoppers sign in first: the reward goes to their account.";
             errors.insert("referralsOn".into(), why.into());
+        }
+        if self.subscriptions.on && !self.accounts.on {
+            let why = "Let shoppers sign in first: a subscription belongs to their account.";
+            errors.insert("subscriptionsOn".into(), why.into());
         }
         let by_coupon = self.referrals.on && self.referrals.reward == Reward::Coupon;
         if by_coupon && self.referrals.coupon.is_empty() {
@@ -771,6 +841,15 @@ impl Settings {
                 "whatsapp".into(),
                 "Enter the whole number with its country code.".into(),
             );
+        }
+        if let Some(mut steps) = p.deal_steps {
+            steps.sort_unstable();
+            steps.dedup();
+            if steps.len() > 6 || steps.iter().any(|n| !(1..=99).contains(n)) {
+                let why = "Use at most 6 whole numbers from 1 to 99.";
+                errors.insert("dealSteps".into(), why.into());
+            }
+            page.deals = steps;
         }
         if let Some(links) = p.social_links {
             page.social_links = tidy(&links);
@@ -1103,9 +1182,11 @@ mod tests {
             "accountsOn": true, "guestCheckout": false, "creditDays": 90, "giftCardsOn": true,
             "giftAmounts": [20, 5.5, 20], "giftMin": 0, "giftMax": 0, "referralsOn": true, "referralReward": "coupon",
             "referralCoupon": " thanks10 ", "cartsOn": true, "cartHours": 0, "testOn": true, "postcodesOnly": true,
-            "payNote": "Send it to account 12.",
+            "payNote": "Send it to account 12.", "subscriptionsOn": true, "dealSteps": [50, 25, 50], "subscriptionWeeks": [4, 1, 4],
         }))
         .unwrap();
+        assert_eq!(s.subscriptions.weeks, [1, 4]);
+        assert_eq!(s.page.deals, [25, 50]);
         assert_eq!(s.gifts.amounts, [550, 2000]);
         assert_eq!(s.referrals.coupon, "THANKS10");
         assert_eq!(s.credit.days, 90);
@@ -1137,6 +1218,12 @@ mod tests {
             ),
             (json!({ "giftMin": 10, "giftMax": 5 }), "giftMax"),
             (json!({ "cartHours": 721 }), "cartHours"),
+            (json!({ "subscriptionsOn": true }), "subscriptionsOn"),
+            (json!({ "dealSteps": [100] }), "dealSteps"),
+            (json!({ "dealSteps": [1, 2, 3, 4, 5, 6, 7] }), "dealSteps"),
+            (json!({ "subscriptionWeeks": [] }), "subscriptionWeeks"),
+            (json!({ "subscriptionWeeks": [53] }), "subscriptionWeeks"),
+            (json!({ "subscriptionPercent": 91 }), "subscriptionPercent"),
         ] {
             let fields = with(v).unwrap_err().extra.unwrap().1;
             assert!(fields[k].is_string(), "{k}: {fields}");

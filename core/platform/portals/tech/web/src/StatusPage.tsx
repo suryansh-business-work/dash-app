@@ -1,12 +1,12 @@
 /** Status page: whether visitors can open it and where, what is open now, and the page as they see it. */
-import { Card, SectionHeader, useConfirm, usePortal } from '@dashapp/platform-ui';
+import { Card, formatDateTime, SectionHeader, StatusChip, useConfirm, usePortal } from '@dashapp/platform-ui';
 import Alert from '@mui/material/Alert';
 import Button from '@mui/material/Button';
-import Link from '@mui/material/Link';
 import Stack from '@mui/material/Stack';
 import Typography from '@mui/material/Typography';
-import { publishStatus, statusPath, str, withdrawStatus, type StatusDesk } from './api.ts';
-import { copy, Loaded, Rows, Status, useAct } from './common.tsx';
+import { removeSubscriber, statusLinkPath, statusPath, str, subscribersPath, type StatusDesk, type Subscriber } from './api.ts';
+import { Loaded, Rows, Status, useAct } from './common.tsx';
+import { PageAddress } from './PageAddress.tsx';
 import { StatusBoard } from './PublicStatus.tsx';
 
 const LIVE = ['monitors', 'incidents', 'maintenance'];
@@ -23,36 +23,10 @@ export function StatusPage({ title }: Readonly<{ title: string }>) {
 
 function Desk({ desk, reload }: Readonly<{ desk: StatusDesk; reload: () => void }>) {
   const { org } = usePortal();
-  const confirm = useConfirm();
-  const { busy, act } = useAct();
-  const { link, page, open, quiet, canManage } = desk;
-  const publish = async () => {
-    if (link && !(await confirm({ title: 'Give the page a new address?', message: 'The address you shared stops working at once.', confirmLabel: 'New address', destructive: true }))) return;
-    await act(() => publishStatus(org.slug).then(reload), 'The status page is online.');
-  };
-  const withdraw = async () => {
-    const sure = await confirm({ title: 'Take the page offline?', message: 'Its address stops working at once. Publishing again gives it a new one.', confirmLabel: 'Take offline', destructive: true });
-    if (sure) await act(() => withdrawStatus(org.slug).then(reload), 'The status page is offline.');
-  };
+  const { link, page, open, quiet, subscribers, canManage } = desk;
   return (
     <>
-      <Card title="Address">
-        {link ? (
-          <Stack spacing={1.5}>
-            <Link href={link.url} target="_blank" rel="noreferrer" sx={{ overflowWrap: 'anywhere' }}>{link.url}</Link>
-            <Stack direction="row" sx={{ flexWrap: 'wrap', gap: 1 }}>
-              <Button variant="outlined" color="inherit" onClick={() => void act(() => copy(link.url), 'Copied.')}>Copy address</Button>
-              {canManage && <Button color="inherit" disabled={busy} onClick={() => void publish()}>New address</Button>}
-              {canManage && <Button color="error" disabled={busy} onClick={() => void withdraw()}>Take offline</Button>}
-            </Stack>
-          </Stack>
-        ) : (
-          <Stack spacing={1.5} sx={{ alignItems: 'flex-start' }}>
-            <Typography variant="body2">The page is not online yet. {canManage ? 'Publishing gives it an address you can share; anybody with it can read the page.' : 'An owner or admin can publish it.'}</Typography>
-            {canManage && <Button variant="contained" color="inherit" disabled={busy} onClick={() => void publish()}>Publish the page</Button>}
-          </Stack>
-        )}
-      </Card>
+      <PageAddress title="Address" name="status page" path={statusLinkPath(org.slug)} link={link} canManage={canManage} opens="anybody with it can read the page." reload={reload} />
       {quiet > 0 && <Alert severity="info">{quiet === 1 ? '1 open incident is' : `${quiet} open incidents are`} not on the page. Switch on &quot;On the status page&quot; in the incident to show it.</Alert>}
       <Card title="Open incidents">
         <Rows
@@ -60,9 +34,35 @@ function Desk({ desk, reload }: Readonly<{ desk: StatusDesk; reload: () => void 
           rows={open.map(({ incident: i, updates }) => ({ key: i.id, cells: [str(i.values.title), <Status key="s" value={i.values.status} />, updates[0]?.message ?? 'No update yet'] }))}
         />
       </Card>
+      <Card title="Emails about incidents">
+        <Typography variant="body2">{subscribers === 1 ? '1 confirmed address gets' : `${subscribers} confirmed addresses get`} an email when an incident on the page starts, has news or is over.</Typography>
+        {canManage && <Loaded<{ items: Subscriber[] }> path={subscribersPath(org.slug)}>{({ items }, again) => <Subscribers items={items} reload={() => { again(); reload(); }} />}</Loaded>}
+      </Card>
       <Typography variant="h2">What visitors see</Typography>
       {page.services.length === 0 && <Alert severity="info">No monitor is on the page yet. Add a monitor and switch on &quot;On the status page&quot;.</Alert>}
       <StatusBoard page={page} />
     </>
+  );
+}
+
+function Subscribers({ items, reload }: Readonly<{ items: Subscriber[]; reload: () => void }>) {
+  const { org } = usePortal();
+  const confirm = useConfirm();
+  const { act } = useAct();
+  const remove = async (s: Subscriber) => {
+    const sure = await confirm({ title: `Remove ${s.email}?`, message: 'It gets no more emails about incidents, until somebody asks for them on the page again.', confirmLabel: 'Remove', destructive: true });
+    if (sure) await act(() => removeSubscriber(org.slug, s.id).then(reload), 'Removed.');
+  };
+  return (
+    <Rows
+      label="Subscribers" head={['Email', 'Asked', 'State', 'Remove']} empty="Nobody has asked yet."
+      rows={items.map((s) => ({
+        key: s.id,
+        cells: [
+          s.email, formatDateTime(s.askedAt), s.confirmed ? <StatusChip key="s" label="Confirmed" tone="good" /> : <StatusChip key="s" label="Not confirmed yet" />,
+          <Button key="r" color="error" aria-label={`Remove ${s.email}`} onClick={() => void remove(s)}>Remove</Button>,
+        ],
+      }))}
+    />
   );
 }

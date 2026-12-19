@@ -29,7 +29,7 @@ export const defaults = {
   taxKind: null, priceIncludes: 'both', taxName: 'GST', gstRegistered: false, gstin: null, gstPct: 18, platformFeePct: 5, partnerCommissionPct: 10, supplierCommissionPct: 10,
   productCommissionPct: 5, channelCutPct: 3, cancellationDeductionPct: 0, minWithdrawalPartner: 1000, minWithdrawalSupplier: 1000,
   minWithdrawalAffiliate: 1000, minWithdrawalContractor: 1000, partnerPayoutMode: 'immediate', supplierPayoutMode: 'immediate',
-  payoutDay: 'mon', payoutTime: '18:00', rentalsEnabled: true, rentalCommissionPct: 10, rentalCutoffHours: 2, rentalAutoReleaseDays: 3,
+  payoutDay: 'mon', payoutTime: '18:00', payoutsTo: 'bank', rentalsEnabled: true, rentalCommissionPct: 10, rentalCutoffHours: 2, rentalAutoReleaseDays: 3,
   rentRefundableOnCancel: true, depositRefundable: true, rentalTerms: null, cashInBank: 0, fixedExpensesMonthly: 0, adSpend: 0,
 };
 export const settingsAnswer = (over: Record<string, unknown> = {}) => ({ settings: { ...defaults, ...over }, id: null });

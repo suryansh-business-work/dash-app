@@ -392,6 +392,7 @@ pub async fn delete(
     crate::leads::media::forget(records, org, id).await?;
     crate::leads::website::forget(records, org, id).await?;
     crate::leads::ai::forget(records, org, id).await?;
+    crate::leads::chats::forget(records, org, id).await?;
     crate::leads::surveys::forget(records, org, id).await?;
     crate::leads::audience::forget(records, org, id).await?;
     Ok(())

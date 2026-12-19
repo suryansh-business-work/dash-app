@@ -993,6 +993,69 @@
           "type": "longtext"
         },
         {
+          "key": "photos",
+          "label": "Photos",
+          "type": "file",
+          "accept": ["image/*"],
+          "maxSizeMb": 8,
+          "multiple": true,
+          "help": "What came back looks like, from the customer."
+        },
+        {
+          "key": "pickup",
+          "label": "Courier",
+          "type": "select",
+          "list": true,
+          "filter": true,
+          "help": "How far the courier is that fetches the goods; empty when none was booked.",
+          "options": [
+            {
+              "value": "booked",
+              "label": "Booked"
+            },
+            {
+              "value": "picked-up",
+              "label": "Fetched from the customer"
+            },
+            {
+              "value": "in-transit",
+              "label": "On its way"
+            },
+            {
+              "value": "out-for-delivery",
+              "label": "Arrives today"
+            },
+            {
+              "value": "delivered",
+              "label": "Back at the shop"
+            },
+            {
+              "value": "failed-delivery",
+              "label": "Not handed over"
+            },
+            {
+              "value": "returning",
+              "label": "Goes back to the customer"
+            },
+            {
+              "value": "returned",
+              "label": "Went back to the customer"
+            },
+            {
+              "value": "lost",
+              "label": "Lost"
+            },
+            {
+              "value": "cancelled",
+              "label": "Cancelled"
+            },
+            {
+              "value": "failed",
+              "label": "Not booked"
+            }
+          ]
+        },
+        {
           "key": "receivedAt",
           "label": "Received at",
           "type": "datetime"
@@ -1896,7 +1959,7 @@
       "id": "notices",
       "name": "Emails",
       "singular": "Email",
-      "description": "Emails the shop asks Communications to send: order confirmations, shipping news, refunds, returns, back-in-stock news, sign-in codes, gift cards and cart reminders.",
+      "description": "Emails the shop asks Communications to send: order confirmations, shipping news, refunds, returns, back-in-stock news, sign-in codes, gift cards, cart reminders and subscriptions.",
       "titleField": "subject",
       "writes": "extension",
       "defaultSort": {
@@ -1970,6 +2033,10 @@
             {
               "value": "cart",
               "label": "Cart left behind"
+            },
+            {
+              "value": "subscription",
+              "label": "Subscription"
             },
             {
               "value": "referral",
@@ -2727,6 +2794,12 @@
       "group": "Selling"
     },
     {
+      "id": "subscriptions",
+      "label": "Subscriptions",
+      "kind": "custom",
+      "group": "Selling"
+    },
+    {
       "id": "carts",
       "label": "Carts left behind",
       "kind": "custom",
@@ -2803,6 +2876,12 @@
       "group": "Setup"
     },
     {
+      "id": "warehouses",
+      "label": "Warehouses",
+      "kind": "custom",
+      "group": "Setup"
+    },
+    {
       "id": "postcodes",
       "label": "Postal codes",
       "kind": "custom",
@@ -2816,9 +2895,15 @@
       "group": "Setup"
     },
     {
+      "id": "shop-page",
+      "label": "First page",
+      "kind": "custom",
+      "group": "Setup"
+    },
+    {
       "id": "pages",
       "label": "Shop pages",
-      "kind": "module",
+      "kind": "custom",
       "module": "pages",
       "group": "Setup"
     },

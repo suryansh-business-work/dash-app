@@ -12,7 +12,7 @@ const ANSWERS = {
 };
 type Kind = keyof typeof ANSWERS;
 
-export function AnswerButtons({ id, number, onAnswered }: Readonly<{ id: string; number: string; onAnswered: (order: Order) => void }>) {
+export function AnswerButtons({ id, n, number, onAnswered }: Readonly<{ id: string; n: number; number: string; onAnswered: (order: Order) => void }>) {
   const { api } = useShop();
   const [open, setOpen] = useState<Kind | null>(null);
   return (
@@ -24,7 +24,7 @@ export function AnswerButtons({ id, number, onAnswered }: Readonly<{ id: string;
         <AskDialog title={`${ANSWERS[open].title}: ${number}`} submitLabel={ANSWERS[open].button} asks={ANSWERS[open].asks} onClose={() => setOpen(null)}
           description={open === 'return' ? 'The courier may charge for the way back. The order stays open until the parcel is here.' : undefined}
           onSubmit={async (values) => {
-            const order = await request<Order>(`${api}/orders/${id}/parcel/${open}`, { method: 'POST', body: values });
+            const order = await request<Order>(`${api}/orders/${id}/parcel/${open}?n=${n}`, { method: 'POST', body: values });
             notifySuccess(ANSWERS[open].done);
             onAnswered(order);
           }} />

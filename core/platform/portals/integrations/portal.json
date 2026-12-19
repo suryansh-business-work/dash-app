@@ -26,6 +26,7 @@
         { "key": "sentAt", "label": "Sent at", "type": "datetime", "list": true },
         { "key": "deliveredAt", "label": "Delivered at", "type": "datetime", "help": "From the provider's delivery report." },
         { "key": "readAt", "label": "Read at", "type": "datetime" },
+        { "key": "category", "label": "WhatsApp kind", "type": "select", "filter": true, "help": "What WhatsApp bills it as: the kind of its template, or what the delivery report says.", "options": [{ "value": "marketing", "label": "Marketing" }, { "value": "utility", "label": "Utility" }, { "value": "authentication", "label": "Sign-in code" }, { "value": "service", "label": "Answer within 24 hours" }] },
         { "key": "attempts", "label": "Tries", "type": "number" },
         { "key": "nextTryAt", "label": "Next try at", "type": "datetime", "help": "The provider was busy or not reachable: it is tried again then." },
         { "key": "feature", "label": "AI feature", "type": "text", "search": true, "help": "Which AI feature of the portal asked." },
@@ -195,6 +196,7 @@
       "fields": [
         { "key": "order", "label": "Order", "type": "text", "required": true, "list": true, "search": true },
         { "key": "status", "label": "Status", "type": "select", "required": true, "list": true, "filter": true, "defaultValue": "created", "options": [{ "value": "created", "label": "Waits for a courier" }, { "value": "booked", "label": "Booked" }, { "value": "picked-up", "label": "Picked up" }, { "value": "in-transit", "label": "On its way" }, { "value": "out-for-delivery", "label": "Out for delivery" }, { "value": "failed-delivery", "label": "Delivery failed" }, { "value": "delivered", "label": "Delivered" }, { "value": "returning", "label": "Coming back" }, { "value": "returned", "label": "Came back" }, { "value": "lost", "label": "Lost" }, { "value": "cancelled", "label": "Cancelled" }] },
+        { "key": "direction", "label": "Direction", "type": "select", "filter": true, "defaultValue": "out", "options": [{ "value": "out", "label": "To the customer" }, { "value": "return", "label": "Back from the customer" }] },
         { "key": "statusText", "label": "Courier says", "type": "text", "list": true },
         { "key": "courier", "label": "Carrier", "type": "text", "list": true, "search": true },
         { "key": "awb", "label": "Tracking number", "type": "text", "list": true, "search": true },

@@ -942,6 +942,7 @@ async fn each_network_gets_its_own_format_and_media() {
         "title": "Tour", "text": "Look", "media_url": PICTURE, "media_urls": ["https://cdn.example.com/b.jpg", " "],
         "first_comment": " Book at our site ", "targets": all(&["instagram", "x", "facebook"]),
         "formats": { "facebook": "carousel" }, "action": "now",
+        "alt_text": " A shop ", "collaborators": ["@ben", "Ben"],
     });
     let path = "/planner/posts";
     let made = w.post(&w.owner, path, base.clone()).await;
@@ -958,6 +959,12 @@ async fn each_network_gets_its_own_format_and_media() {
         );
     }
     assert_eq!(at(2)["format"], "carousel");
+    // Only Instagram names who the post was made with.
+    assert_eq!(
+        (&at(0)["collaborators"], &at(0)["altText"]),
+        (&json!(["ben"]), &json!("A shop"))
+    );
+    assert!(at(1).get("collaborators").is_none_or(Value::is_null));
     assert!(at(0).get("format").is_none_or(Value::is_null));
     let id = made["posts"][1]["id"].as_str().unwrap();
     let d = w.get(&w.member, &format!("{path}/{id}")).await;
@@ -980,7 +987,8 @@ async fn each_network_gets_its_own_format_and_media() {
     let id = w
         .seed(
             "posts",
-            json!({ "title": "Reel", "network": "instagram", "text": "Look", "format": "reel", "mediaUrls": clip, "firstComment": "Hi", "status": "draft" }),
+            json!({ "title": "Reel", "network": "instagram", "text": "Look", "format": "reel", "mediaUrls": clip, "firstComment": "Hi", "status": "draft",
+                "altText": "Our shop", "collaborators": ["ben", "cafe.one"] }),
         )
         .await;
     let task = json!({ "assignee": "sam@acme.com" });
@@ -989,7 +997,12 @@ async fn each_network_gets_its_own_format_and_media() {
         .await;
     assert_eq!(
         (&t["task"]["values"]["body"], &t["task"]["values"]["link"]),
-        (&json!("Look\n\nFirst comment: Hi"), &json!(clip))
+        (
+            &json!(
+                "Look\n\nFirst comment: Hi\n\nWhat the picture shows: Our shop\n\nPosted with: @ben, @cafe.one"
+            ),
+            &json!(clip)
+        )
     );
     w.h.drop().await;
 }

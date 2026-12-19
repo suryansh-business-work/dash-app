@@ -23,7 +23,7 @@ import {
   type Theme,
 } from '@mui/material';
 import { useEffect, useMemo, useState } from 'react';
-import { askStatus, attentionPath, authorize, connectionsPath, deleteConnection, makeDefault, readBalance, readMail, setActive, syncTemplates, testConnection } from './api.ts';
+import { askStatus, attentionPath, authorize, connectionsPath, deleteConnection, makeDefault, readBalance, readMail, readSocial, setActive, syncTemplates, testConnection } from './api.ts';
 import { CostDialog, ModelsDialog, NumberDialog, SlackDialog } from './AccountDialogs.tsx';
 import { Attention } from './Attention.tsx';
 import { ConnectDialog } from './ConnectDialog.tsx';
@@ -246,6 +246,11 @@ export function Connections({ title }: Readonly<{ title: string }>) {
           const { told, busy: already, started } = await readMail(org.slug, c.id);
           if (already) return { ok: true, text: 'The inbox is being read already.' };
           return { ok: true, text: started ? 'From now on new mails are told to the portals.' : `${told} new ${told === 1 ? 'mail' : 'mails'}.` };
+        });
+      case 'social':
+        return void run(c.id, async () => {
+          const { told, busy: already } = await readSocial(org.slug, c.id);
+          return { ok: true, text: already ? 'The account is being read already.' : `Read. New comments, chats and mentions: ${told}.` };
         });
       case 'status':
         return void run(c.id, async () => {

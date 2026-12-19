@@ -1,8 +1,9 @@
-//! Deleting what tracking kept about one person, when they ask for it: their events and visits, and those of their
-//! devices while signed out. First a count of what would go, then the deletion, with its reason in the audit trail.
+//! Deleting what tracking kept about one person, when they ask for it: their events and visits, those of their
+//! devices while signed out, and their name, email and phone number. First a count of what would go, then the deletion, with its reason in the audit trail.
 
 use crate::access::{Right, holder};
 use crate::audit;
+use crate::known;
 use crate::product;
 use crate::routes::person_filter;
 use crate::store::{self, EVENTS, SESSIONS};
@@ -70,7 +71,7 @@ pub async fn count_of(db: &Database, org: &str, person: &str) -> ApiResult<Value
     let sessions = store::coll(db, SESSIONS).count_documents(f.clone()).await?;
     let devices = store::coll(db, SESSIONS).distinct("deviceId", f).await?;
     Ok(
-        json!({ "person": person, "events": events, "sessions": sessions, "devices": devices.len() }),
+        json!({ "person": person, "events": events, "sessions": sessions, "devices": devices.len(), "named": known::count(db, org, person).await? > 0 }),
     )
 }
 
@@ -106,7 +107,8 @@ pub async fn erase(
         .delete_many(f)
         .await?
         .deleted_count;
-    if events + sessions == 0 {
+    let named = known::forget(db, org, person).await?;
+    if events + sessions + named == 0 {
         return Err(ApiError::not_found("Nobody by that id has been seen."));
     }
     let gone = json!({ "person": person, "events": events, "sessions": sessions });

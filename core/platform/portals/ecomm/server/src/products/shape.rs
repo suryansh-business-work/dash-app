@@ -1,6 +1,7 @@
 //! What a product is made of besides its plain fields, and the checks on what callers send for it.
 
 use crate::money::{self, Money};
+use crate::settings::clean_weeks;
 use crate::util::{day_in, new_id};
 use portal_engine::values::{FieldErrors, is_date};
 use schemars::JsonSchema;
@@ -126,6 +127,17 @@ pub struct Content {
     pub care: String,
 }
 
+/// Whether shoppers can get the product again every few weeks, and what it then costs less.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields, default)]
+pub struct Subscribe {
+    pub on: bool,
+    /// Every so many weeks, up to 6 choices from 1 to 52; empty: those of the shop.
+    pub weeks: Vec<i64>,
+    /// Whole percent from 0 to 90 a subscriber pays less; left out: that of the shop.
+    pub percent: Option<i64>,
+}
+
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
 pub struct Detail {
@@ -133,6 +145,9 @@ pub struct Detail {
     pub variants: Vec<Variant>,
     pub content: Content,
     pub facets: Vec<Facet>,
+    pub subscribe: Subscribe,
+    /// The warehouse it lies in; empty: the main one.
+    pub warehouse: String,
 }
 
 #[derive(Debug, Clone, Default, Deserialize, JsonSchema)]
@@ -190,6 +205,10 @@ pub struct Input {
     pub content: Option<Content>,
     /// What the product has of the shop's filters; left out stays as it is.
     pub facets: Option<Vec<Facet>>,
+    /// Whether shoppers can subscribe to it; left out stays as it is.
+    pub subscribe: Option<Subscribe>,
+    /// The id of the warehouse it lies in, empty for the main one; left out stays as it is.
+    pub warehouse: Option<String>,
 }
 
 fn text(errors: &mut FieldErrors, key: &str, t: &str, max: usize) -> String {
@@ -258,6 +277,18 @@ pub fn clean_content(c: &Content, errors: &mut FieldErrors) -> Content {
         how_to_use: text(errors, "howToUse", &c.how_to_use, 3000),
         care: text(errors, "care", &c.care, 3000),
     }
+}
+
+pub fn clean_subscribe(s: &Subscribe, errors: &mut FieldErrors) -> Subscribe {
+    let weeks = clean_weeks(&s.weeks).unwrap_or_else(|why| {
+        errors.insert("subscribe.weeks".into(), why);
+        Vec::new()
+    });
+    if s.percent.is_some_and(|p| !(0..=90).contains(&p)) {
+        let why = "Enter a whole number from 0 to 90.";
+        errors.insert("subscribe.percent".into(), why.into());
+    }
+    Subscribe { weeks, ..s.clone() }
 }
 
 /// The product's variants from the caller's list. One that is in `before` keeps its id, SKU (when none is given) and

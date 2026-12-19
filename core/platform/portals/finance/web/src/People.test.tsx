@@ -6,6 +6,7 @@ import { describe, expect, it } from 'vitest';
 import { Access } from './Access.tsx';
 import { Alerts } from './Alerts.tsx';
 import { BankChecks } from './BankChecks.tsx';
+import { custom } from './custom.tsx';
 import type { Payee } from './desk.ts';
 import { admin, definition, FIN, M, member, toast } from './fixtures.ts';
 import { cycleText, Payees } from './Payees.tsx';
@@ -19,7 +20,7 @@ const pick = async (box: HTMLElement, label: string, option: string) => {
 describe('Payees', () => {
   const path = `GET ${FIN}/payees`;
   const payee = (over: Partial<Payee> = {}): Payee => ({
-    key: 'asha@x.co', name: 'Asha', email: 'asha@x.co', kind: 'partner', asked: 100, toPay: 50, paid: 900, balance: 150, cycle: 'default', day: '', next: '2026-12-25', account: null, items: [], ...over,
+    key: 'asha@x.co', name: 'Asha', email: 'asha@x.co', kind: 'partner', asked: 100, toPay: 50, paid: 900, wallet: 25, balance: 175, cycle: 'default', day: '', next: '2026-12-25', account: null, items: [], ...over,
   });
   const account = { withdrawal: 'w1', holder: 'Asha Rao', method: 'iban', account: '••••3000', verified: true };
   const items: Payee['items'] = [
@@ -28,7 +29,7 @@ describe('Payees', () => {
     { module: 'payouts', id: 'p2', amount: 5, status: 'paid', dueOn: null, day: '2026-12-02', what: null },
   ];
   const rows = [payee({ account, items }), payee({ key: 'om', name: 'Om', email: '', account: { ...account, verified: false }, cycle: 'weekly', day: 'mon' }), payee({ key: 'uma', name: 'Uma', email: '' })];
-  const answer = { totals: { asked: 300, toPay: 150, paid: 2700 }, rows };
+  const answer = { totals: { asked: 300, toPay: 150, paid: 2700, wallet: 75 }, rows };
 
   it('names a cycle', () => {
     expect(cycleText({ cycle: 'weekly', day: 'fri' })).toBe('Weekly, on Friday');
@@ -48,7 +49,7 @@ describe('Payees', () => {
     await userEvent.type(screen.getByLabelText('Find a payee'), 'ASHA');
     await userEvent.click(screen.getByRole('button', { name: 'Open Asha' }));
     const drawer = await screen.findByRole('dialog', { name: 'Asha' });
-    expect(within(drawer).getByText(formatMoney(150))).toBeInTheDocument();
+    expect(within(drawer).getByText(formatMoney(175))).toBeInTheDocument();
     const all = within(drawer).getByRole('table', { name: 'All their requests' });
     for (const what of ['Withdrawal', 'Workshops', 'Payment release']) expect(within(all).getByText(what)).toBeInTheDocument();
     expect(within(drawer).queryByRole('button', { name: 'Change the cycle' })).not.toBeInTheDocument();
@@ -64,7 +65,7 @@ describe('Payees', () => {
   });
 
   it('says when nobody asked for money', async () => {
-    mockApi({ [path]: { totals: { asked: 0, toPay: 0, paid: 0 }, rows: [] } });
+    mockApi({ [path]: { totals: { asked: 0, toPay: 0, paid: 0, wallet: 0 }, rows: [] } });
     renderPage(<Payees title="Payees" />, { session: admin, definition });
     expect(await screen.findByText('Nobody asked for money yet.')).toBeInTheDocument();
   });
@@ -231,10 +232,11 @@ describe('Access', () => {
   }, 20_000);
 
   it('tells a read-only person so', async () => {
-    mockApi({ [`GET ${path}`]: { people, readOnly: true } });
-    renderPage(<Access title="Read-only people" />, { session: member, definition });
+    mockApi({ [`GET ${path}`]: { people, readOnly: true }, [`GET ${path}/me`]: { readOnly: true } });
+    const Page = custom['access']!;
+    renderPage(<Page title="Read-only people" />, { session: member, definition });
     await screen.findByRole('table', { name: 'People with Finance' });
-    expect(screen.getByRole('alert')).toBeInTheDocument();
+    expect(await screen.findByText('You can read Finance but not change it. Ask an owner or admin for more.')).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /^Change/ })).not.toBeInTheDocument();
   });
 });

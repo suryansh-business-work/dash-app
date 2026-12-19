@@ -48,6 +48,7 @@ pub fn router(ext: Arc<Employee>) -> Router<AppState> {
             post(withdraw_claim),
         )
         .merge(crate::routes_people::router())
+        .merge(crate::routes_desk::router())
         .layer(Extension(ext))
 }
 

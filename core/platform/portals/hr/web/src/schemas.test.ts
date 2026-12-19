@@ -87,7 +87,7 @@ describe('settings', () => {
   const values = {
     codePrefix: 'emp', codeDigits: '4', nextCode: '12', defaultNoticeDays: '30', probationMonths: '6',
     hoursPerDay: '', country: '', runFromDay: '', weeklyOffDays: ['sat', 'sun'], leaveYearStartMonth: '4',
-    backdateDays: '30', trackingStartYear: '', payTiming: 'same-month', payDay: '30', draftLeadDays: '5', autoDraft: false, managerDecides: false, timeZone: '', targetReminders: true, targetRemindBefore: '3', targetRemindAfter: '0',
+    backdateDays: '30', trackingStartYear: '', payTiming: 'same-month', payDay: '30', draftLeadDays: '5', autoDraft: false, managerDecides: false, emailPayslips: false, timeZone: '', staffPolicies: [], targetReminders: true, targetRemindBefore: '3', targetRemindAfter: '0',
     salaryTemplate: [{ label: 'Basic', kind: 'earning', calc: 'fixed', amount: '', targetLinked: false }],
   };
 
@@ -95,7 +95,7 @@ describe('settings', () => {
     expect(checkForm(settingsSchema, values).value).toEqual({
       codePrefix: 'EMP', codeDigits: 4, nextCode: 12, defaultNoticeDays: 30, probationMonths: 6, hoursPerDay: null, country: '', runFromDay: null,
       weeklyOffDays: ['sat', 'sun'], leaveYearStartMonth: '4', backdateDays: 30, trackingStartYear: null, payTiming: 'same-month', payDay: 30,
-      draftLeadDays: 5, autoDraft: false, managerDecides: false, timeZone: '', targetReminders: true, targetRemindBefore: 3, targetRemindAfter: 0,
+      draftLeadDays: 5, autoDraft: false, managerDecides: false, emailPayslips: false, timeZone: '', staffPolicies: [], targetReminders: true, targetRemindBefore: 3, targetRemindAfter: 0,
       salaryTemplate: [{ label: 'Basic', kind: 'earning', calc: 'fixed', targetLinked: false }],
     });
     expect(toLine({ label: 'Basic', kind: 'earning', calc: 'fixed', targetLinked: false })).toEqual({ label: 'Basic', kind: 'earning', amount: 0 });

@@ -25,7 +25,7 @@ const full = {
   news: [{ id: 'a1', title: 'New office', date: '2026-12-10' }, { id: 'a2', title: 'Thank you', date: null }],
   toDo: [
     { kind: 'step', id: 'c1:s1', title: 'Sign the contract', date: '2026-12-01', late: true }, { kind: 'training', id: 'g1', title: 'Fire safety', date: '2026-12-31', late: false },
-    { kind: 'review', id: 'r1', title: 'Year 2026', date: null, late: false },
+    { kind: 'review', id: 'r1', title: 'Year 2026', date: null, late: false }, { kind: 'policy', id: 'p1', title: 'Acceptable use', date: null, late: false },
   ],
   nextHoliday: { date: '2026-12-25', name: 'Christmas', optional: false },
   claims: { submitted: 2, approved: 1 },
@@ -45,6 +45,7 @@ describe('Home', () => {
     expect(screen.getByText(`Was due ${formatDate('2026-12-01')}`)).toBeInTheDocument();
     expect(screen.getByText(`Due ${formatDate('2026-12-31')}`)).toBeInTheDocument();
     expect(screen.getByRole('link', { name: 'Year 2026' })).toHaveAttribute('href', '/o/acme/reviews');
+    expect(screen.getByRole('link', { name: 'Acceptable use' })).toHaveAttribute('href', '/o/acme/policies');
     expect(screen.getByText('New office')).toBeInTheDocument();
     expect(screen.getByText(formatDate('2026-12-10'))).toBeInTheDocument();
     expect(screen.getByText('1 target of this month waits for your report.')).toBeInTheDocument();

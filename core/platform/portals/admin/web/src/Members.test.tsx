@@ -216,6 +216,13 @@ describe('One member', () => {
     expect(await dialog().findByText('Roles are down')).toBeInTheDocument();
   });
 
+  it('shows the health of the account', async () => {
+    mockApi({ [`GET ${ONE}`]: detail(), [`GET ${ONE}/health`]: { email: 'asha@acme.com', base: 100, sum: 0, score: 100, band: 'good', items: [] } });
+    open();
+    await userEvent.click(await screen.findByRole('tab', { name: 'Health' }));
+    expect(await screen.findByText('Everyone starts with 100 points.')).toBeInTheDocument();
+  });
+
   it('shows the days a person was here', async () => {
     mockApi({ [`GET ${ONE}`]: detail(), [`GET ${ONE}/activity`]: { from: '2025-12-20', to: '2026-12-19', days: [] } });
     open();

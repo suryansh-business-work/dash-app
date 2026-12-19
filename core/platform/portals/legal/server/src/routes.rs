@@ -5,8 +5,8 @@
 
 use crate::mail::Letter;
 use crate::rules::{
-    self, AcceptanceInput, AppealInput, ContractInput, DocumentInput, GrievanceInput, OfficerInput,
-    PolicyInput, Wording, text,
+    self, AcceptanceInput, AppealInput, CleanAcceptance, ContractInput, DocumentInput,
+    GrievanceInput, OfficerInput, PolicyInput, Wording, text,
 };
 use crate::{Legal, apikeys, copies, reports, settings, signing, types, work};
 use axum::extract::{Path, Query, State};
@@ -732,7 +732,7 @@ fn wording_of(r: &RecordView, current: bool) -> Wording {
     }
 }
 
-async fn history(records: &Records, org: &str, policy: &RecordView) -> ApiResult<Vec<Wording>> {
+pub async fn history(records: &Records, org: &str, policy: &RecordView) -> ApiResult<Vec<Wording>> {
     let stored = having(records, org, "policy-versions", "policy", &policy.id)
         .await?
         .iter()
@@ -913,24 +913,7 @@ pub async fn record_acceptance(
     let mut fresh: Vec<&RecordView> = Vec::new();
     for p in &policies {
         let hash = rules::content_hash(wording(&p.values));
-        let copied = |key: &str| p.values.get(key).cloned().unwrap_or(Value::Null);
-        let values = Map::from_iter([
-            ("email".to_owned(), json!(clean.email)),
-            ("name".to_owned(), json!(clean.name)),
-            ("policy".to_owned(), json!(p.id)),
-            ("policyNo".to_owned(), copied("policyNo")),
-            ("policyTitle".to_owned(), copied("title")),
-            ("policySlug".to_owned(), copied("slug")),
-            ("contentHash".to_owned(), json!(hash)),
-            ("policyUpdatedAt".to_owned(), json!(p.updated_at)),
-            ("method".to_owned(), json!(clean.method)),
-            ("surface".to_owned(), json!(clean.surface)),
-            ("signedName".to_owned(), json!(clean.signed_name)),
-            ("organization".to_owned(), json!(clean.organization)),
-            ("acceptedAt".to_owned(), json!(now)),
-            // Whoever accepts has an account, whatever was asked before.
-            ("accountDeletedAt".to_owned(), Value::Null),
-        ]);
+        let values = acceptance_of(p, &hash, &clean, &now);
         saved.push(
             match accepted(records, org, &clean.email, &p.id, &hash).await? {
                 Some(a) => save(records, org, "acceptances", &a, values, None, by).await?,
@@ -943,26 +926,66 @@ pub async fn record_acceptance(
             },
         );
     }
-    if !fresh.is_empty() && settings::read(records, org).await?.receipts {
-        let mut facts = Vec::new();
-        for p in &fresh {
-            let title = text(&p.values, "title").unwrap_or_default();
-            let link = policy_link(records, org, p).await?.unwrap_or_default();
-            facts.push(("Accepted", format!("{title} {link}")));
-        }
-        facts.push(("On", now.clone()));
-        Letter {
-            kind: "receipt",
-            subject: "What you accepted".into(),
-            name: clean.name.clone(),
-            lines: vec!["Thank you. This is for your records; there is nothing to do.".into()],
-            facts,
-            ..Letter::default()
-        }
-        .send(records, org, &clean.email, &[], by)
-        .await?;
-    }
+    receipt(records, org, by, &clean, &fresh, &now).await?;
     Ok(saved)
+}
+
+/// What is kept of a person accepting one wording of a policy.
+pub fn acceptance_of(
+    p: &RecordView,
+    hash: &str,
+    who: &CleanAcceptance,
+    at: &str,
+) -> Map<String, Value> {
+    let copied = |key: &str| p.values.get(key).cloned().unwrap_or(Value::Null);
+    Map::from_iter([
+        ("email".to_owned(), json!(who.email)),
+        ("name".to_owned(), json!(who.name)),
+        ("policy".to_owned(), json!(p.id)),
+        ("policyNo".to_owned(), copied("policyNo")),
+        ("policyTitle".to_owned(), copied("title")),
+        ("policySlug".to_owned(), copied("slug")),
+        ("contentHash".to_owned(), json!(hash)),
+        ("policyUpdatedAt".to_owned(), json!(p.updated_at)),
+        ("method".to_owned(), json!(who.method)),
+        ("surface".to_owned(), json!(who.surface)),
+        ("signedName".to_owned(), json!(who.signed_name)),
+        ("organization".to_owned(), json!(who.organization)),
+        ("acceptedAt".to_owned(), json!(at)),
+        // Whoever accepts has an account, whatever was asked before.
+        ("accountDeletedAt".to_owned(), Value::Null),
+    ])
+}
+
+/// Emails a person what they just accepted for the first time, where the organization wants that.
+pub async fn receipt(
+    records: &Records,
+    org: &str,
+    by: &str,
+    who: &CleanAcceptance,
+    fresh: &[&RecordView],
+    at: &str,
+) -> ApiResult<()> {
+    if fresh.is_empty() || !settings::read(records, org).await?.receipts {
+        return Ok(());
+    }
+    let mut facts = Vec::new();
+    for p in fresh {
+        let title = text(&p.values, "title").unwrap_or_default();
+        let link = policy_link(records, org, p).await?.unwrap_or_default();
+        facts.push(("Accepted", format!("{title} {link}")));
+    }
+    facts.push(("On", at.to_owned()));
+    Letter {
+        kind: "receipt",
+        subject: "What you accepted".into(),
+        name: who.name.clone(),
+        lines: vec!["Thank you. This is for your records; there is nothing to do.".into()],
+        facts,
+        ..Letter::default()
+    }
+    .send(records, org, &who.email, &[], by)
+    .await
 }
 
 /// The person's acceptance of exactly this wording of a policy.

@@ -79,7 +79,7 @@ describe('Audience › Leads', () => {
     await waitFor(() => expect(api.to(`POST ${CRM}/audience/bulk-delete`)).toHaveLength(1));
     expect(api.to(`POST ${CRM}/audience/bulk-delete`)[0]!.body).toMatchObject({ q: '' });
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
-    await userEvent.click(screen.getByRole('button', { name: 'Clean data' }));
+    await userEvent.click(await screen.findByRole('button', { name: 'Clean data' }));
     await userEvent.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Clean data' }));
     await waitFor(() => expect(api.to(`POST ${CRM}/audience/clean`)).toHaveLength(1));
   });

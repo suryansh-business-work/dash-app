@@ -127,7 +127,7 @@ function BrandingForm({ title, answer }: Readonly<{ title: string; answer: Setti
 
   return (
     <Form form={form} label={title}>
-      <SectionHeader title={title} description="How the organization looks in its apps and emails." actions={manager && <FormSubmit disabled={uploading}>Save branding</FormSubmit>} />
+      <SectionHeader title={title} description="How the organization looks in every portal and in its emails. Portals keep every text readable: a colour that is too light or too dark is shifted there. Open pages show a change after a reload." actions={manager && <FormSubmit disabled={uploading}>Save branding</FormSubmit>} />
       {!manager && <ReadOnly />}
       {warnings.length > 0 && <Alert severity="warning">{warnings.map((w) => <div key={w}>{w}</div>)}</Alert>}
       <Stack direction={{ xs: 'column', md: 'row' }} spacing={3} sx={{ alignItems: 'flex-start' }}>

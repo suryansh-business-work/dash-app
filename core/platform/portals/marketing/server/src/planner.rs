@@ -2,7 +2,9 @@
 //! times, labels, hashtag groups and weekly goals, the next free times, the times that worked best, and the figures
 //! a post is compared with.
 
-use crate::util::{DAY_MS, HOUR_MS, MINUTE_MS, hour_of, instant, num, parse_instant, round1, text};
+use crate::util::{
+    DAY_MS, HOUR_MS, MINUTE_MS, hour_of, instant, list, num, parse_instant, round1, text,
+};
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
 use sha2::{Digest, Sha256};
@@ -276,11 +278,57 @@ pub fn problems(v: &Map<String, Value>) -> Vec<(&'static str, String)> {
         )),
         _ => {}
     }
-    for (k, m) in shape(r, v, &all) {
+    for (k, m) in shape(r, v, &all).into_iter().chain(extras(r, v)) {
         // One reason for a field is enough.
         if !out.iter().any(|(had, _)| *had == k) {
             out.push((k, m));
         }
+    }
+    out
+}
+
+/// Names of accounts as the networks write them: without `@`, each once.
+pub fn handles(all: &[String]) -> Vec<String> {
+    let mut seen = HashSet::new();
+    all.iter()
+        .map(|h| h.trim().trim_start_matches('@').to_owned())
+        .filter(|h| !h.is_empty() && seen.insert(h.to_lowercase()))
+        .collect()
+}
+
+/// Instagram shows several accounts on one post; a story has no such thing.
+pub fn takes_collaborators(network: &str, format: &str) -> bool {
+    network == "instagram" && format != "story"
+}
+
+/// What is wrong with the words about the picture and the accounts a post is made with.
+fn extras(r: &Rule, v: &Map<String, Value>) -> Vec<(&'static str, String)> {
+    let mut out = Vec::new();
+    if text(v, "altText").is_some_and(|t| t.chars().count() > 1000) {
+        out.push((
+            "altText",
+            "Describe the picture in at most 1,000 characters".into(),
+        ));
+    }
+    let with = handles(&list(v, "collaborators"));
+    let good = |h: &String| {
+        h.len() <= 30
+            && h.chars()
+                .all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '_'))
+    };
+    if with.is_empty() {
+        return out;
+    }
+    if !takes_collaborators(r.id, &text(v, "format").unwrap_or_default()) {
+        out.push((
+            "collaborators",
+            format!("{} names no other accounts on this post", r.name),
+        ));
+    } else if with.len() > 3 || !with.iter().all(good) {
+        out.push((
+            "collaborators",
+            "Name up to 3 accounts, with letters, digits, dots and underscores".into(),
+        ));
     }
     out
 }
@@ -336,6 +384,8 @@ pub struct Planner {
     pub min_score: i64,
     pub times: Vec<Slot>,
     pub labels: Vec<String>,
+    /// The colour of a label, like `#1565c0`; one without has the plain look.
+    pub label_colors: BTreeMap<String, String>,
     pub hashtag_groups: Vec<TagGroup>,
     /// Posts a week, by network.
     pub goals: BTreeMap<String, i64>,
@@ -360,6 +410,7 @@ impl Default for Planner {
             min_score: 70,
             times: Vec::new(),
             labels: Vec::new(),
+            label_colors: BTreeMap::new(),
             hashtag_groups: Vec::new(),
             goals: BTreeMap::new(),
             voice: String::new(),
@@ -390,6 +441,11 @@ impl Planner {
         };
         self.parameters = clean(self.parameters);
         self.labels = clean(self.labels);
+        let labels = &self.labels;
+        self.label_colors.retain(|l, c| {
+            *c = c.trim().to_lowercase();
+            !c.is_empty() && labels.contains(l)
+        });
         for g in &mut self.hashtag_groups {
             g.name = g.name.trim().to_owned();
             let tags = std::mem::take(&mut g.tags);
@@ -435,6 +491,14 @@ impl Planner {
         }
         if self.labels.len() > 30 || self.labels.iter().any(|l| long(l, 40)) {
             out.push(("labels", "Use up to 30 labels, each under 40 characters"));
+        }
+        let color = |c: &String| {
+            c.len() == 7
+                && c.strip_prefix('#')
+                    .is_some_and(|x| x.chars().all(|c| c.is_ascii_hexdigit()))
+        };
+        if !self.label_colors.values().all(color) {
+            out.push(("labelColors", "Pick a colour for the label, like #1565c0"));
         }
         let names: HashSet<String> = self
             .hashtag_groups
@@ -697,6 +761,58 @@ mod tests {
             assert!(p(ok).is_empty());
         }
         assert_eq!(rules_json().as_array().unwrap().len(), 6);
+    }
+
+    #[test]
+    fn a_post_says_what_it_shows_and_who_it_is_made_with() {
+        let wrong = |network: &str, more: Value| {
+            let mut all =
+                v(json!({ "network": network, "text": "Hi", "mediaUrl": "https://a.b/c.jpg" }));
+            all.extend(v(more));
+            problems(&all).into_iter().map(|p| p.0).collect::<Vec<_>>()
+        };
+        let three = json!({ "altText": "A cup", "collaborators": ["@a.b", "c_d", "e1"] });
+        assert!(wrong("instagram", three.clone()).is_empty());
+        assert_eq!(wrong("facebook", three), ["collaborators"]);
+        for with in [
+            json!(["a", "b", "c", "d"]),
+            json!(["a b"]),
+            json!(["a".repeat(31)]),
+        ] {
+            assert_eq!(
+                wrong("instagram", json!({ "collaborators": with })),
+                ["collaborators"]
+            );
+        }
+        let story = json!({ "collaborators": ["a"], "format": "story" });
+        assert_eq!(wrong("instagram", story), ["collaborators"]);
+        assert_eq!(
+            wrong("x", json!({ "altText": "a".repeat(1001) })),
+            ["altText"]
+        );
+        let names = ["@Asha", " asha", "", "ben"].map(str::to_owned);
+        assert_eq!(handles(&names), ["Asha", "ben"]);
+    }
+
+    #[test]
+    fn labels_have_colours() {
+        let mut p = Planner {
+            labels: vec!["Sale".into(), "Launch".into()],
+            ..Planner::default()
+        };
+        for (label, color) in [("Sale", " #FF00aa "), ("Launch", ""), ("Gone", "#000000")] {
+            p.label_colors.insert(label.into(), color.into());
+        }
+        let mut p = p.tidy();
+        assert!(p.problems().is_empty());
+        assert_eq!(
+            p.label_colors.into_iter().collect::<Vec<_>>(),
+            [("Sale".to_owned(), "#ff00aa".to_owned())]
+        );
+        for color in ["red", "#12345", "#12345g"] {
+            p.label_colors = BTreeMap::from([("Sale".into(), color.into())]);
+            assert_eq!(p.problems()[0].0, "labelColors", "{color}");
+        }
     }
 
     #[test]

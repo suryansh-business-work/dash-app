@@ -24,6 +24,8 @@ import useMediaQuery from '@mui/material/useMediaQuery';
 import { useTheme } from '@mui/material/styles';
 import { Fragment, useCallback, useRef, useState, type MouseEvent, type ReactNode } from 'react';
 import { Link as RouterLink } from 'react-router-dom';
+import { BrandLogo } from '../brand/BrandLogo.tsx';
+import { brandName } from '../brand/brand.ts';
 import { t } from '../i18n/texts.ts';
 import { canManage, sectionPath } from '../context.ts';
 import { useScrollStop } from '../kit/ScrollBox.tsx';
@@ -33,8 +35,8 @@ import { Tours } from '../tours/Tours.tsx';
 import { toursOf } from '../tours/tours.ts';
 import type { PortalDefinition, Section, Session, SessionOrg, Tour } from '../types.ts';
 import { AppLauncher } from './AppLauncher.tsx';
+import { ClosedBanner } from './Closed.tsx';
 import { Footer } from './Footer.tsx';
-import { OrgAvatar } from './OrgAvatar.tsx';
 import { OrgSwitcher } from './OrgSwitcher.tsx';
 import { sectionIcon } from './sectionIcon.tsx';
 import { ThemeToggle } from './ThemeToggle.tsx';
@@ -77,10 +79,10 @@ export function Header({ session, org, portalName, section, onMenu, extra, tours
       sx={{ position: 'sticky', top: 0, zIndex: 'appBar', height: tokens.header, flexShrink: 0, display: 'flex', alignItems: 'center', gap: { xs: 0, sm: 0.5 }, px: { xs: 0.5, sm: 1.5 }, bgcolor: 'background.paper', borderBottom: 1, borderColor: 'divider', minWidth: 0 }}
     >
       {onMenu && <IconButton aria-label={t('Open navigation')} data-tour="menu" onClick={onMenu}><Menu fontSize="small" /></IconButton>}
-      {org && <Box sx={{ display: { xs: 'none', sm: 'block' }, mr: 0.5 }}><OrgAvatar org={org} size={32} /></Box>}
+      {org && <Box sx={{ display: { xs: 'none', sm: 'block' }, mr: 0.5 }}><BrandLogo org={org} /></Box>}
       <Box data-tour="organization" sx={{ display: 'flex', alignItems: 'center', minWidth: 0, flexGrow: 1 }}>
         <OrgSwitcher orgs={session.orgs} current={org} section={section}>
-          <Box component="span" sx={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', maxWidth: { xs: 110, sm: 240 } }}>{org?.name ?? t('Organizations')}</Box>
+          <Box component="span" sx={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', maxWidth: { xs: 110, sm: 240 } }}>{org ? brandName(org) : t('Organizations')}</Box>
         </OrgSwitcher>
         <Typography component="span" sx={{ color: 'text.secondary', fontWeight: 500, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis', minWidth: 0 }}>
           <Box component="span" sx={{ color: tokens.borderStrong, mr: 0.75 }} aria-hidden>·</Box>{portalName}
@@ -271,6 +273,8 @@ export function Shell({ definition, session, org, section, header, children }: S
     <Box sx={FRAME}>
       <SkipLink />
       <Header session={session} org={org} portalName={definition.name} section={section} onMenu={wide ? undefined : () => setOpen(true)} extra={header} tours={tours} />
+      <ClosedBanner session={session} portal={definition.name} />
+      <Tours tours={tours} section={section} />
       <Box sx={{ display: 'flex', flexGrow: 1, minWidth: 0, minHeight: 0 }}>
         {wide ? (
           <Box
@@ -289,8 +293,7 @@ export function Shell({ definition, session, org, section, header, children }: S
         )}
         <Page sx={{ overflowX: 'hidden', p: { xs: 2, md: tokens.pagePadding }, ...SECTIONS }}>{children}</Page>
       </Box>
-      <Footer website={session.website} />
-      <Tours tours={tours} section={section} />
+      <Footer website={session.website} brand={org.brand} />
     </Box>
   );
 }
@@ -301,6 +304,7 @@ export function BareShell({ session, portalName, children }: Readonly<{ session:
     <Box sx={FRAME}>
       {session && <SkipLink />}
       {session && <Header session={session} org={null} portalName={portalName} />}
+      {session && <ClosedBanner session={session} portal={portalName} />}
       <Page sx={{ p: 2, display: 'grid', placeItems: 'center' }}>{children}</Page>
       <Footer website={session?.website} />
     </Box>

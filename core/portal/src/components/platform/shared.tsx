@@ -19,7 +19,7 @@ export type Catalog = {
   apps: CatalogApp[];
 };
 export type MyOrg = Org & { role: Role; portals: Array<{ id: string; name: string; url: string }> };
-export type MyOrgs = { admin: boolean; orgs: MyOrg[] };
+export type MyOrgs = { admin: boolean; partnerUrl: string | null; orgs: MyOrg[] };
 
 export const ROLES: Array<{ value: Role; label: string; hint: string }> = [
   { value: 'owner', label: 'Owner', hint: 'Every portal; runs the organization' },

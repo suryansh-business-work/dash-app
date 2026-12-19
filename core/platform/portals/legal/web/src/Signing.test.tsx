@@ -142,7 +142,7 @@ describe('The signing of a record', () => {
     await userEvent.click(await screen.findByRole('button', { name: 'Take off asha@x.com' }));
     await userEvent.click(within(last()).getByRole('button', { name: 'Cancel' }));
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
-    await userEvent.click(screen.getByRole('button', { name: 'Take off asha@x.com' }));
+    await userEvent.click(await screen.findByRole('button', { name: 'Take off asha@x.com' }));
     await userEvent.click(within(last()).getByRole('button', { name: 'Take off' }));
     await waitFor(() => expect(onChanged).toHaveBeenCalledWith(nda));
     expect(api.to(`POST ${LEGAL}/signature-requests/r1/cancel`)).toHaveLength(1);
@@ -155,7 +155,7 @@ describe('The signing of a record', () => {
     await userEvent.click(await screen.findByRole('button', { name: 'Stop signing' }));
     await userEvent.click(within(last()).getByRole('button', { name: 'Cancel' }));
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
-    await userEvent.click(screen.getByRole('button', { name: 'Stop signing' }));
+    await userEvent.click(await screen.findByRole('button', { name: 'Stop signing' }));
     await userEvent.click(within(last()).getByRole('button', { name: 'Stop signing' }));
     await waitFor(() => expect(onChanged).toHaveBeenCalledWith(nda));
     expect(api.to(`POST ${LEGAL}/documents/d1/signing/stop`)).toHaveLength(1);
@@ -168,7 +168,7 @@ describe('The signing of a record', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Send the copy' }));
     await userEvent.click(within(last()).getByRole('button', { name: 'Cancel' }));
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
-    await userEvent.click(screen.getByRole('button', { name: 'Send the copy' }));
+    await userEvent.click(await screen.findByRole('button', { name: 'Send the copy' }));
     fireEvent.change(within(last()).getByLabelText('Email addresses'), { target: { value: 'a@x.com b' } });
     await userEvent.click(within(last()).getByRole('button', { name: 'Send' }));
     expect(await screen.findByText('b is not an email address')).toBeInTheDocument();

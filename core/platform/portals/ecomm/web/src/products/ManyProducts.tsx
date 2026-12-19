@@ -14,6 +14,7 @@ import { useState } from 'react';
 import type { BulkResult, ParcelResult } from '../api.ts';
 import { count } from '../checks.ts';
 import { Row, useShop } from '../common.tsx';
+import { FormWarehouse } from '../shipping/warehouses.tsx';
 
 /** The refusals of a change to many products, in one sentence; '' when all worked. */
 export function refusals(results: readonly BulkResult[]): string {
@@ -23,18 +24,18 @@ export function refusals(results: readonly BulkResult[]): string {
 
 export const PARCEL = [['weight', 'Weight (g)'], ['length', 'Length (cm)'], ['width', 'Width (cm)'], ['height', 'Height (cm)']] as const;
 const REFS = ['category', 'brand'];
-const filingSchema = y.object({ category: rules.text(), brand: rules.text(), weight: count(), length: count(), width: count(), height: count() });
+const filingSchema = y.object({ category: rules.text(), brand: rules.text(), warehouse: rules.text(), weight: count(), length: count(), width: count(), height: count() });
 
 /** Files the chosen products under a category or brand and gives every variant of them a parcel. What is left empty stays. */
 export function FileProducts({ ids, onSaved, onClose }: Readonly<{ ids: string[]; onSaved: () => void; onClose: () => void }>) {
   const { api } = useShop();
   const fields = usePortal().definition.modules.find((m) => m.id === 'products')!.fields.filter((f) => REFS.includes(f.key));
   const form = useSchemaForm(filingSchema, {
-    defaultValues: { category: '', brand: '', weight: '', length: '', width: '', height: '' },
-    onSubmit: async ({ category, brand, ...sides }) => {
+    defaultValues: { category: '', brand: '', warehouse: '', weight: '', length: '', width: '', height: '' },
+    onSubmit: async ({ category, brand, warehouse, ...sides }) => {
       const typed = (values: Record<string, string>) => Object.entries(values).filter(([, value]) => value);
       const parcel = Object.fromEntries(typed(sides).map(([key, value]) => [key, Number(value)]));
-      const { results } = await request<{ results: BulkResult[] }>(`${api}/products/bulk`, { method: 'POST', body: { ids, ...Object.fromEntries(typed({ category, brand })), parcel } });
+      const { results } = await request<{ results: BulkResult[] }>(`${api}/products/bulk`, { method: 'POST', body: { ids, ...Object.fromEntries(typed({ category, brand, warehouse })), parcel } });
       onSaved();
       const problem = refusals(results);
       if (problem) throw new Error(problem);
@@ -46,6 +47,7 @@ export function FileProducts({ ids, onSaved, onClose }: Readonly<{ ids: string[]
   return (
     <FormDialog title={`Change ${ids.length} ${ids.length === 1 ? 'product' : 'products'}`} description="What you leave empty stays as it is." submitLabel="Change them" form={form} onClose={onClose}>
       {fields.map((f) => <FormRecordInput key={f.key} field={{ ...f, required: true }} />)}
+      <FormWarehouse none="As it is" />
       <Typography variant="subtitle2">The parcel of every variant</Typography>
       <Row>{PARCEL.map(([key, label]) => <FormText key={key} name={key} label={label} size="small" />)}</Row>
     </FormDialog>

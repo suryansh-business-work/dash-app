@@ -17,7 +17,9 @@ import type { Pair } from '../api.ts';
 import { Field } from '../common.tsx';
 import { post, useStore, type DeliveryAnswer, type Item, type ItemVariant, type Reviews } from './api.ts';
 import { Quantity, useForm } from './forms.tsx';
-import { Cards, Picture, Price, Prose, SaveButton, Shown, Stars, Title, To, useAdd, useTitle } from './parts.tsx';
+import { SubscribeCard } from './Subscriptions.tsx';
+import { useFacts, useTitle } from './head.ts';
+import { Cards, Picture, Price, Prose, SaveButton, Shown, Stars, Title, To, useAdd } from './parts.tsx';
 
 function Gallery({ images, name }: Readonly<{ images: string[]; name: string }>) {
   const [at, setAt] = useState(0);
@@ -152,6 +154,7 @@ function Buy({ item }: Readonly<{ item: Item }>) {
           </Stack>
         )}
         {variant.soldOut && (facts.alertsOn ? <TellMe key={variant.id} variant={variant} /> : <Box><StatusChip label="Sold out" /></Box>)}
+        {item.subscribe && !variant.soldOut && <SubscribeCard key={`again-${variant.id}`} item={item} offer={item.subscribe} variant={variant} quantity={quantity} />}
         <Delivery key={`at-${variant.id}`} variant={variant} />
         {facts.returnsOn && (
           <Typography variant="body2" color="text.secondary">
@@ -228,7 +231,8 @@ function Opinions({ item }: Readonly<{ item: Item }>) {
 
 function ItemBody({ item }: Readonly<{ item: Item }>) {
   const { facts } = useStore();
-  useTitle(item.seoTitle || item.name, item.seoDescription || item.shortDescription);
+  useTitle(item.seoTitle || item.name, { text: item.seoDescription || item.shortDescription, at: `/item/${item.slug}`, photo: item.images[0] });
+  useFacts(item.structured);
   return (
     <Stack spacing={4}>
       <Breadcrumbs>

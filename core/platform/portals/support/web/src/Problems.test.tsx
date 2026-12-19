@@ -119,7 +119,7 @@ describe('Reported problems', () => {
     expect(api.to(`POST ${API}/problems`)).toHaveLength(0);
     await userEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }));
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
-    await userEvent.click(screen.getByRole('button', { name: 'Report a problem' }));
+    await userEvent.click(await screen.findByRole('button', { name: 'Report a problem' }));
     dialog = screen.getByRole('dialog');
     await userEvent.click(within(dialog).getByLabelText('Platform'));
     await userEvent.click(await screen.findByRole('option', { name: 'iOS' }));

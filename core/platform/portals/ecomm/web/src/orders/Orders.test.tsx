@@ -59,9 +59,10 @@ describe('the list', () => {
 
 describe('an order', () => {
   test('one from the shop page with a coupon says so', async () => {
-    mockApi({ [`GET ${ONE}`]: order({ fromShopPage: true, coupon: 'XMAS', values: { discountCode: 'XMAS' } }) });
+    mockApi({ [`GET ${ONE}`]: order({ fromShopPage: true, subscription: 's1', coupon: 'XMAS', values: { discountCode: 'XMAS' } }) });
     show();
     expect(await screen.findByText('From the shop page')).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Subscription' })).toHaveAttribute('href', '/o/acme/subscriptions/s1');
     expect(screen.getByText('Coupon')).toBeInTheDocument();
     expect(screen.getByText('XMAS')).toBeInTheDocument();
   });

@@ -2,7 +2,8 @@
  * The forms' rules: the same limits and messages the Support server checks, so a request it would refuse is caught
  * here first.
  */
-import { dates, rules, y, type FileValue } from '@dashapp/platform-ui';
+import { dates, plainTextOf, rules, y, type FileValue } from '@dashapp/platform-ui';
+import type { VisitorFile } from './files.tsx';
 
 const CHOOSE = 'Choose one of the options';
 const { text, email } = rules;
@@ -10,6 +11,14 @@ const flag = y.boolean().default(false);
 /** The box only robots fill (`Trap`). */
 const website = y.string();
 const files = y.array(y.mixed<FileValue>().defined()).default([]);
+/** Files someone without sign-in adds: the keys of the ones that arrived. */
+const sentFiles = y.array(y.mixed<VisitorFile>().defined()).default([]);
+const allSent = sentFiles.test('sent', 'Wait until every file is sent', (list) => list.every((f) => f.key));
+
+const LONGEST = 10000;
+/** Formatted text (HTML) that has words in it, measured as the reader sees it. */
+const said = (html: unknown) => plainTextOf(String(html)).trim();
+const rich = () => y.string().defined().test('long', `Use at most ${LONGEST} characters`, (html) => said(html).length <= LONGEST);
 
 export const ticketSchema = y.object({
   subject: text(200).required('Subject is required'),
@@ -19,13 +28,25 @@ export const ticketSchema = y.object({
   channel: text(),
   category: text().required(CHOOSE),
   priority: text().required(CHOOSE),
-  description: text(10000).required('Message is required'),
+  description: rich().test('something', 'Message is required', (html) => Boolean(said(html))),
   assignee: email(),
   attachments: files,
 });
 
 /** One change for many tickets; what stays empty is left as it is. */
 export const changeSchema = y.object({ status: text(), priority: text(), assignee: text() });
+
+/** A formatted reply to a ticket: words, files or both. */
+export const richReplySchema = y.object({
+  body: rich().test('something', 'Reply text is required', (html, { parent }) => Boolean(said(html) || parent.attachments.length)),
+  attachments: files,
+});
+
+/** What a visitor writes in a chat: words, files or both. */
+export const visitorReplySchema = y.object({
+  body: text(2000).test('something', 'Write a message or add a file', (body, { parent }) => Boolean(body || parent.files.length)),
+  files: allSent,
+});
 
 /** A message: text, files or both. */
 export const replySchema = (nothing = 'Reply text is required') => y.object({
@@ -56,7 +77,7 @@ export const customerTicketSchema = y.object({ subject: text(200).required('Subj
 
 const digits = (v: string) => v.replace(/\D/g, '').length;
 /** An urgent alert: a way to reach the person, and little else. */
-export const urgentSchema = y.object({
+const urgent = {
   name: text(120),
   phone: text()
     .test('phone', 'Enter a valid phone number', (v) => !v || digits(v) >= 6)
@@ -64,8 +85,11 @@ export const urgentSchema = y.object({
   email: email(),
   message: text(1000),
   place: text(300),
-  website,
-});
+};
+/** Sent from the help page. An alert never waits for a picture: the ones that arrived go with it. */
+export const urgentSchema = y.object({ ...urgent, files: sentFiles, website });
+/** Logged by an agent. */
+export const loggedAlertSchema = y.object({ ...urgent, photos: files.max(5, 'Add at most 5 pictures') });
 
 export const resolutionSchema = y.object({ resolution: text(2000).required('Write how it ended') });
 
@@ -104,6 +128,8 @@ export const problemSchema = (minLength: number) => y.object({
   platform: y.string(),
   website,
 });
+/** The same on the help page, with screenshots. */
+export const visitorProblemSchema = (minLength: number) => problemSchema(minLength).shape({ files: allSent });
 
 export const ruleSchema = y.object({
   name: text(200).required('Name this rule'),
@@ -128,6 +154,34 @@ export const learningSchema = y.object({
   sortOrder: rules.whole(0, 9999, 'Use a whole number from 0 to 9999').default(0),
   thumbnail: files,
 });
+
+export const MOST_SUBTITLE_BYTES = 200_000;
+const CLOCK = /^(?:(\d{1,2}):)?([0-5]?\d):([0-5]\d)(?:[.,](\d{1,3}))?$/;
+/** "1:05.5" as milliseconds; null for anything else. */
+export function msOf(clock: string): number | null {
+  const m = CLOCK.exec(clock.trim());
+  return m && ((Number(m[1] ?? 0) * 60 + Number(m[2])) * 60 + Number(m[3])) * 1000 + Number((m[4] ?? '').padEnd(3, '0'));
+}
+export function clockOf(ms: number): string {
+  const s = Math.floor(ms / 1000);
+  const two = (n: number) => String(n).padStart(2, '0');
+  const part = String(ms % 1000).padStart(3, '0').replace(/0+$/, '');
+  const hours = Math.floor(s / 3600);
+  return `${hours ? `${hours}:${two(Math.floor(s / 60) % 60)}` : Math.floor(s / 60)}:${two(s % 60)}${part && `.${part}`}`;
+}
+const CLOCK_HINT = 'Write it like 1:05.5';
+const clock = () => text().required(CLOCK_HINT).matches(CLOCK, CLOCK_HINT);
+const language = () => text().required('Choose a language');
+export const subtitleFileSchema = y.object({ language: language(), file: text().required('Choose a .vtt or .srt file') });
+export const subtitleLinesSchema = y.object({
+  language: language(),
+  cues: y.array(y.object({
+    start: clock(),
+    end: clock().test('after', 'It ends before it starts', (end, { parent }) => !(msOf(end)! <= msOf(parent.start)!)),
+    text: text(500).required('Write what is said'),
+  })).default([]),
+});
+export const translateSchema = y.object({ to: language() });
 
 export const mailboxSchema = y.object({ mailbox: email().required('Enter a valid email address'), displayName: rules.textOrNull() });
 

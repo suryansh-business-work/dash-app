@@ -1,4 +1,4 @@
-import { useTheme } from '@mui/material/styles';
+import { createTheme, useTheme } from '@mui/material/styles';
 import { render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -38,6 +38,9 @@ describe('themes', () => {
     expect(dark.palette.primary.main).toBe('#ff4d7d');
     expect(theme).toBe(themes.light);
     expect(paletteOf(dark)).toBe(palettes.dark);
+    // Themes nobody gave a palette: the mode's.
+    expect(paletteOf(createTheme())).toBe(palettes.light);
+    expect(paletteOf(createTheme({ palette: { mode: 'dark' } }))).toBe(palettes.dark);
     expect(paletteOf(light)).toBe(palettes.light);
   });
 

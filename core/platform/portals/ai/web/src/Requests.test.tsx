@@ -121,7 +121,7 @@ describe('Requests for more AI usage', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Ask for more' }));
     await userEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Cancel' }));
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
-    await userEvent.click(screen.getByRole('button', { name: 'Ask for more' }));
+    await userEvent.click(await screen.findByRole('button', { name: 'Ask for more' }));
     const dialog = screen.getByRole('dialog');
     await userEvent.type(within(dialog).getByLabelText(/Extra USD/), '3');
     await userEvent.type(within(dialog).getByLabelText(/What it is for/), 'Month-end reports');

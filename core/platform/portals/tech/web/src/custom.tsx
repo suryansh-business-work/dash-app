@@ -1,5 +1,6 @@
 import type { CustomSections } from '@dashapp/platform-ui';
 import { ApiKeys } from './ApiKeys.tsx';
+import { Apps } from './Apps.tsx';
 import { Certificates, Domains, PortMapping, StagingHosts } from './Domains.tsx';
 import { AccountDeletions } from './Deletions.tsx';
 import { DnsRecords } from './Dns.tsx';
@@ -11,6 +12,7 @@ import { Environments, PackageUpdates, PortalHealth, RuntimeHealth } from './Ope
 import { BlockedClients, RateLimits, Systems } from './RateLimits.tsx';
 import { Backups, VerificationRequests } from './Security.tsx';
 import { Payments } from './Payments.tsx';
+import { PortalModes } from './PortalModes.tsx';
 import { Releases } from './Releases.tsx';
 import { Reports } from './Reports.tsx';
 import { Secrets } from './Secrets.tsx';
@@ -25,6 +27,7 @@ export const custom: CustomSections = {
   releases: Releases,
   'runtime-health': RuntimeHealth,
   'portal-health': PortalHealth,
+  'portal-modes': PortalModes,
   server: Server,
   database: Database,
   'status-page': StatusPage,
@@ -32,6 +35,7 @@ export const custom: CustomSections = {
   incidents: Incidents,
   'status-reports': Reports,
   'feature-flags': FeatureFlags,
+  'mobile-apps': Apps,
   'package-updates': PackageUpdates,
   environments: Environments,
   domains: Domains,

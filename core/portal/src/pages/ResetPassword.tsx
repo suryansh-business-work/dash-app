@@ -1,14 +1,14 @@
-import { zodResolver } from '@hookform/resolvers/zod';
 import { Alert, Stack } from '@mui/material';
 import { useState } from 'react';
 import { useForm } from 'react-hook-form';
 import { useLocation, useNavigate } from 'react-router-dom';
-import { passwordResetSchema, type PasswordResetInput } from '../../server/authSchemas.ts';
 import { api, ApiError } from '../api.ts';
 import { useAuth } from '../auth.tsx';
 import { AuthShell } from '../components/AuthShell.tsx';
 import { AuthLink, FormError, FormNote, PasswordField, SubmitButton } from '../components/login/fields.tsx';
 import { submitError } from '../components/login/submitError.ts';
+import { passwordResetForm } from '../forms/auth.ts';
+import { checkWith } from '../forms/check.ts';
 import type { AuthPageProps } from './SignIn.tsx';
 
 /** The page the emailed link opens. The token is after the #, so it never reaches a log on the way. */
@@ -18,8 +18,8 @@ export function ResetPasswordPage({ base, page, notice }: AuthPageProps) {
   const token = new URLSearchParams(useLocation().hash.slice(1)).get('token') ?? '';
   const [formError, setFormError] = useState<string | null>(null);
   const [gone, setGone] = useState(token === '');
-  const { register, handleSubmit, setError, formState: { errors, isSubmitting } } = useForm<PasswordResetInput>({
-    resolver: zodResolver(passwordResetSchema), defaultValues: { password: '', token: token || 'missing' },
+  const { register, handleSubmit, setError, formState: { errors, isSubmitting } } = useForm<{ password: string }>({
+    resolver: checkWith(passwordResetForm), defaultValues: { password: '' },
   });
 
   const onSubmit = handleSubmit(async ({ password }) => {

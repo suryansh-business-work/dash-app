@@ -4,6 +4,8 @@ use super::*;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 const KEY: &str = "0123456789abcdef0123456789abcdef";
+/// The smallest PNG picture.
+const PIXEL: &str = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==";
 
 /// Every form comes from another address, so that only the test about limits meets them.
 pub(super) fn somebody() -> String {
@@ -617,6 +619,19 @@ async fn shoppers_look_after_their_order() {
     let half = proof("", "asha@example.com", "");
     let (s, _) = w.form("/orders/cancel", json!({ "proof": half })).await;
     assert_eq!(s, FORBIDDEN);
+    let half = proof("", "asha@example.com", "");
+    let asked = json!({ "proof": half });
+    assert_eq!(w.form("/orders/invoice", asked).await.0, FORBIDDEN);
+    let paper = w.sent("/orders/invoice", json!({ "proof": full })).await;
+    assert_eq!(paper["record"]["values"]["number"], full["order"]);
+    assert_eq!(paper["lines"][0]["sku"], "MUG");
+    assert!(paper["shop"]["shopName"].is_string() && paper["total"].is_number());
+    // Nothing of the desk is in it.
+    for hidden in ["events", "actions", "refundable", "payments", "coupon"] {
+        assert!(paper.get(hidden).is_none(), "{hidden}");
+    }
+    let kept = paper["record"]["values"].as_object().unwrap();
+    assert!(!kept.contains_key("email") && paper["record"].get("createdBy").is_none());
     let v = w
         .sent(
             "/orders/cancel",
@@ -636,10 +651,11 @@ async fn shoppers_look_after_their_order() {
             .contains("cancel"),
         "{told:?}"
     );
-    assert_eq!(
-        w.form("/orders/cancel", json!({ "proof": full })).await.0,
-        CONFLICT
-    );
+    for what in ["cancel", "invoice"] {
+        let path = format!("/orders/{what}");
+        let (s, _) = w.form(&path, json!({ "proof": full })).await;
+        assert_eq!(s, CONFLICT, "{what}");
+    }
 
     let second = key(2);
     let number = w.sent("/orders", checkout(&second, &[("MUG", 2)])).await["number"].clone();
@@ -669,16 +685,40 @@ async fn shoppers_look_after_their_order() {
         json!({ "status": "delivered" }),
     )
     .await;
+    // A photo belongs to its order: no return of another one takes it.
+    let photo = |photo: &str| json!({ "proof": proof, "photo": photo });
+    let (s, v) = w.form("/orders/photo", photo("bm8gcGljdHVyZQ==")).await;
+    assert_eq!((s, v["fields"]["photos"].is_string()), (INVALID, true));
+    let stranger = json!({ "proof": { "order": number, "key": key(9) }, "photo": PIXEL });
+    assert_eq!(w.form("/orders/photo", stranger).await.0, NOT_FOUND);
+    let shown = w.sent("/orders/photo", photo(PIXEL)).await["id"].clone();
+    let kept = portal_engine::files::save(
+        &w.h.records,
+        ORG,
+        "olga@acme.com",
+        "Other",
+        "image/png",
+        b"x",
+    )
+    .await;
+    for wrong in [json!([shown, kept.unwrap().id]), json!(["gone"])] {
+        let mut wrong_photo = back(1);
+        wrong_photo["photos"] = wrong;
+        let (s, v) = w.form("/orders/return", wrong_photo).await;
+        assert_eq!((s, v["fields"]["photos"].is_string()), (INVALID, true));
+    }
     let v = w.sent("/orders/find", proof.clone()).await;
     assert_eq!(
         (&v["lines"][0]["returnable"], &v["lines"][0]["review"]),
         (&json!(2), &json!(true))
     );
     assert!(!v.to_string().contains("Bad customer") && !v.to_string().contains("mina@acme.com"));
-    assert_eq!(
-        w.sent("/orders/return", back(1)).await["returns"][0]["status"],
-        "requested"
-    );
+    let mut sent = back(1);
+    sent["photos"] = json!([shown]);
+    let asked = w.sent("/orders/return", sent).await;
+    assert_eq!(asked["returns"][0]["status"], "requested");
+    let desk = w.list("returns").await;
+    assert_eq!(desk[0]["photos"][0]["id"], shown);
     assert_eq!(
         w.sent("/orders/find", proof.clone()).await["lines"][0]["returnable"],
         1

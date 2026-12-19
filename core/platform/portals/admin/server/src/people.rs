@@ -451,17 +451,17 @@ async fn opened_by(
 // ---- History ----
 
 /// One line of someone's history.
-struct Line<'a> {
-    email: &'a str,
-    action: &'a str,
+pub struct Line<'a> {
+    pub email: &'a str,
+    pub action: &'a str,
     /// saved, asked, done, refused or cancelled.
-    step: &'a str,
-    changes: Vec<Value>,
-    reason: &'a str,
-    by: &'a str,
+    pub step: &'a str,
+    pub changes: Vec<Value>,
+    pub reason: &'a str,
+    pub by: &'a str,
 }
 
-async fn note(
+pub async fn note(
     records: &Records,
     org: &str,
     line: Line<'_>,
@@ -813,14 +813,18 @@ pub struct Ask {
     pub reason: String,
 }
 
-/// Asks for a change of someone's access. It waits until the super-admin applied it ([`on_member`]).
-pub async fn ask(
-    records: &Records,
-    org: &str,
-    who: &Caller,
-    input: &Ask,
-    source: Option<String>,
-) -> ApiResult<RecordView> {
+/// A change that the rules allow, apart from what waits for the same person.
+struct Allowed {
+    action: Action,
+    email: String,
+    role: Option<String>,
+    portals: Vec<String>,
+    roles: Vec<String>,
+    reason: String,
+    members: Vec<Member>,
+}
+
+async fn allowed(records: &Records, org: &str, who: &Caller, input: &Ask) -> ApiResult<Allowed> {
     who.must_manage()?;
     let action = Action::parse(&input.action).ok_or_else(|| {
         one(
@@ -889,13 +893,54 @@ pub async fn ask(
         return Err(one("role", "That is the access they have now."));
     }
     let roles = known_roles(records, org, &input.roles).await?;
-    check_waiting(
-        &members,
-        &waiting(records, org).await?,
-        &email,
-        role.as_deref(),
-    )?;
+    Ok(Allowed {
+        action,
+        email,
+        role,
+        portals,
+        roles,
+        reason,
+        members,
+    })
+}
 
+/// Could [`ask`] do this `now`? For a later day, what waits today does not count.
+pub async fn may_ask(
+    records: &Records,
+    org: &str,
+    who: &Caller,
+    input: &Ask,
+    now: bool,
+) -> ApiResult<()> {
+    let a = allowed(records, org, who, input).await?;
+    let waits = match now {
+        true => waiting(records, org).await?,
+        false => Vec::new(),
+    };
+    check_waiting(&a.members, &waits, &a.email, a.role.as_deref())
+}
+
+/// Asks for a change of someone's access. It waits until the super-admin applied it ([`on_member`]).
+pub async fn ask(
+    records: &Records,
+    org: &str,
+    who: &Caller,
+    input: &Ask,
+    source: Option<String>,
+) -> ApiResult<RecordView> {
+    let Allowed {
+        action,
+        email,
+        role,
+        portals,
+        roles,
+        reason,
+        members,
+    } = allowed(records, org, who, input).await?;
+    let waits = waiting(records, org).await?;
+    check_waiting(&members, &waits, &email, role.as_deref())?;
+
+    let member = members.iter().find(|m| m.email == email);
     let old = member.map(|m| (m.role.clone(), m.portals.clone()));
     let name = input.name.trim();
     let mut values = Map::from_iter([
@@ -923,7 +968,7 @@ pub async fn ask(
         .filter(|c| c.id != asked.id)
         .collect();
     if let Err(e) = check_waiting(&members, &others, &email, role.as_deref()) {
-        finish(records, org, &asked, "cancelled", &e.message, &who.email).await?;
+        close(records, org, &asked, "cancelled", &e.message, &who.email).await?;
         return Err(e);
     }
     let after = role.as_deref().map(|r| (r, portals.as_slice()));
@@ -961,7 +1006,20 @@ fn check_waiting(
     Ok(())
 }
 
+/// [`close`], and the request it came from says how it ended too. That one first: news that comes again finds both.
 async fn finish(
+    records: &Records,
+    org: &str,
+    change: &RecordView,
+    status: &str,
+    response: &str,
+    by: &str,
+) -> ApiResult<RecordView> {
+    crate::access_requests::settled(records, org, change, (status, response), by).await?;
+    close(records, org, change, status, response, by).await
+}
+
+async fn close(
     records: &Records,
     org: &str,
     change: &RecordView,
@@ -1312,12 +1370,18 @@ async fn on_moved(
             &["requestedBy", "subjectEmail"][..],
             only("status", "pending"),
         ),
+        (
+            "approvals",
+            &["requestedBy", "subjectEmail", "reviewedBy"][..],
+            only("accessStatus", crate::access_requests::PLANNED),
+        ),
         ("badge-awards", &["email"][..], only("email", from)),
         (PROFILES, &["manager"][..], only("manager", from)),
     ] {
         rename(records, org, (module, fields), &open, (from, to), &ev.actor).await?;
     }
     crate::activity::rename(records, org, from, to).await?;
+    crate::health::rename(records, org, from, to).await?;
     let Some(old) = profile_of(records, org, from)
         .await?
         .filter(|p| str_of(&p.values, "status") == "active")

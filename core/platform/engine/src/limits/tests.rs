@@ -213,6 +213,7 @@ fn a_path_says_where_and_not_about_whom() {
             "/api/o/acme/m/deals/:id",
         ),
         ("/api/t/AbCdEf", "/api/t/:id"),
+        ("/api/shared/AbCdEf", "/api/shared/:id"),
     ] {
         assert_eq!(pattern(path), is);
     }

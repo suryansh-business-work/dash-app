@@ -35,7 +35,7 @@ Owners and admins only unless marked.
 - Prompts, any member unless marked: `GET prompts?tab=&category=&role=&q=&sort=&page=`, `GET prompts/{id}?days=` (costs for admins), `GET prompts/{id}/versions`, `GET prompts/{id}/analytics?days=`, `POST prompts/{id}/preview {vars}`, `POST prompts/{id}/duplicate`, `POST prompts/{id}/events {action, target}`; who may change the prompt: `POST prompts/{id}/restore {version}`, `archive {archived}`, `review {again}`; admins: `GET prompts/dashboard?days=`, `POST prompts/{id}/reset`, `POST prompts/{id}/share {days}`.
 - `POST flows/{id}/validate`, `POST flows/{id}/graph {graph, trigger}`, `POST flows/{id}/status {status}` (refused while the flow has problems), `POST flows/{id}/test {text, contactName, …, replies}`.
 - `POST flows/{id}/run {contactEmail, contactName, text}` starts an email flow for real, `POST runs/{id}/cancel` ends a run before its next step. See [Flow runs](#flow-runs-serversrcrunsrs).
-- `GET|PUT monitoring/settings`, `POST checks/{id}/verdict {content | failed, error, model, durationMs}`,
+- `GET monitoring/notice` (any member: what people read where they upload pictures AI checks), `GET|PUT monitoring/settings`, `POST checks/{id}/verdict {content | failed, error, model, durationMs}`,
   `POST checks/{id}/look` (the AI looks at the picture again), `POST checks/{id}/settle {allow}` (a person decides).
 
 Public: `GET /api/t/{token}` is a shared library prompt (title, description, text; never who wrote it), `POST /api/t/{token}
@@ -113,7 +113,8 @@ the run, with what came from the contact as data; an email is a `limit-alerts` r
 The schedule `ai.upload-checks` looks every minute at the pictures of `checks` that wait (PNG, JPEG or WebP, 3 MB), with the
 prompt and the model of the monitoring settings, under the allowance of who uploaded them. Low risk goes through, the rest
 waits for a person. A check that may not run is skipped with the reason, one without a clear verdict fails; neither guesses
-a risk. Pictures of other portals are not sent here yet: a check needs its picture in this portal.
+a risk. Pictures of other portals are not sent here yet: a check needs its picture in this portal. So the notice (`web/src/UploadNotice.tsx`) stands where
+owners and admins add a picture here; other portals hear of a change with `ai.monitoring-settings.updated`.
 
 ## Where the calls come from (`server/src/intake.rs`)
 

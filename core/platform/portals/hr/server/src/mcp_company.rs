@@ -110,6 +110,9 @@ struct MoveExitArgs {
     /// The employee who takes over their reports, when the exit is approved.
     #[serde(default)]
     hand_over_to: Option<String>,
+    /// true: ask Admin to remove their account on that day.
+    #[serde(default)]
+    remove_access: bool,
 }
 
 #[derive(Deserialize, JsonSchema)]
@@ -296,6 +299,7 @@ fn leaving() -> Vec<McpTool> {
                     exit_date: a.last_day,
                     eligible_for_rehire: a.eligible_for_rehire,
                     hand_over_to: a.hand_over_to,
+                    remove_access: a.remove_access,
                 };
                 exits::move_case(&call.state, &call.org, &call.actor, &a.exit_id, &input)
                     .await

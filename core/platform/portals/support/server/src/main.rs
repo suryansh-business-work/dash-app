@@ -8,7 +8,12 @@
 mod alerts;
 mod ask;
 mod customers;
+mod dashboard;
+#[cfg(test)]
+mod dashboard_tests;
 mod docx;
+#[cfg(test)]
+mod file_tests;
 mod help;
 mod inbox;
 #[cfg(test)]
@@ -23,13 +28,18 @@ mod my_tickets;
 mod new_tests;
 mod payments;
 mod rating;
+mod rich;
 mod routes;
 mod rules;
 mod sos;
+mod subtitles;
+#[cfg(test)]
+mod subtitles_tests;
 mod table;
 #[cfg(test)]
 mod tests;
 mod transcripts;
+mod uploads;
 mod visitor_chat;
 
 use portal_engine::ai::PromptDef;
@@ -81,6 +91,7 @@ async fn finish_ticket(records: &Records, ev: &Envelope) -> Result<(), String> {
         author_email: rules::text(v, "email").unwrap_or_default(),
         role: "customer",
         body: rules::text(v, "description").unwrap_or_default(),
+        html: String::new(),
         attachments: Value::Array(Vec::new()),
     };
     let made = routes::start_ticket(records, &ev.org_id, ticket, Some(first), SYSTEM)
@@ -156,13 +167,15 @@ impl Extension for Support {
     fn init<'a>(&'a self, records: &'a Records) -> BoxFuture<'a, Result<(), String>> {
         Box::pin(async move {
             visitor_chat::init(records).await?;
+            uploads::init(records).await?;
+            subtitles::init(records).await?;
             inbox::init(records).await
         })
     }
 
     fn bindings(&self) -> Vec<String> {
         let mut all = payments::EVENTS.map(str::to_owned).to_vec();
-        all.extend([inbox::EVENT.to_owned(), HANDOVER_ANSWERED.to_owned()]);
+        all.extend([inbox::EVENT, inbox::HEALTH, HANDOVER_ANSWERED].map(str::to_owned));
         all
     }
 
@@ -218,6 +231,7 @@ impl Extension for Support {
                 }
                 HANDOVER_ANSWERED => handover_answered(records, ev).await.map_err(|e| e.message),
                 inbox::EVENT => inbox::arrived(records, ev).await.map_err(|e| e.message),
+                inbox::HEALTH => inbox::health(records, ev).await.map_err(|e| e.message),
                 "communications.messages.created" | "communications.messages.updated" => {
                     message_result(records, ev).await
                 }
@@ -244,6 +258,8 @@ impl Extension for Support {
             .merge(ask::router())
             .merge(rating::router())
             .merge(customers::router())
+            .merge(dashboard::router())
+            .merge(subtitles::router())
             .merge(mail_rules::router())
             .merge(payments::router())
             .merge(sos::router())
@@ -256,6 +272,7 @@ impl Extension for Support {
             .merge(mail_rules::public_router())
             .merge(my_tickets::public_router())
             .merge(sos::public_router())
+            .merge(uploads::public_router())
             .merge(visitor_chat::public_router())
     }
 
@@ -266,7 +283,14 @@ impl Extension for Support {
     }
 
     fn ai_prompts(&self) -> Vec<PromptDef> {
-        ask::prompts()
+        let mut all = ask::prompts();
+        all.extend(subtitles::prompts());
+        all
+    }
+
+    /// A speech service can write the first subtitles of a learning.
+    fn lookups(&self) -> bool {
+        true
     }
 
     fn mcp_tools(self: Arc<Self>) -> Vec<McpTool> {

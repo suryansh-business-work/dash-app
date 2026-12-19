@@ -32,7 +32,7 @@ describe('the list', () => {
     await press('Try again');
     expect(await screen.findByText('Summer sale')).toBeInTheDocument();
     expect(screen.queryByText('Festival')).not.toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: 'New campaign' })).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'New campaign' })).toBeInTheDocument();
     await tab(/Seasonal looks/);
     api.set(`GET ${API}/w2`, webDetail(look));
     await userEvent.click(await screen.findByText('Festival'));
@@ -230,6 +230,36 @@ describe('one campaign', () => {
     api.set(`GET ${API}/w2`, webDetail({ ...look, variants: [{ ...newVariant(), id: 'a', text: 'Happy days', buttonLabel: 'Go', buttonLink: '/x', image: 'https://x.example/a.png' }] }));
     show(owner, '/o/acme?web=w2&selectedtab=setup');
     expect(await screen.findByRole('img', { name: 'Preview: Happy days' })).toHaveStyle({ color: 'rgb(17, 17, 17)' });
+  }, 20_000);
+
+  it('lets a member write a draft and ask for a yes, and only an owner approve it', async () => {
+    const asked = web({ state: 'waiting', status: 'waiting' });
+    const api = mockApi({ [`GET ${API}`]: { items: [asked] }, [`GET ${API}/w1`]: webDetail(web({ state: 'draft', status: 'draft' })), [`GET /api/o/acme/staff`]: { items: [] }, [`POST ${API}/w1/ask`]: {} });
+    const first = show(member, '/o/acme?web=w1');
+    expect(await screen.findByRole('button', { name: 'Edit' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Start' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Delete' })).not.toBeInTheDocument();
+    await press('Ask for approval');
+    await press('Cancel');
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+    await press('Ask for approval');
+    expect(await screen.findByText('It cannot change while it waits. Approving it puts it on the website.')).toBeInTheDocument();
+    await userEvent.type(screen.getByLabelText('Note (optional)'), 'For Monday');
+    api.set(`GET ${API}/w1`, webDetail(asked));
+    await press('Ask');
+    expect(await screen.findByText(/It waits for an owner or admin/)).toBeInTheDocument();
+    expect(api.to(`POST ${API}/w1/ask`)[0]!.body).toEqual({ reviewer: '', note: 'For Monday' });
+    expect(screen.getByRole('link', { name: 'Open the approvals' })).toHaveAttribute('href', '/o/acme/approvals');
+    expect(screen.queryByRole('button', { name: 'Edit' })).not.toBeInTheDocument();
+    await press('Back to the website campaigns');
+    expect(await screen.findByText('Waiting for approval')).toBeInTheDocument();
+    first.unmount();
+
+    api.set(`POST ${API}/w1/start`, web());
+    show(owner, '/o/acme?web=w1');
+    api.set(`GET ${API}/w1`, webDetail(web()));
+    await press('Approve and start');
+    expect(await screen.findByRole('button', { name: 'Pause' })).toBeInTheDocument();
   }, 20_000);
 
   it('asks before it starts one that meets another', async () => {

@@ -21,15 +21,20 @@ use portal_engine::links::token_hash;
 use portal_engine::records::{RecordView, Records};
 use portal_engine::values::is_email;
 use serde_json::{Map, Value, json};
+use std::collections::HashMap;
 use std::fmt::Write as _;
 use std::time::Duration;
 
 pub const EVENT: &str = "integrations.inbound-emails.created";
+/// Integrations noticed that a connection stopped working, works again, or that its sign-in ends soon.
+pub const HEALTH: &str = "integrations.alerts.created";
 pub const SCHEDULE: &str = "support.incoming-mail";
 /// The mails that were taken, or set aside.
 const MAILS: &str = "_mails";
 /// The inboxes Integrations told mails of: `_id` is `org|address`.
 const INBOXES: &str = "_inboxes";
+/// What Integrations last said about a connection: `_id` is `org|connection`.
+const CONNECTIONS: &str = "_connections";
 const KEEP_DAYS: u64 = 365;
 const MOST_TRIES: i32 = 5;
 /// One run stops taking new mails after this long; the next goes on.
@@ -91,15 +96,20 @@ pub async fn arrived(records: &Records, ev: &Envelope) -> ApiResult<()> {
         return Ok(());
     }
     let now = DateTime::now();
+    let connection = said(v, "connection");
     records
         .db
         .collection::<Document>(INBOXES)
         .update_one(
             doc! { "_id": format!("{org}|{address}") },
-            doc! { "$set": { "orgId": org, "mailbox": &address, "lastAt": now } },
+            doc! { "$set": { "orgId": org, "mailbox": &address, "lastAt": now, "connection": connection } },
         )
         .upsert(true)
         .await?;
+    // A mail came through: whatever was broken is not any more.
+    let read = doc! { "_id": format!("{org}|{connection}"), "kind": "failed", "at": { "$lt": &ev.occurred_at } };
+    let well = doc! { "$set": { "kind": "recovered", "at": &ev.occurred_at } };
+    connections(records).update_one(read, well).await?;
     if taker(records, org, &address).await?.is_none() {
         return Ok(());
     }
@@ -125,6 +135,36 @@ pub async fn arrived(records: &Records, ev: &Envelope) -> ApiResult<()> {
         Err(e) if !duplicate(&e) => Err(e.into()),
         _ => Ok(()),
     }
+}
+
+fn connections(records: &Records) -> mongodb::Collection<Document> {
+    records.db.collection(CONNECTIONS)
+}
+
+/// Keeps the latest news of a connection. An older one that comes late changes nothing.
+pub async fn health(records: &Records, ev: &Envelope) -> ApiResult<()> {
+    let v = &ev.data["values"];
+    let (connection, kind) = (said(v, "connection"), said(v, "kind"));
+    if connection.is_empty() || !["failed", "recovered", "expiring"].contains(&kind) {
+        return Ok(());
+    }
+    let org = ev.org_id.as_str();
+    let why: String = said(v, "message").chars().take(400).collect();
+    let id = format!("{org}|{connection}");
+    let set = doc! { "orgId": org, "kind": kind, "why": why, "at": &ev.occurred_at };
+    let newer = doc! { "_id": &id, "at": { "$lt": &ev.occurred_at } };
+    let told = connections(records)
+        .update_one(newer, doc! { "$set": set.clone() })
+        .await?;
+    if told.matched_count == 0 {
+        let mut first = set;
+        first.insert("_id", id);
+        match connections(records).insert_one(first).await {
+            Err(e) if !duplicate(&e) => return Err(e.into()),
+            _ => {}
+        }
+    }
+    Ok(())
 }
 
 /// Why a mail opens nothing: a machine sent it, or the organization itself did.
@@ -348,7 +388,8 @@ pub async fn sweep(records: &Records) -> ApiResult<()> {
 
 // ---------- which inboxes ----------
 
-/// The inboxes mails were told of, when the last one came, and whether a support mailbox takes them.
+/// The inboxes mails were told of: when the last one came, whether a support mailbox takes them, and whether the email
+/// account behind each still works (`state`: connected, failed or expiring, with `why`).
 pub async fn inboxes(records: &Records, org: &str) -> ApiResult<Value> {
     let taken: Vec<String> = records
         .all(
@@ -366,11 +407,23 @@ pub async fn inboxes(records: &Records, org: &str) -> ApiResult<Value> {
         .find(doc! { "orgId": org })
         .sort(doc! { "mailbox": 1 })
         .await?;
+    let mut news: HashMap<String, Document> = HashMap::new();
+    let mut told = connections(records).find(doc! { "orgId": org }).await?;
+    while told.advance().await? {
+        let d = told.deserialize_current()?;
+        news.insert(d.get_str("_id").unwrap_or_default().to_owned(), d);
+    }
     let mut items = Vec::new();
     while rows.advance().await? {
         let d = rows.deserialize_current()?;
         let address = d.get_str("mailbox").unwrap_or_default();
+        let connection = d.get_str("connection").unwrap_or_default();
+        let bad = news
+            .get(&format!("{org}|{connection}"))
+            .filter(|n| n.get_str("kind") != Ok("recovered"));
         items.push(json!({
+            "state": bad.and_then(|n| n.get_str("kind").ok()).unwrap_or("connected"),
+            "why": bad.and_then(|n| n.get_str("why").ok()),
             "mailbox": address, "taken": taken.iter().any(|t| t == address),
             "lastAt": d.get_datetime("lastAt").ok().map(|t| rules::iso(t.timestamp_millis())),
         }));

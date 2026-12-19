@@ -1,4 +1,5 @@
 import AdminPanelSettings from '@mui/icons-material/AdminPanelSettingsOutlined';
+import AccountCircle from '@mui/icons-material/AccountCircleOutlined';
 import Logout from '@mui/icons-material/Logout';
 import ManageAccounts from '@mui/icons-material/ManageAccountsOutlined';
 import Tour from '@mui/icons-material/TourOutlined';
@@ -24,7 +25,7 @@ import { LanguageMenu } from './LanguageMenu.tsx';
 type Props = Readonly<{ session: Session; org?: SessionOrg | null; tours?: readonly GuidedTour[] }>;
 
 /**
- * Who is signed in, the language of the screens (where `org` offers more than one), who may do what for the owners and
+ * Who is signed in, their profile (name, photo, password and devices, kept by DashApp itself), the language of the screens (where `org` offers more than one), who may do what for the owners and
  * admins of `org`, the tours to take again, a link to the super-admin for platform admins, and sign out.
  */
 export function UserMenu({ session, org = null, tours = [] }: Props) {
@@ -46,6 +47,10 @@ export function UserMenu({ session, org = null, tours = [] }: Props) {
           <Typography variant="caption" component="p" noWrap>{user.email}</Typography>
         </Box>
         <Divider />
+        <MenuItem component="a" href={`${session.superadmin.url.replace(/\/$/, '')}/profile`}>
+          <ListItemIcon><AccountCircle fontSize="small" /></ListItemIcon>
+          {t('Your profile')}
+        </MenuItem>
         {user.admin && (
           <MenuItem component="a" href={session.superadmin.url}>
             <ListItemIcon><AdminPanelSettings fontSize="small" /></ListItemIcon>

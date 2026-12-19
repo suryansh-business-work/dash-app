@@ -145,13 +145,13 @@ describe('a cart that was left', () => {
 
 describe('a friend', () => {
   test('is remembered from the link until the first sign-in', async () => {
-    visit('/?ref=asha22', { [GET('/home')]: { rows: [] } }, { accountsOn: true, referralsOn: true });
+    visit('/?ref=asha22', { [GET('/home')]: { sections: [], rows: [] } }, { accountsOn: true, referralsOn: true });
     expect(await screen.findByText(/A friend sent you here/)).toBeInTheDocument();
     expect(kept('friend')).toBe('ASHA22');
   });
 
   test('a code that cannot be one is not kept', async () => {
-    visit('/?ref=%3Cb%3E', { [GET('/home')]: { rows: [] } }, { referralsOn: true });
+    visit('/?ref=%3Cb%3E', { [GET('/home')]: { sections: [], rows: [] } }, { referralsOn: true });
     expect(await screen.findByText('New products are on their way.')).toBeInTheDocument();
     expect(screen.queryByText(/A friend sent you here/)).not.toBeInTheDocument();
     expect(window.localStorage.getItem('shop.acme.friend')).toBeNull();
@@ -160,7 +160,7 @@ describe('a friend', () => {
 
 describe('an occasion', () => {
   const diwali: Occasion = { name: 'Festival of lights', greeting: 'Happy Diwali', announcement: 'Open till late', colour: '#C2410C', effect: 'lights', background: 'bg1', logo: 'logo1' };
-  const at = (occasion: Partial<Occasion> | null) => visit('/', { [GET('/home')]: { rows: [] } }, { announcement: 'Always open', logo: '/plain.png', occasion: occasion && { ...diwali, ...occasion } });
+  const at = (occasion: Partial<Occasion> | null) => visit('/', { [GET('/home')]: { sections: [], rows: [] } }, { announcement: 'Always open', logo: '/plain.png', occasion: occasion && { ...diwali, ...occasion } });
 
   test('dresses the shop up', async () => {
     const { container } = at({});

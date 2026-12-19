@@ -1,0 +1,119 @@
+/** Subscribe and save on the shop page: the offer on a product, and what the shopper already gets again every few weeks. */
+import { Card, Empty, formatDate, notifySuccess, StatusChip, useConfirm } from '@dashapp/platform-ui';
+import Alert from '@mui/material/Alert';
+import Box from '@mui/material/Box';
+import Button from '@mui/material/Button';
+import Stack from '@mui/material/Stack';
+import Typography from '@mui/material/Typography';
+import { useState } from 'react';
+import { Link as RouterLink, useNavigate } from 'react-router-dom';
+import { NO_ADDRESS } from '../api.ts';
+import { act, AddressText, Timeline } from '../common.tsx';
+import { SUBSCRIPTION_LABELS, toneOf } from '../labels.ts';
+import { everyWeeks, HOW, SubscriptionDialog, type Subscription } from '../subscriptions.tsx';
+import { post, useStore, type Item, type ItemVariant } from './api.ts';
+import { useMine } from './forms.tsx';
+import { Picture, Shown, To } from './parts.tsx';
+
+/** Offers a variant again every few weeks for less. */
+export function SubscribeCard({ item, offer, variant, quantity }: Readonly<{ item: Item; offer: NonNullable<Item['subscribe']>; variant: ItemVariant; quantity: number }>) {
+  const { api, account, facts, money } = useStore();
+  const [open, setOpen] = useState(false);
+  const [done, setDone] = useState(false);
+  const { weeks, percent } = offer;
+  const each = percent > 0 ? `, for ${money(Math.round(variant.price * (100 - percent)) / 100)} each` : '';
+  return (
+    <Card title={percent > 0 ? `Subscribe and save ${percent}%` : 'Subscribe'}>
+      <Stack spacing={1.5} sx={{ alignItems: 'flex-start' }}>
+        <Typography variant="body2">Get it again every few weeks{each}. Pause, skip or cancel whenever you like.</Typography>
+        {done && <Alert severity="success">You are subscribed. <To to="/account/subscriptions">See your subscriptions</To></Alert>}
+        {!done && account && <Button variant="outlined" onClick={() => setOpen(true)}>Subscribe</Button>}
+        {!account && <Button component={RouterLink} to={`/account?next=${encodeURIComponent(`/item/${item.slug}`)}`} variant="outlined">Sign in to subscribe</Button>}
+      </Stack>
+      {open && account && (
+        <SubscriptionDialog title={`Subscribe to ${item.name}`} submitLabel="Subscribe" naming onClose={() => setOpen(false)}
+          description={facts.codOn ? 'When the shop orders for you, the first order is placed now.' : undefined}
+          choices={{ weeks, least: variant.least, most: variant.most, delivery: facts.codOn }}
+          start={{ quantity, name: account.name, phone: account.phone ?? '', delivery: account.addresses.find((a) => a.main)?.address ?? NO_ADDRESS }}
+          onSubmit={async (values) => {
+            await post(`${api}/account/subscriptions`, { ...values, variant: variant.id });
+            setDone(true);
+          }} />
+      )}
+    </Card>
+  );
+}
+
+/** `offered`: how often it can come now; `gone`: it left the shop. */
+export type Mine = Subscription & { offered: number[]; least: number; most: number; gone: boolean; price: number | null; image: string | null; slug: string | null };
+
+function One({ of, delivery, onChange }: Readonly<{ of: Mine; delivery: boolean; onChange: () => void }>) {
+  const { api, money, refill, setSubscription } = useStore();
+  const navigate = useNavigate();
+  const confirm = useConfirm();
+  const [open, setOpen] = useState<'edit' | 'history' | null>(null);
+  const active = of.status === 'active';
+  const live = active || of.status === 'paused';
+  const name = `${of.quantity} x ${of.title}`;
+  const send = async (change: Record<string, unknown>) => {
+    await post(`${api}/account/subscriptions/change`, { id: of.id, change });
+    onChange();
+  };
+  const step = (what: string, done: string) => void act(() => send({ what }), done);
+  const cancel = async () => {
+    const sure = await confirm({ title: 'Cancel this subscription?', message: `You get no more ${of.title}. Orders that are on their way still come.`, confirmLabel: 'Cancel the subscription', destructive: true });
+    if (sure) step('cancel', 'The subscription was cancelled.');
+  };
+  const orderNow = () => {
+    refill([{ variant: of.variant, quantity: of.quantity }]);
+    setSubscription(of.id);
+    void navigate('/checkout');
+  };
+  const button = (label: string, onClick: () => void, outlined = false) => <Button key={label} variant={outlined ? 'outlined' : 'text'} onClick={onClick} aria-label={`${label}: ${name}`}>{label}</Button>;
+  return (
+    <Card>
+      <Stack direction="row" sx={{ gap: 2, alignItems: 'flex-start' }}>
+        <Picture id={of.image} size={72} />
+        <Stack spacing={0.75} sx={{ flexGrow: 1, minWidth: 0 }}>
+          <Typography sx={{ fontWeight: 600, overflowWrap: 'anywhere' }}>{of.slug ? <To to={`/item/${of.slug}`}>{name}</To> : name}</Typography>
+          <Box><StatusChip label={SUBSCRIPTION_LABELS[of.status]!} tone={toneOf(of.status)} /></Box>
+          <Typography variant="body2">{everyWeeks(of.weeks)}{of.price !== null && `, ${money(of.price)} each`}{of.percent > 0 && ` (${of.percent}% less)`}</Typography>
+          {live && <Typography variant="body2">{HOW[of.how]}.</Typography>}
+          {active && <Typography variant="body2">Next on <strong>{formatDate(of.nextAt!)}</strong>.</Typography>}
+          {of.order && <Typography variant="body2">Last order: <To to={`/track?order=${encodeURIComponent(of.order)}`}>{of.order}</To></Typography>}
+          {of.gone && live && <Typography variant="body2" color="warning.main">The shop does not sell this now.</Typography>}
+          {live && <AddressText value={of.delivery} />}
+          <Stack direction="row" sx={{ gap: 1, flexWrap: 'wrap', pt: 0.5 }}>
+            {active && !of.gone && button('Order now', orderNow, true)}
+            {active && button('Skip the next one', () => step('skip', 'The next one was skipped.'))}
+            {active && button('Pause', () => step('pause', 'The subscription is paused.'))}
+            {live && !active && button('Let it go on', () => step('resume', 'The subscription goes on.'), true)}
+            {live && button('Change', () => setOpen('edit'))}
+            {live && button('Cancel', () => void cancel())}
+            {button(open === 'history' ? 'Hide the history' : 'History', () => setOpen(open === 'history' ? null : 'history'))}
+          </Stack>
+          {open === 'history' && <Timeline events={of.events} />}
+        </Stack>
+      </Stack>
+      {open === 'edit' && (
+        <SubscriptionDialog title="Change the subscription" submitLabel="Save" start={of} choices={{ weeks: of.offered, least: of.least, most: of.most, delivery }} onClose={() => setOpen(null)}
+          onSubmit={async ({ name: _, ...change }) => { await send(change); notifySuccess('The subscription was changed.'); }} />
+      )}
+    </Card>
+  );
+}
+
+export function MySubscriptions() {
+  const state = useMine<{ items: Mine[]; delivery: boolean }>('subscriptions');
+  return (
+    <Shown state={state}>
+      {({ items, delivery }) => (
+        items.length === 0 ? <Empty>You have no subscriptions. Products you can subscribe to say so on their page.</Empty> : (
+          <Box component="ul" aria-label="Your subscriptions" sx={{ listStyle: 'none', m: 0, p: 0, display: 'grid', gap: 1.5 }}>
+            {items.map((s) => <li key={s.id}><One of={s} delivery={delivery} onChange={state.reload} /></li>)}
+          </Box>
+        )
+      )}
+    </Shown>
+  );
+}

@@ -4,10 +4,11 @@
 
 use crate::help::{self, Form, thanks};
 use crate::routes::{
-    self, address, alert, check, create, field_error, live, obj, open_ticket, person, queue,
-    refuse, save,
+    self, address, alert, check, create, field_error, file_ids, live, obj, open_ticket, person,
+    queue, refuse, save,
 };
 use crate::rules::{self, TicketInput, iso, now_ms, number, text};
+use crate::uploads::{self, Purpose};
 use axum::extract::{Path, State};
 use axum::http::{HeaderMap, StatusCode};
 use axum::routing::post;
@@ -20,6 +21,8 @@ use portal_engine::values::{FieldErrors, is_email};
 use serde::Deserialize;
 use serde_json::{Map, Value, json};
 
+/// The most pictures of one alert.
+const MOST_PHOTOS: usize = 5;
 const DONE: &str = "We got your alert. Someone will contact you right away.";
 
 #[derive(Debug, Clone, Default, Deserialize)]
@@ -32,6 +35,8 @@ pub struct SosInput {
     pub latitude: Option<f64>,
     pub longitude: Option<f64>,
     pub place: String,
+    /// Pictures an agent adds. What the public sends are keys (`uploads.rs`).
+    pub photos: Vec<Value>,
     /// The organization's own app says so; everything else public came from the help page.
     pub app: bool,
 }
@@ -66,6 +71,12 @@ fn wrong(input: &SosInput) -> FieldErrors {
         || input.latitude.is_some() != input.longitude.is_some()
     {
         e.insert("latitude".into(), "This location is not valid".into());
+    }
+    if input.photos.len() > MOST_PHOTOS {
+        e.insert(
+            "photos".into(),
+            format!("Add at most {MOST_PHOTOS} pictures"),
+        );
     }
     e
 }
@@ -111,6 +122,7 @@ pub async fn raise(
     let name = input.name.trim();
     let mut v = obj(json!({
         "name": if name.is_empty() { "Someone" } else { name }, "status": "open", "cameFrom": from,
+        "photos": file_ids(&input.photos),
     }));
     for (k, val) in [
         ("phone", &input.phone),
@@ -138,7 +150,12 @@ pub async fn raise(
         .collect::<Vec<_>>()
         .join(", ");
     let said = text(v, "message").map_or_else(String::new, |m| format!("\n{m}"));
-    let detail = format!("Reach them: {reach}\nWhere: {}{said}", where_is(v));
+    let photos = match input.photos.len() {
+        0 => String::new(),
+        1 => "\n1 picture is with it.".into(),
+        n => format!("\n{n} pictures are with it."),
+    };
+    let detail = format!("Reach them: {reach}\nWhere: {}{said}{photos}", where_is(v));
     let title = format!("{no} {}", text(v, "name").unwrap_or_default());
     alert(records, org, "sos-raised", &title, &detail, ("", ""), by).await?;
     Ok(made)
@@ -242,6 +259,11 @@ pub async fn to_ticket(
         priority: Some("urgent".into()),
         description: format!("{said}\n\nWhere: {}", where_is(v)),
         assignee: text(v, "acknowledgedBy").unwrap_or_default(),
+        attachments: v
+            .get("photos")
+            .and_then(Value::as_array)
+            .cloned()
+            .unwrap_or_default(),
         ..TicketInput::default()
     };
     let ticket = open_ticket(records, org, &input, by).await?;
@@ -318,7 +340,22 @@ async fn public_route(
     }
     let by = help::sender(&form.input.email)?;
     let from = if form.input.app { "app" } else { "web" };
-    let made = raise(&state.records, &org, &form.input, from, &by).await?;
+    let records = &state.records;
+    // A picture that got lost on the way never holds up a call for help.
+    let mut photos = Vec::new();
+    for key in form.files.iter().take(MOST_PHOTOS) {
+        let one = std::slice::from_ref(key);
+        photos.extend(
+            uploads::claim(records, &org, Purpose::Sos, one, 1)
+                .await
+                .unwrap_or_default(),
+        );
+    }
+    let input = SosInput {
+        photos,
+        ..form.input
+    };
+    let made = raise(records, &org, &input, from, &by).await?;
     Ok(thanks(DONE, text(&made.values, "alertNo")))
 }
 

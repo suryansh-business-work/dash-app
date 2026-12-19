@@ -227,13 +227,13 @@ describe('DataTable (client rows)', () => {
     expect(await screen.findByRole('dialog', { name: 'Delete 1 leads?' })).toBeInTheDocument();
     await userEvent.click(screen.getByRole('button', { name: 'Cancel' }));
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
-    await userEvent.click(screen.getByRole('button', { name: 'Delete' }));
+    await userEvent.click(await screen.findByRole('button', { name: 'Delete' }));
     await userEvent.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Delete' }));
     await waitFor(() => expect(run).toHaveBeenCalledTimes(2));
     await waitFor(() => expect(screen.queryByRole('region', { name: 'Selection' })).not.toBeInTheDocument());
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
 
-    await userEvent.click(screen.getByRole('checkbox', { name: 'Select all rows on this page' }));
+    await userEvent.click(await screen.findByRole('checkbox', { name: 'Select all rows on this page' }));
     expect(screen.getByText('25 selected')).toBeInTheDocument();
     await userEvent.click(screen.getByRole('button', { name: 'Select all 30 matching' }));
     expect(screen.getByText('All 30 matching selected')).toBeInTheDocument();
@@ -254,7 +254,7 @@ describe('DataTable (client rows)', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Select rows by number…' }));
     await userEvent.click(within(screen.getByRole('dialog', { name: 'Select rows' })).getByRole('button', { name: 'Cancel' }));
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
-    await userEvent.click(screen.getByRole('button', { name: 'Select rows by number…' }));
+    await userEvent.click(await screen.findByRole('button', { name: 'Select rows by number…' }));
     const dialog = screen.getByRole('dialog', { name: 'Select rows' });
     await userEvent.clear(within(dialog).getByLabelText('From row'));
     await userEvent.type(within(dialog).getByLabelText('From row'), '0');
@@ -501,7 +501,7 @@ describe('DataTable saved views', () => {
     await userEvent.click(screen.getByRole('menuitem', { name: 'Delete “Hot ones”' }));
     await userEvent.click(within(await screen.findByRole('dialog', { name: 'Delete the view “Hot ones”?' })).getByRole('button', { name: 'Cancel' }));
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
-    await userEvent.click(screen.getByRole('button', { name: 'Saved views: Hot ones' }));
+    await userEvent.click(await screen.findByRole('button', { name: 'Saved views: Hot ones' }));
     await userEvent.click(screen.getByRole('menuitem', { name: 'Delete “Hot ones”' }));
     await userEvent.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Delete' }));
     await waitFor(() => expect(screen.getByRole('button', { name: 'Saved views: Views' })).toBeInTheDocument());

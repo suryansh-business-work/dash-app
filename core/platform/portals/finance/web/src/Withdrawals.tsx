@@ -72,7 +72,7 @@ export function Withdrawals({ title }: Readonly<{ title: string }>) {
       <Queue title="Approved, to pay" module="withdrawals" status="approved" columns={approvedColumns} empty="Nothing approved is waiting to be paid." tick={tick} action={settleAction} />
       <Queue title="Approved in part, to pay" module="withdrawals" status="partially-approved" columns={approvedColumns} empty="Nothing approved in part is waiting." tick={tick} action={settleAction} />
       <Queue title="At the bank" module="withdrawals" status="processing" columns={approvedColumns} empty="No payout is at the bank." tick={tick} action={settleAction} />
-      <FailedList module="withdrawals" tick={tick} retryLabel="Send again" retry={(r) => settleWithdrawal(org.slug, r.id, { outcome: 'processing', reference: '', note: '' })} onDone={done} />
+      <FailedList module="withdrawals" tick={tick} retryLabel="Send again" retry={(r) => settleWithdrawal(org.slug, r.id, { outcome: 'processing', reference: '', note: '' })} other={{ label: 'Reject', act: setDeciding }} onDone={done} />
       <SettingsForm title="Minimum withdrawal" fields={MINIMUMS} schema={minimumsSchema} />
       <PaidList module="withdrawals" tick={tick} />
       <Log module="withdrawals" title="All withdrawals" />
@@ -105,8 +105,10 @@ export function DecideDialog({ withdrawal, onClose, onDone }: Readonly<{ withdra
   const { org } = usePortal();
   const requested = num(withdrawal.values.amountRequested) ?? 0;
   const verified = withdrawal.values.accountVerified === true;
+  // One the bank sent back was approved before: what is left is to send it again, or to reject it.
+  const sentBack = withdrawal.values.status === 'failed';
   const form = useSchemaForm(withdrawalSchema(requested, verified), {
-    defaultValues: { decision: 'approve', approvedAmount: '', reason: '', acknowledgeUnverifiedAccount: false },
+    defaultValues: { decision: sentBack ? 'reject' : 'approve', approvedAmount: '', reason: '', acknowledgeUnverifiedAccount: false },
     onSubmit: async ({ approvedAmount, ...values }) => {
       await decideWithdrawal(org.slug, withdrawal.id, { ...values, approvedAmount: String(approvedAmount ?? '') });
       onDone();
@@ -120,7 +122,7 @@ export function DecideDialog({ withdrawal, onClose, onDone }: Readonly<{ withdra
     >
       {!verified && <Alert severity="warning">This account is not verified.</Alert>}
       <PaysTo record={withdrawal} module="withdrawals" />
-      <FormSelect name="decision" label="Decision" options={DECISIONS} />
+      {sentBack ? <Alert severity="info">When it came from their wallet, the money goes back there.</Alert> : <FormSelect name="decision" label="Decision" options={DECISIONS} />}
       {decision === 'partial' && <FormMoney name="approvedAmount" label="Amount to approve" />}
       <FormText name="reason" label="Reason" hint="The payee reads this." multiline minRows={2} />
       {!verified && decision !== 'reject' && <FormCheckbox name="acknowledgeUnverifiedAccount" label="I checked this account with the payee" />}

@@ -8,7 +8,7 @@ use crate::oauth::value_str;
 use crate::providers::{self, Category};
 use crate::routes::{Ext, manager, opened};
 use crate::store::{self, Conn, Status};
-use crate::{Integrations, gateway, receipts, signatures, vault};
+use crate::{Integrations, gateway, receipts, signatures, social_sync, vault};
 use axum::extract::{Path, State};
 use axum::http::HeaderMap;
 use axum::routing::post;
@@ -96,12 +96,13 @@ async fn address(
     let messages = conn.provider.category == Category::Whatsapp;
     let reports = receipts::supported(&conn.provider.id);
     let payments = gateway::of(&conn.provider.id).is_some();
-    if !messages && !reports && !payments {
+    let social = social_sync::posts(&conn.provider.id);
+    if !messages && !reports && !payments && !social {
         return Err(ApiError::bad_request(
             "This provider posts neither messages nor delivery reports.",
         ));
     }
-    let meta = is_meta(&conn.provider.id);
+    let meta = is_meta(&conn.provider.id) || social;
     let token = ensure_token(&state.records, &d, body.renew).await?;
     let last = d
         .get_document("inbound")
@@ -113,6 +114,7 @@ async fn address(
         "messages": messages,
         "reports": reports,
         "payments": payments,
+        "social": social,
         // Twilio and its like are told with each message where to report it.
         "automatic": receipts::told_per_message(&conn.provider.id),
         // Meta asks for a verify token of its own; it is the same secret.
@@ -499,6 +501,7 @@ pub fn number_of(conn: &Conn) -> String {
 
 /// Tells the portals that a connection with a number was added, changed or removed.
 pub async fn tell_number(ext: &Integrations, records: &Records, d: &Document, action: &str) {
+    social_sync::changed(ext, records, d, action).await;
     let Some(provider) = providers::provider(d.get_str("provider").unwrap_or_default()) else {
         return;
     };
@@ -538,6 +541,9 @@ pub async fn on_snapshot(
         if portals.contains(&ev.source.as_str()) && records.events {
             resend(records, module).await?;
         }
+    }
+    if ev.source == "marketing" {
+        social_sync::retell(records).await?;
     }
     if !NUMBER_PORTALS.contains(&ev.source.as_str()) {
         return Ok(());

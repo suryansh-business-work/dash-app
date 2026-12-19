@@ -247,7 +247,8 @@ pub struct SettingsBody {
 }
 
 /// The settings a save may change.
-const KEYS: [&str; 23] = [
+const KEYS: [&str; 25] = [
+    "emailPayslips",
     "codePrefix",
     "codeDigits",
     "nextCode",
@@ -270,6 +271,7 @@ const KEYS: [&str; 23] = [
     "country",
     "hoursPerDay",
     "runFromDay",
+    "staffPolicies",
     "name",
 ];
 

@@ -3083,6 +3083,13 @@
       "admin": true
     },
     {
+      "id": "portal-modes",
+      "label": "Portal modes",
+      "kind": "custom",
+      "group": "Engineering",
+      "admin": true
+    },
+    {
       "id": "server",
       "label": "Server",
       "kind": "custom",
@@ -3135,6 +3142,12 @@
       "label": "Feature flags",
       "kind": "custom",
       "module": "feature-flags",
+      "group": "Releases"
+    },
+    {
+      "id": "mobile-apps",
+      "label": "Mobile apps",
+      "kind": "custom",
       "group": "Releases"
     },
     {

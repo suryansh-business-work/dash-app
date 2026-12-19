@@ -105,7 +105,10 @@ async fn an_exit_goes_stage_by_stage() {
         (&told["stage"], &told["lastDay"]),
         (&json!("settlement"), &json!(last))
     );
-    assert!(!told.to_string().contains("1200"), "{told}");
+    assert!(
+        !portal_engine::testing::said(&told).contains("1200"),
+        "{told}"
+    );
 
     // They stay after all.
     let stays = json!({ "stage": "withdrawn", "note": "Stays after a talk" });
@@ -328,7 +331,10 @@ async fn tools_set_the_company_up_without_showing_pay() {
     let with_reason = |more: Value| with(ask.clone(), &more);
     let yes = |more: Value| with(with_reason(more), &json!({ "confirm": true }));
     let setup = c.call("get_company_setup", read.clone()).await.unwrap();
-    assert!(!setup.to_string().contains("9876"), "{setup}");
+    assert!(
+        !portal_engine::testing::said(&setup).contains("9876"),
+        "{setup}"
+    );
     let ranged = json!({ "list": "grade", "name": "G6", "values": { "minPay": 1 } });
     let no = c.call("save_company_setup", with_reason(ranged)).await;
     let no = no.unwrap_err();
@@ -339,7 +345,10 @@ async fn tools_set_the_company_up_without_showing_pay() {
         .call("save_company_setup", with_reason(renamed))
         .await
         .unwrap();
-    assert!(!out.to_string().contains("9876"), "{out}");
+    assert!(
+        !portal_engine::testing::said(&out).contains("9876"),
+        "{out}"
+    );
     let kept = w.named("grade", "G7").await;
     assert_eq!(kept["values"]["minPay"], 98765.0);
     let work = json!({ "employee_id": asha, "changes": { "grade": grade, "workFrom": "remote", "city": null } });

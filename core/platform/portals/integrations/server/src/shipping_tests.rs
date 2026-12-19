@@ -677,3 +677,261 @@ async fn only_managers_touch_parcels_of_their_organization() {
     assert!(other.call("track_shipment", theirs).await.is_err());
     h.drop().await;
 }
+
+#[tokio::test]
+async fn an_address_is_registered_for_pickups() {
+    let (ctx, seen, replies) = courier().await;
+    let (h, _) = harness_with(ctx).await;
+    let at = |more: Value| {
+        let mut v = json!({ "status": "queued", "kind": "pickup", "pickup": "Store 2", "name": "Ravi Das", "phone": "+91 98220 00000",
+            "email": "", "line1": "5 Hill Road", "line2": "", "city": "Pune", "state": "Maharashtra", "postcode": "411002",
+            "country": "India" });
+        for (k, x) in more.as_object().unwrap() {
+            v[k] = x.clone();
+        }
+        v
+    };
+    let a = ask(&h, "p0", &at(json!({}))).await;
+    assert_eq!(a["status"], "failed", "no courier is connected: {a}");
+    connected(&h).await;
+
+    // Taken, but not in the list yet.
+    let add = "/v1/external/settings/company/addpickup";
+    answer(&replies, add, ok(json!({ "success": true })));
+    let a = ask(&h, "p1", &at(json!({}))).await;
+    let why = a["error"].as_str().unwrap();
+    assert!(why.contains("does not list it yet"), "{a}");
+    let body = asked(&seen, "/settings/company/addpickup")[0].json();
+    assert_eq!(
+        json!([
+            body["pickup_location"],
+            body["name"],
+            body["phone"],
+            body["email"],
+            body["address"],
+            body["pin_code"]
+        ]),
+        json!([
+            "Store 2",
+            "Ravi Das",
+            "9822000000",
+            "api@shop.example",
+            "5 Hill Road",
+            "411002"
+        ]),
+        "without an email of its own the account's is given"
+    );
+
+    // Listed and not checked yet, then checked: it is added once.
+    let listed = |verified: u8| {
+        let mut all = places();
+        let one = json!({ "pickup_location": "Store 2", "address": "5, Hill road", "pin_code": 411_002, "phone_verified": verified });
+        let list = all["data"]["shipping_address"].as_array_mut().unwrap();
+        list.push(one);
+        ok(all)
+    };
+    let list = "/v1/external/settings/company/pickup";
+    answer(&replies, list, listed(0));
+    let a = ask(&h, "p2", &at(json!({}))).await;
+    assert_eq!(
+        (&a["status"], &a["data"]["status"]),
+        (&json!("completed"), &json!("waiting")),
+        "{a}"
+    );
+    assert!(a["data"]["note"].as_str().unwrap().contains("phone number"));
+    answer(&replies, list, listed(1));
+    let a = ask(&h, "p3", &at(json!({ "pickup": "store 2" }))).await;
+    assert_eq!(a["data"], json!({ "status": "ready", "note": "" }), "{a}");
+    assert_eq!(asked(&seen, "/settings/company/addpickup").len(), 1);
+
+    // The courier cannot change an address, and what is missing is said before it is asked.
+    for (id, more, why) in [
+        ("p4", json!({ "line1": "9 Lake Road" }), "another address"),
+        ("p5", json!({ "postcode": "411009" }), "another address"),
+        ("p6", json!({ "pickup": "" }), "Name the pickup address"),
+        ("p7", json!({ "city": "" }), "The pickup city is missing"),
+        ("p8", json!({ "phone": "12" }), "too few digits"),
+        ("p9", json!({ "postcode": "" }), "postcode"),
+    ] {
+        let a = ask(&h, id, &at(more)).await;
+        let e = a["error"].as_str().unwrap_or_default();
+        assert!(e.contains(why), "{id}: {a}");
+    }
+    assert_eq!(asked(&seen, "/settings/company/addpickup").len(), 1);
+    let (_, log) = h.get("/api/o/demo/m/deliveries").await;
+    for private in ["Ravi", "98220", "Hill"] {
+        assert!(!log.to_string().contains(private), "{private}");
+    }
+    h.drop().await;
+}
+
+#[tokio::test]
+async fn a_return_is_fetched_from_the_customer() {
+    let (ctx, seen, replies) = courier().await;
+    answer(
+        &replies,
+        "/v1/external/orders/create/return",
+        ok(json!({ "order_id": 701, "shipment_id": 801 })),
+    );
+    let (h, _) = harness_with(ctx).await;
+    connected(&h).await;
+    let want = json!({ "status": "queued", "kind": "rates", "back": true, "fromPostcode": "411001", "weightKg": 0.5 });
+    let a = ask(&h, "q1", &want).await;
+    assert_eq!(
+        json!([a["data"]["fromPostcode"], a["data"]["toPostcode"]]),
+        json!(["411001", "400002"]),
+        "{a}"
+    );
+    let q = &asked(&seen, "/courier/serviceability/")[0].query;
+    assert!(
+        q.contains("is_return=1") && q.contains("delivery_postcode=400002"),
+        "{q}"
+    );
+    let mut open = want.clone();
+    open["fromPostcode"] = json!("");
+    let a = ask(&h, "q2", &open).await;
+    assert!(
+        a["error"].as_str().unwrap().contains("it starts from"),
+        "{a}"
+    );
+
+    ask(&h, "b1", &parcel(json!({}))).await;
+    let back = |order: &str| {
+        let mut v = parcel(json!({ "kind": "book-return", "order": order, "courier": "7" }));
+        let who = v.as_object_mut().unwrap().remove("to").unwrap();
+        v["from"] = who;
+        v
+    };
+    let a = ask(&h, "r1", &back("A-1")).await;
+    assert!(
+        a["error"].as_str().unwrap().contains("a number of its own"),
+        "{a}"
+    );
+    let a = ask(&h, "r2", &back("R-1")).await;
+    assert_eq!(a["status"], "completed", "{a}");
+    assert_eq!(
+        json!([
+            a["data"]["status"],
+            a["data"]["awb"],
+            a["data"]["order"],
+            a["data"]["labelUrl"]
+        ]),
+        json!(["booked", "AWB1", "R-1", "https://files.example/label.pdf"])
+    );
+    let body = asked(&seen, "/orders/create/return")[0].json();
+    assert_eq!(
+        json!([
+            body["order_id"],
+            body["pickup_customer_name"],
+            body["pickup_phone"],
+            body["pickup_pincode"],
+            body["shipping_pincode"],
+            body["payment_method"]
+        ]),
+        json!(["R-1", "Asha", "9876543210", "411001", "400002", "Prepaid"]),
+        "a return is never paid at the door: {body}"
+    );
+    let assigned = asked(&seen, "/courier/assign/awb");
+    assert_eq!(assigned[1].json()["is_return"], 1);
+    assert_eq!(
+        asked(&seen, "/courier/generate/pickup").len(),
+        1,
+        "only the parcel out is asked to be fetched"
+    );
+
+    // Asked again: one return. It cannot go back once more, and its number is not one for a parcel.
+    let again = ask(&h, "r3", &back("R-1")).await;
+    assert_eq!(again["data"], a["data"]);
+    assert_eq!(asked(&seen, "/orders/create/return").len(), 1);
+    let a = ask(&h, "b2", &parcel(json!({ "order": "R-1" }))).await;
+    assert!(
+        a["error"].as_str().unwrap().contains("Another parcel"),
+        "{a}"
+    );
+    let turn = json!({ "status": "queued", "kind": "return", "order": "R-1" });
+    let a = ask(&h, "r4", &turn).await;
+    assert!(a["error"].as_str().unwrap().contains("is a return"), "{a}");
+    let (_, all) = h.get("/api/o/demo/m/shipments").await;
+    let of = |order: &str| {
+        let items = all["items"].as_array().unwrap();
+        let one = items.iter().find(|p| p["values"]["order"] == json!(order));
+        one.unwrap()["values"]["direction"].clone()
+    };
+    assert_eq!((of("A-1"), of("R-1")), (json!("out"), json!("return")));
+
+    // A label that is not there yet is no problem of a return; calling it back works as for a parcel.
+    answer(
+        &replies,
+        "/v1/external/courier/generate/label",
+        ok(json!({})),
+    );
+    let a = ask(&h, "r5", &back("R-2")).await;
+    assert_eq!(
+        (&a["status"], &a["data"]["error"]),
+        (&json!("completed"), &Value::Null),
+        "{a}"
+    );
+    let a = ask(
+        &h,
+        "r6",
+        &json!({ "status": "queued", "kind": "cancel", "order": "R-2" }),
+    )
+    .await;
+    assert_eq!(a["data"]["status"], "cancelled", "{a}");
+    h.drop().await;
+}
+
+#[tokio::test]
+async fn a_return_that_broke_off_is_looked_for_among_the_returns() {
+    let (ctx, seen, replies) = courier().await;
+    let create = "/v1/external/orders/create/return";
+    let down = (500, json!({ "message": "down" }), vec![]);
+    answer(&replies, create, down);
+    let (h, _) = harness_with(ctx).await;
+    connected(&h).await;
+    let mut back = parcel(json!({ "kind": "book-return", "order": "R-1" }));
+    back["from"] = back["to"].clone();
+    let a = ask(&h, "r1", &back).await;
+    assert!(a["error"].as_str().unwrap().contains("down"), "{a}");
+    let made =
+        json!({ "data": [{ "id": 701, "channel_order_id": "R-1", "shipments": [{ "id": 801 }] }] });
+    answer(&replies, "/v1/external/orders/processing/return", ok(made));
+    let a = ask(&h, "r2", &back).await;
+    assert_eq!(a["status"], "completed", "{a}");
+    assert_eq!(asked(&seen, "/orders/create/return").len(), 1);
+    assert!(asked(&seen, "/orders").is_empty());
+    h.drop().await;
+}
+
+#[tokio::test]
+async fn the_wallet_of_the_courier_is_watched() {
+    let (ctx, seen, replies) = courier().await;
+    let left = "/v1/external/account/details/wallet-balance";
+    answer(
+        &replies,
+        left,
+        ok(json!({ "data": { "balance_amount": "1,240.50" } })),
+    );
+    let (h, _) = harness_with(ctx).await;
+    let id = connected(&h).await;
+    let at = format!("{LIST}/{id}/balance");
+    let signed_in = asked(&seen, "/auth/login").len();
+    let (s, b) = h.get(&at).await;
+    assert_eq!(
+        (s, &b["balance"]),
+        (
+            StatusCode::OK,
+            &json!({ "amount": 1240.5, "currency": "INR" })
+        ),
+        "{b}"
+    );
+    h.get(&at).await;
+    assert!(
+        asked(&seen, "/auth/login").len() <= signed_in + 1,
+        "one session is kept"
+    );
+    answer(&replies, left, ok(json!({ "data": {} })));
+    let (s, e) = h.get(&at).await;
+    assert_eq!(s, StatusCode::BAD_REQUEST, "{e}");
+    h.drop().await;
+}

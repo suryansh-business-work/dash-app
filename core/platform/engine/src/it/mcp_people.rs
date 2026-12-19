@@ -110,7 +110,7 @@ pub(super) fn access(data: Value) -> Envelope {
     Envelope::new(mcp_access::EVENT, "mcp", "", "", 0, data)
 }
 
-async fn harness() -> Harness {
+pub(super) async fn harness() -> Harness {
     let h = Harness::with_ext(&definition(), true, true, Some(Arc::new(Desk))).await;
     h.send(org_event("acme", 1, "Acme")).await;
     h.send(org_event("globex", 1, "Globex")).await;
@@ -145,7 +145,7 @@ fn claims(h: &Harness, email: &str, scope: &str) -> Claims {
     }
 }
 
-fn token(h: &Harness, email: &str, scope: &str) -> String {
+pub(super) fn token(h: &Harness, email: &str, scope: &str) -> String {
     signer().sign(&claims(h, email, scope)).unwrap()
 }
 
@@ -205,7 +205,7 @@ fn answer(v: &Value) -> Value {
     serde_json::from_str(v["result"]["content"][0]["text"].as_str().unwrap_or("null")).unwrap()
 }
 
-async fn status(h: &Harness, bearer: &str) -> (StatusCode, String) {
+pub(super) async fn status(h: &Harness, bearer: &str) -> (StatusCode, String) {
     let res = http(h, Some(bearer), "tools/list", json!({})).await;
     (res.status(), text(res).await)
 }
@@ -859,6 +859,9 @@ async fn calls_are_noted_without_their_arguments() {
         (&v["client"], &v["reason"]),
         (&json!("Harness"), &json!("my taxi"))
     );
+    // How long both were is told, for what the call costs.
+    assert!(v["askedChars"].as_u64().unwrap() > 60, "{v}");
+    assert!(v["answerChars"].as_u64().unwrap() > 60, "{v}");
     assert!(!rows[0].to_string().contains("Top secret"));
     assert!(rows[1].to_string().contains("Only owners and admins"));
     let audit = h

@@ -8,22 +8,25 @@ import { OrgLogo, OrgStatusChip, RoleChip, type MyOrgs } from '../components/pla
 
 /**
  * The launcher: each organization the person belongs to, with the portals they may open. With an organization in the
- * address (after signing in on its own login page), only that one.
+ * address (after signing in on its own login page), only that one. Partners of an organization get the way to their
+ * partner page; someone who is only a partner gets nothing else.
  */
 export function MyOrganizationsPage() {
   const { slug } = useParams();
   const { data, error, reload } = useApi<MyOrgs>('/platform/me');
   const shown = data?.orgs.filter((org) => !slug || org.slug === slug) ?? [];
+  const partnerUrl = (!slug && data?.partnerUrl) || null;
+  const onlyPartner = partnerUrl !== null && !data?.admin && data?.orgs.length === 0;
 
   return (
     <Page
-      title={(slug && shown[0]?.name) || 'My organizations'}
-      description={data?.admin ? 'As a platform administrator you can open every organization.' : 'Open a portal of an organization you belong to.'}
-      back={slug && <MuiLink component={Link} to="/my-organizations" variant="body2" sx={{ display: 'inline-flex', alignItems: 'center', gap: 0.75, minHeight: 32 }}><ArrowBack sx={{ fontSize: 18 }} />All my organizations</MuiLink>}
+      title={onlyPartner ? 'My partner page' : (slug && shown[0]?.name) || 'My organizations'}
+      description={onlyPartner ? 'You work with an organization as its partner.' : data?.admin ? 'As a platform administrator you can open every organization.' : 'Open a portal of an organization you belong to.'}
+      back={slug && <MuiLink component={Link} to="/my-organizations" variant="body2" sx={{ display: 'inline-flex', alignItems: 'center', gap: 0.75, minHeight: 44 }}><ArrowBack sx={{ fontSize: 18 }} />All my organizations</MuiLink>}
     >
       {error && <Alert severity="error" action={<Button onClick={() => void reload()}>Retry</Button>}>{error}</Alert>}
       {!data && !error && <Skeleton variant="rounded" height={160} />}
-      {data && data.orgs.length === 0 && (
+      {data && data.orgs.length === 0 && !partnerUrl && (
         <Alert severity="info">You have not been added to an organization yet. Ask your administrator.</Alert>
       )}
       {slug && data && data.orgs.length > 0 && shown.length === 0 && <Alert severity="info">You do not belong to this organization.</Alert>}
@@ -60,6 +63,17 @@ export function MyOrganizationsPage() {
           </CardContent>
         </Card>
       ))}
+      {partnerUrl && (
+        <Card>
+          <CardContent sx={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 2 }}>
+            <Box sx={{ minWidth: 0, flex: '1 1 220px' }}>
+              <Typography variant="h6" component="h3">Partner page</Typography>
+              <Typography variant="body2" color="text.secondary">What you and the organizations you work with share: your requests, papers and payments.</Typography>
+            </Box>
+            <Button variant="contained" href={partnerUrl} endIcon={<OpenInNew sx={{ fontSize: '16px !important' }} />} sx={{ minHeight: 44 }}>Open my partner page</Button>
+          </CardContent>
+        </Card>
+      )}
     </Page>
   );
 }

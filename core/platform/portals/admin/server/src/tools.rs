@@ -3,17 +3,20 @@
 //! undo, or opens a door to someone, also needs `confirm: true`.
 
 use crate::Admin;
+use crate::access_requests;
 use crate::activity;
 use crate::awards;
 use crate::email_reports::{self, LogQuery};
+use crate::health::{self, Points};
+use crate::live::{self, Look};
 use crate::locations::{self, Place, Zone};
+use crate::onboarding::{self, Act, Settings, Which};
 use crate::partners::{self, Contact};
 use crate::people::{self, Ask, Caller, ProfileInput};
 use crate::plans;
 use crate::rbac;
 use crate::roles;
 use crate::routes::{self, str_of};
-use crate::settings;
 use portal_engine::error::ApiResult;
 use portal_engine::mcp::{McpTool, ToolCall, schemars};
 use portal_engine::records::RecordView;
@@ -64,6 +67,32 @@ args!(AccessArgs {
     /// For invite: keys of custom roles they get when they join.
     #[serde(default)]
     roles: Vec<String>,
+});
+args!(JoinArgs {
+    /// The request's id.
+    id: String,
+    /// true approves it, false declines it.
+    approve: bool,
+    /// What the person reads. Needed to decline.
+    #[serde(default)]
+    text: String,
+    /// For an application: the id of a partner there is already, to add the person to; left out, a new partner.
+    #[serde(default)]
+    partner: String,
+});
+args!(ActArgs {
+    /// The request's id.
+    id: String,
+    /// take (look after it yourself), check, note (only the team reads it), ask, reply or close.
+    action: String,
+    /// The note, question or answer.
+    #[serde(default)]
+    text: String,
+    /// For check: the key of the check, and whether it is done.
+    #[serde(default)]
+    key: String,
+    #[serde(default)]
+    done: bool,
 });
 args!(IdArgs {
     /// The record's id.
@@ -149,6 +178,17 @@ args!(StatsArgs {
     #[serde(default)]
     days: Option<i64>,
 });
+args!(LiveArgs {
+    /// Only people whose profile names this city; left out, everyone.
+    #[serde(default)]
+    city: String,
+    /// An earlier day (YYYY-MM-DD), at most 399 days ago; left out, now.
+    #[serde(default)]
+    date: String,
+    /// The time zone of the clock and the days, such as Asia/Kolkata; UTC when left out.
+    #[serde(default)]
+    timezone: String,
+});
 args!(LogArgs {
     /// Part of the address, or of who checked it.
     #[serde(default)]
@@ -183,6 +223,21 @@ args!(GiveArgs {
     /// The email of the member who gets it.
     email: String,
 });
+args!(PointsArgs {
+    /// The person's email.
+    email: String,
+    /// 1 to 100 gives points, -1 to -100 takes them.
+    points: i64,
+    /// To correct points given before: their id, from get_member_health.
+    #[serde(default)]
+    id: Option<String>,
+});
+args!(EntryArgs {
+    /// The person's email.
+    email: String,
+    /// The id of the points, from get_member_health.
+    id: String,
+});
 args!(ValuesArgs {
     /// Only the values that change; list_records on the module shows the fields.
     values: Map<String, Value>,
@@ -197,6 +252,15 @@ args!(CategoryArgs {
 
 fn why(call: &ToolCall) -> &str {
     call.reason.as_deref().unwrap_or_default()
+}
+
+/// A request without what people read only in the portal.
+fn for_tool(mut one: Value) -> Value {
+    if let Some(all) = one.as_object_mut() {
+        all.retain(|k, _| !["phone", "files", "filesAt"].contains(&k.as_str()));
+        all.insert("hidden".into(), json!(["phone", "files"]));
+    }
+    one
 }
 
 fn record(view: &RecordView) -> Value {
@@ -475,8 +539,22 @@ pub fn tools(ext: &Arc<Admin>) -> Vec<McpTool> {
         .for_members(),
         McpTool::write(
             "decide_approval",
-            "Approve or deny a pending request; the reason is kept as the review notes. Nobody approves their own.",
+            "Approve or deny a pending request; the reason is kept as the review notes. Nobody approves their own. \
+             A request with an accessAction (invite, access, suspend, restore, remove) changes that person's access on \
+             its dueDate, or at once without one: only an owner or admin of the organization approves it.",
             decide,
+        )
+        .confirmed(),
+        McpTool::write(
+            "cancel_approved_access",
+            "Take back a change of access that was approved for a later day and is still planned (accessStatus).",
+            |call: ToolCall, a: IdArgs| async move {
+                let who = Caller::of_tool(&call).await?;
+                let records = &call.state.records;
+                access_requests::cancel(records, &call.org, &who, &a.id, why(&call))
+                    .await
+                    .map(|r| record(&r))
+            },
         )
         .confirmed(),
         McpTool::read(
@@ -497,7 +575,7 @@ pub fn tools(ext: &Arc<Admin>) -> Vec<McpTool> {
                 let saved =
                     routes::save_branding(records, &call.org, &who.email, a.values, None).await?;
                 let mut out = record(&saved);
-                out["warnings"] = json!(settings::hard_to_read(&saved.values));
+                out["warnings"] = json!(routes::brand_warnings(&saved.values));
                 Ok(out)
             },
         ),
@@ -584,11 +662,91 @@ pub fn tools(ext: &Arc<Admin>) -> Vec<McpTool> {
             },
         ),
         McpTool::read(
+            "list_partner_requests",
+            "What people outside asked: applications to become a partner, documents to check, other services and questions.",
+            |call: ToolCall, a: Which| async move {
+                let who = Caller::of_tool(&call).await?;
+                onboarding::list(&call.state.records, &call.org, &who, &a).await
+            },
+        ),
+        McpTool::read(
+            "get_partner_request",
+            "One request with its answers, conversation, checks, notes and history. Phone numbers and files are only shown in the portal.",
+            |call: ToolCall, a: IdArgs| async move {
+                let who = Caller::of_tool(&call).await?;
+                let one = onboarding::detail(&call.state.records, &call.org, &who, &a.id).await?;
+                Ok(for_tool(one))
+            },
+        ),
+        McpTool::write(
+            "answer_partner_request",
+            "Take a request, tick a check, note something for the team, ask the person, reply, or close a question. \
+             The person gets an email about a question, reply or closing. To approve or decline use decide_partner_request.",
+            |call: ToolCall, a: ActArgs| async move {
+                let who = Caller::of_tool(&call).await?;
+                if ["approve", "decline"].contains(&a.action.as_str()) {
+                    return Err(routes::one("action", "Use decide_partner_request."));
+                }
+                let act = Act { action: a.action, text: a.text, key: a.key, done: a.done, ..Act::default() };
+                let one = onboarding::act(&call.state.records, &call.org, &who, &a.id, &act).await?;
+                Ok(for_tool(one))
+            },
+        ),
+        McpTool::write(
+            "decide_partner_request",
+            "Approve or decline an application, a document or another service. The person gets an email. An approved \
+             application makes a partner whose person may sign in.",
+            |call: ToolCall, a: JoinArgs| async move {
+                let who = Caller::of_tool(&call).await?;
+                let action = if a.approve { "approve" } else { "decline" };
+                let act = Act { action: action.into(), text: a.text, partner: a.partner, ..Act::default() };
+                let one = onboarding::act(&call.state.records, &call.org, &who, &a.id, &act).await?;
+                Ok(for_tool(one))
+            },
+        )
+        .confirmed(),
+        McpTool::read(
+            "get_partner_onboarding_figures",
+            "How many applied over the last days, where they stand, how long a decision takes and what is late.",
+            |call: ToolCall, a: StatsArgs| async move {
+                let who = Caller::of_tool(&call).await?;
+                onboarding::figures(&call.state.records, &call.org, &who, a.days.unwrap_or_default()).await
+            },
+        ),
+        McpTool::read(
+            "get_partner_settings",
+            "What the organization calls its partners, the public form to apply, the documents and the checks.",
+            |call: ToolCall, _: NoArgs| async move {
+                let who = Caller::of_tool(&call).await?;
+                onboarding::read_settings(&call.state.records, &call.org, &who).await
+            },
+        ),
+        McpTool::write(
+            "set_partner_settings",
+            "Change them: read them first and send all of them back, with their version. Opening applications puts a \
+             page online for anyone.",
+            |call: ToolCall, a: Settings| async move {
+                let who = Caller::of_tool(&call).await?;
+                onboarding::save_settings(&call.state.records, &call.org, &who, a).await
+            },
+        )
+        .confirmed(),
+        McpTool::read(
             "get_member_stats",
             "Who joined, left and was active over the last days next to the period before, by day, with cities and targets.",
             |call: ToolCall, a: StatsArgs| async move {
                 let who = Caller::of_tool(&call).await?;
                 activity::stats(&call.state.records, &call.org, &who, a.days).await
+            },
+        ),
+        McpTool::read(
+            "get_live_figures",
+            "The live board: how many people are on now, in which portals and cities, by hour and by day. For one city, \
+             an earlier day, or both. Counts only, never who. Hours and portals are known for today and yesterday.",
+            |call: ToolCall, a: LiveArgs| async move {
+                let who = Caller::of_tool(&call).await?;
+                let at = Look { city: a.city, date: a.date, tz: a.timezone };
+                live::look(&call.state.records, &call.org, &who, &at).await
             },
         ),
         McpTool::read(
@@ -605,6 +763,39 @@ pub fn tools(ext: &Arc<Admin>) -> Vec<McpTool> {
             },
         )
         .for_members(),
+        McpTool::read(
+            "get_member_health",
+            "The health score of a person (everyone starts at 100), with every time points were given or taken, why, and the appeals against it. A plain member sees only their own.",
+            |call: ToolCall, a: WhoseArgs| async move {
+                let who = Caller::of_tool(&call).await?;
+                let email = if a.email.trim().is_empty() { who.email.clone() } else { a.email };
+                health::read(&call.state.records, &call.org, &who, &email).await
+            },
+        )
+        .for_members(),
+        McpTool::write(
+            "change_member_points",
+            "Give points to a person or take them, or correct points given before (id). They see the reason. Nobody changes their own.",
+            |call: ToolCall, a: PointsArgs| async move {
+                let who = Caller::of_tool(&call).await?;
+                let (records, org) = (&call.state.records, &call.org);
+                let input = Points { points: a.points, reason: why(&call).to_owned() };
+                match a.id {
+                    Some(id) => health::correct(records, org, &who, (&a.email, &id), &input).await,
+                    None => health::give(records, org, &who, &a.email, &input).await,
+                }
+            },
+        ),
+        McpTool::write(
+            "remove_member_points",
+            "Take back points given to or taken from a person: they stay in the list and no longer count.",
+            |call: ToolCall, a: EntryArgs| async move {
+                let who = Caller::of_tool(&call).await?;
+                let which = (a.email.as_str(), a.id.as_str());
+                health::remove(&call.state.records, &call.org, &who, which, why(&call)).await
+            },
+        )
+        .confirmed(),
         McpTool::read(
             "get_plan_interest",
             "How many people wait to hear about each membership plan, became members or unsubscribed.",

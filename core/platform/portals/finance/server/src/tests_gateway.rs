@@ -11,7 +11,7 @@ use mongodb::bson::{Bson, DateTime, Document, doc};
 use portal_engine::calendar::add_days;
 use portal_engine::events::{Envelope, OUTBOX};
 use portal_engine::seal::{DEV_KEY, Sealer};
-use portal_engine::testing::{member_event, sso};
+use portal_engine::testing::{member_event, said, sso};
 use serde_json::{Map, Value, json};
 
 const ACCOUNT: &str = "50100234567890";
@@ -238,7 +238,7 @@ async fn a_withdrawal_is_paid_once_and_its_account_travels_sealed() {
 
     let asked = w.asked().await;
     assert_eq!(asked.len(), 1);
-    assert!(!asked[0].data.to_string().contains(ACCOUNT));
+    assert!(!said(&asked[0].data).contains(ACCOUNT));
     let v = w.last().await;
     assert_eq!(
         (
@@ -666,6 +666,112 @@ async fn a_refund_goes_through_the_gateway() {
     let made = w.post(&format!("/payments/{unknown}/refund"), ask).await;
     let made = made["refund"]["id"].as_str().unwrap().to_owned();
     w.not_sent("refunds", &made, "by hand").await;
+    w.h.drop().await;
+}
+
+#[tokio::test]
+async fn failed_steps_of_a_payment_are_tried_again() {
+    let w = world().await;
+    w.gateway("ask", "off").await;
+    w.says(pay("captured", json!({}))).await;
+    let p = w.rows("payments").await[0].id.clone();
+    let known = doc! { "values.customerEmail": "asha@stores.com" };
+    w.update("payments", doc! { "_id": &p }, known).await;
+    let retry = format!("/payments/{p}/retry");
+    let offered = || async {
+        let d = w.read(&format!("/payments/{p}")).await;
+        let steps = d["progress"]["steps"].as_array().unwrap().clone();
+        let all = steps.iter().filter_map(|s| s["retry"].as_str());
+        all.map(str::to_owned).collect::<Vec<_>>()
+    };
+    // What went well is not tried again.
+    assert!(offered().await.is_empty());
+    w.no(&retry, json!({})).await;
+
+    let ask =
+        json!({ "requestId": "r1", "amount": 300, "note": "Wrong size", "mode": "to-source" });
+    let refund = w.post(&format!("/payments/{p}/refund"), ask).await["refund"]["id"].clone();
+    let refund = refund.as_str().unwrap();
+    w.send("refunds", refund).await;
+    let failed = json!({ "status": "failed", "error": "Balance too low" });
+    w.answer("refunds.updated", &w.last().await, failed).await;
+    w.post(&format!("/payments/{p}/receipt"), json!({})).await;
+    let key = serde_json::Map::from_iter([("event".to_owned(), json!("receipt"))]);
+    let mails = || w.h.records.all(ORG, "alert-messages", &key);
+    let mail = mails().await.unwrap()[0].id.clone();
+    let bounced = doc! { "values.status": "failed", "values.error": "Mailbox full" };
+    w.update("alert-messages", doc! { "_id": &mail }, bounced)
+        .await;
+
+    let refund_step = format!("refund:{refund}");
+    assert_eq!(offered().await, ["receipt", &refund_step]);
+    w.no(&retry, json!({ "steps": ["refund:other"] })).await;
+    let (s, _) = w.ask(&w.dev, Method::POST, &retry, json!({})).await;
+    assert_eq!(s, StatusCode::FORBIDDEN);
+
+    // Two people at once: one receipt, and the refund leaves once.
+    let before = w.asked().await.len();
+    let all = || w.ask(&w.priya, Method::POST, &retry, json!({}));
+    let (a, b) = tokio::join!(all(), all());
+    assert!(a.0.is_success() || b.0.is_success(), "{a:?} {b:?}");
+    assert_eq!(w.asked().await.len(), before + 1);
+    assert_eq!(mails().await.unwrap().len(), 2);
+    assert_eq!(w.status("refunds", refund).await, "processing");
+    assert!(offered().await.is_empty());
+
+    // The gateway is switched off: the receipt goes, the refund says why it does not.
+    let failed = json!({ "status": "failed", "error": "Balance too low" });
+    w.answer("refunds.updated", &w.last().await, failed).await;
+    w.gateway("off", "off").await;
+    let e = w.no(&retry, json!({ "steps": [refund_step] })).await;
+    assert!(e["error"].as_str().unwrap().contains("switched off"), "{e}");
+    let old = doc! { "values.status": "failed" };
+    w.update("alert-messages", doc! { "values.event": "receipt" }, old)
+        .await;
+    let done = w.post(&retry, json!({})).await;
+    assert_eq!(
+        (&done["tried"], &done["failed"][0]["step"]),
+        (&json!(1), &json!(refund_step))
+    );
+    w.h.drop().await;
+}
+
+#[tokio::test]
+async fn a_payment_without_an_end_is_asked_about_again() {
+    let w = world().await;
+    w.says(pay("failed", json!({ "error": "Timed out" }))).await;
+    let p = w.rows("payments").await[0].id.clone();
+    let d = w.read(&format!("/payments/{p}")).await;
+    let last = d["progress"]["steps"]
+        .as_array()
+        .unwrap()
+        .last()
+        .unwrap()
+        .clone();
+    assert_eq!(
+        (&last["step"], &last["retry"]),
+        (&json!("failed"), &json!("ask"))
+    );
+    let retry = format!("/payments/{p}/retry");
+    w.post(&retry, json!({ "steps": ["ask", "ask"] })).await;
+    w.post(&retry, json!({})).await;
+    assert_eq!(w.asked().await.len(), 1, "one question at a time");
+    // One the gateway does not know cannot be asked about.
+    let cash = json!({ "reference": "C-1", "customer": "Bela", "method": "cash", "total": 5, "refundedAmount": 0, "status": "pending" });
+    let cash = w.seed("payments", cash).await;
+    w.no(&format!("/payments/{cash}/retry"), json!({})).await;
+    assert!(
+        crate::steps::retry(
+            &w.h.records,
+            &keys(),
+            "other",
+            "eve@other.com",
+            &p,
+            &crate::steps::Retry::default()
+        )
+        .await
+        .is_err()
+    );
     w.h.drop().await;
 }
 
@@ -1147,6 +1253,8 @@ async fn an_assistant_needs_a_yes_for_money() {
     let ask = json!({ "module": "payments", "id": p, "reason": "Priya asked" });
     mcp.call("ask_gateway", ask).await.unwrap();
     assert_eq!(w.asked().await.len(), 3);
+    let again = json!({ "id": p, "steps": [], "reason": "Priya asked", "confirm": true });
+    mcp.call("retry_payment_steps", again).await.unwrap();
     w.h.drop().await;
 }
 

@@ -87,6 +87,8 @@ export function connectDb(): void {
       await db.collection('platformPortalLooks').createIndexes([{ key: { org: 1 } }]);
       // Access changes asked for in the Admin portal (server/platform/memberChanges.ts).
       await db.collection('platformMemberChanges').createIndexes([{ key: { status: 1, receivedAt: 1 } }, { key: { settledAt: 1 }, expireAfterSeconds: 365 * 24 * 60 * 60 }]);
+      // Partners of the organizations, as the Admin portal told (server/platform/partners.ts).
+      await db.collection('platformPartners').createIndexes([{ key: { emails: 1 } }, { key: { org: 1 } }]);
       // Who was seen on which day (server/platform/seen.ts): only to tell it once.
       await db.collection('platformMemberSeen').createIndexes([{ key: { at: 1 }, expireAfterSeconds: 3 * 24 * 60 * 60 }]);
       await db.collection('platformOutbox').createIndexes([{ key: { createdAt: 1 } }]);

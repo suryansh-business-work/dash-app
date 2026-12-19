@@ -81,6 +81,7 @@ impl Extension for Communications {
     fn bindings(&self) -> Vec<String> {
         notices::EVENTS
             .iter()
+            .chain(&notices::LETTERS.map(|(_, event)| event))
             .chain(&[catalogue::DELETED])
             .chain(&OWN_MESSAGES)
             .map(|e| (*e).to_owned())
@@ -96,6 +97,16 @@ impl Extension for Communications {
     ) -> BoxFuture<'a, ApiResult<()>> {
         Box::pin(async move {
             match (draft.module.as_str(), draft.kind) {
+                ("messages" | "slack-messages", WriteKind::Update)
+                    if outbox::comes_again(draft) =>
+                {
+                    draft.values = draft
+                        .current
+                        .as_ref()
+                        .map(|c| c.values.clone())
+                        .unwrap_or_default();
+                    Ok(())
+                }
                 ("messages", WriteKind::Create | WriteKind::Update) => {
                     let was = draft.current.as_ref().map(|c| &c.values);
                     outbox::prepare(records, &draft.org, was, &mut draft.values).await
@@ -138,6 +149,8 @@ impl Extension for Communications {
                 secrets::heard(records, ev).await
             } else if ev.kind == catalogue::DELETED {
                 catalogue::forget(records, ev).await
+            } else if notices::is_letter(ev) {
+                notices::letter(records, ev).await
             } else if notices::EVENTS.contains(&ev.kind.as_str()) {
                 notices::handle(records, ev).await
             } else {

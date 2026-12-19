@@ -454,6 +454,10 @@ async fn checks_a_flow_before_it_goes_live_and_test_runs_it_without_sending() {
 #[tokio::test]
 async fn saves_the_monitoring_notice_and_files_verdicts() {
     let w = world().await;
+    // Every member reads the notice, before and after it is changed.
+    let (s, usual) = w.get(&w.asha, "/monitoring/notice").await;
+    assert_eq!((s, &usual["shown"]), (StatusCode::OK, &json!(true)));
+    assert_eq!(usual["points"].as_array().unwrap().len(), 3);
     let (_, defaults) = w.get(&w.admin, "/monitoring/settings").await;
     assert_eq!(defaults["values"]["chipLabel"], "AI checks uploads");
     let (s, bad) = w
@@ -474,6 +478,17 @@ async fn saves_the_monitoring_notice_and_files_verdicts() {
         .await;
     assert_eq!(s, StatusCode::OK, "{saved}");
     assert_eq!(saved["values"]["chipLabel"], "Checked by AI");
+    let change = json!({ "dialogTitle": "", "dialogFootnote": "", "dialogPoints": " One \n\nTwo", "chipEnabled": false });
+    let (s, b) = w
+        .call(&w.admin, Method::PUT, "/monitoring/settings", Some(change))
+        .await;
+    assert_eq!(s, StatusCode::OK, "{b}");
+    let (_, notice) = w.get(&w.asha, "/monitoring/notice").await;
+    assert_eq!(
+        notice,
+        json!({ "shown": false, "label": "Checked by AI", "title": "How uploaded images are checked",
+            "intro": usual["intro"], "points": ["One", "Two"], "footnote": "", "close": "Got it" })
+    );
     assert_eq!(
         saved["imagePromptText"],
         "Rate this image as low, medium or high risk."

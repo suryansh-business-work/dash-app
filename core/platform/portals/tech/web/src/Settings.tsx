@@ -16,12 +16,12 @@ import Typography from '@mui/material/Typography';
 import { useState, type ReactNode } from 'react';
 import {
   revokeToken, rotateToken, saveSettings, settingsPath, tableUrl, tokenPath,
-  type AuthSettings, type BackupSettings, type DeletionSettings, type RateLimitSettings, type Settings as All, type SettingsAnswer, type SignInSettings, type StatusPageSettings, type TokenInfo,
+  type AuthSettings, type BackupSettings, type DeletionSettings, type RateLimitSettings, type ReleaseSettings, type Settings as All, type SettingsAnswer, type SignInSettings, type StatusPageSettings, type TokenInfo,
 } from './api.ts';
 import { Loading, message, Problem } from './common.tsx';
-import { authSettingsSchema, backupSettingsSchema, deletionSettingsSchema, rateLimitSettingsSchema, signInSettingsSchema, statusPageSettingsSchema } from './schemas.ts';
+import { authSettingsSchema, backupSettingsSchema, deletionSettingsSchema, rateLimitSettingsSchema, releaseSettingsSchema, signInSettingsSchema, statusPageSettingsSchema } from './schemas.ts';
 
-const TABS = [['rate-limits', 'Rate limiting'], ['authentication', 'Authentication'], ['status-page', 'Status page'], ['deletions', 'Account deletions'], ['sign-ins', 'Sign-ins'], ['backups', 'Backups'], ['table-api', 'Table API']] as const;
+const TABS = [['rate-limits', 'Rate limiting'], ['authentication', 'Authentication'], ['status-page', 'Status page'], ['deletions', 'Account deletions'], ['releases', 'Release notes'], ['sign-ins', 'Sign-ins'], ['backups', 'Backups'], ['table-api', 'Table API']] as const;
 type TabId = (typeof TABS)[number][0];
 
 export function Settings({ title }: Readonly<{ title: string }>) {
@@ -44,6 +44,7 @@ export function Settings({ title }: Readonly<{ title: string }>) {
       {tab === 'authentication' && <AuthForm initial={settings.authentication!} disabled={!manage} onSaved={data.reload} />}
       {tab === 'status-page' && <StatusPageForm initial={settings['status-page']!} disabled={!manage} onSaved={data.reload} />}
       {tab === 'deletions' && <DeletionForm initial={settings.deletions!} disabled={!manage} onSaved={data.reload} />}
+      {tab === 'releases' && <ReleaseForm initial={settings.releases!} disabled={!manage} onSaved={data.reload} />}
       {tab === 'sign-ins' && <SignInForm initial={settings['sign-ins']!} disabled={!manage} onSaved={data.reload} />}
       {tab === 'backups' && <BackupForm initial={settings.backups!} disabled={!manage} onSaved={data.reload} />}
       {tab === 'table-api' && <TableApi />}
@@ -104,6 +105,7 @@ function StatusPageForm({ initial, disabled, onSaved }: SectionProps<StatusPageS
       <FormText name="title" label="Title" hint="The heading of the page your customers open." disabled={disabled} />
       <FormText name="intro" label="Introduction" hint="A line or two under the title. Leave it empty for none." multiline minRows={2} disabled={disabled} />
       <FormSwitch name="acceptReports" label="Visitors can report a problem" disabled={disabled} />
+      <FormSwitch name="acceptSubscribers" label="Visitors can ask for emails about incidents" disabled={disabled} />
     </Section>
   );
 }
@@ -150,6 +152,18 @@ function DeletionForm({ initial, disabled, onSaved }: SectionProps<DeletionSetti
         hint="One per line, such as the shop, the newsletter or the CRM. Each is ticked once the person is gone from it."
       />
       <FormSwitch name="autoComplete" label="Close a request by itself when its day has come and every place is ticked" disabled={disabled} />
+      <FormText name="pageTitle" label="Title of the public page" hint="The page where customers ask themselves; Account deletions puts it online." disabled={disabled} />
+      <FormText name="pageIntro" label="Introduction of the public page" hint="What is deleted and what you have to keep, and why. Leave it empty for none." multiline minRows={3} disabled={disabled} />
+    </Section>
+  );
+}
+
+function ReleaseForm({ initial, disabled, onSaved }: SectionProps<ReleaseSettings>) {
+  const form = useSection('releases', releaseSettingsSchema, { ...initial, recipients: initial.recipients.join('\n') }, onSaved);
+  return (
+    <Section title="Release notes" form={form} disabled={disabled}>
+      <FormText name="recipients" label="Who gets the notes" hint="Email addresses, one per line. You can still change them for each release." multiline minRows={3} disabled={disabled} />
+      <FormSwitch name="auto" label="Send the notes by themselves when the build server reports a release for production" disabled={disabled} />
     </Section>
   );
 }

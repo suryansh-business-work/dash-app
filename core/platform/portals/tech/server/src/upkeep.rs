@@ -768,7 +768,7 @@ mod tests {
     #[tokio::test]
     async fn key_names_come_from_a_file_and_from_the_server() {
         let file = std::env::temp_dir().join(format!("tech-names-{}.list", std::process::id()));
-        std::fs::write(&file, "platform/hr.env:HR_KEY=abc\nplatform/hr.env:EMPTY=\nsso/private.pem:lower=1\nrabbitmq.env:RABBIT=x\n").unwrap();
+        std::fs::write(&file, "platform/hr.env:HR_KEY=hush-hush\nplatform/hr.env:EMPTY=\nsso/private.pem:lower=1\nrabbitmq.env:RABBIT=x\n").unwrap();
         let w = world_of(Tech {
             secrets: SecretsFile(Some(file.clone())),
             ..Tech::default()
@@ -805,7 +805,7 @@ mod tests {
             json!({ "added": 0, "nowSet": 0, "nowMissing": 0 })
         );
         let stored = serde_json::to_string(&list(&w, KEYS).await).unwrap();
-        assert!(!stored.contains("abc"), "names only");
+        assert!(!stored.contains("hush-hush"), "names only");
         std::fs::remove_file(file).unwrap();
         w.h.drop().await;
     }

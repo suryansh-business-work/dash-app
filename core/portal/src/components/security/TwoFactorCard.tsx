@@ -1,9 +1,10 @@
 import { Alert, Box, Button, Card, CardContent, Chip, Dialog, DialogActions, DialogContent, DialogTitle, Skeleton, Stack, TextField, Typography } from '@mui/material';
 import { useState, type ReactNode } from 'react';
-import { confirmAppSchema, confirmMessageSchema, type Channel } from '../../../server/account/schemas.ts';
+import type { Channel } from '../../../server/account/schemas.ts';
 import type { TwoFactorView } from '../../../server/account/twoFactor.ts';
 import { api, useApi } from '../../api.ts';
 import { formatDate } from '../../dates.tsx';
+import { confirmAppForm, confirmMessageForm } from '../../forms/account.ts';
 import { monoFont } from '../../theme.ts';
 import { ConfirmDialog } from '../account/ConfirmDialog.tsx';
 import { useAccountForm } from '../account/useAccountForm.ts';
@@ -122,7 +123,7 @@ function Way({ title, state, actions }: Readonly<{ title: string; state: string;
 const codeProps = { htmlInput: { inputMode: 'numeric', maxLength: 7 } } as const;
 
 function ScanDialog({ secret, uri, onClose, onDone }: Readonly<{ secret: string; uri: string; onClose: () => void; onDone: (result: TurnedOn) => void }>) {
-  const form = useAccountForm(confirmAppSchema, { code: '' }, async (values) => onDone(await post<TurnedOn>('app/confirm', values)));
+  const form = useAccountForm(confirmAppForm, { code: '' }, async (values) => onDone(await post<TurnedOn>('app/confirm', values)));
   return (
     <Dialog open onClose={onClose} fullWidth maxWidth="xs" aria-labelledby="scan-title">
       <DialogTitle id="scan-title">Scan this with your app</DialogTitle>
@@ -149,7 +150,7 @@ function ScanDialog({ secret, uri, onClose, onDone }: Readonly<{ secret: string;
 }
 
 function CodeDialog({ challenge, sentTo, onClose, onDone }: Readonly<{ challenge: string; sentTo: string; onClose: () => void; onDone: (result: TurnedOn) => void }>) {
-  const form = useAccountForm(confirmMessageSchema, { challenge, code: '' }, async (values) => onDone(await post<TurnedOn>('message/confirm', values)));
+  const form = useAccountForm(confirmMessageForm, { challenge, code: '' }, async (values) => onDone(await post<TurnedOn>('message/confirm', values)));
   return (
     <Dialog open onClose={onClose} fullWidth maxWidth="xs" aria-labelledby="code-title">
       <DialogTitle id="code-title">Enter the code</DialogTitle>

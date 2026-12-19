@@ -5,6 +5,7 @@
 
 mod alerts;
 mod blocked;
+mod cost;
 mod figures;
 mod find;
 #[cfg(test)]
@@ -56,10 +57,13 @@ impl Extension for Logs {
 
     fn before_write<'a>(
         &'a self,
-        _records: &'a Records,
+        records: &'a Records,
         draft: &'a mut Draft,
     ) -> BoxFuture<'a, ApiResult<()>> {
-        Box::pin(async move { alerts::before_write(draft) })
+        Box::pin(async move {
+            alerts::before_write(draft)?;
+            cost::before_write(records, draft).await
+        })
     }
 
     fn on_event<'a>(

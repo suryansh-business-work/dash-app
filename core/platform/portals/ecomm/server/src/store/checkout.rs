@@ -10,12 +10,13 @@ use crate::postcodes;
 use crate::products;
 use crate::settings::Settings;
 use crate::stock::called;
+use crate::subscriptions::{self, Cycle, Off};
 use crate::tx::{Stored, Tx};
 use crate::util::{bad_field, conflict, s, yes};
 use axum::Json;
 use axum::extract::{Path, State};
 use axum::http::HeaderMap;
-use mongodb::bson::{Bson, doc};
+use mongodb::bson::{Bson, DateTime, doc};
 use portal_engine::error::{ApiError, ApiResult};
 use portal_engine::http::AppState;
 use portal_engine::links::token_hash;
@@ -42,6 +43,9 @@ pub enum Pays {
 pub struct Want {
     variant: String,
     quantity: i64,
+    /// The lower price of a subscription, worked out here.
+    #[serde(skip)]
+    price: Option<i64>,
 }
 
 #[derive(Debug, Clone, Default, Deserialize)]
@@ -56,6 +60,11 @@ pub struct Cart {
     phone: String,
     /// Pay with the store credit of whoever is signed in, as far as it goes.
     credit: bool,
+    /// The subscription of the shopper this is ordered for.
+    subscription: String,
+    /// What that takes off.
+    #[serde(skip)]
+    off: Option<Off>,
 }
 
 impl Cart {
@@ -67,7 +76,7 @@ impl Cart {
                 .map(|l| LineInput {
                     variant: l.variant.clone(),
                     quantity: l.quantity,
-                    price: None,
+                    price: l.price.map(Money),
                 })
                 .collect(),
             delivery: self.delivery.clone(),
@@ -120,13 +129,19 @@ fn problem_of(e: &ApiError) -> Option<(String, String)> {
     Some((k.clone(), v.as_str()?.to_owned()))
 }
 
-/// A cart line as the shop has it now: the JSON for the page, whether it can be ordered, and its price.
-async fn line(tx: &mut Tx<'_>, want: &Want, settings: &Settings) -> ApiResult<(Value, bool, i64)> {
+/// A cart line as the shop has it now: the JSON for the page, and the line at the price it has for this shopper (None
+/// when it cannot be ordered) with what it comes to.
+async fn line(
+    tx: &mut Tx<'_>,
+    want: &Want,
+    settings: &Settings,
+    off: Option<&Off>,
+) -> ApiResult<(Value, Option<Want>, i64)> {
     let found = products::by_variant(tx, &want.variant).await?;
     let on = found.filter(|(p, v)| s(p.values(), "status") == "active" && v.active);
     let Some((p, v)) = on else {
         let gone = json!({ "variant": want.variant, "quantity": want.quantity, "gone": true, "problem": "No longer in the shop." });
-        return Ok((gone, false, 0));
+        return Ok((gone, None, 0));
     };
     let free = !yes(p.values(), "trackStock") || yes(p.values(), "allowBackorder");
     let left = if free { i64::MAX } else { v.stock.max(0) };
@@ -144,14 +159,22 @@ async fn line(tx: &mut Tx<'_>, want: &Want, settings: &Settings) -> ApiResult<(V
     } else {
         None
     };
-    let total = v.price.saturating_mul(want.quantity.max(0));
+    let off = off.filter(|o| o.variant == v.id);
+    let price = off.map_or(v.price, |o| o.price(v.price));
+    let before = off.map(|_| v.price).or(v.compare_at_price);
+    let total = price.saturating_mul(want.quantity.max(0));
     let out = json!({
         "variant": v.id, "slug": s(p.values(), "slug"), "name": s(p.values(), "name"), "options": v.label(),
         "title": called(p.values(), &v), "image": products::photo(p.values(), &v), "quantity": want.quantity,
-        "price": money::major(v.price), "compareAtPrice": money::major_opt(v.compare_at_price),
+        "price": money::major(price), "compareAtPrice": money::major_opt(before),
         "total": money::major(total), "least": least, "most": most, "gone": false, "problem": problem,
+        "subscribed": off.map(|o| o.percent),
     });
-    Ok((out, problem.is_none(), total))
+    let good = problem.is_none().then(|| Want {
+        price: off.map(|_| price),
+        ..want.clone()
+    });
+    Ok((out, good, total))
 }
 
 /// What the cart holds and costs now, with everything that keeps it from being ordered said where it belongs.
@@ -164,6 +187,8 @@ pub async fn cart(
     let settings = opened(&st, &h, &org, READS).await?;
     let mut cart: Cart = read(body)?;
     let who = accounts::signed_in(&st.records, &org, &settings, &h).await?;
+    let id = &cart.subscription;
+    cart.off = subscriptions::off(&st.records, &org, &settings, who.as_ref(), id).await?;
     let out = work_out(&st.records, &org, &settings, &mut cart, who.as_ref()).await?;
     Ok(Json(out))
 }
@@ -186,10 +211,10 @@ async fn work_out(
     // Read in one transaction that is never committed.
     let mut tx = Tx::begin(records, org, &nobody).await?;
     for want in &cart.lines {
-        let (out, fine, amount) = line(&mut tx, want, settings).await?;
+        let (out, fine, amount) = line(&mut tx, want, settings, cart.off.as_ref()).await?;
         lines.push(out);
-        if fine {
-            good.push(want.clone());
+        if let Some(fine) = fine {
+            good.push(fine);
             items = items.saturating_add(amount);
         }
     }
@@ -205,6 +230,10 @@ async fn work_out(
     }
     if good.is_empty() || items < settings.min_order {
         return Ok(out);
+    }
+    if good.len() == cart.lines.len() {
+        // With the prices they have for this shopper.
+        cart.lines.clone_from(&good);
     }
     // What the shopper chose may no longer fit: it is let go and said, and the rest is still worked out.
     let mut quote = loop {
@@ -289,6 +318,10 @@ async fn work_out(
     let net = part("subtotal") - part("discount");
     let cod = no_cod(settings, net, &cart.delivery.postal_code, &currency)
         .or_else(|| (!at_the_door).then(|| NOT_HERE.to_owned()));
+    if let Some((from, everywhere)) = orders::free_from(records, org, &cart.delivery).await? {
+        let left = (from - net).max(0);
+        out["freeDelivery"] = json!({ "from": money::major(from), "left": money::major(left), "everywhere": everywhere });
+    }
     out["cod"] =
         json!({ "ok": cod.is_none(), "why": cod, "fee": money::major(settings.page.cod_fee) });
     Ok(out)
@@ -328,8 +361,9 @@ pub async fn delivery(
     let one = Want {
         variant: place.variant,
         quantity: 1,
+        price: None,
     };
-    let (_, _, price) = line(&mut tx, &one, &settings).await?;
+    let (_, _, price) = line(&mut tx, &one, &settings, None).await?;
     let rates = orders::rates_for(&mut tx, &to, price, 0).await?;
     let cod = no_cod(&settings, price, &to.postal_code, &records.currency(&org));
     let spot = postcodes::served(records, &org, &to.postal_code).await?;
@@ -364,6 +398,8 @@ struct Checkout {
     credit: bool,
     /// Keep the address in the account.
     save_address: bool,
+    /// The subscription of the shopper this is ordered for.
+    subscription: String,
     /// The total the shopper saw, and what of it was still to be paid.
     total: Option<Money>,
     due: Option<Money>,
@@ -390,6 +426,71 @@ fn complete(c: &Checkout, signed_in: bool) -> ApiResult<()> {
     } else {
         Err(ApiError::invalid(errors))
     }
+}
+
+/// Whether the shop takes the order as it was worked out.
+fn possible(cart: &Cart, quote: &Value) -> ApiResult<()> {
+    if let Some(p) = quote["problem"].as_str() {
+        return Err(conflict(p));
+    }
+    if let (Pays::Delivery, Some(why)) = (cart.pay, quote["cod"]["why"].as_str()) {
+        return Err(bad_field("pay", why));
+    }
+    Ok(())
+}
+
+/// Where orders of the shop page come from, when the organization has that name.
+fn channel(records: &Records, org: &str) -> Option<String> {
+    let offered = records.offered(org, orders::MODULE, "channel");
+    let website = offered.iter().any(|(v, _)| v == "website");
+    website.then(|| "website".to_owned())
+}
+
+/// An order the shop places by itself for a subscription: paid at the door, sent the first way that fits.
+pub struct Again {
+    pub cycle: Cycle,
+    pub off: Off,
+    pub quantity: i64,
+    pub name: String,
+    pub phone: String,
+    pub delivery: Address,
+}
+
+/// Places that order by the same rules as the checkout. The same day of the same subscription is the same order.
+pub async fn again(
+    records: &Records,
+    org: &str,
+    settings: &Settings,
+    who: &Stored,
+    a: Again,
+) -> ApiResult<()> {
+    let day = a.cycle.due.map_or(0, DateTime::timestamp_millis);
+    let key = token_hash(&format!("{}:{day}", a.cycle.id));
+    let mut cart = Cart {
+        lines: vec![Want {
+            variant: a.off.variant.clone(),
+            quantity: a.quantity,
+            price: None,
+        }],
+        delivery: a.delivery,
+        phone: a.phone,
+        pay: Pays::Delivery,
+        off: Some(a.off),
+        ..Cart::default()
+    };
+    let quote = work_out(records, org, settings, &mut cart, Some(who)).await?;
+    if let Some(p) = quote["lines"][0]["problem"].as_str() {
+        return Err(conflict(p));
+    }
+    possible(&cart, &quote)?;
+    let input = Input {
+        name: a.name,
+        channel: channel(records, org),
+        ..cart.input(&cart.lines, Some(who))
+    };
+    let by = shopper();
+    orders::place_from(records, org, &input, Some(key), Some(&a.cycle), &by).await?;
+    Ok(())
 }
 
 /// Takes a shopper's order.
@@ -434,11 +535,11 @@ pub async fn place(
         email: c.email,
         phone: c.phone,
         credit: c.credit,
+        off: subscriptions::off(records, &org, &settings, who.as_ref(), &c.subscription).await?,
+        subscription: c.subscription,
     };
     let quote = work_out(records, &org, &settings, &mut cart, who.as_ref()).await?;
-    if let Some(p) = quote["problem"].as_str() {
-        return Err(conflict(p));
-    }
+    possible(&cart, &quote)?;
     if let Some(p) = quote["couponProblem"].as_str() {
         return Err(bad_field("coupon", p));
     }
@@ -449,9 +550,6 @@ pub async fn place(
     if cart.pay == Pays::Open && due > 0 {
         return Err(bad_field("pay", "Choose how you pay."));
     }
-    if let (Pays::Delivery, Some(why)) = (cart.pay, quote["cod"]["why"].as_str()) {
-        return Err(bad_field("pay", why));
-    }
     let same =
         |k: &str, seen: Option<Money>| seen.is_none_or(|t| money::of(quote.get(k)) == Some(t.0));
     if !same("total", c.total) || !same("due", c.due) {
@@ -459,17 +557,24 @@ pub async fn place(
             "The price has changed. Look at the new total and order again.",
         ));
     }
-    let offered = records.offered(&org, orders::MODULE, "channel");
-    let website = offered.iter().any(|(v, _)| v == "website");
     let input = Input {
         name: c.name,
         billing: c.billing,
         note: c.note,
-        channel: website.then(|| "website".to_owned()),
+        channel: channel(records, &org),
         credit: Money(money::of(quote.get("creditUsed")).unwrap_or(0)),
         ..cart.input(&cart.lines, who.as_ref())
     };
-    let o = orders::place_from(records, &org, &input, Some(key), &shopper()).await?;
+    // Only what is in the cart counts: the subscription moves on when its product is ordered.
+    let off = cart
+        .off
+        .filter(|_| cart.lines.iter().any(|l| l.price.is_some()));
+    let cycle = off.map(|o| Cycle {
+        id: o.id,
+        due: None,
+    });
+    let o =
+        orders::place_from(records, &org, &input, Some(key), cycle.as_ref(), &shopper()).await?;
     let d: Detail = o.detail()?;
     if let Some(c) = who.as_ref().filter(|_| c.save_address && !d.test) {
         // The order stands, also when the address book cannot be changed in this moment.

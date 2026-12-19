@@ -25,6 +25,15 @@ const sent = (api: ReturnType<typeof mockApi>) => (api.to(SAVE)[0].body as { dra
 const leaving = () => fireEvent(window, new Event('beforeunload', { cancelable: true }));
 
 describe('the builder', () => {
+  it('offers to trust a step that asks first', async () => {
+    const trust = { items: [{ node: 'mail', trusted: false, changed: false, by: null, at: null, allowed: 2, refused: 0 }], revision: 3, mayChange: true };
+    mockApi({ [`GET ${API}/flows/w1/trust`]: trust });
+    const asks = drawing({ nodes: [step('start', 'start'), step('mail', 'change_record', { title: 'Move it', config: { portal: 'crm' } })], edges: [] });
+    renderPage(<Builder flow={flow({ drawing: asks })} catalog={{ ...catalog, askFirst: ['crm'] }} org="acme" onSaved={vi.fn()} onDirty={vi.fn()} />);
+    await userEvent.click(card('Move it'));
+    expect(await screen.findByRole('switch', { name: /Trust this step/ })).toBeEnabled();
+  });
+
   it('adds a step behind the picked one, opens its settings and saves with a note', async () => {
     const { api, onSaved, onDirty } = show();
     expect(screen.queryByRole('button', { name: 'Save' })).not.toBeInTheDocument();

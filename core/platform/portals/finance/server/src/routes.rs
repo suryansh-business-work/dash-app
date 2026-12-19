@@ -6,7 +6,7 @@ use crate::accounts::{self, Account};
 use crate::bank;
 use crate::dashboard;
 use crate::ledger::LedgerQuery;
-use crate::money::{self, ProfitInputs, RentalOutcome, RentalRules, round2};
+use crate::money::{self, ProfitInputs, round2};
 use crate::payees;
 use crate::rules::{
     self, LedgerInput, LedgerRefund, RefundInput, ReleaseReview, TransferInput, WithdrawalDecision,
@@ -14,6 +14,7 @@ use crate::rules::{
 };
 use crate::startup::{self, Constants, Pay, Spend};
 use crate::tax;
+use crate::wallets;
 use axum::extract::{Path, Query, State};
 use axum::http::{HeaderMap, StatusCode};
 use axum::routing::{delete, get, post, put};
@@ -104,7 +105,6 @@ pub fn router(ext: Arc<Finance>) -> Router<AppState> {
             post(payroll_salaries),
         )
         .route("/o/{org}/finance/payroll/{id}/paid", post(payroll_paid))
-        .route("/o/{org}/finance/rentals/{id}/close", post(rental_close))
         .route("/o/{org}/finance/profit/calculate", post(profit_calculate))
         .route("/o/{org}/finance/profit-scenarios", post(profit_save))
         .route("/o/{org}/finance/profit-scenarios/{id}", put(profit_update))
@@ -318,6 +318,8 @@ pub fn intake_rules(module: &str) -> Option<(&'static str, &'static [&'static st
                 "refundedAmount",
                 "refundReference",
                 "closedAt",
+                "autoClosed",
+                "log",
             ][..],
         ),
         _ => return None,
@@ -390,10 +392,21 @@ async fn intake(
     let manager = user.admin || access.role != "member";
     let values = intake_values(&module, body.values, manager)
         .ok_or_else(|| ApiError::not_found("New requests are not taken for this module."))?;
-    let values = if module == "withdrawals" {
-        with_account(values)?
-    } else {
-        values
+    let values = match module.as_str() {
+        "withdrawals" => with_account(values)?,
+        "rentals" => {
+            let who = (user.email.as_str(), manager);
+            crate::rentals::book(&state.records, &org, who, values).await?
+        }
+        "payouts" => {
+            if let Some((key, why)) =
+                rules::split_problem(&values, number(&values, "amountRequested"))
+            {
+                return Err(one_error(key, why));
+            }
+            values
+        }
+        _ => values,
     };
     let actor = Actor::person(&user.email);
     let saved = bank::create(&state.records, &sealer, &org, &module, values, &actor).await?;
@@ -1252,8 +1265,11 @@ pub(crate) async fn do_release_review(
         "log".into(),
         log_line(&current, email, &r.status, &r.approval_reason),
     );
-    if r.status == "approved" {
-        let settings = settings_of(records, org).await?;
+    let settings = settings_of(records, org).await?;
+    let has_address = text(&current.values, "payeeEmail").is_some();
+    if r.status == "approved" && has_address && wallets::by_default(&settings) {
+        set.insert("status".into(), json!(wallets::IN_WALLET));
+    } else if r.status == "approved" {
         let due = payees::due_day(records, org, &settings, &current.values).await?;
         set.insert("dueOn".into(), json!(due));
     }
@@ -1284,17 +1300,19 @@ pub(crate) async fn do_release_paid(
     let current = one(records, org, "payouts", id).await?;
     crate::gateway::free(records, org, email, "payouts", id).await?;
     let retry = s.outcome == "retry";
-    let may = if retry {
-        &["failed"][..]
-    } else {
-        &["approved", "processing"][..]
+    let (may, why) = match s.outcome.as_str() {
+        "retry" => (&["failed"][..], "Only a failed release can be paid again."),
+        "wallet" => (
+            &["approved", "failed"][..],
+            "Only an approved release can go to the wallet.",
+        ),
+        _ => (
+            &["approved", "processing"][..],
+            "Only an approved release can be paid.",
+        ),
     };
     if !may.contains(&status_of(&current).as_str()) {
-        return Err(refuse(if retry {
-            "Only a failed release can be paid again."
-        } else {
-            "Only an approved release can be paid."
-        }));
+        return Err(refuse(why));
     }
     let what = "pay a release to yourself";
     not_own(records, org, email, &current, "payeeEmail", what).await?;
@@ -1305,6 +1323,19 @@ pub(crate) async fn do_release_paid(
             "log": log_line(&current, email, "to pay again", &s.note),
         }));
         let saved = save(records, org, "payouts", &current, set, email).await?;
+        return Ok(json!({ "record": view(&saved) }));
+    }
+    if s.outcome == "wallet" {
+        if text(&current.values, "payeeEmail").is_none() {
+            return Err(refuse(
+                "This payee has no email address, so nobody could ask for the money in the wallet.",
+            ));
+        }
+        let set = obj(json!({
+            "status": wallets::IN_WALLET, "dueOn": null, "log": log_line(&current, email, "into the wallet", &s.note),
+        }));
+        let saved = save(records, org, "payouts", &current, set, email).await?;
+        crate::notices::payee(records, org, email, "payouts", &saved).await;
         return Ok(json!({ "record": view(&saved) }));
     }
     let failed = s.outcome == "failed";
@@ -1360,9 +1391,12 @@ pub(crate) async fn do_withdrawal_decide(
     d: &WithdrawalDecision,
 ) -> ApiResult<Value> {
     let current = one(records, org, "withdrawals", id).await?;
-    if status_of(&current) != "pending" {
+    // One the bank sent back may still be rejected: then the payee asks anew, like to another account.
+    let sent_back = status_of(&current) == "failed" && d.decision == "reject";
+    if status_of(&current) != "pending" && !sent_back {
         return Err(refuse("This withdrawal is already decided."));
     }
+    crate::gateway::free(records, org, email, "withdrawals", id).await?;
     let what = "decide your own withdrawal";
     not_own(records, org, email, &current, "payeeEmail", what).await?;
     let requested = number(&current.values, "amountRequested");
@@ -1464,7 +1498,7 @@ pub(crate) async fn do_withdrawal_settle(
     Ok(json!({ "record": view(&saved) }))
 }
 
-fn account_of(r: &RecordView) -> Account {
+pub(crate) fn account_of(r: &RecordView) -> Account {
     let v = &r.values;
     Account {
         method: text(v, "method").unwrap_or_default(),
@@ -1830,74 +1864,6 @@ async fn payroll_paid(
     crate::salaries::run_paid(&state.records, &org, &email, &id, &p)
         .await
         .map(Json)
-}
-
-// ---- Rentals ----
-
-#[derive(Debug, Clone, JsonSchema, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub(crate) struct Close {
-    pub outcome: RentalOutcome,
-    #[serde(default)]
-    pub damage_claim: f64,
-    #[serde(default)]
-    pub notes: String,
-}
-
-async fn rental_close(
-    State(state): State<AppState>,
-    headers: HeaderMap,
-    Path((org, id)): Path<(String, String)>,
-    Json(c): Json<Close>,
-) -> ApiResult<Json<Value>> {
-    let email = manager(&state, &headers, &org).await?;
-    do_rental_close(&state.records, &org, &email, &id, &c)
-        .await
-        .map(Json)
-}
-
-pub(crate) async fn do_rental_close(
-    records: &Records,
-    org: &str,
-    email: &str,
-    id: &str,
-    c: &Close,
-) -> ApiResult<Value> {
-    let current = one(records, org, "rentals", id).await?;
-    if status_of(&current) != "booked" {
-        return Err(refuse("This rental is already closed."));
-    }
-    if c.outcome == RentalOutcome::Damaged && (c.damage_claim.is_nan() || c.damage_claim <= 0.0) {
-        return Err(one_error("damageClaim", "Enter what the damage costs."));
-    }
-    let s = settings_of(records, org).await?;
-    let rules_now = RentalRules {
-        commission_pct: number(&s, "rentalCommissionPct"),
-        deposit_refundable: flag(&s, "depositRefundable") != Some(false),
-        rent_refundable_on_cancel: flag(&s, "rentRefundableOnCancel") != Some(false),
-    };
-    let rent = number(&current.values, "rentAmount");
-    let deposit = number(&current.values, "depositAmount");
-    let m = money::settle_rental(rent, deposit, c.outcome, rules_now, c.damage_claim);
-    let status = match c.outcome {
-        RentalOutcome::Returned => "returned",
-        RentalOutcome::Damaged => "damaged",
-        RentalOutcome::Released => "released",
-    };
-    let mut set = obj(json!({
-        "status": status,
-        "damageClaim": m.damage_claim,
-        "refundDue": m.refund_due,
-        "ownerAmount": m.owner_amount,
-        "commissionAmount": m.commission_amount,
-        "refundStatus": if m.refund_due > 0.0 { "due" } else { "not-eligible" },
-        "closedAt": rules::now_rfc3339(),
-    }));
-    if !c.notes.trim().is_empty() {
-        set.insert("notes".into(), json!(c.notes.trim()));
-    }
-    let saved = save(records, org, "rentals", &current, set, email).await?;
-    Ok(json!({ "record": view(&saved), "money": m }))
 }
 
 // ---- Profit calculator ----

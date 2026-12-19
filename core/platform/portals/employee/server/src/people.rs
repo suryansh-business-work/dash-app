@@ -14,7 +14,7 @@ use mongodb::bson::spec::BinarySubtype;
 use mongodb::bson::{Binary, Document, doc};
 use portal_engine::calendar::weekday_numbers;
 use portal_engine::error::{ApiError, ApiResult};
-use portal_engine::events::{Envelope, OUTBOX};
+use portal_engine::events::Envelope;
 use portal_engine::files::sniff;
 use portal_engine::records::{RecordView, Records};
 use serde::{Deserialize, Serialize};
@@ -358,20 +358,7 @@ pub async fn save_about(me: &Me<'_>, i: &AboutInput) -> ApiResult<Value> {
     let data = json!({
         "id": profile.id, "title": text(&profile.values, "name"), "source": null, "changed": changed, "values": said,
     });
-    let ev = Envelope::new(
-        "employee.about-me.updated",
-        "employee",
-        me.org,
-        me.email,
-        0,
-        data,
-    );
-    person.at.clone_from(&ev.occurred_at);
-    if me.records.events {
-        let outbox = me.records.db.collection::<Document>(OUTBOX);
-        outbox.insert_one(ev.outbox_doc()).await?;
-        me.records.outbox_ready.notify_one();
-    }
+    person.at = store::announce(me, "employee.about-me.updated", data).await?;
     let people = me.records.db.collection::<Person>(PEOPLE);
     people
         .replace_one(doc! { "_id": &person.key }, &person)

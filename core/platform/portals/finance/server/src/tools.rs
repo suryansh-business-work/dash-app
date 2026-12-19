@@ -13,11 +13,12 @@ use crate::payees::{self, AccountCheck, Cycle};
 use crate::payments::{self, LogQuery, PlanQuery, RefundRequest, RefundStep};
 use crate::reconcile::{self, Explain};
 use crate::releases::{self, ApproveAll, NewRelease};
+use crate::rentals::{self, Again, Close, NewRental, PaidWith};
 use crate::report::{self, MailReport};
-use crate::routes::{self, Close, Decision, Paid, Release, Scenario, Settle, one, view};
+use crate::routes::{self, Decision, Paid, Release, Scenario, Settle, one, view};
 use crate::rules::{LedgerInput, ReleaseReview, TransferInput, WithdrawalDecision, today};
 use crate::salaries::{self, RunPaid, SalaryStep};
-use crate::steps::{self, Outcome, Verified};
+use crate::steps::{self, Outcome, Retry, Verified};
 use crate::{alerts, gateway_news, month};
 use portal_engine::error::ApiResult;
 use portal_engine::mcp::{McpTool, ToolCall};
@@ -340,6 +341,12 @@ fn desk_reads() -> Vec<McpTool> {
             id
         ),
         look!(
+            "rental_detail",
+            "One rental: the item, its payment, the deposit's refunds, emails and everything that happened, and the day it closes by itself.",
+            rentals::detail,
+            id
+        ),
+        look!(
             "release_request",
             "One request to pay several payees: terms, totals, and each release with its parts (`id` is the request's or a release's).",
             releases::page,
@@ -616,6 +623,17 @@ fn gateway_tools(keys: &Keys) -> Vec<McpTool> {
             }
         )
         .confirmed(),
+        keyed!(
+            write,
+            keys,
+            "retry_payment_steps",
+            "Tries the failed or waiting steps of a payment again (`id` is the payment's): sends its receipt, asks the gateway what it is now, sends its failed refunds through the gateway. Give the `retry` words of payment_detail's steps, or none for all. A refund moves real money.",
+            With<Retry>,
+            |c: ToolCall, keys: Keys, a: With<Retry>| async move {
+                steps::retry(&c.state.records, &keys, &c.org, &c.actor.email, &a.id, &a.what).await
+            }
+        )
+        .confirmed(),
         change!("ask_gateway", Question, gateway::ask, "Asks the payment gateway what a payment (or the payment of a failed-payment case) is now. The answer moves it on and shows in payment_detail."),
     ]
 }
@@ -640,7 +658,7 @@ fn money_tools(sealer: &Sealer) -> Vec<McpTool> {
         decision!("review_expense_claim", Decision, routes::do_expense_review, "Approves or rejects an employee's expense claim (decision: approved or rejected)."),
         decision!("pay_expense_claim", Paid, routes::do_expense_paid, "Marks an approved expense claim paid (paidOn, reference)."),
         decision!("review_payout", ReleaseReview, routes::do_release_review, "Approves or rejects a payment release (status: approved or rejected; approvalType: full or partial)."),
-        decision!("settle_payout", Settle, routes::do_release_paid, "Marks an approved payment release paid (with its bank reference) or failed (outcome: failed), or a failed one to pay again (outcome: retry)."),
+        decision!("settle_payout", Settle, routes::do_release_paid, "Marks an approved payment release paid (with its bank reference) or failed (outcome: failed), or a failed one to pay again (outcome: retry). With outcome wallet an approved or failed one goes to the payee's wallet, from where they withdraw it."),
         McpTool::write(
             "decide_withdrawal",
             "Approves, partly approves or rejects a withdrawal request.",
@@ -691,6 +709,9 @@ fn money_tools(sealer: &Sealer) -> Vec<McpTool> {
         decision!("update_salaries", SalaryStep, salaries::step, "Says what happened to salaries of a released payroll run (`id` is the run's, `ids` the salaries')."),
         decision!("mark_payroll_paid", RunPaid, salaries::run_paid, "Marks a whole released run paid, when HR sent no single salaries."),
         decision!("return_payroll", Release, routes::do_payroll_return, "Sends a payroll run back to HR with what to fix (note)."),
-        decision!("close_rental", Close, routes::do_rental_close, "Closes a rental (outcome: returned, damaged or released) and works out the deposit."),
+        change!("book_rental", NewRental, rentals::add, "Writes down an item rented out: who has it, the days, the rent and the deposit."),
+        decision!("close_rental", Close, rentals::close, "Closes a rental (outcome: returned, damaged or released), works out the deposit, starts giving it back and tells the renter and the owner."),
+        decision!("refund_rental_again", Again, rentals::refund_again, "Asks again for the deposit back of a closed rental whose refund was dropped."),
+        decision!("set_rental_payment", PaidWith, rentals::set_payment, "Says which payment a rental was paid with, so its deposit can go back the same way."),
     ]
 }

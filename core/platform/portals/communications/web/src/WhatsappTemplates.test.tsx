@@ -104,7 +104,7 @@ describe('WhatsApp templates', () => {
     expect(await screen.findByRole('heading', { name: 'visit_reminder' })).toBeInTheDocument();
     expect((api.to(`POST ${M}/templates`)[0]!.body as { values: object }).values).toMatchObject({ channel: 'whatsapp', category: 'marketing', status: 'draft', description: 'A day before a visit' });
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
-    await userEvent.click(screen.getByRole('button', { name: 'New template' }));
+    await userEvent.click(await screen.findByRole('button', { name: 'New template' }));
     await userEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Cancel' }));
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
   });

@@ -13,7 +13,7 @@ use crate::probe::Net;
 use crate::reports::{self, Move};
 use crate::routes::{every, expiry_of};
 use crate::signins::{self, Decision, Search};
-use crate::{accounts, lookups, monitors, status};
+use crate::{accounts, apps, changelog, lookups, monitors, selfservice, status, subscribers};
 use portal_engine::mcp::{McpTool, ToolCall, schemars};
 use serde::Deserialize;
 use serde_json::{Value, json};
@@ -61,7 +61,8 @@ args!(FlagArgs {
 args!(KeyArgs {
     /// What it is for, such as "GitHub Actions".
     name: String,
-    /// flags (read which flags are on), releases (report a deploy) or sign-ins (an app reports who signed in).
+    /// flags (read which flags are on), releases (report a deploy or a build), installs (an app says its version) or
+    /// sign-ins (an app reports who signed in).
     #[serde(rename = "use")]
     usage: String,
 });
@@ -162,6 +163,75 @@ args!(WriteDownArgs {
     records: Vec<RecordArgs>,
 });
 
+args!(DraftArgs {
+    /// The release's id.
+    id: String,
+    /// The commits, one on each line.
+    commits: String,
+    /// true: AI writes the draft; false: the commits' own prefixes do.
+    #[serde(default)]
+    ai: bool,
+});
+args!(NotesArgs {
+    /// The release's id.
+    id: String,
+    #[serde(default)]
+    subject: String,
+    /// What is new, in plain words. They are kept on the release too.
+    notes: String,
+    /// The email addresses that get it.
+    to: Vec<String>,
+});
+args!(BuildArgs {
+    /// The app's id.
+    app: String,
+    /// Such as 1.4.0.
+    version: String,
+    /// The build number; each is used once.
+    number: i64,
+    /// staging or production.
+    environment: String,
+    /// A link to the file, starting with https://.
+    #[serde(default)]
+    url: Option<String>,
+    /// The day the signing certificate ends, such as 2027-06-30.
+    #[serde(default)]
+    signing_expires: Option<String>,
+    #[serde(default)]
+    notes: Option<String>,
+});
+args!(PlanArgs {
+    /// The app's id.
+    app: String,
+    /// The build's id.
+    build: String,
+    /// testing or production.
+    track: String,
+    /// What is new; the build's own notes when left out.
+    #[serde(default)]
+    notes: Option<String>,
+    /// The user read the warnings of check_app_release and accepts them.
+    #[serde(default)]
+    accept_warnings: bool,
+    /// The version again, for a production release.
+    #[serde(default)]
+    version_again: Option<String>,
+});
+args!(AdvanceArgs {
+    /// The app's id.
+    app: String,
+    /// The release's id.
+    release: String,
+    /// rolling-out, live, rejected, halted or cancelled.
+    state: String,
+    /// From 1 to 99, while it rolls out.
+    #[serde(default)]
+    percent: Option<i64>,
+    /// Needed to reject, halt or cancel.
+    #[serde(default)]
+    why: Option<String>,
+});
+
 pub fn tools(net: &Net) -> Vec<McpTool> {
     let (check_net, domain_net) = (net.clone(), net.clone());
     let mut all = vec![
@@ -174,7 +244,21 @@ pub fn tools(net: &Net) -> Vec<McpTool> {
         McpTool::write(
             "publish_status_page",
             "Put the status page online at a new address, or move it: an old address stops working. Anyone with the link can open it",
-            |c: ToolCall, _: Nothing| async move { status::publish(&c.state.records, &c.org, &c.actor.email).await },
+            |c: ToolCall, _: Nothing| async move { status::PAGE.publish(&c.state.records, &c.org, &c.actor.email).await },
+        )
+        .confirmed(),
+        McpTool::read(
+            "status_subscribers",
+            "Who gets an email when an incident on the status page starts, changes or ends",
+            |c: ToolCall, _: Nothing| async move { subscribers::list(&c.state.records, &c.org).await },
+        ),
+        McpTool::write(
+            "remove_status_subscriber",
+            "Stop the status emails of one address",
+            |c: ToolCall, a: ById| async move {
+                subscribers::remove(&c.state.records, &c.org, &a.id).await?;
+                Ok(json!({ "removed": a.id }))
+            },
         )
         .confirmed(),
         McpTool::read(
@@ -291,7 +375,93 @@ pub fn tools(net: &Net) -> Vec<McpTool> {
     all.extend(sign_in_tools());
     all.extend(report_tools());
     all.extend(dns_tools(net));
+    all.extend(release_tools());
     all
+}
+
+fn plan(a: PlanArgs) -> (String, apps::Plan) {
+    let plan = apps::Plan {
+        build: a.build,
+        track: a.track,
+        notes: a.notes,
+        accept: a.accept_warnings,
+        confirm: a.version_again,
+    };
+    (a.app, plan)
+}
+
+fn release_tools() -> Vec<McpTool> {
+    vec![
+        McpTool::read(
+            "apps_in_stores",
+            "The organization's apps in stores, with the live version, the devices seen in 30 days and how many are outdated",
+            |c: ToolCall, _: Nothing| async move { apps::list(&c.state.records, &c.org).await },
+        )
+        .for_members(),
+        McpTool::read(
+            "app_in_stores",
+            "One app: its builds, its releases and where each stands, the versions devices have, and its history",
+            |c: ToolCall, a: ById| async move { apps::detail(&c.state.records, &c.org, &a.id).await },
+        )
+        .for_members(),
+        McpTool::write(
+            "add_app_build",
+            "Write down a build of an app that was made elsewhere",
+            |c: ToolCall, a: BuildArgs| async move {
+                let build = apps::BuildInput {
+                    version: a.version, number: a.number, environment: Some(a.environment), url: a.url,
+                    signing_expires: a.signing_expires, notes: a.notes, ..apps::BuildInput::default()
+                };
+                apps::add_build(&c.state.records, &c.org, &a.app, &build, &c.actor.email).await
+            },
+        )
+        .for_members(),
+        McpTool::read(
+            "check_app_release",
+            "The checks of a build before it goes to testers or to everyone: pass, warn or stop, each with its reason",
+            |c: ToolCall, a: PlanArgs| async move {
+                let (app, plan) = plan(a);
+                apps::check(&c.state.records, &c.org, &app, &plan).await
+            },
+        )
+        .for_members(),
+        McpTool::write(
+            "record_app_release",
+            "Write down that a build was sent to the store, after all checks again. Nothing is sent to the store by this",
+            |c: ToolCall, a: PlanArgs| async move {
+                let (app, plan) = plan(a);
+                apps::release(&c.state.records, &c.org, &app, &plan, &c.actor.email).await
+            },
+        )
+        .confirmed(),
+        McpTool::write(
+            "move_app_release",
+            "Say where a release in the store stands now. Live and over cannot be taken back",
+            |c: ToolCall, a: AdvanceArgs| async move {
+                let m = apps::Move { state: a.state, percent: a.percent, why: a.why };
+                apps::advance(&c.state.records, &c.org, &a.app, &a.release, &m, &c.actor.email).await
+            },
+        )
+        .confirmed(),
+        McpTool::write(
+            "draft_release_notes",
+            "Draft what is new in a release from its commits. Nothing is saved: show the draft to the user",
+            |c: ToolCall, a: DraftArgs| async move {
+                let commits = changelog::Commits { commits: a.commits, ai: a.ai };
+                changelog::draft_now(&c.state, &c.org, &a.id, &commits, &c.actor.email).await
+            },
+        )
+        .for_members(),
+        McpTool::write(
+            "email_release_notes",
+            "Keep the notes on the release and email them to the addresses",
+            |c: ToolCall, a: NotesArgs| async move {
+                let post = changelog::Post { subject: a.subject, notes: a.notes, to: a.to };
+                changelog::send_now(&c.state, &c.org, &a.id, &post, &c.actor.email).await
+            },
+        )
+        .confirmed(),
+    ]
 }
 
 fn deletion_tools() -> Vec<McpTool> {
@@ -304,10 +474,24 @@ fn deletion_tools() -> Vec<McpTool> {
         .for_members(),
         McpTool::read(
             "deletion_request",
-            "One deletion request: the places the person must be removed from, what Tech knows about them, and its history",
+            "One deletion request: the places the person must be removed from, what Tech knows about them, which lists of other portals still hold their address, and its history",
             |c: ToolCall, a: ById| async move { accounts::detail(&c.state.records, &c.org, &a.id).await },
         )
         .for_members(),
+        McpTool::read(
+            "deletion_page",
+            "The address of the page where customers ask for their account to be deleted, when it is online",
+            |c: ToolCall, _: Nothing| async move {
+                Ok(json!({ "link": selfservice::PAGE.link(&c.state.records, &c.org).await? }))
+            },
+        )
+        .for_members(),
+        McpTool::write(
+            "publish_deletion_page",
+            "Put the page where customers ask for a deletion online at a new address; an old address stops working. Anyone with the link can open it",
+            |c: ToolCall, _: Nothing| async move { selfservice::PAGE.publish(&c.state.records, &c.org, &c.actor.email).await },
+        )
+        .confirmed(),
         McpTool::write(
             "record_deletion_request",
             "Write down that a customer asked for their account to be deleted; it waits the organization's days",

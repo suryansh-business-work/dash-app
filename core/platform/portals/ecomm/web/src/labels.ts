@@ -17,6 +17,10 @@ const TONES: Record<string, Tone> = {
   published: 'good',
   // Gift cards, carts and friends
   waiting: 'warn', scheduled: 'info', open: 'warn', reminded: 'info', ordered: 'good', joined: 'info', rewarded: 'good', refused: 'bad',
+  // Warehouses
+  ready: 'good',
+  // Subscriptions
+  paused: 'warn', failing: 'bad',
 };
 export const toneOf = (status: string): Tone => TONES[status] ?? 'neutral';
 
@@ -25,8 +29,11 @@ export const STOCK_LABELS: Record<string, string> = { 'in-stock': 'In stock', 'l
 export const CREDIT_LABELS: Record<string, string> = {
   given: 'Given', taken: 'Taken away', refund: 'Refund', 'gift-card': 'Gift card', referral: 'Friend who bought', used: 'Used', 'given-back': 'Given back', expired: 'Ran out',
 };
-export const GIFT_LABELS: Record<string, string> = { waiting: 'Waiting for payment', scheduled: 'Sent later', active: 'Can be used', used: 'Used', expired: 'Ran out', cancelled: 'Cancelled' };
+export const GIFT_LABELS: Record<string, string> = { waiting: 'Waiting for payment', printed: 'On paper, not sold', scheduled: 'Sent later', active: 'Can be used', used: 'Used', expired: 'Ran out', cancelled: 'Cancelled' };
 export const CART_LABELS: Record<string, string> = { open: 'Left behind', reminded: 'Reminded', ordered: 'Ordered', stopped: 'No more emails' };
+export const SUBSCRIPTION_LABELS: Record<string, string> = { active: 'Active', paused: 'Paused', failing: 'Could not be ordered', cancelled: 'Cancelled' };
 export const CASE_LABELS: Record<string, string> = { booking: 'Not booked', pickup: 'Not fetched', delivery: 'Could not be delivered', back: 'Coming back' };
 export const COD_LABELS: Record<string, string> = { 'on-the-way': 'On the way', 'with-courier': 'With the courier', received: 'Received' };
 export const FRIEND_LABELS: Record<string, string> = { joined: 'Signed up', rewarded: 'Bought', refused: 'Not counted' };
+/** Whether the courier fetches parcels at a warehouse. */
+export const COURIER_LABELS: Record<string, string> = { '': 'Not registered', ready: 'Registered', waiting: 'The courier checks it', failed: 'Could not be registered' };

@@ -3,6 +3,7 @@
 
 use crate::explorer::{self, EventQuery};
 use crate::mcp::Span;
+use crate::metrics::Viewer;
 use crate::paths::{self, JourneyQuery};
 use crate::{erase, health, mails, reports, routes, store, targets};
 use portal_engine::error::ApiResult;
@@ -164,7 +165,8 @@ fn reading() -> Vec<McpTool> {
             |call: ToolCall, a: IdArgs| async move {
                 let r = &call.state.records;
                 let report = reports::find(r, &call.org, &a.id).await?;
-                reports::make(&r.db, &call.org, &report).await
+                let v = Viewer::of_call(&call);
+                reports::make(&r.db, &call.org, &v, &report).await
             },
         ),
         McpTool::read(

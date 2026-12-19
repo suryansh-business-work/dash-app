@@ -69,14 +69,20 @@ struct Attachment {
     name: String,
 }
 
-/// Somebody a mail or form is from.
-struct Person {
-    name: String,
-    email: String,
-    phone: String,
-    /// A `leadSource` option.
-    source: &'static str,
-    notes: String,
+/// Somebody a mail, form or chat is from.
+#[derive(Default)]
+pub(super) struct Person {
+    pub name: String,
+    /// Empty when only the phone is known.
+    pub email: String,
+    pub phone: String,
+    /// `leadSource` options; the first one the organization has counts.
+    pub sources: Vec<String>,
+    pub notes: String,
+    /// More values of the lead, by field.
+    pub more: Map<String, Value>,
+    /// Their name on the social network.
+    pub handle: String,
 }
 
 async fn mail(records: &Records, ev: &Envelope, v: &Map<String, Value>) -> ApiResult<()> {
@@ -102,9 +108,9 @@ async fn mail(records: &Records, ev: &Envelope, v: &Map<String, Value>) -> ApiRe
         let who = Person {
             name: m.name.trim().to_owned(),
             email: from.clone(),
-            phone: String::new(),
-            source: "other",
+            sources: vec!["other".into()],
             notes: format!("Wrote to {mailbox}: {}", m.subject.trim()),
+            ..Person::default()
         };
         leads.push(open_lead(records, org, &who, MAIL).await?);
     }
@@ -178,7 +184,7 @@ struct Known {
     contact: Option<RecordView>,
 }
 
-async fn matching(
+pub(super) async fn matching(
     records: &Records,
     org: &str,
     module: &str,
@@ -202,7 +208,7 @@ fn exactly(value: &str) -> Document {
 }
 
 /// The leads that have the address on one of their contact rows.
-async fn leads_with(records: &Records, org: &str, email: &str) -> ApiResult<Vec<RecordView>> {
+pub async fn leads_with(records: &Records, org: &str, email: &str) -> ApiResult<Vec<RecordView>> {
     let inside = doc! { "$regex": regex::escape(email), "$options": "i" };
     let by = doc! { "$or": [{ "values.email": inside.clone() }, { "values.contacts": inside }] };
     let mut leads = matching(records, org, service::MODULE, by).await?;
@@ -249,8 +255,9 @@ async fn form(records: &Records, org: &str, v: &Map<String, Value>) -> ApiResult
         name: of("name"),
         email,
         phone: of("phone"),
-        source: "website",
+        sources: vec!["website".into()],
         notes: format!("{campaign}\n{}", of("message")).trim().to_owned(),
+        ..Person::default()
     };
     open_lead(records, org, &who, FORM).await?;
     Ok(())
@@ -258,33 +265,41 @@ async fn form(records: &Records, org: &str, v: &Map<String, Value>) -> ApiResult
 
 /// A lead for somebody the CRM does not know. When the lead form would refuse it (a detail the organization requires,
 /// a phone number another lead has), the person is kept as they are for somebody to complete.
-async fn open_lead(records: &Records, org: &str, who: &Person, by: &str) -> ApiResult<RecordView> {
-    let name = if who.name.chars().count() < 2 {
-        who.email.clone()
-    } else {
-        who.name.chars().take(120).collect()
-    };
+pub(super) async fn open_lead(
+    records: &Records,
+    org: &str,
+    who: &Person,
+    by: &str,
+) -> ApiResult<RecordView> {
     let phone = who.phone.trim();
+    let known = [&who.name, &who.email, &who.handle, &who.phone];
+    let name = known.into_iter().find(|n| n.chars().count() >= 2);
+    let name: String = name.map_or_else(String::new, |n| n.chars().take(120).collect());
     let phone = if model::valid_phone(phone) { phone } else { "" };
     let sources = service::labelled(records, org, "leadSource");
-    let source = sources.iter().find(|(s, _)| s == who.source);
-    let mut raw = Map::new();
+    let has = |s: &&String| sources.iter().any(|(known, _)| known == *s);
+    let mut raw = who.more.clone();
     raw.insert("name".into(), json!(name));
     raw.insert(
         "notes".into(),
         json!(who.notes.chars().take(NOTES).collect::<String>()),
     );
-    if let Some((s, _)) = source {
+    if let Some(s) = who.sources.iter().find(has) {
         raw.insert("leadSource".into(), json!(s));
     }
     let mut whole = raw.clone();
     let row = json!([{ "name": who.name, "email": who.email, "phone": phone }]);
     whole.insert("contacts".into(), row);
+    if !who.handle.is_empty() {
+        whole.insert("profile".into(), json!({ "handle": who.handle }));
+    }
     match service::create(records, org, &whole, by).await {
         Err(e) if e.status == StatusCode::UNPROCESSABLE_ENTITY => {}
         done => return done,
     }
-    raw.insert("email".into(), json!(who.email));
+    if !who.email.is_empty() {
+        raw.insert("email".into(), json!(who.email));
+    }
     raw.insert("stage".into(), json!("new"));
     if !phone.is_empty() {
         raw.insert("phone".into(), json!(phone));

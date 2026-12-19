@@ -8,6 +8,7 @@ import type { ObjectId } from 'mongodb';
 import { requireUserDoc, users, type UserDoc } from '../auth.ts';
 import { getDb } from '../db.ts';
 import { manageable } from '../platform/loginPages.ts';
+import { partnerOrgs } from '../platform/partners.ts';
 import { isPlatformAdmin, members, orgs } from '../platform/tenants.ts';
 import { HttpError, parseInput } from '../validate.ts';
 import { noticeSoon } from './deliver.ts';
@@ -24,12 +25,18 @@ export const securityLog = () => getDb().collection<SecurityLogDoc>('accountSecu
 
 export type RuleFor = { rule: Rule; orgs: string[] };
 
-/** The strictest rule of the active organizations this person belongs to, and which of them ask for it. */
+/** The organizations whose rules count for this email: where it is a member, and where it is a partner now. */
+async function orgsOf(email: string, among: string[]): Promise<string[]> {
+  const [mine, partnerOf] = await Promise.all([members().find({ email, org: { $in: among } }, { projection: { org: 1 } }).toArray(), partnerOrgs(email)]);
+  return [...mine.map((m) => m.org), ...partnerOf.map((p) => p.org).filter((org) => among.includes(org))];
+}
+
+/** The strictest rule of the active organizations this person belongs to or is a partner of, and which of them ask for it. */
 export async function rulesFor(email: string): Promise<RuleFor> {
   const strict = await orgSecurity().find({ twoFactor: { $ne: 'off' } }).toArray();
   if (strict.length === 0) return { rule: 'off', orgs: [] };
-  const mine = await members().find({ email, org: { $in: strict.map((s) => s._id) } }, { projection: { org: 1 } }).toArray();
-  const active = await orgs().find({ _id: { $in: mine.map((m) => m.org) }, status: 'active' }, { projection: { name: 1 } }).sort({ name: 1 }).toArray();
+  const mine = await orgsOf(email, strict.map((s) => s._id));
+  const active = await orgs().find({ _id: { $in: mine }, status: 'active' }, { projection: { name: 1 } }).sort({ name: 1 }).toArray();
   if (active.length === 0) return { rule: 'off', orgs: [] };
   const ruleOf = (id: string) => strict.find((s) => s._id === id)?.twoFactor;
   const rule = active.some((o) => ruleOf(o._id) === 'app') ? 'app' : 'any';
@@ -44,12 +51,12 @@ export async function setupNeeded(user: UserDoc): Promise<RuleFor | null> {
   return (asked.rule === 'app' ? doc?.app : isOn(doc)) ? null : asked;
 }
 
-/** The age an invitation asks for: the highest of the organizations that invited this email. */
+/** The age an invitation asks for: the highest of the organizations that invited this email or approved it as a partner. */
 export async function minAgeFor(email: string): Promise<number> {
   const asking = await orgSecurity().find({ minAge: { $gt: 0 } }).sort({ minAge: -1 }).toArray();
   if (asking.length === 0) return 0;
-  const mine = new Set((await members().find({ email, org: { $in: asking.map((a) => a._id) } }, { projection: { org: 1 } }).toArray()).map((m) => m.org));
-  return asking.find((a) => mine.has(a._id))?.minAge ?? 0;
+  const mine = await orgsOf(email, asking.map((a) => a._id));
+  return asking.find((a) => mine.includes(a._id))?.minAge ?? 0;
 }
 
 export type OrgSecurityView = {
@@ -125,7 +132,8 @@ export async function resetInOrg(org: string, req: IncomingMessage, body: unknow
   if (!member) throw new HttpError(404, 'email: This person is not a member');
   const own = await members().findOne({ _id: `${org}|${actor.email}` });
   if (!platform && member.role === 'owner' && own?.role !== 'owner') throw new HttpError(403, 'Only an owner can do this for an owner');
-  if (!platform && (isPlatformAdmin(email) || (await members().countDocuments({ email, org: { $ne: org } }, { limit: 1 })) > 0)) {
+  const elsewhere = async () => (await members().countDocuments({ email, org: { $ne: org } }, { limit: 1 })) > 0 || (await partnerOrgs(email)).some((p) => p.org !== org);
+  if (!platform && (isPlatformAdmin(email) || (await elsewhere()))) {
     throw new HttpError(403, 'Only a super-admin of DashApp can do this for this person');
   }
   await confirmItIsThem(req, actor, proof);

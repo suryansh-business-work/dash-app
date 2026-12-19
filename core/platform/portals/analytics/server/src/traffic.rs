@@ -195,9 +195,9 @@ fn money_of(d: &Document) -> f64 {
 }
 
 /// One period's sessions with their people, and its goals with the sessions they are credited to.
-struct Read {
-    sessions: Vec<(Sess, String)>,
-    goals: Vec<Goal>,
+pub struct Read {
+    pub sessions: Vec<(Sess, String)>,
+    pub goals: Vec<Goal>,
     truncated: bool,
 }
 
@@ -249,7 +249,7 @@ async fn first_sessions(
     Ok(first)
 }
 
-async fn read(
+pub async fn read(
     db: &Database,
     org: &str,
     (from, to): (i64, i64),

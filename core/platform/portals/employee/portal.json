@@ -105,6 +105,17 @@
         { "value": "travel", "label": "Travel" },
         { "value": "other", "label": "Other" }
       ]
+    },
+    {
+      "id": "help-topics", "name": "Help desk topics",
+      "description": "Who a help ticket is for.",
+      "options": [
+        { "value": "it", "label": "IT" },
+        { "value": "hr", "label": "HR" },
+        { "value": "payroll", "label": "Payroll" },
+        { "value": "facilities", "label": "Facilities" },
+        { "value": "other", "label": "Something else" }
+      ]
     }
   ],
   "modules": [
@@ -386,7 +397,8 @@
         { "key": "payDay", "label": "Pay day", "type": "number" },
         { "key": "targetReminders", "label": "Reminders to report on targets", "type": "boolean" },
         { "key": "targetRemindBefore", "label": "Reminders start (days before the due day)", "type": "number" },
-        { "key": "targetRemindAfter", "label": "Reminders stop (days after the due day)", "type": "number" }
+        { "key": "targetRemindAfter", "label": "Reminders stop (days after the due day)", "type": "number" },
+        { "key": "staffPolicies", "label": "Policy categories everyone accepts", "type": "tags" }
       ]
     },
     {
@@ -559,6 +571,35 @@
       ]
     },
     {
+      "id": "tickets",
+      "name": "Help tickets",
+      "singular": "Help ticket",
+      "description": "Questions and problems for the help desk, with the answers in a conversation.",
+      "titleField": "subject", "writes": "extension",
+      "owner": "employee",
+      "boardField": "status",
+      "unique": [["number"]],
+      "defaultSort": { "field": "createdAt", "dir": "desc" },
+      "fields": [
+        { "key": "number", "label": "Number", "type": "text", "list": true, "search": true },
+        { "key": "subject", "label": "Subject", "type": "text", "required": true, "list": true, "search": true },
+        { "key": "category", "label": "About", "type": "select", "required": true, "list": true, "filter": true, "optionList": "help-topics" },
+        { "key": "priority", "label": "Priority", "type": "select", "required": true, "defaultValue": "medium", "list": true, "filter": true, "options": [{ "value": "low", "label": "Low" }, { "value": "medium", "label": "Medium" }, { "value": "high", "label": "High" }] },
+        { "key": "status", "label": "Status", "type": "select", "required": true, "defaultValue": "open", "list": true, "filter": true, "options": [{ "value": "open", "label": "Open" }, { "value": "in-progress", "label": "In progress" }, { "value": "resolved", "label": "Resolved" }, { "value": "closed", "label": "Closed" }] },
+        { "key": "employee", "label": "Asked by", "type": "email", "required": true, "list": true, "search": true },
+        { "key": "employeeName", "label": "Name", "type": "text" },
+        { "key": "assignee", "label": "Handled by", "type": "email", "list": true, "search": true },
+        { "key": "assigneeName", "label": "Handler's name", "type": "text" },
+        { "key": "description", "label": "What happened", "type": "longtext", "required": true, "private": true },
+        { "key": "files", "label": "Files", "type": "file", "multiple": true, "maxSizeMb": 5, "accept": ["image/*", "application/pdf", "text/plain", "text/csv"] },
+        { "key": "escalated", "label": "Escalated", "type": "boolean", "defaultValue": false, "filter": true, "help": "Until the help desk answers." },
+        { "key": "escalationLevel", "label": "Times escalated", "type": "number", "defaultValue": 0 },
+        { "key": "escalatedAt", "label": "Escalated at", "type": "datetime" },
+        { "key": "lastReplyAt", "label": "Last answer", "type": "datetime" },
+        { "key": "resolvedAt", "label": "Resolved at", "type": "datetime" }
+      ]
+    },
+    {
       "id": "notices",
       "name": "Notices",
       "singular": "Notice",
@@ -569,7 +610,7 @@
       "fields": [
         { "key": "subject", "label": "Notice", "type": "text", "required": true, "list": true, "search": true },
         { "key": "to", "label": "For", "type": "email", "required": true, "list": true },
-        { "key": "kind", "label": "About", "type": "select", "required": true, "list": true, "filter": true, "options": [{ "value": "leave", "label": "Leave" }, { "value": "salary", "label": "Salary" }, { "value": "bank", "label": "Bank account" }, { "value": "target", "label": "Targets" }, { "value": "expense", "label": "Expenses" }, { "value": "request", "label": "Requests" }, { "value": "growth", "label": "Goals, reviews and training" }, { "value": "record", "label": "Records" }, { "value": "checklist", "label": "Checklists" }, { "value": "news", "label": "News" }, { "value": "hr", "label": "From HR" }] },
+        { "key": "kind", "label": "About", "type": "select", "required": true, "list": true, "filter": true, "options": [{ "value": "leave", "label": "Leave" }, { "value": "salary", "label": "Salary" }, { "value": "bank", "label": "Bank account" }, { "value": "target", "label": "Targets" }, { "value": "expense", "label": "Expenses" }, { "value": "request", "label": "Requests" }, { "value": "ticket", "label": "Help tickets" }, { "value": "paper", "label": "Policies and papers to sign" }, { "value": "growth", "label": "Goals, reviews and training" }, { "value": "record", "label": "Records" }, { "value": "checklist", "label": "Checklists" }, { "value": "news", "label": "News" }, { "value": "hr", "label": "From HR" }] },
         { "key": "text", "label": "Text", "type": "longtext", "search": true },
         { "key": "link", "label": "Where to open it", "type": "url" },
         { "key": "readAt", "label": "Read at", "type": "datetime" },
@@ -584,10 +625,12 @@
     { "id": "claims-pending", "label": "Claims to be paid", "module": "expense-claims", "kind": "sum", "field": "amount", "where": [{ "field": "status", "op": "in", "value": ["submitted", "approved"] }], "format": "currency", "hint": "Claims submitted or approved but not yet paid", "featured": true },
     { "id": "targets-open", "label": "Targets to report", "module": "targets", "kind": "count", "where": [{ "field": "status", "op": "eq", "value": "assigned" }], "format": "number", "hint": "Targets you have not reported on yet", "featured": true },
     { "id": "open-requests", "label": "Open requests", "module": "requests", "kind": "count", "where": [{ "field": "status", "op": "in", "value": ["open", "in-progress"] }], "format": "number", "hint": "Requests not yet done" },
+    { "id": "open-tickets", "label": "Open help tickets", "module": "tickets", "kind": "count", "where": [{ "field": "status", "op": "in", "value": ["open", "in-progress"] }], "format": "number", "hint": "Tickets that wait for the help desk or for an answer" },
     { "id": "requests-overdue", "label": "Requests past due", "module": "requests", "kind": "count", "where": [{ "field": "status", "op": "in", "value": ["open", "in-progress"] }, { "field": "neededBy", "op": "lte", "value": "$today" }], "format": "number", "hint": "Open requests needed today or earlier" }
   ],
   "widgets": [
     { "id": "requests-by-type", "title": "Requests by team", "module": "requests", "kind": "group", "field": "type", "chart": "bar", "description": "Who the requests are for.", "featured": true },
+    { "id": "tickets-by-topic", "title": "Help tickets by topic", "module": "tickets", "kind": "group", "field": "category", "chart": "bar", "description": "What people need help with." },
     { "id": "claims-by-category", "title": "Claims by category", "module": "expense-claims", "kind": "group", "field": "category", "sumField": "amount", "chart": "doughnut", "description": "What people spend on." },
     { "id": "leave-by-type", "title": "Leave by type", "module": "leave-requests", "kind": "group", "field": "leaveType", "sumField": "days", "chart": "bar", "description": "Days of leave by type." },
     { "id": "requests-per-day", "title": "Requests per day", "module": "requests", "kind": "trend", "field": "createdAt", "chart": "line", "description": "Requests raised each day." }
@@ -601,11 +644,13 @@
     { "id": "calendar", "label": "Team calendar", "kind": "custom", "module": "holidays", "group": "Me" },
     { "id": "attendance", "label": "Attendance", "kind": "custom", "module": "attendance", "group": "Me" },
     { "id": "records", "label": "Documents and benefits", "kind": "custom", "module": "documents", "group": "Me" },
+    { "id": "policies", "label": "Policies and papers", "kind": "custom", "group": "Me" },
     { "id": "checklists", "label": "Joining and leaving", "kind": "custom", "module": "checklists", "group": "Me" },
     { "id": "targets", "label": "Targets", "kind": "custom", "module": "targets", "group": "Work" },
     { "id": "goals", "label": "Goals", "kind": "custom", "module": "goals", "group": "Work" },
     { "id": "reviews", "label": "Reviews", "kind": "custom", "module": "reviews", "group": "Work" },
     { "id": "trainings", "label": "Trainings", "kind": "custom", "module": "trainings", "group": "Work" },
+    { "id": "tracked-hours", "label": "Tracked hours", "kind": "custom", "group": "Work" },
     { "id": "people", "label": "People", "kind": "custom", "group": "Work" },
     { "id": "team", "label": "My team", "kind": "custom", "module": "profiles", "group": "Work" },
     { "id": "hand-over", "label": "Hand over approvals", "kind": "custom", "module": "delegations", "group": "Work" },
@@ -614,6 +659,7 @@
     { "id": "bank", "label": "Bank account", "kind": "custom", "module": "bank-changes", "group": "Money" },
     { "id": "expenses", "label": "Expense claims", "kind": "custom", "module": "expense-claims", "group": "Money" },
     { "id": "requests", "label": "Requests", "kind": "custom", "module": "requests", "group": "Help" },
+    { "id": "tickets", "label": "Help desk", "kind": "custom", "module": "tickets", "group": "Help" },
     { "id": "leave-types", "label": "Leave types", "kind": "module", "module": "leave-types", "group": "Help" },
     { "id": "work-rules", "label": "Work rules", "kind": "module", "module": "work-rules", "group": "Help" },
     { "id": "lists", "label": "Lists", "kind": "lists", "group": "Help" }
@@ -774,7 +820,7 @@
       "module": "work-rules",
       "set": { "name": "$title", "weeklyOffDays": "$values.weeklyOffDays", "leaveYearStartMonth": "$values.leaveYearStartMonth", "backdateDays": "$values.backdateDays",
         "timeZone": "$values.timeZone", "payTiming": "$values.payTiming", "payDay": "$values.payDay", "targetReminders": "$values.targetReminders",
-        "targetRemindBefore": "$values.targetRemindBefore", "targetRemindAfter": "$values.targetRemindAfter" }
+        "targetRemindBefore": "$values.targetRemindBefore", "targetRemindAfter": "$values.targetRemindAfter", "staffPolicies": "$values.staffPolicies" }
     },
     {
       "on": "hr.settings.updated",
@@ -782,7 +828,7 @@
       "module": "work-rules",
       "set": { "name": "$title", "weeklyOffDays": "$values.weeklyOffDays", "leaveYearStartMonth": "$values.leaveYearStartMonth", "backdateDays": "$values.backdateDays",
         "timeZone": "$values.timeZone", "payTiming": "$values.payTiming", "payDay": "$values.payDay", "targetReminders": "$values.targetReminders",
-        "targetRemindBefore": "$values.targetRemindBefore", "targetRemindAfter": "$values.targetRemindAfter" }
+        "targetRemindBefore": "$values.targetRemindBefore", "targetRemindAfter": "$values.targetRemindAfter", "staffPolicies": "$values.staffPolicies" }
     },
     {
       "on": "finance.expenses.updated",

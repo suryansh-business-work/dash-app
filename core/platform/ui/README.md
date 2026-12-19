@@ -22,7 +22,19 @@ The frame also brings, without any code in a portal: the portal's background job
 the progress while one runs, Cancel, Retry, and Undo after deleting many records); guided tours (below); and, for owners
 and admins, "Who may do what" in the account menu (`AccessDrawer`: a member only reads, or opens only some pages). With
 `limits` on the session's organization the menu shows only the pages someone may open, every module is shown read-only to
-someone who only reads, and the header says "Read only". The server refuses the rest whatever a page shows. `renderPage(ui)` from `/testing` does the same in tests.
+someone who only reads, and the header says "Read only". The server refuses the rest whatever a page shows. While platform
+admins keep the portal closed (`core/platform/README.md`, "Portals that are closed"), any answer 503 with `closed` puts the
+message on the whole screen with "Try again"; what was typed under it stays. Platform admins work on with a line above every page
+(`src/shell/Closed.tsx`). `renderPage(ui)` from `/testing` does the same in tests.
+
+An organization's brand (colours, logo, tab icon, name, links) is applied by the shell (`src/brand`, `core/platform/README.md`
+"An organization's brand"). Pages take colours from `tokens` in `sx` and from `paletteOf(theme)` where a concrete colour is
+needed, never from `palettes[mode]`, so they follow it.
+
+The overview is the same in every portal: a tile opens the list it counts (`f.<field>=<value>` in a list's address are the
+filters it opens with, also for `ModuleDataTable`), and "Arrange" lets each person choose and order the tiles and charts for
+themselves. "TV view" and "Share" show it on a TV or behind a link (`core/platform/README.md`, "Boards"); `/tv/:org/:board`
+and `/shared/:token` are pages of `PortalApp`.
 
 ## Building blocks
 
@@ -157,7 +169,9 @@ These go without a schema, or keep their own:
 | --- | --- | --- |
 | Read-mostly list | `LogView, LogDetail, CodeBlock` | `<LogView module={m} tabs={{ field: 'status' }} onOpen={open} rowActions={(r) => <Button aria-label={`Edit ${r.values.title}`}>Edit</Button>} />`: search, tabs, filters, pages and a side panel; `rowActions` puts buttons at the end of each row that never open it |
 | Download button | `DownloadButton, requestFile` | `<DownloadButton path={orgApi(org.slug) + '/papers/p1/pdf'} fileName="paper.pdf">Download PDF</DownloadButton>`: a file the server makes; when it refuses, its reason is a message and not a page of JSON |
+| QR code | `QrCode, qrSvg` | `<QrCode text={product.sku} size={84} />` draws a text of up to 213 characters in the page (nothing when it is longer); `qrSvg(address)` is the same as a picture to download. Made in the browser: no text goes to another service |
 | Dashboard grid | `DashboardGrid, isLayout, resolveLayout, downloadPng` | `<DashboardGrid dashboardId="crm-home" widgets={[{ id: 'leads', title: 'Leads', w: 6, h: 3, render: () => <LeadsChart /> }]} />`: Customise lets a person drag (handle or arrow keys) and resize widgets, then save the layout per person; export as PNG |
+| A board of the extension | `BoardPage, BoardActions` | `<BoardPage id="live" title={title} description="Who is here now." />`: its numbers and charts, kept fresh, with "TV view" and "Share"; `BoardActions` is only the buttons |
 | Funnel | `FunnelChart, funnelRows` | `<FunnelChart title="Lead funnel" stages={[{ key: 'new', label: 'New', count: 120 }, …]} phases={[{ label: 'Qualify', from: 'new', to: 'contacted' }]} onStageClick={…} />` |
 | Doughnut / polar | `PartsChart, partsSummary` | `<PartsChart title="By source" parts={[{ label: 'Web', value: 42 }]} kind="doughnut" />` (`kind="polar"` for a polar area); a text summary for screen readers |
 | Score ring | `ScoreRing, ScoreQuickView, scoreBand` | `<ScoreRing score={72} />`; `<ScoreQuickView score={72} classification="Warm" factors={[{ label: 'Has email', points: 10, max: 10 }]} />` opens the breakdown on click |

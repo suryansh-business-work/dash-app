@@ -9,6 +9,7 @@ use crate::business::change_of;
 use crate::explain::{self, Explained};
 use crate::metrics::{Metric, Viewer, figure_options, label_of};
 use crate::period::{PeriodQuery, Window, round1};
+use crate::readers;
 use crate::routes::{scope, window_json};
 use crate::store;
 use crate::targets;
@@ -104,13 +105,15 @@ fn ranked(mut all: Vec<Insight>) -> Vec<Insight> {
 async fn of_boards(
     records: &Records,
     org: &str,
+    viewer: &Viewer,
     w: &Window,
 ) -> Result<Vec<Insight>, mongodb::error::Error> {
     let db = &records.db;
     let set = targets::of_org(db, org).await?;
     let options = figure_options(records);
     let mut out = Vec::new();
-    let open = |a: &str| a != "testing" && a != boards::WORK;
+    let rules = readers::rules_of(db, org).await?;
+    let open = |a: &str| a != "testing" && a != boards::WORK && rules.open(viewer, a);
     for (area, _) in boards::AREAS.iter().filter(|(a, _)| open(a)) {
         let Some(board) = boards::load(db, org, area, w, store::now()).await? else {
             continue;
@@ -259,7 +262,7 @@ pub async fn find(
     q: &PeriodQuery,
 ) -> ApiResult<(Window, Vec<Insight>)> {
     let (w, _) = scope(&records.db, org, q).await?;
-    let mut all = of_boards(records, org, &w).await?;
+    let mut all = of_boards(records, org, viewer, &w).await?;
     all.extend(of_records(records, org, viewer, &w).await?);
     Ok((w, ranked(all)))
 }

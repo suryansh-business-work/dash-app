@@ -6,7 +6,7 @@ use crate::tests::{ORG, World, world};
 use axum::body::{Body, to_bytes};
 use axum::http::{Method, StatusCode};
 use portal_engine::calendar::add_days;
-use portal_engine::testing::sso;
+use portal_engine::testing::{said, sso};
 use serde_json::{Map, Value, json};
 
 const FORBIDDEN: StatusCode = StatusCode::FORBIDDEN;
@@ -428,7 +428,7 @@ async fn payees_have_their_own_day_and_a_checked_account() {
     let b = w.read("/bank-checks").await;
     assert_eq!(b["checks"][0]["account"], "•••• 3000");
     assert!(
-        !b.to_string().contains("0532"),
+        !said(&b).contains("0532"),
         "never more than four characters"
     );
 
@@ -676,6 +676,10 @@ async fn an_analyst_reads_everything_and_changes_nothing() {
         .find(|p| p["email"] == "dev@acme.com");
     assert_eq!(dev.unwrap()["readOnly"], true);
     assert_eq!(w.read("/access").await["readOnly"], true);
+    for (who, reads) in [(&w.dev, true), (&w.priya, false)] {
+        let (s, v) = w.ask(who, Method::GET, "/access/me", Value::Null).await;
+        assert_eq!((s, v), (StatusCode::OK, json!({ "readOnly": reads })));
+    }
 
     // Every way a member writes is closed, and every page stays open.
     let spend = json!({ "description": "Cab", "date": "2026-12-01", "category": "TRAVEL", "paymentMethod": "UPI", "amount": 5 });
@@ -747,6 +751,7 @@ async fn other_organizations_see_nothing() {
         "/month",
         "/metrics",
         "/access",
+        "/access/me",
         "/releases/x",
         "/refunds/x",
         "/failed-payments/x/evidence",

@@ -71,6 +71,14 @@ test('the overview counts calls, failures, people and tools over the chosen days
   expect(await screen.findByText('7')).toBeInTheDocument();
   expect(screen.getByRole('table', { name: 'People' })).toBeInTheDocument();
   expect(screen.getByRole('link', { name: 'See every call' })).toHaveAttribute('href', '/o/acme/calls');
+  expect(screen.queryByText('Cost of the AI tokens')).toBeNull();
+  api.set(USAGE, usage({ total: { calls: 40, failed: 4, ms: 1500, people: 2, measured: 30, read: 1200, written: 300, cost: 0.004 }, currency: 'USD' }));
+  click('7 days');
+  expect(await screen.findByText('Under $0.01')).toBeInTheDocument();
+  expect(screen.getByText('An estimate: about 1,200 tokens read and 300 written')).toBeInTheDocument();
+  api.set(USAGE, usage({ total: { calls: 40, failed: 4, ms: 1500, people: 2, measured: 30, read: 1200, written: 300, cost: 4.5 }, currency: 'USD' }));
+  click('90 days');
+  expect(await screen.findByText('$4.50')).toBeInTheDocument();
   click('7 days');
   await waitFor(() => expect(api.to(USAGE).at(-1)!.query.get('days')).toBe('7'));
   click('7 days');
@@ -78,7 +86,7 @@ test('the overview counts calls, failures, people and tools over the chosen days
 });
 
 test('the overview of a member, of an organization with MCP off, and a failed load', async () => {
-  const api = mockApi({ [USAGE]: usage({ total: { calls: 0, failed: 0, ms: 0, people: 0 }, all: false }), [INFO]: closed() });
+  const api = mockApi({ [USAGE]: usage({ total: { calls: 0, failed: 0, ms: 0, people: 0, measured: 0, read: 0, written: 0, cost: 0 }, all: false }), [INFO]: closed() });
   const first = show(<Overview title="Overview" />, 'member');
   expect(await screen.findByText(/No AI app has used a portal in this time/)).toBeInTheDocument();
   expect(screen.getByText('How your AI apps use the portals.')).toBeInTheDocument();

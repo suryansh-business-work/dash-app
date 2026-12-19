@@ -5,6 +5,7 @@ import { AlertRules } from './AlertRules.tsx';
 import { Callbacks } from './Callbacks.tsx';
 import { custom, PAGES } from './custom.tsx';
 import { Customers } from './Customers.tsx';
+import { Dashboard } from './Dashboard.tsx';
 import { FaqSubmissions } from './FaqSubmissions.tsx';
 import { agent, definition, M, page } from './fixtures.ts';
 import { LearningInsights } from './LearningInsights.tsx';
@@ -19,6 +20,7 @@ import { Tickets } from './Tickets.tsx';
 describe('custom sections', () => {
   it('gives every custom section of portal.json its page', () => {
     expect(PAGES).toEqual({
+      dashboard: Dashboard,
       sos: SosAlerts,
       tickets: Tickets,
       callbacks: Callbacks,

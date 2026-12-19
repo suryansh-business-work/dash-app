@@ -33,7 +33,7 @@ describe('Templates', () => {
     await userEvent.click(screen.getByRole('button', { name: 'New template' }));
     await userEvent.click(within(last()).getByRole('button', { name: 'Cancel' }));
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
-    await userEvent.click(screen.getByRole('button', { name: 'New template' }));
+    await userEvent.click(await screen.findByRole('button', { name: 'New template' }));
     fireEvent.change(within(last()).getByLabelText('Name'), { target: { value: 'Offer letter' } });
     fireEvent.change(within(last()).getByLabelText('Document type'), { target: { value: 'Offer Letter' } });
     await userEvent.click(within(last()).getByRole('combobox', { name: /Document category/ }));

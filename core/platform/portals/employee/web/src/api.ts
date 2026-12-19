@@ -102,8 +102,8 @@ export type Home = {
   /** Everything that waits for a manager's answer: leave, requests, reviews and checklist steps. */
   approvals: number;
   news: Array<{ id: string; title: string; date: string | null }>;
-  /** Trainings, reviews and checklist steps of mine, the ones due first on top. */
-  toDo: Array<{ kind: 'training' | 'review' | 'step'; id: string; title: string; date: string | null; late: boolean }>;
+  /** Trainings, reviews, checklist steps, policies to accept and papers to sign, the ones due first on top. */
+  toDo: Array<{ kind: 'training' | 'review' | 'step' | 'policy' | 'paper'; id: string; title: string; date: string | null; late: boolean }>;
   nextHoliday: { date: string; name: string; optional: boolean } | null;
   claims: { submitted: number; approved: number };
 };

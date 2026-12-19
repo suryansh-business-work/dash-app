@@ -1,7 +1,8 @@
 import { Button, Dialog, DialogActions, DialogContent, DialogContentText, DialogTitle, Stack } from '@mui/material';
 import { useState } from 'react';
-import { STANDARD_PANEL, standardPageSchema, type StandardPageSettings } from '../../../../server/platform/loginPageSchemas.ts';
+import { STANDARD_PANEL, type StandardPageSettings } from '../../../../server/platform/loginPageRules.ts';
 import type { StandardPageView } from '../../../../server/platform/standardLoginPage.ts';
+import { standardPageForm } from '../../../forms/loginPage.ts';
 import { LoginPreview } from './LoginPreview.tsx';
 import { PictureCard } from './PictureCard.tsx';
 import { panelOf } from './previewOf.ts';
@@ -12,7 +13,7 @@ import { useSetupForm } from './useSetupForm.ts';
 /** The picture and words of the standard sign-in page, next to a live preview. */
 export function StandardPageForm({ view, onView }: Readonly<{ view: StandardPageView; onView: (view: StandardPageView) => void }>) {
   const setup = useSetupForm<StandardPageSettings, StandardPageView>({
-    path: '/platform/login-page', view, onView, schema: standardPageSchema, saved: () => 'Saved. Visitors see it within a minute.',
+    path: '/platform/login-page', view, onView, schema: standardPageForm, saved: () => 'Saved. Visitors see it within a minute.',
   });
   const { values, images, imageErrors, setImage, working } = setup;
   const { control, register, formState: { errors } } = setup.form;

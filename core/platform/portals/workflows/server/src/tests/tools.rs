@@ -176,6 +176,19 @@ async fn an_ai_client_keeps_schedules_figures_and_the_pause() {
         .await
         .unwrap();
     let one = json!({ "workflow": id });
+    // Ideas: nothing has run yet, and there is none to use.
+    let v = m
+        .call("list_workflow_ideas", read(one.clone()))
+        .await
+        .unwrap();
+    assert_eq!(v["items"], json!([]));
+    let none = m.call("suggest_workflow_ideas", write(one.clone())).await;
+    assert!(none.unwrap_err().contains("has not run"));
+    for tool in ["apply_workflow_idea", "dismiss_workflow_idea"] {
+        let idea = json!({ "workflow": id, "idea": "x" });
+        let gone = m.call(tool, write(idea)).await;
+        assert!(gone.unwrap_err().contains("used already"), "{tool}");
+    }
     for args in [json!({}), one.clone()] {
         let v = m.call("workflow_figures", read(args)).await.unwrap();
         assert_eq!(v["runs"], 0);

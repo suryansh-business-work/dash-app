@@ -3,7 +3,7 @@ import { mockApi, record, renderPage } from '@dashapp/platform-ui/testing';
 import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { agent, API, definition, M, owner, page } from './fixtures.ts';
+import { agent, API, definition, owner, rows, T } from './fixtures.ts';
 import { MailAutomation } from './MailAutomation.tsx';
 import { rowsOf } from './MailSorting.tsx';
 
@@ -13,7 +13,7 @@ const problems = record({ mailbox: 'bugs@acme.com', active: true, ticketType: 'p
 const WORDS = `PUT ${API}/mailboxes/mb1/words`;
 const ADDRESS = `${API}/mailboxes/mb1/address`;
 const ADDRESSES = `GET ${API}/mail/addresses`;
-const base = { [`GET ${M('mailboxes')}`]: page([mailbox, problems]), [`GET ${API}/mail/threads`]: { items: [] } };
+const base = { [T('mailboxes')]: rows([mailbox, problems]), [`GET ${API}/mail/threads`]: { items: [] } };
 const show = (session = owner) => renderPage(<MailAutomation title="Mail automation" />, { session, definition });
 const row = (name: string) => within(screen.getByRole('row', { name: new RegExp(name) }));
 
@@ -74,7 +74,7 @@ describe('Word rules', () => {
     const kept = record({ ...mailbox.values, sortingRules: JSON.stringify([{ ...RULES[0], assignee: 'sam@acme.com' }]) }, { id: 'mb1' });
     const api = mockApi({
       ...base,
-      [`GET ${M('mailboxes')}`]: page([kept]),
+      [T('mailboxes')]: rows([kept]),
       [ADDRESSES]: { items: [] },
       'GET /api/o/acme/staff': { items: [{ email: 'sam@acme.com', name: 'Sam Rao', role: 'member' }] },
       [WORDS]: { mailbox: kept },
@@ -83,7 +83,7 @@ describe('Word rules', () => {
     await userEvent.click(await screen.findByRole('button', { name: 'Word rules' }));
     await userEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Cancel' }));
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
-    await userEvent.click(screen.getByRole('button', { name: 'Word rules' }));
+    await userEvent.click(await screen.findByRole('button', { name: 'Word rules' }));
     const colleague = await screen.findByRole('combobox', { name: 'Give it to' });
     await waitFor(() => expect(colleague).toHaveValue('Sam Rao'));
     await userEvent.hover(colleague);

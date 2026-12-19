@@ -147,3 +147,7 @@ export function isArrayField(field: ModuleField): boolean {
 export function optionLabel(field: ModuleField, value: string): string {
   return field.options?.find((option) => option.value === value)?.label ?? value;
 }
+
+/** Per-app changes to one module: extra fields, and edited options for built-in select fields (for example CRM stages). */
+export type ModuleCustomization = { fields: ModuleField[]; options: Record<string, FieldOption[]> };
+export const EMPTY_CUSTOMIZATION: ModuleCustomization = { fields: [], options: {} };

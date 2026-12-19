@@ -14,7 +14,7 @@
 //! - A form response matches a lead when its email is one of the lead's contact emails.
 
 use crate::leads::comms::{iso, s};
-use crate::leads::{model, service};
+use crate::leads::{chats, model, service};
 use crate::store;
 use futures::TryStreamExt;
 use mongodb::bson::{Bson, DateTime, Document, doc};
@@ -350,7 +350,9 @@ async fn matched(
     lead: &str,
 ) -> ApiResult<Vec<(Document, &'static str)>> {
     let l = service::lead(records, org, lead).await?;
-    let keys = keys_of(lead, &l.values);
+    let mut keys = keys_of(lead, &l.values);
+    keys.handles
+        .extend(chats::handles(records, org, lead).await?);
     let docs: Vec<Document> = store::coll(&records.db, MESSAGES)
         .find(doc! { "org": org, "kind": "dm" })
         .sort(doc! { "receivedAt": -1 })
@@ -532,7 +534,8 @@ pub async fn threads(records: &Records, org: &str, lead: &str) -> ApiResult<Valu
         })
         .collect();
     list.sort_by(|a, b| b["lastAt"].as_str().cmp(&a["lastAt"].as_str()));
-    Ok(json!({ "threads": list, "networks": NETWORKS }))
+    let passed = chats::of_lead(records, org, lead).await?;
+    Ok(json!({ "threads": list, "networks": NETWORKS, "passedOn": passed }))
 }
 
 /// One thread's messages, oldest first: theirs and the team's replies.
@@ -593,13 +596,12 @@ pub async fn form_responses(records: &Records, org: &str, lead: &str) -> ApiResu
 
 /// How many social threads and form responses match (for the tab counts).
 pub async fn counts(records: &Records, org: &str, lead: &str) -> ApiResult<(usize, usize)> {
-    let t = threads(records, org, lead).await?["threads"]
-        .as_array()
-        .map_or(0, Vec::len);
-    let f = form_responses(records, org, lead).await?["responses"]
-        .as_array()
-        .map_or(0, Vec::len);
-    Ok((t, f))
+    let many = |v: &Value| v.as_array().map_or(0, Vec::len);
+    let chats = threads(records, org, lead).await?;
+    let forms = form_responses(records, org, lead).await?;
+    // A chat that was passed on has no messages here when Marketing read them elsewhere: it counts all the same.
+    let t = many(&chats["threads"]).max(many(&chats["passedOn"]));
+    Ok((t, many(&forms["responses"])))
 }
 
 #[cfg(test)]
