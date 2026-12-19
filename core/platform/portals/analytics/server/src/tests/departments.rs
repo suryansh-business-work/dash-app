@@ -527,3 +527,71 @@ async fn app_downloads_are_sent_imported_and_followed_to_a_sign_up() {
     );
     w.h.drop().await;
 }
+
+#[tokio::test]
+async fn money_customers_messages_campaigns_and_content_have_their_dashboards() {
+    let w = world().await;
+    w.h.hear_definitions().await;
+    let paid = json!({ "status": "success", "total": 118, "tax": 18, "gatewayFee": 2, "gatewayTax": 0.36, "gateway": "Pay", "paidAt": ago(60) });
+    w.hears("finance.payments.created", "p1", 2, paid).await;
+    let back =
+        json!({ "status": "refunded", "amount": 20, "kind": "order", "refundedAt": ago(30) });
+    w.hears("finance.refunds.created", "r1", 1, back).await;
+    let asha = json!({ "name": "Asha Rao", "email": "asha@home.example", "phone": "+15550100", "line1": "1 High Street", "city": "Pune", "orders": 1, "spent": 118, "lastOrderAt": ago(60) });
+    w.hears("ecomm.customers.created", "c1", 2, asha).await;
+    let sent = json!({ "channel": "whatsapp", "category": "marketing", "status": "read", "cost": 0.8, "origin": "campaign" });
+    w.hears("communications.messages.created", "m1", 2, sent)
+        .await;
+    let run =
+        json!({ "name": "Diwali", "channel": "whatsapp", "spend": 40, "status": "completed" });
+    w.hears("marketing.campaigns.created", "k1", 2, run).await;
+    let person = json!({ "campaignName": "Diwali", "channel": "whatsapp", "status": "delivered", "openedAt": ago(50), "phone": "+15550100" });
+    w.hears("marketing.campaign-recipients.created", "k1p1", 2, person)
+        .await;
+    let plan = json!({ "title": "Our story", "status": "drafting", "channel": "website" });
+    w.hears("marketing.content.created", "n1", 2, plan).await;
+
+    let v = w.board("money").await;
+    assert_eq!(
+        (
+            tile(&v, "money-tax"),
+            tile(&v, "money-fees"),
+            tile(&v, "money-left")
+        ),
+        (json!(18.0), json!(2.36), json!(77.64))
+    );
+    let v = w.board("customers").await;
+    assert_eq!(tile(&v, "customers-complete"), 100.0);
+    assert_eq!(row(&v, "Pune")[0], 1.0);
+    let v = w.board("messages").await;
+    assert_eq!(row(&v, "WhatsApp: marketing")[5], 0.8);
+    let v = w.board("campaigns").await;
+    assert_eq!(
+        row(&v, "WhatsApp"),
+        &json!([1.0, 100.0, 100.0, 0.0, 0.0, 40.0])
+    );
+    let v = w.board("content").await;
+    assert_eq!(v["board"]["breakdowns"][0]["slices"][1]["value"], 1.0);
+
+    // Only what the dashboards need is kept: who the people are is not.
+    let facts = w.h.records.db.collection::<Document>(crate::facts::FACTS);
+    let kept = facts
+        .find_one(doc! { "of": "ecomm.customers" })
+        .await
+        .unwrap()
+        .unwrap()
+        .to_string();
+    assert!(!kept.contains("asha") && !kept.contains("5550100") && !kept.contains("High Street"));
+    // A member who may not open the portal does not see its numbers here, and another organization has none.
+    let gina = w.globex().await;
+    for area in ["money", "customers", "messages", "campaigns", "content"] {
+        let path = format!("/analytics/board/{area}");
+        let (s, _) = w.call(&w.member, Method::GET, &path, None).await;
+        assert_eq!(s, StatusCode::FORBIDDEN, "{area}");
+        let (s, v) = w.as_globex(&gina, Method::GET, &path, None).await;
+        assert_eq!((s, &v["since"]), (StatusCode::OK, &Value::Null), "{area}");
+        let tiles = v["board"]["tiles"].as_array().unwrap();
+        assert!(tiles.iter().all(|t| t["value"].is_null()), "{area}: {v}");
+    }
+    w.h.drop().await;
+}

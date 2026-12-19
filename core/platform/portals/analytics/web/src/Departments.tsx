@@ -2,7 +2,7 @@ import { Dashboard } from './Dashboards.tsx';
 import type { DepartmentArea } from './api.ts';
 
 const page = (area: DepartmentArea, description: string, empty: string) => function DepartmentPage({ title }: Readonly<{ title: string }>) {
-  return <Dashboard title={title} area={area} description={description} empty={empty} told />;
+  return <Dashboard title={title} area={area} description={description} empty={empty} told="records" />;
 };
 
 /** Dashboards of what the other portals tell about single records: each is counted from when Analytics first heard of them. */
@@ -45,4 +45,29 @@ export const Links = page(
   'links',
   'Clicks, visits, goals and sales that came from your short links and coupons. Links, clicks and coupons come from Marketing, orders from the shop, visits from the tracking of your website.',
   'Nobody opened a link and no order used a coupon in this period.',
+);
+export const Money = page(
+  'money',
+  'What became of the payments you took: tax, what the payment provider kept, refunds and payouts, and what is left. From the payments, refunds and payouts in Finance.',
+  'No payment was taken and nothing was paid back or out in this period.',
+);
+export const Customers = page(
+  'customers',
+  'New and active customers, who bought once or more, which city they live in and how complete their profiles are. Nobody is named. From the customers of the shop.',
+  'The shop has told nothing about customers yet.',
+);
+export const Messages = page(
+  'messages',
+  'Email, WhatsApp and SMS: what arrived and was read, what it cost per purpose, and what one message costs. From the messages in Communications.',
+  'No message was written in this period.',
+);
+export const Campaigns = page(
+  'campaigns',
+  'How campaigns do on each channel: delivered, read, clicked and failed, and what was spent on them. From the campaigns in Marketing.',
+  'No campaign was made and nobody was written to in this period.',
+);
+export const Content = page(
+  'content',
+  'How much of the planned content and of the social posts gets published, where it stops on the way, and how long it takes. From the content plan and the posts in Marketing.',
+  'No content was planned in this period.',
 );

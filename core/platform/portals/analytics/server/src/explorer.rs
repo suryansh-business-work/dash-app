@@ -12,6 +12,7 @@ use crate::product::{self, Ev};
 use crate::readers;
 use crate::routes::{self, PEOPLE, person_filter, scope, window_json};
 use crate::store::{self, EVENTS, SESSIONS, ms, s};
+use crate::{jobs, technical};
 use axum::extract::{Path, Query, State};
 use axum::http::{HeaderMap, HeaderValue, header};
 use axum::response::{IntoResponse, Response};
@@ -406,8 +407,14 @@ async fn sheet_of(
             ];
             table(&headers, &v["elements"], cut(&v))
         }
-        area if area != "testing" && boards::AREAS.iter().any(|(k, _)| *k == area) => {
-            let v = routes::board_of(db, org, area, q, None).await?;
+        area if technical::is_technical(area)
+            || (area != "testing" && boards::AREAS.iter().any(|(k, _)| *k == area)) =>
+        {
+            let v = if technical::is_technical(area) {
+                technical::board_of(db, org, area, q).await?
+            } else {
+                routes::board_of(db, org, area, q, None).await?
+            };
             let headers = [
                 ("Figure", "label"),
                 ("Value", "value"),
@@ -440,6 +447,8 @@ async fn export(
 ) -> ApiResult<Response> {
     let user = if what == boards::WORK {
         routes::manager(&state, &headers, &org, "download everybody’s working time").await?
+    } else if technical::is_technical(&what) {
+        jobs::team(&state, &headers, &org, technical::REFUSAL).await?
     } else {
         holder(&state, &headers, &org, Right::Export, EXPORT).await?
     };

@@ -93,6 +93,7 @@ pub async fn ensure_indexes(db: &Database) -> Result<(), mongodb::error::Error> 
     crate::storage::ensure_indexes(db).await?;
     crate::installs::ensure_indexes(db).await?;
     crate::facts::ensure_indexes(db).await?;
+    crate::readings::ensure_indexes(db).await?;
     crate::link_clicks::ensure_indexes(db).await?;
     coll(db, crate::history::VERSIONS)
         .create_index(index(doc! { "orgId": 1, "version": 1 }, true))

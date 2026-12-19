@@ -44,6 +44,7 @@ mod portals;
 mod preflight;
 mod probe;
 mod ratelimit;
+mod readings;
 #[cfg(test)]
 mod report_tests;
 mod reports;
@@ -158,6 +159,7 @@ impl Extension for Tech {
             if ev.kind == portal_engine::setup::SNAPSHOT_REQUEST {
                 modes::tell(records, true).await.map_err(|e| e.message)?;
             }
+            readings::on_event(records, ev).await?;
             limits::on_event(records, ev).await.map_err(|e| e.message)?;
             Ok(())
         })
@@ -209,7 +211,15 @@ impl Extension for Tech {
             }),
             Schedule::every("tech.server", server::EVERY, move |records| {
                 let machine = machine.clone();
-                async move { server::keep(&records, &machine).await }
+                async move { readings::keep(&records, &machine).await }
+            }),
+            Schedule::every(
+                "tech.portal-answers",
+                readings::PORTALS_EVERY,
+                |records| async move { readings::ask_portals(&records).await },
+            ),
+            Schedule::every("tech.readings", readings::EVERY, |records| async move {
+                readings::look(&records).await
             }),
             Schedule::every("tech.upkeep", day, move |records| {
                 let net = lists.clone();

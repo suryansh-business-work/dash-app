@@ -7,20 +7,20 @@ use crate::{jobs, storage};
 
 const REASON: &str = "The old website is gone";
 
-fn root() -> String {
+pub fn root() -> String {
     sso("root@dashapp.cloud", true)
 }
 
 impl World {
     /// Another organization with its own owner.
-    async fn globex(&self) -> String {
+    pub async fn globex(&self) -> String {
         self.h.send(org_event("globex", 1, "Globex")).await;
         let gina = member_event("globex", "gina@globex.com", "owner", &["analytics"], 1);
         self.h.send(gina).await;
         sso("gina@globex.com", false)
     }
 
-    async fn as_globex(
+    pub async fn as_globex(
         &self,
         who: &str,
         method: Method,
@@ -31,7 +31,7 @@ impl World {
         self.h.call(method, &path, body, Some(who)).await
     }
 
-    async fn readers(&self, area: &str, rule: Value) -> (StatusCode, Value) {
+    pub async fn readers(&self, area: &str, rule: Value) -> (StatusCode, Value) {
         let path = format!("/analytics/readers/{area}");
         self.call(&self.owner, Method::PUT, &path, Some(rule)).await
     }

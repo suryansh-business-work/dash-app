@@ -5,7 +5,7 @@
 use crate::business::{Board, Breakdown, Line, Slice, Table, Tile, Trend};
 use crate::facts::{self, Fact};
 use crate::period::{Window, day_key, series_from_days};
-use crate::{dept_money, dept_people, installs, link_clicks};
+use crate::{dept_buyers, dept_money, dept_people, dept_reach, installs, link_clicks};
 use mongodb::Database;
 use std::collections::{BTreeMap, HashMap};
 
@@ -29,13 +29,31 @@ const fn of(
     }
 }
 
-pub const DEPARTMENTS: [Department; 8] = [
+pub const DEPARTMENTS: [Department; 13] = [
     of("payments", &["finance"], &[facts::PAYMENTS, facts::RETRIES]),
     of(
         "payouts",
         &["finance"],
         &[facts::PAYOUTS, facts::WITHDRAWALS],
     ),
+    of(
+        "money",
+        &["finance"],
+        &[
+            facts::PAYMENTS,
+            facts::REFUNDS,
+            facts::PAYOUTS,
+            facts::WITHDRAWALS,
+        ],
+    ),
+    of("customers", &["ecomm"], &[facts::CUSTOMERS]),
+    of("messages", &["communications"], &[facts::MESSAGES]),
+    of(
+        "campaigns",
+        &["marketing"],
+        &[facts::CAMPAIGNS, facts::RECIPIENTS],
+    ),
+    of("content", &["marketing"], &[facts::CONTENT, facts::POSTS]),
     of("support", &["support"], &[facts::TICKETS]),
     of("people", &["hr"], &[facts::EMPLOYEES]),
     of("staff", &["hr"], &[facts::STAFF_TARGETS]),
@@ -70,7 +88,7 @@ pub async fn since(
 }
 
 /// Empties what is not known: everything before anything was heard, and a compared period that was not heard whole.
-fn known(tiles: &mut [Tile], since: Option<i64>, w: &Window) {
+pub fn known(tiles: &mut [Tile], since: Option<i64>, w: &Window) {
     for t in tiles {
         if since.is_none() {
             t.value = None;
@@ -92,6 +110,11 @@ pub async fn load(
         "payments" => dept_money::payments(db, org, w).await?,
         "payouts" => dept_money::payouts(db, org, w, now).await?,
         "links" => dept_money::links(db, org, w).await?,
+        "money" => dept_buyers::money(db, org, w).await?,
+        "customers" => dept_buyers::customers(db, org, w, now).await?,
+        "messages" => dept_reach::messages(db, org, w).await?,
+        "campaigns" => dept_reach::campaigns(db, org, w).await?,
+        "content" => dept_reach::content(db, org, w).await?,
         "support" => dept_people::support(db, org, w, now).await?,
         "people" => dept_people::people(db, org, w).await?,
         "staff" => dept_people::staff(db, org, w, now).await?,
@@ -154,6 +177,11 @@ pub async fn made(
 
 pub fn count<T>(list: &[T], is: impl Fn(&T) -> bool) -> f64 {
     list.iter().filter(|x| is(x)).count() as f64
+}
+
+/// An amount to the cent: adding many up leaves dust behind.
+pub fn rounded(v: f64) -> f64 {
+    (v * 100.0).round() / 100.0
 }
 
 /// The average of what is known; None when nothing is.

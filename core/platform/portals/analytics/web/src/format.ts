@@ -55,6 +55,12 @@ export function when(iso: string | null | undefined): string {
   return Number.isNaN(date.getTime()) ? iso : new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'short' }).format(date);
 }
 
+/** "1 Dec 2026 – 14 Dec 2026": the days of a period whose end is the start of the day after. */
+export function daysOf({ from, to }: Readonly<{ from: string; to: string }>): string {
+  const day = (at: number) => new Intl.DateTimeFormat(undefined, { dateStyle: 'medium' }).format(new Date(at));
+  return `${day(Date.parse(from))} – ${day(Date.parse(to) - 1)}`;
+}
+
 const CHANNELS: Record<string, string> = { direct: 'Direct', search: 'Organic search', social: 'Social', email: 'Email', paid: 'Paid ads', messages: 'Messages', ai: 'AI assistants', referral: 'Other websites', campaign: 'Other campaigns' };
 
 const named = (type: 'region' | 'language', code: string) => new Intl.DisplayNames(undefined, { type }).of(code)!;

@@ -1,10 +1,13 @@
 import { mockApi } from '@dashapp/platform-ui/testing';
 import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import type { Heat, HeatmapAnswer } from './api.ts';
-import { API, show, window2 } from './fixtures.ts';
+import { API, savedFiles, show, window2 } from './fixtures.ts';
 import { Heatmaps } from './Heatmaps.tsx';
+
+const shots = vi.hoisted(() => ({ domToBlob: vi.fn() }));
+vi.mock('modern-screenshot', () => ({ domToBlob: shots.domToBlob }));
 
 const URL = `${API}/heatmap`;
 const heat = (over: Partial<Heat> = {}): Heat => ({
@@ -31,6 +34,18 @@ describe('Heatmaps', () => {
     expect(screen.getAllByRole('heading', { level: 1 })).toHaveLength(1);
     await choose('Page or screen', '/cart');
     await waitFor(() => expect(api.calls.at(-1)!.query.get('screen')).toBe('/cart'));
+  });
+
+  it('is saved as an image that says which page and days it is of', async () => {
+    shots.domToBlob.mockResolvedValue(new Blob(['png']));
+    const files = savedFiles();
+    mockApi({ [`GET ${URL}`]: answer() });
+    page();
+    await userEvent.click(await screen.findByRole('button', { name: 'Save as an image: Clicks' }));
+    await waitFor(() => expect(files).toHaveLength(1));
+    const drawn = shots.domToBlob.mock.calls[0]![0] as HTMLElement;
+    expect(drawn).toHaveTextContent(/^\/shop · .*2026 – .*2026/);
+    expect(drawn).toHaveTextContent('8');
   });
 
   it('lays the period before beside it, with the difference in points', async () => {

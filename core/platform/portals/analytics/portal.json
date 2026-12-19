@@ -343,6 +343,26 @@
             {
               "value": "links",
               "label": "Links and coupons"
+            },
+            {
+              "value": "money",
+              "label": "Where the money goes"
+            },
+            {
+              "value": "customers",
+              "label": "Customers"
+            },
+            {
+              "value": "messages",
+              "label": "Messages and costs"
+            },
+            {
+              "value": "campaigns",
+              "label": "Campaigns"
+            },
+            {
+              "value": "content",
+              "label": "Content"
             }
           ]
         },
@@ -1416,6 +1436,106 @@
               "label": "Coupons: given as discount"
             },
             {
+              "value": "money-received",
+              "label": "Money: received"
+            },
+            {
+              "value": "money-failed",
+              "label": "Money: failed"
+            },
+            {
+              "value": "money-refunded",
+              "label": "Money: refunded"
+            },
+            {
+              "value": "money-tax",
+              "label": "Money: tax"
+            },
+            {
+              "value": "money-fees",
+              "label": "Money: provider fees"
+            },
+            {
+              "value": "money-payouts",
+              "label": "Money: paid out"
+            },
+            {
+              "value": "money-left",
+              "label": "Money: left"
+            },
+            {
+              "value": "customers-new",
+              "label": "Customers: new"
+            },
+            {
+              "value": "customers-active",
+              "label": "Customers: active"
+            },
+            {
+              "value": "customers-complete",
+              "label": "Customers: complete profiles"
+            },
+            {
+              "value": "messages-sent",
+              "label": "Messages: went out"
+            },
+            {
+              "value": "messages-delivered",
+              "label": "Messages: delivered"
+            },
+            {
+              "value": "messages-read",
+              "label": "Messages: read"
+            },
+            {
+              "value": "messages-failed",
+              "label": "Messages: failed"
+            },
+            {
+              "value": "messages-cost",
+              "label": "Messages: cost"
+            },
+            {
+              "value": "messages-each",
+              "label": "Messages: cost of one"
+            },
+            {
+              "value": "campaigns-sent",
+              "label": "Campaigns: messages that went out"
+            },
+            {
+              "value": "campaigns-opened",
+              "label": "Campaigns: read"
+            },
+            {
+              "value": "campaigns-clicked",
+              "label": "Campaigns: clicked"
+            },
+            {
+              "value": "campaigns-failed",
+              "label": "Campaigns: failed"
+            },
+            {
+              "value": "campaigns-spend",
+              "label": "Campaigns: spent"
+            },
+            {
+              "value": "content-planned",
+              "label": "Content: planned"
+            },
+            {
+              "value": "content-published",
+              "label": "Content: published"
+            },
+            {
+              "value": "content-days",
+              "label": "Content: days to publish"
+            },
+            {
+              "value": "content-posts-failed",
+              "label": "Content: posts that failed"
+            },
+            {
               "value": "dashboard-figure",
               "label": "A figure of a dashboard of ours"
             }
@@ -1599,6 +1719,26 @@
             {
               "value": "links",
               "label": "Links and coupons"
+            },
+            {
+              "value": "money",
+              "label": "Where the money goes"
+            },
+            {
+              "value": "customers",
+              "label": "Customers"
+            },
+            {
+              "value": "messages",
+              "label": "Messages and costs"
+            },
+            {
+              "value": "campaigns",
+              "label": "Campaigns"
+            },
+            {
+              "value": "content",
+              "label": "Content"
             },
             {
               "value": "testing",
@@ -2384,6 +2524,36 @@
       "group": "Departments"
     },
     {
+      "id": "money",
+      "label": "Where the money goes",
+      "kind": "custom",
+      "group": "Departments"
+    },
+    {
+      "id": "customers",
+      "label": "Customers",
+      "kind": "custom",
+      "group": "Departments"
+    },
+    {
+      "id": "messages",
+      "label": "Messages and costs",
+      "kind": "custom",
+      "group": "Departments"
+    },
+    {
+      "id": "campaigns",
+      "label": "Campaigns",
+      "kind": "custom",
+      "group": "Departments"
+    },
+    {
+      "id": "content",
+      "label": "Content",
+      "kind": "custom",
+      "group": "Departments"
+    },
+    {
       "id": "team-targets",
       "label": "Team targets",
       "kind": "custom",
@@ -2401,6 +2571,41 @@
       "kind": "custom",
       "module": "test-runs",
       "group": "Testing",
+      "admin": true
+    },
+    {
+      "id": "server-use",
+      "label": "Server",
+      "kind": "custom",
+      "group": "Platform",
+      "admin": true
+    },
+    {
+      "id": "database-use",
+      "label": "Database",
+      "kind": "custom",
+      "group": "Platform",
+      "admin": true
+    },
+    {
+      "id": "answer-times",
+      "label": "Answer times",
+      "kind": "custom",
+      "group": "Platform",
+      "admin": true
+    },
+    {
+      "id": "background-jobs",
+      "label": "Background jobs",
+      "kind": "custom",
+      "group": "Platform",
+      "admin": true
+    },
+    {
+      "id": "server-keys",
+      "label": "Server keys",
+      "kind": "custom",
+      "group": "Platform",
       "admin": true
     },
     {

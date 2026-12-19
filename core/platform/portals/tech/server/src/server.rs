@@ -3,6 +3,7 @@
 //! kept every five minutes for a month, and plain rules turn it into advice. Nothing here belongs to an organization.
 
 use crate::clock::{DAY_MS, HOUR_MS, format, now_ms};
+use crate::readings;
 use crate::routes::platform;
 use axum::extract::{Path, Query, State};
 use axum::http::HeaderMap;
@@ -186,23 +187,39 @@ pub async fn ensure_indexes(db: &Database) -> mongodb::error::Result<()> {
     Ok(())
 }
 
-/// Keeps one reading; off a Linux machine there is none.
-pub async fn keep(records: &Records, machine: &Machine) -> Result<(), String> {
+/// A kept reading, as Analytics hears it.
+fn told(row: &Document) -> Value {
+    let at = row.get_datetime("at").map_or(0, |d| d.timestamp_millis());
+    let of = |key: &str| number(row, key);
+    let v = json!({ "cpu": of("cpu"), "memory": of("memory"), "disk": of("disk"), "load": of("load"), "up": of("up") });
+    readings::reading(at, v, Vec::new())
+}
+
+/// Every reading of the last month, the oldest first.
+pub async fn kept(db: &Database) -> mongodb::error::Result<Vec<Value>> {
+    let rows = samples(db).find(doc! {}).sort(doc! { "at": 1 }).await?;
+    let rows: Vec<Document> = rows.try_collect().await?;
+    Ok(rows.iter().map(told).collect())
+}
+
+/// Keeps one reading and gives it back; off a Linux machine there is none.
+pub async fn keep(records: &Records, machine: &Machine) -> Result<Option<Value>, String> {
     let Some(now) = look(&records.db, machine).await else {
-        return Ok(());
+        return Ok(None);
     };
     let slot = now_ms().div_euclid(EVERY_MS) * EVERY_MS;
     let load = now.load.first().copied().unwrap_or(0.0);
     let row = doc! {
         "_id": slot, "at": DateTime::from_millis(slot), "cpu": now.cpu, "memory": now.memory.percent(),
-        "disk": now.disk.map(Room::percent), "load": load,
+        "disk": now.disk.map(Room::percent), "load": load, "up": now.up_seconds,
     };
+    let said = told(&row);
     samples(&records.db)
         .replace_one(doc! { "_id": slot }, row)
         .upsert(true)
         .await
         .map_err(|e| e.to_string())?;
-    Ok(())
+    Ok(Some(said))
 }
 
 /// The middle and the highest of some readings.
@@ -387,6 +404,45 @@ async fn measured(db: Database, command: Document, name: String, keys: &Keys) ->
     row
 }
 
+/// What a database holds, by the names the page uses.
+const SIZES: Keys = [
+    ("collections", "parts"),
+    ("objects", "records"),
+    ("dataSize", "data"),
+    ("storageSize", "stored"),
+    ("indexSize", "indexes"),
+];
+
+/// The databases this portal's sign-in may see, each with its size.
+async fn sized(client: &Client, all: Vec<String>) -> Vec<Value> {
+    futures::stream::iter(all)
+        .map(|n| async move {
+            let one = client.database(&n);
+            measured(one, doc! { "dbStats": 1 }, n, &SIZES).await
+        })
+        .buffered(AT_ONCE)
+        .collect()
+        .await
+}
+
+/// The databases added up, how fast they answer and how full the disk is; then each of them.
+pub async fn sizes(db: &Database) -> (Value, Vec<Value>) {
+    let client = db.client();
+    let rows = sized(client, names(client, db.name()).await).await;
+    let sum = |key: &str| rows.iter().filter_map(|r| r[key].as_f64()).sum::<f64>();
+    let well = health(db).await;
+    let v = json!({
+        "data": sum("data"), "stored": sum("stored"), "indexes": sum("indexes"), "records": sum("records"),
+        "collections": sum("parts"), "databases": rows.len(), "ms": well["ms"], "answers": i64::from(well["answers"] == true),
+        "connections": well["connections"]["current"], "disk": disk(db).await.map(Room::percent),
+    });
+    let parts = rows
+        .into_iter()
+        .map(|r| json!({ "name": r["name"], "v": { "data": r["data"], "stored": r["stored"], "indexes": r["indexes"], "records": r["records"] } }))
+        .collect();
+    (v, parts)
+}
+
 async fn health(db: &Database) -> Value {
     let started = Instant::now();
     let answers = db.run_command(doc! { "ping": 1 }).await.is_ok();
@@ -428,21 +484,7 @@ async fn database(
     if !all.contains(&chosen) {
         return Err(ApiError::not_found("No such database."));
     }
-    const SIZES: Keys = [
-        ("collections", "parts"),
-        ("objects", "records"),
-        ("dataSize", "data"),
-        ("storageSize", "stored"),
-        ("indexSize", "indexes"),
-    ];
-    let databases: Vec<Value> = futures::stream::iter(all.clone())
-        .map(|n| async move {
-            let one = client.database(&n);
-            measured(one, doc! { "dbStats": 1 }, n, &SIZES).await
-        })
-        .buffered(AT_ONCE)
-        .collect()
-        .await;
+    let databases = sized(client, all).await;
     const PARTS: Keys = [
         ("count", "records"),
         ("size", "data"),
@@ -475,7 +517,7 @@ pub fn router(machine: Machine) -> Router<AppState> {
 }
 
 #[cfg(test)]
-mod tests {
+pub mod tests {
     use super::*;
     use crate::Tech;
     use crate::tests::world_of;
@@ -484,7 +526,7 @@ mod tests {
 
     static LOOKS: AtomicU32 = AtomicU32::new(0);
 
-    fn pretend(name: &str) -> Option<String> {
+    pub fn pretend(name: &str) -> Option<String> {
         let text = match name {
             "stat" => {
                 let n = LOOKS.fetch_add(1, Ordering::SeqCst);

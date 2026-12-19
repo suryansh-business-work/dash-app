@@ -126,8 +126,8 @@ struct PeopleArgs {
 #[derive(Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 struct BoardArgs {
-    /// product, growth, revenue, costs, installs, payments, payouts, support, people, staff, legal, forms, links or
-    /// tracker.
+    /// product, growth, revenue, costs, installs, payments, payouts, support, people, staff, legal, forms, links,
+    /// money, customers, messages, campaigns, content or tracker.
     dashboard: String,
     #[serde(default)]
     period: Span,
@@ -358,7 +358,7 @@ fn reports() -> Vec<McpTool> {
         ),
         McpTool::read(
             "get_business_dashboard",
-            "One dashboard's figures, trends and breakdowns against the compared period: product, growth (sign-up to repeat purchase), revenue, costs, installs (app downloads and first starts to sign-up), tracker (everybody's working time from the Time Tracker), and what the other portals told: payments (failures, reasons, retries), payouts, support (first reply, per agent), people (joiners and leavers), staff (targets per team), legal (acceptances per policy), forms (view to submit) and links (short links and coupons). `since` is when Analytics first heard of those records: nothing earlier is known.",
+            "One dashboard's figures, trends and breakdowns against the compared period: product, growth (sign-up to repeat purchase), revenue, costs, installs (app downloads and first starts to sign-up), tracker (everybody's working time from the Time Tracker), and what the other portals told: payments (failures, reasons, retries), payouts, support (first reply, per agent), people (joiners and leavers), staff (targets per team), legal (acceptances per policy), forms (view to submit), links (short links and coupons), money (what became of payments: tax, provider fees, refunds, payouts), customers (status, city, how complete their profile is), messages (cost per purpose and of one message), campaigns (read, failed and spent per channel) and content (from plan to published). `since` is when Analytics first heard of those records: nothing earlier is known.",
             |call: ToolCall, a: BoardArgs| async move {
                 // Test runs are the platform team's, as on the page.
                 if a.dashboard == "testing" {

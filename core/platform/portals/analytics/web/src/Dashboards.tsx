@@ -19,12 +19,23 @@ type Props = Readonly<{
   description: string;
   extra?: string;
   empty: string;
-  /** Its numbers are what other portals told: the page says since when. */
-  told?: boolean;
+  /** Its numbers are what other portals told: the page says since when. `platform`: about the platform itself, so there are no targets or notes of the organization. */
+  told?: 'records' | 'platform';
 }>;
 
+const told = {
+  records: {
+    since: (at: string) => `Counted since ${at}, when Analytics first heard of it. Nothing older is known, and a period is compared only with one that was counted whole.`,
+    nothing: 'Nothing was told yet. Numbers appear here as soon as something new is saved in that portal; what it held before is not known.',
+  },
+  platform: {
+    since: (at: string) => `Measured since ${at}. Nothing older is known, and a period is compared only with one that was measured whole. For the platform team only.`,
+    nothing: 'Nothing was measured yet. Numbers appear here within an hour after the Tech portal has started. For the platform team only.',
+  },
+};
+
 /** A business dashboard over a period, compared with the one before or last year's. */
-export function Dashboard({ title, area, description, extra = '', empty, told = false }: Props) {
+export function Dashboard({ title, area, description, extra = '', empty, told: by }: Props) {
   const { org } = usePortal();
   const { period, setPeriod, query } = usePeriod();
   const state = useApi<BoardAnswer>(`${analyticsApi(org.slug, `board/${area}`)}?${query}${extra}`);
@@ -43,10 +54,10 @@ export function Dashboard({ title, area, description, extra = '', empty, told = 
       <Loaded state={state}>
         {(d) => (
           <Stack spacing={2}>
-            {told && <Alert severity="info">{d.since ? `Counted since ${when(d.since)}, when Analytics first heard of it. Nothing older is known, and a period is compared only with one that was counted whole.` : 'Nothing was told yet. Numbers appear here as soon as something new is saved in that portal; what it held before is not known.'}</Alert>}
+            {by && <Alert severity="info">{d.since ? told[by].since(when(d.since)) : told[by].nothing}</Alert>}
             {d.board.tiles.every((t) => !t.value && !t.previous) && <Typography variant="body2" color="text.secondary">{empty}</Typography>}
-            <BoardFrames page={area} title={title} board={d.board} compare={d.window.compare} query={query} onTarget={state.reload} />
-            {area !== 'testing' && <PeriodNotes query={query} />}
+            <BoardFrames page={area} title={title} board={d.board} compare={d.window.compare} query={query} onTarget={by === 'platform' ? undefined : state.reload} />
+            {area !== 'testing' && by !== 'platform' && <PeriodNotes query={query} />}
           </Stack>
         )}
       </Loaded>

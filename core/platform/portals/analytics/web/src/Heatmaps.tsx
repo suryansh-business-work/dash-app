@@ -13,7 +13,7 @@ import Typography from '@mui/material/Typography';
 import { useDebounced } from '@dashapp/platform-ui';
 import { useState } from 'react';
 import { analyticsApi, type Heat, type HeatmapAnswer } from './api.ts';
-import { formatFigure } from './format.ts';
+import { daysOf, formatFigure } from './format.ts';
 import { WithImage } from './PageChart.tsx';
 import { PeriodBar, PLATFORMS, usePeriod } from './Period.tsx';
 import { grid, halves, Loaded } from './Shared.tsx';
@@ -59,7 +59,7 @@ const PLACES: Array<DataColumn<Place>> = [
   { field: 'share', header: 'Of all clicks', type: 'number', render: (p) => formatFigure(p.share, 'percent') },
 ];
 
-function Clicks({ title, heat, rows, columns, tableId }: Readonly<{ title: string; heat: Heat; rows: number; columns: number; tableId: string }>) {
+function Clicks({ title, about, heat, rows, columns, tableId }: Readonly<{ title: string; about: string; heat: Heat; rows: number; columns: number; tableId: string }>) {
   const most = heat.cells[0]?.clicks ?? 1;
   const spots = new Map(heat.cells.map((c) => [`${c.row}|${c.column}`, { text: c.clicks.toLocaleString(), about: `${placeOf(c)}: ${c.clicks} clicks (${c.share}%)`, strength: c.clicks / most }]));
   const places = heat.cells.map((c) => ({ key: `${c.row}|${c.column}`, place: placeOf(c), element: c.element, clicks: c.clicks, share: c.share }));
@@ -69,7 +69,7 @@ function Clicks({ title, heat, rows, columns, tableId }: Readonly<{ title: strin
       {top ? (
         <Stack spacing={1.5}>
           <Typography variant="body2">{`${heat.clicks.toLocaleString()} clicks. Most are in ${placeOf(top).toLowerCase()}${top.element && `, on “${top.element}”`}: ${top.share}%.`}</Typography>
-          <WithImage name={title}><PageGrid label={`${title}: where the page is clicked, from top to bottom. The table below has every figure.`} rows={rows} columns={columns} spots={spots} /></WithImage>
+          <WithImage name={title} about={about}><PageGrid label={`${title}: where the page is clicked, from top to bottom. The table below has every figure.`} rows={rows} columns={columns} spots={spots} /></WithImage>
           <DataTable<Place> tableId={tableId} ariaLabel={`${title} by place`} columns={PLACES} rows={places} getRowId={(p) => p.key} savedViews={false} searchPlaceholder="Find an element" />
         </Stack>
       ) : <Typography variant="body2" color="text.secondary">No clicks with a place here. The tracking script sends where a click was; apps send click_x and click_y, 0 to 100.</Typography>}
@@ -78,13 +78,13 @@ function Clicks({ title, heat, rows, columns, tableId }: Readonly<{ title: strin
 }
 
 /** How far down visits got, as bars with their figures; the other side's beside them. */
-function Depth({ heat, compared, beside }: Readonly<{ heat: Heat; compared: Heat | null; beside: string }>) {
+function Depth({ about, heat, compared, beside }: Readonly<{ about: string; heat: Heat; compared: Heat | null; beside: string }>) {
   const other = new Map(compared?.reach.map((r) => [r.depth, r]));
   const bar = (share: number, color: string) => <Box aria-hidden sx={{ height: 8, borderRadius: 1, width: `${share}%`, minWidth: 2, bgcolor: color }} />;
   return (
     <Card title="How far people scroll">
       {heat.visits === 0 ? <Typography variant="body2" color="text.secondary">Nothing is known about scrolling here. The tracking script sends it; apps send scroll_depth, 0 to 100, when a screen is left.</Typography> : (
-        <WithImage name="How far people scroll"><Table size="small" aria-label="How far people scroll">
+        <WithImage name="How far people scroll" about={about}><Table size="small" aria-label="How far people scroll">
           <TableHead>
             <TableRow><TableCell>Saw at least</TableCell><TableCell aria-hidden sx={{ width: '40%' }} /><TableCell align="right">Visits</TableCell>{compared && <TableCell align="right">{beside}</TableCell>}</TableRow>
           </TableHead>
@@ -114,7 +114,7 @@ const MOVED: Array<DataColumn<Moved>> = [
 ];
 
 /** Where the clicks' shares differ: + is clicked more on this side. */
-function Difference({ moved, rows, columns, beside }: Readonly<{ moved: NonNullable<HeatmapAnswer['difference']>; rows: number; columns: number; beside: string }>) {
+function Difference({ about, moved, rows, columns, beside }: Readonly<{ about: string; moved: NonNullable<HeatmapAnswer['difference']>; rows: number; columns: number; beside: string }>) {
   const most = Math.abs(moved[0]?.points ?? 1);
   const spots = new Map(moved.map((m) => [`${m.row}|${m.column}`, { text: pointsText(m.points), about: `${placeOf(m)}: ${pointsText(m.points)} points`, strength: m.points / most }]));
   return (
@@ -122,7 +122,7 @@ function Difference({ moved, rows, columns, beside }: Readonly<{ moved: NonNulla
       {moved.length === 0 ? <Typography variant="body2" color="text.secondary">Both sides are clicked in the same places.</Typography> : (
         <Stack spacing={1.5}>
           <Typography variant="body2">{`Each place’s share of the clicks, less its share under “${beside}”, in percentage points. + is clicked more here, − less.`}</Typography>
-          <WithImage name="Difference by place"><PageGrid label="Difference by place. The table below has every figure." rows={rows} columns={columns} spots={spots} /></WithImage>
+          <WithImage name="Difference by place" about={about}><PageGrid label="Difference by place. The table below has every figure." rows={rows} columns={columns} spots={spots} /></WithImage>
           <DataTable<Moved> tableId="analytics-heatmap-difference" ariaLabel="Difference by place" columns={MOVED} rows={moved.map((m) => ({ key: `${m.row}|${m.column}`, place: placeOf(m), points: m.points }))} getRowId={(m) => m.key} savedViews={false} />
         </Stack>
       )}
@@ -144,6 +144,7 @@ export function Heatmaps({ title }: Readonly<{ title: string }>) {
   const q = new URLSearchParams({ screen, by: asks, against });
   const state = useApi<HeatmapAnswer>(`${analyticsApi(org.slug, 'heatmap')}?${query}&${q.toString()}`);
   const beside = { '': '', before: 'The period before', platform: PLATFORMS.find(([key]) => key === platform)![1], version: `Version ${typed}` }[asks];
+  const about = (d: HeatmapAnswer, side = '') => [d.screen, daysOf(d.window), side].filter(Boolean).join(' · ');
   return (
     <Stack spacing={2}>
       <SectionHeader title={title} description="Where a page or screen is clicked and how far people scroll. The page is cut into 10 columns and 20 rows, from its top left." actions={<PeriodBar value={period} onChange={setPeriod} platforms compares={by === 'before'} />} />
@@ -170,13 +171,13 @@ export function Heatmaps({ title }: Readonly<{ title: string }>) {
               <Stat label="Average scroll" value={formatFigure(d.heat.averageDepth, 'percent')} hint={d.compared ? `${beside}: ${formatFigure(d.compared.averageDepth, 'percent')}` : 'Of the page, seen by a visit'} />
             </Box>
             <Box sx={halves}>
-              <Clicks title={d.compared ? 'This period and filter' : 'Clicks'} heat={d.heat} rows={d.rows} columns={d.columns} tableId="analytics-heatmap" />
-              {d.compared ? <Clicks title={beside} heat={d.compared} rows={d.rows} columns={d.columns} tableId="analytics-heatmap-beside" /> : <Depth heat={d.heat} compared={null} beside="" />}
+              <Clicks title={d.compared ? 'This period and filter' : 'Clicks'} about={about(d)} heat={d.heat} rows={d.rows} columns={d.columns} tableId="analytics-heatmap" />
+              {d.compared ? <Clicks title={beside} about={about(d, `beside it: ${beside}`)} heat={d.compared} rows={d.rows} columns={d.columns} tableId="analytics-heatmap-beside" /> : <Depth about={about(d)} heat={d.heat} compared={null} beside="" />}
             </Box>
             {d.compared && (
               <Box sx={halves}>
-                <Difference moved={d.difference!} rows={d.rows} columns={d.columns} beside={beside} />
-                <Depth heat={d.heat} compared={d.compared} beside={beside} />
+                <Difference about={about(d, beside)} moved={d.difference!} rows={d.rows} columns={d.columns} beside={beside} />
+                <Depth about={about(d, beside)} heat={d.heat} compared={d.compared} beside={beside} />
               </Box>
             )}
           </Stack>
