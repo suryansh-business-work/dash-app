@@ -178,7 +178,12 @@ async fn new_key(records: &Records, org: &str) -> ApiResult<String> {
 }
 
 /// The customer a public call speaks for, once the signature matches.
-async fn customer(records: &Records, org: &str, email: &str, signature: &str) -> ApiResult<String> {
+pub async fn customer(
+    records: &Records,
+    org: &str,
+    email: &str,
+    signature: &str,
+) -> ApiResult<String> {
     let email = email_key(email);
     let expected = person_signature(&app_key(records, org).await?, &email);
     let same = expected.len() == signature.len()
@@ -197,7 +202,7 @@ async fn customer(records: &Records, org: &str, email: &str, signature: &str) ->
 }
 
 /// Limits public calls, and refuses organizations that do not exist.
-async fn allowed(st: &AppState, h: &HeaderMap, org: &str) -> ApiResult<()> {
+pub async fn allowed(st: &AppState, h: &HeaderMap, org: &str) -> ApiResult<()> {
     st.limiter
         .check("marketing-engagement", client_ip(h).as_deref(), org, LIMIT)?;
     let known = st

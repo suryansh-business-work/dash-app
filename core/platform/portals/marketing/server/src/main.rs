@@ -25,6 +25,7 @@ mod click_news;
 mod common;
 mod competitors;
 mod contacts;
+mod contests;
 mod conversions;
 mod coupons;
 mod drafts;
@@ -213,7 +214,11 @@ pub async fn ensure_indexes(db: &mongodb::Database) -> Result<(), mongodb::error
             ],
         ),
     ];
-    for (coll, keys) in plan.into_iter().chain(social::indexes()) {
+    for (coll, keys) in plan
+        .into_iter()
+        .chain(social::indexes())
+        .chain(contests::indexes())
+    {
         db.collection::<Document>(coll)
             .create_indexes(keys.into_iter().map(index))
             .await?;
@@ -306,6 +311,7 @@ impl Extension for Marketing {
         bindings.extend(whatsapp::bindings());
         bindings.extend(conversions::bindings());
         bindings.extend(social::bindings());
+        bindings.extend(contests::bindings());
         bindings
     }
 
@@ -347,6 +353,7 @@ impl Extension for Marketing {
         tools.extend(mcp_planner::tools());
         tools.extend(competitors::tools());
         tools.extend(website::tools());
+        tools.extend(contests::tools());
         tools.extend(journeys::tools());
         tools.extend(alerts::tools());
         tools.extend(whatsapp::tools());
@@ -446,6 +453,9 @@ impl Extension for Marketing {
             conversions::on_event(records, ev)
                 .await
                 .map_err(|e| e.message)?;
+            contests::on_event(records, ev)
+                .await
+                .map_err(|e| e.message)?;
             if ev.kind.starts_with("communications.messages.") {
                 campaign_engine::on_message(records, ev)
                     .await
@@ -470,6 +480,7 @@ impl Extension for Marketing {
             .merge(followups::router())
             .merge(competitors::router())
             .merge(website::router())
+            .merge(contests::router())
             .merge(journeys::router())
             .merge(alerts::router())
             .merge(whatsapp::router())
@@ -496,6 +507,7 @@ impl Extension for Marketing {
         api_public::public_router()
             .merge(engagement::public_router())
             .merge(website::public_router())
+            .merge(contests::public_router())
             .merge(journeys::public_router())
     }
 }

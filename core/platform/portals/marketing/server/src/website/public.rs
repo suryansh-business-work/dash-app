@@ -347,7 +347,9 @@ async fn form(
         variant: &lead.variant.clone(),
         page: &lead.page.clone(),
     };
-    let contact = contact_of(records, &org, &lead).await?;
+    let note = format!("From the website campaign “{}”.", lead.campaign_name);
+    let person = [&lead.name, &lead.email, &lead.phone].map(String::as_str);
+    let contact = contact_of(records, &org, person, &note).await?;
     let row = store::add(records, &org, Lead { contact, ..lead }, WHO).await?;
     tell(records, &row, "created").await?;
     tally(records, &at, "submit").await?;
@@ -355,26 +357,26 @@ async fn form(
 }
 
 /// The contact with this email, made when there is none. One who opted out of marketing mail stays so.
-async fn contact_of(records: &Records, org: &str, lead: &Lead) -> ApiResult<String> {
+pub async fn contact_of(
+    records: &Records,
+    org: &str,
+    [name, email, phone]: [&str; 3],
+    note: &str,
+) -> ApiResult<String> {
     let mut values = Map::new();
-    values.insert("email".into(), json!(lead.email));
+    values.insert("email".into(), json!(email));
     if let Some(c) = records.all(org, "contacts", &values).await?.first() {
         return Ok(c.id.clone());
     }
-    let name = if lead.name.is_empty() {
-        &lead.email
-    } else {
-        &lead.name
-    };
-    let note = format!("From the website campaign “{}”.", lead.campaign_name);
-    for (k, v) in [("name", name.as_str()), ("stage", "new"), ("notes", &note)] {
+    let name = if name.is_empty() { email } else { name };
+    for (k, v) in [("name", name), ("stage", "new"), ("notes", note)] {
         values.insert(k.into(), json!(v));
     }
     let by = Actor::person(WHO);
     let mut full = values.clone();
     full.insert("origin".into(), json!("website"));
-    if !lead.phone.is_empty() {
-        full.insert("phone".into(), json!(lead.phone));
+    if !phone.is_empty() {
+        full.insert("phone".into(), json!(phone));
     }
     if let Ok(c) = records.create(org, "contacts", &full, None, &by).await {
         return Ok(c.id);

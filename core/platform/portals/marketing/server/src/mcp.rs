@@ -386,7 +386,7 @@ fn writes() -> Vec<McpTool> {
         .confirmed(),
         McpTool::write(
             "decide_approval",
-            "Approves, rejects or asks for changes to a social post, campaign, website campaign or answer of the social inbox. Approving a campaign launches it, a website campaign goes on the website, an answer is sent, a post is scheduled or published.",
+            "Approves, rejects or asks for changes to a social post, campaign, website campaign, contest, contest winners or answer of the social inbox. Approving a campaign launches it, a website campaign goes on the website, a contest opens, winners are published, an answer is sent, a post is scheduled or published.",
             |c: ToolCall, a: DecideArgs| async move {
                 crate::api_social::settle(&c.state.records, &c.org, &c.state.cfg.public_origin, &a.approval_id, &a.decision, &a.note, &c.actor.email).await
             },

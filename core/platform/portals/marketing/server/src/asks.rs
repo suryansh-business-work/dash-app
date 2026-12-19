@@ -1,10 +1,11 @@
 //! What waits for the yes of an owner or admin: one request in the approval queue for each, whoever asks and whatever
-//! it is about. Posts and campaigns do their own part in `api_social::settle`; answers of the social inbox and website
-//! campaigns do theirs through here.
+//! it is about. Posts and campaigns do their own part in `api_social::settle`; answers of the social inbox, website
+//! campaigns and contests do theirs through here.
 
 use crate::common::{
     Viewer, address, conflict, fields, keep_settings, live, manager, refuse, save, settings, viewer,
 };
+use crate::contests;
 use crate::util::{instant, now_ms, text};
 use axum::extract::{Path, State};
 use axum::http::HeaderMap;
@@ -101,7 +102,7 @@ pub fn said(status: &str, note: &str, by: &str) -> Map<String, Value> {
     ])
 }
 
-/// What the decision does to an answer or a website campaign; an error leaves the request open and says why.
+/// What the decision does to an answer, a website campaign or a contest; an error leaves the request open and says why.
 pub async fn carry_out(
     records: &Records,
     org: &str,
@@ -115,6 +116,15 @@ pub async fn carry_out(
         Some(WEBSITE) => {
             let id = text(&a.values, "work").unwrap_or_default();
             crate::website::decided(records, org, &id, decision, by).await
+        }
+        Some(contests::START) => {
+            let id = text(&a.values, "work").unwrap_or_default();
+            contests::decided(records, org, &id, decision, by).await
+        }
+        Some(contests::RESULT) => {
+            let get = |k: &str| text(&a.values, k).unwrap_or_default();
+            contests::result_decided(records, org, &get("work"), decision, &get("details"), by)
+                .await
         }
         _ => Ok(Value::Null),
     }
