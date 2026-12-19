@@ -3,6 +3,7 @@
 //! window title and never holds a screenshot.
 
 use crate::billing::{self, Bill, Earned, in_hours};
+use crate::breaks::Breaks;
 use crate::hours::{self, Line, Sheet, Total};
 use crate::people::{self, Grant, Viewer};
 use crate::settings::{self, Settings};
@@ -70,6 +71,10 @@ fn parts(sums: BTreeMap<String, (String, i64)>, most: usize) -> Vec<Part> {
 fn together(day: &str, lines: &[&Line]) -> Line {
     let sum = |of: fn(&Line) -> i64| lines.iter().map(|l| of(l)).sum::<i64>();
     let (active, idle) = (sum(|l| l.active_ms), sum(|l| l.idle_ms));
+    let mut breaks = Breaks::default();
+    for l in lines {
+        breaks += l.breaks;
+    }
     Line {
         day: day.to_owned(),
         status: "",
@@ -80,6 +85,7 @@ fn together(day: &str, lines: &[&Line]) -> Line {
         idle_ms: idle,
         activity: hours::activity(active, idle),
         name: None,
+        breaks,
     }
 }
 
@@ -154,6 +160,7 @@ fn add<'a>(totals: impl Iterator<Item = &'a Total>) -> Total {
         t.idle_ms += p.idle_ms;
         t.missing_ms += p.missing_ms;
         t.over_ms += p.over_ms;
+        t.breaks += p.breaks;
     }
     t.activity = hours::activity(t.active_ms, t.idle_ms);
     t
@@ -207,7 +214,7 @@ const fn remark(status: &str) -> &str {
 /// Every person and day on a row of their own, in hours.
 pub fn hours_sheet(r: &Report, excel: bool) -> ApiResult<Response> {
     let row = |p: &Person, l: &Line| {
-        vec![
+        let mut cells = vec![
             json!(p.name),
             json!(p.email),
             json!(l.day),
@@ -223,7 +230,9 @@ pub fn hours_sheet(r: &Report, excel: bool) -> ApiResult<Response> {
             })),
             json!(l.activity),
             json!(l.name.as_deref().unwrap_or(remark(l.status))),
-        ]
+        ];
+        cells.extend(l.breaks.named().map(|(_, ms)| json!(in_hours(ms))));
+        cells
     };
     let rows: Vec<Vec<Value>> = r
         .people
@@ -242,6 +251,10 @@ pub fn hours_sheet(r: &Report, excel: bool) -> ApiResult<Response> {
         "Missing",
         "Activity %",
         "Remark",
+        "Lunch",
+        "Break",
+        "In a meeting",
+        "Away",
     ];
     sheet(&format!("hours-{}-{}", r.from, r.to), excel, &head, &rows)
 }
@@ -409,6 +422,19 @@ fn print_hours(r: &Report, org: &str, pay: Option<&Earned>) -> Printed<Vec<u8>> 
     }
     part_table(&mut pdf, "By project", &r.projects, "No project")?;
     part_table(&mut pdf, "By app", &r.apps, "")?;
+    let part = |(name, ms): (&str, i64)| Part {
+        id: String::new(),
+        name: name.to_owned(),
+        ms,
+    };
+    let taken = r.total.breaks.named().into_iter().filter(|(_, ms)| *ms > 0);
+    let taken: Vec<Part> = taken.map(part).collect();
+    part_table(
+        &mut pdf,
+        "Breaks, meetings and time away: not counted as work",
+        &taken,
+        "",
+    )?;
     pdf.finish(&format!("{org}, Time Tracker"), "")
 }
 

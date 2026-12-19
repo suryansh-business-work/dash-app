@@ -1,7 +1,7 @@
 {
   "id": "website",
   "name": "Website",
-  "description": "Sites with pages, components and collections, the blog, newsroom and solutions, careers, and everything visitors send through the forms.",
+  "description": "Sites with pages, components and collections, the blog, newsroom and solutions, careers, gigs for freelancers, and everything visitors send through the forms.",
   "optionLists": [
     {
       "id": "post-categories", "name": "Blog categories",
@@ -414,6 +414,32 @@
       ]
     },
     {
+      "id": "gigs",
+      "name": "Gigs",
+      "singular": "Gig",
+      "description": "Short pieces of work for freelancers: what, when, where, the budget and how many people. The team posts them, and partners can ask for theirs.",
+      "titleField": "title", "boardField": "status", "writes": "extension",
+      "defaultSort": { "field": "createdAt", "dir": "desc" },
+      "fields": [
+        { "key": "title", "label": "Title", "type": "text", "required": true, "list": true, "search": true },
+        { "key": "description", "label": "About the work", "type": "longtext", "search": true },
+        { "key": "category", "label": "Category", "type": "text", "required": true, "list": true },
+        { "key": "roles", "label": "Roles needed", "type": "tags", "list": true },
+        { "key": "workStart", "label": "First day of work", "type": "date", "list": true },
+        { "key": "workEnd", "label": "Last day of work", "type": "date" },
+        { "key": "city", "label": "City", "type": "text", "required": true, "list": true, "search": true },
+        { "key": "area", "label": "Area", "type": "text", "search": true },
+        { "key": "place", "label": "Place", "type": "text" },
+        { "key": "budget", "label": "Budget", "type": "currency", "currency": "INR", "list": true, "help": "Empty: to be discussed." },
+        { "key": "budgetPer", "label": "The budget is for", "type": "select", "defaultValue": "gig", "options": [{ "value": "gig", "label": "The whole gig" }, { "value": "day", "label": "A day" }, { "value": "hour", "label": "An hour" }] },
+        { "key": "openings", "label": "People needed", "type": "number", "list": true },
+        { "key": "status", "label": "Status", "type": "select", "required": true, "defaultValue": "open", "list": true, "filter": true, "options": [{ "value": "review", "label": "To review" }, { "value": "open", "label": "Open" }, { "value": "closed", "label": "Closed" }, { "value": "rejected", "label": "Not accepted" }] },
+        { "key": "reviewNote", "label": "Why it was not accepted", "type": "longtext" },
+        { "key": "postedBy", "label": "Posted by", "type": "select", "required": true, "defaultValue": "team", "filter": true, "options": [{ "value": "team", "label": "The team" }, { "value": "partner", "label": "A partner" }] },
+        { "key": "poster", "label": "Partner", "type": "text", "search": true }
+      ]
+    },
+    {
       "id": "career-settings",
       "name": "Careers settings",
       "singular": "Careers settings",
@@ -466,7 +492,7 @@
         { "key": "subject", "label": "Subject", "type": "text", "required": true, "list": true, "search": true },
         { "key": "email", "label": "Sent to", "type": "email", "required": true, "list": true, "search": true },
         { "key": "name", "label": "Name", "type": "text", "search": true },
-        { "key": "kind", "label": "Why", "type": "select", "required": true, "list": true, "filter": true, "options": [{ "value": "applicant", "label": "Application received" }, { "value": "application-status", "label": "Application news" }, { "value": "hr-alert", "label": "Tell HR" }, { "value": "auto-reply", "label": "Answer to a visitor" }, { "value": "form-alert", "label": "New message" }, { "value": "welcome", "label": "Newsletter welcome" }] },
+        { "key": "kind", "label": "Why", "type": "select", "required": true, "list": true, "filter": true, "options": [{ "value": "applicant", "label": "Application received" }, { "value": "application-status", "label": "Application news" }, { "value": "hr-alert", "label": "Tell HR" }, { "value": "gig-alert", "label": "Gig news" }, { "value": "auto-reply", "label": "Answer to a visitor" }, { "value": "form-alert", "label": "New message" }, { "value": "welcome", "label": "Newsletter welcome" }] },
         { "key": "category", "label": "Type of email", "type": "select", "required": true, "defaultValue": "transactional", "options": [{ "value": "transactional", "label": "Transactional" }, { "value": "marketing", "label": "Marketing" }, { "value": "internal", "label": "Internal" }] },
         { "key": "message", "label": "Text", "type": "longtext", "maxLength": 100000, "private": true, "help": "Cleared once the email is sent: it can hold a personal link." },
         { "key": "status", "label": "Status", "type": "select", "required": true, "defaultValue": "queued", "list": true, "filter": true, "options": [{ "value": "queued", "label": "On its way" }, { "value": "sent", "label": "Sent" }, { "value": "failed", "label": "Not sent" }] },
@@ -538,6 +564,8 @@
     { "id": "new-submissions", "label": "New submissions", "module": "submissions", "kind": "count", "where": [{ "field": "status", "op": "eq", "value": "new" }], "format": "number", "hint": "Form submissions nobody has picked up", "featured": true },
     { "id": "open-jobs", "label": "Open jobs", "module": "jobs", "kind": "count", "where": [{ "field": "published", "op": "eq", "value": true }, { "field": "applicationsClosed", "op": "ne", "value": true }], "format": "number", "hint": "Job posts on the website taking applications", "featured": true },
     { "id": "new-applications", "label": "New applications", "module": "applications", "kind": "count", "where": [{ "field": "status", "op": "eq", "value": "new" }], "format": "number", "hint": "Applications nobody has looked at", "featured": true },
+    { "id": "open-gigs", "label": "Open gigs", "module": "gigs", "kind": "count", "where": [{ "field": "status", "op": "eq", "value": "open" }], "format": "number", "hint": "Short work that takes freelancers now" },
+    { "id": "gigs-to-review", "label": "Gigs to review", "module": "gigs", "kind": "count", "where": [{ "field": "status", "op": "eq", "value": "review" }], "format": "number", "hint": "Posts of partners that wait for a decision" },
     { "id": "active-subscribers", "label": "Newsletter subscribers", "module": "subscribers", "kind": "count", "where": [{ "field": "status", "op": "eq", "value": "subscribed" }], "format": "number", "hint": "People still subscribed", "featured": true },
     { "id": "published-pages", "label": "Live pages", "module": "pages", "kind": "count", "where": [{ "field": "status", "op": "eq", "value": "published" }], "format": "number", "hint": "Published pages across every site" },
     { "id": "published-posts", "label": "Published posts", "module": "posts", "kind": "count", "where": [{ "field": "status", "op": "eq", "value": "published" }], "format": "number", "hint": "Blog posts that are live" },
@@ -575,6 +603,9 @@
     { "id": "careers", "label": "Job posts", "kind": "custom", "module": "jobs", "group": "Careers" },
     { "id": "applications", "label": "Applications", "kind": "custom", "module": "applications", "group": "Careers" },
     { "id": "career-settings", "label": "Settings", "kind": "custom", "module": "career-settings", "group": "Careers" },
+    { "id": "gigs", "label": "Gigs", "kind": "custom", "module": "gigs", "group": "Gigs" },
+    { "id": "freelancers", "label": "Freelancers", "kind": "custom", "module": "gigs", "group": "Gigs" },
+    { "id": "gig-settings", "label": "Gig settings", "kind": "custom", "module": "gigs", "group": "Gigs" },
     { "id": "submissions", "label": "Contact submissions", "kind": "custom", "module": "submissions", "group": "Audience" },
     { "id": "newsletter", "label": "Newsletter", "kind": "custom", "module": "subscribers", "group": "Audience" },
     { "id": "form-settings", "label": "Form settings", "kind": "custom", "module": "form-settings", "group": "Audience" },

@@ -5,7 +5,7 @@ use crate::settings::{Settings, week_days};
 use crate::store::{
     ACCESS, DEVICES, SESSIONS, all, coll, flag, int, key, now, opt_int, text, texts,
 };
-use crate::{mail, zone};
+use crate::{breaks, mail, zone};
 use axum::http::HeaderMap;
 use mongodb::bson::{Bson, Document, doc};
 use portal_engine::auth::User;
@@ -346,6 +346,7 @@ pub async fn end(records: &Records, org: &str, email: &str) -> ApiResult<()> {
     coll(&records.db, ACCESS)
         .update_one(doc! { "_id": key(org, email, ""), "active": true }, set)
         .await?;
+    breaks::end(records, doc! { "org": org, "email": email }).await?;
     end_sessions(
         records,
         doc! { "org": org, "email": email },
@@ -458,10 +459,9 @@ pub async fn set_presence(
     coll(&records.db, ACCESS)
         .update_one(doc! { "_id": key(org, email, "") }, set)
         .await?;
-    Ok(find(records, org, email)
-        .await?
-        .unwrap_or_default()
-        .presence())
+    let g = find(records, org, email).await?.unwrap_or_default();
+    breaks::change(records, org, &g, state).await?;
+    Ok(g.presence())
 }
 
 /// The people who hear about somebody's time: their manager, or the owners and admins without one.

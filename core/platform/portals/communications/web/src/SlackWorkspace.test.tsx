@@ -14,6 +14,7 @@ const routes = (channels: unknown[] = [support, ops]) => ({
   [`GET ${M}/slack-channels`]: page(channels),
   [`GET ${API}/logs/slack-messages`]: page([refused, posted]),
   [`GET ${API}/slack/summary`]: summary,
+  [`GET ${API}/slack/workspace`]: { team: '', bot: '', permissions: [], readAt: null, error: '', more: false },
 });
 const open = () => renderPage(<SlackWorkspace title="Slack workspace" />, { definition, session: member });
 
@@ -52,7 +53,7 @@ describe('Slack workspace', () => {
     const made = record({ name: 'alerts', active: true }, { id: 'c3' });
     const api = mockApi({ ...routes([]), [`POST ${M}/slack-channels`]: made });
     open();
-    expect(await screen.findByText('No channels yet. Add the channels the bot has been invited to.')).toBeInTheDocument();
+    expect(await screen.findByText('No channels yet. Refresh from Slack, or add the channels the bot has been invited to.')).toBeInTheDocument();
     await userEvent.click(screen.getByRole('button', { name: 'Add channel' }));
     const dialog = screen.getByRole('dialog');
     await userEvent.type(within(dialog).getByLabelText(/Channel name/), '#Big Alerts');

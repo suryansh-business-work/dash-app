@@ -10,16 +10,22 @@ import { approvalRulesPath, approvalsSummaryPath, decide, saveApprovalRules, str
 import { choices, Empty, Loading, Problem, Status, useModule, useRun } from './common.tsx';
 import { approvalRulesSchema, decisionSchema } from './schemas.ts';
 
-const KINDS: Record<string, string> = { post: 'Post', campaign: 'Campaign', reply: 'Inbox answer', 'web-campaign': 'Website campaign', content: 'Content', banner: 'Banner', coupon: 'Coupon', other: 'Other' };
+const KINDS: Record<string, string> = { post: 'Post', campaign: 'Campaign', reply: 'Inbox answer', 'web-campaign': 'Website campaign', contest: 'Contest', 'contest-result': 'Winners', content: 'Content', banner: 'Banner', coupon: 'Coupon', other: 'Other' };
 /** What a yes does. */
 const DOES: Record<string, string> = {
   campaign: 'Approving launches the campaign.', reply: 'Approving sends the answer.', 'web-campaign': 'Approving puts it on the website.',
+  contest: 'Approving opens the contest on its day.', 'contest-result': 'Approving publishes the winners for everybody.',
 };
 
 /** Where one can look at what a request is about: [button, section, the record in the address]. */
 function about(v: PortalRecord['values']): [string, string, string] | null {
   if (str(v.campaign)) return ['Open the campaign', 'campaigns', `?campaign=${str(v.campaign)}`];
   if (v.kind === 'web-campaign') return ['Open the website campaign', 'website', `?web=${str(v.work)}`];
+  if (v.kind === 'contest') return ['Open the contest', 'contests', `?contest=${str(v.work)}`];
+  if (v.kind === 'contest-result') {
+    const [what, id, period] = str(v.work).split(':');
+    return what === 'contest' ? ['Open the contest', 'contests', `?contest=${id}`] : ['Open the leaderboard', 'points', `?board=${id}&period=${period}`];
+  }
   if (v.kind !== 'reply') return null;
   return str(v.work) ? ['Open the chat', 'chats', `?chat=${str(v.work)}`] : ['Open the inbox', 'inbox', ''];
 }
@@ -120,7 +126,7 @@ function RulesForm({ rules }: Readonly<{ rules: ApprovalRules }>) {
   return (
     <Card title="What needs a yes">
       <Form form={form} label="What needs a yes">
-        <Typography variant="body2">Members always ask before a campaign or a website campaign starts. Whether posts need it is in the settings of the posts.</Typography>
+        <Typography variant="body2">Members always ask before a campaign, a website campaign or a contest starts, and before winners are published. Whether posts need it is in the settings of the posts.</Typography>
         <FormSwitch name="replies" label="Members’ answers to comments and direct messages wait for an owner or admin" />
         <div><FormSubmit>Save</FormSubmit></div>
       </Form>

@@ -1,5 +1,5 @@
-//! What other portals copy of Legal. A portal that starts asks every portal to tell it again: HR and Employee then hear
-//! of the papers, requests and acceptances there were before them, as `legal.<module>.snapshot`. The id of such an
+//! What other portals copy of Legal. A portal that starts asks every portal to tell it again: HR, Employee and Tracker
+//! then hear of the papers, requests and acceptances there were before them, as `legal.<module>.snapshot`. The id of such an
 //! event names the record and its version, so a portal that heard it already skips it.
 //!
 //! [`PAPER`] carries one document or contract to the Employee portal, for the one person there who is asked to sign it.
@@ -43,6 +43,8 @@ pub async fn retell(records: &Records, ev: &Envelope) -> ApiResult<()> {
     let modules: &[&str] = match ev.source.as_str() {
         "hr" => &["documents", "contracts", "policies", REQUESTS],
         "employee" => &["policies", REQUESTS, "acceptances"],
+        // One of them can be what people agree to before their time is recorded.
+        "tracker" => &["policies"],
         _ => return Ok(()),
     };
     let mut people = People::default();

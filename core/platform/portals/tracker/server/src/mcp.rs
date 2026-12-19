@@ -59,6 +59,13 @@ args!(ClaimArgs {
     /// What was done, 3 to 500 characters.
     note: String,
 });
+args!(StatusArgs {
+    /// working, lunch, break, meeting or away.
+    state: String,
+    /// Such as "Back at 14:00", at most 140 characters.
+    #[serde(default)]
+    note: Option<String>,
+});
 args!(IdArgs {
     /// The claim's id.
     id: String,
@@ -151,6 +158,13 @@ async fn claim(c: ToolCall, a: ClaimArgs) -> ApiResult<Value> {
 async fn withdraw(c: ToolCall, a: IdArgs) -> ApiResult<Value> {
     let (v, g) = own(&c).await?;
     claims::withdraw(&c.state.records, &v.org, &g.email, &a.id).await
+}
+
+async fn set_status(c: ToolCall, a: StatusArgs) -> ApiResult<Value> {
+    let (v, g) = own(&c).await?;
+    let note = a.note.unwrap_or_default();
+    let now_is = people::set_presence(&c.state.records, &v.org, &g.email, &a.state, &note).await?;
+    Ok(json!({ "presence": now_is }))
 }
 
 async fn who_tracks(c: ToolCall, _: NoArgs) -> ApiResult<Value> {
@@ -251,6 +265,12 @@ pub fn tools() -> Vec<McpTool> {
             "claim_off_computer_time",
             "Claim time the signed-in person worked away from the computer. It counts once somebody approves it.",
             claim,
+        )
+        .for_members(),
+        McpTool::write(
+            "set_my_status",
+            "Say that the signed-in person works, is at lunch, on a break, in a meeting or away. Anything but working pauses the app.",
+            set_status,
         )
         .for_members(),
         McpTool::write("withdraw_my_claim", "Take back one's own claim that still waits for an answer.", withdraw).for_members(),

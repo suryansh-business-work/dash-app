@@ -11,7 +11,7 @@ export const deviceApi = (http: Http) => ({
   token: (pairId: string, codeVerifier: string) => http.post<TokenAnswer>('token', { pairId, codeVerifier }),
   heartbeat: (body: Heartbeat) => http.post<HeartbeatAnswer>('heartbeat', body),
   consent: () => http.get<ConsentText>('consent'),
-  answerConsent: (version: string, answer: ConsentReply) => http.post<{ accepted: boolean; acceptedAt: number | null }>('consent', { version, answer }),
+  answerConsent: (version: string, answer: ConsentReply, name: string) => http.post<{ accepted: boolean; acceptedAt: number | null }>('consent', { version, answer, ...(name && { name }) }),
   sync: (clientNow: number, sessions: Session[], intervals: Interval[]) => http.post<SyncAnswer>('sync', { clientNow, sessions, intervals }),
   shot: (clientNow: number, facts: ShotFacts) => http.post<ShotAnswer>('screenshots', { clientNow, ...facts }),
   shotPart: (id: string, part: number, bytes: Uint8Array) => http.postBytes<ShotAnswer>(`screenshots/${id}/parts/${part}`, bytes),

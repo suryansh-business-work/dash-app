@@ -8,7 +8,7 @@ use axum::body::{Body, to_bytes};
 use axum::http::{Method, StatusCode};
 use mongodb::bson::{Bson, DateTime, Document, doc};
 use portal_engine::events::Envelope;
-use portal_engine::testing::sso;
+use portal_engine::testing::{said, sso};
 use serde_json::{Value, json};
 
 const CODE: &str = "482913";
@@ -77,7 +77,7 @@ impl World {
                     .iter()
                     .filter(|d| !d.get_str("_id").is_ok_and(|i| i.starts_with("secret-")));
                 for d in seen {
-                    all.push_str(&d.to_string());
+                    all.push_str(&said(&json!(d)));
                 }
             }
         }
@@ -145,7 +145,7 @@ async fn nobody_reads_a_code_and_integrations_gets_it_once() {
     ] {
         let (s, r) = w.get(&path).await;
         assert_eq!(s, StatusCode::OK, "{path}: {r}");
-        seen.push_str(&r.to_string());
+        seen.push_str(&said(&r));
     }
     let path = format!("/api/o/{ORG}/m/messages/export?format=csv");
     let sheet =
@@ -155,7 +155,7 @@ async fn nobody_reads_a_code_and_integrations_gets_it_once() {
     let csv = to_bytes(sheet.into_body(), 1 << 20).await.unwrap();
     let csv = String::from_utf8_lossy(&csv).into_owned();
     assert!(csv.contains("asha@example.com"), "{csv}");
-    seen.push_str(&csv);
+    seen.push_str(&said(&json!(csv)));
     let mut mcp = w.h.mcp().await;
     for (tool, args) in [
         ("list_records", json!({ "org": ORG, "module": "messages" })),
@@ -173,7 +173,7 @@ async fn nobody_reads_a_code_and_integrations_gets_it_once() {
         ),
     ] {
         let r = mcp.call(tool, args).await.unwrap();
-        seen.push_str(&r.to_string());
+        seen.push_str(&said(&r));
     }
     assert!(!seen.contains(CODE), "{seen}");
     let (_, r) = w.get(&format!("/m/messages?q={CODE}")).await;
@@ -378,7 +378,7 @@ async fn a_payslip_of_hr_goes_out_once_with_its_file_and_nobody_reads_it_here() 
         "/logs/messages?f.channel=email".to_owned(),
         format!("/messages/{mid}/delivery"),
     ] {
-        seen.push_str(&w.get(&path).await.1.to_string());
+        seen.push_str(&said(&w.get(&path).await.1));
     }
     let mut mcp = w.h.mcp().await;
     for (tool, args) in [
@@ -391,7 +391,7 @@ async fn a_payslip_of_hr_goes_out_once_with_its_file_and_nobody_reads_it_here() 
             json!({ "org": ORG, "log": "messages" }),
         ),
     ] {
-        seen.push_str(&mcp.call(tool, args).await.unwrap().to_string());
+        seen.push_str(&said(&mcp.call(tool, args).await.unwrap()));
     }
     for hidden in ["4,711", "Payslip for June", "mail-files"] {
         assert!(!seen.contains(hidden), "{hidden} in {seen}");
@@ -508,7 +508,7 @@ async fn letters_of_tech_go_out_once_and_only_from_tech() {
     let by = |source: &str| all.iter().find(|m| m["source"] == source).unwrap();
     assert_eq!(by("tech.mails:t1")["values"]["category"], "authentication");
     assert_eq!(by("tech.mails:t4")["values"]["category"], "transactional");
-    let log = w.get("/logs/messages?f.channel=email").await.1.to_string();
+    let log = said(&w.get("/logs/messages?f.channel=email").await.1);
     for hidden in [CODE, "Payments: solved"] {
         assert!(!log.contains(hidden) && !w.stored().await.contains(hidden));
     }
@@ -521,6 +521,61 @@ async fn letters_of_tech_go_out_once_and_only_from_tech() {
         .collect();
     handed.retain(|b| b.contains(CODE));
     assert_eq!(handed.len(), 4, "Integrations gets each once, whole");
+    w.h.drop().await;
+}
+
+#[tokio::test]
+async fn letters_to_partners_and_contestants_go_out_once_and_only_for_their_portal() {
+    let (w, _, _) = world().await;
+    let mail = |kind: &str, category: &str| {
+        json!({ "status": "queued", "channel": "email", "kind": kind, "category": category,
+            "email": "asha@example.com", "subject": "Demo: your code", "body": BODY, "secret": true })
+    };
+    for _ in 0..2 {
+        let code = mail("code", "authentication");
+        w.hear_from("client.mails.created", "p1", code).await;
+        let news = mail("approved", "transactional");
+        w.hear_from("client.mails.created", "p2", news).await;
+        let entry = mail("code", "authentication");
+        w.hear_from("marketing.mails.created", "m1", entry).await;
+    }
+    // Another portal cannot write in its name, whatever the event says.
+    for source in ["crm", "website", "communications"] {
+        let data = json!({ "id": source, "title": "x", "values": mail("code", "authentication"), "changed": [], "source": null });
+        for letter in ["client.mails.created", "marketing.mails.created"] {
+            let forged = Envelope::new(letter, source, ORG, "a@events", 0, data.clone());
+            w.h.send(forged).await;
+        }
+    }
+    let all = w.messages().await;
+    assert_eq!(all.len(), 3);
+    for (source, category) in [
+        ("marketing.mails:m1", "authentication"),
+        ("client.mails:p1", "authentication"),
+        ("client.mails:p2", "transactional"),
+    ] {
+        let v = &all.iter().find(|m| m["source"] == source).unwrap()["values"];
+        assert_eq!(
+            json!([
+                v["recipient"],
+                v["category"],
+                v["status"],
+                v["secret"],
+                v["body"]
+            ]),
+            json!(["asha@example.com", category, "sending", true, null])
+        );
+    }
+    assert!(!w.stored().await.contains(CODE));
+    w.echo().await;
+    w.echo().await;
+    let handed = w.handed().await;
+    assert_eq!(handed.len(), 3, "Integrations gets each once, whole");
+    assert!(
+        handed
+            .iter()
+            .all(|e| e.data["values"]["body"].to_string().contains(CODE))
+    );
     w.h.drop().await;
 }
 
@@ -645,7 +700,7 @@ async fn a_hidden_text_waits_and_is_never_sent_twice() {
     let m = w.send_code("scheduled").await;
     let mid = id(&m);
     assert_eq!(m["values"]["subject"], "Private code or link");
-    assert!(!m.to_string().contains(CODE));
+    assert!(!said(&m).contains(CODE));
     // Saving the form as it is shown keeps the text; the mark cannot be taken off, nor the key be chosen.
     let mut values = m["values"].clone();
     values["recipient"] = json!("ravi@example.com");

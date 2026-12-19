@@ -6,7 +6,7 @@ import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { api, type Report, type Roster } from './api.ts';
 import { ProjectLog } from './ProjectLog.tsx';
-import { Files, Frame, hours, inHours, Loaded, percent, PeriodBar, PersonPick, type Range, rangeOf } from './common.tsx';
+import { BREAKS, Files, Frame, hours, inHours, Loaded, percent, PeriodBar, PersonPick, presenceText, type Range, rangeOf } from './common.tsx';
 import { Totals } from './MonthHours.tsx';
 
 type Person = Report['people'][number];
@@ -23,6 +23,9 @@ function PersonTable({ people, month }: Readonly<{ people: Person[]; month: stri
     { field: 'email', header: t('Email'), hidden: true },
     time('workedMs', t('Worked')), time('targetMs', t('Expected')), time('missingMs', t('Missing')), time('overMs', t('More')),
     time('offComputerMs', t('Away from the computer')), time('idleMs', t('Idle'), true),
+    ...BREAKS.map((state): DataColumn<Person> => ({
+      field: `total.breaks.${state}`, header: presenceText(state), type: 'number', align: 'right', hidden: true, render: (p) => hours(p.total.breaks[state]), exportValue: (p) => inHours(p.total.breaks[state]),
+    })),
     { field: 'total.activity', header: t('Activity'), type: 'number', align: 'right', render: (p) => percent(p.total.activity) },
   ];
   return (

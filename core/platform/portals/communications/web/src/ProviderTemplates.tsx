@@ -1,8 +1,8 @@
 /**
  * The WhatsApp templates as the provider has them, sent here by Integrations: the approval of each, why one was
- * refused, what it looks like, and a way to write a message with an approved one.
+ * refused, what it looks like, a way to write a message with an approved one, and deleting one at the provider.
  */
-import { Card, formatDateTime, SectionHeader, sectionPath, StatusChip, useApi, usePortal, type Tone } from '@dashapp/platform-ui';
+import { canManage, Card, errorMessage, formatDateTime, notifySuccess, SectionHeader, sectionPath, StatusChip, useApi, useConfirm, usePortal, type Tone } from '@dashapp/platform-ui';
 import Alert from '@mui/material/Alert';
 import Box from '@mui/material/Box';
 import Button from '@mui/material/Button';
@@ -15,6 +15,7 @@ import { useState } from 'react';
 import { Link as RouterLink } from 'react-router-dom';
 import { categoryLabel, count, Empty, Loading, Problem } from './common.tsx';
 import { cataloguePath, type Catalogue, type ProviderTemplate } from './deskApi.ts';
+import { deleteAtProvider } from './whatsappApi.ts';
 import { WhatsappBubble } from './WhatsappBubble.tsx';
 
 const STATUS: Array<[string, string, Tone]> = [
@@ -26,8 +27,25 @@ const STATUS: Array<[string, string, Tone]> = [
   ['other', 'Other', 'neutral'],
 ];
 
-function Template({ t }: Readonly<{ t: ProviderTemplate }>) {
-  const { org } = usePortal();
+function Template({ t, onDeleted }: Readonly<{ t: ProviderTemplate; onDeleted: () => void }>) {
+  const { org, session } = usePortal();
+  const confirm = useConfirm();
+  const [busy, setBusy] = useState(false);
+  const [problem, setProblem] = useState<string | null>(null);
+  const remove = async () => {
+    const message = 'It is deleted at WhatsApp, so no message can use it any more. WhatsApp may refuse the same name for some weeks.';
+    if (!(await confirm({ title: `Delete ${t.name} at the provider?`, message, destructive: true, confirmLabel: 'Delete' }))) return;
+    setBusy(true);
+    setProblem(null);
+    try {
+      await deleteAtProvider(org.slug, t.id);
+      notifySuccess(`${t.name} is deleted.`);
+      onDeleted();
+    } catch (e) {
+      setProblem(errorMessage(e));
+    }
+    setBusy(false);
+  };
   const [, label, tone] = STATUS.find(([id]) => id === t.status) ?? STATUS.at(-1)!;
   return (
     <Card title={t.name} action={<StatusChip label={label} tone={tone} />}>
@@ -40,11 +58,15 @@ function Template({ t }: Readonly<{ t: ProviderTemplate }>) {
         <Typography variant="caption" color="text.secondary">
           {t.variables.length ? `Needs ${t.variables.join(', ')}` : 'Needs no values'} · Changed {formatDateTime(t.updatedAt)}
         </Typography>
-        {t.status === 'approved' && (
-          <Button component={RouterLink} to={`${sectionPath(org.slug, 'compose')}?approved=${encodeURIComponent(t.id)}`} variant="outlined" sx={{ alignSelf: 'flex-start' }} aria-label={`Write with this: ${t.name}`}>
-            Write with this
-          </Button>
-        )}
+        {problem && <Alert severity="error">{problem}</Alert>}
+        <Stack direction="row" sx={{ gap: 1, flexWrap: 'wrap' }}>
+          {t.status === 'approved' && (
+            <Button component={RouterLink} to={`${sectionPath(org.slug, 'compose')}?approved=${encodeURIComponent(t.id)}`} variant="outlined" aria-label={`Write with this: ${t.name}`}>
+              Write with this
+            </Button>
+          )}
+          {canManage(session, org) && <Button color="error" onClick={() => void remove()} disabled={busy} aria-label={`Delete: ${t.name}`}>Delete</Button>}
+        </Stack>
       </Stack>
     </Card>
   );
@@ -72,7 +94,7 @@ export function ProviderTemplates({ title }: Readonly<{ title: string }>) {
       )}
       {data && (
         <Box sx={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(min(100%, 320px), 1fr))', gap: 2, alignItems: 'start' }}>
-          {data.items.map((t) => <Template key={t.id} t={t} />)}
+          {data.items.map((t) => <Template key={t.id} t={t} onDeleted={reload} />)}
         </Box>
       )}
     </Stack>

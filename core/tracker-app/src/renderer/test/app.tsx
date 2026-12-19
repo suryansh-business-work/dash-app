@@ -11,14 +11,14 @@ import { App } from '../App.tsx';
 const { person, org, today, presence, mayRecord } = heartbeatOf();
 
 export const PROJECTS: Project[] = [
-  { id: 'p1', name: 'Website', code: 'WEB', client: 'Acme', color: '#4a1fb8', tasks: [{ id: 't1', title: 'Homepage' }, { id: 't2', title: 'Prices' }] },
+  { id: 'p1', name: 'Website', code: 'WEB', client: 'Acme', color: '#4a1fb8', tasks: [{ id: 't1', title: 'Homepage', mine: true }, { id: 't2', title: 'Prices', mine: false }] },
   { id: 'p2', name: 'Support', code: 'SUP', client: '', color: '#d10f49', tasks: [] },
 ];
 
 const base: Snapshot = {
   version: '1.0.0', platform: 'win32', now: START, keyStore: true, diskFull: false, phase: 'ready', look: null, pairing: null, signedOut: null,
   prefs: { theme: 'system', sound: true, openAtLogin: false, login: '', progress: 'bar', background: true, autoUpdate: true, opacity: 100 },
-  account: { person, org }, online: true, serverOffsetMs: 0, mayRecord, consent: null, settings: settingsOf(), today, presence, projects: PROJECTS,
+  account: { person, org }, online: true, serverOffsetMs: 0, mayRecord, consent: null, settings: settingsOf(), today, presence, projects: PROJECTS, defaultProject: null,
   recording: { state: 'stopped', pause: null, idle: false, startedAt: null, activeMs: 0, project: null, task: null, note: '', keys: 0, clicks: 0, lastShotAt: null },
   work: { project: null, task: null, note: '' }, waiting: { intervals: 0, screenshots: 0 }, lastSentAt: null, notices: [], unread: 0, permissions: [],
   update: { status: 'none', version: null, notes: '', required: false, progress: 0, inApp: false, checkedAt: null }, told: null, closing: false,

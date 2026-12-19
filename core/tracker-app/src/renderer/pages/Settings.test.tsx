@@ -80,7 +80,7 @@ describe('settings', () => {
     expect(sent('consent.answer')).toEqual([]);
     await press('Withdraw consent');
     await press('Withdraw consent');
-    expect(sent('consent.answer')).toEqual([{ version: 'c1', answer: 'withdraw' }]);
+    expect(sent('consent.answer')).toEqual([{ version: 'c1', answer: 'withdraw', name: '' }]);
     await press('Sign out');
     await press('Sign out');
     expect(sent('signOut')).toHaveLength(1);

@@ -123,7 +123,7 @@ export class Tracker {
       account: signedIn && { person: signedIn.person, org: signedIn.org },
       online: machine.online() && heart.reached,
       mayRecord: signedIn ? heart.may : SIGNED_OUT,
-      consent: heart.consent, projects: heart.projects, today: this.today, ...fromAnswer(answer),
+      consent: heart.consent, projects: heart.projects, defaultProject: heart.defaultProject, today: this.today, ...fromAnswer(answer),
       recording: this.#recording, work: this.work, waiting: this.#waiting(), lastSentAt: this.#desk?.sender.lastSentAt ?? null,
       permissions: this.#permissions, update: updater.state, told: this.#told, closing: this.closing,
     };
@@ -191,12 +191,13 @@ export class Tracker {
     this.checkPermissions();
   }
 
-  async signOut(): Promise<void> {
+  /** `reason` is for the sign-in page, when the person did not ask for this in so many words. */
+  async signOut(reason: string | null = null): Promise<void> {
     const { desk } = this;
     desk.recorder.stop('stopped');
     await desk.sendLast(LAST_SEND_MS);
     await this.api.signOut().catch((error: unknown) => this.#options.log('sign-out.not-told', { reason: reasonOf(error) }));
-    if (this.#desk) this.#leave(null);
+    if (this.#desk) this.#leave(reason, false);
   }
 
   /** Any call may find out that the sign-in ended. */
@@ -204,18 +205,18 @@ export class Tracker {
     if (!this.#desk) return;
     const recorded = this.busy;
     const reason = error.message || t('error.signedOut');
-    this.#leave(reason);
+    this.#leave(reason, true);
     if (recorded) this.#tell('told.signedOut', reason);
   }
 
-  #leave(reason: string | null): void {
+  #leave(reason: string | null, byServer: boolean): void {
     this.#desk?.leave();
     this.#desk = null;
     this.#account.forget();
     this.heart.clear();
     this.#signedOut = reason;
     this.closing = false;
-    this.#options.log('signed-out', { byServer: reason !== null });
+    this.#options.log('signed-out', { byServer });
     this.#options.onState();
   }
 
@@ -256,14 +257,18 @@ export class Tracker {
     if (update.available && (update.version !== state.version || update.required !== state.required)) this.updater.soon();
   }
 
-  async answerConsent(version: string, answer: ConsentReply): Promise<void> {
+  /** Who does not agree is signed out: there is nothing to do here without a yes. */
+  async answerConsent(version: string, answer: ConsentReply, name: string): Promise<void> {
     if (answer !== 'accept') this.desk.stop('other');
     try {
-      this.heart.setConsent(await this.api.answerConsent(version, answer));
+      this.heart.setConsent(await this.api.answerConsent(version, answer, name));
     } catch (error) {
       if (error instanceof ApiError && error.status === 409) await this.heart.loadConsent();
+      // The organization began to ask for names a moment ago: the next answer of the server says so.
+      if (error instanceof ApiError && error.status === 422) await this.heart.beat();
       throw error;
     }
+    if (answer === 'decline') return this.signOut(t('consent.declined'));
     await this.heart.beat();
   }
 

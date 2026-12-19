@@ -10,7 +10,7 @@ import { otpWindowSchema } from './schemas.ts';
 vi.mock('react-chartjs-2', () => import('./test/stubs.tsx'));
 
 const PATH = `${API}/otp/analytics`;
-const day = (date: string, total: number, verified: number) => ({ date, total, verified, token_verified: verified, retries: 1, sms: total, whatsapp: 0, email: 0, voice: 0 });
+const day = (date: string, total: number, verified: number) => ({ date, total, verified, token_verified: verified, failed: total - verified, expired: 0, retries: 1, sms: total, whatsapp: 0, email: 0, voice: 0 });
 const analytics = { days: [day('2026-12-12', 2, 1), day('2026-12-11', 1, 1)], total: day('total', 3, 2), verify_rate: 67 };
 
 describe('OTP analytics', () => {
@@ -22,6 +22,8 @@ describe('OTP analytics', () => {
     const rows = within(table).getAllByRole('row');
     expect(rows[1]).toHaveTextContent('2026-12-12');
     expect(rows.at(-1)).toHaveTextContent('Total');
+    expect(within(table).getByRole('columnheader', { name: 'Failed' })).toBeInTheDocument();
+    expect(screen.getByText('1 sent again')).toBeInTheDocument();
     const today = dates.todayKey();
     const q = api.to(`GET ${PATH}`)[0]!.query;
     expect([q.get('start'), q.get('end'), q.get('today')]).toEqual([dates.addDays(today, -6), today, today]);

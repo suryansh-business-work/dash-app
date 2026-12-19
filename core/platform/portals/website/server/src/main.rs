@@ -2,7 +2,7 @@
 //! components, collection entries, the blog, newsroom and solutions, job posts and applications, navigation,
 //! subscribers and form submissions. This crate adds what records cannot do: the designer's drafts, publishing and
 //! versions, live blocks and collection pages, preview links, each site's design system and code, what search engines get, scheduled posts going live,
-//! careers rules (a job's standing, applying, counts), the website's pictures, and the public API the organization's
+//! gigs and the freelancers who take them, careers rules (a job's standing, applying, counts), the website's pictures, and the public API the organization's
 //! live site reads and posts to.
 
 mod careers;
@@ -10,6 +10,7 @@ mod content;
 mod domains;
 mod fonts;
 mod forms;
+mod gigs;
 mod guards;
 mod images;
 mod items;
@@ -29,6 +30,8 @@ mod store;
 mod tests;
 #[cfg(test)]
 mod tests_forms;
+#[cfg(test)]
+mod tests_gigs;
 #[cfg(test)]
 mod tests_live;
 #[cfg(test)]
@@ -51,6 +54,9 @@ use std::process::ExitCode;
 use std::sync::Arc;
 use std::time::Duration;
 
+/// A portal started and asks for what it missed.
+const STARTED: &str = "platform.snapshot.requested";
+
 pub struct Website;
 
 impl Extension for Website {
@@ -62,6 +68,7 @@ impl Extension for Website {
                 careers::ensure_indexes(&records.db).await?;
                 domains::ensure_indexes(&records.db).await?;
                 links::ensure_indexes(&records.db).await?;
+                gigs::ensure_indexes(&records.db).await?;
                 forms::ensure_indexes(&records.db).await
             };
             made.await.map_err(|e| e.to_string())
@@ -70,7 +77,7 @@ impl Extension for Website {
 
     fn bindings(&self) -> Vec<String> {
         links::bindings()
-            .chain([pricing::EVENT.to_owned()])
+            .chain([pricing::EVENT, gigs::partner::REQUEST, STARTED].map(str::to_owned))
             .collect()
     }
 
@@ -83,6 +90,12 @@ impl Extension for Website {
             if ev.kind == pricing::EVENT {
                 pricing::keep(records, ev).await?;
             }
+            let gigs = match ev.kind.as_str() {
+                gigs::partner::REQUEST => gigs::partner::hear(records, ev).await,
+                STARTED if ev.source == "client" => gigs::setup::tell_all(records).await,
+                _ => Ok(()),
+            };
+            gigs.map_err(|e| e.message)?;
             links::keep(records, ev).await
         })
     }
@@ -116,7 +129,7 @@ impl Extension for Website {
     }
 
     fn mcp_tools(self: Arc<Self>) -> Vec<McpTool> {
-        tools::all()
+        tools::all().into_iter().chain(gigs::tools()).collect()
     }
 
     /// Emails to applicants, HR, visitors and subscribers are `notices`; Communications sends them.

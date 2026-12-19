@@ -2,7 +2,7 @@ import { FakeEventSource, stubEventSource } from '../../../../ui/src/test/eventS
 import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import type { Me, Tracked } from './api.ts';
 import { MyTime } from './MyTime.tsx';
-import { at, click, confirm, consentText, days, device, grant, H, line, nobody, open, pick, total, tracked, type } from './test/fixtures.ts';
+import { at, BREAKS, click, confirm, consentText, days, device, grant, H, line, nobody, open, pick, total, tracked, type } from './test/fixtures.ts';
 
 const MARCH = days([line('2026-03-05', { name: 'Founders day', status: 'holiday', workedMs: 0 }), line('2026-03-06'), line('2026-03-07', { status: 'weekly', workedMs: 0 }), line('2026-03-09', { status: 'today', workedMs: H })]);
 const show = (me: Me, routes: Record<string, unknown> = {}, query = '') => open(<MyTime title="My time" />, me, { 'GET days': MARCH, 'GET earnings': { earnings: null }, ...routes }, `/o/acme/my-time?month=2026-03${query}`);
@@ -54,10 +54,12 @@ test.each<[string, Partial<Tracked>, string[]]>([
 test('a month of days, which can be walked through and opened', async () => {
   const { sent } = show(tracked(), {
     'GET earnings': { earnings: { currency: 'EUR', rate: 30, ms: 8 * H, amount: 240 } }, 'GET places': { places: [], timeZone: 'UTC' },
-    'GET days': { ...MARCH, total: total({ offComputerMs: H }) },
+    'GET days': { ...MARCH, total: total({ offComputerMs: H, breaks: { ...BREAKS, lunch: H / 2, meeting: 2 * H } }) },
   });
   expect(await screen.findByText(/1 h of it away from the computer/)).toBeInTheDocument();
   expect(await screen.findByText('Earned')).toBeInTheDocument();
+  expect(screen.getByText('In a meeting')).toBeInTheDocument();
+  expect(screen.getAllByText('Not counted as work')).toHaveLength(2);
   expect(screen.getByRole('button', { name: /Founders day/ })).toBeInTheDocument();
   expect(Object.fromEntries(sent('GET days')[0]!.query)).toEqual({ from: '2026-03-01', to: '2026-03-31', person: 'asha@acme.com' });
   click('Places of this month');
@@ -111,6 +113,14 @@ test('consent: nothing is recorded before the person accepts, and they can take 
   await confirm('Withdraw consent');
   expect(await screen.findByText(/^Recording stopped/)).toBeInTheDocument();
   expect(sent('POST me/consent').at(-1)!.body).toEqual({ version: 'v1', accept: false, name: '' });
+});
+
+test.each([['<p>We bill <strong>hours</strong>.</p>', /We bill hours\./], ['Plain words.', /Plain words\./]])('a policy of Legal is read with its formatting: %s', async (content, words) => {
+  const policy = { id: 'pol1', title: 'Monitoring at work', revision: '2', content };
+  show(tracked({ consent: { ...consentText({ own: '', text: 'Monitoring at work', policy }), acceptedAt: null, nameRequired: true } }));
+  const region = await screen.findByRole('region', { name: 'Monitoring at work' });
+  await waitFor(() => expect(region).toHaveTextContent(words));
+  expect(screen.getByLabelText('Your full name')).toBeInTheDocument();
 });
 
 test('an organization may ask for the full name with the consent', async () => {

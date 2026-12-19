@@ -2,7 +2,7 @@ import { checkForm } from '@dashapp/platform-ui/testing';
 import { screen, waitFor, within } from '@testing-library/react';
 import type { Settings as Values } from './api.ts';
 import { SETTINGS as SCHEMA, Settings } from './Settings.tsx';
-import { boss, click, consentText, nobody, open, saved, SETTINGS, type } from './test/fixtures.ts';
+import { boss, click, consentText, nobody, open, pick, saved, SETTINGS, type } from './test/fixtures.ts';
 
 const SAVE = 'PUT settings';
 const show = (routes: Record<string, unknown> = {}) => open(<Settings title="Settings" />, boss(), { 'GET settings': saved(), ...routes });
@@ -64,11 +64,28 @@ test('the preview is what people will read, once the fields are right', async ()
   type('Minutes a day', '450');
   click('Show what people will read');
   expect(await screen.findByText('Not now')).toBeInTheDocument();
-  api.set('POST /api/o/acme/settings/preview', saved({ consent: consentText({ text: 'Ask Olaf.' }) }));
+  api.set('POST /api/o/acme/settings/preview', saved({ consent: consentText({ own: 'Ask Olaf.' }) }));
   await waitFor(() => expect(screen.getByRole('button', { name: 'Show what people will read' })).toBeEnabled());
   click('Show what people will read');
   expect(within(await screen.findByRole('region', { name: 'What people will read' })).getByText('Ask Olaf.')).toBeInTheDocument();
   expect(sent('POST settings/preview').at(-1)!.body).toMatchObject({ settings: { consentText: 'Ask Olaf.', work: { targetMinutes: 450 } }, version: 3 });
+});
+
+test('a policy of Legal goes with the text, breaks are kept, and time without a project has a home', async () => {
+  const { sent } = show({ [SAVE]: saved({ version: 4 }) });
+  await ready();
+  await pick('Policy', 'Monitoring at work');
+  await pick('Project for time without one', 'Website');
+  click(/^Keep how long lunch/, 'switch');
+  click(/^Save/);
+  await waitFor(() => expect(sent(SAVE)[0]?.body).toEqual({ settings: { ...SETTINGS, consentPolicy: 'pol1', defaultProject: 'p1', breaks: true }, version: 3 }));
+});
+
+test('what was chosen and is gone can still be read', async () => {
+  show({ 'GET settings': saved({ settings: { ...SETTINGS, consentPolicy: 'old', defaultProject: 'p1' } }) });
+  await ready();
+  expect(screen.getByRole('combobox', { name: 'Policy' })).toHaveTextContent('A policy that is no longer published');
+  expect(screen.getByRole('combobox', { name: 'Project for time without one' })).toHaveTextContent('Website');
 });
 
 test('errors name their field', async () => {

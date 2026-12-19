@@ -12,16 +12,20 @@ pub mod apply;
 pub mod area;
 pub mod cases;
 pub mod codes;
+pub mod drafts;
+pub mod gigs;
 pub mod hear;
 pub mod letters;
 pub mod money;
 pub mod uploads;
+pub mod withdraw;
 
 use crate::store::field_error;
 use futures::TryStreamExt;
 use mongodb::bson::{DateTime, Document, doc};
-use mongodb::{Collection, IndexModel};
+use mongodb::{ClientSession, Collection, IndexModel};
 use portal_engine::error::{ApiError, ApiResult};
+use portal_engine::events::{Envelope, OUTBOX};
 use portal_engine::records::Records;
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
 
@@ -83,6 +87,16 @@ pub const FORMS: &str = "_partner_forms";
 pub const ACCOUNTS: &str = "_partner_accounts";
 pub const READING: &str = "_partner_reading";
 pub const MONEY: &str = "_partner_money";
+/// What each payee may take out, as Finance told it.
+pub const WALLETS: &str = "_partner_wallets";
+/// What partners asked to be paid.
+pub const WITHDRAWALS: &str = "_partner_withdrawals";
+/// Whether partners may post gigs, and the kinds of work, as Website told it.
+pub const GIG_SETUP: &str = "_partner_gig_setup";
+/// Gigs partners post.
+pub const GIGS: &str = "_partner_gigs";
+/// Applications nobody sent yet.
+pub const DRAFTS: &str = "_partner_drafts";
 
 pub(crate) const MINUTE: i64 = 60_000;
 pub(crate) const DAY: i64 = 24 * 60 * MINUTE;
@@ -93,6 +107,24 @@ pub(crate) fn now() -> i64 {
 
 pub(crate) fn coll(records: &Records, name: &str) -> Collection<Document> {
     records.db.collection(name)
+}
+
+/// Ends a change with the event that tells of it: both are kept or neither, so nothing waits here for an answer to a
+/// request nobody heard.
+pub(crate) async fn commit(
+    records: &Records,
+    mut tx: ClientSession,
+    ev: &Envelope,
+) -> ApiResult<()> {
+    let outbox = coll(records, OUTBOX);
+    outbox.insert_one(ev.outbox_doc()).session(&mut tx).await?;
+    tx.commit_transaction().await?;
+    records.outbox_ready.notify_one();
+    Ok(())
+}
+
+pub(crate) fn is_duplicate(e: &mongodb::error::Error) -> bool {
+    e.to_string().contains("E11000")
 }
 
 /// The rows of `name` that match, read as `T`.
@@ -151,6 +183,18 @@ pub async fn ensure_indexes(records: &Records) -> Result<(), mongodb::error::Err
         (ACCOUNTS, vec![on(doc! { "emails": 1 })]),
         (MONEY, vec![on(doc! { "orgId": 1, "email": 1, "at": -1 })]),
         (READING, vec![on(doc! { "orgId": 1 })]),
+        (
+            WITHDRAWALS,
+            vec![on(doc! { "orgId": 1, "email": 1, "made": -1 })],
+        ),
+        (
+            GIGS,
+            vec![
+                on(doc! { "orgId": 1, "email": 1, "made": -1 }),
+                gone("until"),
+            ],
+        ),
+        (DRAFTS, vec![gone("until")]),
         (
             codes::CODES,
             vec![on(doc! { "orgId": 1, "email": 1 }), gone("until")],

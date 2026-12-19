@@ -76,11 +76,11 @@ pub struct Guard {
 
 impl Guard {
     /// A robot filled the field nobody sees.
-    fn trapped(&self) -> bool {
+    pub fn trapped(&self) -> bool {
         !self.website.trim().is_empty()
     }
 
-    async fn check(&self, records: &Records, org: &str, s: &FormSettings) -> ApiResult<()> {
+    pub async fn check(&self, records: &Records, org: &str, s: &FormSettings) -> ApiResult<()> {
         if !s.ask_question {
             return Ok(());
         }
@@ -134,7 +134,7 @@ pub async fn challenge(
 }
 
 /// What a robot reads: the same as a person, and nothing was kept.
-fn thanks(message: &str) -> Response {
+pub fn thanks(message: &str) -> Response {
     let body = json!({ "ok": true, "id": seal::token(12), "message": message });
     (StatusCode::CREATED, Json(body)).into_response()
 }

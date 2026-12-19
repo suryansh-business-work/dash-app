@@ -7,9 +7,12 @@ use crate::settings::{self, FormSettings};
 use mongodb::bson::{DateTime, doc};
 use portal_engine::config::portal_url;
 use portal_engine::error::ApiResult;
+use portal_engine::events::{Envelope, OUTBOX};
 use portal_engine::mail::{Mail, MailOutbox, escape};
 use portal_engine::records::{Actor, RecordView, Records};
+use portal_engine::seal::token;
 use portal_engine::tenancy::ORGS;
+use serde_json::json;
 
 const NOTICES: &str = "notices";
 const DAY_MS: i64 = 24 * 3_600_000;
@@ -100,6 +103,31 @@ impl Letter {
             );
         }
         out + "</div>"
+    }
+
+    /// Asks Communications to send the letter without keeping it here: it holds a private link or someone's contact, so
+    /// only the portal that sends it gets the text.
+    pub async fn send_secret(&self, records: &Records, org: &str, to: &str) -> ApiResult<()> {
+        if !records.events {
+            return Ok(());
+        }
+        let body = self.html(&org_name(records, org).await?);
+        let data = json!({ "id": token(12), "title": "An email", "values": {
+            "status": "queued", "secret": true, "kind": self.kind, "category": self.category, "email": to,
+            "subject": settings::one_line(&self.subject), "message": body,
+        } });
+        let ev = Envelope::new(
+            "website.notices.created",
+            "website",
+            org,
+            "system@website",
+            0,
+            data,
+        );
+        let outbox = records.db.collection(OUTBOX);
+        outbox.insert_one(ev.outbox_doc()).await?;
+        records.outbox_ready.notify_one();
+        Ok(())
     }
 
     /// Queues the letter for `to`.

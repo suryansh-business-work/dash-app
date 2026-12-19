@@ -2,8 +2,7 @@
 //! provider is asked what became of them, after two hours and once more after a day, and the answer is written like a
 //! report.
 
-use crate::Integrations;
-use crate::calls::watched;
+use crate::calls::{logged, watched};
 use crate::dispatch::MODULE;
 use crate::health::{TESTING, testing};
 use crate::http::{Ctx, json_or_error, truncate};
@@ -12,6 +11,7 @@ use crate::oauth::value_str;
 use crate::receipts::{self, Report};
 use crate::routes::{Ext, manager, opened};
 use crate::store::{self, Conn};
+use crate::{Integrations, aisensy};
 use axum::extract::{Path, State};
 use axum::http::HeaderMap;
 use axum::routing::post;
@@ -24,7 +24,7 @@ use portal_engine::error::{ApiError, ApiResult};
 use portal_engine::http::AppState;
 use portal_engine::records::{RecordView, Records};
 use serde_json::{Value, json};
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -62,7 +62,7 @@ pub async fn init(db: &mongodb::Database) -> mongodb::error::Result<()> {
 pub fn supported(provider: &str) -> bool {
     matches!(
         provider,
-        "twilio-sms" | "twilio-voice" | "plivo-sms" | "exotel" | "resend"
+        "twilio-sms" | "twilio-voice" | "plivo-sms" | "exotel" | "resend" | "aisensy"
     )
 }
 
@@ -165,11 +165,13 @@ pub async fn connection(
         .await?
         .try_collect()
         .await?;
+    if conn.provider.id == "aisensy" {
+        return together(ext, records, conn, rows, by_hand).await;
+    }
     let (mut asked, mut news) = (0, 0);
     for d in &rows {
         let values = d.get_document("values").cloned().unwrap_or_default();
-        let sent = values.get_str("sentAt").unwrap_or_default();
-        let age = DateTime::parse_rfc3339_str(sent).map_or(0, |t| now - t.timestamp_millis());
+        let age = age(&values, now);
         if !by_hand && !first_time(records, d.get_str("_id").unwrap_or_default(), age).await? {
             continue;
         }
@@ -205,6 +207,52 @@ pub async fn connection(
         }
     }
     Ok((asked, news))
+}
+
+fn age(values: &Document, now: i64) -> i64 {
+    let sent = values.get_str("sentAt").unwrap_or_default();
+    DateTime::parse_rfc3339_str(sent).map_or(0, |t| now - t.timestamp_millis())
+}
+
+/// The same for a provider that answers for a whole campaign, not for one message.
+async fn together(
+    ext: &Integrations,
+    records: &Records,
+    conn: &Conn,
+    rows: Vec<Document>,
+    by_hand: bool,
+) -> ApiResult<(u64, u64)> {
+    let now = DateTime::now().timestamp_millis();
+    let mut due = Vec::new();
+    for d in rows {
+        let age = d.get_document("values").map_or(0, |v| age(v, now));
+        if by_hand || first_time(records, d.get_str("_id").unwrap_or_default(), age).await? {
+            due.push(d);
+        }
+    }
+    let said = aisensy::news(&ext.ctx, conn, &due);
+    let (asked, reports) = logged(records, conn, "what became of it", said)
+        .await
+        .map_err(|e| ApiError::bad_request(truncate(&e, 300)))?;
+    let mut told = HashSet::new();
+    for d in &due {
+        let v = RecordView::from_doc(d).values;
+        let reference = v.get("reference").map(value_str).unwrap_or_default();
+        let fits = |r: &&Report| r.refs.contains(&reference);
+        let mine = reports.iter().filter(fits);
+        if mine
+            .clone()
+            .any(|r| receipts::after(&v, r, conn.provider.category).is_some())
+        {
+            told.insert(reference.clone());
+        }
+    }
+    let news: Vec<Report> = reports
+        .into_iter()
+        .filter(|r| r.refs.iter().any(|x| told.contains(x)))
+        .collect();
+    receipts::apply(records, conn, &news).await?;
+    Ok((asked, told.len() as u64))
 }
 
 /// Was this delivery not asked about yet, for its age?

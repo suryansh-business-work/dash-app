@@ -123,12 +123,13 @@ async fn finish(records: &Records, org: &str, by: &str, id: &str) -> ApiResult<V
     Ok(saved.json())
 }
 
-/// The files `ids` as a record keeps them. Only files `by` sent to this organization count.
-pub async fn own(records: &Records, org: &str, by: &str, ids: &[String]) -> ApiResult<Vec<Value>> {
-    if ids.len() > MAX_FILES {
-        let m = format!("Add at most {MAX_FILES} files.");
-        return Err(field_error("files", m));
-    }
+/// Each of the files `ids` as a record keeps it; none when it is gone, or `by` did not send it to this organization.
+pub async fn sent_by(
+    records: &Records,
+    org: &str,
+    by: &str,
+    ids: &[String],
+) -> ApiResult<Vec<Option<Value>>> {
     let found = files::lookup(&records.db, org, ids).await?;
     let mine = doc! { "_id": { "$in": ids }, "metadata.orgId": org, "metadata.uploadedBy": by };
     let kept = coll(records, &format!("{}.files", files::BUCKET));
@@ -137,6 +138,16 @@ pub async fn own(records: &Records, org: &str, by: &str, ids: &[String]) -> ApiR
         let yes = sent.iter().any(|s| s.as_str() == Some(id));
         found.get(id).filter(|_| yes).map(files::FileMeta::json)
     };
-    let all: Option<Vec<Value>> = ids.iter().map(of).collect();
+    Ok(ids.iter().map(of).collect())
+}
+
+/// The files `ids`, all of them `by`'s own.
+pub async fn own(records: &Records, org: &str, by: &str, ids: &[String]) -> ApiResult<Vec<Value>> {
+    if ids.len() > MAX_FILES {
+        let m = format!("Add at most {MAX_FILES} files.");
+        return Err(field_error("files", m));
+    }
+    let all = sent_by(records, org, by, ids).await?;
+    let all: Option<Vec<Value>> = all.into_iter().collect();
     all.ok_or_else(|| field_error("files", "A file is no longer there. Add it again."))
 }

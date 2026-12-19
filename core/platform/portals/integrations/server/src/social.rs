@@ -153,9 +153,19 @@ struct Post<'a> {
     media: Vec<&'a str>,
     link: Option<&'a str>,
     format: &'a str,
+    /// What the first picture shows.
+    alt: &'a str,
+    /// Instagram accounts the post is shared with.
+    with: &'a [String],
 }
 
 impl Post<'_> {
+    /// The field for what a picture shows, for the first one: the words are about that one.
+    fn alt_of(&self, at: usize, field: &'static str) -> Option<(&'static str, String)> {
+        let picture = self.media.get(at).is_some_and(|m| kind(m) != Kind::Video);
+        (at == 0 && picture && !self.alt.is_empty()).then(|| (field, self.alt.to_owned()))
+    }
+
     /// The text with the link under it, for networks without a field for it.
     fn words(&self) -> String {
         match self.link {
@@ -181,6 +191,28 @@ fn takes(network: &str) -> &'static [&'static str] {
         "youtube" => &["post", "reel"],
         _ => &["post"],
     }
+}
+
+/// What is wrong with the accounts a post is shared with. Instagram takes up to three, and none on a story.
+fn check_with(network: &str, name: &str, p: &Post<'_>) -> Result<(), String> {
+    if p.with.is_empty() {
+        return Ok(());
+    }
+    if network != "instagram" || p.format == "story" {
+        return Err(format!(
+            "{name} shares no {} with other accounts.",
+            p.format
+        ));
+    }
+    let good = |h: &String| {
+        (1..=30).contains(&h.len())
+            && h.chars()
+                .all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '_'))
+    };
+    if p.with.len() > 3 || !p.with.iter().all(good) {
+        return Err("Name up to 3 Instagram accounts by their user name.".into());
+    }
+    Ok(())
 }
 
 /// Can the network take it? Asked before anything is sent.
@@ -218,6 +250,10 @@ fn check(network: &str, name: &str, p: &Post<'_>, comment: &str) -> Result<(), S
         }
         _ => {}
     }
+    check_with(network, name, p)?;
+    if p.alt.chars().count() > 1000 {
+        return Err("Describe the picture in at most 1,000 characters.".into());
+    }
     if p.media.iter().any(|m| !m.starts_with("http")) {
         return Err("Pictures and videos are given by their https address.".into());
     }
@@ -250,6 +286,8 @@ pub async fn publish(ctx: &Ctx, conn: &mut Conn, out: &Outbound) -> Result<Sent,
         format,
         media,
         first_comment,
+        alt_text,
+        collaborators,
     } = extra.as_ref();
     let mut all: Vec<&str> = media.iter().map(String::as_str).collect();
     // The picture of the post leads, unless it is in the list already.
@@ -270,6 +308,8 @@ pub async fn publish(ctx: &Ctx, conn: &mut Conn, out: &Outbound) -> Result<Sent,
             "" => "post",
             f => f,
         },
+        alt: alt_text.trim(),
+        with: collaborators,
     };
     let comment = first_comment.trim();
     check(&network, &conn.provider.name, &post, comment)?;
@@ -314,11 +354,12 @@ async fn facebook(ctx: &Ctx, conn: &Conn, p: &Post<'_>) -> Result<Sent, String> 
     let token = conn.secret("page_token");
     let page = format!("https://graph.facebook.com/{META}/{}", conn.account("id"));
     let open = |id: &str| Some(format!("https://www.facebook.com/{id}"));
-    let hidden = async |picture: &str| {
-        let fields = [
-            ("url", picture.to_owned()),
+    let hidden = async |at: usize| {
+        let mut fields = vec![
+            ("url", p.media[at].to_owned()),
             ("published", "false".to_owned()),
         ];
+        fields.extend(p.alt_of(at, "alt_text_custom"));
         let v = form(ctx, &format!("{page}/photos"), &token, &fields).await?;
         Ok::<_, String>(value_str(&v["id"]))
     };
@@ -364,7 +405,7 @@ async fn facebook(ctx: &Ctx, conn: &Conn, p: &Post<'_>) -> Result<Sent, String> 
         return Ok(published(if post.is_empty() { id } else { post }, link));
     }
     if p.format == "story" {
-        let photo = [("photo_id", hidden(p.media[0]).await?)];
+        let photo = [("photo_id", hidden(0).await?)];
         let v = form(ctx, &format!("{page}/photo_stories"), &token, &photo).await?;
         return Ok(published(of(&v), None));
     }
@@ -372,8 +413,8 @@ async fn facebook(ctx: &Ctx, conn: &Conn, p: &Post<'_>) -> Result<Sent, String> 
     if p.format == "carousel" {
         fields[0].1 = p.words();
         let mut pictures = Vec::new();
-        for m in &p.media {
-            pictures.push(json!({ "media_fbid": hidden(m).await? }));
+        for at in 0..p.media.len() {
+            pictures.push(json!({ "media_fbid": hidden(at).await? }));
         }
         fields.push(("attached_media", json!(pictures).to_string()));
     } else if p.link.is_none() && !p.media.is_empty() {
@@ -382,7 +423,8 @@ async fn facebook(ctx: &Ctx, conn: &Conn, p: &Post<'_>) -> Result<Sent, String> 
         } else {
             ("photos", "url", "message")
         };
-        let fields = [(words, p.text.to_owned()), (at, p.media[0].to_owned())];
+        let mut fields = vec![(words, p.text.to_owned()), (at, p.media[0].to_owned())];
+        fields.extend(p.alt_of(0, "alt_text_custom"));
         let id = of(&form(ctx, &format!("{page}/{edge}"), &token, &fields).await?);
         let link = open(&id);
         return Ok(published(id, link));
@@ -415,12 +457,17 @@ async fn instagram(ctx: &Ctx, conn: &mut Conn, p: &Post<'_>) -> Result<Sent, Str
             ("image_url", m.to_owned())
         }
     };
-    let caption = ("caption", p.words());
+    // The accounts named here are asked by Instagram whether the post is theirs too.
+    let mut shown = vec![("caption", p.words())];
+    if !p.with.is_empty() {
+        shown.push(("collaborators", json!(p.with).to_string()));
+    }
     let container = match p.format {
         "carousel" => {
             let mut children = Vec::new();
-            for m in &p.media {
+            for (n, m) in p.media.iter().enumerate() {
                 let mut fields = vec![at(m), ("is_carousel_item", "true".to_owned())];
+                fields.extend(p.alt_of(n, "alt_text"));
                 if kind(m) == Kind::Video {
                     fields.push(("media_type", "VIDEO".to_owned()));
                 }
@@ -428,23 +475,21 @@ async fn instagram(ctx: &Ctx, conn: &mut Conn, p: &Post<'_>) -> Result<Sent, Str
                 ready(&id, kind(m) == Kind::Video).await?;
                 children.push(id);
             }
-            make(&[
-                ("media_type", "CAROUSEL".to_owned()),
-                ("children", children.join(",")),
-                caption,
-            ])
-            .await?
+            shown.push(("media_type", "CAROUSEL".to_owned()));
+            shown.push(("children", children.join(",")));
+            make(&shown).await?
         }
         "story" => make(&[("media_type", "STORIES".to_owned()), at(p.media[0])]).await?,
         _ if p.format == "reel" || p.video() => {
-            make(&[
-                ("media_type", "REELS".to_owned()),
-                ("video_url", p.media[0].to_owned()),
-                caption,
-            ])
-            .await?
+            shown.push(("media_type", "REELS".to_owned()));
+            shown.push(("video_url", p.media[0].to_owned()));
+            make(&shown).await?
         }
-        _ => make(&[at(p.media[0]), caption]).await?,
+        _ => {
+            shown.push(at(p.media[0]));
+            shown.extend(p.alt_of(0, "alt_text"));
+            make(&shown).await?
+        }
     };
     ready(&container, p.format == "reel" || p.video()).await?;
     let done = [("creation_id", container)];
@@ -497,8 +542,9 @@ async fn threads(ctx: &Ctx, conn: &Conn, token: &str, p: &Post<'_>) -> Result<Se
     let mut fields = vec![("text", p.words())];
     if p.format == "carousel" {
         let mut children = Vec::new();
-        for m in &p.media {
+        for (n, m) in p.media.iter().enumerate() {
             let mut one = of(m).to_vec();
+            one.extend(p.alt_of(n, "alt_text"));
             one.push(("is_carousel_item", "true".to_owned()));
             children.push(thread(ctx, conn, token, &one, kind(m) == Kind::Video).await?);
         }
@@ -506,7 +552,10 @@ async fn threads(ctx: &Ctx, conn: &Conn, token: &str, p: &Post<'_>) -> Result<Se
         fields.push(("children", children.join(",")));
     } else {
         match p.first() {
-            Some(m) => fields.extend(of(m)),
+            Some(m) => {
+                fields.extend(of(m));
+                fields.extend(p.alt_of(0, "alt_text"));
+            }
             None => fields.push(("media_type", "TEXT".to_owned())),
         }
     }
@@ -565,6 +614,15 @@ async fn linkedin_picture(
     Ok(value_str(&v["value"]["image"]))
 }
 
+/// A picture at LinkedIn, with what it shows.
+fn described(id: String, alt: Option<(&'static str, String)>) -> Value {
+    let mut picture = json!({ "id": id });
+    if let Some((field, words)) = alt {
+        picture[field] = json!(words);
+    }
+    picture
+}
+
 async fn linkedin(ctx: &Ctx, conn: &mut Conn, p: &Post<'_>) -> Result<Sent, String> {
     let (token, _) = oauth::access_token(ctx, conn).await?;
     let mut body = json!({
@@ -574,13 +632,14 @@ async fn linkedin(ctx: &Ctx, conn: &mut Conn, p: &Post<'_>) -> Result<Sent, Stri
     });
     if p.format == "carousel" {
         let mut pictures = Vec::new();
-        for m in &p.media {
-            pictures.push(json!({ "id": linkedin_picture(ctx, conn, &token, m).await? }));
+        for (n, m) in p.media.iter().enumerate() {
+            let id = linkedin_picture(ctx, conn, &token, m).await?;
+            pictures.push(described(id, p.alt_of(n, "altText")));
         }
         body["content"] = json!({ "multiImage": { "images": pictures } });
     } else if let Some(m) = p.first().filter(|m| kind(m) != Kind::Video) {
         let id = linkedin_picture(ctx, conn, &token, m).await?;
-        body["content"] = json!({ "media": { "id": id } });
+        body["content"] = json!({ "media": described(id, p.alt_of(0, "altText")) });
     }
     let url = ctx.url("https://api.linkedin.com/rest/posts");
     let res = linked(conn, ctx.http.post(url), &token)

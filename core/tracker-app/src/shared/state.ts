@@ -85,6 +85,8 @@ export type Snapshot = {
   today: Today | null;
   presence: Presence | null;
   projects: Project[];
+  /** The project that gets the time of who chose none. */
+  defaultProject: string | null;
   recording: Recording;
   /** What was worked on last, for the next start. */
   work: { project: string | null; task: string | null; note: string };

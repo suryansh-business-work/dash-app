@@ -42,19 +42,40 @@ describe('signing in', () => {
     expect(tracker.snapshot().phase).toBe('consent');
     server.answers['consent'] = () => ({ body: { accepted: true, acceptedAt: 5 } });
     server.heartbeat = {};
-    await tracker.answerConsent('c1', 'accept');
-    expect(server.to('consent')).toEqual([{ version: 'c1', answer: 'accept' }]);
+    await tracker.answerConsent('c1', 'accept', 'Ana Silva');
+    expect(server.to('consent')).toEqual([{ version: 'c1', answer: 'accept', name: 'Ana Silva' }]);
     expect(tracker.snapshot().phase).toBe('ready');
+  });
+
+  it('signs out who does not agree, after the server heard it', async () => {
+    const { tracker, server, log, files } = await signedIn({ heartbeat: { consent: { accepted: false } } });
+    server.answers['consent'] = () => 'offline';
+    await expect(tracker.answerConsent('c1', 'decline', '')).rejects.toMatchObject({ code: 'offline' });
+    expect(tracker.snapshot().phase).toBe('consent');
+    server.answers['consent'] = () => ({ body: { accepted: false, acceptedAt: null } });
+    await tracker.answerConsent('c1', 'decline', '');
+    expect(server.calls.slice(-2)).toMatchObject([{ path: 'consent', body: { version: 'c1', answer: 'decline' } }, { path: 'sign-out' }]);
+    expect(tracker.snapshot()).toMatchObject({ phase: 'signed-out', signedOut: expect.stringMatching(/^You did not agree/), consent: null });
+    expect(log).toHaveBeenCalledWith('signed-out', { byServer: false });
+    expect(files().filter((file) => /account/.test(file))).toEqual([]);
+  });
+
+  it('asks for the name as soon as the organization wants one', async () => {
+    const { tracker, server } = await signedIn({ heartbeat: { consent: { accepted: false } } });
+    server.answers['consent'] = () => ({ status: 422, body: { error: 'Check the highlighted fields.', code: 'invalid', fields: { name: 'Type your full name.' } } });
+    server.heartbeat = { consent: { accepted: false }, settings: { consentName: true } };
+    await expect(tracker.answerConsent('c1', 'accept', '')).rejects.toMatchObject({ status: 422 });
+    expect(tracker.snapshot()).toMatchObject({ phase: 'consent', settings: { consentName: true } });
   });
 
   it('shows the new text when the old one was accepted too late', async () => {
     const { tracker, server } = await signedIn({ heartbeat: { consent: { accepted: false } } });
     const changed = { status: 409, body: { error: 'The text changed.', code: 'consent-changed' } };
     server.answers['consent'] = ({ version }) => (version ? changed : { body: { version: 'c2', title: 'New', text: '', facts: [], accepted: false, acceptedAt: null } });
-    await expect(tracker.answerConsent('c1', 'accept')).rejects.toMatchObject({ status: 409 });
+    await expect(tracker.answerConsent('c1', 'accept', '')).rejects.toMatchObject({ status: 409 });
     expect(tracker.snapshot().consent!.version).toBe('c2');
     server.answers['consent'] = () => 'offline';
-    await expect(tracker.answerConsent('c2', 'accept')).rejects.toMatchObject({ code: 'offline' });
+    await expect(tracker.answerConsent('c2', 'accept', '')).rejects.toMatchObject({ code: 'offline' });
   });
 });
 

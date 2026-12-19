@@ -16,7 +16,7 @@ const routes = (over: Record<string, unknown> = {}) => ({
   [`GET ${M('invoices')}`]: { items: [invoice()], total: 1, page: 1, pageSize: 25 }, [`GET ${FIN}/doc-settings`]: docAnswer, [`GET ${I}/i1`]: detail(), [`POST ${I}/preview`]: totals,
   'GET /api/o/acme/views/finance.invoices': { items: [] }, ...over,
 });
-const page = (session = admin) => renderPage(<Invoices title="Invoices" />, { session, definition });
+const page = (session = admin, path = '/o/acme/invoices') => renderPage(<Invoices title="Invoices" />, { session, definition, path });
 const open = async (name = 'INV/2627/0001') => {
   await userEvent.click(await screen.findByText('INV/2627/0001'));
   const drawer = await screen.findByRole('dialog', { name });
@@ -105,6 +105,22 @@ describe('Invoices', () => {
     await press(form, 'Cancel');
     await gone('New invoice');
     expect(api.to(`POST ${I}`)).toHaveLength(0);
+  });
+
+  it('opens the invoice a link names, and says when it is not there', async () => {
+    const api = mockApi(routes({ [`GET ${I}/gone`]: { status: 404, body: { error: 'Invoice not found' } } }));
+    const first = page(admin, '/o/acme/invoices?invoice=i1');
+    const drawer = await screen.findByRole('dialog', { name: 'INV/2627/0001' });
+    await userEvent.click(within(drawer).getByRole('button', { name: 'Close' }));
+    await gone('INV/2627/0001');
+    first.unmount();
+    page(admin, '/o/acme/invoices?invoice=gone');
+    const missing = await screen.findByText('This invoice is not here. It was deleted, or it belongs to another organization.');
+    expect(screen.queryByRole('button', { name: 'Try again' })).not.toBeInTheDocument();
+    await userEvent.click(within(missing.closest<HTMLElement>('[role=dialog]')!).getByRole('button', { name: 'Close' }));
+    await gone('Invoice');
+    expect(await screen.findByText('INV/2627/0001')).toBeInTheDocument();
+    expect(api.to(`GET ${I}/gone`)).toHaveLength(1);
   });
 
   it('edits and issues a draft', async () => {
@@ -317,7 +333,7 @@ describe('Invoices', () => {
     for (const name of ['Issue', 'Delete', 'Send', 'Remove', 'Close link']) expect(within(drawer).queryByRole('button', { name })).not.toBeInTheDocument();
     await press(drawer, 'Close');
     await gone('INV/2627/0001');
-    api.set(`GET ${I}/i1`, { status: 404, body: { error: 'This invoice is gone.' } });
+    api.set(`GET ${I}/i1`, { status: 500, body: { error: 'This invoice is gone.' } });
     await userEvent.click(screen.getByText('INV/2627/0001'));
     expect(await screen.findByText('This invoice is gone.')).toBeInTheDocument();
   });

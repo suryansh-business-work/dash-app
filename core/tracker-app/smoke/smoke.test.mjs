@@ -74,7 +74,10 @@ test('the first day: sign in, agree, record, send, stop', async () => {
   await page.getByRole('heading', { name: 'Before you track time with Acme' }).waitFor();
   assert.equal((await page.evaluate(() => window.dashapp.call('record.start', { project: null, task: null, note: '' }))).ok, false);
   assert.equal(server.seen.sessions.size, 0);
+  await page.getByLabel('Your full name').fill('Ana Silva');
   await button('I agree').click();
+  await page.getByText('Without one your time counts for Support.').waitFor();
+  assert.equal(server.seen.name, 'Ana Silva');
 
   // Record.
   await page.getByLabel('Project').selectOption('p1');

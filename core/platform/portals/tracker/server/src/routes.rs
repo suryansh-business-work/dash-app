@@ -5,8 +5,8 @@ use crate::people::{Grant, PersonInput, Viewer};
 use crate::releases::ReleaseInput;
 use crate::settings::Settings;
 use crate::{
-    billing, claims, consent, device, hours, messages, pair, people, places, projects, releases,
-    reports, settings, shots, team,
+    billing, claims, consent, device, hours, messages, pair, people, places, policies, projects,
+    releases, reports, settings, shots, team,
 };
 use axum::extract::{Path, Query, State};
 use axum::http::HeaderMap;
@@ -736,9 +736,11 @@ async fn revoke(
 /// The settings with the consent text they make.
 async fn shown(s: &AppState, v: &Viewer, set: &Settings, version: i64) -> Answer {
     let name = portal_engine::tenancy::org_name(&s.records.db, &v.org).await?;
+    let policy = policies::one(&s.records, &v.org, &set.consent_policy).await?;
     Ok(Json(json!({
-        "settings": set, "version": version, "consent": consent::write(&name, set).json(), "mayEdit": v.all,
-        "currency": s.records.currency(&v.org),
+        "settings": set, "version": version, "consent": consent::write(&name, set, policy).json(), "mayEdit": v.all,
+        "currency": s.records.currency(&v.org), "policies": policies::choices(&s.records, &v.org).await?,
+        "projects": projects::open_names(&s.records, &v.org).await?,
     })))
 }
 

@@ -869,6 +869,8 @@ pub struct OtpRow {
     pub day: String,
     pub verified: bool,
     pub token_verified: bool,
+    pub failed: bool,
+    pub expired: bool,
     pub retries: f64,
     pub sms: f64,
     pub whatsapp: f64,
@@ -890,6 +892,8 @@ impl OtpRow {
             day: day.chars().take(10).collect(),
             verified: flag(values, "verified"),
             token_verified: flag(values, "tokenVerified"),
+            failed: text(values, "status") == "failed",
+            expired: text(values, "status") == "expired",
             retries: n("retries"),
             sms: n("smsCount"),
             whatsapp: n("whatsappCount"),
@@ -905,6 +909,8 @@ pub struct OtpDay {
     pub total: usize,
     pub verified: usize,
     pub token_verified: usize,
+    pub failed: usize,
+    pub expired: usize,
     pub retries: f64,
     pub sms: f64,
     pub whatsapp: f64,
@@ -917,6 +923,8 @@ impl OtpDay {
         self.total += 1;
         self.verified += usize::from(r.verified);
         self.token_verified += usize::from(r.token_verified);
+        self.failed += usize::from(r.failed);
+        self.expired += usize::from(r.expired);
         self.retries += r.retries;
         self.sms += r.sms;
         self.whatsapp += r.whatsapp;
@@ -1782,6 +1790,8 @@ mod tests {
                 day: day.into(),
                 verified,
                 token_verified: token,
+                failed: !verified && retries > 1.0,
+                expired: !verified && retries < 2.0,
                 retries,
                 sms,
                 whatsapp: wa,
@@ -1814,6 +1824,7 @@ mod tests {
             ),
             (3, 2, 1, 4.0, 2.0)
         );
+        assert_eq!((a.total.failed, a.total.expired), (1, 0));
         assert_eq!(a.verify_rate, Some(67));
         assert_eq!(
             otp_analytics(&[], "2026-12-10", "2026-12-10").verify_rate,
@@ -1826,7 +1837,12 @@ mod tests {
             ("2026-12-10", true, 2.0, 1.0)
         );
         let r = OtpRow::from_values(&Map::new(), "2026-12-11T00:00:00Z");
-        assert_eq!(r.day, "2026-12-11");
+        assert_eq!(
+            (r.day.as_str(), r.failed, r.expired),
+            ("2026-12-11", false, false)
+        );
+        let late = json!({ "status": "expired" });
+        assert!(OtpRow::from_values(late.as_object().unwrap(), "").expired);
     }
 
     fn call(provider: &str, status: &str, mode: &str, duration: f64, cost: Option<f64>) -> CallRow {

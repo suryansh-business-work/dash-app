@@ -13,7 +13,7 @@ import TableHead from '@mui/material/TableHead';
 import TableRow from '@mui/material/TableRow';
 import Typography from '@mui/material/Typography';
 import { useState } from 'react';
-import { api, makeClaim, withdrawClaim, type Claim, type Me, type MyClaims, type Project } from './api.ts';
+import { api, makeClaim, withdrawClaim, type Choices, type Claim, type Me, type MyClaims } from './api.ts';
 import { claimWork, ClaimStatus, Frame, hours, isTracked, Loaded, MINUTE, useFresh } from './common.tsx';
 import { NoAccess } from './NoAccess.tsx';
 
@@ -34,7 +34,7 @@ export const claimSchema = (maxDaysBack: number, today = dates.todayKey()) => y.
 
 function ClaimDialog({ mine, onClose, onDone }: Readonly<{ mine: MyClaims; onClose: () => void; onDone: () => void }>) {
   const { org } = usePortal();
-  const projects = useApi<{ projects: Project[] }>(api(org.slug, 'me/projects'));
+  const projects = useApi<Choices>(api(org.slug, 'me/projects'));
   // Made once: sending the same claim again after a lost answer does not claim it twice.
   const [id] = useState(() => crypto.randomUUID());
   const tasksOf = (project: string) => projects.data?.projects.find((p) => p.id === project)?.tasks ?? [];
@@ -48,6 +48,7 @@ function ClaimDialog({ mine, onClose, onDone }: Readonly<{ mine: MyClaims; onClo
     },
   });
   const tasks = tasksOf(form.watch('project'));
+  const fallback = projects.data?.projects.find((p) => p.id === projects.data?.defaultProject)?.name;
   return (
     <FormDialog title={t('New claim')} description={t('It counts as soon as it was approved.')} submitLabel={t('Send')} busyLabel={t('Sending…')} form={form} onClose={onClose}>
       <FormDate name="day" label={t('Day')} required />
@@ -57,9 +58,9 @@ function ClaimDialog({ mine, onClose, onDone }: Readonly<{ mine: MyClaims; onClo
       </Box>
       <FormSelect name="reason" label={t('Reason')} options={mine.reasons} required />
       {projects.data && projects.data.projects.length > 0 && (
-        <FormSelect name="project" label={t('Project')} none={t('No project')} options={projects.data.projects.map((p) => ({ value: p.id, label: p.client ? `${p.name} (${p.client})` : p.name }))} />
+        <FormSelect name="project" label={t('Project')} none={t('No project')} hint={fallback && t('Without one it counts for {{project}}.', { project: fallback })} options={projects.data.projects.map((p) => ({ value: p.id, label: p.client ? `${p.name} (${p.client})` : p.name }))} />
       )}
-      {tasks.length > 0 && <FormSelect name="task" label={t('Task')} none={t('No task')} options={tasks.map((x) => ({ value: x.id, label: x.title }))} />}
+      {tasks.length > 0 && <FormSelect name="task" label={t('Task')} none={t('No task')} options={tasks.map((x) => ({ value: x.id, label: x.mine ? t('{{title}} (yours)', { title: x.title }) : x.title }))} />}
       <FormText name="note" label={t('What did you do?')} multiline minRows={2} required />
     </FormDialog>
   );

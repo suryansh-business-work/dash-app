@@ -1,8 +1,11 @@
-import { Alert, Box, Button, Paper, Stack, Typography } from '@mui/material';
-import { useState } from 'react';
+import { yupResolver } from '@hookform/resolvers/yup';
+import { Box, Button, Paper, Stack, Typography } from '@mui/material';
+import { useForm } from 'react-hook-form';
 import type { ConsentReply, ConsentText } from '../../shared/api.ts';
+import { forms } from '../../shared/commands.ts';
 import { t } from '../../shared/texts.ts';
-import { CallError, messageOf, useApp, useCall } from '../bridge.tsx';
+import { CallError, useAction, useApp, useCall } from '../bridge.tsx';
+import { Field, useSubmit } from '../kit/form.tsx';
 import { ErrorLine, Page, Section, Waiting } from '../kit/layout.tsx';
 import { GatePage } from './GatePage.tsx';
 
@@ -14,31 +17,35 @@ export function ConsentPage() {
 
 function Question({ consent: { version, title, text, facts } }: Readonly<{ consent: ConsentText }>) {
   const call = useCall();
-  const [busy, setBusy] = useState<ConsentReply | null>(null);
-  const [declined, setDeclined] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const answer = async (reply: ConsentReply) => {
-    setBusy(reply);
-    setError(null);
+  const named = useApp().settings!.consentName;
+  const declining = useAction();
+  const form = useForm({ resolver: yupResolver(forms.consent(named)), mode: 'onTouched', defaultValues: { name: '' } });
+  const answer = async (reply: ConsentReply, name: string) => {
     try {
-      await call('consent.answer', { version, answer: reply });
-      setDeclined(reply === 'decline');
+      await call('consent.answer', { version, answer: reply, name });
     } catch (failure) {
-      setError(failure instanceof CallError && failure.code === 'consent-changed' ? t('consent.changed') : messageOf(failure));
+      throw failure instanceof CallError && failure.code === 'consent-changed' ? new CallError({ ...failure, message: t('consent.changed') }) : failure;
     }
-    setBusy(null);
   };
+  const { onSubmit, error, busy } = useSubmit(form, ({ name }) => {
+    declining.clear();
+    return answer('accept', name);
+  });
+  const waits = busy || declining.busy;
   return (
     <Page title={title} text={t('consent.lead')}>
-      <Paper variant="outlined" sx={{ p: { xs: 2, sm: 3 } }}><Typography sx={{ whiteSpace: 'pre-line' }}>{text}</Typography></Paper>
+      <Paper variant="outlined" sx={{ p: { xs: 2, sm: 3 } }}><Typography sx={{ whiteSpace: 'pre-line', overflowWrap: 'anywhere' }}>{text}</Typography></Paper>
       <Section title={t('consent.facts')}>
         <Box component="ul" sx={{ m: 0, pl: 2.5, display: 'grid', gap: 1 }}>{facts.map((fact) => <Typography component="li" key={fact.key}>{fact.text}</Typography>)}</Box>
       </Section>
-      <Box role="status">{declined && <Alert severity="info">{t('consent.declined')}</Alert>}</Box>
-      <ErrorLine text={error} />
-      <Stack direction="row" sx={{ flexWrap: 'wrap', gap: 1.5 }}>
-        <Button variant="contained" size="large" loading={busy === 'accept'} disabled={busy !== null} onClick={() => void answer('accept')}>{t('consent.accept')}</Button>
-        <Button size="large" loading={busy === 'decline'} disabled={busy !== null} onClick={() => void answer('decline')}>{t('consent.decline')}</Button>
+      <Stack component="form" noValidate spacing={2.5} onSubmit={(event) => void onSubmit(event)}>
+        {named && <Box sx={{ maxWidth: 420 }}><Field form={form} name="name" label={t('consent.name')} hint={t('consent.nameHint')} autoComplete="name" /></Box>}
+        <ErrorLine text={declining.error ?? error} />
+        <Stack direction="row" sx={{ flexWrap: 'wrap', gap: 1.5 }}>
+          <Button type="submit" variant="contained" size="large" loading={busy} disabled={waits}>{t('consent.accept')}</Button>
+          <Button size="large" loading={declining.busy} disabled={waits} onClick={() => void declining.run(() => answer('decline', ''))}>{t('consent.decline')}</Button>
+        </Stack>
+        <Typography variant="body2" sx={{ color: 'text.secondary' }}>{t('consent.declineHint')}</Typography>
       </Stack>
     </Page>
   );

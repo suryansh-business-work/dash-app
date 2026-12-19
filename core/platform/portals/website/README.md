@@ -1,6 +1,6 @@
 # Website portal
 
-Runs an organization's websites: sites with their pages, components and collections, the design screen for a page or component, the blog, newsroom and solutions pages, careers (job posts and applications), contact submissions, navigation menus, newsletter subscribers and error pages.
+Runs an organization's websites: sites with their pages, components and collections, the design screen for a page or component, the blog, newsroom and solutions pages, careers (job posts and applications), gigs for freelancers, contact submissions, navigation menus, newsletter subscribers and error pages.
 
 ## Modules (portal.json)
 
@@ -16,6 +16,7 @@ Runs an organization's websites: sites with their pages, components and collecti
 | videos | The video library: a YouTube, Vimeo or file link, an upright one is a `reel`; topics are an option list. |
 | images | Pictures for the website, in folders (an option list). Each has a public address, `/media/{org}/{id}`, that stays when the picture is replaced. |
 | jobs ("Job posts") | Roles on the careers page, with pay, lists (one item per line), apply-by date, HR contact, SEO and view counters. |
+| gigs | Short work for freelancers: category, roles, work dates, city, area, place, budget (for the gig, a day or an hour), people needed and its standing (to review, open, closed, not accepted). Only the gig routes write it. |
 | applications | Applications for a job: applicant, job (`ref`), resume link or file, portfolio, cover note and status. |
 | career-settings | One record (`default`): HR contact, country, default closing days, what the careers page shows and asks for. |
 | submissions ("Contact submissions") | What visitors sent through the site's forms, with attachments, a status, the colleague who answers it and a note for the team. |
@@ -36,6 +37,9 @@ Runs an organization's websites: sites with their pages, components and collecti
 | careers | Job posts with search, filters, paging, totals and delete; the numbers of one post (views and applications by day); the job post editor (`?job=new` or `?job=<id>`) with its picture. |
 | applications | Applications with search, filters, paging, totals and delete; one with its resume, a status to move it on and the email about it. |
 | career-settings | Careers settings. |
+| gigs | The numbers (each opens its list), every gig with filters for status, category and city, close, open again, accept or not, delete; the editor (`?edit=new` or `?edit=<id>`) and one gig with the people who are interested (`?gig=<id>`). |
+| freelancers | The directory: search, category, city, free now; show a contact with a reason, block, delete; who looked at contacts. |
+| gig-settings | Categories with their roles in order, the public board, whether partners may post, who may look at a contact, the address that hears about news. |
 | submissions | Submissions by form and status, searched and exported; one with its attachments, the ticket and lead made from it, who answers it, a note, a reply by email and delete (`?submission=<id>`); the files held back; the settings of the forms. |
 | newsletter | Subscriber counts and list with export; add, unsubscribe and subscribe again by hand. |
 
@@ -50,6 +54,7 @@ The design screen saves the blocks and the HTML they make, previews them in a sa
 | Area | Routes |
 | --- | --- |
 | Careers | `GET/POST careers/jobs` (rows with status, applications and HR contact, plus settings), `PUT careers/jobs/{id}`, `DELETE careers/jobs/{id}`, `GET careers/jobs/{id}/stats`, `GET careers/applications/totals`, `POST careers/applications/{id}/status`, `GET/PUT careers/settings` |
+| Gigs | `GET/POST gigs`, `PUT/DELETE gigs/{id}`, `POST gigs/{id}/status` (`{status, note}`), `GET gigs/{id}/interests`, `GET freelancers`, `DELETE freelancers/{id}`, `POST freelancers/{id}/block`, `GET gig-contacts` (the log), `POST gig-contacts` (`{freelancer, gig, reason}`), `GET/PUT gig-setup` |
 | Forms | `GET/PUT forms/settings`, `GET submissions/{id}/held`, `GET/DELETE held/{id}` (files held back, owners and admins) |
 | Designs | `GET documents/{pages or fragments}/{id}`, `PUT .../draft` (stale `baseUpdatedAt` answers 409), `POST .../publish`, `POST .../unpublish`, `GET .../versions/{n}`, `POST .../versions/{n}/restore` (`?publish=true` makes it live; the last 30 published versions are kept), `PUT documents/pages/{id}/head` (`{headHtml}`, owners and admins) |
 | Preview links | `GET/POST documents/{pages or fragments}/{id}/previews` (`{version?, hours?}`, 1 hour to 30 days; only the answer to `POST` has the `url`, the database keeps a hash), `POST previews/{id}/revoke` |
@@ -69,7 +74,7 @@ Every minute `website.publish-due` publishes the content whose `publishAt` has c
 
 ## MCP tools (`tools.rs`)
 
-Besides the record tools of every module: `website_overview`, `site_search_engines`, `list_component_uses`, `get_design`, `save_design`, `publish_design`, `unpublish_design`, `restore_design_version`, `create_preview_link`, `list_preview_links`, `revoke_preview_link`, `duplicate_page`, `reorder_navigation`, `render_page`, `list_live_blocks`, `site_settings_history`, `running_offers`, `list_fonts`, `delete_font`, `save_job`, `delete_job`, `job_stats`, `application_totals`, `set_application_status`, `get_form_settings`, `save_form_settings`, `list_held_files`, `list_site_domains`, `check_site_domains`, `list_submission_links`. They follow the same rules and roles as the pages; saving, publishing, unpublishing, restoring and deleting ask for confirmation.
+Besides the record tools of every module: `website_overview`, `site_search_engines`, `list_component_uses`, `get_design`, `save_design`, `publish_design`, `unpublish_design`, `restore_design_version`, `create_preview_link`, `list_preview_links`, `revoke_preview_link`, `duplicate_page`, `reorder_navigation`, `render_page`, `list_live_blocks`, `site_settings_history`, `running_offers`, `list_fonts`, `delete_font`, `save_job`, `delete_job`, `job_stats`, `application_totals`, `set_application_status`, `get_form_settings`, `save_form_settings`, `list_held_files`, `list_site_domains`, `check_site_domains`, `list_submission_links`, `list_gigs`, `save_gig`, `set_gig_status`, `delete_gig`, `list_gig_interests`, `find_freelancers`, `show_gig_contact`, `list_contact_views`, `block_freelancer`, `get_gig_setup`, `save_gig_setup`. They follow the same rules and roles as the pages; saving, publishing, unpublishing, restoring and deleting ask for confirmation.
 
 ## Public API (under `/api/public/o/{org}`, no sign-in)
 
@@ -87,6 +92,30 @@ Outside `/api`: `GET /media/{org}/{imageId}`, the picture of an `images` record,
 
 These are public routes (the engine's `Extension::public_routes`): no session, no `x-portal-request`, CORS for any origin, so the visitor's browser on the organization's site calls them directly. Applying, newsletter sign-up and opt-out and the contact form are rate limited (engine `ratelimit`): 5 a minute per client address (`X-Real-IP`, set by nginx) and 300 per organization; job views 60 and 6000. Past that they answer 429.
 
+## Gigs (`gigs.rs`, `gigs/`)
+
+A business posts short work and freelancers answer it. Every organization sets its own categories and the roles of each; the board is closed until an owner or admin opens it.
+
+**The public board** is the portal's page `/gigs/<org>` (no sign-in), over routes an own site may use too (under `/api/public/o/{org}`): `GET gigs?q=&category=&role=&city=&page=`, `GET gigs/{id}`, `POST freelancers` (join), `POST freelancers/link` (`{email}`), and with the private link's `token` in the body `POST freelancers/me`, `freelancers/me/save`, `freelancers/me/withdraw` and `gigs/{id}/interest` (`{message, interested}`). Joining has the hidden field, the sum and the limits of the other forms.
+
+**A freelancer** has a profile and no password. Joining needs the consent and sends a private link by email; the profile counts only after its owner saved it with that link, and one nobody confirms is deleted after 7 days. The form answers the same for an address that is here already, and nobody gets more than 3 links a day. A link works for 180 days. Taking the profile down deletes it, its links and every interest at once, also while the board is closed.
+
+**Contacts.** No list, public page, event or MCP list has a phone number or an email, texts with one are refused, and the search does not look into them. `POST gig-contacts` and `show_gig_contact` show one contact to who may (owners and admins, or everyone here when the settings say so), with a reason, at most 50 a day per person. Who, when, why and whose is written down before the answer, without the contact, kept for 2 years and read by owners and admins.
+
+**Emails.** The team hears about interest and posts to review at the address of the settings, without contacts. A letter with a private link or a contact is never kept in `notices`: it goes out as a `website.notices.created` event with `secret: true`, whose text only Communications may read.
+
+### Partners post their own gigs: the events with the Client portal
+
+The partner signs in to the Client portal, which keeps their posts and shows the form. Both sides only send events.
+
+| Event | From | `data.values` |
+|---|---|---|
+| `website.gig-setup.snapshot` | Website, after each save and when Client asks with `platform.snapshot.requested` | `version`, `partnerPosts` (`off`, `review`, `publish`), `categories` (`id`, `name`, `description`, `roles`), `currency` |
+| `client.gig-requests.created` | Client | `request` (its own id of the request), `post` (its own id of the gig, the same for every request about it), `action`, `email` (of the signed-in partner, never from the form), `name`, `phone`; for `save` also `gig` (`title`, `description`, `category`, `roles`, `workStart`, `workEnd`, `city`, `area`, `place`, `budget`, `budgetPer`, `openings`); for `contact` also `interest` and `reason` |
+| `website.gig-posts.snapshot` | Website | The answer to a request: `email`, `post`, `request`, `action`, `ok`, and when refused `problem` and `fields`. The state after every change or interest: `email`, `post`, `ok`, `status` (`review`, `open`, `closed`, `rejected`, `deleted`), `note`, `gig`, `interests` (`id`, name, skills, city, message, without contacts) |
+
+Actions are `save` (a new gig or a change; with `review` a changed open gig waits again), `close`, `reopen` (a closed one, which starts like a new post: with `review` it waits again), `delete` and `contact`. Only the address that made a post may act on it. A contact is written down with the partner's address and goes to that address by email, never in the event. A partner has at most 20 gigs that are open or wait.
+
 ## Emails
 
 `mail.rs` writes to the `notices` outbox: "we have your application", its status changed, "Tell HR", a new submission for the team, the automatic reply, and the newsletter's welcome with its own unsubscribe link. They go out when Communications listens to `website.notices.created`.
@@ -96,11 +125,12 @@ These are public routes (the engine's `Extension::public_routes`): no session, n
 The engine publishes `website.<module>.created/updated` for every module. The ones other portals use:
 
 - `website.submissions.created` (form types contact, demo and quote): the CRM portal makes a lead.
+- `website.gig-posts.snapshot` and `website.gig-setup.snapshot`: see "Partners post their own gigs".
 - `website.applications.created`: HR makes a candidate (stage applied, sourced from the careers page) with the
   applicant's name, email, phone, the job title at the time of applying (`role`) and `resumeUrl`.
 
 ## Tests
 
 - Rules: `server/src/rules.rs` (`mod unit`).
-- Integration (database): `server/src/tests.rs`, `tests_sites.rs`, `tests_forms.rs` and `tests_live.rs`.
+- Integration (database): `server/src/tests.rs`, `tests_sites.rs`, `tests_forms.rs`, `tests_gigs.rs` and `tests_live.rs`.
 - Pages: `npx vitest run --root portals/website/web` from `core/platform`.

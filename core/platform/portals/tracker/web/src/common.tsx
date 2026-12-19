@@ -1,6 +1,6 @@
 /** What the Time Tracker's pages share: how times are written, the frame of a page with who may see it, periods and people. */
 import {
-  Card, dates, dateTimeText, DownloadButton, Empty, Form, FormDate, formatPattern, FormSubmit, Loading, msg, numberText, Problem, SectionHeader, StatusChip, t, uiLanguage, uiLocale,
+  Card, dates, dateTimeText, DownloadButton, Empty, Form, FormDate, formatPattern, FormSubmit, Loading, msg, numberText, Problem, SectionHeader, Stat, StatusChip, t, uiLanguage, uiLocale,
   useApi, useFormScope, useOrgStream, usePolling, usePortal, useSchemaForm, useWatch, y, rules, type Tone,
 } from '@dashapp/platform-ui';
 import Autocomplete from '@mui/material/Autocomplete';
@@ -8,7 +8,7 @@ import MenuItem from '@mui/material/MenuItem';
 import Stack from '@mui/material/Stack';
 import TextField from '@mui/material/TextField';
 import { useState, type ReactNode } from 'react';
-import { api, type Choice, type Claim, type DayStatus, type Me, type Tracked } from './api.ts';
+import { api, type Breaks, type Choice, type Claim, type DayStatus, type Me, type Tracked } from './api.ts';
 
 // ---- Times ----
 
@@ -90,6 +90,10 @@ export function Chip({ of, value }: Readonly<{ of: Readonly<Record<string, [stri
 export const claimWork = (c: Claim): string => [c.projectName, c.taskTitle].filter(Boolean).join(' · ');
 export const ClaimStatus = ({ value }: Readonly<{ value: string }>) => <Chip of={CLAIM} value={value} />;
 export const presenceText = (state: string): string => t(PRESENCE[state] ?? state);
+export const BREAKS = ['lunch', 'break', 'meeting', 'away'] as const;
+/** A tile for each state somebody was in, as they said it themselves; none while the organization does not keep it. */
+export const BreakStats = ({ breaks }: Readonly<{ breaks: Breaks }>) => BREAKS.filter((state) => breaks[state] > 0)
+  .map((state) => <Stat key={state} label={presenceText(state)} value={hours(breaks[state])} hint={t('Not counted as work')} />);
 
 // ---- The frame of a page ----
 

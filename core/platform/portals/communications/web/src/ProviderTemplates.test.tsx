@@ -1,5 +1,5 @@
-import { mockApi, renderPage } from '@dashapp/platform-ui/testing';
-import { screen, waitFor } from '@testing-library/react';
+import { mockApi, renderPage, sessionAs } from '@dashapp/platform-ui/testing';
+import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it } from 'vitest';
 import type { ProviderTemplate } from './deskApi.ts';
@@ -46,6 +46,27 @@ describe('Provider templates', () => {
     await userEvent.type(screen.getByRole('searchbox', { name: 'Search in name and text' }), 'sale');
     await waitFor(() => expect(api.to(PATH).at(-1)!.query.get('q')).toBe('sale'));
     expect(screen.getByText('No template matches.')).toBeInTheDocument();
+  });
+
+  it('deletes one at the provider, for owners and admins', async () => {
+    const api = mockApi({ [PATH]: { items, counts: {} } });
+    const DELETE = `DELETE ${API}/whatsapp/catalogue/b`;
+    renderPage(<ProviderTemplates title="Provider templates" />, { definition, session: sessionAs('communications', 'admin') });
+    const ask = async (answer: string) => {
+      await userEvent.click(await screen.findByRole('button', { name: 'Delete: sale' }));
+      await userEvent.click(within(await screen.findByRole('dialog')).getByRole('button', { name: answer }));
+      await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+    };
+    await ask('Cancel');
+    expect(api.to(DELETE)).toHaveLength(0);
+    api.set(DELETE, { status: 400, body: { error: 'Meta refused it.' } });
+    await ask('Delete');
+    expect(await screen.findByText('Meta refused it.')).toBeInTheDocument();
+    api.set(DELETE, { deleted: true });
+    api.set(PATH, { items: [items[0]], counts: {} });
+    await ask('Delete');
+    expect(await screen.findByText('sale is deleted.')).toBeInTheDocument();
+    await waitFor(() => expect(screen.queryByRole('heading', { name: 'sale' })).not.toBeInTheDocument());
   });
 
   it('says when they do not load', async () => {

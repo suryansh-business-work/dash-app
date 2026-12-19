@@ -8,6 +8,7 @@ import { Banners } from './Banners.tsx';
 import { Calendar } from './Calendar.tsx';
 import { Campaigns } from './campaigns/Campaigns.tsx';
 import { Competitors } from './competitors/Competitors.tsx';
+import { Contests } from './contests/Contests.tsx';
 import { Coupons } from './Coupons.tsx';
 import { CustomerInbox } from './CustomerInbox.tsx';
 import { Enrollments } from './Enrollments.tsx';
@@ -16,6 +17,7 @@ import { Links } from './Links.tsx';
 import { Media } from './media/Media.tsx';
 import { Notifications } from './Notifications.tsx';
 import { Posts } from './planner/Posts.tsx';
+import { Points } from './points/Points.tsx';
 import { Preferences } from './Preferences.tsx';
 import { PushDevices } from './PushDevices.tsx';
 import { Sequences } from './Sequences.tsx';
@@ -50,6 +52,8 @@ export const custom: CustomSections = {
   banners: Banners,
   media: Media,
   website: Website,
+  contests: Contests,
+  points: Points,
   competitors: Competitors,
   analytics: Analytics,
   activity: Activity,

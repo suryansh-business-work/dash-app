@@ -1,11 +1,13 @@
 //! The partner's view of its money: payment releases and withdrawals as Finance tells them, found by the addresses of the
-//! partner's people. Nothing is worked out that Finance did not say: what may be withdrawn is not in its events.
+//! partner's people. Nothing is worked out that Finance did not say: what was earned, the commission and the tax show for
+//! the payments that came with them. What may be taken out is in [`super::withdraw`].
 
 use super::area::Partner;
 use super::{MONEY, rows};
 use crate::fmt::{day, parse_day, today};
 use crate::store::field_error;
 use axum::response::Response;
+use chrono::{Datelike, Months, NaiveDate};
 use mongodb::bson::doc;
 use portal_engine::error::ApiResult;
 use portal_engine::files;
@@ -30,6 +32,13 @@ pub struct Item {
     due_on: String,
     paid_at: String,
     reference: String,
+    /// Before the commission and the tax were taken off, when Finance knows it; `net` is what is left.
+    gross: Option<f64>,
+    commission: Option<f64>,
+    tax: Option<f64>,
+    net: Option<f64>,
+    #[serde(skip_serializing)]
+    made: String,
     #[serde(skip_serializing)]
     at: i64,
 }
@@ -49,7 +58,18 @@ impl Item {
             "paid" => "paid",
             "approved" | "partially-approved" | "processing" => "coming",
             "pending" => "waiting",
+            "in-wallet" => "wallet",
             _ => "stopped",
+        }
+    }
+
+    /// The day that matters now: paid, put into the wallet, or planned.
+    fn day(&self) -> &str {
+        match self.state() {
+            "paid" => &self.paid_at,
+            "wallet" => &self.made,
+            "coming" => &self.due_on,
+            _ => "",
         }
     }
 }
@@ -75,13 +95,33 @@ pub async fn wallet(records: &Records, me: &Partner) -> ApiResult<Value> {
             let mut line = json!(i);
             line["amount"] = json!(i.amount());
             line["state"] = json!(i.state());
+            line["day"] = json!(i.day().get(..10).unwrap_or_default());
             line
         })
         .collect();
     Ok(json!({
         "currency": records.currency(&me.org), "paid": total("paid"), "coming": total("coming"), "waiting": total("waiting"),
-        "items": lines,
+        "items": lines, "trend": trend(&all, today()),
     }))
+}
+
+/// The last twelve months: what the partner earned (payments made or put into a wallet) and what was paid out.
+fn trend(all: &[Item], today: NaiveDate) -> Value {
+    let first = today.with_day(1).unwrap_or(today);
+    let months = (0..12)
+        .rev()
+        .filter_map(|n| first.checked_sub_months(Months::new(n)));
+    let months: Vec<String> = months.map(|m| m.to_string()).collect();
+    let per_month = |counts: &dyn Fn(&Item) -> bool| -> Vec<f64> {
+        let of = |m: &String| {
+            sum(all
+                .iter()
+                .filter(|i| counts(i) && i.day().get(..7) == m.get(..7)))
+        };
+        months.iter().map(of).collect()
+    };
+    let earned = per_month(&|i| i.kind == "payouts" && ["paid", "wallet"].contains(&i.state()));
+    json!({ "months": months, "earned": earned, "paid": per_month(&|i| i.state() == "paid") })
 }
 
 /// What was paid to the partner from one day to another, as a PDF.

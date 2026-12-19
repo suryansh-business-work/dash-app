@@ -156,7 +156,7 @@ function Account() {
       {asked === 'withdraw' && (
         <ConfirmDialog
           title={t('settings.withdrawAsk')} text={t('settings.withdrawText')} action={t('settings.withdraw')} onClose={close}
-          onConfirm={() => call('consent.answer', { version: consent!.version, answer: 'withdraw' })}
+          onConfirm={() => call('consent.answer', { version: consent!.version, answer: 'withdraw', name: '' })}
         />
       )}
       {asked === 'signOut' && <ConfirmDialog title={t('settings.signOutAsk')} text={t('settings.signOutText')} action={t('settings.signOut')} onClose={close} onConfirm={() => call('signOut')} />}

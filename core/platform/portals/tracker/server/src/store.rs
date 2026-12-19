@@ -37,6 +37,10 @@ pub const BROADCASTS: &str = "_broadcasts";
 pub const LOCATIONS: &str = "_locations";
 /// What people marked as their attendance, with their note.
 pub const MARKS: &str = "_marks";
+/// How long people were on a break, in a meeting or away, where the organization keeps it.
+pub const BREAKS: &str = "_breaks";
+/// Copies of the published policies of Legal.
+pub const POLICIES: &str = "_policies";
 pub const RATES: &str = "_rates";
 /// Versions of the desktop app, kept by the platform team for every organization.
 pub const RELEASES: &str = "_releases";
@@ -44,7 +48,7 @@ pub const RELEASES: &str = "_releases";
 pub const SENT: &str = "_sent";
 
 /// The collections with data of one organization, cleared when it is gone.
-const OF_ORGS: [&str; 21] = [
+const OF_ORGS: [&str; 23] = [
     ACCESS,
     DEVICES,
     PAIRS,
@@ -64,6 +68,8 @@ const OF_ORGS: [&str; 21] = [
     RATES,
     SENT,
     MARKS,
+    BREAKS,
+    POLICIES,
     SHOT_THUMBS,
     "_locks",
 ];
@@ -261,6 +267,8 @@ pub async fn ensure_indexes(db: &Database) -> Result<(), Error> {
             LOCATIONS,
             vec![index(person_day()), index(doc! { "org": 1, "at": 1 })],
         ),
+        (BREAKS, vec![index(person_day())]),
+        (POLICIES, vec![index(doc! { "org": 1, "title": 1 })]),
         (SENT, vec![expiring()]),
     ];
     for (name, indexes) in plan {

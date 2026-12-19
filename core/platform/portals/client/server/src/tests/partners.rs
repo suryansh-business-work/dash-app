@@ -12,13 +12,13 @@ use portal_engine::testing::{Harness, member_event, org_event, sso};
 use serde_json::{Value, json};
 use std::sync::Arc;
 
-const PNG: &[u8] = b"\x89PNG\r\n\x1a\n0000000000000000";
+pub const PNG: &[u8] = b"\x89PNG\r\n\x1a\n0000000000000000";
 
-struct Site {
-    h: Harness,
+pub struct Site {
+    pub h: Harness,
 }
 
-fn admin_says(kind: &str, org: &str, values: Value) -> Envelope {
+pub fn admin_says(kind: &str, org: &str, values: Value) -> Envelope {
     if kind.ends_with(".snapshot") {
         return Envelope::new(
             kind,
@@ -39,7 +39,7 @@ fn admin_says(kind: &str, org: &str, values: Value) -> Envelope {
     )
 }
 
-fn form() -> Value {
+pub fn form() -> Value {
     json!({
         "open": true, "area": true, "word": "Supplier", "words": "Suppliers", "title": "Supply Acme", "intro": "Hello",
         "consent": "You may keep my details.", "kinds": [{ "value": "supplier", "label": "Supplier" }, { "value": "agency", "label": "Agency" }],
@@ -49,7 +49,7 @@ fn form() -> Value {
 }
 
 impl Site {
-    async fn new() -> Self {
+    pub async fn new() -> Self {
         let h = Harness::with_ext(DEFINITION, true, true, Some(Arc::new(Client::new()))).await;
         for org in ["acme", "globex"] {
             h.send(org_event(
@@ -80,14 +80,14 @@ impl Site {
         Self { h }
     }
 
-    async fn partner(&self, org: &str, id: &str, active: bool, emails: &[&str]) {
+    pub async fn partner(&self, org: &str, id: &str, active: bool, emails: &[&str]) {
         let v = json!({ "partner": id, "name": format!("{id} Ltd"), "kinds": ["supplier"], "active": active, "emails": emails });
         self.h
             .send(admin_says("admin.partner-accounts.snapshot", org, v))
             .await;
     }
 
-    async fn apply(
+    pub async fn apply(
         &self,
         method: Method,
         path: &str,
@@ -100,7 +100,7 @@ impl Site {
             .await
     }
 
-    async fn post(&self, path: &str, key: &str, body: Value) -> (StatusCode, Value) {
+    pub async fn post(&self, path: &str, key: &str, body: Value) -> (StatusCode, Value) {
         self.apply(Method::POST, path, key, Some(body)).await
     }
 
@@ -116,7 +116,7 @@ impl Site {
     }
 
     /// A key for `email`, proven with its code.
-    async fn key(&self, org: &str, email: &str) -> String {
+    pub async fn key(&self, org: &str, email: &str) -> String {
         let (s, v) = self
             .post(&format!("{org}/code"), "", json!({ "email": email }))
             .await;
@@ -128,7 +128,7 @@ impl Site {
         v["key"].as_str().unwrap().to_owned()
     }
 
-    async fn mine(
+    pub async fn mine(
         &self,
         who: &str,
         method: Method,
@@ -141,7 +141,13 @@ impl Site {
             .await
     }
 
-    async fn bytes(&self, path: &str, key: &str, who: &str, bytes: Vec<u8>) -> (StatusCode, Value) {
+    pub async fn bytes(
+        &self,
+        path: &str,
+        key: &str,
+        who: &str,
+        bytes: Vec<u8>,
+    ) -> (StatusCode, Value) {
         let net = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
         let at = format!("http://{}{path}", net.local_addr().unwrap());
         let served = tokio::spawn(axum::serve(net, self.h.app.clone()).into_future());
@@ -161,7 +167,7 @@ impl Site {
     }
 }
 
-fn application() -> Value {
+pub fn application() -> Value {
     json!({ "kind": "supplier", "name": "Gita Rao", "company": "Rao Foods", "phone": "+91 98", "answers": { "years": "4" }, "files": [], "consent": true })
 }
 
@@ -806,7 +812,7 @@ async fn a_partner_asks_for_help_and_for_more_and_takes_back() {
     w.h.drop().await;
 }
 
-fn record(kind: &str, org: &str, id: &str, values: Value) -> Envelope {
+pub fn record(kind: &str, org: &str, id: &str, values: Value) -> Envelope {
     let source = kind.split('.').next().unwrap();
     Envelope::new(
         kind,

@@ -60,6 +60,7 @@ pub fn bindings() -> Vec<String> {
             crate::payments::REQUESTS.to_owned(),
             crate::social::REMOVALS.to_owned(),
             crate::social_work::REQUESTS.to_owned(),
+            crate::asks::REQUESTS.to_owned(),
             crate::inbound::SNAPSHOT.to_owned(),
         ])
         .collect()
@@ -159,6 +160,19 @@ fn links(v: Option<&Value>) -> Vec<String> {
     list.into_iter()
         .map(|l| l.trim().to_owned())
         .filter(|l| !l.is_empty())
+        .collect()
+}
+
+/// Names of accounts without their `@`: a list, or a text with commas between them.
+fn handles(v: Option<&Value>) -> Vec<String> {
+    let all: Vec<String> = match v {
+        Some(Value::Array(a)) => a.iter().map(value_str).collect(),
+        Some(v) => value_str(v).split(',').map(str::to_owned).collect(),
+        None => Vec::new(),
+    };
+    all.iter()
+        .map(|h| h.trim().trim_start_matches('@').to_owned())
+        .filter(|h| !h.is_empty())
         .collect()
 }
 
@@ -384,6 +398,8 @@ pub fn plan(portal: &str, module: &str, values: &Map<String, Value>) -> Result<P
                         format: s(values, "format"),
                         media: links(values.get("mediaUrls")),
                         first_comment: s(values, "firstComment"),
+                        alt_text: s(values, "altText"),
+                        collaborators: handles(values.get("collaborators")),
                     }),
                 },
             })
@@ -1007,6 +1023,6 @@ mod tests {
         assert_eq!((otp.channel, otp.slot), ("otp", "otp"));
         assert_eq!(otp.recipient, "+91 98765 43210");
         assert!(plan("communications", "otp-logs", &v(json!({}))).is_err());
-        assert_eq!(bindings().len(), 28);
+        assert_eq!(bindings().len(), 29);
     }
 }

@@ -3,6 +3,7 @@
 //! knows a particular company: its words, hours, login page and currency are all its own.
 
 use crate::store::{SETTINGS, coll, int, now, text};
+use crate::{breaks, policies, projects};
 use mongodb::bson::{Document, doc};
 use portal_engine::error::{ApiError, ApiResult};
 use portal_engine::records::Records;
@@ -136,6 +137,12 @@ settings!(Settings {
     consent_text: String = String::new(),
     /// People type their full name when they accept the consent text.
     consent_name: bool = false,
+    /// A published policy of Legal that people accept with it; empty for none.
+    consent_policy: String = String::new(),
+    /// Keeps how long people were at lunch, on a break, in a meeting or away.
+    breaks: bool = false,
+    /// The project of time nobody chose one for; empty for none.
+    default_project: String = String::new(),
 });
 
 /// Minutes since midnight of `09:30`.
@@ -166,6 +173,11 @@ impl Settings {
     /// Do people mark their attendance themselves?
     pub fn asks_attendance(&self) -> bool {
         self.attendance && self.ask_attendance
+    }
+
+    /// Do people type their name with their yes? A policy is always signed with it.
+    pub fn asks_name(&self) -> bool {
+        self.consent_name || !self.consent_policy.is_empty()
     }
 
     /// Is nothing recorded on this day (as `hours::today` describes it), because it is free?
@@ -335,7 +347,7 @@ impl Settings {
             "offComputer": {
                 "enabled": self.off_computer.enabled, "maxDaysBack": self.off_computer.max_days_back, "reasons": choices(reasons),
             },
-            "deleteScreenshots": self.delete_screenshots, "askAttendance": self.asks_attendance(), "consentName": self.consent_name,
+            "deleteScreenshots": self.delete_screenshots, "askAttendance": self.asks_attendance(), "consentName": self.asks_name(),
         })
     }
 }
@@ -386,7 +398,17 @@ pub async fn save(
         .iter()
         .map(|e| e.trim().to_lowercase())
         .collect();
-    let problems = s.problems();
+    let mut problems = s.problems();
+    let policy = &s.consent_policy;
+    if !policy.is_empty() && policies::one(records, org, policy).await?.is_none() {
+        let why = "This policy is not published in Legal any more. Choose another one.";
+        problems.insert("consentPolicy".into(), why.into());
+    }
+    let project = &s.default_project;
+    if !project.is_empty() && !projects::is_open(records, org, project).await? {
+        let why = "This project is not open any more. Choose another one.";
+        problems.insert("defaultProject".into(), why.into());
+    }
     if !problems.is_empty() {
         return Err(ApiError::invalid(problems));
     }
@@ -402,6 +424,9 @@ pub async fn save(
         .replace_one(doc! { "_id": org }, d)
         .upsert(true)
         .await?;
+    if !s.breaks {
+        breaks::end(records, doc! { "org": org }).await?;
+    }
     Ok((s, version + 1))
 }
 

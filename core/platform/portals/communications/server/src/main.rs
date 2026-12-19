@@ -6,6 +6,7 @@
 //! what it sends, so every message obeys the mail preferences and the sending rules on its way to `queued`. Notices
 //! the other portals publish become emails here too (`notices`).
 
+mod asks;
 mod campaigns;
 #[cfg(test)]
 mod campaigns_tests;
@@ -22,21 +23,35 @@ mod desk_tests;
 mod envelope;
 mod library;
 mod logs;
+mod mailboxes;
+#[cfg(test)]
+mod mailboxes_tests;
 mod mcp;
 mod notices;
 #[cfg(test)]
 mod notices_tests;
+mod otp;
+#[cfg(test)]
+mod otp_tests;
 mod outbox;
 mod preferences;
 mod roster;
 mod routes;
 mod rules;
+mod scenarios;
 mod secrets;
 #[cfg(test)]
 mod secrets_tests;
+mod slack;
+#[cfg(test)]
+mod slack_tests;
 #[cfg(test)]
 mod tests;
 mod traffic;
+mod whatsapp;
+mod whatsapp_routes;
+#[cfg(test)]
+mod whatsapp_tests;
 
 use portal_engine::error::ApiResult;
 use portal_engine::events::Envelope;
@@ -72,6 +87,8 @@ impl Extension for Communications {
 
     fn init<'a>(&'a self, records: &'a Records) -> BoxFuture<'a, Result<(), String>> {
         Box::pin(async move {
+            asks::ensure(records).await?;
+            scenarios::ensure(records).await?;
             envelope::ensure_indexes(records).await?;
             roster::ensure_indexes(records).await?;
             secrets::ensure(records).await
@@ -82,7 +99,11 @@ impl Extension for Communications {
         notices::EVENTS
             .iter()
             .chain(&notices::LETTERS.map(|(_, event)| event))
-            .chain(&[catalogue::DELETED])
+            .chain(&[asks::ANSWER])
+            .chain(&whatsapp::EVENTS)
+            .chain(&scenarios::EVENTS)
+            .chain(&mailboxes::EVENTS)
+            .chain(&otp::EVENTS)
             .chain(&OWN_MESSAGES)
             .map(|e| (*e).to_owned())
             .collect()
@@ -107,9 +128,28 @@ impl Extension for Communications {
                         .unwrap_or_default();
                     Ok(())
                 }
+                ("slack-messages", WriteKind::Update)
+                    if draft
+                        .current
+                        .as_ref()
+                        .is_some_and(|c| slack::is_gone(&c.values)) =>
+                {
+                    draft.values = draft
+                        .current
+                        .as_ref()
+                        .map(|c| c.values.clone())
+                        .unwrap_or_default();
+                    Ok(())
+                }
                 ("messages", WriteKind::Create | WriteKind::Update) => {
                     let was = draft.current.as_ref().map(|c| &c.values);
                     outbox::prepare(records, &draft.org, was, &mut draft.values).await
+                }
+                ("otp-logs", WriteKind::Update) => {
+                    if let Some(was) = &draft.current {
+                        otp::keep(&was.values, &mut draft.values);
+                    }
+                    Ok(())
                 }
                 ("templates", WriteKind::Create | WriteKind::Update) => {
                     let was = draft.current.as_ref().map(|c| &c.values);
@@ -135,8 +175,10 @@ impl Extension for Communications {
     }
 
     /// What Integrations reports about a call becomes a line of the call's event log, a notice of another portal an
-    /// email, and a template the provider dropped leaves the list. The portal hears about its own messages too: the
-    /// text of a secret one is handed to Integrations then.
+    /// email, a request for a code a row of the OTP log, and a template the provider dropped leaves the list. What
+    /// happens in the other portals starts the WhatsApp scenarios. The portal hears about its own messages too: the
+    /// text of a secret one is handed to Integrations then. Answers to what a person asked a provider are kept for them, and
+    /// Support's rule of each mailbox.
     fn on_event<'a>(
         &'a self,
         records: &'a Records,
@@ -147,8 +189,19 @@ impl Extension for Communications {
                 call_event(records, ev).await
             } else if OWN_MESSAGES.contains(&ev.kind.as_str()) && ev.source == "communications" {
                 secrets::heard(records, ev).await
-            } else if ev.kind == catalogue::DELETED {
-                catalogue::forget(records, ev).await
+            } else if whatsapp::EVENTS.contains(&ev.kind.as_str()) {
+                whatsapp::heard(records, ev).await.map_err(|e| e.message)?;
+                if ev.kind == catalogue::DELETED {
+                    catalogue::forget(records, ev).await
+                } else {
+                    Ok(())
+                }
+            } else if mailboxes::EVENTS.contains(&ev.kind.as_str()) {
+                mailboxes::heard(records, ev).await
+            } else if asks::is_answer(ev) {
+                asks::heard(records, ev).await
+            } else if otp::is_mine(ev) {
+                otp::heard(records, ev).await
             } else if notices::is_letter(ev) {
                 notices::letter(records, ev).await
             } else if notices::EVENTS.contains(&ev.kind.as_str()) {
@@ -157,6 +210,11 @@ impl Extension for Communications {
                 Ok(())
             };
             done.map_err(|e| e.message)?;
+            if scenarios::EVENTS.contains(&ev.kind.as_str()) {
+                scenarios::handle(records, ev)
+                    .await
+                    .map_err(|e| e.message)?;
+            }
             secrets::mark(records, ev).await.map_err(|e| e.message)
         })
     }
@@ -202,7 +260,13 @@ impl Extension for Communications {
                     .map_err(|e| e.message)
             },
         );
-        vec![held, campaigns]
+        let workspaces = Schedule::every(
+            "communications.slack",
+            Duration::from_secs(600),
+            |records| async move { slack::sweep(&records).await.map_err(|e| e.message) },
+        )
+        .lease(Duration::from_secs(1800));
+        vec![held, campaigns, workspaces]
     }
 
     fn ai_prompts(&self) -> Vec<portal_engine::ai::PromptDef> {

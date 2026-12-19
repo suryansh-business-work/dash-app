@@ -2,18 +2,41 @@
 //! associated data binds a ciphertext to its organization and connection, so a copied secret does not decrypt
 //! anywhere else.
 
+use hmac::{Hmac, KeyInit, Mac};
 use portal_engine::seal::Sealer;
 use serde_json::{Map, Value};
+use sha2::Sha256;
 
 pub use portal_engine::seal::token;
 
 #[derive(Clone)]
-pub struct Vault(Sealer);
+pub struct Vault(Sealer, Vec<u8>);
+
+fn mac(key: &[u8], place: &str, data: &[u8]) -> Hmac<Sha256> {
+    let mut m = Hmac::<Sha256>::new_from_slice(key).expect("any key length");
+    m.update(place.as_bytes());
+    m.update(&[0]);
+    m.update(data);
+    m
+}
 
 impl Vault {
     /// `INTEGRATIONS_KEY`: 32 random bytes, base64.
     pub fn from_base64(key: &str) -> Result<Self, String> {
-        Sealer::from_base64(key, "INTEGRATIONS_KEY").map(Self)
+        let sealer = Sealer::from_base64(key, "INTEGRATIONS_KEY")?;
+        // A key of its own for what is only compared, never opened.
+        let own = mac(key.trim().as_bytes(), "vault", b"compare");
+        Ok(Self(sealer, own.finalize().into_bytes().to_vec()))
+    }
+
+    /// What is kept of a text that is only ever compared: an HMAC bound to its place.
+    pub fn mac(&self, place: &str, data: &[u8]) -> Vec<u8> {
+        mac(&self.1, place, data).finalize().into_bytes().to_vec()
+    }
+
+    /// Is it the text [`Vault::mac`] was given? Compared in constant time.
+    pub fn mac_is(&self, place: &str, data: &[u8], kept: &[u8]) -> bool {
+        mac(&self.1, place, data).verify_slice(kept).is_ok()
     }
 
     pub fn seal(&self, secrets: &Map<String, Value>, aad: &str) -> Result<Vec<u8>, String> {
@@ -51,6 +74,18 @@ mod tests {
         *bad.last_mut().unwrap() ^= 1;
         assert!(v.open(&bad, "acme|c1|twilio").is_err());
         assert_ne!(v.seal(&s, "x").unwrap(), v.seal(&s, "x").unwrap());
+    }
+
+    #[test]
+    fn a_kept_mac_is_bound_to_its_place_and_key() {
+        let v = vault();
+        let kept = v.mac("code|1", b"482913");
+        assert!(v.mac_is("code|1", b"482913", &kept));
+        assert!(!v.mac_is("code|1", b"482914", &kept));
+        assert!(!v.mac_is("code|2", b"482913", &kept));
+        assert!(!v.mac_is("code|1", b"482913", &kept[1..]));
+        let other = Vault::from_base64(&STANDARD.encode([8_u8; 32])).unwrap();
+        assert!(!other.mac_is("code|1", b"482913", &kept));
     }
 
     #[test]

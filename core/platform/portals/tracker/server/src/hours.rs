@@ -1,6 +1,7 @@
 //! Hours: what the intervals of a day add up to, what was expected of the person that day, and how the two compare.
 //! Idle time never counts; approved time away from the computer does.
 
+use crate::breaks::{self, Breaks};
 use crate::people::{self, Grant};
 use crate::settings::{self, Settings, WEEK};
 use crate::store::{
@@ -143,6 +144,8 @@ pub struct Line {
     pub activity: Option<i64>,
     /// The name of a holiday or leave.
     pub name: Option<String>,
+    /// How long they said they were on a break, in a meeting or away.
+    pub breaks: Breaks,
 }
 
 pub fn activity(active: i64, idle: i64) -> Option<i64> {
@@ -178,6 +181,7 @@ pub struct Total {
     pub missing_ms: i64,
     pub over_ms: i64,
     pub activity: Option<i64>,
+    pub breaks: Breaks,
 }
 
 /// The sum of some days; what is still to come expects nothing yet.
@@ -195,6 +199,7 @@ pub fn total(lines: &[Line]) -> Total {
         t.off_computer_ms += l.off_computer_ms;
         t.worked_ms += l.worked_ms;
         t.idle_ms += l.idle_ms;
+        t.breaks += l.breaks;
     }
     t.activity = activity(t.active_ms, t.idle_ms);
     t
@@ -230,6 +235,7 @@ pub struct Sheet {
     sums: HashMap<String, Document>,
     /// `email|day` to approved time away from the computer.
     away: HashMap<String, i64>,
+    breaks: HashMap<String, Breaks>,
     /// The time zones' days now.
     today: HashMap<String, String>,
 }
@@ -283,6 +289,7 @@ impl Sheet {
         Ok(Self {
             settings,
             off: DaysOff::load(records, org, &from, &to).await?,
+            breaks: breaks::between(records, org, &emails, &from, &to).await?,
             days,
             sums: sums
                 .into_iter()
@@ -312,11 +319,8 @@ impl Sheet {
         {
             (target, off) = (0, None);
         }
-        let away = self
-            .away
-            .get(&format!("{}|{day}", g.email))
-            .copied()
-            .unwrap_or(0);
+        let person_day = format!("{}|{day}", g.email);
+        let away = self.away.get(&person_day).copied().unwrap_or(0);
         let (active, idle) = (of("activeMs"), of("idleMs"));
         let mut l = Line {
             day: day.to_owned(),
@@ -331,6 +335,7 @@ impl Sheet {
                 .as_ref()
                 .filter(|o| o.kind != "weekly")
                 .map(|o| o.name.clone()),
+            breaks: self.breaks.get(&person_day).copied().unwrap_or_default(),
         };
         l.status = status(&l, off.as_ref(), self.today(g));
         l

@@ -31,7 +31,7 @@ pub fn routes(ext: Arc<Integrations>) -> Router<AppState> {
 }
 
 /// The bot scopes this portal uses: `(scope, what it is for, needed to post at all)`.
-const SCOPES: [(&str, &str, bool); 5] = [
+const SCOPES: [(&str, &str, bool); 11] = [
     ("chat:write", "Post messages", true),
     ("channels:read", "List the public channels", false),
     ("channels:join", "Join a public channel", false),
@@ -43,6 +43,32 @@ const SCOPES: [(&str, &str, bool); 5] = [
     (
         "chat:write.public",
         "Post to a public channel without joining it",
+        false,
+    ),
+    (
+        "channels:history",
+        "Read the messages of public channels it is in",
+        false,
+    ),
+    (
+        "groups:history",
+        "Read the messages of private channels it is in",
+        false,
+    ),
+    (
+        "channels:manage",
+        "Create, rename and archive public channels, set their topic and invite people",
+        false,
+    ),
+    (
+        "groups:write",
+        "The same for private channels it is in",
+        false,
+    ),
+    ("users:read", "Show people's names instead of ids", false),
+    (
+        "users:read.email",
+        "Find the people to invite by their email address",
         false,
     ),
 ];
@@ -87,7 +113,17 @@ async fn scoped(
         "method_not_supported_for_channel_type" => {
             "Slack: the bot cannot join a private channel by itself; invite it with /invite.".into()
         }
-        "is_archived" => "Slack: that channel is archived.".into(),
+        "is_archived" | "already_archived" => "Slack: that channel is archived.".into(),
+        "name_taken" => "Slack: there is a channel with that name already.".into(),
+        "cant_update_message" | "cant_delete_message" | "edit_window_closed" => {
+            "Slack: the bot can change only its own messages, for as long as the workspace allows it."
+                .into()
+        }
+        "message_not_found" => "Slack: that message is no longer there.".into(),
+        "cant_archive_general" => "Slack: the workspace's main channel cannot be archived.".into(),
+        "restricted_action" | "not_authorized" => {
+            "Slack: the workspace's own settings do not let the bot do this.".into()
+        }
         "invalid_auth" | "not_authed" | "token_revoked" => {
             "Slack refused the bot token; paste a current xoxb- token.".into()
         }
@@ -100,7 +136,7 @@ async fn scoped(
     })
 }
 
-async fn call(
+pub async fn call(
     ctx: &Ctx,
     conn: &Conn,
     method: &str,
@@ -249,18 +285,19 @@ pub async fn workspace(ctx: &Ctx, conn: &Conn) -> Result<Value, String> {
     }))
 }
 
-fn channel(c: &Value) -> Value {
+pub fn channel(c: &Value) -> Value {
     json!({
         "id": value_str(&c["id"]),
         "name": value_str(&c["name"]),
         "private": c["is_private"] == json!(true),
         "joined": c["is_member"] == json!(true),
         "people": c["num_members"].as_u64(),
+        "topic": value_str(&c["topic"]["value"]),
     })
 }
 
 /// The bot joins a public channel by itself.
-async fn join(ctx: &Ctx, conn: &Conn, id: &str) -> Result<Value, String> {
+pub async fn join(ctx: &Ctx, conn: &Conn, id: &str) -> Result<Value, String> {
     let v = call(ctx, conn, "conversations.join", &[("channel", id)]).await?;
     Ok(channel(&v["channel"]))
 }

@@ -4,16 +4,19 @@
 
 mod attend;
 mod billing;
+mod breaks;
 mod claims;
 mod consent;
 mod device;
 mod hours;
+mod invoices;
 mod mail;
 mod mcp;
 mod messages;
 mod pair;
 mod people;
 mod places;
+mod policies;
 mod projects;
 mod refusal;
 mod releases;
@@ -31,6 +34,8 @@ mod tests;
 mod tests_app;
 #[cfg(test)]
 mod tests_device;
+#[cfg(test)]
+mod tests_linked;
 #[cfg(test)]
 mod tests_team;
 mod zone;
@@ -67,6 +72,10 @@ impl Extension for Tracker {
         Box::pin(projects::before_write(records, draft))
     }
 
+    fn bindings(&self) -> Vec<String> {
+        vec![invoices::BINDING.into(), policies::BINDING.into()]
+    }
+
     fn on_event<'a>(
         &'a self,
         records: &'a Records,
@@ -81,6 +90,12 @@ impl Extension for Tracker {
                 "superadmin.member.removed" => people::left(records, of("org"), of("email"))
                     .await
                     .map_err(|e| e.message),
+                kind if kind.starts_with("finance.invoices.") => {
+                    invoices::heard(records, ev).await.map_err(|e| e.message)
+                }
+                kind if kind.starts_with("legal.policies.") => {
+                    policies::heard(records, ev).await.map_err(|e| e.message)
+                }
                 _ => Ok(()),
             }
         })

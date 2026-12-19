@@ -1,5 +1,5 @@
 /** The consent text: what the person agrees to before anything is recorded. An organization writes its own words; the facts come from the settings in force. */
-import { ApiError, errorMessage, Form, FormSubmit, FormText, hiddenText, msg, notifyError, notifySuccess, notifyWarning, rules, t, useConfirm, usePortal, useSchemaForm, y } from '@dashapp/platform-ui';
+import { ApiError, errorMessage, Form, FormSubmit, FormText, hiddenText, msg, notifyError, notifySuccess, notifyWarning, RichTextView, rules, t, useConfirm, usePortal, useSchemaForm, y } from '@dashapp/platform-ui';
 import CheckCircle from '@mui/icons-material/CheckCircleOutlined';
 import Alert from '@mui/material/Alert';
 import Box from '@mui/material/Box';
@@ -10,12 +10,21 @@ import { useState } from 'react';
 import { answerConsent, type ConsentText, type Tracked } from './api.ts';
 import { moment } from './common.tsx';
 
-/** The text as people read it. */
+const Words = ({ text }: Readonly<{ text: string }>) => <Typography variant="body2" sx={{ whiteSpace: 'pre-line', overflowWrap: 'anywhere' }}>{text}</Typography>;
+
+/** The text as people read it: the organization's words, its policy as Legal wrote it, and the facts. */
 export function ConsentWords({ consent }: Readonly<{ consent: ConsentText }>) {
+  const { own, policy } = consent;
   return (
     <Stack spacing={1.5}>
       <Typography variant="h3">{consent.title}</Typography>
-      {consent.text && <Typography variant="body2" sx={{ whiteSpace: 'pre-line', overflowWrap: 'anywhere' }}>{consent.text}</Typography>}
+      {own && <Words text={own} />}
+      {policy && (
+        <Box component="section" aria-label={policy.title} sx={{ borderLeft: 3, borderColor: 'divider', pl: 2, overflowWrap: 'anywhere' }}>
+          <Typography variant="h3" component="h4" sx={{ mb: 1 }}>{policy.title}</Typography>
+          {policy.content.trimStart().startsWith('<') ? <RichTextView html={policy.content} /> : <Words text={policy.content} />}
+        </Box>
+      )}
       <Box component="ul" aria-label={t('What is recorded')} sx={{ m: 0, pl: 2.5, display: 'grid', gap: 0.75 }}>
         {consent.facts.map((f) => <Typography key={f.key} component="li" variant="body2">{f.text}</Typography>)}
       </Box>

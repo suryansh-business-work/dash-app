@@ -10,7 +10,7 @@ import Stack from '@mui/material/Stack';
 import Typography from '@mui/material/Typography';
 import { useState, type ReactNode } from 'react';
 import { api, type Days, type Earnings, type Line, type Total } from './api.ts';
-import { DAY_STATUS, Files, hours, Loaded, percent, short, useFresh, word } from './common.tsx';
+import { BreakStats, DAY_STATUS, Files, hours, Loaded, percent, short, useFresh, word } from './common.tsx';
 import { DayView } from './DayView.tsx';
 import { MonthPlaces } from './MonthPlaces.tsx';
 
@@ -25,6 +25,7 @@ export function Totals({ total, more }: Readonly<{ total: Total; more?: ReactNod
       <Stat label={t('Missing')} value={hours(total.missingMs)} />
       <Stat label={t('More than expected')} value={hours(total.overMs)} />
       <Stat label={t('Activity')} value={percent(total.activity)} hint={t('Time with the keyboard or mouse in use')} />
+      <BreakStats breaks={total.breaks} />
       {more}
     </Box>
   );

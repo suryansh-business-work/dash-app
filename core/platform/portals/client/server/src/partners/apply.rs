@@ -4,13 +4,13 @@
 use super::cases::{self, Ask, Reply, get, shown};
 use super::letters::{self, Letter};
 use super::uploads::{self, Piece};
-use super::{Form, codes, form_of, text};
+use super::{Form, codes, drafts, form_of, text};
 use crate::fmt::{day, day_of, today};
 use crate::store::{all, field_error, refuse};
 use axum::body::Bytes;
 use axum::extract::{Path, Query, State};
 use axum::http::HeaderMap;
-use axum::routing::{get as reads, post};
+use axum::routing::{get as reads, post, put};
 use axum::{Json, Router};
 use portal_engine::error::{ApiError, ApiResult};
 use portal_engine::http::AppState;
@@ -33,6 +33,10 @@ pub fn router() -> Router<AppState> {
         .route("/apply/{org}/key", post(trade_code))
         .route("/apply/{org}/files", post(add_file))
         .route("/apply/{org}/mine", reads(mine).post(apply))
+        .route(
+            "/apply/{org}/mine/draft",
+            put(keep_draft).delete(drop_draft),
+        )
         .route("/apply/{org}/mine/reply", post(reply))
         .route("/apply/{org}/mine/withdraw", post(withdraw))
 }
@@ -151,21 +155,66 @@ async fn mine(
     let approved = case
         .as_ref()
         .is_some_and(|c| get(c, "status") == "approved");
+    let draft = if why.is_some() {
+        Value::Null
+    } else {
+        drafts::read(&state.records, &org, &email).await?
+    };
     Ok(Json(json!({
         "email": email, "case": case.as_ref().map(shown), "blocked": why, "signIn": approved && form.area,
+        "draft": draft, "draftDays": drafts::DAYS,
     })))
 }
 
 #[derive(Default, Deserialize)]
 #[serde(default, deny_unknown_fields)]
-struct Application {
-    kind: String,
-    name: String,
-    company: String,
-    phone: String,
-    answers: Map<String, Value>,
-    files: Vec<String>,
+pub struct Application {
+    pub kind: String,
+    pub name: String,
+    pub company: String,
+    pub phone: String,
+    pub answers: Map<String, Value>,
+    pub files: Vec<String>,
     consent: bool,
+}
+
+/// The form, the address the person proved, and their turn: nobody else applies or keeps a draft while it is held.
+async fn may_apply(
+    state: &AppState,
+    headers: &HeaderMap,
+    org: &str,
+) -> ApiResult<(Form, String, tokio::sync::MutexGuard<'static, ()>)> {
+    let form = enter(state, headers, org, WRITES).await?;
+    let email = codes::holder(&state.records, org, headers).await?;
+    let turn = ONE_AT_A_TIME.lock().await;
+    if let Some(why) = blocked(newest(&state.records, org, &email).await?.as_ref(), &form) {
+        return Err(refuse(why));
+    }
+    Ok((form, email, turn))
+}
+
+/// Keeps an unfinished application, when the person asks for it.
+async fn keep_draft(
+    State(state): State<AppState>,
+    Path(org): Path<String>,
+    headers: HeaderMap,
+    Json(b): Json<Application>,
+) -> ApiResult<Json<Value>> {
+    let records = &state.records;
+    let (form, email, _turn) = may_apply(&state, &headers, &org).await?;
+    drafts::keep(records, &org, &email, &form, &b).await?;
+    Ok(Json(json!({ "days": drafts::DAYS })))
+}
+
+async fn drop_draft(
+    State(state): State<AppState>,
+    Path(org): Path<String>,
+    headers: HeaderMap,
+) -> ApiResult<Json<Value>> {
+    enter(&state, &headers, &org, WRITES).await?;
+    let email = codes::holder(&state.records, &org, &headers).await?;
+    drafts::forget(&state.records, &org, &email).await?;
+    Ok(Json(json!({})))
 }
 
 async fn apply(
@@ -174,13 +223,8 @@ async fn apply(
     headers: HeaderMap,
     Json(b): Json<Application>,
 ) -> ApiResult<Json<Value>> {
-    let form = enter(&state, &headers, &org, WRITES).await?;
     let records = &state.records;
-    let email = codes::holder(records, &org, &headers).await?;
-    let _turn = ONE_AT_A_TIME.lock().await;
-    if let Some(why) = blocked(newest(records, &org, &email).await?.as_ref(), &form) {
-        return Err(refuse(why));
-    }
+    let (form, email, _turn) = may_apply(&state, &headers, &org).await?;
     let name = text("name", &b.name, 120, Some("Enter your name."))?;
     let company = text("company", &b.company, 160, None)?;
     let phone = text("phone", &b.phone, 30, None)?;
@@ -220,6 +264,7 @@ async fn apply(
         ..Ask::default()
     };
     let case = cases::open(records, &org, ask).await?;
+    drafts::forget(records, &org, &email).await?;
     let letter = Letter {
         kind: "received",
         subject: "We have your application".into(),

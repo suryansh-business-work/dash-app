@@ -101,6 +101,10 @@ portal's own origin. Public routes (`/r/...`, `/p/...`) need no session.
 | `GET web-leads?campaign`, `POST web-leads/:id/{done,open,remove}`, `GET/PUT web-safety` | Leads of website forms; the switch that hides every website campaign at once, and whether the script reports. |
 | `GET /p/:org/site.js`, `GET /p/:org/web-campaigns`, `POST /p/:org/web-events`, `POST /p/:org/web-leads` | For the organization's website (CORS, limited per address), see "Website campaigns". |
 | `GET links/:id/journeys?days`, `POST /p/:org/journeys` | What people did after a click; the website or its server reports a step with the click's id. |
+| `GET/POST contests`, `GET/PUT contests/:id`, `GET contests/:id/entries`, `POST contests/:id/entries/:entry/out`, `POST contests/:id/{ask,start,pause,resume,end,cancel,archive,copy,remove}`, `GET/POST contest-templates`, `PUT contest-templates/:id`, `POST contest-templates/:id/remove` | Contests, who takes part, and templates. Members write drafts and ask; opening, pausing, ending and taking somebody out is for managers. |
+| `POST contest-results/{publish,ask,given}` | Publish or correct the winners of a contest (`contest:<id>`) or of a finished period of a leaderboard (`board:<board>:<period>`), ask for it, and tick a reward as handed over. |
+| `GET/PUT points/plan`, `GET points/history`, `GET points/person?person`, `POST points/give`, `GET points/boards/:board?period` | What earns points, the leaderboards and their rewards (changes: managers); the history; one person; points by hand (managers); a leaderboard of `month`, `year`, `all`, `2026-11` or `2026`. |
+| `GET /p/:org/contests`, `GET /p/:org/contests/:id`, `POST /p/:org/contests/:id/{enter,confirm,me,answer}`, `GET /p/:org/boards/:board`, `POST /p/:org/boards/:board/me` | What the public page `/c/:org` uses, limited per address, see "Contests, points and leaderboards". |
 | `GET/PUT alerts` | What needs attention; PUT notes what the person has seen and which kinds they do not want. The bell in the header shows the same list on every page. |
 | `GET whatsapp/templates`, `GET/PUT whatsapp/price`, `GET/PUT whatsapp/media`, `GET campaigns/:id/cost` | The provider's templates; the organization's own price of a message; the picture, video and document a template header takes when a campaign names none; what a WhatsApp campaign costs, per country code. |
 | `GET/POST campaigns/:id/series`, `POST campaigns/:id/series/stop` | Repeat a campaign every few days, weeks or months (changes: managers). |
@@ -109,9 +113,9 @@ portal's own origin. Public routes (`/r/...`, `/p/...`) need no session.
 
 ## Approvals
 
-Posts, campaigns, website campaigns and (when the rule is on) members' answers to comments and direct messages wait in one
+Posts, campaigns, website campaigns, contests, winners and (when the rule is on) members' answers to comments and direct messages wait in one
 queue. While something waits nobody changes it and no second answer is written. Approving does the work itself: the campaign
-launches, the website campaign starts, the answer goes to the network in the name of who wrote it. If that is not possible any
+launches, the website campaign or contest starts, the winners are published, the answer goes to the network in the name of who wrote it. If that is not possible any
 more (the comment is closed, the network's time to answer is over, the dates are past) the request stays open and says why.
 Rejecting, asking for changes or taking it back makes a campaign a draft again; an answer is not sent and its writer reads why.
 
@@ -183,6 +187,36 @@ the words they agreed to:
 | `marketing.website-leads.created` | `{ name, email, phone, message, campaign, campaignName, page }`; `campaign` is the website campaign's id, `page` the path they were on; `name`, `phone` and `message` are empty when the form does not ask for them. |
 | `marketing.website-leads.updated` | The same person sent the form of that campaign again: the same id, their latest words. |
 | `marketing.website-leads.deleted` | Somebody deleted the lead here: `values` is empty. |
+
+## Contests, points and leaderboards
+
+A contest is a quiz, a poll, a vote, a rating or a prize draw. It goes from draft (through the approval queue when a member
+wrote it) to scheduled, live, paused, ended and archived, or is cancelled. Dates open and close it by themselves; after the
+end nothing is taken any more. People take part at `/c/<org>/<contest>` (`/c/<org>` lists what is open):
+
+- They give a name and an email address, tick the organization's own consent text, and confirm the address with a code (can be
+  switched off; customers signed in to the organization's app need none). One address takes part once and answers each
+  question once.
+- Others only see the name somebody picked, or initials; never an address.
+- The right answers leave the server only for questions a person has answered, when the contest says so.
+- Equal points: earlier first, quicker first, or a shared place. A draw keeps its seed, so it can be checked again.
+- Winners are published by an owner or admin, or by approving a member's request. A correction needs a reason and is a new
+  version; the earlier ones stay.
+
+Points live in a history that is only ever added to: one line for each thing that happened (told twice, it counts once), and
+a second line when it is taken back. A balance never goes below the lowest the organization allows. Each organization sets
+its boards, its rewards and what counts: paid orders, published reviews, completed bookings, successful payments, converted
+leads, contest entries and contest wins, each a fixed number or so many for every full amount, with limits. Months, years
+and the limit for a day follow the organization's clock.
+
+It hears `ecomm.orders.*`, `ecomm.reviews.*`, `bookings.bookings.*`, `finance.payments.*` and `crm.leads.*`, and tells:
+
+| Event | Values |
+| --- | --- |
+| `marketing.contests.created`, `.updated`, `.deleted` | `{ name, kind, status, startsAt, endsAt }`. |
+| `marketing.contest-results.created` | `{ about, name, version, reason, winners: [{ rank, name, email, reward }] }`, also for each correction. |
+| `marketing.points.created` | `{ person, name, board, points, balance, source, label }`; `points` is below zero when they are taken back. |
+| `marketing.mails.created` | An email Communications sends, with its text hidden there: `{ kind, category, email, subject, body, status: "queued", secret }`; `kind` is `code` (works for 15 minutes) or `winner`, `body` is HTML. |
 
 ## Link journeys
 
@@ -290,6 +324,12 @@ Next to the generic tools of every module: `check_campaign_audience`, `preview_c
 `stop_publishing`, `update_post_planner`, `send_push_test`, `add_campaign_followup`, `remove_competitor`, `update_competitor_settings`, `change_web_campaign`,
 `pick_web_campaign_version`, `reply_to_comment`, `moderate_comment`, `save_social_automation`, `save_auto_reply_rule`, `remove_auto_reply_rule`, `decide_automatic_answer`,
 `send_chat_message`, `remove_saved_reply`, `keep_chat_person`, `remove_chat_review`, `remove_media_folder`, `update_website_safety`, `repeat_campaign` and `stop_campaign_series` also ask for a confirmation.
+
+For contests and points: `list_contests`, `get_contest`, `list_contest_entries`, `list_contest_templates`, `get_points_settings`,
+`list_points_history`, `get_points_of_person` and `get_leaderboard` read; `save_contest`, `submit_contest_for_approval`,
+`submit_contest_results_for_approval`, `mark_contest_reward_given` and `save_contest_template` write with a reason;
+`change_contest`, `take_out_contest_entry`, `publish_contest_results`, `delete_contest_template`, `update_points_settings` and
+`give_points` also ask for a confirmation.
 
 ## Background jobs
 

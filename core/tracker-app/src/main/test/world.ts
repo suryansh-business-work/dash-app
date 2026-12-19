@@ -43,7 +43,7 @@ class FakeServer {
     switch (path) {
       case 'heartbeat': return heartbeatOf(this.heartbeat);
       case 'consent': return { version: 'c1', title: 'Recording', text: 'We record time.', facts: [], accepted: true, acceptedAt: 1 };
-      case 'projects': return { version: 'p1', projects: [] };
+      case 'projects': return { version: 'p1', projects: [], defaultProject: null };
       case 'presence': return { presence: { state: body['state'], note: body['note'], since: 1 } };
       case 'sync': return { clockOffsetMs, today, sessions: stored(body['sessions']), intervals: stored(body['intervals']) };
       case 'screenshots': return { id: body['id'], partBytes: 1_000_000, missing: [0], done: false };

@@ -248,7 +248,10 @@ jobs:
       - name: Coverage never falls
         run: |
           cargo llvm-cov report --json --summary-only --output-path "$RUNNER_TEMP/coverage.json"
-          node ../ci/rust-coverage.mjs "$RUNNER_TEMP/coverage.json" "$RUNNER_TEMP/tests.log" $UNITS
+          node ../ci/rust-coverage.mjs "$RUNNER_TEMP/coverage.json" "$RUNNER_TEMP/tests.log" $UNITS && exit 0
+          echo "Lines no test runs:"
+          cargo llvm-cov report --show-missing-lines 2>/dev/null | sed -n '/^Uncovered Lines/,$p' | grep -E "/(portals/(${UNITS// /|})/server|${UNITS%% *})/src/" | grep -vE '/src/([^:]*[/_])?tests(\.rs|/)' | cut -c1-3000
+          exit 1
       - uses: actions/upload-artifact@v4
         if: always()
         with:
@@ -336,10 +339,12 @@ jobs:
     continue-on-error: true
     runs-on: ubuntu-latest
     timeout-minutes: 30
-    env:
+    outputs:
+      reached: ${{ steps.reach.outputs.reached }}
+    env: &sonar-env
       SONAR_HOST_URL: ${{ secrets.SONAR_HOST_URL }}
       SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
-    steps:
+    steps: &sonar-steps
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0
@@ -348,9 +353,20 @@ jobs:
           path: ~/.sonar-cache
           key: sonar-${{ runner.os }}
       - name: Reach the server
-        # Some runners get no connection to it for a moment; the scanner itself asks only once.
-        run: curl -fsS -o /dev/null --connect-timeout 10 --max-time 20 --retry 12 --retry-delay 15 --retry-all-errors "$SONAR_HOST_URL/api/system/status"
+        id: reach
+        # Some runners get no connection to it at all, however often they ask: then another runner does the scan.
+        env:
+          LAST: ${{ github.job == 'sonar-again' }}
+        run: |
+          if curl -fsS -o /dev/null --connect-timeout 10 --max-time 20 --retry 5 --retry-delay 10 --retry-all-errors "$SONAR_HOST_URL/api/system/status"; then
+            echo "reached=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "reached=false" >> "$GITHUB_OUTPUT"
+            echo "::warning::This runner cannot reach SonarQube."
+            [ "$LAST" != true ]
+          fi
       - name: Scan
+        if: steps.reach.outputs.reached == 'true'
         run: |
           mkdir -p "$REPORT_DIR" ~/.sonar-cache && chmod 777 ~/.sonar-cache
           scan() {
@@ -359,12 +375,24 @@ jobs:
           }
           scan || { sleep 20; scan; } || { sleep 40; scan; }
       - name: Quality gate and counts
+        if: steps.reach.outputs.reached == 'true'
         run: node core/ci/sonar.mjs
       - uses: actions/upload-artifact@v4
+        if: steps.reach.outputs.reached == 'true'
         with:
           name: report-sonar
           path: ci-report/
           retention-days: 3
+
+  sonar-again:
+    name: SonarQube on another runner
+    needs: sonar
+    if: ${{ !cancelled() && needs.sonar.outputs.reached == 'false' }}
+    continue-on-error: true
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env: *sonar-env
+    steps: *sonar-steps
 
   images:
     name: Build what changed, reuse the rest
@@ -546,7 +574,7 @@ jobs:
 
   report:
     name: Comment on the pull request
-    needs: [plan, gates, server, website, portal, lint, rust, web, client-app, infra, sonar, images, e2e, portal-e2e]
+    needs: [plan, gates, server, website, portal, lint, rust, web, client-app, infra, sonar, sonar-again, images, e2e, portal-e2e]
     if: ${{ !cancelled() && needs.plan.result == 'success' }}
     runs-on: ubuntu-latest
     permissions:
@@ -586,12 +614,30 @@ jobs:
     needs: result
     if: ${{ !cancelled() && needs.result.result == 'success' && github.event_name != 'pull_request' && github.ref == 'refs/heads/main' }}
     runs-on: ubuntu-latest
-    environment:
+    environment: &production
       name: production
       url: https://dashapp.cloud
-    steps:
+    outputs:
+      reached: ${{ steps.reach.outputs.reached }}
+    steps: &deploy-steps
+      # Some runners get no connection to the server at all. Nothing is deployed from there; another one does it, and has to.
+      - id: reach
+        name: Can this runner reach the server
+        env:
+          DEPLOY_HOST: ${{ secrets.DEPLOY_HOST }}
+          LAST: ${{ github.job == 'deploy-again' }}
+        run: |
+          for try in 1 2 3 4; do
+            if timeout 15 bash -c '</dev/tcp/$DEPLOY_HOST/22' 2>/dev/null; then echo "reached=true" >> "$GITHUB_OUTPUT"; exit 0; fi
+            sleep 10
+          done
+          echo "reached=false" >> "$GITHUB_OUTPUT"
+          [ "$LAST" != true ] || { echo "::error::No connection to the server from two runners. Nothing was deployed."; exit 1; }
+          echo "::warning::No connection to the server from this runner. Another one deploys."
       - uses: actions/checkout@v4
+        if: steps.reach.outputs.reached == 'true'
       - name: Bundle deployment files
+        if: steps.reach.outputs.reached == 'true'
         working-directory: core/dashapp/deploy
         env:
           PORTAL_ALLOWED_EMAILS: ${{ secrets.PORTAL_ALLOWED_EMAILS }}
@@ -599,6 +645,7 @@ jobs:
           printf '%s\n' "$PORTAL_ALLOWED_EMAILS" > portal-allowed-emails
           tar -czf "$RUNNER_TEMP/deploy.tgz" docker-compose.yml deploy.sh ci-deploy.sh mail-tls.sh nginx/bootstrap.conf nginx/dashapp.conf nginx/tls.conf nginx/platform.conf mongo/init.js portal-allowed-emails
       - name: Deploy over the restricted key
+        if: steps.reach.outputs.reached == 'true'
         env:
           DEPLOY_HOST: ${{ secrets.DEPLOY_HOST }}
           DEPLOY_SSH_KEY: ${{ secrets.DEPLOY_SSH_KEY }}
@@ -612,10 +659,18 @@ jobs:
             "root@$DEPLOY_HOST" "deploy $GITHUB_SHA" < "$RUNNER_TEMP/deploy.tgz"
           rm -f ~/.ssh/deploy_key
 
+  deploy-again:
+    name: Deploy to production from another runner
+    needs: deploy
+    if: ${{ !cancelled() && needs.deploy.result == 'success' && needs.deploy.outputs.reached == 'false' }}
+    runs-on: ubuntu-latest
+    environment: *production
+    steps: *deploy-steps
+
   sanity:
     name: Production sanity
-    needs: deploy
-    if: ${{ !cancelled() && needs.deploy.result == 'success' }}
+    needs: [deploy, deploy-again]
+    if: ${{ !cancelled() && needs.deploy.result == 'success' && (needs.deploy.outputs.reached == 'true' || needs.deploy-again.result == 'success') }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4

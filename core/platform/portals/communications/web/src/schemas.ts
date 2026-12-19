@@ -62,11 +62,66 @@ export const otpWindowSchema = (today: string) =>
     end: rules.day().required('Choose the last day').test('future', 'The last day cannot be in the future', (v) => v <= today),
   });
 
+/** The least and the most of each code rule (otp.rs). */
+export const CODE_LIMITS = { length: [4, 8], minutes: [2, 30], wait: [15, 600], tries: [3, 10], resends: [0, 5], perHour: [1, 10] } as const;
+
+export const codeRulesSchema = y.object({
+  length: rules.whole(...CODE_LIMITS.length), minutes: rules.whole(...CODE_LIMITS.minutes), wait: rules.whole(...CODE_LIMITS.wait),
+  tries: rules.whole(...CODE_LIMITS.tries), resends: rules.whole(...CODE_LIMITS.resends), perHour: rules.whole(...CODE_LIMITS.perHour),
+  template: rules.text(120),
+  templateLanguage: rules.text(10).matches(/^[A-Za-z_-]*$/, 'Use a language code, for example en or en_US'),
+});
+
+export const sendCodeSchema = y.object({
+  channel: y.string().defined(),
+  identifier: y.string().trim().default('').when('channel', {
+    is: 'email',
+    then: () => oneEmail('Enter one valid email address'),
+    otherwise: (s) => s.test('phone', 'Enter one phone number with its country code', (v) => /^[\d\s().+-]+$/.test(v) && /^0*[1-9]\d{6,14}$/.test(v.replace(/\D/g, ''))),
+  }),
+  purpose: rules.text(120),
+});
+
+export const newMailboxSchema = y.object({ like: y.string().defined().required('Choose a connection'), name: rules.text(60).required('Give it a name') });
+
+/** Slack takes letters of every alphabet, digits, - and _. */
+const slackName = y.string().transform((v: string) => v.replace(/^\s*#/, '')).trim().lowercase().default('').matches(/^[\p{L}\p{N}_-]{1,80}$/u, 'Slack channel names are lowercase letters, digits, - and _ (at most 80)');
+
+export const slackNameSchema = y.object({ name: slackName });
+export const slackTopicSchema = y.object({ topic: rules.text(250) });
+export const slackNewSchema = y.object({ name: slackName, topic: rules.text(250), private: y.boolean().defined() });
+export const slackInviteSchema = y.object({
+  emails: y.string().trim().default('').required('Enter at least one email address')
+    .test('emails', 'Enter email addresses with commas between them', (v) => v.split(/[\s,;]+/).filter(Boolean).every((e) => EMAIL.test(e)))
+    .test('many', 'Invite at most 20 people at once', (v) => v.split(/[\s,;]+/).length <= 20),
+});
+
 export const slackChannelSchema = y.object({
-  name: y.string().transform((v: string) => v.replace(/^\s*#/, '')).trim().lowercase().default('').matches(/^[a-z0-9][a-z0-9_-]{0,79}$/, 'Slack channel names are lowercase letters, digits, - and _ (at most 80)'),
+  name: slackName,
   channelId: rules.text(40),
   purpose: rules.text(250),
   private: y.boolean().defined(),
+});
+
+const NUMBER = /^0*[1-9]\d{6,14}$/;
+const numbersOf = (v: string) => v.split(/[,;\n]+/).map((n) => n.trim()).filter(Boolean);
+
+/** What is switched on has to be complete; a draft may wait for its template. */
+export const scenarioSchema = y.object({
+  name: rules.text(120).required('Give it a name'),
+  event: y.string().defined().required('Choose what starts it'),
+  enabled: y.boolean().defined(),
+  template: y.string().defined().when('enabled', { is: true, then: (s) => s.required('Choose an approved template') }),
+  vars: y.mixed<Record<string, string>>().defined(),
+  mediaUrl: y.string().trim().default('').matches(/^(https:\/\/\S+)?$/i, 'Enter the https address of the file'),
+  audience: y.string().defined(),
+  numbers: y.string().trim().default('').when(['audience', 'enabled'], {
+    is: (audience: string, enabled: boolean) => audience === 'team' && enabled,
+    then: (s) => s.test('numbers', 'Enter 1 to 10 numbers with their country code', (v) => {
+      const all = numbersOf(v);
+      return all.length > 0 && all.length <= 10 && all.every((n) => NUMBER.test(n.replace(/\D/g, '')));
+    }),
+  }),
 });
 
 export const slackMessageSchema = y.object({ text: rules.text(4000).required('Write a message') });

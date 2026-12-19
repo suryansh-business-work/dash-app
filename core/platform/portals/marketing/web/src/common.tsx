@@ -80,6 +80,7 @@ const STATUS: Record<string, { label: string; tone: Tone }> = {
   retired: { label: 'Retired', tone: 'neutral' },
   planned: { label: 'Draft', tone: 'neutral' },
   cancelled: { label: 'Cancelled', tone: 'neutral' },
+  archived: { label: 'Archived', tone: 'neutral' },
 };
 
 export function Status({ value }: Readonly<{ value: unknown }>) {

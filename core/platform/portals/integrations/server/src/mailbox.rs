@@ -36,14 +36,14 @@ use std::time::Duration;
 
 const MAIL: &str = "integrations.inbound-emails.created";
 /// The setting that switches reading on.
-const SETTING: &str = "read_mail";
+pub const SETTING: &str = "read_mail";
 /// Mails that were told, by the id of their event.
 const SEEN: &str = "_mail_seen";
 const SEEN_DAYS: u64 = 30;
 const EVERY: Duration = Duration::from_secs(120);
 /// After a problem.
 const LATER: Duration = Duration::from_secs(900);
-const BUSY: Duration = Duration::from_secs(600);
+pub const BUSY: Duration = Duration::from_secs(600);
 /// How far back each run looks again.
 const OVERLAP_MS: i64 = 15 * 60_000;
 /// Mails told of one mailbox in one run; the rest follow in the next.
@@ -601,21 +601,31 @@ pub async fn by_hand(
     id: &str,
 ) -> ApiResult<Value> {
     let (d, conn) = opened(ext, state, org, id).await?;
+    at_once(ext, &state.records, &d, &conn).await
+}
+
+/// Reads an opened mailbox at once.
+pub async fn at_once(
+    ext: &Integrations,
+    records: &Records,
+    d: &Document,
+    conn: &Conn,
+) -> ApiResult<Value> {
     if !supported(&conn.provider.id) {
         return Err(ApiError::bad_request(
             "Only Gmail and Microsoft 365 mailboxes can be read.",
         ));
     }
-    if !on(&conn) {
+    if !on(conn) {
         return Err(ApiError::bad_request(
             "Reading is off: edit the connection and switch on \"Read incoming email\".",
         ));
     }
-    store::must_work(&d)?;
+    store::must_work(d)?;
     let first = d
         .get_document("mail")
         .is_ok_and(|m| m.get_datetime("since").is_ok());
-    let read = one(ext, &state.records, org, id).await;
+    let read = one(ext, records, &conn.org, &conn.id).await;
     let told = read.map_err(ApiError::bad_request)?;
     Ok(json!({ "told": told, "busy": told.is_none(), "started": !first }))
 }
