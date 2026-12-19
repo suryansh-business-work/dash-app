@@ -4,26 +4,21 @@ import Alert from '@mui/material/Alert';
 import Button from '@mui/material/Button';
 import Stack from '@mui/material/Stack';
 import Typography from '@mui/material/Typography';
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import type { OwnWallet, PayAccount, Withdrawal } from './api.ts';
+import { useAnswer } from './common.tsx';
 import { withdrawSchema } from './schemas.ts';
 
 const STATES: Record<string, [string, Tone]> = {
   sent: [msg('Sent'), 'info'], pending: [msg('Waits for approval'), 'warn'], approved: [msg('On its way'), 'info'], 'partially-approved': [msg('On its way, in part'), 'info'],
   processing: [msg('On its way'), 'info'], paid: [msg('Paid'), 'good'], failed: [msg('Did not arrive'), 'bad'], rejected: [msg('Not approved'), 'bad'],
 };
-/** How long to wait for Finance's first answer before asking again. */
-const SOON = 2000;
 
 const nameOf = (a: Pick<PayAccount, 'label' | 'last4'>) => `${a.label} ••${a.last4}`;
 
 export function WalletCard({ path, wallet, requests, email, onChange }: Readonly<{ path: string; wallet: OwnWallet | null; requests: Withdrawal[]; email: string; onChange: () => void }>) {
   const [asking, setAsking] = useState(false);
-  const waits = requests.some((r) => r.status === 'sent');
-  useEffect(() => {
-    const timer = waits ? setTimeout(onChange, SOON) : undefined;
-    return () => clearTimeout(timer);
-  }, [waits, requests, onChange]);
+  useAnswer(requests.some((r) => r.status === 'sent'), requests, onChange);
   if (!wallet && requests.length === 0) return null;
   const { available = 0, currency = undefined, minimum = 0, accounts = [] } = wallet ?? {};
   const why = available < Math.max(minimum, 0.01)

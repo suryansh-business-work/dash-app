@@ -4,11 +4,11 @@
 //! asks for a colleague's money, and nobody for a partner they do not work for now.
 
 use super::area::Partner;
-use super::{WALLETS, WITHDRAWALS, coll, text};
+use super::{WALLETS, WITHDRAWALS, coll, commit, text};
 use crate::store::{field_error, refuse};
 use mongodb::bson::{DateTime, Document, doc};
 use portal_engine::error::ApiResult;
-use portal_engine::events::{Envelope, OUTBOX};
+use portal_engine::events::Envelope;
 use portal_engine::links::token_hash;
 use portal_engine::money::money;
 use portal_engine::records::Records;
@@ -189,15 +189,12 @@ pub async fn ask(records: &Records, me: &Partner, b: &Input) -> ApiResult<Value>
         "values": { "email": me.email, "amount": b.amount, "accountId": to.id, "note": note },
     });
     let ev = Envelope::new(REQUEST, "client", &me.org, &me.email, 0, data);
-    // Both or neither: a request Finance never hears of would hold its money here for ever.
+    // A request Finance never hears of would hold its money here for ever.
     let mut tx = records.client.start_session().await?;
     tx.start_transaction().await?;
     let kept = coll(records, WITHDRAWALS);
     kept.insert_one(row).session(&mut tx).await?;
-    let outbox = coll(records, OUTBOX);
-    outbox.insert_one(ev.outbox_doc()).session(&mut tx).await?;
-    tx.commit_transaction().await?;
-    records.outbox_ready.notify_one();
+    commit(records, tx, &ev).await?;
     let new = Asked {
         _id: id,
         amount: b.amount,

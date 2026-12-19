@@ -50,7 +50,7 @@ onboarding), which also reviews and decides. This portal holds what the person o
 | Page | Who | What |
 | --- | --- | --- |
 | `/apply/{org}` | anybody, once the organization opened it | Confirm an email address with a code, fill in the form, attach files, keep an unfinished form, follow the application, answer questions, withdraw, apply again after the wait |
-| `/partner`, `/partner/{org}/{partner}/…` | a person of an active partner, signed in with their DashApp account, when the organization lets partners in | Home, documents, requests and support, policies and answers, money |
+| `/partner`, `/partner/{org}/{partner}/…` | a person of an active partner, signed in with their DashApp account, when the organization lets partners in | Home, documents, requests and support, own gigs, policies and answers, money |
 
 **The code.** Six digits by email, good for 15 minutes and 5 tries; 5 codes an hour for one address, 6 a minute for one
 caller. Only hashes are stored. The answer is the same for a known and an unknown address. The right code gives a key
@@ -73,6 +73,14 @@ that Finance has not counted yet. One click is one request: the page sends a key
 back. At most 10 wait, 20 tries a minute. Finance decides, and its answer and reason show in the list
 (`server/src/partners/withdraw.rs`).
 
+**Own gigs.** Where the organization lets partners post (Website portal, Gig settings), "My gigs" has the form, the person's
+posts with where each stands, the note after a no, and who is interested. Website keeps the board and decides; here every
+step is a request and shows as sent until the answer comes. A refused one opens again with what was typed and the message at
+each field. After a minute without an answer one may try again. A contact never comes to this portal: somebody asks for it
+with a reason, and Website emails it to them and writes it down. An event may carry more, but only the fields of
+`partners/gigs.rs` are kept. A post belongs to the address that made it, not to the partner's other people. At most 20 gigs
+run or wait, 200 are kept, 20 writes a minute. With posting off, the tab and all routes are gone (404).
+
 **Requests.** One module, `partner-cases`, for four kinds: application, document, support and service (a partner that wants
 to be one of another kind too). A decided request cannot change; the person can withdraw one that waits. A document or a
 service waits once at a time, and 20 requests of a kind at most.
@@ -82,7 +90,8 @@ the same 404 as for a partner that does not exist, also owners and admins. `serv
 another partner and another organization. The address in a withdrawal request is the one of the signed-in person, read from
 their session and never from the call, and they have to be an active person of an active partner of that organization at
 that moment: `server/src/tests/partners_money.rs` proves it for a colleague, another partner, a member, an owner, the same
-person elsewhere, somebody signed out and a paused partner.
+person elsewhere, somebody signed out and a paused partner. The same holds for the address in a gig request, which Website
+trusts as well (`server/src/tests/partners_gigs.rs`).
 
 | Route | Does |
 | --- | --- |
@@ -98,6 +107,11 @@ person elsewhere, somebody signed out and a paused partner.
 | `GET …/money`, `GET …/statement?from=&to=` | Payments Finance told of, the wallet and the requests of this person; the statement as a PDF |
 | `POST …/withdrawals` | `{ key, amount, accountId, note }`: asks Finance to pay out |
 
+| `GET …/gigs` | `{ review, categories, currency, posts }`: what the form needs, and the person's own posts |
+| `POST …/gigs` | `{ key, gig }`: a new gig; the same key is the same gig |
+| `PUT/DELETE …/gigs/{id}`, `POST …/gigs/{id}/close`, `POST …/gigs/{id}/reopen` | Changes, deletes, closes or opens one |
+| `POST …/gigs/{id}/contacts` | `{ interest, reason }`: asks for the contact of somebody who is interested, by email |
+
 | Event | Use |
 | --- | --- |
 | `admin.partner-forms.snapshot`, `admin.partner-accounts.snapshot` (read) | `{ org, values }`: the settings, and a partner with its people |
@@ -106,6 +120,9 @@ person elsewhere, somebody signed out and a paused partner.
 | `finance.payee-wallets.snapshot` (read) | What a payee has, per address |
 | `finance.withdrawal-requests.updated` (read) | What became of a request, with the reason |
 | `client.withdrawal-requests.created` (sent) | `{ email, amount, accountId, note }`: somebody asks to be paid out |
+| `website.gig-setup.snapshot` (read) | Whether partners may post gigs, the kinds of work and the currency; one per organization |
+| `website.gig-posts.snapshot` (read) | The answer to a gig request, and how a post stands; an older one never replaces a newer one |
+| `client.gig-requests.created` (sent) | `{ request, post, action, email, name, phone, gig, interest, reason }`; `email` is always the address of the session |
 | `legal.policies.*`, `support.faqs.*` (read) | Published policies; active answers for everyone |
 | `client.partner-cases.*` (sent) | A request came in or got new lines; Admin reads it |
 | `client.mails.created` (sent, secret) | A letter (code, received, question, decision) for Communications to send |

@@ -25,6 +25,8 @@ export type Paper = { key: string; label: string; required: boolean; status: str
 export type Home = {
   org: string; logo: string | null; name: string; email: string; word: string; kinds: string[]; services: Choice[]; papers: Paper[];
   maxMb: number; maxFiles: number; open: number; waiting: number; money: Sums; trend: Trend; recent: Case[];
+  /** Partners may post gigs here. */
+  gigs: boolean;
 };
 export type Sums = { currency: string; paid: number; coming: number; waiting: number };
 /** A month (its first day) with what was earned and paid out in it. */
@@ -37,6 +39,25 @@ export type Withdrawal = { id: string; asked: number; amount: number; status: st
 export type Wallet = Sums & { items: Payment[]; wallet: OwnWallet | null; requests: Withdrawal[] };
 export type Text = { title: string; text: string; topic: string; since: string };
 export type Reading = { policies: Text[]; faqs: Text[] };
+
+/** A gig as its form holds it; '' and null: not said. */
+export type Gig = {
+  title: string; description: string; category: string; roles: string[]; workStart: string; workEnd: string; city: string; area: string; place: string;
+  budget: number | null; budgetPer: string; openings: number;
+};
+/** `sent`: the answer is on its way; `late`: it takes long, and one may ask again. */
+type Asked = 'sent' | 'late' | 'refused';
+/** Somebody who wants the work: never with how to reach them. `problem` says why the contact was not sent. */
+export type Interested = {
+  id: string; name: string; categories: string[]; skills: string[]; city: string; area: string; bio: string; portfolioUrl: string; experienceYears: number; available: boolean;
+  message: string; contact: Asked | 'done' | ''; problem: string;
+};
+export type Post = {
+  id: string; status: string; note: string; gig: Gig; interests: Interested[]; madeAt: string;
+  ask: { action: string; state: Asked; problem: string; fields: Record<string, string>; gig: Gig | null } | null;
+};
+export type WorkKind = { id: string; name: string; description: string; roles: string[] };
+export type GigDesk = { review: boolean; categories: WorkKind[]; currency: string; posts: Post[] };
 
 /** Pieces of a file: the server takes no larger body. */
 export const PIECE = 200 * 1024;

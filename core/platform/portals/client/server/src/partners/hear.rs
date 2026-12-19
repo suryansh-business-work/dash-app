@@ -8,12 +8,14 @@
 //! | `finance.payouts.*`, `finance.withdrawals.*` | Money on its way to a partner, by the payee's email |
 //! | `finance.payee-wallets.snapshot` | What one address may take out, the smallest amount and the accounts |
 //! | `finance.withdrawal-requests.updated` | What became of a withdrawal somebody asked for here |
+//! | `website.gig-setup.snapshot` | Whether partners may post gigs, and the kinds of work |
+//! | `website.gig-posts.snapshot` | What became of a gig somebody posted here, and who is interested ([`super::gigs`]) |
 //! | `legal.policies.*`, `support.faqs.*` | What a partner may read: published policies, shown answers for everyone |
 
 use super::cases::{self, get};
 use super::letters::{self, Letter};
 use super::withdraw::Account as PayAccount;
-use super::{ACCOUNTS, FORMS, Form, MONEY, READING, WALLETS, WITHDRAWALS, coll};
+use super::{ACCOUNTS, FORMS, Form, GIG_SETUP, MONEY, READING, WALLETS, WITHDRAWALS, coll, gigs};
 use chrono::DateTime;
 use mongodb::bson::{Document, doc, to_bson};
 use portal_engine::error::{ApiError, ApiResult};
@@ -26,9 +28,11 @@ const ACCOUNT: &str = "admin.partner-accounts.snapshot";
 const ANSWER: &str = "admin.partner-answers.created";
 const WALLET: &str = "finance.payee-wallets.snapshot";
 const WITHDRAWAL: &str = "finance.withdrawal-requests.updated";
+const GIG_SETTINGS: &str = "website.gig-setup.snapshot";
+const GIG: &str = "website.gig-posts.snapshot";
 const MONEY_MODULES: [&str; 2] = ["payouts", "withdrawals"];
 
-pub const BINDINGS: [&str; 9] = [
+pub const BINDINGS: [&str; 11] = [
     FORM,
     ACCOUNT,
     ANSWER,
@@ -36,6 +40,8 @@ pub const BINDINGS: [&str; 9] = [
     "finance.withdrawals.*",
     WALLET,
     WITHDRAWAL,
+    GIG_SETTINGS,
+    GIG,
     "legal.policies.*",
     "support.faqs.*",
 ];
@@ -266,6 +272,12 @@ pub async fn on_event(records: &Records, ev: &Envelope) -> ApiResult<bool> {
         (ANSWER, _) => answer(records, ev).await?,
         (WALLET, _) => wallet(records, ev).await?,
         (WITHDRAWAL, _) => withdrawal(records, ev).await?,
+        (GIG_SETTINGS, _) => {
+            let org = org_of(ev);
+            let row = gigs::setup_row(org, &ev.data["values"])?;
+            keep(records, GIG_SETUP, org, said_at(ev), row).await?;
+        }
+        (GIG, _) => gigs::heard(records, org_of(ev), &ev.data["values"], said_at(ev)).await?,
         (_, ["finance", module, _]) if MONEY_MODULES.contains(module) => {
             money(records, ev, module).await?;
         }

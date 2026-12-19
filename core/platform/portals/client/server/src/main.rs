@@ -106,6 +106,7 @@ impl Extension for Client {
         routes::router(self)
             .merge(partners::apply::router())
             .merge(partners::area::router())
+            .merge(partners::gigs::router())
     }
 
     fn public_routes(self: Arc<Self>) -> axum::Router<portal_engine::http::AppState> {

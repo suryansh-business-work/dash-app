@@ -51,6 +51,30 @@ export const withdrawSchema = ({ available, minimum, currency, accounts }: OwnWa
   accountId: y.string().oneOf(accounts.filter((a) => a.verified).map((a) => a.id), msg('Choose one of your accounts.')).required(),
   note: text(500),
 });
+
+const NO_CONTACT = msg('Leave phone numbers, emails and links out. Whoever is interested tells us, and you can ask for their contact.');
+/** A text everyone may read. */
+const shared = (max: number) => text(max).test('contact', NO_CONTACT, filled((v) => !/\S@\S+\.[a-z]{2}|(\d[ ().-]*){10}|https?:\/\/|www\./i.test(v)));
+
+/** A gig as the Website portal takes it; `rolesOf` gives the roles of a kind of work, so that one without any asks for none. */
+export const gigSchema = (rolesOf: (kind: string) => string[]) => y.object({
+  title: shared(120).required(msg('Say what the work is')).min(3, msg('Say what the work is')),
+  category: y.string().default('').required(msg('Choose the kind of work')),
+  roles: y.array(y.string().defined()).default([]).max(10, msg('Pick at most 10 roles'))
+    .test('some', msg('Pick at least one role'), (picked, { parent }) => picked.length > 0 || rolesOf(parent.category).length === 0),
+  description: shared(2000),
+  workStart: rules.day().test('both', msg('Enter the first day too'), (from, { parent }) => Boolean(from) || !parent.workEnd),
+  workEnd: rules.day().test('order', msg('This day is before the first one.'), (to, { parent }) => !to || to >= parent.workStart),
+  city: shared(80).required(msg('Enter the city.')),
+  area: shared(120),
+  place: shared(160),
+  budget: rules.money().max(1_000_000_000).nullable().default(null),
+  budgetPer: y.string().default('gig').oneOf(['gig', 'day', 'hour']),
+  openings: rules.whole(1, 1000),
+});
+const WHY = msg('Say why you need it, in a few words.');
+export const reasonSchema = y.object({ reason: text(500).required(WHY).min(3, WHY) });
+
 export const periodSchema = y.object({
   from: y.string().required(msg('Choose the first day.')),
   to: y.string().required(msg('Choose the last day.')).test('order', msg('This day is before the first one.'), (to, { parent }) => !to || to >= parent.from),

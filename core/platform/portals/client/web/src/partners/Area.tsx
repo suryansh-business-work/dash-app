@@ -12,6 +12,7 @@ import { useMemo, type ReactNode } from 'react';
 import { Link, Navigate, Route, Routes, useParams } from 'react-router-dom';
 import { sendFile, type Home, type Reading, type Seat, type Text } from './api.ts';
 import { Frame, Head, State, type Sending } from './common.tsx';
+import { Gigs } from './Gigs.tsx';
 import { Money } from './Money.tsx';
 import { Papers, Requests } from './Requests.tsx';
 
@@ -67,6 +68,7 @@ function Side() {
           { value: 'overview', label: t('Overview'), content: <Overview home={data} /> },
           { value: 'requests', label: t('Requests'), count: data.waiting || null, content: <Requests {...shared} /> },
           ...(data.papers.length > 0 ? [{ value: 'documents', label: t('Documents'), content: <Papers {...shared} /> }] : []),
+          ...(data.gigs ? [{ value: 'gigs', label: t('My gigs'), content: <Gigs path={path} email={data.email} /> }] : []),
           { value: 'money', label: t('Money'), content: <Money path={path} email={data.email} /> },
           { value: 'reading', label: t('Policies and answers'), content: <ReadingTab path={path} /> },
         ]}

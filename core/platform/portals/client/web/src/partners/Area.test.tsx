@@ -13,7 +13,7 @@ const one: Case = {
 const home: Home = {
   org: 'Acme', logo: null, name: 'Rao Foods', email: 'gita@rao.test', word: 'Supplier', kinds: ['supplier'], services: [{ value: 'supplier', label: 'Supplier' }, { value: 'agency', label: 'Agency' }],
   papers: [{ key: 'tax', label: 'Tax paper', required: true, status: 'missing', case: '' }, { key: 'id', label: 'Identity', required: false, status: 'approved', case: 'c2' }],
-  maxMb: 1, maxFiles: 2, open: 1, waiting: 1, money: { currency: 'USD', paid: 100, coming: 40, waiting: 0 }, trend: { months: ['2026-11-01', '2026-12-01'], earned: [0, 80], paid: [0, 20] }, recent: [one],
+  maxMb: 1, maxFiles: 2, open: 1, waiting: 1, money: { currency: 'USD', paid: 100, coming: 40, waiting: 0 }, trend: { months: ['2026-11-01', '2026-12-01'], earned: [0, 80], paid: [0, 20] }, recent: [one], gigs: false,
 };
 const at = '/api/partner/acme/rao';
 const open = (where = '/partner/acme/rao') => render(<MemoryRouter initialEntries={[where]}><Area /></MemoryRouter>);

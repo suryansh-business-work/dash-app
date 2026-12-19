@@ -4,7 +4,7 @@
 
 use super::cases::{self, Ask, MODULE, Reply, get, shown};
 use super::uploads::{self, Piece};
-use super::{ACCOUNTS, Form, READING, form_of, money, rows, text, withdraw as ask_money};
+use super::{ACCOUNTS, Form, READING, form_of, gigs, money, rows, text, withdraw as ask_money};
 use crate::store::{Values, field_error, live};
 use axum::body::Bytes;
 use axum::extract::{Path, Query, State};
@@ -75,12 +75,17 @@ pub struct Partner {
     form: Form,
 }
 
-fn nothing() -> ApiError {
+pub(super) fn nothing() -> ApiError {
     ApiError::not_found("There is no page at this address.")
 }
 
 /// The signed-in person's partner `id` of `org`.
-async fn me(state: &AppState, headers: &HeaderMap, org: &str, id: &str) -> ApiResult<Partner> {
+pub(super) async fn me(
+    state: &AppState,
+    headers: &HeaderMap,
+    org: &str,
+    id: &str,
+) -> ApiResult<Partner> {
     let email = state.user(headers)?.email;
     let records = &state.records;
     let mine = doc! { "orgId": org, "partner": id, "active": true, "emails": &email };
@@ -166,7 +171,7 @@ async fn dashboard(
         "papers": cases::papers(&me.form.papers, &oldest), "maxMb": uploads::MAX_MB, "maxFiles": uploads::MAX_FILES,
         "open": count(&["open", "in-review"]), "waiting": count(&["waiting"]),
         "money": { "currency": money["currency"], "paid": money["paid"], "coming": money["coming"], "waiting": money["waiting"] },
-        "trend": money["trend"],
+        "trend": money["trend"], "gigs": gigs::setup(records, &org).await?.is_some(),
         "recent": all.iter().take(5).map(shown).collect::<Vec<_>>(),
     })))
 }

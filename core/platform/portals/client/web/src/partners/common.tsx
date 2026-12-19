@@ -5,7 +5,7 @@ import Button from '@mui/material/Button';
 import FormHelperText from '@mui/material/FormHelperText';
 import Stack from '@mui/material/Stack';
 import Typography from '@mui/material/Typography';
-import { useId, useState, type ReactNode } from 'react';
+import { useEffect, useId, useState, type ReactNode } from 'react';
 import type { Line, SentFile } from './api.ts';
 import { replySchema } from './schemas.ts';
 
@@ -30,6 +30,17 @@ export function Head({ org, logo, title, intro }: Readonly<{ org: string; logo: 
       {intro && <Typography variant="body2" color="text.secondary" sx={{ mt: 0.5, whiteSpace: 'pre-wrap' }}>{intro}</Typography>}
     </Box>
   );
+}
+
+/** How long to wait for another portal's answer before asking again. */
+const SOON = 2000;
+
+/** Loads again after a moment while something `waits` for an answer; `seen` is what was loaded last. */
+export function useAnswer(waits: boolean, seen: unknown, reload: () => void) {
+  useEffect(() => {
+    const timer = waits ? setTimeout(reload, SOON) : undefined;
+    return () => clearTimeout(timer);
+  }, [waits, seen, reload]);
 }
 
 const STATES: Record<string, [string, Tone]> = {
