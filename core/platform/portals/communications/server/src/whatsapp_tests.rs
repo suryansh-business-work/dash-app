@@ -553,6 +553,44 @@ async fn a_scenario_is_checked_changed_and_deleted() {
 }
 
 #[tokio::test]
+async fn a_scenario_needs_a_number_and_there_are_at_most_a_hundred() {
+    let (w, _, _) = world().await;
+    let template = w.approved().await;
+    const AT: &str = "/whatsapp/scenarios";
+    let good = shipping(&template, json!({}));
+    w.boss(Method::POST, AT, Some(good.clone())).await;
+    for (record, values) in [
+        ("o1", order(json!({ "phone": "" }))),
+        ("o2", order(json!({ "phone": "call me" }))),
+        ("", order(json!({}))),
+        ("o3", json!("nothing to read")),
+    ] {
+        w.happens("ecomm.orders.updated", record, json!(["status"]), values)
+            .await;
+    }
+    assert!(w.messages().await.is_empty());
+    for n in 1..100 {
+        let values = json!({ "name": format!("No. {n}"), "event": "order-shipped", "enabled": false, "vars": "{}" });
+        let boss = portal_engine::records::Actor::person("boss@acme.com");
+        let made =
+            w.h.records
+                .create(
+                    ORG,
+                    "whatsapp-scenarios",
+                    values.as_object().unwrap(),
+                    None,
+                    &boss,
+                )
+                .await;
+        assert!(made.is_ok());
+    }
+    let (s, v) = w.boss(Method::POST, AT, Some(good)).await;
+    assert!(s.is_client_error(), "{v}");
+    assert!(v["error"].as_str().unwrap().contains("at most 100"), "{v}");
+    w.h.drop().await;
+}
+
+#[tokio::test]
 async fn agents_work_with_whatsapp_for_admins() {
     let (w, _, _) = world().await;
     let template = w.approved().await;

@@ -115,6 +115,15 @@ async fn shows_each_inbox_with_the_rule_of_support() {
 }
 
 #[tokio::test]
+async fn says_so_when_integrations_does_not_answer() {
+    let (w, _, _) = world().await;
+    let (s, v) = w.get("/mailboxes").await;
+    assert_eq!(s, StatusCode::GATEWAY_TIMEOUT, "{v}");
+    assert!(v["error"].as_str().unwrap().contains("in time"), "{v}");
+    w.h.drop().await;
+}
+
+#[tokio::test]
 async fn owners_connect_read_and_disconnect() {
     let (w, _, _) = world().await;
     let going = json!({ "id": "c1", "url": "https://accounts.google.com/x" });
