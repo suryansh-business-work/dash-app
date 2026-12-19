@@ -574,9 +574,14 @@ fn on(kind: &Kind, rule: Option<&RecordView>) -> bool {
 }
 
 /// Letters other portals wrote themselves, by the portal that may send them. HR: payslips, letters, messages, codes and
-/// help to sign in. Tech: codes, addresses to confirm, incidents and release notes. Neither keeps records of them, so
-/// no reaction of `portal.json` can name them.
-pub const LETTERS: [(&str, &str); 2] = [("hr", "hr.mails.created"), ("tech", "tech.mails.created")];
+/// help to sign in. Tech: codes, addresses to confirm, incidents and release notes. Client: codes for people who apply as a
+/// partner, and what became of it. Marketing: codes for contests and news to winners. None keeps records of them, so no reaction of `portal.json` can name them.
+pub const LETTERS: [(&str, &str); 4] = [
+    ("hr", "hr.mails.created"),
+    ("tech", "tech.mails.created"),
+    ("client", "client.mails.created"),
+    ("marketing", "marketing.mails.created"),
+];
 
 pub fn is_letter(ev: &Envelope) -> bool {
     LETTERS.contains(&(ev.source.as_str(), ev.kind.as_str()))

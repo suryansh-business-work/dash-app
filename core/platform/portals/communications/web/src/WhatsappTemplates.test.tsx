@@ -167,6 +167,64 @@ describe('WhatsApp templates', () => {
     expect(screen.getByText('Unsaved changes')).toBeInTheDocument();
   });
 
+  it('sends one to WhatsApp for approval and shows what WhatsApp says', async () => {
+    const ACCOUNTS = `GET ${API}/whatsapp/accounts`;
+    const SUBMIT = `POST ${API}/whatsapp/templates/t1/submit`;
+    const account = (id: string, name: string, writes = '') => ({ id, name, provider: 'Meta', templates: { writes } });
+    const draft = { ...order, values: { ...order.values, status: 'draft' } };
+    const after = (version: number, status: string, approvalNote = '', submittedTo = 'w2') => ({ ...draft, version, values: { ...draft.values, status, approvalNote, submittedTo } });
+    const api = mockApi({ [LIST]: page([draft]), [ACCOUNTS]: { items: [account('w1', 'Main'), account('w2', 'Second'), account('w3', 'Old', 'Write them at Wati.')] } });
+    open(admin);
+    await userEvent.click(await screen.findByText('order_update'));
+    const ask = async () => {
+      await userEvent.click(screen.getByRole('button', { name: 'Send for approval' }));
+      return within(await screen.findByRole('dialog'));
+    };
+    const closed = () => waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+    let dialog = await ask();
+    expect(dialog.getByText('Old: Write them at Wati.')).toBeInTheDocument();
+    expect(dialog.getByRole('combobox', { name: 'WhatsApp connection' })).toHaveTextContent('Main (Meta)');
+    await choose('WhatsApp connection', 'Second (Meta)');
+    api.set(SUBMIT, { status: 422, body: { error: 'Check the form.', fields: { variables: 'Give a sample for every variable' } } });
+    await userEvent.click(dialog.getByRole('button', { name: 'Send for approval' }));
+    expect(await dialog.findByText('Check the form. Give a sample for every variable')).toBeInTheDocument();
+    api.set(SUBMIT, after(3, 'rejected', 'Too promotional'));
+    await userEvent.click(dialog.getByRole('button', { name: 'Send for approval' }));
+    expect(await screen.findByText(/^WhatsApp rejected it/)).toBeInTheDocument();
+    expect(api.to(SUBMIT).at(-1)!.body).toEqual({ connection: 'w2' });
+    await closed();
+    expect(screen.getByText('Too promotional')).toBeInTheDocument();
+    dialog = await ask();
+    expect(dialog.getByRole('combobox', { name: 'WhatsApp connection' })).toHaveTextContent('Second (Meta)');
+    api.set(SUBMIT, after(4, 'pending-approval', 'In review'));
+    await userEvent.click(dialog.getByRole('button', { name: 'Send for approval' }));
+    expect(await screen.findByText(/^Sent for approval/)).toBeInTheDocument();
+    await closed();
+    expect(screen.getByText('In review')).toBeInTheDocument();
+    dialog = await ask();
+    api.set(SUBMIT, after(5, 'approved'));
+    await userEvent.click(dialog.getByRole('button', { name: 'Send for approval' }));
+    expect(await screen.findByText('WhatsApp approved it.')).toBeInTheDocument();
+    await closed();
+    expect(screen.queryByRole('button', { name: 'Send for approval' })).not.toBeInTheDocument();
+  });
+
+  it('says when no connection can send a template', async () => {
+    const ACCOUNTS = `GET ${API}/whatsapp/accounts`;
+    const api = mockApi({ [LIST]: page([{ ...order, values: { ...order.values, status: 'draft' } }]), [ACCOUNTS]: { status: 504, body: { error: 'Integrations did not answer in time.' } } });
+    open(admin);
+    await userEvent.click(await screen.findByText('order_update'));
+    await userEvent.click(screen.getByRole('button', { name: 'Send for approval' }));
+    expect(await screen.findByText('Integrations did not answer in time.')).toBeInTheDocument();
+    api.set(ACCOUNTS, { items: [] });
+    await userEvent.click(screen.getByRole('button', { name: 'Try again' }));
+    const dialog = within(await screen.findByRole('dialog'));
+    expect(dialog.getByText('No connection can send templates for approval.')).toBeInTheDocument();
+    expect(dialog.getByRole('button', { name: 'Send for approval' })).toBeDisabled();
+    await userEvent.click(dialog.getByRole('button', { name: 'Cancel' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+  });
+
   it('shows a list that failed to load', async () => {
     mockApi({ [LIST]: { status: 500, body: { error: 'The database is not answering.' } } });
     open();

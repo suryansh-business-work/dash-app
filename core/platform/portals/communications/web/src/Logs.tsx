@@ -9,6 +9,7 @@ import { useState, type ReactNode } from 'react';
 import { Link as RouterLink } from 'react-router-dom';
 import { callStatsPath, slackSummaryPath, str, type CallStats, type SlackSummary } from './api.ts';
 import { CallDetail } from './CallDetail.tsx';
+import { CodeActions, CodeDetail } from './Codes.tsx';
 import { BucketBars, count } from './common.tsx';
 import { LogTable } from './LogTable.tsx';
 import { MessageDetail } from './MessageDetail.tsx';
@@ -73,9 +74,14 @@ export function SlackLogs({ title }: Page) {
 }
 
 export function OtpLogs({ title }: Page) {
+  const [sent, setSent] = useState(0);
   return (
-    <LogPage title={title} description="Sign-in codes: who asked, how the code went out and whether it was verified. The codes themselves are never kept.">
+    <LogPage
+      title={title} description="One-time codes: who asked, how the code went out and whether it was verified. The codes themselves are never kept."
+      actions={<CodeActions onSent={() => setSent((n) => n + 1)} />}
+    >
       <LogTable
+        key={sent} detail={(r) => <CodeDetail key={r.id} record={r} />}
         module={useModule('otp-logs')} tableId="communications.otp-logs" label="Sign-in codes"
         tabs={['queued', 'sent', 'verified', 'failed', 'expired']} filters={['channel']}
         columns={['identifier', 'purpose', 'channel', 'status', 'verified', 'retries', 'requestedAt']} empty="No code was asked for yet."

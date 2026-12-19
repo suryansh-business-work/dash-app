@@ -113,7 +113,7 @@ fn sort_of(module: &Module, q: &ListQuery) -> ApiResult<Document> {
     Ok(doc! { format!("values.{field}"): n, "_id": n })
 }
 
-async fn collect(mut cursor: mongodb::Cursor<Document>) -> ApiResult<Vec<Document>> {
+pub async fn collect(mut cursor: mongodb::Cursor<Document>) -> ApiResult<Vec<Document>> {
     let mut out = Vec::new();
     while cursor.advance().await? {
         out.push(cursor.deserialize_current()?);

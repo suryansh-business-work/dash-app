@@ -13,7 +13,7 @@ import { count, Empty, Loading, Problem } from './common.tsx';
 import { OTP_MAX_DAYS, otpWindowSchema } from './schemas.ts';
 
 const COLUMNS: Array<[keyof OtpDay, string]> = [
-  ['total', 'Requests'], ['verified', 'Verified'], ['token_verified', 'Token verified'], ['retries', 'Retries'],
+  ['total', 'Requests'], ['verified', 'Verified'], ['failed', 'Failed'], ['expired', 'Expired'], ['retries', 'Retries'],
   ['sms', 'SMS'], ['whatsapp', 'WhatsApp'], ['email', 'Email'], ['voice', 'Voice'],
 ];
 
@@ -52,13 +52,13 @@ export function OtpAnalytics({ title }: Readonly<{ title: string }>) {
           <Box sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr 1fr', md: 'repeat(4, 1fr)' }, gap: 1.5 }}>
             <Stat label="Requests" value={count(data.total.total)} />
             <Stat label="Verified" value={count(data.total.verified)} hint={data.verify_rate === null ? 'No requests' : `${data.verify_rate}% of requests`} />
-            <Stat label="Retries" value={count(data.total.retries)} />
+            <Stat label="Failed or expired" value={count(data.total.failed + data.total.expired)} hint={`${count(data.total.retries)} sent again`} />
             <Stat label="SMS sent" value={count(data.total.sms)} hint={`WhatsApp ${count(data.total.whatsapp)} · Email ${count(data.total.email)} · Voice ${count(data.total.voice)}`} />
           </Box>
           {data.total.total > 0 && (
             <TrendChart
               title="Codes per day" labels={days.map((d) => d.date)}
-              series={[{ key: 'total', label: 'Requests', data: days.map((d) => d.total) }, { key: 'verified', label: 'Verified', data: days.map((d) => d.verified) }]}
+              series={[{ key: 'total', label: 'Requests', data: days.map((d) => d.total) }, { key: 'verified', label: 'Verified', data: days.map((d) => d.verified) }, { key: 'lost', label: 'Failed or expired', data: days.map((d) => d.failed + d.expired) }]}
             />
           )}
           {data.total.total === 0 ? (
