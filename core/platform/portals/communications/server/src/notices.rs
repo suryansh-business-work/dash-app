@@ -764,6 +764,18 @@ mod tests {
     }
 
     #[test]
+    fn only_what_stays_inside_goes_out_by_itself() {
+        let inside = kind("leave", STAFF, "Leave", "Their leave was decided", "staff");
+        assert!(inside.usual);
+        let outside = asked_for("offer", APPLICANTS, "Offer", "They get an offer", "hr");
+        assert!(!outside.usual);
+        assert_eq!((outside.id, outside.template), ("offer", "hr"));
+        for k in &KINDS {
+            assert!(k.group != APPLICANTS || !k.usual, "{}", k.id);
+        }
+    }
+
+    #[test]
     fn every_kind_has_a_ready_made_text() {
         for k in &KINDS {
             assert!(!library::samples(k.template).is_empty(), "{}", k.template);

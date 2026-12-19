@@ -250,7 +250,7 @@ jobs:
           cargo llvm-cov report --json --summary-only --output-path "$RUNNER_TEMP/coverage.json"
           node ../ci/rust-coverage.mjs "$RUNNER_TEMP/coverage.json" "$RUNNER_TEMP/tests.log" $UNITS && exit 0
           echo "Lines no test runs:"
-          cargo llvm-cov report --show-missing-lines 2>/dev/null | sed -n '/^Uncovered Lines/,$p' | grep -E "/(engine|portals/(${UNITS// /|})/server)/src/" | grep -vE 'tests?\.rs:' | cut -c1-3000
+          cargo llvm-cov report --show-missing-lines 2>/dev/null | sed -n '/^Uncovered Lines/,$p' | grep -E "/(portals/(${UNITS// /|})/server|${UNITS%% *})/src/" | grep -vE '/src/([^:]*[/_])?tests(\.rs|/)' | cut -c1-3000
           exit 1
       - uses: actions/upload-artifact@v4
         if: always()

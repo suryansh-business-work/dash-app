@@ -802,6 +802,30 @@ mod tests {
     }
 
     #[test]
+    fn a_happening_is_built_as_it_is_read() {
+        let all: &'static [Var] = Box::leak(Box::new([
+            var("name", "Customer", "customerName", "Asha"),
+            money("due", "Still to pay", "due"),
+            moment("when", "When", "startsAt"),
+        ]));
+        let h = on(
+            "late",
+            (ORDERS, "Orders"),
+            "An order is late",
+            When::Becomes("status", "late"),
+            ("phone", all),
+        );
+        assert_eq!((h.id, h.of, h.phone), ("late", "ecomm.orders", "phone"));
+        let late = json!({ "status": "late", "customerName": "Ravi", "due": 12.5, "startsAt": "2026-12-31T08:30:00Z" });
+        let ev = ev("ecomm.orders.updated", json!(["status"]), late.clone());
+        let values = late.as_object().unwrap();
+        assert_eq!(h.step(&ev, values).as_deref(), Some("late"));
+        let said: Vec<String> = h.read(values, "EUR").into_values().collect();
+        assert_eq!(said, ["12.50 EUR", "Ravi", "2026-12-31 08:30 UTC"]);
+        assert_eq!(h.samples("EUR")["due"], "1250 EUR");
+    }
+
+    #[test]
     fn every_start_is_heard_and_complete() {
         for h in &HAPPENINGS {
             assert!(EVENTS.iter().any(|e| e.starts_with(h.of)), "{}", h.id);

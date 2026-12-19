@@ -633,6 +633,37 @@ async fn ready_made_templates_install_reset_and_share_a_fragment() {
 }
 
 #[tokio::test]
+async fn an_organization_without_a_fragment_gets_one_with_its_first_email() {
+    use portal_engine::testing::{member_event, org_event, sso};
+    let (w, _, _) = world().await;
+    w.h.send(org_event("globex", 1, "Globex")).await;
+    let eve = member_event("globex", "eve@globex.com", "owner", &["communications"], 1);
+    w.h.send(eve).await;
+    let eve = sso("eve@globex.com", false);
+    let body = json!({ "names": ["welcome"] });
+    let (s, v) =
+        w.h.call(
+            Method::POST,
+            "/api/o/globex/library",
+            Some(body),
+            Some(&eve),
+        )
+        .await;
+    assert_eq!((s, &v["added"]), (StatusCode::CREATED, &json!(["welcome"])));
+    let list = async |module: &str| {
+        let at = format!("/api/o/globex/m/{module}");
+        let (_, v) = w.h.call(Method::GET, &at, None, Some(&eve)).await;
+        v["items"].as_array().unwrap().clone()
+    };
+    let wraps = list("fragments").await;
+    assert_eq!(wraps.len(), 1);
+    assert_eq!(wraps[0]["values"]["active"], true);
+    let made = list("templates").await;
+    assert_eq!(made[0]["values"]["fragment"], wraps[0]["id"]);
+    w.h.drop().await;
+}
+
+#[tokio::test]
 async fn a_test_message_carries_one_value_per_line() {
     let (w, _, welcome) = world().await;
     w.post("/library", json!({ "names": ["wa_update"] })).await;
