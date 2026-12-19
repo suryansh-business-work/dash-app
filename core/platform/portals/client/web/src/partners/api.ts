@@ -16,17 +16,25 @@ export type ApplyPage = {
   org: string; logo: string | null; open: boolean; word: string; title: string; maxMb: number; maxFiles: number;
   intro?: string; consent?: string; kinds?: Choice[]; questions?: Question[]; filesHint?: string;
 };
-export type Mine = { email: string; case: Case | null; blocked: string | null; signIn: boolean };
+/** An application kept for later, with the files that are still there. */
+export type Draft = { kind: string; name: string; company: string; phone: string; answers: Record<string, string>; files: SentFile[]; savedAt: string };
+export type Mine = { email: string; case: Case | null; blocked: string | null; signIn: boolean; draft: Draft | null; draftDays: number };
 
 export type Seat = { org: string; orgName: string; partner: string; name: string };
 export type Paper = { key: string; label: string; required: boolean; status: string; case: string };
 export type Home = {
   org: string; logo: string | null; name: string; email: string; word: string; kinds: string[]; services: Choice[]; papers: Paper[];
-  maxMb: number; maxFiles: number; open: number; waiting: number; money: Sums; recent: Case[];
+  maxMb: number; maxFiles: number; open: number; waiting: number; money: Sums; trend: Trend; recent: Case[];
 };
 export type Sums = { currency: string; paid: number; coming: number; waiting: number };
-export type Payment = { kind: string; about: string; from: string; to: string; amount: number; state: string; dueOn: string; paidAt: string; reference: string };
-export type Wallet = Sums & { items: Payment[] };
+/** A month (its first day) with what was earned and paid out in it. */
+export type Trend = { months: string[]; earned: number[]; paid: number[] };
+type Part = number | null;
+export type Payment = { kind: string; about: string; amount: number; state: string; day: string; reference: string; gross: Part; commission: Part; tax: Part };
+export type PayAccount = { id: string; label: string; last4: string; verified: boolean };
+export type OwnWallet = { available: number; currency: string; minimum: number; accounts: PayAccount[] };
+export type Withdrawal = { id: string; asked: number; amount: number; status: string; reason: string; note: string; label: string; last4: string; at: string };
+export type Wallet = Sums & { items: Payment[]; wallet: OwnWallet | null; requests: Withdrawal[] };
 export type Text = { title: string; text: string; topic: string; since: string };
 export type Reading = { policies: Text[]; faqs: Text[] };
 

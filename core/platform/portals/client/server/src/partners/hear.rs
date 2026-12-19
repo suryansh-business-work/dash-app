@@ -6,11 +6,14 @@
 //! | `admin.partner-accounts.snapshot` | Who may sign in for which partner ([`super::ACCOUNTS`]) |
 //! | `admin.partner-answers.created` | An answer or a decision about a case, which the person gets by email |
 //! | `finance.payouts.*`, `finance.withdrawals.*` | Money on its way to a partner, by the payee's email |
+//! | `finance.payee-wallets.snapshot` | What one address may take out, the smallest amount and the accounts |
+//! | `finance.withdrawal-requests.updated` | What became of a withdrawal somebody asked for here |
 //! | `legal.policies.*`, `support.faqs.*` | What a partner may read: published policies, shown answers for everyone |
 
 use super::cases::{self, get};
 use super::letters::{self, Letter};
-use super::{ACCOUNTS, FORMS, Form, MONEY, READING, coll};
+use super::withdraw::Account as PayAccount;
+use super::{ACCOUNTS, FORMS, Form, MONEY, READING, WALLETS, WITHDRAWALS, coll};
 use chrono::DateTime;
 use mongodb::bson::{Document, doc, to_bson};
 use portal_engine::error::{ApiError, ApiResult};
@@ -21,14 +24,18 @@ use serde_json::{Value, json};
 const FORM: &str = "admin.partner-forms.snapshot";
 const ACCOUNT: &str = "admin.partner-accounts.snapshot";
 const ANSWER: &str = "admin.partner-answers.created";
+const WALLET: &str = "finance.payee-wallets.snapshot";
+const WITHDRAWAL: &str = "finance.withdrawal-requests.updated";
 const MONEY_MODULES: [&str; 2] = ["payouts", "withdrawals"];
 
-pub const BINDINGS: [&str; 7] = [
+pub const BINDINGS: [&str; 9] = [
     FORM,
     ACCOUNT,
     ANSWER,
     "finance.payouts.*",
     "finance.withdrawals.*",
+    WALLET,
+    WITHDRAWAL,
     "legal.policies.*",
     "support.faqs.*",
 ];
@@ -114,7 +121,7 @@ fn letter(case: &portal_engine::records::RecordView, said: &Value, form: &Form) 
     };
     let sign_in = if inside && get(case, "kind") == "application" && form.area {
         format!(
-            "Sign in with {}. Without an account yet, make one with this address first.",
+            "Sign in with {}. No account yet? Choose “Create an account” on the sign-in page: we send a code to this address to make sure it is you.",
             get(case, "email")
         )
     } else {
@@ -175,9 +182,60 @@ async fn money(records: &Records, ev: &Envelope, module: &str) -> ApiResult<()> 
         "approved": number("approvedAmount"), "status": word(v, "status"), "dueOn": word(v, "dueOn"),
         "paidAt": word(v, "paidAt"),
         "reference": if module == "payouts" { word(v, "payoutReference") } else { word(v, "utr") },
-        "made": word(v, "statusAt"),
+        "made": word(v, "statusAt"), "gross": v["gross"].as_f64(), "commission": v["commission"].as_f64(),
+        "tax": v["tax"].as_f64(), "net": v["net"].as_f64(),
     };
     keep(records, MONEY, &key, said_at(ev), row).await
+}
+
+async fn wallet(records: &Records, ev: &Envelope) -> ApiResult<()> {
+    let (org, v) = (org_of(ev), &ev.data["values"]);
+    let email = word(v, "email").to_lowercase();
+    if org.is_empty() || email.is_empty() {
+        return Ok(());
+    }
+    // However long a number comes, only its end is kept.
+    let accounts = v["accounts"].as_array().into_iter().flatten().map(|a| {
+        let last: Vec<char> = word(a, "last4").chars().collect();
+        PayAccount {
+            id: word(a, "id").to_owned(),
+            label: word(a, "label").to_owned(),
+            last4: last[last.len().saturating_sub(4)..].iter().collect(),
+            verified: a["verified"] == true,
+        }
+    });
+    let accounts = to_bson(&accounts.collect::<Vec<_>>()).map_err(|e| ApiError::internal(&e))?;
+    let number = |k: &str| v[k].as_f64().unwrap_or(0.0);
+    let row = doc! {
+        "orgId": org, "email": &email, "available": number("available"), "currency": word(v, "currency"),
+        "minimum": number("minimum"), "accounts": accounts,
+    };
+    keep(
+        records,
+        WALLETS,
+        &format!("{org}:{email}"),
+        said_at(ev),
+        row,
+    )
+    .await
+}
+
+/// What Finance says about a withdrawal: only for the person and the organization that asked.
+async fn withdrawal(records: &Records, ev: &Envelope) -> ApiResult<()> {
+    let (v, at) = (&ev.data["values"], said_at(ev));
+    let mine = doc! {
+        "_id": word(v, "requestId"), "orgId": &ev.org_id, "email": word(v, "email").to_lowercase(),
+    };
+    let all = coll(records, WITHDRAWALS);
+    all.update_one(mine.clone(), doc! { "$min": { "heard": at } })
+        .await?;
+    let mut newer = mine;
+    newer.insert("at", doc! { "$lte": at });
+    let set = doc! {
+        "status": word(v, "status"), "reason": word(v, "reason"), "answered": v["amount"].as_f64().unwrap_or(0.0), "at": at,
+    };
+    all.update_one(newer, doc! { "$set": set }).await?;
+    Ok(())
 }
 
 async fn reading(records: &Records, ev: &Envelope, policy: bool) -> ApiResult<()> {
@@ -206,6 +264,8 @@ pub async fn on_event(records: &Records, ev: &Envelope) -> ApiResult<bool> {
         (FORM, _) => form(records, ev).await?,
         (ACCOUNT, _) => account(records, ev).await?,
         (ANSWER, _) => answer(records, ev).await?,
+        (WALLET, _) => wallet(records, ev).await?,
+        (WITHDRAWAL, _) => withdrawal(records, ev).await?,
         (_, ["finance", module, _]) if MONEY_MODULES.contains(module) => {
             money(records, ev, module).await?;
         }

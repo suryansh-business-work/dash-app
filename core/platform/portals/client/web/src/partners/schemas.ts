@@ -1,6 +1,6 @@
 /** The rules of the pages for people outside the organization: the limits and messages the server checks. */
-import { msg, y } from '@dashapp/platform-ui';
-import type { Question, SentFile } from './api.ts';
+import { formatMoney, msg, rules, t, y } from '@dashapp/platform-ui';
+import type { OwnWallet, Question, SentFile } from './api.ts';
 
 const text = (max: number) => y.string().trim().default('').max(max, `At most ${max} characters`);
 const files = () => y.array(y.mixed<SentFile>().defined()).default([]);
@@ -43,6 +43,14 @@ export const replySchema = y.object({ text: text(4000).required(msg('Write a mes
 export const supportSchema = y.object({ title: text(160).required(msg('Say what it is about.')), text: text(4000).required(msg('Write a message.')), files: files() });
 export const serviceSchema = y.object({ about: y.string().required(msg('Choose one from the list.')), text: text(4000), files: files() });
 export const paperSchema = y.object({ text: text(4000), files: files().min(1, msg('Add the document.')) });
+/** A withdrawal from one wallet: between its smallest amount and what is in it, to a checked account. */
+export const withdrawSchema = ({ available, minimum, currency, accounts }: OwnWallet) => y.object({
+  amount: rules.money().typeError(msg('Enter an amount.')).required(msg('Enter an amount.'))
+    .min(minimum || 0.01, () => t('The minimum withdrawal is {{amount}}.', { amount: formatMoney(minimum || 0.01, currency) }))
+    .max(available, () => t('You can withdraw up to {{amount}}.', { amount: formatMoney(available, currency) })),
+  accountId: y.string().oneOf(accounts.filter((a) => a.verified).map((a) => a.id), msg('Choose one of your accounts.')).required(),
+  note: text(500),
+});
 export const periodSchema = y.object({
   from: y.string().required(msg('Choose the first day.')),
   to: y.string().required(msg('Choose the last day.')).test('order', msg('This day is before the first one.'), (to, { parent }) => !to || to >= parent.from),

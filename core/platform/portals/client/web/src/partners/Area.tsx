@@ -2,7 +2,7 @@
  * `/partner`, the side of somebody who works for an approved partner. They sign in with their DashApp account and are
  * no member of the organization: the server answers only what is their partner's own.
  */
-import { Card, Empty, formatDateTime, formatMoney, Loading, msg, Problem, Stat, t, UrlTabs, useApi } from '@dashapp/platform-ui';
+import { Card, dates, Empty, formatDateTime, formatMoney, Loading, msg, Problem, Stat, t, TrendChart, UrlTabs, useApi } from '@dashapp/platform-ui';
 import Alert from '@mui/material/Alert';
 import Box from '@mui/material/Box';
 import Button from '@mui/material/Button';
@@ -67,7 +67,7 @@ function Side() {
           { value: 'overview', label: t('Overview'), content: <Overview home={data} /> },
           { value: 'requests', label: t('Requests'), count: data.waiting || null, content: <Requests {...shared} /> },
           ...(data.papers.length > 0 ? [{ value: 'documents', label: t('Documents'), content: <Papers {...shared} /> }] : []),
-          { value: 'money', label: t('Money'), content: <Money path={path} /> },
+          { value: 'money', label: t('Money'), content: <Money path={path} email={data.email} /> },
           { value: 'reading', label: t('Policies and answers'), content: <ReadingTab path={path} /> },
         ]}
       />
@@ -95,6 +95,12 @@ function Overview({ home }: Readonly<{ home: Home }>) {
         <Stat label={t('On its way')} value={formatMoney(coming, currency)} />
       </Box>
       {kinds && <Typography variant="body2">{t('You work with us as: {{kinds}}', { kinds })}</Typography>}
+      <Card>
+        <TrendChart
+          title={t('Your money, month by month')} description={t('Earned: paid to you or put into a wallet. Paid: what left for your account.')} type="bar" format="currency" currency={currency}
+          labels={home.trend.months.map((m) => dates.formatMonth(m.slice(0, 7)))} series={[{ key: 'earned', label: t('Earned'), data: home.trend.earned }, { key: 'paid', label: t('Paid'), data: home.trend.paid }]}
+        />
+      </Card>
       <Card title={t('Latest requests')}>
         {home.recent.length === 0 && <Empty>{t('You have not asked for anything yet.')}</Empty>}
         <Stack component="ul" spacing={1} sx={{ m: 0, p: 0, listStyle: 'none' }}>

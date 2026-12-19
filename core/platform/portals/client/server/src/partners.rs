@@ -12,10 +12,12 @@ pub mod apply;
 pub mod area;
 pub mod cases;
 pub mod codes;
+pub mod drafts;
 pub mod hear;
 pub mod letters;
 pub mod money;
 pub mod uploads;
+pub mod withdraw;
 
 use crate::store::field_error;
 use futures::TryStreamExt;
@@ -83,6 +85,12 @@ pub const FORMS: &str = "_partner_forms";
 pub const ACCOUNTS: &str = "_partner_accounts";
 pub const READING: &str = "_partner_reading";
 pub const MONEY: &str = "_partner_money";
+/// What each payee may take out, as Finance told it.
+pub const WALLETS: &str = "_partner_wallets";
+/// What partners asked to be paid.
+pub const WITHDRAWALS: &str = "_partner_withdrawals";
+/// Applications nobody sent yet.
+pub const DRAFTS: &str = "_partner_drafts";
 
 pub(crate) const MINUTE: i64 = 60_000;
 pub(crate) const DAY: i64 = 24 * 60 * MINUTE;
@@ -151,6 +159,11 @@ pub async fn ensure_indexes(records: &Records) -> Result<(), mongodb::error::Err
         (ACCOUNTS, vec![on(doc! { "emails": 1 })]),
         (MONEY, vec![on(doc! { "orgId": 1, "email": 1, "at": -1 })]),
         (READING, vec![on(doc! { "orgId": 1 })]),
+        (
+            WITHDRAWALS,
+            vec![on(doc! { "orgId": 1, "email": 1, "made": -1 })],
+        ),
+        (DRAFTS, vec![gone("until")]),
         (
             codes::CODES,
             vec![on(doc! { "orgId": 1, "email": 1 }), gone("until")],

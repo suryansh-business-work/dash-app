@@ -2,13 +2,13 @@
  * `/apply/<organization>`, open to anyone: prove the address with a code, then send the application or read what became
  * of it. Nothing says whether an address is known before its own code was typed.
  */
-import { ApiError, Card, errorMessage, Form, FormCheckbox, FormDate, formatDateTime, FormSelect, FormSubmit, FormText, KeyValues, Loading, notifyError, t, useApi, useConfirm, useSchemaForm } from '@dashapp/platform-ui';
+import { ApiError, Card, errorMessage, Form, FormCheckbox, FormDate, formatDateTime, FormSelect, FormSubmit, FormText, KeyValues, Loading, notifyError, notifySuccess, t, useApi, useConfirm, useSchemaForm } from '@dashapp/platform-ui';
 import Alert from '@mui/material/Alert';
 import Button from '@mui/material/Button';
 import Stack from '@mui/material/Stack';
 import Typography from '@mui/material/Typography';
 import { useCallback, useEffect, useState } from 'react';
-import { call, keepKey, readKey, sendFile, type ApplyPage, type Case, type Mine, type Question, type SentFile } from './api.ts';
+import { call, keepKey, readKey, sendFile, type ApplyPage, type Case, type Draft, type Mine, type Question, type SentFile } from './api.ts';
 import { Frame, FormFiles, Head, ReplyForm, RobotTrap, State, Thread } from './common.tsx';
 import { applicationSchema, codeSchema, emailSchema } from './schemas.ts';
 
@@ -97,7 +97,7 @@ function Own({ path, page, keyed, onLeave }: Keyed & { onLeave: () => void }) {
   return (
     <>
       {mine.case && !write && <Sent path={path} page={page} keyed={keyed} mine={mine} one={mine.case} onChange={load} onAgain={() => setAgain(true)} />}
-      {write && <Application path={path} page={page} keyed={keyed} email={mine.email} onSent={load} />}
+      {write && <Application key={mine.draft?.savedAt} path={path} page={page} keyed={keyed} email={mine.email} draft={mine.draft} days={mine.draftDays} onSent={load} />}
       <Stack direction="row" sx={{ flexWrap: 'wrap', gap: 1, alignItems: 'center' }}>
         <Typography variant="body2" color="text.secondary" sx={{ overflowWrap: 'anywhere' }}>{t('You are here as {{email}}.', { email: mine.email })}</Typography>
         <Button color="inherit" onClick={onLeave}>{t('Use another address')}</Button>
@@ -118,7 +118,7 @@ function Sent({ path, page, keyed, mine, one, onChange, onAgain }: Keyed & { min
       <Stack spacing={2}>
         {one.status === 'approved' && (
           <Alert severity="success" action={mine.signIn ? <Button color="inherit" href="/partner">{t('Open my side')}</Button> : undefined}>
-            {mine.signIn ? t('Welcome! Sign in with this address to see your side.') : t('Welcome! We will write to you about the next steps.')}
+            {mine.signIn ? t('Welcome! Sign in with this address to see your side. No account yet? Choose “Create an account” there.') : t('Welcome! We will write to you about the next steps.')}
           </Alert>
         )}
         {one.status === 'declined' && mine.blocked && <Alert severity="info">{mine.blocked}</Alert>}
@@ -145,22 +145,35 @@ function Ask({ q }: Readonly<{ q: Question }>) {
   return <FormText {...props} type={q.type === 'url' ? 'url' : undefined} slotProps={q.type === 'number' ? { htmlInput: { inputMode: 'decimal' } } : undefined} />;
 }
 
-function Application({ path, page, keyed, email, onSent }: Keyed & { email: string; onSent: () => void }) {
+function Application({ path, page, keyed, email, draft, days, onSent }: Keyed & { email: string; draft: Draft | null; days: number; onSent: () => void }) {
+  const confirm = useConfirm();
   const { kinds = [], questions = [], filesHint, consent } = page;
   const form = useSchemaForm(applicationSchema(questions, kinds.length > 0), {
     defaultValues: {
-      kind: kinds.length === 1 ? kinds[0]!.value : '', name: '', company: '', phone: '', files: [] as SentFile[], consent: false,
-      answers: Object.fromEntries(questions.map((q) => [q.key, ''])) as Record<string, string>,
+      kind: kinds.length === 1 ? kinds[0]!.value : '', name: '', company: '', phone: '', files: [] as SentFile[], consent: false, ...draft,
+      answers: Object.fromEntries(questions.map((q) => [q.key, draft?.answers[q.key] ?? ''])) as Record<string, string>,
     },
     onSubmit: async (v) => {
       await call(`${path}/mine`, { method: 'POST', key: keyed, body: { ...v, files: v.files.map((f) => f.id) } });
       onSent();
     },
   });
+  const later = async () => {
+    const { kind, name, company, phone, answers, files } = form.getValues();
+    const body = { kind, name, company, phone, answers, files: files.map((f) => f.id) };
+    await call(`${path}/mine/draft`, { method: 'PUT', key: keyed, body }).then(() => {
+      notifySuccess(t('Saved. Come back with {{email}} within {{days}} days to go on. Files are kept for one day.', { email, days: String(days) }));
+    }, (e: unknown) => notifyError(errorMessage(e)));
+  };
+  const empty = async () => {
+    if (!(await confirm({ title: t('Delete what you saved?'), message: t('The form is empty again.'), confirmLabel: t('Delete it'), destructive: true }))) return;
+    await call(`${path}/mine/draft`, { method: 'DELETE', key: keyed, body: {} }).then(onSent, (e: unknown) => notifyError(errorMessage(e)));
+  };
   return (
     <Card title={t('Your application')}>
       <Form form={form} label={t('Your application')}>
         <Typography variant="body2" color="text.secondary" sx={{ overflowWrap: 'anywhere' }}>{t('We answer to {{email}}.', { email })}</Typography>
+        {draft && <Alert severity="info" action={<Button color="inherit" onClick={() => void empty()}>{t('Delete it')}</Button>}>{t('This is what you saved on {{when}}.', { when: formatDateTime(draft.savedAt) })}</Alert>}
         {kinds.length > 1 && <FormSelect name="kind" label={t('I apply as')} options={kinds} required />}
         <FormText name="name" label={t('Your name')} autoComplete="name" required />
         <FormText name="company" label={t('Company')} autoComplete="organization" />
@@ -168,7 +181,10 @@ function Application({ path, page, keyed, email, onSent }: Keyed & { email: stri
         {questions.map((q) => <Ask key={q.key} q={q} />)}
         {filesHint && <FormFiles name="files" label={t('Add files')} hint={filesHint} maxMb={page.maxMb} maxFiles={page.maxFiles} send={(f) => sendFile(`${path}/files`, f, keyed)} />}
         <FormCheckbox name="consent" label={consent || t('You may keep what I send here to decide on my application.')} />
-        <FormSubmit busyLabel={t('Sending…')} sx={{ alignSelf: 'flex-start' }}>{t('Send my application')}</FormSubmit>
+        <Stack direction="row" sx={{ flexWrap: 'wrap', gap: 1 }}>
+          <FormSubmit busyLabel={t('Sending…')}>{t('Send my application')}</FormSubmit>
+          <Button variant="outlined" color="inherit" onClick={() => void later()}>{t('Save and go on later')}</Button>
+        </Stack>
       </Form>
     </Card>
   );

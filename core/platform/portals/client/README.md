@@ -49,7 +49,7 @@ onboarding), which also reviews and decides. This portal holds what the person o
 
 | Page | Who | What |
 | --- | --- | --- |
-| `/apply/{org}` | anybody, once the organization opened it | Confirm an email address with a code, fill in the form, attach files, follow the application, answer questions, withdraw, apply again after the wait |
+| `/apply/{org}` | anybody, once the organization opened it | Confirm an email address with a code, fill in the form, attach files, keep an unfinished form, follow the application, answer questions, withdraw, apply again after the wait |
 | `/partner`, `/partner/{org}/{partner}/…` | a person of an active partner, signed in with their DashApp account, when the organization lets partners in | Home, documents, requests and support, policies and answers, money |
 
 **The code.** Six digits by email, good for 15 minutes and 5 tries; 5 codes an hour for one address, 6 a minute for one
@@ -59,37 +59,59 @@ for a day (header `x-apply-key`) that opens the applications of that address at 
 **Files.** At most 5 a request, 10 MB each, sent in pieces; the first bytes must fit the kind of file. A file belongs to
 its request: only that partner opens it here, and owners and admins of the organization from their review.
 
+**An unfinished form.** "Save and go on later" keeps what was filled in for 30 days, one per address and organization, and
+only for whoever holds the key of that address: nothing is kept before the code was typed. Sending the application or
+"Delete it" removes it. Files wait a day, as before.
+
+**Accounts.** A person whose partner was approved signs in with the address of the application. The letter and the page
+say that "Create an account" on the sign-in page makes one, with a code to that address.
+
+**Wallet and withdrawals.** Finance tells what each payee has (`finance.payee-wallets.snapshot`): balance, what can be
+taken out, the smallest amount and the verified accounts, of which only the name and the last four characters are kept
+and shown. The person chooses an account and an amount; the server checks both again and takes away what they asked for
+that Finance has not counted yet. One click is one request: the page sends a key, and the same key gives the same request
+back. At most 10 wait, 20 tries a minute. Finance decides, and its answer and reason show in the list
+(`server/src/partners/withdraw.rs`).
+
 **Requests.** One module, `partner-cases`, for four kinds: application, document, support and service (a partner that wants
 to be one of another kind too). A decided request cannot change; the person can withdraw one that waits. A document or a
 service waits once at a time, and 20 requests of a kind at most.
 
 **Safety.** Every read and write filters by organization and by partner. Somebody who is not a person of that partner gets
 the same 404 as for a partner that does not exist, also owners and admins. `server/src/tests/partners.rs` proves it for
-another partner and another organization.
+another partner and another organization. The address in a withdrawal request is the one of the signed-in person, read from
+their session and never from the call, and they have to be an active person of an active partner of that organization at
+that moment: `server/src/tests/partners_money.rs` proves it for a colleague, another partner, a member, an owner, the same
+person elsewhere, somebody signed out and a paused partner.
 
 | Route | Does |
 | --- | --- |
 | `GET /api/apply/{org}` | The form |
 | `POST …/code`, `POST …/key` | Sends a code; gives a key for the right one |
 | `POST …/files` | A piece of a file |
+| `PUT/DELETE …/mine/draft` | Keeps or deletes the unfinished form; `GET …/mine` gives it back |
 | `GET/POST …/mine`, `POST …/mine/reply`, `POST …/mine/withdraw` | The applications of that address |
 | `GET /api/partner` | The partners this person belongs to, over all organizations |
 | `GET /api/partner/{org}/{partner}` | Home: what waits, documents, newest requests, money in short |
 | `GET/POST …/cases`, `GET/POST …/cases/{id}`, `POST …/cases/{id}/withdraw`, `GET …/cases/{id}/files/{file}`, `POST …/files` | Requests |
 | `GET …/reading` | Published policies, and the answers for everyone by topic |
-| `GET …/money`, `GET …/statement?from=&to=` | Payments Finance told of, and the statement as a PDF |
+| `GET …/money`, `GET …/statement?from=&to=` | Payments Finance told of, the wallet and the requests of this person; the statement as a PDF |
+| `POST …/withdrawals` | `{ key, amount, accountId, note }`: asks Finance to pay out |
 
 | Event | Use |
 | --- | --- |
 | `admin.partner-forms.snapshot`, `admin.partner-accounts.snapshot` (read) | `{ org, values }`: the settings, and a partner with its people |
 | `admin.partner-answers.created` (read) | A question, an answer or the decision |
 | `finance.payouts.*`, `finance.withdrawals.*` (read) | Money, matched by the payee's email with the people of the partner |
+| `finance.payee-wallets.snapshot` (read) | What a payee has, per address |
+| `finance.withdrawal-requests.updated` (read) | What became of a request, with the reason |
+| `client.withdrawal-requests.created` (sent) | `{ email, amount, accountId, note }`: somebody asks to be paid out |
 | `legal.policies.*`, `support.faqs.*` (read) | Published policies; active answers for everyone |
 | `client.partner-cases.*` (sent) | A request came in or got new lines; Admin reads it |
 | `client.mails.created` (sent, secret) | A letter (code, received, question, decision) for Communications to send |
 
-Finance does not tell a balance, what may be withdrawn, the accounts of a payee, or commission and tax of a payment. The
-money page says so and shows none of them, and there is no withdrawal from here.
+The money page shows what was earned, commission and tax of a payment only where Finance tells them, and no wallet for an
+address Finance does not know as a payee. Home draws what came in over the last 12 months.
 
 ## API (`/api/o/{org}/client/…`)
 
