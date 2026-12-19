@@ -27,6 +27,7 @@ use std::sync::Arc;
 
 pub fn router(_ext: Arc<Website>) -> Router<AppState> {
     careers::routes()
+        .merge(crate::gigs::routes())
         .route(
             "/o/{org}/careers/settings",
             get(settings).put(save_settings),
@@ -119,6 +120,14 @@ pub async fn manager(state: &AppState, headers: &HeaderMap, org: &str) -> ApiRes
         ));
     }
     Ok(user)
+}
+
+/// A page of the portal in an organization: `gigs?gig=…`.
+pub fn portal_page(org: &str, to: &str) -> String {
+    format!(
+        "{}/o/{org}/{to}",
+        portal_engine::config::portal_url("website")
+    )
 }
 
 /// A live (not deleted) record, or 404 with `missing`.

@@ -6,6 +6,9 @@ import { Applications } from './careers/Applications.tsx';
 import { Careers } from './careers/Careers.tsx';
 import { CareerSettings } from './careers/CareerSettings.tsx';
 import { Blog, Entries, Newsroom, Products, Solutions } from './content/Content.tsx';
+import { Freelancers } from './gigs/Freelancers.tsx';
+import { Gigs } from './gigs/Gigs.tsx';
+import { GigSettings } from './gigs/GigSettings.tsx';
 import { Images } from './images/Images.tsx';
 import { ErrorPages } from './sites/ErrorPages.tsx';
 import { Navigation } from './sites/Navigation.tsx';
@@ -25,6 +28,9 @@ export const custom: CustomSections = {
   careers: Careers,
   applications: Applications,
   'career-settings': CareerSettings,
+  gigs: Gigs,
+  freelancers: Freelancers,
+  'gig-settings': GigSettings,
   submissions: Submissions,
   newsletter: Newsletter,
   'form-settings': FormSettings,
