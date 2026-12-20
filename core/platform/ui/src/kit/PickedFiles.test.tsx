@@ -47,3 +47,10 @@ it('can be locked only against taking off while more files can still be added', 
   expect(input()).toBeEnabled();
   expect(screen.getByRole('button', { name: 'Take off front.png' })).toBeEnabled();
 });
+
+it('hands over nothing when the browser reports no files', () => {
+  const onPick = vi.fn();
+  render(<PickedFiles label="Add" accept="image/png" files={[]} onPick={onPick} onTakeOff={vi.fn()} />);
+  fireEvent.change(input(), { target: { files: null } });
+  expect(onPick).toHaveBeenCalledWith([]);
+});

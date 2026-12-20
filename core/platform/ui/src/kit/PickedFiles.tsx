@@ -36,7 +36,7 @@ export function PickedFiles({ label, accept, multiple, size, disabled, locked, f
         <Box
           component="input" type="file" multiple={multiple} accept={accept} disabled={disabled}
           onChange={(e: React.ChangeEvent<HTMLInputElement>) => {
-            const picked = [...e.target.files!];
+            const picked = [...(e.target.files ?? [])];
             e.target.value = '';
             onPick(picked);
           }}
