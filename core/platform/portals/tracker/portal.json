@@ -40,6 +40,7 @@
         { "key": "title", "label": "Task", "type": "text", "required": true, "list": true, "search": true },
         { "key": "project", "label": "Project", "type": "ref", "module": "projects", "required": true, "list": true, "filter": true },
         { "key": "status", "label": "Status", "type": "select", "required": true, "defaultValue": "open", "list": true, "filter": true, "options": [{ "value": "open", "label": "Open" }, { "value": "done", "label": "Done" }] },
+        { "key": "assignee", "label": "Whose task", "type": "email", "list": true, "search": true, "help": "The email address of a person. They see it first when they choose what to work on; the others can still choose it." },
         { "key": "estimateHours", "label": "Estimate in hours", "type": "number", "list": true },
         { "key": "notes", "label": "Notes", "type": "longtext" }
       ]
@@ -162,7 +163,7 @@
       "id": "invoice-requests",
       "name": "Invoice drafts",
       "singular": "Invoice draft",
-      "description": "Time of a project for which Finance was asked to write a draft invoice. Finance takes it over from here.",
+      "description": "Time of a project for which Finance was asked to write a draft invoice, and what became of it there.",
       "titleField": "reference",
       "owner": "askedBy",
       "writes": "extension",
@@ -177,7 +178,11 @@
         { "key": "hours", "label": "Hours", "type": "number", "required": true, "list": true },
         { "key": "amount", "label": "Amount", "type": "number", "required": true, "list": true },
         { "key": "currency", "label": "Currency", "type": "text", "list": true },
-        { "key": "askedBy", "label": "Asked by", "type": "email", "required": true }
+        { "key": "askedBy", "label": "Asked by", "type": "email", "required": true },
+        { "key": "status", "label": "Invoice", "type": "select", "defaultValue": "asked", "list": true, "filter": true, "options": [{ "value": "asked", "label": "Asked" }, { "value": "draft", "label": "Draft" }, { "value": "sent", "label": "Issued" }, { "value": "partially-paid", "label": "Partly paid" }, { "value": "paid", "label": "Paid" }, { "value": "overdue", "label": "Overdue" }, { "value": "cancelled", "label": "Cancelled" }, { "value": "deleted", "label": "Deleted" }] },
+        { "key": "invoiceNumber", "label": "Invoice no.", "type": "text", "list": true, "search": true, "help": "Finance gives it when the invoice is issued." },
+        { "key": "invoice", "label": "Open in Finance", "type": "url", "list": true },
+        { "key": "toldAt", "label": "Last word from Finance", "type": "datetime" }
       ]
     }
   ],

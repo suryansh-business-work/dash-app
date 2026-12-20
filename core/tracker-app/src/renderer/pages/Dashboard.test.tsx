@@ -16,7 +16,7 @@ describe('the timer', () => {
     expect(screen.getByRole('timer')).toHaveTextContent('0:00:00');
     expect(screen.queryByRole('combobox', { name: 'Task' })).not.toBeInTheDocument();
     await user.selectOptions(screen.getByRole('combobox', { name: 'Project' }), 'Website · Acme');
-    await user.selectOptions(screen.getByRole('combobox', { name: 'Task' }), 'Homepage');
+    await user.selectOptions(screen.getByRole('combobox', { name: 'Task' }), 'Homepage (yours)');
     await user.type(screen.getByRole('textbox', { name: 'What are you working on?' }), ' New header ');
     await press('Start');
     await user.selectOptions(screen.getByRole('combobox', { name: 'Project' }), 'Support');
@@ -25,6 +25,17 @@ describe('the timer', () => {
     await user.selectOptions(screen.getByRole('combobox', { name: 'Project' }), 'No project');
     await press('Start');
     expect(sent('record.start')).toEqual([{ project: 'p1', task: 't1', note: 'New header' }, { project: 'p2', task: null, note: 'New header' }, { project: null, task: null, note: 'New header' }]);
+  });
+
+  it('says which project gets the time of who chooses none', async () => {
+    const { user, update } = await open({ defaultProject: 'p1' });
+    const project = screen.getByRole('combobox', { name: 'Project' });
+    expect(project).toHaveAccessibleDescription('Without one your time counts for Website · Acme.');
+    await user.selectOptions(project, 'Support');
+    expect(project).not.toHaveAccessibleDescription();
+    await user.selectOptions(project, 'No project');
+    await update({ defaultProject: 'gone' });
+    expect(project).not.toHaveAccessibleDescription();
   });
 
   it('keeps what was worked on last, unless it is not there any more', async () => {

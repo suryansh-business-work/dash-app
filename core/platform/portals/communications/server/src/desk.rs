@@ -3,7 +3,7 @@
 //! or which notices go out needs an owner or admin.
 
 use crate::routes::{Params, TestBody, int, today, vars_of, viewer};
-use crate::{campaigns, catalogue, compose, library, logs, notices, outbox, traffic};
+use crate::{campaigns, catalogue, compose, library, logs, notices, otp, outbox, slack, traffic};
 use axum::extract::{Path, Query, State};
 use axum::http::{HeaderMap, StatusCode};
 use axum::routing::{get, post, put};
@@ -14,7 +14,7 @@ use portal_engine::records::Actor;
 use serde::Deserialize;
 use serde_json::{Value, json};
 
-type Answer = ApiResult<Json<Value>>;
+pub type Answer = ApiResult<Json<Value>>;
 
 pub fn router() -> Router<AppState> {
     Router::new()
@@ -38,6 +38,16 @@ pub fn router() -> Router<AppState> {
         .route("/o/{org}/compose/check", post(compose_check))
         .route("/o/{org}/compose/send", post(compose_send))
         .route("/o/{org}/whatsapp/catalogue", get(provider_templates))
+        .route("/o/{org}/otp/send", post(code_send))
+        .route("/o/{org}/otp/rules", get(code_rules).put(save_code_rules))
+        .route("/o/{org}/slack/workspace", get(slack_look).post(slack_sync))
+        .route("/o/{org}/slack/channels", post(slack_create))
+        .route("/o/{org}/slack/channels/{id}/history", get(slack_history))
+        .route("/o/{org}/slack/channels/{id}/do/{action}", post(slack_do))
+        .route(
+            "/o/{org}/slack/channels/{id}/messages/{ts}",
+            put(slack_edit).delete(slack_take_back),
+        )
         .route("/o/{org}/notices", get(notice_list))
         .route("/o/{org}/notices/{kind}", put(notice_save))
         .route("/o/{org}/notices/{kind}/preview", get(notice_preview))
@@ -62,7 +72,7 @@ pub fn router() -> Router<AppState> {
 }
 
 /// The signed-in owner, admin or platform admin.
-async fn manager(state: &AppState, headers: &HeaderMap, org: &str) -> ApiResult<Actor> {
+pub async fn manager(state: &AppState, headers: &HeaderMap, org: &str) -> ApiResult<Actor> {
     let (user, access) = state.org(headers, org).await?;
     if limited(&user, &access) {
         return Err(ApiError::forbidden(
@@ -368,6 +378,136 @@ async fn save_sending(
             &actor,
         )
         .await?,
+    ))
+}
+
+async fn code_send(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Path(org): Path<String>,
+    Json(ask): Json<otp::Ask>,
+) -> ApiResult<(StatusCode, Json<Value>)> {
+    let actor = person(&state, &headers, &org).await?;
+    let made = otp::send(&state.records, &org, &ask, &actor).await?;
+    Ok((StatusCode::CREATED, Json(json!({ "record": made }))))
+}
+
+async fn code_rules(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Path(org): Path<String>,
+) -> Answer {
+    viewer(&state, &headers, &org).await?;
+    Ok(Json(otp::rules_of(&state.records, &org).await?))
+}
+
+#[derive(Deserialize)]
+struct CodeRulesBody {
+    version: i64,
+    rules: otp::RuleChange,
+}
+
+async fn save_code_rules(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Path(org): Path<String>,
+    Json(b): Json<CodeRulesBody>,
+) -> Answer {
+    let actor = manager(&state, &headers, &org).await?;
+    let r = &state.records;
+    Ok(Json(
+        otp::save_rules(r, &org, &b.rules, Some(b.version), &actor).await?,
+    ))
+}
+
+/// The signed-in person, and whether they manage the organization.
+async fn who(state: &AppState, headers: &HeaderMap, org: &str) -> ApiResult<slack::Who> {
+    let (user, access) = state.org(headers, org).await?;
+    Ok(slack::Who {
+        actor: Actor::person(&user.email),
+        manages: !limited(&user, &access),
+    })
+}
+
+async fn slack_look(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Path(org): Path<String>,
+) -> Answer {
+    viewer(&state, &headers, &org).await?;
+    Ok(Json(slack::workspace(&state.records, &org).await?))
+}
+
+async fn slack_sync(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Path(org): Path<String>,
+) -> Answer {
+    let actor = person(&state, &headers, &org).await?;
+    Ok(Json(slack::sync(&state.records, &org, &actor).await?))
+}
+
+async fn slack_create(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Path(org): Path<String>,
+    Json(b): Json<slack::Change>,
+) -> ApiResult<(StatusCode, Json<Value>)> {
+    let actor = manager(&state, &headers, &org).await?;
+    let made = slack::create(&state.records, &org, &b, &actor).await?;
+    Ok((StatusCode::CREATED, Json(made)))
+}
+
+async fn slack_do(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Path((org, id, action)): Path<(String, String, String)>,
+    Json(b): Json<slack::Change>,
+) -> Answer {
+    let actor = manager(&state, &headers, &org).await?;
+    Ok(Json(
+        slack::act(&state.records, &org, &id, &action, &b, &actor).await?,
+    ))
+}
+
+async fn slack_history(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Path((org, id)): Path<(String, String)>,
+    Query(q): Params,
+) -> Answer {
+    let who = who(&state, &headers, &org).await?;
+    let s = |k: &str| q.get(k).map_or("", String::as_str);
+    Ok(Json(
+        slack::history(&state.records, &org, &id, s("before"), s("thread"), &who).await?,
+    ))
+}
+
+#[derive(Deserialize)]
+struct SlackText {
+    text: String,
+}
+
+async fn slack_edit(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Path((org, id, ts)): Path<(String, String, String)>,
+    Json(b): Json<SlackText>,
+) -> Answer {
+    let who = who(&state, &headers, &org).await?;
+    Ok(Json(
+        slack::change(&state.records, &org, &id, &ts, Some(&b.text), &who).await?,
+    ))
+}
+
+async fn slack_take_back(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Path((org, id, ts)): Path<(String, String, String)>,
+) -> Answer {
+    let who = who(&state, &headers, &org).await?;
+    Ok(Json(
+        slack::change(&state.records, &org, &id, &ts, None, &who).await?,
     ))
 }
 

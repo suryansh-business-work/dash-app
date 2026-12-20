@@ -179,6 +179,15 @@ export const rulesPath = (org: string) => `${orgApi(org)}/sending-rules`;
 export const saveRules = (org: string, channel: string, version: number, rules: Rules) =>
   request<{ items: ChannelRules[]; released: number }>(`${rulesPath(org)}/${enc(channel)}`, { method: 'PUT', body: { version, rules } });
 
+// ---- One-time codes ----
+
+export type CodeLimits = Record<'length' | 'minutes' | 'wait' | 'tries' | 'resends' | 'perHour', number> & { template: string; templateLanguage: string };
+export type CodeRules = { rules: CodeLimits; version: number; updatedBy: string | null; updatedAt: string | null };
+export const codeRulesPath = (org: string) => `${orgApi(org)}/otp/rules`;
+export const saveCodeRules = (org: string, body: { version: number; rules: CodeLimits }) => request<CodeRules>(codeRulesPath(org), { method: 'PUT', body });
+export const sendCode = (org: string, body: { channel: string; identifier: string; purpose: string }) =>
+  request<{ record: PortalRecord }>(`${orgApi(org)}/otp/send`, { method: 'POST', body });
+
 // ---- Ready-made templates, fragments, the AI writer, test messages ----
 
 export type Starter = { name: string; channel: string; category: string; description: string; id: string | null; changed: boolean };

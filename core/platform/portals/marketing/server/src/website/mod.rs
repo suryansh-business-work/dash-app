@@ -10,7 +10,7 @@ mod simulate;
 mod tests;
 
 pub use api::{router, tools};
-pub use public::{path_of, public_router};
+pub use public::{contact_of, path_of, public_router};
 pub use results::{LEADS, PEOPLE, STATS, new_leads};
 
 use crate::asks::{self, Ask};

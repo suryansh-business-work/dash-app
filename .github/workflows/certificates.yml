@@ -15,11 +15,20 @@ jobs:
   certificates:
     runs-on: ubuntu-latest
     timeout-minutes: 10
-    steps:
+    outputs:
+      reached: ${{ steps.check.outputs.reached }}
+    steps: &steps
       - uses: actions/checkout@v4
       - id: check
+        # Code 4: this machine gets no connection to the server at all. Then another one does it, and has to.
+        env:
+          LAST: ${{ github.job == 'again' }}
         run: |
           code=0; bash core/ci/certificates.sh || code=$?
+          if [ "$code" -eq 4 ] && [ "$LAST" != true ]; then
+            echo "reached=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
           [ "$code" -ne 3 ] || echo "renew=true" >> "$GITHUB_OUTPUT"
           [ "$code" -eq 3 ] || exit "$code"
       - name: Renew on the server and check again
@@ -37,3 +46,11 @@ jobs:
           rm -f ~/.ssh/deploy_key
           sleep 5
           bash core/ci/certificates.sh
+
+  again:
+    name: certificates on another runner
+    needs: certificates
+    if: needs.certificates.outputs.reached == 'false'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps: *steps

@@ -1,5 +1,6 @@
 //! Projects and tasks people choose in the app.
 
+use crate::settings;
 use crate::store::text;
 use futures::TryStreamExt;
 use mongodb::bson::{Bson, Document, doc};
@@ -49,12 +50,15 @@ fn may_choose(project: &Document, email: &str) -> bool {
     only.is_empty() || only.iter().any(|e| e == email)
 }
 
-/// `GET /api/device/projects`: what this person may choose now, and a version that changes with it.
+/// `GET /api/device/projects`: what this person may choose now, their own tasks first, and a version that changes with
+/// it. Whose the other tasks are is not said.
 pub async fn choices(records: &Records, org: &str, email: &str) -> ApiResult<Value> {
-    let tasks = open(records, org, "tasks").await?;
+    let mut tasks = open(records, org, "tasks").await?;
+    let mine = |t: &Document| text(&values(t), "assignee").eq_ignore_ascii_case(email);
+    tasks.sort_by_key(|t| !mine(t));
     let tasks_of = |id: &str| -> Vec<Value> {
         let of = tasks.iter().filter(|t| text(&values(t), "project") == id);
-        of.map(|t| json!({ "id": text(t, "_id"), "title": text(&values(t), "title") }))
+        of.map(|t| json!({ "id": text(t, "_id"), "title": text(&values(t), "title"), "mine": mine(t) }))
             .collect()
     };
     let row = |p: &Document| {
@@ -70,9 +74,15 @@ pub async fn choices(records: &Records, org: &str, email: &str) -> ApiResult<Val
         .filter(|p| may_choose(p, email))
         .map(row)
         .collect();
-    projects.sort_by_key(|p| p["name"].as_str().unwrap_or_default().to_lowercase());
-    let version = format!("p_{}", &token_hash(&json!(projects).to_string())[..12]);
-    Ok(json!({ "version": version, "projects": projects }))
+    projects.sort_by_key(|p| {
+        let name = p["name"].as_str().unwrap_or_default().to_lowercase();
+        (p["tasks"][0]["mine"] != true, name)
+    });
+    let fallback = settings::read(records, org).await?.0.default_project;
+    let fallback = Some(fallback).filter(|f| projects.iter().any(|p| p["id"] == f.as_str()));
+    let mut all = json!({ "projects": projects, "defaultProject": fallback });
+    all["version"] = json!(format!("p_{}", &token_hash(&all.to_string())[..12]));
+    Ok(all)
 }
 
 /// What the records of a module are called, also those in the trash.
@@ -111,7 +121,22 @@ async fn one(
     Ok(records.coll(module).find_one(filter).await?)
 }
 
-/// The chosen project and task. One that is closed, gone or not for this person leaves the time without a project.
+/// Is it an open project of the organization?
+pub async fn is_open(records: &Records, org: &str, id: &str) -> ApiResult<bool> {
+    Ok(one(records, org, "projects", Some(id)).await?.is_some())
+}
+
+/// The open projects by name, for the settings.
+pub async fn open_names(records: &Records, org: &str) -> ApiResult<Vec<Value>> {
+    let rows = open(records, org, "projects").await?;
+    let row = |p: &Document| json!({ "id": text(p, "_id"), "name": text(&values(p), "name") });
+    let mut all: Vec<Value> = rows.iter().map(row).collect();
+    all.sort_by_key(|p| p["name"].as_str().unwrap_or_default().to_lowercase());
+    Ok(all)
+}
+
+/// The chosen project and task. One that is closed, gone or not for this person leaves the time to the organization's
+/// default project, or without one.
 pub async fn chosen(
     records: &Records,
     org: &str,
@@ -119,10 +144,14 @@ pub async fn chosen(
     project: Option<&str>,
     task: Option<&str>,
 ) -> ApiResult<Chosen> {
-    let Some(p) = one(records, org, "projects", project)
-        .await?
-        .filter(|p| may_choose(p, email))
-    else {
+    let mut found = one(records, org, "projects", project).await?;
+    found = found.filter(|p| may_choose(p, email));
+    if found.is_none() {
+        let fallback = settings::read(records, org).await?.0.default_project;
+        found = one(records, org, "projects", Some(&fallback)).await?;
+        found = found.filter(|p| may_choose(p, email));
+    }
+    let Some(p) = found else {
         return Ok(Chosen::default());
     };
     let mut out = Chosen {
@@ -156,6 +185,17 @@ pub async fn before_write(records: &Records, draft: &mut Draft) -> ApiResult<()>
             return Err(ApiError::forbidden(
                 "Only the organization's owners and admins can change this list.",
             ));
+        }
+    }
+    if draft.module == "tasks" && matches!(draft.kind, WriteKind::Create | WriteKind::Update) {
+        let who = draft.text("assignee").trim().to_lowercase();
+        let found = doc! { "_id": draft.text("project"), "orgId": &draft.org };
+        let project = records.coll("projects").find_one(found).await?;
+        if !who.is_empty() && project.is_some_and(|p| !may_choose(&p, &who)) {
+            let mut fields = FieldErrors::new();
+            let why = "This project is not for them. Add them to its “Who can choose it” first.";
+            fields.insert("assignee".into(), why.into());
+            return Err(ApiError::invalid(fields));
         }
     }
     if draft.module == "projects" && matches!(draft.kind, WriteKind::Create | WriteKind::Update) {

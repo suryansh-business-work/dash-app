@@ -1,6 +1,6 @@
 //! The WhatsApp templates as the provider has them. Integrations reads them from the provider and publishes every
 //! one; the definition's reactions keep a copy here, so the composer can offer the approved ones with their
-//! variables and a preview. Nothing is changed at the provider from this portal.
+//! variables and a preview. [`crate::whatsapp`] writes and deletes templates at the provider.
 
 use crate::rules::{self, text};
 use mongodb::bson::{Bson, Document, doc};

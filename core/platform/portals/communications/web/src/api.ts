@@ -69,6 +69,8 @@ export type OtpDay = {
   total: number;
   verified: number;
   token_verified: number;
+  failed: number;
+  expired: number;
   retries: number;
   sms: number;
   whatsapp: number;

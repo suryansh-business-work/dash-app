@@ -3,7 +3,9 @@
 //! dashboard and the Slack summary. Every route needs access to the organization in this portal.
 
 use crate::rules::{self, CallRow, Change, Fragment, LogRow, OtpRow, Turn};
-use crate::{design, desk, library, outbox, preferences, secrets, traffic};
+use crate::{
+    design, desk, library, mailboxes, outbox, preferences, secrets, traffic, whatsapp_routes,
+};
 use axum::extract::{Path, Query, State};
 use axum::http::{HeaderMap, StatusCode};
 use axum::routing::{get, post};
@@ -19,6 +21,8 @@ use std::collections::HashMap;
 /// The routes; the ones over several logs, the sending rules and the ready-made templates are in [`desk`].
 pub fn router() -> Router<AppState> {
     desk::router()
+        .merge(whatsapp_routes::router())
+        .merge(mailboxes::router())
         .route("/o/{org}/email/dashboard", get(email_dashboard))
         .route("/o/{org}/email/usage", get(email_usage))
         .route("/o/{org}/email/render", post(render))

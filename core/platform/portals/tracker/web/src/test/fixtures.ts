@@ -16,7 +16,7 @@ export const at = (day: string, hour = 12) => Date.parse(`${day}T${String(hour).
 export const ME = 'asha@acme.com';
 
 export const consentText = (extra: Partial<ConsentText> = {}): ConsentText => ({
-  version: 'v1', title: 'What Acme Corp records', text: 'We bill by the hour.', facts: [{ key: 'counts', text: 'Keys and clicks are counted.' }, { key: 'shots', text: 'One screenshot in ten minutes.' }], ...extra,
+  version: 'v1', title: 'What Acme Corp records', text: 'We bill by the hour.', facts: [{ key: 'counts', text: 'Keys and clicks are counted.' }, { key: 'shots', text: 'One screenshot in ten minutes.' }], own: 'We bill by the hour.', policy: null, ...extra,
 });
 export const device = (extra: Partial<Device> = {}): Device => ({
   id: 'd1', email: ME, person: 'Asha Rao', name: 'ASHA-PC', platform: 'win32', osName: 'Windows', osVersion: '11', arch: 'x64', appVersion: '1.2.0', cpuModel: 'Ryzen 5', memoryMb: 16_384,
@@ -32,8 +32,9 @@ export const tracked = (extra: Partial<Tracked> = {}): Tracked => ({
 });
 export const boss = (extra: Partial<Me> = {}): Me => nobody({ leads: true, manages: true, ...extra });
 
-export const line = (day: string, extra: Partial<Line> = {}): Line => ({ day, status: 'done', targetMs: 8 * H, activeMs: 8 * H, offComputerMs: 0, workedMs: 8 * H, idleMs: H, activity: 89, name: null, ...extra });
-export const total = (extra: Partial<Total> = {}): Total => ({ targetMs: 8 * H, activeMs: 8 * H, offComputerMs: 0, workedMs: 8 * H, idleMs: H, activity: 89, missingMs: 0, overMs: 0, ...extra });
+export const BREAKS = { lunch: 0, break: 0, meeting: 0, away: 0 };
+export const line = (day: string, extra: Partial<Line> = {}): Line => ({ day, status: 'done', targetMs: 8 * H, activeMs: 8 * H, offComputerMs: 0, workedMs: 8 * H, idleMs: H, activity: 89, name: null, breaks: BREAKS, ...extra });
+export const total = (extra: Partial<Total> = {}): Total => ({ targetMs: 8 * H, activeMs: 8 * H, offComputerMs: 0, workedMs: 8 * H, idleMs: H, activity: 89, missingMs: 0, overMs: 0, breaks: BREAKS, ...extra });
 export const days = (list: Line[], extra: Partial<Days> = {}): Days => ({ days: list, total: total(), today: '2026-03-09', person: { email: ME, name: 'Asha Rao', timeZone: 'UTC' }, ...extra });
 export const claim = (extra: Partial<Claim> = {}): Claim => ({
   id: 'c1', person: 'ben@acme.com', name: 'Ben Roy', day: '2026-03-06', from: '14:30', minutes: 45, reason: 'visit', project: null, projectName: null, task: null, taskTitle: null, note: 'Visit at Globex', status: 'pending', decidedBy: '', decisionNote: '',
@@ -67,9 +68,9 @@ export const SETTINGS: Settings = {
   intervalMinutes: 10, syncMinutes: 5, screenshots: { perInterval: 1, random: true, blur: false, maxWidth: 1600, quality: 70, sound: false, inApp: true }, windowTitles: false, webcam: { enabled: false, corner: 'bottom-right' },
   idle: { afterSeconds: 300, pauseMinutes: 15 }, schedule: { enabled: false, days: [], start: '09:00', stop: '18:00' }, location: { enabled: false, everyMinutes: 15, minMeters: 200 }, offComputer: { enabled: true, maxDaysBack: 14 },
   deleteScreenshots: { allowed: true, withinMinutes: 60 }, keep: { screenshotDays: 30, activityDays: 365 }, work: { ...WORK, recordDaysOff: true }, attendance: true, askAttendance: false, digest: { daily: false, weekly: false, hour: 9, to: [] },
-  ownReport: { daily: false, weekly: false, monthly: false, hour: 20 }, billing: { currency: '' }, loginLink: '', consentText: '', consentName: false,
+  ownReport: { daily: false, weekly: false, monthly: false, hour: 20 }, billing: { currency: '' }, loginLink: '', consentText: '', consentName: false, consentPolicy: '', breaks: false, defaultProject: '',
 };
-export const saved = (extra: Partial<SavedSettings> = {}): SavedSettings => ({ settings: SETTINGS, version: 3, consent: consentText(), mayEdit: true, currency: 'EUR', ...extra });
+export const saved = (extra: Partial<SavedSettings> = {}): SavedSettings => ({ settings: SETTINGS, version: 3, consent: consentText(), mayEdit: true, currency: 'EUR', policies: [{ id: 'pol1', name: 'Monitoring at work' }], projects: [{ id: 'p1', name: 'Website' }], ...extra });
 export const setup = (extra: Partial<Setup> = {}): Setup => ({
   steps: [{ id: 'settings', done: true }, { id: 'consent', done: false }, { id: 'people', done: false }, { id: 'app', done: false }], hidden: false, consent: consentText(), login: 'acme', releases: 1, ...extra,
 });

@@ -11,7 +11,7 @@ use crate::dispatch::{self, MODULE, Plan, now_iso};
 use crate::http::{Call, may_retry};
 use crate::providers::Category;
 use crate::store::{self, Conn};
-use crate::{attachments, calls, inbound, push, receipts, templates, webhooks, whatsapp};
+use crate::{attachments, calls, codes, inbound, push, receipts, templates, webhooks, whatsapp};
 use futures::StreamExt;
 use mongodb::bson::{self, Bson, DateTime, Document, doc};
 use mongodb::options::ReturnDocument;
@@ -319,6 +319,9 @@ async fn run(ext: &Integrations, records: &Records, job: &Job) -> Result<(), Str
     }
     let outcome: Result<(Plan, Went), String> = async {
         let p = planned?;
+        if job.module == codes::MODULE {
+            return codes::first(ext, records, job, p, &requester).await;
+        }
         let named = job
             .values
             .get("connection")
@@ -346,6 +349,13 @@ async fn run(ext: &Integrations, records: &Records, job: &Job) -> Result<(), Str
                 let told = job.values.get("category").and_then(Value::as_str);
                 let category = whatsapp::kind(&went.category).or(told.and_then(whatsapp::kind));
                 put("category", json!(category));
+                if let Outbound::Message {
+                    template: Some(name),
+                    ..
+                } = &p.outbound
+                {
+                    put("template", json!(name));
+                }
             }
             match went.result {
                 Ok(sent) => {

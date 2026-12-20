@@ -574,9 +574,14 @@ fn on(kind: &Kind, rule: Option<&RecordView>) -> bool {
 }
 
 /// Letters other portals wrote themselves, by the portal that may send them. HR: payslips, letters, messages, codes and
-/// help to sign in. Tech: codes, addresses to confirm, incidents and release notes. Neither keeps records of them, so
-/// no reaction of `portal.json` can name them.
-pub const LETTERS: [(&str, &str); 2] = [("hr", "hr.mails.created"), ("tech", "tech.mails.created")];
+/// help to sign in. Tech: codes, addresses to confirm, incidents and release notes. Client: codes for people who apply as a
+/// partner, and what became of it. Marketing: codes for contests and news to winners. None keeps records of them, so no reaction of `portal.json` can name them.
+pub const LETTERS: [(&str, &str); 4] = [
+    ("hr", "hr.mails.created"),
+    ("tech", "tech.mails.created"),
+    ("client", "client.mails.created"),
+    ("marketing", "marketing.mails.created"),
+];
 
 pub fn is_letter(ev: &Envelope) -> bool {
     LETTERS.contains(&(ev.source.as_str(), ev.kind.as_str()))
@@ -756,6 +761,18 @@ mod tests {
         let data =
             json!({ "id": "r1", "title": "x", "values": values, "changed": [], "source": null });
         Envelope::new(kind, &source, "acme", "", 0, data)
+    }
+
+    #[test]
+    fn only_what_stays_inside_goes_out_by_itself() {
+        let inside = kind("leave", STAFF, "Leave", "Their leave was decided", "staff");
+        assert!(inside.usual);
+        let outside = asked_for("offer", APPLICANTS, "Offer", "They get an offer", "hr");
+        assert!(!outside.usual);
+        assert_eq!((outside.id, outside.template), ("offer", "hr"));
+        for k in &KINDS {
+            assert!(k.group != APPLICANTS || !k.usual, "{}", k.id);
+        }
     }
 
     #[test]

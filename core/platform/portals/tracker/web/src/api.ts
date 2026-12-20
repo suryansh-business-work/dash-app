@@ -1,10 +1,12 @@
 /** The Time Tracker's API, as its pages use it (`../../server/src/routes.rs`). Times are milliseconds, days `YYYY-MM-DD`. */
 import { orgApi, request, withQuery } from '@dashapp/platform-ui';
 
+/** How long somebody was in each state they chose themselves, where the organization keeps it. Never work. */
+export type Breaks = { lunch: number; break: number; meeting: number; away: number };
 export type DayStatus = 'weekly' | 'holiday' | 'leave' | 'future' | 'done' | 'today' | 'none' | 'short';
 export type Line = {
   day: string; status: DayStatus; targetMs: number; activeMs: number; offComputerMs: number; workedMs: number; idleMs: number;
-  activity: number | null; name: string | null;
+  activity: number | null; name: string | null; breaks: Breaks;
 };
 export type Total = Omit<Line, 'day' | 'status' | 'name'> & { missingMs: number; overMs: number };
 
@@ -14,7 +16,10 @@ export type Grant = {
 };
 export type Presence = { state: string; note: string; since: number | null };
 export type Fact = { key: string; text: string };
-export type ConsentText = { version: string; title: string; text: string; facts: Fact[] };
+/** `text` is everything in plain words, for the app; `own` and `policy` are its two parts. */
+export type ConsentText = {
+  version: string; title: string; text: string; facts: Fact[]; own: string; policy: { id: string; title: string; revision: string; content: string } | null;
+};
 export type Given = { version: string; acceptedAt: number; withdrawnAt: number | null; device: string; name: string };
 export type Look = { by: string; name: string; what: 'screenshot' | 'places'; of: number; at: number; times: number };
 export type Notice = { id: string; title: string; text: string; from: string; at: number };
@@ -44,7 +49,9 @@ export type Claim = {
   note: string; status: string; decidedBy: string; decisionNote: string; createdAt: string;
 };
 export type MyClaims = { claims: Claim[]; enabled: boolean; maxDaysBack: number; reasons: Choice[]; access: boolean };
-export type Project = { id: string; name: string; code: string; client: string; color: string; tasks: Array<{ id: string; title: string }> };
+export type Project = { id: string; name: string; code: string; client: string; color: string; tasks: Array<{ id: string; title: string; mine: boolean }> };
+/** `defaultProject`: where time goes that nobody chose a project for. */
+export type Choices = { projects: Project[]; defaultProject: string | null };
 
 export type Days = { days: Line[]; total: Total; today: string; person: { email: string; name: string; timeZone: string } };
 export type AppTime = { name: string; title?: string; ms: number };
@@ -120,8 +127,12 @@ export type Settings = {
   loginLink: string;
   consentText: string;
   consentName: boolean;
+  consentPolicy: string;
+  breaks: boolean;
+  defaultProject: string;
 };
-export type SavedSettings = { settings: Settings; version: number; consent: ConsentText; mayEdit: boolean; currency: string };
+export type Named = { id: string; name: string };
+export type SavedSettings = { settings: Settings; version: number; consent: ConsentText; mayEdit: boolean; currency: string; policies: Named[]; projects: Named[] };
 
 export type Setup = {
   steps: Array<{ id: 'settings' | 'consent' | 'people' | 'app'; done: boolean }>; hidden: boolean; consent: ConsentText; login: string; releases: number;

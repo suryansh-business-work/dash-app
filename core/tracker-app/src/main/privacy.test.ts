@@ -41,7 +41,7 @@ describe('nothing is recorded', () => {
     await world.minutes(2);
     world.server.answers['consent'] = () => ({ body: { version: 'c1', accepted: false, acceptedAt: null } });
     world.server.heartbeat = { consent: { accepted: false } };
-    await world.tracker.answerConsent('c1', 'withdraw');
+    await world.tracker.answerConsent('c1', 'withdraw', '');
     expect(world.recording().state).toBe('stopped');
     await world.pass(5000);
     const { pictures, front, counter } = world.machine;

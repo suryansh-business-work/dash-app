@@ -246,7 +246,7 @@ pub async fn me(records: &Records, v: &Viewer) -> ApiResult<Value> {
         out["presence"] = g.presence();
         out["consent"] = text.json();
         out["consent"]["acceptedAt"] = json!(yes.accepted(&text.version));
-        out["consent"]["nameRequired"] = json!(s.consent_name);
+        out["consent"]["nameRequired"] = json!(s.asks_name());
         out["consents"] = json!(yes.history());
         out["looks"] = json!(shots::looks(records, &v.org, &v.email).await?);
         out["notices"] = json!(messages::unseen(records, &v.org, &v.email).await?);

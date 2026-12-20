@@ -2,11 +2,14 @@
 //! organization's own words plus facts this file writes from the settings, so nobody can leave out what is recorded;
 //! whatever changes a fact makes a new text, and a new text asks again.
 
+use crate::breaks;
+use crate::policies::{self, Policy};
 use crate::settings::{self, Settings};
 use crate::store::{CONSENTS, TEXTS, all, coll, int, key, now, opt_int, text};
 use crate::sync::line;
 use mongodb::bson::{Document, doc};
 use portal_engine::error::{ApiError, ApiResult};
+use portal_engine::events::OUTBOX;
 use portal_engine::links::token_hash;
 use portal_engine::records::Records;
 use portal_engine::tenancy;
@@ -21,7 +24,11 @@ const GRACE: i64 = 90_000;
 pub struct Text {
     pub version: String,
     pub title: String,
+    /// The organization's words, then those of its policy: everything the app has to show.
     pub text: String,
+    /// The organization's words alone.
+    pub own: String,
+    pub policy: Option<Policy>,
     /// `(key, sentence)`, in the order they are shown.
     pub facts: Vec<(&'static str, String)>,
 }
@@ -33,7 +40,10 @@ impl Text {
             .iter()
             .map(|(key, text)| json!({ "key": key, "text": text }))
             .collect();
-        json!({ "version": self.version, "title": self.title, "text": self.text, "facts": facts })
+        json!({
+            "version": self.version, "title": self.title, "text": self.text, "facts": facts,
+            "own": self.own, "policy": self.policy.as_ref().map(Policy::json),
+        })
     }
 }
 
@@ -107,6 +117,12 @@ pub fn facts(s: &Settings) -> Vec<(&'static str, String)> {
             format!("You mark your attendance each day before you track. Your mark and your note are kept{place}."),
         ));
     }
+    if s.breaks {
+        out.push((
+            "breaks",
+            "When you say that you are at lunch, on a break, in a meeting or away, how long it took is kept. It does not count as work.".to_owned(),
+        ));
+    }
     if s.delete_screenshots.allowed && s.screenshots.per_interval > 0 {
         let m = s.delete_screenshots.within_minutes;
         out.push((
@@ -122,11 +138,17 @@ pub fn facts(s: &Settings) -> Vec<(&'static str, String)> {
 }
 
 /// The text these settings ask for.
-pub fn write(org_name: &str, s: &Settings) -> Text {
+pub fn write(org_name: &str, s: &Settings, policy: Option<Policy>) -> Text {
     let facts = facts(s);
+    let mut text = s.consent_text.clone();
+    let mut wording = String::new();
+    if let Some(p) = &policy {
+        let after = if text.is_empty() { "" } else { "\n\n" };
+        text = format!("{text}{after}{}\n\n{}", p.title, p.words());
+        wording = format!("{}|{}\n", p.id, p.hash);
+    }
     let all = format!(
-        "{}\n{}",
-        s.consent_text,
+        "{wording}{text}\n{}",
         facts
             .iter()
             .map(|(_, f)| f.as_str())
@@ -136,7 +158,9 @@ pub fn write(org_name: &str, s: &Settings) -> Text {
     Text {
         version: format!("c_{}", &token_hash(&all)[..20]),
         title: format!("Before you track time with {org_name}"),
-        text: s.consent_text.clone(),
+        text,
+        own: s.consent_text.clone(),
+        policy,
         facts,
     }
 }
@@ -144,7 +168,8 @@ pub fn write(org_name: &str, s: &Settings) -> Text {
 /// The text in force now. A text that was not seen before begins now, the organization's first one always did.
 pub async fn current(records: &Records, org: &str) -> ApiResult<Text> {
     let (s, _) = settings::read(records, org).await?;
-    let t = write(&tenancy::org_name(&records.db, org).await?, &s);
+    let policy = policies::one(records, org, &s.consent_policy).await?;
+    let t = write(&tenancy::org_name(&records.db, org).await?, &s, policy);
     let last = coll(&records.db, TEXTS)
         .find_one(doc! { "org": org })
         .sort(doc! { "from": -1 })
@@ -239,7 +264,7 @@ impl Consents {
 /// The name typed with a yes, or what is wrong with it.
 pub fn name(s: &Settings, typed: &str) -> ApiResult<String> {
     let name = line(typed, 120);
-    if s.consent_name && name.chars().count() < 2 {
+    if s.asks_name() && name.chars().count() < 2 {
         let mut wrong = FieldErrors::new();
         wrong.insert("name".into(), "Type your full name.".into());
         return Err(ApiError::invalid(wrong));
@@ -262,11 +287,25 @@ pub async fn accept(
     }
     let at = now();
     let facts: Vec<&str> = t.facts.iter().map(|(_, f)| f.as_str()).collect();
-    let row = doc! {
+    let mut row = doc! {
         "_id": key(org, email, &format!("{at}")), "org": org, "email": email, "version": &t.version,
         "text": &t.text, "facts": facts, "device": device, "name": name, "acceptedAt": at,
     };
-    crate::store::insert_once(&records.db, CONSENTS, row).await?;
+    let Some(p) = &t.policy else {
+        crate::store::insert_once(&records.db, CONSENTS, row).await?;
+        return Ok(at);
+    };
+    row.extend(doc! { "policy": &p.id, "policyHash": &p.hash });
+    let ev = p.accepted(org, email, name, at);
+    // Both or neither: Legal has to hear of every yes that is kept here.
+    let mut tx = records.client.start_session().await?;
+    tx.start_transaction().await?;
+    let given = coll(&records.db, CONSENTS);
+    given.insert_one(row).session(&mut tx).await?;
+    let outbox = coll(&records.db, OUTBOX);
+    outbox.insert_one(ev.outbox_doc()).session(&mut tx).await?;
+    tx.commit_transaction().await?;
+    records.outbox_ready.notify_one();
     Ok(at)
 }
 
@@ -276,7 +315,7 @@ pub async fn withdraw(records: &Records, org: &str, email: &str) -> ApiResult<()
     coll(&records.db, CONSENTS)
         .update_many(standing, doc! { "$set": { "withdrawnAt": now() } })
         .await?;
-    Ok(())
+    breaks::end(records, doc! { "org": org, "email": email }).await
 }
 
 #[cfg(test)]
@@ -331,27 +370,41 @@ mod tests {
     #[test]
     fn a_changed_fact_or_word_is_a_new_text() {
         let s = Settings::default();
-        let first = write("Acme", &s);
-        assert_eq!(first, write("Acme", &s));
+        let first = write("Acme", &s, None);
+        assert_eq!(first, write("Acme", &s, None));
         let own = Settings {
             consent_text: "For billing.".into(),
             ..s.clone()
         };
-        assert_ne!(write("Acme", &own).version, first.version);
+        assert_ne!(write("Acme", &own, None).version, first.version);
         let more = Settings {
             interval_minutes: 5,
             ..s.clone()
         };
-        assert_ne!(write("Acme", &more).version, first.version);
+        assert_ne!(write("Acme", &more, None).version, first.version);
         let same = Settings {
             sync_minutes: 9,
             ..s
         };
         assert_eq!(
-            write("Acme", &same).version,
+            write("Acme", &same, None).version,
             first.version,
             "no fact says when the app sends"
         );
+        let policy = |hash: &str| Policy {
+            id: "p".into(),
+            title: "Monitoring".into(),
+            revision: "1".into(),
+            content: "Read this.".into(),
+            hash: hash.into(),
+        };
+        let chosen = write("Acme", &own, Some(policy("a")));
+        assert_eq!(
+            (chosen.text.as_str(), chosen.own.as_str()),
+            ("For billing.\n\nMonitoring\n\nRead this.", "For billing.")
+        );
+        let newer = write("Acme", &own, Some(policy("b")));
+        assert_ne!(chosen.version, newer.version);
     }
 
     #[test]

@@ -115,9 +115,11 @@ Papers HR wants its people to sign (`hr.legal-assignments.created`: `kind` docum
 
 ## What people do in the Employee portal
 
-Only events whose source is `employee` count, each in its own organization (`server/src/from_employee.rs`).
+Only events whose source is `employee` (or `tracker`, for its own event below) count, each in its own organization (`server/src/from_employee.rs`).
 
 **Policies.** `employee.policy-acceptances.created` `{ employee, policy, contentHash, signedName, acceptedAt }` becomes an acceptance (method `account`, `consent` for a consent form; surface `portal`), once per person and wording, with the same receipt as here. It counts for the wording that was read, also when the policy changed a moment before; a wording the policy never had is ignored. The request the person was sent for the wording in force is closed as signed.
+
+The Tracker can use a published policy as what people agree to before their time is recorded. `tracker.policy-acceptances.created`, with the same values, is kept in the same way, with `Time Tracker` as the browser on the proof. Somebody who accepted that wording in both places has one acceptance.
 
 **Documents and contracts.** When one of the organization's members is asked to sign one, Employee gets its wording: `legal.papers-to-sign.snapshot`, whose id is the signature request's, with `{ signerEmail, signerName, designation, paper: { kind, title, number, facts, content, fingerprint, signatures } }`. The wording cannot change while somebody is asked. How the request goes on is told by `legal.signature-requests.updated`. A paper whose wording is in a file is not sent, and none is while typed signatures are off: those are signed with the link in the email.
 
@@ -135,7 +137,7 @@ Signed or declined, it is the same as by the link, with `Employee portal` as the
 
 ## Portals that start later
 
-A portal that starts (`platform.snapshot.requested`) hears again what it keeps of Legal (`server/src/snapshots.rs`): HR `legal.{documents,contracts,policies,signature-requests}.snapshot`, Employee `legal.{policies,signature-requests,acceptances,papers-to-sign}.snapshot` (the acceptances of members only). The data is that of the `.updated` event. The id of the event names the record and its version, so what was heard before is skipped.
+A portal that starts (`platform.snapshot.requested`) hears again what it keeps of Legal (`server/src/snapshots.rs`): HR `legal.{documents,contracts,policies,signature-requests}.snapshot`, Employee `legal.{policies,signature-requests,acceptances,papers-to-sign}.snapshot` (the acceptances of members only), Tracker `legal.policies.snapshot`. The data is that of the `.updated` event. The id of the event names the record and its version, so what was heard before is skipped.
 
 When the Tech portal finishes deleting somebody's account (`tech.deletion-requests.updated`, status `completed`), their acceptances say since when the account is gone; they are kept as evidence.
 

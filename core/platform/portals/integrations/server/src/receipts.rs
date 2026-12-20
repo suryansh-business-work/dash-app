@@ -124,7 +124,7 @@ fn first(v: &Value, keys: &[&str]) -> String {
 }
 
 /// A time as seconds, milliseconds or RFC 3339 text.
-fn millis(v: &Value) -> Option<i64> {
+pub fn millis(v: &Value) -> Option<i64> {
     let text = value_str(v);
     let text = text.trim();
     if let Ok(n) = text.parse::<f64>() {

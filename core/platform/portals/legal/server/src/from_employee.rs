@@ -4,6 +4,9 @@
 //! person was sent. A signature that cannot be taken is answered with [`REFUSED`].
 //!
 //! Employee hears of it by Legal's own events and sends nothing for them, so nothing goes round.
+//!
+//! A policy can also be what people agree to before the Tracker records their time
+//! (`tracker.policy-acceptances.created`): it is kept the same way.
 
 use crate::copies;
 use crate::from_hr::said;
@@ -24,21 +27,25 @@ use serde_json::{Map, Value, json};
 
 const ACCEPTED: &str = "employee.policy-acceptances.created";
 const SIGNED: &str = "employee.paper-signatures.created";
-pub const EVENTS: [&str; 2] = [ACCEPTED, SIGNED];
+const ACCEPTED_IN_TRACKER: &str = "tracker.policy-acceptances.created";
+pub const EVENTS: [&str; 3] = [ACCEPTED, SIGNED, ACCEPTED_IN_TRACKER];
 /// The answer to a signature that was not taken. Its id and source are Employee's own.
 const REFUSED: &str = "legal.paper-signatures.refused";
 /// Where it was done, on the proof.
 const THERE: &str = "Employee portal";
+const TRACKER: &str = "Time Tracker";
 
 pub async fn take(records: &Records, ev: &Envelope) -> ApiResult<()> {
     // Nobody else may say that a person agreed to something.
-    if ev.source != "employee" {
-        return Ok(());
-    }
+    let place = match (ev.kind.as_str(), ev.source.as_str()) {
+        (ACCEPTED_IN_TRACKER, "tracker") => TRACKER,
+        (ACCEPTED | SIGNED, "employee") => THERE,
+        _ => return Ok(()),
+    };
     let empty = Map::new();
     let v = ev.data["values"].as_object().unwrap_or(&empty);
-    if ev.kind == ACCEPTED {
-        return accept(records, ev, v).await;
+    if ev.kind != SIGNED {
+        return accept(records, ev, v, place).await;
     }
     match sign(records, ev, v).await {
         Err(e) if e.status.is_client_error() => refuse(records, ev, v, &said(&e)).await,
@@ -55,7 +62,12 @@ fn moment(v: &Map<String, Value>) -> String {
         .unwrap_or(now)
 }
 
-async fn accept(records: &Records, ev: &Envelope, v: &Map<String, Value>) -> ApiResult<()> {
+async fn accept(
+    records: &Records,
+    ev: &Envelope,
+    v: &Map<String, Value>,
+    place: &str,
+) -> ApiResult<()> {
     let get = |k: &str| text(v, k).unwrap_or_default();
     let org = ev.org_id.as_str();
     let (email, hash) = (get("employee").to_lowercase(), get("contentHash"));
@@ -107,7 +119,7 @@ async fn accept(records: &Records, ev: &Envelope, v: &Map<String, Value>) -> Api
     for r in having(records, org, REQUESTS, "policy", &policy.id).await? {
         let theirs = text(&r.values, "signerEmail").unwrap_or_default();
         if waiting(&r) && rules::same_email(&theirs, &email) {
-            let mut set = Evidence::at(THERE, "accept", &get("signedName")).values();
+            let mut set = Evidence::at(place, "accept", &get("signedName")).values();
             set.insert("wordingHash".into(), json!(hash));
             answered(records, org, &r, "signed", set).await?;
         }

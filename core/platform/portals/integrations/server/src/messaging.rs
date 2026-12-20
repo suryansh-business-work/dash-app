@@ -32,6 +32,8 @@ pub fn supported(id: &str) -> bool {
 /// MSG91's OTP widget: it sends the code and checks it, so the code never passes through here.
 const MSG91_OTP_SEND: &str = "https://api.msg91.com/api/v5/widget/sendOtp";
 const MSG91_OTP_REPORT: &str = "https://control.msg91.com/api/v5/report/analytics/p/widget";
+/// The ways the widget can send its code again to a phone.
+pub const CODE_WAYS: [&str; 3] = ["sms", "whatsapp", "voice"];
 
 /// MSG91 answers a refusal with HTTP 200: `type: "error"`, `{ error }` or `status: "fail"`. The reason, if refused.
 pub fn msg91_refusal(v: &Value) -> Option<String> {

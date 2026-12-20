@@ -13,7 +13,7 @@ const one: Case = {
 const home: Home = {
   org: 'Acme', logo: null, name: 'Rao Foods', email: 'gita@rao.test', word: 'Supplier', kinds: ['supplier'], services: [{ value: 'supplier', label: 'Supplier' }, { value: 'agency', label: 'Agency' }],
   papers: [{ key: 'tax', label: 'Tax paper', required: true, status: 'missing', case: '' }, { key: 'id', label: 'Identity', required: false, status: 'approved', case: 'c2' }],
-  maxMb: 1, maxFiles: 2, open: 1, waiting: 1, money: { currency: 'USD', paid: 100, coming: 40, waiting: 0 }, recent: [one],
+  maxMb: 1, maxFiles: 2, open: 1, waiting: 1, money: { currency: 'USD', paid: 100, coming: 40, waiting: 0 }, trend: { months: ['2026-11-01', '2026-12-01'], earned: [0, 80], paid: [0, 20] }, recent: [one], gigs: false,
 };
 const at = '/api/partner/acme/rao';
 const open = (where = '/partner/acme/rao') => render(<MemoryRouter initialEntries={[where]}><Area /></MemoryRouter>);
@@ -45,6 +45,7 @@ describe("the partner's side", () => {
     expect(await screen.findByText('We still need: Tax paper')).toBeInTheDocument();
     expect(screen.getByText('$100.00')).toBeInTheDocument();
     expect(screen.getByText('You work with us as: Supplier')).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'Your money, month by month' })).toBeInTheDocument();
     expect(screen.getByRole('link', { name: 'P-0001 Late payment' })).toBeInTheDocument();
     first.unmount();
     api.set(`GET ${at}`, { ...home, recent: [], papers: [], kinds: [], waiting: 0 });
@@ -145,16 +146,17 @@ describe("the partner's side", () => {
   });
 
   it('shows the money and makes a statement', async () => {
-    const pay = (more: Partial<Payment>): Payment => ({ kind: 'payouts', about: '', from: '', to: '', amount: 10, state: 'paid', dueOn: '', paidAt: '2026-03-31T10:00:00Z', reference: 'UTR1', ...more });
-    const items = [pay({}), pay({ kind: 'withdrawals', state: 'stopped', paidAt: '', reference: '' }), pay({ about: 'March', state: 'coming', paidAt: '', dueOn: '2026-04-01' })];
-    const sums = { currency: 'USD', paid: 10, coming: 20, waiting: 30 };
+    const pay = (more: Partial<Payment>): Payment => ({ kind: 'payouts', about: '', amount: 10, state: 'paid', day: '2026-03-31', reference: 'UTR1', gross: null, commission: null, tax: null, ...more });
+    const items = [pay({}), pay({ kind: 'withdrawals', state: 'stopped', day: '', reference: '' }), pay({ about: 'March', state: 'coming', day: '2026-04-01' })];
+    const sums = { currency: 'USD', paid: 10, coming: 20, waiting: 30, wallet: null, requests: [] };
     const api = mockApi({ [`GET ${at}`]: home, [`GET ${at}/money`]: { ...sums, items }, [`GET ${at}/statement`]: () => new Response('%PDF') });
     URL.createObjectURL = () => 'blob:x';
     URL.revokeObjectURL = () => {};
     const save = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockReturnValue();
     const first = open('/partner/acme/rao?selectedtab=money');
     const table = await screen.findByRole('table', { name: 'Payments' });
-    for (const text of ['Payment', 'Withdrawal', 'March', 'Not paid', 'On its way']) expect(within(table).getByText(text)).toBeInTheDocument();
+    for (const text of ['Payment', 'Withdrawal', 'March', 'Not paid', 'On its way', 'Amount']) expect(within(table).getByText(text)).toBeInTheDocument();
+    expect(within(table).queryByText('Commission')).toBeNull();
     const form = screen.getByRole('form', { name: 'Statement' });
     await userEvent.type(within(form).getByLabelText(/From/), '2026-03-31');
     await userEvent.type(within(form).getByLabelText(/To/), '2026-03-01');
@@ -166,6 +168,12 @@ describe("the partner's side", () => {
     await waitFor(() => expect(save).toHaveBeenCalled());
     expect(Object.fromEntries(api.to(`GET ${at}/statement`)[0]!.query)).toEqual({ from: '2026-03-31', to: '2026-04-30' });
     first.unmount();
+    api.set(`GET ${at}/money`, { ...sums, items: [pay({ state: 'wallet', amount: 80, gross: 100, commission: 12, tax: 8 }), pay({})] });
+    const second = open('/partner/acme/rao?selectedtab=money');
+    const split = await screen.findByRole('row', { name: /In the wallet/ });
+    expect(within(split).getAllByRole('cell').slice(1, 5).map((c) => c.textContent)).toEqual(['$100.00', '$12.00', '$8.00', '$80.00']);
+    expect(screen.getByRole('columnheader', { name: 'You get' })).toBeInTheDocument();
+    second.unmount();
     api.set(`GET ${at}/money`, { ...sums, items: [] });
     open('/partner/acme/rao?selectedtab=money');
     expect(await screen.findByText('Nothing was paid yet.')).toBeInTheDocument();

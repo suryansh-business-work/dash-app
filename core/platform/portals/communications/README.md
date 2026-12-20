@@ -20,14 +20,18 @@ with status `queued`, Integrations sends it through the organization's connectio
 | Email | Fragments | custom (`fragments`) | Reusable headers and footers, with a preview and the templates that use each (and a dialog to choose them). One in use cannot be deleted. |
 | Email | Email logs | custom (`email-logs`) | Every email by status, with its steps, how long it took to go out, what a failure means and what to do, its HTML and values; failed, skipped and cancelled ones can be queued again, and those that did not go out yet cancelled, one or many. |
 | Email | Mail preferences | custom (`mail-preferences`) | Opt-outs by category and source, one person's preferences today, a change recorded by hand, the change log. |
-| Email | Mail automation | module (`mailboxes`) | Mailboxes and the queue their mail opens; the mailbox itself is connected in Integrations. |
+| Email | Mail automation | custom (`mailboxes`) | The inboxes that are read for new emails: connected or not, when last read, the last error, and what Support does with their mails. Owners and admins connect one by signing in at Google or Microsoft, add another, read one now, stop reading and disconnect. |
 | WhatsApp | WhatsApp dashboard | custom (`whatsapp-dashboard`) | The same dashboard for WhatsApp alone. |
-| WhatsApp | WhatsApp templates | custom (`whatsapp-templates`) | Header, message, footer and buttons with samples, seen as a phone shows them in light and dark; a test to one number. Approval happens at the provider. |
-| WhatsApp | Provider templates | custom (`whatsapp-approved`) | The templates as the provider has them, with the approval, the reason of a refusal and a preview; an approved one opens in New message. |
+| WhatsApp | WhatsApp templates | custom (`whatsapp-templates`) | Header, message, footer and buttons with samples, seen as a phone shows them in light and dark; a test to one number. **Send for approval** hands one to WhatsApp through a connection, and the template follows what WhatsApp decides, with the reason of a refusal. |
+| WhatsApp | WhatsApp numbers | custom (`whatsapp-accounts`) | Each connection: the number, its quality, how many new people it may write to a day, the credit left and what is wrong with it. Owners and admins check one now, ask what became of messages without news, and read its templates again. |
+| WhatsApp | WhatsApp scenarios | custom (`whatsapp-scenarios`) | An approved template that goes out by itself when something happens in another portal, to the person it is about or to numbers of the team, with a preview, how many went out and a switch. |
+| WhatsApp | Provider templates | custom (`whatsapp-approved`) | The templates as the provider has them, with the approval, the reason of a refusal and a preview; an approved one opens in New message. Owners and admins can delete one at the provider. |
 | WhatsApp | WhatsApp logs | custom (`whatsapp-logs`) | Every message with its steps and cost, seen as the person saw it. |
-| Slack | Slack workspace | custom (`slack`) | Channels, each channel's messages and a composer that queues a post. |
+| Slack | Slack workspace | custom (`slack`) | The workspace's channels, what the bot may not do there and how to let it, what was posted from here and what was said in Slack with its threads, and a composer that queues a post. Owners and admins create, rename, archive and invite. |
 | Slack | Slack logs | custom (`slack-logs`) | Everything posted or tried, and where it came from. |
-| OTP | OTP logs, OTP analytics | custom (`otp-logs`, `otp-analytics`) | Each code asked for; per-day traffic over up to 31 days. |
+| OTP | OTP logs | custom (`otp-logs`) | Each code asked for, how it went out and what became of it; **Send a code**. |
+| OTP | OTP analytics | custom (`otp-analytics`) | Asked for, verified, failed and expired per day over up to 31 days, and by channel. |
+| OTP | Code rules | custom (`code-rules`) | Digits, minutes, wait, wrong codes, resends, codes per person an hour and the WhatsApp template; owners and admins change them, here or beside the log. |
 | Calls | Calls dashboard | custom (`calls-dashboard`) | Each carrier's calls, answer rate, talk time and cost; the AI agent's latency (average and 95th percentile). |
 | Calls | All calls, Event log | custom (`calls`, `call-events`) | Calls in and out, by direction, carrier and number, with recording, searchable transcript and what happened step by step; a running call updates by itself. Placed calls are created by a reaction to Integrations' call deliveries, and each change of a call writes an event. |
 
@@ -69,6 +73,55 @@ fragment somebody changed or wrote is their design and stays.
 
 Carrier, WhatsApp, MSG91 OTP and Slack credentials are connections in Integrations, not settings here.
 
+## Questions to a provider (`asks.rs`)
+
+What a person waits for and only a provider can answer goes to Integrations as `communications.provider-requests.created`
+(`kind`, `args`) and comes back as `integrations.provider-answers.created`. Integrations does each once, however often its
+event comes, and starts nothing older than 35 seconds; here the person waits at most 50. Both events are `secret`, and the
+answer is erased when it was read.
+
+## Slack workspace (`slack.rs`)
+
+Refresh from Slack brings `slack-channels` in line with the workspace, and a schedule does it every hour once somebody did. A
+channel is found by its id, else by its name; purpose, alerts and Active stay as they were chosen here. What is gone from
+Slack is marked archived, but only when the list was whole and the bot may see channels of that kind. The topic of a private
+channel is not kept. What is said in a channel is read from Slack each time and not stored; a private channel only by owners
+and admins, and never a conversation between people. Who posted a message from here may change or delete it in Slack, and
+owners and admins every message of the bot; a deleted one stays deleted in the log whatever is reported later.
+
+## WhatsApp numbers, approval and scenarios (`whatsapp.rs`, `scenarios.rs`)
+
+Only official providers are used. Integrations looks at the connections, hands templates in and deletes them (see Questions to
+a provider). Templates can be handed in through Meta, WAPI, Gupshup and AiSensy; those of WATI and Interakt are written in their
+own dashboards, and the screen says so. What WhatsApp decides comes back with the list of the provider's templates and is copied
+onto the template written here.
+
+A scenario listens to events of other portals:
+
+| From | What happens |
+| --- | --- |
+| `ecomm.orders` | placed, paid, shipped, delivered, cancelled |
+| `bookings.bookings` | confirmed, another time, cancelled, completed |
+| `finance.invoices` | sent, overdue, paid |
+| `support.tickets`, `support.callbacks` | opened, resolved; a call back asked for |
+| `hr.candidates` | invited to an interview, another day for it, an offer |
+
+It is switched on only with an approved template whose variables are all filled. One happening sends one message per scenario
+and number, however often its event comes (`_scenario_messages` remembers it for 90 days); an event that changes nothing that
+counts sends nothing. The message is an ordinary one: opt-outs and sending rules hold, and it is in the log with origin
+automation. Bookings can send WhatsApp texts of its own; switch one of the two off, or the guest gets both.
+
+## Mailboxes (`mailboxes.rs`)
+
+Integrations signs in, keeps the tokens and reads (its README, Incoming email); Support makes tickets of the mails and answers.
+This page shows both side by side. The sign-in opens at the provider and comes back here; only the person who started it can
+end it. Nothing is read before the provider's consent, and disconnecting gives the access back at Google and deletes the tokens.
+A mailbox connected here goes with it; one connected in Integrations keeps its app's keys.
+
+`support.mailboxes.created`, `.updated`, `.deleted` and `.restored` keep a copy of Support's rule for each address in the module
+`mailboxes` (`"writes": "extension"`: rules are changed in Support). A rule saved before this copy existed appears when Support
+saves it again.
+
 ## Messages that carry a code
 
 Whoever reads a sign-in code, a gift card code or a link that signs a document could use it, so nobody reads such a message
@@ -77,7 +130,7 @@ here (`secrets.rs`). It is marked `secret` when it is written, and that mark can
 - by its sender, with `secret: true` in the values of the event that asks for it (this is what a portal should do);
 - by the reactions of `portal.json`, for the kinds of notice that always carry one (`ecomm.notices` of the kinds code,
   gift-card and cart, `legal.notices` of the kinds signature and copy,
-  `bookings.notices` of every kind but team, `crm.survey-mails` of the kind code, and all of `hr.mails` and `tech.mails`);
+  `bookings.notices` of every kind but team, `crm.survey-mails` of the kind code, and all of `hr.mails`, `tech.mails`, `client.mails` and `marketing.mails`);
 - else by its category (authentication), or by a code or a personal link in the text of a message that is not marketing.
 
 Its text never enters the record: `body`, `variables` and `attachments` (a file opens for whoever has its address) stay empty and the subject says only what it is. The text waits in
@@ -105,6 +158,8 @@ record with status `queued`; Integrations sends it, and the source portal's own 
 | `website.notices` (status queued) | email: `messages` (transactional, marketing or internal, as the notice says) |
 | `hr.mails` (status queued) | email with its file: `messages`, always hidden (the category HR names: transactional, or authentication for codes and sign-in help); written by `notices::letter`, since HR keeps no records of them |
 | `tech.mails` (status queued) | email: `messages`, always hidden (authentication for codes, transactional for addresses to confirm, incidents and release notes); written by `notices::letter` too |
+| `client.mails` (status queued) | email: `messages`, always hidden (authentication for the code of somebody who applies as a partner, transactional for what became of it); written by `notices::letter` too |
+| `marketing.mails` (status queued) | email: `messages`, always hidden (authentication for the code of somebody who enters a contest, transactional for a winner); written by `notices::letter` too |
 | `crm.survey-mails` (status queued) | email: `messages` (kind code: authentication, hidden; kind copy: transactional) |
 | `analytics.alert-messages` (channel slack) | `slack-messages` |
 | `logs.alert-messages` | email, SMS, WhatsApp: `messages` (category internal); Slack: `slack-messages` |
@@ -114,6 +169,20 @@ record with status `queued`; Integrations sends it, and the source portal's own 
 
 An event can arrive twice. The second one finds its message, and one that is no longer `queued` stays as it is, so nothing
 goes out twice.
+
+## One-time codes (`otp.rs`)
+
+A code proves that a number or address is somebody's. This portal decides who gets one and keeps the log; Integrations
+makes the code, sends it, shows the page where it is typed and checks it. The code is in no event, record, log or answer.
+
+| | |
+| --- | --- |
+| Ask | Another portal publishes `<portal>.otp-requests.created` with `identifier`, `channel` (sms, whatsapp, email, voice), `purpose`, and if it likes `returnUrl` (a page of this platform) and `userIp`. Only the portal the event is named after counts. A person uses **Send a code** or the tool `send_code`. |
+| Refused | A number or address that is not one, a channel that is stopped, or too many codes to one person in an hour. The asking portal gets a row with status `failed` and the reason; a person sees it under the field. |
+| Hear | `communications.otp-logs.created` and `.updated` with `source` `<portal>.otp-requests:<id>`: status `queued`, `sent` (then `page` is the address to open for the person), `verified`, `failed` or `expired`. |
+
+The row is settled by `integrations.otp-results.created`, taken from Integrations only. A report that comes twice, late or in
+the wrong order changes nothing that is over. The log is `"writes": "extension"`: nobody can write "verified" by hand.
 
 ## Notices by email (`notices.rs`)
 
@@ -150,8 +219,18 @@ Every route needs a member of the organization in this portal.
 | `GET preferences/summary?days=&channel=` | Opt-outs and opt-ins by category and source over 1 to 365 days (default 30). |
 | `GET preferences/person?email=&channel=` | One person's categories today and their changes, newest first. |
 | `GET otp/analytics?start=&end=&today=` | Per-day OTP counts and totals; the window is checked (field errors). |
+| `POST otp/send` | `{ identifier, channel, purpose, returnUrl }`: sends a one-time code; 422 under the field when it cannot. |
+| `GET otp/rules`, `PUT otp/rules` | How codes work here; owners and admins change them with the version they read. |
 | `GET calls/stats?days=` | Per-carrier stats and AI latency over 1 to 366 days (default 30). |
 | `GET slack/summary` | Slack messages by status and origin. |
+| `GET slack/workspace`, `POST slack/workspace` | What is known of the workspace and the bot's permissions; reads it again. |
+| `POST slack/channels`, `POST slack/channels/{id}/do/{action}` | Owners and admins: `{ name, topic, private }` makes a channel; join, rename, topic, invite (`{ emails }`) or archive. |
+| `GET slack/channels/{id}/history?before=&thread=` | What was said, newest first, or one thread. |
+| `PUT`, `DELETE slack/channels/{id}/messages/{ts}` | Changes (`{ text }`) or deletes a message of the bot. |
+| `GET whatsapp/accounts`, `POST whatsapp/accounts/{id}/{look,reconcile,read-templates}` | The connections; owners and admins check one, ask what became of messages, read its templates. |
+| `POST whatsapp/templates/{id}/submit`, `DELETE whatsapp/catalogue/{id}` | Owners and admins: `{ connection }` sends a template for approval; deletes one at the provider. |
+| `GET`, `POST whatsapp/scenarios`, `PUT`, `DELETE whatsapp/scenarios/{id}`, `POST whatsapp/scenarios/preview` | The scenarios and what they can listen to; owners and admins change them; a preview saves nothing. |
+| `GET`, `POST mailboxes`, `POST mailboxes/{id}/{connect,read,stop,disconnect}` | The inboxes with Support's rules; owners and admins: `{ like, name }` adds one through the app of another and, like connect, answers the sign-in page. |
 
 The logs, dashboards, rules and ready-made templates (`desk.rs`):
 
@@ -188,17 +267,21 @@ unsubscribe of mail apps (opened in a browser, it shows the page instead).
 
 Reads: `search_message_log`, `get_message_delivery`, `get_messaging_dashboard`, `get_email_deliverability`,
 `get_email_template_usage`, `preview_email`, `get_sending_rules`, `list_starter_templates`, `get_person_preferences`,
-`get_preference_summary`, `get_otp_analytics`, `get_call_statistics`, `get_slack_summary`, `check_message`,
-`list_provider_templates`, `get_notice_rules`, `preview_notice`, `list_campaigns`, `get_campaign`, `check_campaign`.
+`get_preference_summary`, `get_otp_analytics`, `get_call_statistics`, `get_slack_summary`, `get_slack_workspace`,
+`read_slack_channel`, `check_message`, `list_whatsapp_accounts`, `list_whatsapp_scenarios`, `preview_whatsapp_scenario`, `list_inboxes`,
+`list_provider_templates`, `get_code_rules`, `get_notice_rules`, `preview_notice`, `list_campaigns`, `get_campaign`, `check_campaign`.
 
-Writes (with a reason): `install_starter_templates`, `connect_fragment`, `draft_email`, `record_preference_change`, `save_campaign`,
+Writes (with a reason): `install_starter_templates`, `connect_fragment`, `draft_email`, `record_preference_change`, `save_campaign`, `sync_slack_channels`,
+`check_whatsapp_account`, `ask_whatsapp_deliveries`,
 `design_email_template`; and, only
 after the person confirms, `retry_messages`, `delete_log_rows`, `send_template_email`, `send_template_test`,
 `update_sending_rules`, `reset_to_original`, `send_message`, `cancel_messages`, `update_notice_rule`,
-`send_campaign_test`, `change_campaign`, `delete_campaign`. The records of every module have the engine's own tools.
+`send_campaign_test`, `change_campaign`, `delete_campaign`, `send_code`, `update_code_rules`,
+`manage_slack_channel`, `change_slack_message`, `submit_whatsapp_template`, `delete_provider_template`,
+`save_whatsapp_scenario`, `delete_whatsapp_scenario`, `manage_inbox`, `add_inbox`. The records of every module have the engine's own tools.
 
 The calculations live in `rules.rs` with unit tests; `tests.rs`, `desk_tests.rs`, `compose_tests.rs`, `campaigns_tests.rs`,
-`design_tests.rs`, `notices_tests.rs` and `secrets_tests.rs` run the routes end to end against MongoDB
+`design_tests.rs`, `notices_tests.rs`, `otp_tests.rs`, `slack_tests.rs`, `whatsapp_tests.rs`, `mailboxes_tests.rs` and `secrets_tests.rs` run the routes end to end against MongoDB
 (`TEST_MONGODB_URI`).
 
 ## Web (`web/src`)

@@ -1135,6 +1135,11 @@ async fn ai_apps_get_the_same_answers_without_details() {
             .unwrap()["consent"]["facts"]
             .is_array()
     );
+    let status = |state: &str| json!({ "org": "acme", "state": state, "note": "Back soon", "reason": "Lunch" });
+    let said = ana.call("set_my_status", status("lunch")).await.unwrap();
+    assert_eq!(said["presence"]["state"], "lunch");
+    let refused = ana.call("set_my_status", status("asleep")).await;
+    assert!(!refused.unwrap_err().contains("missing field"));
     let gone = json!({ "org": "acme", "id": made["id"], "reason": "Too late" });
     assert!(
         ana.call("withdraw_my_claim", gone)

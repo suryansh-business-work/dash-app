@@ -10,6 +10,29 @@ export type ExtraSeed = {
   run: (context: SeedContext) => Promise<void>;
 };
 
+const mailbox = {
+  id: 'm1', name: 'Help desk', provider: 'Gmail', kind: 'gmail', address: 'help@acme.example', state: 'connected', problem: '', reads: true,
+  reading: false, lastReadAt: '2026-01-05T09:30:00Z', lastError: '', connectedAt: '2026-01-02T08:00:00Z', added: true,
+};
+const unread = { ...mailbox, id: 'm2', name: 'Sales', address: 'sales@acme.example', state: 'error', problem: 'Its sign-in is over. Connect it again.', added: false };
+const number = {
+  id: 'w1', name: 'Acme on WhatsApp', provider: 'WhatsApp Business', works: true, problem: '', isDefault: true,
+  balance: { amount: 12.5, currency: 'USD', low: true, at: '2026-01-05T09:30:00Z' }, tells: { number: true, balance: true, status: true },
+  templates: { count: 4, at: '2026-01-05T09:30:00Z', error: '', reads: '', writes: '' },
+};
+
+/** Answers as the Integrations portal would, which does not run here, until the portal's database is gone. */
+function answerForIntegrations(db: Db): void {
+  const answers = { 'mailbox.accounts': [mailbox, unread], 'whatsapp.accounts': [number] };
+  const timer = setInterval(() => {
+    for (const [kind, items] of Object.entries(answers)) {
+      db.collection('_provider_asks').updateMany({ kind, status: 'queued' }, { $set: { status: 'completed', answer: JSON.stringify({ items }) } })
+        .catch(() => clearInterval(timer));
+    }
+  }, 100);
+  timer.unref();
+}
+
 export const extraSeeds: Readonly<Record<string, ExtraSeed | undefined>> = {
   // The plan of an event and the rule of a repeating one are kept beside the record: only the portal's own routes write them.
   bookings: {
@@ -27,6 +50,8 @@ export const extraSeeds: Readonly<Record<string, ExtraSeed | undefined>> = {
       ids.set('series', [(await api.must<{ record: { id: string } }>('POST', '/bookings/series', weekly)).record.id]);
     },
   },
+  // Mailboxes and WhatsApp numbers are kept by Integrations.
+  communications: { run: async ({ db }) => answerForIntegrations(db) },
   // Goals, trainings and documents are only for people on record: organization B, where records.spec.ts works, has its owner.
   hr: {
     run: async ({ db }) => {

@@ -63,7 +63,12 @@ impl World {
 }
 
 pub async fn world() -> World {
-    let h = Harness::with_ext(DEFINITION, true, false, Some(Arc::new(Website))).await;
+    world_with(false).await
+}
+
+/// The same with its events queued, for `Harness::told`.
+pub async fn world_with(events: bool) -> World {
+    let h = Harness::with_ext(DEFINITION, true, events, Some(Arc::new(Website))).await;
     h.send(org_event(ORG, 1, "Acme")).await;
     h.send(member_event(ORG, ADMIN, "admin", &["website"], 1))
         .await;

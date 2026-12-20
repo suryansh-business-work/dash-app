@@ -100,6 +100,24 @@ pub async fn world() -> (World, String, String) {
     (w, general, welcome)
 }
 
+#[test]
+fn it_hears_every_event_it_works_with() {
+    use portal_engine::extension::Extension;
+    let heard = crate::Communications.bindings();
+    for event in [
+        "hr.candidates.updated",
+        "marketing.mails.created",
+        "integrations.provider-answers.created",
+        "integrations.templates.deleted",
+        "ecomm.orders.updated",
+        "support.mailboxes.created",
+        "*.otp-requests.created",
+        "integrations.otp-results.created",
+    ] {
+        assert!(heard.iter().any(|e| e == event), "{event}");
+    }
+}
+
 #[tokio::test]
 async fn only_members_of_the_organization_get_in() {
     let (w, _, _) = world().await;

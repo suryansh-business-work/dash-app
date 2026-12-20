@@ -14,7 +14,7 @@ function setup(dir = temp()) {
   const at = { now: START, name: 'DESK' };
   const api = {
     heartbeat: vi.fn<DeviceApi['heartbeat']>(async () => heartbeatOf()), consent: vi.fn<DeviceApi['consent']>(async () => CONSENT),
-    projects: vi.fn<DeviceApi['projects']>(async () => ({ version: 'p1', projects: [{ id: 'a', name: 'A', code: '', client: '', color: '', tasks: [] }] })),
+    projects: vi.fn<DeviceApi['projects']>(async () => ({ version: 'p1', projects: [{ id: 'a', name: 'A', code: '', client: '', color: '', tasks: [] }], defaultProject: 'a' })),
   };
   const calls = { onAnswer: vi.fn(), onSignedOut: vi.fn(), onChange: vi.fn(), log: vi.fn() };
   const heart = new Heart({
@@ -44,8 +44,10 @@ describe('Heart', () => {
 
   it('loads the projects and the text of the consent only when they changed', async () => {
     const { api, heart } = setup();
+    expect(heart.defaultProject).toBeNull();
     await heart.beat();
     await heart.beat();
+    expect(heart.defaultProject).toBe('a');
     expect([api.consent.mock.calls.length, api.projects.mock.calls.length]).toEqual([1, 1]);
     expect([heart.consent, heart.projects[0]!.name]).toEqual([CONSENT, 'A']);
     api.heartbeat.mockResolvedValueOnce(heartbeatOf({ consent: { version: 'c2', accepted: false }, projectsVersion: 'p2' }));

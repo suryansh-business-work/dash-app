@@ -1,7 +1,7 @@
 /**
  * WhatsApp templates: the list, an editor for each part WhatsApp knows (header, text, small footer line, buttons),
- * the sample values, the message as a phone shows it in light and dark, and a test to one number. Approval happens
- * at the provider; the status here says where it stands.
+ * the sample values, the message as a phone shows it in light and dark, a test to one number, and sending it to
+ * WhatsApp for approval. The status follows what WhatsApp decides.
  */
 import {
   canManage, errorMessage, FormDialog, FormProblem, FormRows, FormScope, FormSelect, FormSubmit, FormText, type InferType, notifySuccess, notifyWarning, type PortalRecord,
@@ -26,6 +26,7 @@ import { categoryLabel, Empty, Loading, Problem } from './common.tsx';
 import { onItsWay, removeRecord, sendTestMessage } from './deskApi.ts';
 import { useRecords } from './records.ts';
 import { whatsappTemplateSchema } from './schemas.ts';
+import { type Account, accountsPath, submitTemplate } from './whatsappApi.ts';
 import { buttonsOf, fillText, safeUrl, WhatsappBubble, type WaButton } from './WhatsappBubble.tsx';
 
 const CATEGORIES = ['utility', 'marketing', 'authentication', 'service'];
@@ -77,7 +78,7 @@ function CreateDialog({ org, onClose, onCreated }: Readonly<{ org: string; onClo
   });
   return (
     <FormDialog title="New WhatsApp template" submitLabel="Create" form={form} onClose={onClose}>
-      <FormText name="name" label="Name" required hint="The same name as at your WhatsApp provider, e.g. order_update." />
+      <FormText name="name" label="Name" required hint="WhatsApp knows it by this name, e.g. order_update." />
       <FormSelect name="category" label="Category" options={CATEGORIES.map((value) => ({ value, label: categoryLabel(value) }))} />
       <FormText name="description" label="Description" hint="When it is sent." />
     </FormDialog>
@@ -101,6 +102,37 @@ function TestDialog({ org, template, samples, onClose }: Readonly<{ org: string;
       {Object.keys(samples).map((k) => <FormText key={k} name={`vars.${k}`} label={`{{${k}}}`} />)}
     </FormDialog>
   );
+}
+
+/** Through which connection; the ones that cannot send a template say why. */
+function ApprovalForm({ org, template, accounts, onClose, onSaved }: Readonly<{ org: string; template: PortalRecord; accounts: Account[]; onClose: () => void; onSaved: (r: PortalRecord) => void }>) {
+  const able = accounts.filter((a) => !a.templates.writes);
+  const form = useSchemaForm(y.object({ connection: y.string().defined().required('Choose a WhatsApp connection') }), {
+    defaultValues: { connection: (able.find((a) => a.id === template.values.submittedTo) ?? able[0])?.id ?? '' },
+    onSubmit: async ({ connection }) => {
+      const sent = await submitTemplate(org, template.id, connection);
+      const status = str(sent.values.status);
+      if (status === 'rejected') notifyWarning('WhatsApp rejected it. The reason is written above the template.');
+      else notifySuccess(status === 'approved' ? 'WhatsApp approved it.' : 'Sent for approval. The status changes here when WhatsApp decides.');
+      onSaved(sent);
+    },
+  });
+  return (
+    <FormDialog
+      title="Send for approval" submitLabel="Send for approval" busyLabel="Sending…" form={form} onClose={onClose} disabled={able.length === 0}
+      description="WhatsApp reads the saved text with its sample values and decides, often within minutes. A text it has once cannot be changed here: another text needs another name."
+    >
+      {able.length ? <FormSelect name="connection" label="WhatsApp connection" options={able.map((a) => ({ value: a.id, label: `${a.name} (${a.provider})` }))} />
+        : <Alert severity="info">No connection can send templates for approval.</Alert>}
+      {accounts.filter((a) => a.templates.writes).map((a) => <Typography key={a.id} variant="body2" color="text.secondary">{a.name}: {a.templates.writes}</Typography>)}
+    </FormDialog>
+  );
+}
+
+function ApprovalDialog({ onClose, ...props }: Readonly<{ org: string; template: PortalRecord; onClose: () => void; onSaved: (r: PortalRecord) => void }>) {
+  const { data, error, reload } = useApi<{ items: Account[] }>(accountsPath(props.org));
+  if (error) return <Problem error={error} retry={reload} />;
+  return data ? <ApprovalForm {...props} accounts={data.items} onClose={onClose} /> : <Loading />;
 }
 
 function Preview({ draft }: Readonly<{ draft: Draft }>) {
@@ -135,8 +167,10 @@ function Editor({ org, template, languages, manager, onSaved, onDeleted }: Reado
   const samples = samplesOf(draft.body, draft.samples);
   const [problem, setProblem] = useState<string | null>(null);
   const [testing, setTesting] = useState(false);
+  const [approving, setApproving] = useState(false);
+  const note = str(template.values.approvalNote);
   const remove = async () => {
-    if (!(await confirm({ title: `Delete ${str(template.values.name)}?`, message: 'It is deleted here, not at your WhatsApp provider.', destructive: true, confirmLabel: 'Delete' }))) return;
+    if (!(await confirm({ title: `Delete ${str(template.values.name)}?`, message: 'It is deleted here, not at your WhatsApp provider. Provider templates deletes it there.', destructive: true, confirmLabel: 'Delete' }))) return;
     setProblem(null);
     try {
       await removeRecord(org, 'templates', template);
@@ -155,10 +189,12 @@ function Editor({ org, template, languages, manager, onSaved, onDeleted }: Reado
           <Typography variant="caption" color="text.secondary">{form.changed ? 'Unsaved changes' : 'All changes saved'}</Typography>
           {manager && <Button color="error" onClick={() => void remove()} disabled={form.busy}>Delete</Button>}
           <Button onClick={() => setTesting(true)} disabled={form.changed}>Send test</Button>
+          {manager && saved.status !== 'approved' && <Button onClick={() => setApproving(true)} disabled={form.changed}>Send for approval</Button>}
           <FormSubmit color="primary" type="button" onClick={() => void form.submit()} disabled={!form.changed} />
         </Stack>
         <FormProblem problem={problem ?? form.problem} />
-        {approved && <Alert severity="warning">This template is approved. Change it at your WhatsApp provider too: it sends the text that was approved there.</Alert>}
+        {note && <Alert severity={saved.status === 'rejected' ? 'error' : 'info'}>{note}</Alert>}
+        {approved && <Alert severity="warning">This template is approved, and WhatsApp keeps sending the text it approved. For another text write a template with another name.</Alert>}
         <Box sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr', lg: '1fr 360px' }, gap: 2 }}>
           <Stack spacing={1.5}>
             <Box sx={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 1 }}>
@@ -188,6 +224,7 @@ function Editor({ org, template, languages, manager, onSaved, onDeleted }: Reado
           <Preview draft={draft} />
         </Box>
         {testing && <TestDialog org={org} template={template} samples={samples} onClose={() => setTesting(false)} />}
+        {approving && <ApprovalDialog org={org} template={template} onClose={() => setApproving(false)} onSaved={onSaved} />}
       </Stack>
     </FormScope>
   );

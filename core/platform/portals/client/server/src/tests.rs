@@ -10,6 +10,8 @@ use serde_json::{Value, json};
 use std::sync::Arc;
 
 mod partners;
+mod partners_gigs;
+mod partners_money;
 
 const DEFINITION: &str = include_str!("../../portal.json");
 const ORG: &str = "acme";

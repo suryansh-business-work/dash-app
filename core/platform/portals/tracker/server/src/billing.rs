@@ -360,7 +360,8 @@ pub struct InvoiceInput {
 }
 
 /// Asks Finance for a draft invoice over a project's time: the record's event carries what Finance needs. One project
-/// and period is asked for once; deleting the record makes room for another.
+/// and period is asked for once; deleting the record makes room for another, and so does Finance when it cancels or
+/// deletes the invoice (`invoices`).
 pub async fn invoice(records: &Records, v: &Viewer, input: &InvoiceInput) -> ApiResult<Value> {
     hours::range(&input.from, &input.to)?;
     let bill = bill(records, v, &input.from, &input.to).await?;
@@ -381,6 +382,8 @@ pub async fn invoice(records: &Records, v: &Viewer, input: &InvoiceInput) -> Api
     }
     let same = doc! {
         "orgId": &v.org, "deletedAt": Bson::Null, "values.project": &p.id, "values.from": &input.from, "values.to": &input.to,
+        // What Finance cancelled or threw away bills nothing: the time may be asked for again.
+        "values.status": { "$nin": ["cancelled", "deleted"] },
     };
     if records
         .coll("invoice-requests")
@@ -395,7 +398,7 @@ pub async fn invoice(records: &Records, v: &Viewer, input: &InvoiceInput) -> Api
     }
     let values = json!({
         "client": p.client, "projectName": p.name, "project": p.id, "from": input.from, "to": input.to, "hours": in_hours(p.ms),
-        "amount": p.amount, "currency": bill.currency, "askedBy": v.email,
+        "amount": p.amount, "currency": bill.currency, "askedBy": v.email, "status": "asked",
         "reference": format!("{}, {} to {} ({})", p.name, input.from, input.to, bill.currency),
     });
     let Value::Object(values) = values else {

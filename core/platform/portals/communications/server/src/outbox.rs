@@ -117,7 +117,7 @@ pub async fn sent_today(records: &Records, org: &str, channel: &str) -> ApiResul
 }
 
 /// A pattern that finds one person in a message's recipients, however the address or number is written.
-fn person_pattern(channel: &str, to: &str) -> String {
+pub fn person_pattern(channel: &str, to: &str) -> String {
     let digits = rules::phone_digits(to);
     if channel == "email" || digits.is_empty() {
         return format!(r"(^|[\s,;<]){}($|[\s,;>])", regex::escape(to));
@@ -601,6 +601,27 @@ impl RuleChange {
     }
 }
 
+/// Keeps a set of rules in `(org, module)`: the first one, or over `current` when nobody changed it since `version`.
+pub async fn put_rules(
+    records: &Records,
+    (org, module): (&str, &str),
+    current: Option<RecordView>,
+    values: &Map<String, Value>,
+    version: Option<i64>,
+    actor: &Actor,
+) -> ApiResult<()> {
+    let Some(r) = current else {
+        records.create(org, module, values, None, actor).await?;
+        return Ok(());
+    };
+    let version = version.unwrap_or(r.version);
+    let done = records.update(org, module, &r.id, values, version, actor);
+    match done.await? {
+        Outcome::Conflict(now) => Err(ApiError::conflict(now.json())),
+        _ => Ok(()),
+    }
+}
+
 /// Saves a channel's rules and lets waiting messages go when there is room now. `version` is the one that was read
 /// (0: none saved yet); None takes the current one.
 pub async fn save(
@@ -630,20 +651,7 @@ pub async fn save(
     if !flag(&values, "paused") {
         put(&mut values, "pauseReason", "");
     }
-    match current {
-        None => {
-            records.create(org, RULES, &values, None, actor).await?;
-        }
-        Some(r) => {
-            let version = version.unwrap_or(r.version);
-            if let Outcome::Conflict(now) = records
-                .update(org, RULES, &r.id, &values, version, actor)
-                .await?
-            {
-                return Err(ApiError::conflict(now.json()));
-            }
-        }
-    }
+    put_rules(records, (org, RULES), current, &values, version, actor).await?;
     let released = release(records, org).await?;
     Ok(json!({ "items": overview(records, org).await?, "released": released }))
 }

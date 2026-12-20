@@ -4,7 +4,7 @@
 
 use super::cases::{self, Ask, MODULE, Reply, get, shown};
 use super::uploads::{self, Piece};
-use super::{ACCOUNTS, Form, READING, form_of, money, rows, text};
+use super::{ACCOUNTS, Form, READING, form_of, gigs, money, rows, text, withdraw as ask_money};
 use crate::store::{Values, field_error, live};
 use axum::body::Bytes;
 use axum::extract::{Path, Query, State};
@@ -16,6 +16,7 @@ use mongodb::bson::doc;
 use portal_engine::error::{ApiError, ApiResult};
 use portal_engine::files;
 use portal_engine::http::AppState;
+use portal_engine::ratelimit::Limit;
 use portal_engine::records::{RecordView, Records};
 use portal_engine::tenancy;
 use serde::{Deserialize, Serialize};
@@ -23,6 +24,8 @@ use serde_json::{Value, json};
 
 /// How many requests of a kind may wait at once.
 const WAITING: usize = 20;
+/// Withdrawals one person may ask for in a minute.
+const ASKS: Limit = Limit::per_minute(20, 20);
 
 pub fn router() -> Router<AppState> {
     Router::new()
@@ -44,6 +47,7 @@ pub fn router() -> Router<AppState> {
         .route("/partner/{org}/{partner}/files", post(add_file))
         .route("/partner/{org}/{partner}/reading", reads(reading))
         .route("/partner/{org}/{partner}/money", reads(wallet))
+        .route("/partner/{org}/{partner}/withdrawals", post(ask_withdrawal))
         .route("/partner/{org}/{partner}/statement", reads(statement))
 }
 
@@ -71,12 +75,17 @@ pub struct Partner {
     form: Form,
 }
 
-fn nothing() -> ApiError {
+pub(super) fn nothing() -> ApiError {
     ApiError::not_found("There is no page at this address.")
 }
 
 /// The signed-in person's partner `id` of `org`.
-async fn me(state: &AppState, headers: &HeaderMap, org: &str, id: &str) -> ApiResult<Partner> {
+pub(super) async fn me(
+    state: &AppState,
+    headers: &HeaderMap,
+    org: &str,
+    id: &str,
+) -> ApiResult<Partner> {
     let email = state.user(headers)?.email;
     let records = &state.records;
     let mine = doc! { "orgId": org, "partner": id, "active": true, "emails": &email };
@@ -162,6 +171,7 @@ async fn dashboard(
         "papers": cases::papers(&me.form.papers, &oldest), "maxMb": uploads::MAX_MB, "maxFiles": uploads::MAX_FILES,
         "open": count(&["open", "in-review"]), "waiting": count(&["waiting"]),
         "money": { "currency": money["currency"], "paid": money["paid"], "coming": money["coming"], "waiting": money["waiting"] },
+        "trend": money["trend"], "gigs": gigs::setup(records, &org).await?.is_some(),
         "recent": all.iter().take(5).map(shown).collect::<Vec<_>>(),
     })))
 }
@@ -358,7 +368,26 @@ async fn wallet(
     headers: HeaderMap,
 ) -> ApiResult<Json<Value>> {
     let me = me(&state, &headers, &org, &id).await?;
-    Ok(Json(money::wallet(&state.records, &me).await?))
+    let mut out = money::wallet(&state.records, &me).await?;
+    let own = ask_money::shown(&state.records, &me).await?;
+    for key in ["wallet", "requests"] {
+        out[key] = own[key].clone();
+    }
+    Ok(Json(out))
+}
+
+async fn ask_withdrawal(
+    State(state): State<AppState>,
+    Path((org, id)): Path<(String, String)>,
+    headers: HeaderMap,
+    Json(b): Json<ask_money::Input>,
+) -> ApiResult<Json<Value>> {
+    let me = me(&state, &headers, &org, &id).await?;
+    let who = format!("{}|{}", me.org, me.email);
+    state
+        .limiter
+        .check("partner-withdrawal", None, &who, ASKS)?;
+    Ok(Json(ask_money::ask(&state.records, &me, &b).await?))
 }
 
 #[derive(Default, Deserialize)]

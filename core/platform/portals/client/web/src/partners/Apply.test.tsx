@@ -17,7 +17,7 @@ const sent: Case = {
   about: 'supplier', name: 'Gita Rao', company: '', answers: [{ label: 'Years', value: '4' }], files: [{ id: 'f1', name: 'a.pdf', mime: 'application/pdf', size: 3 }],
   thread: [{ from: 'team', by: '', text: 'How many people?', at: '2026-12-02T10:00:00Z' }, { from: 'them', by: 'gita@rao.test', text: 'Soon', at: '2026-12-02T11:00:00Z' }],
 };
-const mine = (one: Case | null, more = {}) => ({ email: 'gita@rao.test', case: one, blocked: one ? 'Your application is here already.' : null, signIn: false, ...more });
+const mine = (one: Case | null, more = {}) => ({ email: 'gita@rao.test', case: one, blocked: one ? 'Your application is here already.' : null, signIn: false, draft: null, draftDays: 30, ...more });
 const at = '/api/apply/acme';
 const pdf = (name = 'a.pdf', bytes = 'abc') => new File([bytes], name, { type: 'application/pdf' });
 
@@ -90,6 +90,49 @@ describe('the application page', () => {
     expect(api.to(`POST ${at}/mine`).map((c) => c.body)).toEqual([{
       kind: 'agency', name: 'Gita Rao', company: '', phone: '', answers: { years: '4', site: '', since: '', about: '', size: '', town: '' }, files: ['f1'], consent: true,
     }]);
+  });
+
+  it('keeps an unfinished form, gives it back and deletes it', async () => {
+    keepKey('acme', 'k1');
+    const [put, del] = [`PUT ${at}/mine/draft`, `DELETE ${at}/mine/draft`];
+    const api = mockApi({ [`GET ${at}`]: page, [`GET ${at}/mine`]: mine(null), [put]: { status: 422, body: { error: 'Use at most 120 characters.' } }, [del]: { status: 429, body: { error: 'Wait a minute.' } } });
+    const first = render(<Apply org="acme" />);
+    const form = await screen.findByRole('form', { name: 'Your application' });
+    await userEvent.type(within(form).getByLabelText(/Your name/), 'Gita');
+    await userEvent.type(within(form).getByLabelText(/years/), 'many');
+    const later = () => userEvent.click(screen.getByRole('button', { name: 'Save and go on later' }));
+    await later();
+    expect(await screen.findByText('Use at most 120 characters.')).toBeInTheDocument();
+    api.set(put, { days: 30 });
+    await later();
+    expect(await screen.findByText(/Come back with gita@rao.test within 30 days/)).toBeInTheDocument();
+    expect(api.to(put)[1]!.body).toEqual({ kind: '', name: 'Gita', company: '', phone: '', answers: { years: 'many', site: '', since: '', about: '', size: '', town: '' }, files: [] });
+    first.unmount();
+    const draft = { kind: 'agency', name: 'Gita', company: '', phone: '', answers: { years: 'many' }, files: sent.files, savedAt: '2026-12-01T10:00:00Z' };
+    api.set(`GET ${at}/mine`, mine(null, { draft }));
+    render(<Apply org="acme" />);
+    expect(await screen.findByText(/This is what you saved on/)).toBeInTheDocument();
+    expect(screen.getByLabelText(/Your name/)).toHaveValue('Gita');
+    expect(screen.getByLabelText(/years/)).toHaveValue('many');
+    expect(screen.getByRole('button', { name: 'Remove a.pdf' })).toBeInTheDocument();
+    await later();
+    await waitFor(() => expect(api.to(put)).toHaveLength(3));
+    expect(api.to(put)[2]!.body).toMatchObject({ kind: 'agency', files: ['f1'] });
+    const remove = () => userEvent.click(screen.getByRole('button', { name: 'Delete it' }));
+    const yes = async () => userEvent.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Delete it' }));
+    const closed = () => waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    await remove();
+    await userEvent.click(await screen.findByRole('button', { name: 'Cancel' }));
+    await closed();
+    await remove();
+    await yes();
+    expect(await screen.findByText('Wait a minute.')).toBeInTheDocument();
+    await closed();
+    api.set(del, {});
+    api.set(`GET ${at}/mine`, mine(null));
+    await remove();
+    await yes();
+    await waitFor(() => expect(screen.getByLabelText(/Your name/)).toHaveValue(''));
   });
 
   it('shows the conversation, answers a question and takes it back', async () => {

@@ -1,6 +1,7 @@
 import { act, screen, within } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
 import type { Permission } from '../../shared/state.ts';
+import { settingsOf } from '../../main/test/answers.ts';
 import { expectAccessible, failure, open } from '../test/app.tsx';
 
 const CONSENT = { version: 'c2', title: 'How we track time', text: 'We record your time.\nNothing else.', facts: [{ key: 'keys', text: 'How many keys, never which.' }], accepted: false, acceptedAt: null };
@@ -26,11 +27,27 @@ describe('consent', () => {
     expect(screen.getByRole('listitem')).toHaveTextContent('How many keys, never which.');
     expect(screen.getByText('Please read this. Nothing is recorded until you agree.')).toBeInTheDocument();
     await expectAccessible();
+    expect(screen.queryByRole('textbox')).not.toBeInTheDocument();
+    expect(screen.getByText('If you do not agree, you are signed out.')).toBeInTheDocument();
     await press('I do not agree');
-    expect(screen.getByRole('status')).toHaveTextContent('You did not agree, so nothing is recorded.');
     await press('I agree');
-    expect(screen.getByRole('status')).toBeEmptyDOMElement();
-    expect(sent('consent.answer')).toEqual([{ version: 'c2', answer: 'decline' }, { version: 'c2', answer: 'accept' }]);
+    expect(sent('consent.answer')).toEqual([{ version: 'c2', answer: 'decline', name: '' }, { version: 'c2', answer: 'accept', name: '' }]);
+  });
+
+  it('asks for the full name where a yes needs one, not for a no', async () => {
+    const { user, press, sent, reply } = await open({ phase: 'consent', consent: CONSENT, settings: settingsOf({ consentName: true }) });
+    const name = screen.getByRole('textbox', { name: 'Your full name' });
+    expect(name).toHaveAccessibleDescription('It is kept with your answer, as your signature.');
+    await expectAccessible();
+    await press('I agree');
+    expect(await screen.findByRole('alert')).toHaveTextContent('Type your full name');
+    expect(sent('consent.answer')).toEqual([]);
+    reply('consent.answer', failure('Check the fields.', { name: 'This is not your name.' }));
+    await user.type(name, ' Ana Silva ');
+    await press('I agree');
+    expect(await screen.findByRole('alert')).toHaveTextContent('This is not your name.');
+    await press('I do not agree');
+    expect(sent('consent.answer')).toEqual([{ version: 'c2', answer: 'accept', name: 'Ana Silva' }, { version: 'c2', answer: 'decline', name: '' }]);
   });
 
   it('says when the text changed while it was read, and any other failure', async () => {
@@ -39,8 +56,11 @@ describe('consent', () => {
     await press('I agree');
     expect(screen.getByRole('alert')).toHaveTextContent('The text changed while you were reading.');
     reply('consent.answer', failure('There is no connection.'));
-    await press('I agree');
+    await press('I do not agree');
     expect(screen.getByRole('alert')).toHaveTextContent('There is no connection.');
+    reply('consent.answer', failure('Try later.'));
+    await press('I agree');
+    expect(screen.getByRole('alert')).toHaveTextContent('Try later.');
   });
 });
 

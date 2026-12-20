@@ -219,11 +219,11 @@ pub async fn add(
     let mut wrong = problems(records, org, g, &c).await?;
     let (project, task) = (c.project.as_deref(), c.task.as_deref());
     let about = projects::chosen(records, org, &g.email, project, task).await?;
-    let given = |id: Option<&str>| id.is_some_and(|i| !i.is_empty());
-    if about.project.is_empty() && given(project) {
+    let other = |id: Option<&str>, kept: &str| id.is_some_and(|i| !i.is_empty() && i != kept);
+    if other(project, &about.project) {
         wrong.insert("project".into(), "Choose an open project.".into());
     }
-    if about.task.is_empty() && given(task) {
+    if other(task, &about.task) {
         wrong.insert("task".into(), "Choose an open task of the project.".into());
     }
     if !c.id.is_empty() && !sync::is_uuid(&c.id) {

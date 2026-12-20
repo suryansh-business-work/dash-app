@@ -27,6 +27,7 @@
         { "key": "deliveredAt", "label": "Delivered at", "type": "datetime", "help": "From the provider's delivery report." },
         { "key": "readAt", "label": "Read at", "type": "datetime" },
         { "key": "category", "label": "WhatsApp kind", "type": "select", "filter": true, "help": "What WhatsApp bills it as: the kind of its template, or what the delivery report says.", "options": [{ "value": "marketing", "label": "Marketing" }, { "value": "utility", "label": "Utility" }, { "value": "authentication", "label": "Sign-in code" }, { "value": "service", "label": "Answer within 24 hours" }] },
+        { "key": "template", "label": "Template", "type": "text", "search": true, "help": "The WhatsApp template it was sent with." },
         { "key": "attempts", "label": "Tries", "type": "number" },
         { "key": "nextTryAt", "label": "Next try at", "type": "datetime", "help": "The provider was busy or not reachable: it is tried again then." },
         { "key": "feature", "label": "AI feature", "type": "text", "search": true, "help": "Which AI feature of the portal asked." },

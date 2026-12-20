@@ -10,7 +10,9 @@ database. It keeps only what waits to be sent (a queue of small files), the sign
 ## What it does
 
 - Sign in through the system browser (a code to compare, PKCE). The app never sees a password.
-- Asks for consent with the organization's own text. Before "I agree" nothing is recorded, and consent can be withdrawn.
+- Asks for consent with the organization's own text, and for the person's full name where the organization wants it. Before "I agree"
+  nothing is recorded, and consent can be withdrawn. Who does not agree is signed out.
+- Offers the person's own tasks first, and says which project gets the time of who chose none.
 - Records sessions in pieces of time: active and idle time, the number of keys and clicks, the app in front, and, when the organization
   switched it on, window titles, screenshots, a small camera photo in a corner of a screenshot, and the place.
 - Pauses by itself when nobody is there, the screen is locked, the computer sleeps, the person is at lunch, or the server was not reached
