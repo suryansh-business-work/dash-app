@@ -1,6 +1,6 @@
 /** What the shop page keeps in the browser: the cart, what is saved for later, the keys of orders and the shopper's details. Nothing of it is sent until they sign in or order. */
 import { useCallback, useMemo, useSyncExternalStore } from 'react';
-import type { Contact } from './api.ts';
+import type { Contact, Proof } from './api.ts';
 
 export type Want = { variant: string; quantity: number };
 export type OwnOrder = { number: string; key: string };
@@ -77,6 +77,8 @@ export type StoredState = {
   /** The subscription the cart is ordered for, '' for none. */
   subscription: string; setSubscription: (id: string) => void;
   toggleSaved: (slug: string) => void;
+  /** What proved an order that was looked up by hand, for when its shopper comes back from paying it. */
+  paying: Proof | null; setPaying: (proof: Proof) => void;
   synced: Synced | null; setSynced: (synced: Synced) => void;
   /** What the account has takes the place of what is here. */
   takeBag: (of: string, bag: Bag) => void;
@@ -94,6 +96,7 @@ export function useStored(org: string): StoredState {
   const [contact, setContact] = useKept<Contact | null>(org, 'contact', null);
   const [subscription, changeSubscription] = useKept(org, 'subscription', '');
   const [friend, changeFriend] = useKept(org, 'friend', '');
+  const [paying, changePaying] = useKept<Proof | null>(org, 'paying', null);
   const [synced, changeSynced] = useKept<Synced | null>(org, 'synced', null);
   const fill = (bag: Bag, next: Synced | null) => {
     setSaved(() => bag.saved);
@@ -104,13 +107,15 @@ export function useStored(org: string): StoredState {
     ? now.map((l) => (l.variant === variant ? { variant, quantity } : l))
     : now.filter((l) => l.variant !== variant)));
   return {
-    cart, coupon, saved, orders, contact, friend, subscription, synced, setQuantity,
+    cart, coupon, saved, orders, contact, friend, subscription, synced, paying, setQuantity,
+    setPaying: (proof) => changePaying(() => proof),
     setSynced: (next) => changeSynced(() => next),
     takeBag: (of, { saved: slugs, cart: lines }) => fill({ saved: slugs, cart: lines }, { of, bag: JSON.stringify({ saved: slugs, cart: lines }) }),
     emptyBag: () => {
       fill({ saved: NO_SLUGS, cart: NO_LINES }, null);
       changeCoupon(() => '');
       changeSubscription(() => '');
+      changePaying(() => null);
     },
     setSubscription: (id) => changeSubscription(() => id),
     setFriend: (code) => changeFriend(() => code),

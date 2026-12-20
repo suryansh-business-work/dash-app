@@ -1,5 +1,5 @@
-//! Payment gateways and bank payouts behind one trait: what they post, refunds, payouts, checks of a bank account,
-//! what one payment is now, and what they settled. `payments.rs` decides what is asked and keeps what came of it; a
+//! Payment gateways and bank payouts behind one trait: what they post, pages people pay on, refunds, payouts, checks of a
+//! bank account, what one payment is now, and what they settled. `payments.rs` decides what is asked and keeps what came of it; a
 //! provider's own API is in its adapter (`razorpay.rs`, `stripe.rs`).
 //!
 //! Amounts are whole numbers of the currency's smallest unit, as the gateways count them.
@@ -40,6 +40,8 @@ pub type Done<T> = Result<T, Fail>;
 pub enum Kind {
     #[default]
     Payment,
+    /// A page of the gateway somebody pays on.
+    Checkout,
     Refund,
     Payout,
     Check,
@@ -49,6 +51,7 @@ impl Kind {
     /// What a portal writes in a request.
     pub fn read(text: &str) -> Option<Self> {
         match text {
+            "checkout" => Some(Self::Checkout),
             "refund" => Some(Self::Refund),
             "payout" => Some(Self::Payout),
             "account-check" => Some(Self::Check),
@@ -59,6 +62,7 @@ impl Kind {
     pub fn id(self) -> &'static str {
         match self {
             Self::Payment => "payment",
+            Self::Checkout => "checkout",
             Self::Refund => "refund",
             Self::Payout => "payout",
             Self::Check => "account-check",
@@ -69,6 +73,7 @@ impl Kind {
     pub fn event(self) -> &'static str {
         match self {
             Self::Payment => "integrations.payments.updated",
+            Self::Checkout => "integrations.checkouts.updated",
             Self::Refund => "integrations.refunds.updated",
             Self::Payout => "integrations.payouts.updated",
             Self::Check => "integrations.account-checks.updated",
@@ -78,9 +83,12 @@ impl Kind {
     /// How far along a status is: news never takes it back. Of two equally far, the later one counts.
     pub fn rank(self, status: &str) -> i32 {
         match (self, status) {
-            (_, "processing" | "authorised") | (Self::Payment, "failed") => 1,
-            (_, "captured" | "refunded" | "paid" | "verified" | "failed") => 2,
-            (_, "reversed") => 3,
+            (_, "processing" | "authorised" | "open") | (Self::Payment, "failed") => 1,
+            // A page that was closed may have been paid in that moment.
+            (_, "reversed") | (Self::Checkout, "paid") => 3,
+            (_, "captured" | "refunded" | "paid" | "verified" | "failed" | "expired" | "ended") => {
+                2
+            }
             _ => 0,
         }
     }
@@ -104,8 +112,8 @@ pub struct News {
     pub reference: String,
     /// Our own number of the request it came from.
     pub request: String,
-    /// authorised, captured or failed; processing, then refunded, paid or verified, failed or reversed. "pending" for
-    /// a payment nobody finished, which is never told by itself.
+    /// authorised, captured or failed; processing, then refunded, paid or verified, failed or reversed; open, paid,
+    /// expired or ended for a page. "pending" for a payment nobody finished, which is never told by itself.
     pub status: &'static str,
     pub amount: i64,
     pub currency: String,
@@ -118,6 +126,9 @@ pub struct News {
     /// The name the bank has for an account.
     pub name: String,
     pub last4: String,
+    /// Where somebody pays, and until when (milliseconds since 1970).
+    pub url: String,
+    pub until: i64,
     /// We refused it ourselves: the gateway never heard of it.
     pub unsent: bool,
     /// When it happened, in milliseconds since 1970.
@@ -128,9 +139,11 @@ impl News {
     /// The values of its event.
     pub fn values(&self, provider: &str) -> Value {
         let some = |s: &str| (!s.is_empty()).then(|| s.to_owned());
-        let at = mongodb::bson::DateTime::from_millis(self.at)
-            .try_to_rfc3339_string()
-            .unwrap_or_default();
+        let iso = |ms: i64| {
+            let at = mongodb::bson::DateTime::from_millis(ms);
+            at.try_to_rfc3339_string().unwrap_or_default()
+        };
+        let at = iso(self.at);
         let mut v = json!({
             "provider": provider, "reference": some(&self.reference), "status": self.status,
             "error": some(&self.error), "occurredAt": at,
@@ -140,6 +153,10 @@ impl News {
                 "providerPaymentId": self.id, "providerOrderId": some(&self.order), "amount": self.amount,
                 "currency": self.currency, "fee": self.fee, "tax": self.tax, "method": some(&self.method),
                 "bankReference": some(&self.bank_reference),
+            }),
+            Kind::Checkout => json!({
+                "url": some(&self.url), "expiresAt": (self.until > 0).then(|| iso(self.until)),
+                "amount": self.amount, "currency": self.currency, "providerPaymentId": some(&self.payment),
             }),
             Kind::Refund => json!({
                 "providerRefundId": some(&self.id), "providerPaymentId": self.payment, "amount": self.amount,
@@ -202,7 +219,30 @@ impl Account {
     }
 }
 
-/// One thing to do, as Finance asked for it.
+/// What somebody sees who pays, and where they go on.
+#[derive(Clone, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(default)]
+pub struct Page {
+    /// What is paid for.
+    pub title: String,
+    pub name: String,
+    pub email: String,
+    pub phone: String,
+    /// A page of this platform.
+    pub back: String,
+    /// Nobody can pay after this: milliseconds since 1970.
+    pub until: i64,
+}
+
+impl Page {
+    /// When it closes, in seconds since 1970: between the least a gateway takes and a day.
+    pub fn closes(&self, least_minutes: i64) -> i64 {
+        let now = now() / 1000;
+        (self.until / 1000).clamp(now + least_minutes * 60, now + 86_340)
+    }
+}
+
+/// One thing to do, as a portal asked for it.
 #[derive(Clone, Default)]
 pub struct Order {
     /// Our number of the request, also the gateway's idempotency key: 32 letters and digits.
@@ -214,6 +254,7 @@ pub struct Order {
     /// salary, refund or payout.
     pub purpose: String,
     pub account: Account,
+    pub page: Page,
 }
 
 /// One payment of a settlement.
@@ -266,6 +307,16 @@ pub trait Gateway: Send + Sync {
 
     /// What one payment is now; nothing when the gateway does not know it.
     fn payment<'a>(&'a self, at: At<'a>, _id: &'a str) -> Answer<'a, Option<News>> {
+        Box::pin(async move { at.cannot("takes no payments") })
+    }
+
+    /// Opens a page to pay this order on.
+    fn checkout<'a>(&'a self, at: At<'a>, _o: &'a Order) -> Answer<'a, News> {
+        Box::pin(async move { at.cannot("takes no payments") })
+    }
+
+    /// Closes such a page, by the gateway's id of it.
+    fn close<'a>(&'a self, at: At<'a>, _id: &'a str) -> Answer<'a, News> {
         Box::pin(async move { at.cannot("takes no payments") })
     }
 
@@ -409,10 +460,24 @@ mod tests {
             !Kind::Payment.ended("captured"),
             "a payment can be refunded"
         );
-        for k in [Kind::Refund, Kind::Payout, Kind::Check] {
+        assert!(Kind::Checkout.rank("paid") > Kind::Checkout.rank("ended"));
+        assert!(Kind::Checkout.ended("expired") && !Kind::Checkout.ended("open"));
+        for k in [Kind::Checkout, Kind::Refund, Kind::Payout, Kind::Check] {
             assert_eq!(Kind::read(k.id()), Some(k));
         }
         assert_eq!(Kind::read("payment"), None);
+    }
+
+    #[test]
+    fn a_page_closes_when_the_gateway_allows_it() {
+        let at = |minutes: i64| {
+            let page = Page {
+                until: now() + minutes * 60_000,
+                ..Page::default()
+            };
+            (page.closes(16) - now() / 1000 + 30) / 60
+        };
+        assert_eq!((at(1), at(60), at(9999)), (16, 60, 1439));
     }
 
     #[test]

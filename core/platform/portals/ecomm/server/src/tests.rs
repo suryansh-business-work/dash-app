@@ -6,6 +6,7 @@ mod catalogue;
 mod desk;
 mod found;
 mod giftcards;
+mod online;
 mod orders;
 mod parcels;
 mod people;

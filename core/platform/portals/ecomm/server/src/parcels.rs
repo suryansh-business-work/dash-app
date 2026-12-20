@@ -754,6 +754,9 @@ async fn tell(tx: &mut Tx<'_>, p: &Parcel, old: &Parcel, settings: &Settings) ->
             x.save(tx).await?;
         }
     }
+    if p.status == "out-for-delivery" && old.status != p.status && status != "delivered" {
+        notices::arriving(tx, settings, &saved, d.due(false)).await?;
+    }
     if ["failed-delivery", "returning", "returned", "lost"].contains(&p.status.as_str()) {
         let subject = format!("Parcel of order {}: {}", p.number, title(&p.status));
         notices::team(tx, settings, subject, vec![words], &saved).await?;

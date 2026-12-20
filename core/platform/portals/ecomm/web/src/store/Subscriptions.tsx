@@ -10,14 +10,24 @@ import { Link as RouterLink, useNavigate } from 'react-router-dom';
 import { NO_ADDRESS } from '../api.ts';
 import { act, AddressText, Timeline } from '../common.tsx';
 import { SUBSCRIPTION_LABELS, toneOf } from '../labels.ts';
-import { everyWeeks, HOW, SubscriptionDialog, type Subscription } from '../subscriptions.tsx';
-import { post, useStore, type Item, type ItemVariant } from './api.ts';
+import { everyWeeks, HOW, SubscriptionDialog, type Choices, type Subscription } from '../subscriptions.tsx';
+import { newKey, payPath, post, useStore, type Item, type ItemVariant } from './api.ts';
 import { useMine } from './forms.tsx';
 import { Picture, Shown, To } from './parts.tsx';
+import { PhoneCheck } from './PhoneCheck.tsx';
+
+/** The key a phone number is proven with, and the question for it where the shop asks. */
+function useProving() {
+  const { codCode } = useStore().facts;
+  const [key] = useState(newKey);
+  return { key, prove: (phone: string, wrong: (message: string) => void) => codCode && <PhoneCheck key={phone} at={key} phone={phone} onWrong={wrong} /> };
+}
 
 /** Offers a variant again every few weeks for less. */
 export function SubscribeCard({ item, offer, variant, quantity }: Readonly<{ item: Item; offer: NonNullable<Item['subscribe']>; variant: ItemVariant; quantity: number }>) {
   const { api, account, facts, money } = useStore();
+  const navigate = useNavigate();
+  const { key, prove } = useProving();
   const [open, setOpen] = useState(false);
   const [done, setDone] = useState(false);
   const { weeks, percent } = offer;
@@ -31,13 +41,14 @@ export function SubscribeCard({ item, offer, variant, quantity }: Readonly<{ ite
         {!account && <Button component={RouterLink} to={`/account?next=${encodeURIComponent(`/item/${item.slug}`)}`} variant="outlined">Sign in to subscribe</Button>}
       </Stack>
       {open && account && (
-        <SubscriptionDialog title={`Subscribe to ${item.name}`} submitLabel="Subscribe" naming onClose={() => setOpen(false)}
-          description={facts.codOn ? 'When the shop orders for you, the first order is placed now.' : undefined}
-          choices={{ weeks, least: variant.least, most: variant.most, delivery: facts.codOn }}
+        <SubscriptionDialog title={`Subscribe to ${item.name}`} submitLabel="Subscribe" naming prove={prove} onClose={() => setOpen(false)}
+          description={facts.codOn || facts.onlineOn ? 'When the shop orders for you, the first order is placed now.' : undefined}
+          choices={{ weeks, least: variant.least, most: variant.most, delivery: facts.codOn, online: facts.onlineOn }}
           start={{ quantity, name: account.name, phone: account.phone ?? '', delivery: account.addresses.find((a) => a.main)?.address ?? NO_ADDRESS }}
           onSubmit={async (values) => {
-            await post(`${api}/account/subscriptions`, { ...values, variant: variant.id });
+            const made = await post<{ order: string | null }>(`${api}/account/subscriptions`, { ...values, variant: variant.id, key });
             setDone(true);
+            if (values.how === 'online' && made.order) void navigate(payPath(made.order));
           }} />
       )}
     </Card>
@@ -45,18 +56,20 @@ export function SubscribeCard({ item, offer, variant, quantity }: Readonly<{ ite
 }
 
 /** `offered`: how often it can come now; `gone`: it left the shop. */
+type Offers = Pick<Choices, 'delivery' | 'online'>;
 export type Mine = Subscription & { offered: number[]; least: number; most: number; gone: boolean; price: number | null; image: string | null; slug: string | null };
 
-function One({ of, delivery, onChange }: Readonly<{ of: Mine; delivery: boolean; onChange: () => void }>) {
+function One({ of, offers, onChange }: Readonly<{ of: Mine; offers: Offers; onChange: () => void }>) {
   const { api, money, refill, setSubscription } = useStore();
   const navigate = useNavigate();
   const confirm = useConfirm();
+  const { key, prove } = useProving();
   const [open, setOpen] = useState<'edit' | 'history' | null>(null);
   const active = of.status === 'active';
   const live = active || of.status === 'paused';
   const name = `${of.quantity} x ${of.title}`;
-  const send = async (change: Record<string, unknown>) => {
-    await post(`${api}/account/subscriptions/change`, { id: of.id, change });
+  const send = async (change: Record<string, unknown>, proven?: { key: string }) => {
+    await post(`${api}/account/subscriptions/change`, { id: of.id, change, ...proven });
     onChange();
   };
   const step = (what: string, done: string) => void act(() => send({ what }), done);
@@ -96,21 +109,21 @@ function One({ of, delivery, onChange }: Readonly<{ of: Mine; delivery: boolean;
         </Stack>
       </Stack>
       {open === 'edit' && (
-        <SubscriptionDialog title="Change the subscription" submitLabel="Save" start={of} choices={{ weeks: of.offered, least: of.least, most: of.most, delivery }} onClose={() => setOpen(null)}
-          onSubmit={async ({ name: _, ...change }) => { await send(change); notifySuccess('The subscription was changed.'); }} />
+        <SubscriptionDialog title="Change the subscription" submitLabel="Save" start={of} prove={prove} choices={{ weeks: of.offered, least: of.least, most: of.most, ...offers }} onClose={() => setOpen(null)}
+          onSubmit={async ({ name: _, ...change }) => { await send(change, { key }); notifySuccess('The subscription was changed.'); }} />
       )}
     </Card>
   );
 }
 
 export function MySubscriptions() {
-  const state = useMine<{ items: Mine[]; delivery: boolean }>('subscriptions');
+  const state = useMine<{ items: Mine[] } & Offers>('subscriptions');
   return (
     <Shown state={state}>
-      {({ items, delivery }) => (
+      {({ items, delivery, online }) => (
         items.length === 0 ? <Empty>You have no subscriptions. Products you can subscribe to say so on their page.</Empty> : (
           <Box component="ul" aria-label="Your subscriptions" sx={{ listStyle: 'none', m: 0, p: 0, display: 'grid', gap: 1.5 }}>
-            {items.map((s) => <li key={s.id}><One of={s} delivery={delivery} onChange={state.reload} /></li>)}
+            {items.map((s) => <li key={s.id}><One of={s} offers={{ delivery, online }} onChange={state.reload} /></li>)}
           </Box>
         )
       )}

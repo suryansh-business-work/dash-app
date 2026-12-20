@@ -10,13 +10,14 @@ import RadioGroup from '@mui/material/RadioGroup';
 import Stack from '@mui/material/Stack';
 import TextField from '@mui/material/TextField';
 import Typography from '@mui/material/Typography';
-import { useState } from 'react';
+import { useState, type ReactNode } from 'react';
 import { Link as RouterLink, useNavigate } from 'react-router-dom';
 import { Choice, Row, Toggle } from '../common.tsx';
-import { newKey, NOBODY, PLACE_PARTS, placeOf, post, useStore, type Account, type Contact, type Place } from './api.ts';
+import { newKey, NOBODY, payPath, PLACE_PARTS, placeOf, post, useStore, type Account, type Contact, type Place } from './api.ts';
 import { Filled, useForm, useKeepCart, useQuote } from './forms.tsx';
 import { useTitle } from './head.ts';
 import { Nothing, Sums, Title, To } from './parts.tsx';
+import { PhoneCheck } from './PhoneCheck.tsx';
 
 /** Label, what a browser may fill in, and whether it may stay empty. */
 const PLACE: Record<(typeof PLACE_PARTS)[number], [string, string, boolean]> = {
@@ -39,7 +40,7 @@ function PlaceFields({ group, at, value, onChange, errors }: Readonly<{ group: s
 }
 
 type Way = { value: string; label: string; help?: string | null; disabled?: boolean };
-function Ways({ title, name, value, onChange, ways, error }: Readonly<{ title: string; name: string; value: string; onChange: (value: string) => void; ways: Way[]; error?: string }>) {
+function Ways({ title, name, value, onChange, ways, error, children }: Readonly<{ title: string; name: string; value: string; onChange: (value: string) => void; ways: Way[]; error?: string; children?: ReactNode }>) {
   return (
     <Card title={title}>
       <RadioGroup aria-label={title} name={name} value={value} onChange={(_, next) => onChange(next)}>
@@ -51,6 +52,7 @@ function Ways({ title, name, value, onChange, ways, error }: Readonly<{ title: s
         ))}
       </RadioGroup>
       {error && <FormHelperText error>{error}</FormHelperText>}
+      {children}
     </Card>
   );
 }
@@ -92,6 +94,8 @@ function Form() {
   const [pay, setPay] = useState('open');
   const [note, setNote] = useState('');
   const [website, setWebsite] = useState('');
+  /** What the server said about a phone number that should get a code. */
+  const [wrongPhone, setWrongPhone] = useState({ phone: '', message: '' });
   // The same key for every try: however often the button is pressed, there is one order.
   const [key] = useState(newKey);
   const { errors, busy, problem, submit } = useForm();
@@ -108,6 +112,7 @@ function Form() {
   const covered = quote.due === 0 && !!quote.creditUsed;
   const pays: Way[] = [
     ...(facts.testOn ? [{ value: 'test', label: 'Pay for the test', help: 'No money moves.' }] : []),
+    ...(facts.onlineOn && !facts.testOn ? [{ value: 'online', label: 'Pay online now', help: 'You go to the payment page and come back here.' }] : []),
     ...(facts.codOn ? [{
       value: 'delivery', label: cod?.fee ? `Pay when it arrives (${money(cod.fee)} more)` : 'Pay when it arrives', help: cod?.why, disabled: !cod?.ok,
     }] : []),
@@ -115,13 +120,13 @@ function Form() {
   ];
   const place = submit(async () => {
     try {
-      const order = await post<{ number: string }>(`${api}/orders`, {
+      const order = await post<{ number: string; pay: boolean }>(`${api}/orders`, {
         key, lines: cart, coupon, ...(subscription && { subscription }), ...asked, shippingRate: chosen, name: who.name, billing, note, total: quote.total, due: quote.due, saveAddress, website,
       });
       ordered({ number: order.number, key }, who);
       // The order took credit, and may have left an address.
       if (account) request<{ account: Account | null }>(`${api}/account`).then((me) => setAccount(me.account), () => undefined);
-      void navigate(`/track?order=${encodeURIComponent(order.number)}&new=1`, { replace: true });
+      void navigate(order.pay ? payPath(order.number) : `/track?order=${encodeURIComponent(order.number)}&new=1`, { replace: true });
     } catch (failed) {
       reload();
       throw failed;
@@ -139,7 +144,7 @@ function Form() {
               <Row>
                 <Filled label="Name" fill="name" required value={who.name} onChange={set('name')} error={errors.name} />
                 <Filled label="Email" fill="email" type="email" required value={who.email} onChange={set('email')} error={errors.email} disabled={!!account} />
-                <Filled label="Phone" fill="tel" type="tel" required value={who.phone} onChange={set('phone')} error={errors.phone} />
+                <Filled label="Phone" fill="tel" type="tel" required value={who.phone} onChange={set('phone')} error={errors.phone ?? (wrongPhone.phone === who.phone ? wrongPhone.message : '')} />
               </Row>
               <Box aria-hidden sx={{ position: 'absolute', left: -9999 }}>
                 <label>Website<input tabIndex={-1} autoComplete="off" value={website} onChange={(e) => setWebsite(e.target.value)} /></label>
@@ -166,7 +171,11 @@ function Form() {
               <Card title="Store credit"><Toggle label={`Use my store credit (${money(credit)})`} value={useCredit} onChange={setUseCredit} help={covered ? 'It pays for everything.' : undefined} /></Card>
             )}
             {!covered && (pays.length > 0
-              ? <Ways title="How you pay" name="pay" value={pay} onChange={setPay} ways={pays} error={errors.pay} />
+              ? (
+                <Ways title="How you pay" name="pay" value={pay} onChange={setPay} ways={pays} error={errors.pay}>
+                  {pay === 'delivery' && facts.codCode && !facts.testOn && <PhoneCheck key={who.phone} at={key} phone={who.phone} error={errors.phoneCode} onWrong={(message) => setWrongPhone({ phone: who.phone, message })} />}
+                </Ways>
+              )
               : <Alert severity="info">Orders cannot be paid here yet. Please contact the shop.</Alert>)}
             <Card title="Anything the shop should know">
               <TextField label="Note to the shop" value={note} onChange={(e) => setNote(e.target.value)} multiline minRows={2} size="small" fullWidth />
@@ -186,7 +195,7 @@ function Form() {
               {quote.problem && <Alert severity="warning">{quote.problem}</Alert>}
               {problem}
               {error && <Problem error={error} retry={reload} />}
-              <Button type="submit" variant="contained" color="inherit" disabled={busy || !fresh || !!quote.problem || (pays.length === 0 && !covered)}>Place the order</Button>
+              <Button type="submit" variant="contained" color="inherit" disabled={busy || !fresh || !!quote.problem || (pays.length === 0 && !covered)}>{pay === 'online' && !covered ? 'Order and pay' : 'Place the order'}</Button>
             </Stack>
           </Card>
         </Box>

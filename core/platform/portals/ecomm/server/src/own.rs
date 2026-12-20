@@ -7,6 +7,7 @@ use crate::util::{bad_field, conflict};
 use futures::TryStreamExt;
 use mongodb::bson::{self, Document, doc};
 use portal_engine::error::{ApiError, ApiResult};
+use portal_engine::extension::BoxFuture;
 use portal_engine::records::Records;
 use schemars::JsonSchema;
 use serde::de::DeserializeOwned;
@@ -151,4 +152,19 @@ pub async fn some(
         .await?
         .try_collect()
         .await?)
+}
+
+/// Runs a job of the clock for every organization. One that fails does not keep the others waiting; the last failure
+/// is what the schedule logs.
+pub async fn every_shop<F>(records: &Records, job: F) -> Result<(), String>
+where
+    F: for<'a> Fn(&'a Records, &'a str) -> BoxFuture<'a, ApiResult<()>> + Send + Sync,
+{
+    let mut failed = None;
+    for org in portal_engine::schedule::orgs(records).await? {
+        if let Err(e) = job(records, &org).await {
+            failed = Some(format!("{org}: {}", e.message));
+        }
+    }
+    failed.map_or(Ok(()), Err)
 }

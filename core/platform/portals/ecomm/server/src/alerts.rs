@@ -3,6 +3,7 @@
 
 use crate::in_tx;
 use crate::notices::{Letter, page_url};
+use crate::own;
 use crate::products;
 use crate::settings::Settings;
 use crate::stock::called;
@@ -155,11 +156,11 @@ pub async fn send(
 
 /// The same for every organization, on a clock.
 pub async fn sweep(records: Records) -> Result<(), String> {
-    let mut failed = None;
-    for org in portal_engine::schedule::orgs(&records).await? {
-        if let Err(e) = send(&records, &org, None, &Actor::person(SWEEP)).await {
-            failed = Some(format!("{org}: {}", e.message));
-        }
-    }
-    failed.map_or(Ok(()), Err)
+    own::every_shop(&records, |r, org| {
+        Box::pin(async move {
+            let by = Actor::person(SWEEP);
+            send(r, org, None, &by).await.map(drop)
+        })
+    })
+    .await
 }

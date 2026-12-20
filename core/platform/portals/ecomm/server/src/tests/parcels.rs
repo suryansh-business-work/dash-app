@@ -529,3 +529,19 @@ async fn tools_book_a_parcel() {
     assert_eq!(o["parcel"]["status"], "cancelled");
     w.h.drop().await;
 }
+
+#[tokio::test]
+async fn the_customer_hears_that_it_comes_today() {
+    let w = sending().await;
+    w.settings(json!({ "customerEmails": true })).await;
+    let (id, number) = w.to_send(true).await;
+    w.booked(&id, "AWB1").await;
+    for _ in 0..2 {
+        w.news(&number, "out-for-delivery", "AWB1").await;
+    }
+    let all = w.letters("shipped", "asha@example.com").await;
+    let today: Vec<_> = all.iter().filter(|l| l.contains("today")).collect();
+    assert_eq!(today.len(), 1, "{all:?}");
+    assert!(today[0].contains("ready"), "{today:?}");
+    w.h.drop().await;
+}

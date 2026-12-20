@@ -1,5 +1,6 @@
 /** The page of one order: what was bought, its money, where it goes, what happened, and what can be done next. */
 import { ActionButton, Card, DetailHero, DetailPage, Empty, formatDateTime, formatMoney, ScrollBox, StatTile, StatusChip, useApi, useChoices, type PortalRecord } from '@dashapp/platform-ui';
+import Alert from '@mui/material/Alert';
 import Box from '@mui/material/Box';
 import Link from '@mui/material/Link';
 import Table from '@mui/material/Table';
@@ -12,6 +13,8 @@ import Typography from '@mui/material/Typography';
 import { useState } from 'react';
 import { num, parcelsOf, text, yes, type Order, type OrderAction } from '../api.ts';
 import { AddressText, ChoiceChip, Facts, Photo, RecordLink, Timeline, useSection, useShop } from '../common.tsx';
+import { ONLINE_LABELS } from '../labels.ts';
+import { Chip } from '../programs/Answers.tsx';
 import { OpenReturn } from '../returns/OpenReturn.tsx';
 import { Invoice } from './Invoice.tsx';
 import { OrderDialog, type Open } from './OrderDialogs.tsx';
@@ -69,6 +72,20 @@ function Payments({ payments }: Readonly<{ payments: PortalRecord[] }>) {
             {[methods.label(p.values.method), text(p, 'reference'), formatDateTime(p.createdAt), p.createdBy].filter(Boolean).join(' · ')}
           </Typography>
         </Box>
+      ))}
+    </Card>
+  );
+}
+
+/** Every try to pay it at the gateway, and the refunds through it. */
+function Online({ tries }: Readonly<{ tries: Order['online'] }>) {
+  return (
+    <Card title="Paid online">
+      {tries.map((t) => (
+        <Stack key={t.id} direction="row" spacing={1} sx={{ alignItems: 'center', py: 0.5, flexWrap: 'wrap' }}>
+          <RecordLink section="online" id={t.id}>{`${t.kind === 'refund' ? 'Refund' : 'Payment'} of ${formatMoney(t.amount, t.currency)}`}</RecordLink>
+          <Chip labels={ONLINE_LABELS} value={t.status} />
+        </Stack>
       ))}
     </Card>
   );
@@ -163,7 +180,9 @@ export function OrderView({ id }: Readonly<{ id: string }>) {
           <StatTile label="Pieces" value={num(record, 'units')} />
           {order.pointsEarned > 0 && <StatTile label="Points earned" value={order.pointsEarned} />}
         </>} />
-    )} side={<><Buyer record={record} coupon={order.coupon !== null} /><Delivery order={order} />{parcelsOf(order).map((p) => <OrderParcel key={p.n} order={order} parcel={p} onChange={setChanged} />)}<Payments payments={order.payments} />{order.returns.length > 0 && <Returns returns={order.returns} />}</>}>
+    )} side={<><Buyer record={record} coupon={order.coupon !== null} /><Delivery order={order} />{parcelsOf(order).map((p) => <OrderParcel key={p.n} order={order} parcel={p} onChange={setChanged} />)}<Payments payments={order.payments} />{order.online.length > 0 && <Online tries={order.online} />}{order.returns.length > 0 && <Returns returns={order.returns} />}</>}>
+      {order.waitsUntil && <Alert severity="info">The customer is paying this order online. It counts once the money is there; if that does not happen until {formatDateTime(order.waitsUntil)}, it is cancelled and its products are free again.</Alert>}
+      {order.refunding > 0 && <Alert severity="info">{formatMoney(order.refunding)} is on its way back through the gateway.</Alert>}
       <Lines order={order} />
       <Card title="History"><Timeline events={order.events} /></Card>
       {open === 'invoice' || open === 'slip' ? <Invoice order={order} kind={open} onClose={close} /> : null}

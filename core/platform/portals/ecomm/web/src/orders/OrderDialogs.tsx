@@ -3,7 +3,7 @@ import { formatMoney, FormDialog, FormSwitch, FormText, moneyLabel, notifySucces
 import Typography from '@mui/material/Typography';
 import { NO_ADDRESS, num, parcelsOf, text, yes, type Order } from '../api.ts';
 import { addressSchema, AskDialog, FormAddress, isEmptyAddress, Row, useShop, type Answers, type Ask } from '../common.tsx';
-import { useMethods } from '../programs/Answers.tsx';
+import { ORIGINAL, useMethods } from '../programs/Answers.tsx';
 
 export type Open = 'ship' | 'track' | 'pack' | 'deliver' | 'pay' | 'refund' | 'cancel' | 'note' | 'contact';
 type Props = Readonly<{ order: Order; onSaved: (order: Order) => void; onClose: () => void }>;
@@ -20,38 +20,44 @@ function useStep({ order, onSaved }: Pick<Props, 'order' | 'onSaved'>) {
   };
 }
 
-/** What is asked about money that comes in or goes back. `credit`: it can be store credit. */
-export function useMoneyAsks(credit: boolean): Ask[] {
-  const { options } = useMethods(credit);
+/** What is asked about money that comes in or goes back. `credit`: it can be store credit; `original`: the gateway can send it back. */
+export function useMoneyAsks(credit: boolean, original = false): Ask[] {
+  const { options } = useMethods(credit, original);
   return [
     { key: 'amount', label: moneyLabel('Amount ({currency})'), kind: 'amount', required: true },
     { key: 'method', label: 'Paid by', kind: 'choice', options, required: true },
-    { key: 'reference', label: 'Reference', help: 'The payment’s number at the bank or provider.' },
+    { key: 'reference', label: 'Reference', help: 'The payment’s number at the bank or provider.', when: (v) => v.method !== ORIGINAL },
     LONG_NOTE,
   ];
 }
 
+/** What was done, for who pressed the button. */
+export const refunded = (method: unknown): string => (method === ORIGINAL ? 'The refund is on its way to the gateway.' : 'The refund was written down.');
+
 function MoneyDialog({ order, onSaved, onClose, back }: Props & Readonly<{ back: boolean }>) {
   const step = useStep({ order, onSaved });
-  const { first } = useMethods(false);
-  const asks = useMoneyAsks(order.creditOn && (back || order.credit > 0));
-  const { refundable, refundableMoney, credit } = order;
+  const { refundable, refundableMoney, credit, toOriginal } = order;
+  const original = back && toOriginal > 0;
+  const { first } = useMethods(false, original);
+  const asks = useMoneyAsks(order.creditOn && (back || order.credit > 0), original);
   // What was paid with store credit only goes back as store credit.
   const onlyCredit = back && refundableMoney === 0;
   const most = back ? (refundableMoney || refundable) : num(order.record, 'due');
   const last = order.payments.findLast((p) => p.values.method !== 'store-credit');
   const ways = [
     back
-      ? `Up to ${formatMoney(most)} can go back${onlyCredit ? ' as store credit' : ''}. This writes the refund down; send the money itself with the bank or provider you were paid through.`
+      ? `Up to ${formatMoney(most)} can go back${onlyCredit ? ' as store credit' : ''}. ${original
+        ? `The gateway sends up to ${formatMoney(toOriginal)} back to where it came from. Any other way only writes the refund down.`
+        : 'This writes the refund down; send the money itself with the bank or provider you were paid through.'}`
       : `${formatMoney(most)} is still to be paid.`,
     ...(back && !onlyCredit && refundable > refundableMoney ? [`${formatMoney(refundable - refundableMoney)} more was store credit and can only go back as store credit.`] : []),
     ...(!back && order.creditOn && credit > 0 ? [`The customer has ${formatMoney(credit)} store credit.`] : []),
   ];
   return (
-    <AskDialog title={back ? 'Give money back' : 'Add a payment'} submitLabel={back ? 'Write down the refund' : 'Add the payment'} danger={back}
+    <AskDialog title={back ? 'Give money back' : 'Add a payment'} submitLabel={back ? (original && 'Give it back') || 'Write down the refund' : 'Add the payment'} danger={back}
       description={ways.join(' ')}
-      asks={asks} start={{ amount: String(most), method: onlyCredit ? 'store-credit' : (back && last && text(last, 'method')) || first }} onClose={onClose}
-      onSubmit={(values) => step(back ? 'refunds' : 'payments', values, back ? 'The refund was written down.' : 'The payment was added.')} />
+      asks={asks} start={{ amount: String(original ? toOriginal : most), method: onlyCredit ? 'store-credit' : (back && !original && last && text(last, 'method')) || first }} onClose={onClose}
+      onSubmit={(values) => step(back ? 'refunds' : 'payments', values, back ? refunded(values.method) : 'The payment was added.')} />
   );
 }
 
@@ -85,8 +91,8 @@ function CancelDialog({ order, onSaved, onClose }: Props) {
   const { manager } = useShop();
   const step = useStep({ order, onSaved });
   const reasons = useChoices('orders', 'cancelReason');
-  const { options, first } = useMethods(order.creditOn);
-  const { refundableMoney: paid } = order;
+  const { refundableMoney: paid, toOriginal } = order;
+  const { options, first } = useMethods(order.creditOn, paid > 0 && toOriginal >= paid);
   const credit = order.refundable - paid;
   const money = manager && paid > 0;
   const asks: Ask[] = [

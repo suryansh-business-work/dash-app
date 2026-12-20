@@ -4,7 +4,8 @@ use crate::coupons::Rules;
 use crate::credit;
 use crate::money::{self, Money};
 use crate::stock::Change;
-use crate::util::{Values, clean, plural};
+use crate::util::{Values, clean, iso, plural};
+use mongodb::bson::DateTime;
 use portal_engine::error::ApiResult;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
@@ -121,7 +122,7 @@ impl Line {
 #[serde(rename_all = "camelCase", default)]
 pub struct Event {
     pub at: String,
-    /// placed, changed, payment, refund, packed, shipped, delivered, cancelled, return, parcel, note.
+    /// placed, changed, payment, refund, refunding, packed, shipped, delivered, cancelled, return, parcel, note.
     pub kind: String,
     pub text: String,
     pub note: String,
@@ -185,6 +186,14 @@ pub struct Detail {
     pub subscription: Option<String>,
     /// Only for trying the shop out: no stock, no money, no customer.
     pub test: bool,
+    /// Waits for its online payment: until then nobody but the shopper and the shop knows it.
+    pub quiet: bool,
+    /// Until when it waits, in milliseconds.
+    pub pay_until: Option<i64>,
+    /// The shop ordered it by itself, for a subscription.
+    pub renewal: bool,
+    /// What of `refunded` is on its way through the gateway and did not arrive yet.
+    pub refunding: i64,
     pub events: Vec<Event>,
 }
 
@@ -279,7 +288,8 @@ impl Detail {
             "roundOff": json!({ "minus": self.round_off < 0, "amount": money::major(self.round_off.abs()) }),
             "total": money::major(self.total), "creditUsed": money::major(self.credit_used),
             "refundableMoney": money::major(self.refundable("")), "test": self.test,
-            "subscription": self.subscription, "events": self.events,
+            "subscription": self.subscription, "events": self.events, "refunding": money::major(self.refunding),
+            "waitsUntil": self.pay_until.filter(|_| self.quiet).map(|at| iso(DateTime::from_millis(at))),
         })
     }
 }
@@ -379,6 +389,9 @@ pub struct Input {
     /// What the customer asked for.
     pub note: String,
     pub payment: Option<Payment>,
+    /// The shopper pays online before anybody hears of the order: until when it waits, in milliseconds.
+    #[serde(skip)]
+    pub pay_until: Option<i64>,
 }
 
 #[derive(Debug, Clone, Default, Deserialize, JsonSchema)]

@@ -104,7 +104,7 @@ fn masked(to: &str) -> String {
 }
 
 /// The address to go back to, when it is a page of one of this platform's portals.
-fn way_back(address: &str) -> Result<Option<String>, String> {
+pub fn way_back(address: &str) -> Result<Option<String>, String> {
     if address.is_empty() {
         return Ok(None);
     }

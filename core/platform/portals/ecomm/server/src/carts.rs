@@ -371,36 +371,34 @@ pub async fn list(records: &Records, org: &str, q: &Find) -> ApiResult<Value> {
 
 /// Reminds, on a clock, of carts nobody touched for as many hours as each shop says. Old ones are left alone.
 pub async fn sweep(records: Records) -> Result<(), String> {
+    own::every_shop(&records, |r, org| Box::pin(run(r, org))).await
+}
+
+async fn run(records: &Records, org: &str) -> ApiResult<()> {
     let by = Actor::person(crate::credit::CLOCK);
-    for org in portal_engine::schedule::orgs(&records).await? {
-        let done: ApiResult<()> = async {
-            let settings = Settings::of(&records, &org).await?;
-            let c = &settings.carts;
-            if !c.on || c.hours == 0 || !settings.page.on || settings.page.test {
-                return Ok(());
-            }
-            let left = from_now(-c.hours * HOUR);
-            let long = c.hours + c.again * (c.most - 1);
-            let old = from_now(-long * HOUR - 7 * DAY);
-            let pause = from_now(-c.again * HOUR);
-            let waiting = doc! {
-                "orgId": &org, "stopped": false, "ordered": false, "lines.0": { "$exists": true },
-                "touchedAt": { "$lte": left, "$gte": old },
-                "$and": [
-                    { "$or": [{ "round": { "$lt": c.most } }, { "round": Bson::Null, "reminders": 0 }] },
-                    { "$or": [{ "remindedAt": Bson::Null }, { "remindedAt": { "$lte": pause } }] },
-                ],
-            };
-            for c in own::some(&records, COLL, waiting, BATCH).await? {
-                let id = c.get_str("_id").unwrap_or_default();
-                let sent: ApiResult<bool> =
-                    in_tx!(&records, &org, &by, |tx| remind_in(tx, &settings, id, false).await);
-                sent?;
-            }
-            Ok(())
-        }
-        .await;
-        done.map_err(|e| format!("{org}: {}", e.message))?;
+    let settings = Settings::of(records, org).await?;
+    let c = &settings.carts;
+    if !c.on || c.hours == 0 || !settings.page.on || settings.page.test {
+        return Ok(());
+    }
+    let left = from_now(-c.hours * HOUR);
+    let long = c.hours + c.again * (c.most - 1);
+    let old = from_now(-long * HOUR - 7 * DAY);
+    let pause = from_now(-c.again * HOUR);
+    let waiting = doc! {
+        "orgId": org, "stopped": false, "ordered": false, "lines.0": { "$exists": true },
+        "touchedAt": { "$lte": left, "$gte": old },
+        "$and": [
+            { "$or": [{ "round": { "$lt": c.most } }, { "round": Bson::Null, "reminders": 0 }] },
+            { "$or": [{ "remindedAt": Bson::Null }, { "remindedAt": { "$lte": pause } }] },
+        ],
+    };
+    for c in own::some(records, COLL, waiting, BATCH).await? {
+        let id = c.get_str("_id").unwrap_or_default();
+        let sent: ApiResult<bool> =
+            in_tx!(records, org, &by, |tx| remind_in(tx, &settings, id, false)
+                .await);
+        sent?;
     }
     Ok(())
 }

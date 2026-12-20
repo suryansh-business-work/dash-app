@@ -895,6 +895,7 @@ pub async fn sweep(records: Records) -> Result<(), String> {
         .await
         .map_err(|e| e.message)?;
     let clock = Actor::person(credit::CLOCK);
+    let mut failed = None;
     for d in found {
         let (Ok(org), Ok(id)) = (d.get_str("orgId"), d.get_str("_id")) else {
             continue;
@@ -911,9 +912,11 @@ pub async fn sweep(records: Records) -> Result<(), String> {
             })
         }
         .await;
-        done.map_err(|e| format!("{org}: {}", e.message))?;
+        if let Err(e) = done {
+            failed = Some(format!("{org}: {}", e.message));
+        }
     }
-    Ok(())
+    failed.map_or(Ok(()), Err)
 }
 
 #[cfg(test)]

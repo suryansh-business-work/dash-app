@@ -41,10 +41,19 @@ const CARDS: Array<[string, Item[]]> = [
     { key: 'shoppersCancel', label: 'Shoppers may cancel an order that is not packed yet', kind: 'switch', when: 'pageOn' },
   ]],
   ['Paying', [
+    { key: 'onlineOn', label: 'Shoppers may pay online', kind: 'switch', help: 'At the gateway that is connected in the Integrations portal, such as Razorpay or Stripe. Connect it there first.' },
+    { key: 'onlineMinutes', label: 'Minutes an order waits for the payment', kind: 'count', help: '30 to 1440. So long its products are kept; then it is cancelled.', when: 'onlineOn' },
+    { key: 'onlineRefunds', label: 'Refunds of online payments', kind: 'choice', when: 'onlineOn', options: [
+      { value: 'ask', label: 'Through the gateway, when somebody here says so' }, { value: 'auto', label: 'Also by themselves when an order is cancelled' }, { value: 'off', label: 'By hand: only written down here' },
+    ] },
     { key: 'codFee', label: 'Charge for paying on delivery ({currency})', kind: 'amount', help: '0 for none. Also added to orders entered here.' },
     { key: 'codOn', label: 'Shoppers may pay on delivery', kind: 'switch' },
     { key: 'codMin', label: 'Pay on delivery from ({currency})', kind: 'amount', when: 'codOn' },
     { key: 'codMax', label: 'Pay on delivery up to ({currency})', kind: 'amount', help: '0 for any amount.', when: 'codOn' },
+    { key: 'codCode', label: 'Confirm the phone number first', kind: 'choice', help: 'The Communications portal sends the code.', when: 'codOn', options: [
+      { value: '', label: 'No code' }, { value: 'sms', label: 'With a code by SMS' }, { value: 'whatsapp', label: 'With a code on WhatsApp' },
+    ] },
+    { key: 'phoneCountry', label: 'Country code of phone numbers', help: 'Such as 44, for numbers typed in without one. Messages need it.' },
     { key: 'codBlocked', label: 'No pay on delivery at postal codes starting with', kind: 'lines', help: 'One per line.', when: 'codOn' },
     { key: 'payLaterOn', label: 'Shoppers may order first and pay afterwards', kind: 'switch', help: 'By a bank transfer or a payment link, say.' },
     { key: 'payNote', label: 'How to pay', kind: 'long', help: 'Shown after ordering and in the email: an account number, a payment link.', when: (f) => f.payLaterOn === true || f.giftCardsOn === true },

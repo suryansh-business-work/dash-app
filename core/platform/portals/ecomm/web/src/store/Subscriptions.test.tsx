@@ -17,7 +17,7 @@ const mine = (change: Partial<Mine> = {}): Mine => ({
   id: 's1', product: 'p1', variant: 'v1', title: 'Coffee', quantity: 2, weeks: 4, percent: 10, how: 'delivery', status: 'active', name: 'Asha Rao', phone: '98765', delivery: home.address, nextAt: '2026-12-29T10:00:00Z', lastAt: AT,
   order: 'ORD-1', runs: 1, events: [{ at: AT, kind: 'placed', text: 'ORD-1 was placed', note: '', by: '' }], createdAt: AT, offered: [2, 4], least: 1, most: 5, gone: false, price: 9, image: null, slug: 'coffee', ...change,
 });
-const answer = (items: Mine[], delivery = true) => ({ items, on: true, delivery });
+const answer = (items: Mine[], delivery = true) => ({ items, on: true, delivery, online: false });
 
 describe('subscribing on a product page', () => {
   const offer = item({ subscribe: { weeks: [2, 4], percent: 10 }, variants: [variant({ most: 5 })] });
@@ -46,6 +46,36 @@ describe('subscribing on a product page', () => {
     await gone();
     expect(api.to(SUBSCRIBE)[1]!.body).toMatchObject({ variant: 'v1', quantity: 1, weeks: 4, how: 'delivery', name: 'Asha Rao', phone: '98765', delivery: { city: 'Pune' } });
     expect(screen.queryByRole('button', { name: 'Subscribe' })).not.toBeInTheDocument();
+  });
+
+  test('who pays at the door proves the phone number first', async () => {
+    const PHONE = POST('/phone');
+    const routes = { [GET('/products/mug')]: offer, [GET('/account')]: { account: account() }, ...REVIEWS, [SUBSCRIBE]: mine(), [PHONE]: { status: 422, body: { error: 'Look again.', fields: { phone: 'Enter a whole phone number.' } } } };
+    const { api } = visit('/item/mug', routes, { ...shop, codCode: true });
+    fireEvent.click(await screen.findByRole('button', { name: 'Subscribe' }));
+    const box = await dialog();
+    click('Send me the code', box);
+    expect(await within(box).findAllByText('Enter a whole phone number.')).toHaveLength(2);
+    api.set(PHONE, { id: 'c1', status: 'verified', page: null });
+    click('Send me the code', box);
+    expect(await within(box).findByText('Number confirmed')).toBeInTheDocument();
+    expect(within(box).queryByText('Enter a whole phone number.')).not.toBeInTheDocument();
+    click('Subscribe', box);
+    await gone();
+    expect((api.to(SUBSCRIBE)[0]!.body as { key: string }).key).toBe((api.to(PHONE)[0]!.body as { key: string }).key);
+  });
+
+  test('who pays each order online pays the first one now', async () => {
+    const routes = { [GET('/products/mug')]: offer, [GET('/account')]: { account: account() }, ...REVIEWS, [SUBSCRIBE]: mine({ how: 'online' }), [POST('/orders/pay')]: { status: 409, body: { error: 'Not now.' } } };
+    const { api } = visit('/item/mug', routes, { ...shop, codOn: false, onlineOn: true });
+    fireEvent.click(await screen.findByRole('button', { name: 'Subscribe' }));
+    const box = await dialog();
+    expect(within(box).getByText(/the first order is placed now/)).toBeInTheDocument();
+    expect(within(box).getByRole('combobox', { name: /What happens then/ })).toHaveTextContent('each order is paid online');
+    click('Subscribe', box);
+    expect(await screen.findByRole('heading', { name: 'Pay order ORD-1' })).toBeInTheDocument();
+    expect(api.to(SUBSCRIBE)[0]!.body).toMatchObject({ how: 'online' });
+    expect(await screen.findByText('Not now.')).toBeInTheDocument();
   });
 
   test('for the usual price, by email only, without an address yet', async () => {

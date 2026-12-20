@@ -17,7 +17,7 @@ use crate::stock::{self, Change, Why};
 use crate::subscriptions::{self, Cycle};
 use crate::tx::{self, Save, Stored, Tx, checked, next_number, same_version};
 use crate::util::{Values, bad_field, clean, conflict, int, now_iso, opt, s, yes};
-use crate::{carts, in_tx, parcels, returns, warehouses};
+use crate::{carts, in_tx, online, parcels, returns, warehouses};
 use futures::TryStreamExt;
 use mongodb::bson::{Bson, Document, doc};
 use portal_engine::error::{ApiError, ApiResult};
@@ -668,6 +668,8 @@ async fn place_in(
     }
     let from = cycle.map_or("", |_| "From a subscription");
     d.event(tx, "placed", "Order placed", from);
+    d.pay_until = input.pay_until;
+    d.renewal = cycle.is_some_and(|c| c.due.is_some());
     if let (Some(c), true) = (&customer, d.credit_used > 0) {
         let why = credit::Why {
             kind: "used",
@@ -693,7 +695,8 @@ async fn place_in(
         values.insert("status".into(), json!("paid"));
     }
     put_figures(&mut values, &d);
-    let order = tx.create(MODULE, &values, Some(&d), true).await?;
+    d.quiet = d.pay_until.is_some() && !d.test && d.due(false) > 0;
+    let order = tx.create(MODULE, &values, Some(&d), !d.quiet).await?;
     if d.credit_used > 0 {
         let (used, way) = (d.credit_used, credit::METHOD);
         steps::record(tx, &order, "payment", used, way, "", "").await?;
@@ -704,15 +707,32 @@ async fn place_in(
     if let Some(c) = &customer {
         customers::recount(tx, c).await?;
     }
-    notices::order(tx, settings, &order, &d, &d.events).await?;
-    // What the shop orders by itself is not the cart the shopper is filling.
-    let by_hand = cycle.is_none_or(|c| c.due.is_none());
+    if !d.quiet {
+        // What the shop orders by itself is not the cart the shopper is filling.
+        welcome(tx, settings, &order, &d, !d.renewal).await?;
+    } else if !d.renewal {
+        online::start(tx, &order, &d, settings).await?;
+    } else {
+        notices::to_pay(tx, settings, &order, &d).await?;
+    }
+    Ok(order)
+}
+
+/// Tells the customer and the shop about a new order. One that is paid online is new when it is paid.
+pub async fn welcome(
+    tx: &mut Tx<'_>,
+    settings: &Settings,
+    order: &Stored,
+    d: &Detail,
+    by_hand: bool,
+) -> ApiResult<()> {
+    notices::order(tx, settings, order, d, &d.events).await?;
     if d.web && !d.test && by_hand {
-        carts::ordered(tx, s(order.values(), "email"), &order).await?;
+        carts::ordered(tx, s(order.values(), "email"), order).await?;
     }
     if d.web {
         let total = money::shown(d.total, &tx.records.currency(tx.org));
-        let subject = format!("New order {number} for {total}");
+        let subject = format!("New order {} for {total}", s(order.values(), "number"));
         let lines = vec![
             format!(
                 "{} ordered on the shop page.",
@@ -720,9 +740,9 @@ async fn place_in(
             ),
             s(order.values(), "items").to_owned(),
         ];
-        notices::team(tx, settings, subject, lines, &order).await?;
+        notices::team(tx, settings, subject, lines, order).await?;
     }
-    Ok(order)
+    Ok(())
 }
 
 /// Changes what was ordered, for an order that waits for its payment.
@@ -746,10 +766,17 @@ pub async fn change(
         }
         parcels::none_on_its_way(tx, id).await?;
         let old: Detail = before.detail()?;
+        if old.quiet {
+            let why = "The customer is paying this order at the moment. Wait, or cancel it.";
+            return Err(conflict(why));
+        }
         let mut d = work_out(tx, &input, Some(&old), &settings).await?.detail;
         (d.paid, d.refunded) = (old.paid, old.refunded);
         d.events.clone_from(&old.events);
         (d.web, d.key, d.test) = (old.web, old.key.clone(), old.test);
+        d.refunding = old.refunding;
+        // It costs something else now: a page that asks for the old amount is closed.
+        online::close(tx, id).await?;
         if d.coupon != old.coupon && !d.test {
             for (c, by) in [(&old.coupon, -1), (&d.coupon, 1)] {
                 if let Some(c) = c {
@@ -840,8 +867,8 @@ pub async fn contact(
             d.billing = Some(a.cleaned("billing")?).filter(|a| *a != Address::default());
         }
         d.event(tx, "changed", "Delivery details changed", "");
-        tx.save(MODULE, &before, &values, Some(&d), Save::Change)
-            .await
+        let how = if d.quiet { Save::Quiet } else { Save::Change };
+        tx.save(MODULE, &before, &values, Some(&d), how).await
     })
 }
 
@@ -875,7 +902,7 @@ fn actions(values: &Values, d: &Detail, settings: &Settings) -> Value {
     let may_go = due == 0 || yes(values, "payOnDelivery");
     let late = returns::too_late(values, settings);
     json!({
-        "change": status == "pending",
+        "change": status == "pending" && !d.quiet,
         "contact": open,
         "pack": matches!(status, "pending" | "paid") && may_go,
         "ship": open && may_go,
@@ -926,6 +953,9 @@ pub async fn view(records: &Records, org: &str, o: &Stored) -> ApiResult<Value> 
     out["parcel"] = all.remove(0);
     out["otherParcels"] = json!(all);
     out["shop"] = letterhead(&settings);
+    let (tries, most) = online::of_order(records, org, o.id(), &d, &settings).await?;
+    out["online"] = tries;
+    out["toOriginal"] = money::major(most);
     Ok(out)
 }
 

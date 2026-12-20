@@ -1,16 +1,17 @@
 //! An order's way from payment to delivery: payments, packing, shipping, delivery, refunds and cancelling.
 
 use super::shape::put_figures;
-use super::{Detail, MISSING, MODULE};
+use super::{Detail, MISSING, MODULE, welcome};
 use crate::in_tx;
 use crate::money::{self, Money};
 use crate::notices::{self, SHOPPER};
+use crate::own;
 use crate::parcels::{self, CallBack};
-use crate::settings::Settings;
+use crate::settings::{Refunds, Settings};
 use crate::stock::{self, Why};
 use crate::tx::{Save, Stored, Tx, next_number, same_version};
 use crate::util::{Values, bad_field, clean, conflict, int, now_iso, opt, s, yes};
-use crate::{coupons, credit, customers, referrals};
+use crate::{coupons, credit, customers, online, referrals, subscriptions};
 use futures::TryStreamExt;
 use mongodb::bson::{Bson, DateTime, Document, doc};
 use portal_engine::error::ApiResult;
@@ -81,7 +82,17 @@ pub async fn record(
     Ok(())
 }
 
-/// Saves an order after a step, counts its customer again and tells the customer.
+/// [`method`], or back the way it came through the payment gateway.
+pub fn way_back(records: &Records, org: &str, way: &str) -> ApiResult<()> {
+    if way == online::ORIGINAL {
+        Ok(())
+    } else {
+        method(records, org, way)
+    }
+}
+
+/// Saves an order after a step, counts its customer again and tells the customer. An order that waits for its online
+/// payment is new to everybody once there is money for it.
 pub async fn keep(
     tx: &mut Tx<'_>,
     before: &Stored,
@@ -89,15 +100,33 @@ pub async fn keep(
     d: &Detail,
 ) -> ApiResult<Stored> {
     put_figures(&mut values, d);
-    let saved = tx
-        .save(MODULE, before, &values, Some(d), Save::Change)
-        .await?;
+    let cancelled = s(&values, "status") == "cancelled";
+    let waits = s(&values, "status") == "pending" || cancelled;
+    let mut now = d.clone();
+    now.quiet = d.quiet && waits && d.paid <= d.credit_used;
+    let d = &now;
+    let was_quiet = before.detail::<Detail>()?.quiet;
+    let how = match (was_quiet, d.quiet) {
+        (true, true) => Save::Quiet,
+        (true, false) if !cancelled => Save::Shown,
+        _ => Save::Change,
+    };
+    let saved = tx.save(MODULE, before, &values, Some(d), how).await?;
     if let Some(c) = opt(&values, "customer") {
         customers::recount(tx, c).await?;
     }
     let known = before.detail::<Detail>()?.events.len();
     let settings = Settings::of(tx.records, tx.org).await?;
-    notices::order(tx, &settings, &saved, d, &d.events[known..]).await?;
+    match how {
+        Save::Quiet => {}
+        Save::Shown => {
+            if let Some(id) = d.subscription.as_ref().filter(|_| d.renewal) {
+                subscriptions::paid(tx, id).await?;
+            }
+            welcome(tx, &settings, &saved, d, !d.renewal).await?;
+        }
+        _ => notices::order(tx, &settings, &saved, d, &d.events[known..]).await?,
+    }
     Ok(saved)
 }
 
@@ -174,8 +203,7 @@ pub async fn pay_in(
     settings: &Settings,
 ) -> ApiResult<Stored> {
     let mut d: Detail = before.detail()?;
-    let mut values = before.values().clone();
-    let due = d.due(s(&values, "status") == "cancelled");
+    let due = d.due(s(before.values(), "status") == "cancelled");
     if due == 0 {
         return Err(conflict("Nothing is due on this order."));
     }
@@ -187,17 +215,32 @@ pub async fn pay_in(
             format!("Enter an amount up to {most}."),
         ));
     }
-    d.paid += amount;
     if input.method == credit::METHOD {
-        let customer = with_credit(&values)?;
+        let customer = with_credit(before.values())?;
         let why = credit::Why {
             kind: "used",
-            order: opt(&values, "number"),
+            order: opt(before.values(), "number"),
             note: "Used on an order",
         };
         credit::take(tx, customer, amount, &why).await?;
         d.credit_used += amount;
     }
+    // Somebody may have a page open that asks for money that is no longer due.
+    online::close(tx, before.id()).await?;
+    received(tx, before, d, amount, input, settings).await
+}
+
+/// Counts money that came in: on the order, its timeline and the log, and for what a finished order earns.
+pub async fn received(
+    tx: &mut Tx<'_>,
+    before: &Stored,
+    mut d: Detail,
+    amount: i64,
+    input: &Pay,
+    settings: &Settings,
+) -> ApiResult<Stored> {
+    let mut values = before.values().clone();
+    d.paid += amount;
     if s(&values, "status") == "pending" && d.due(false) == 0 {
         values.insert("status".into(), json!("paid"));
     }
@@ -337,7 +380,8 @@ pub async fn forward(
 pub struct Refund {
     /// Left out: everything that was paid and not given back yet.
     pub amount: Option<Money>,
-    /// A value of the organization's "Payment methods" list.
+    /// A value of the organization's "Payment methods" list for money somebody already gave back, or `original`: the
+    /// payment gateway sends it back to where an online payment came from.
     pub method: String,
     /// The refund's number at the bank or provider.
     pub reference: String,
@@ -397,9 +441,23 @@ pub async fn give_back(
         d.credit_back += amount;
     }
     let text = money_text(tx, "Gave back", amount, &input.method);
-    d.event(tx, "refund", &text, &input.note);
+    gave_back(tx, order, values, d, amount, input, &text).await
+}
+
+/// The timeline, the points and the log of money that went back.
+pub async fn gave_back(
+    tx: &mut Tx<'_>,
+    order: &Stored,
+    values: &Values,
+    d: &mut Detail,
+    amount: i64,
+    input: &Refund,
+    text: &str,
+) -> ApiResult<()> {
+    d.event(tx, "refund", text, &input.note);
     if let (Some(customer), true) = (opt(values, "customer"), d.points_earned > d.points_taken) {
-        let gone = (d.points_earned * d.refunded.min(d.total)) / d.total.max(1);
+        let back = (d.refunded - d.refunding).min(d.total);
+        let gone = (d.points_earned * back) / d.total.max(1);
         let balance = match tx.maybe(customers::MODULE, customer).await? {
             Some(c) => int(c.values(), "points"),
             None => 0,
@@ -424,6 +482,24 @@ pub async fn give_back(
     .await
 }
 
+/// Gives money back: through the gateway it came by, or as somebody already did.
+pub async fn send_back(
+    tx: &mut Tx<'_>,
+    order: &Stored,
+    values: &Values,
+    d: &mut Detail,
+    amount: Option<Money>,
+    input: &Refund,
+    returned: Option<&str>,
+) -> ApiResult<()> {
+    let amount = amount.map_or_else(|| d.refundable(&input.method), |m| m.0);
+    if input.method == online::ORIGINAL {
+        online::give_back(tx, order, d, amount, &input.note, returned).await
+    } else {
+        give_back(tx, order, values, d, amount, input).await
+    }
+}
+
 /// Records money given back to the customer.
 pub async fn refund(
     records: &Records,
@@ -432,15 +508,12 @@ pub async fn refund(
     input: &Refund,
     actor: &Actor,
 ) -> ApiResult<Stored> {
-    method(records, org, &input.method)?;
+    way_back(records, org, &input.method)?;
     in_tx!(records, org, actor, |tx| {
         let before = tx.live(MODULE, id, MISSING).await?;
         let mut d: Detail = before.detail()?;
         let values = before.values().clone();
-        let amount = input
-            .amount
-            .map_or_else(|| d.refundable(&input.method), |m| m.0);
-        give_back(tx, &before, &values, &mut d, amount, input).await?;
+        send_back(tx, &before, &values, &mut d, input.amount, input, None).await?;
         keep(tx, &before, values, &d).await
     })
 }
@@ -469,7 +542,7 @@ pub async fn cancel(
     actor: &Actor,
 ) -> ApiResult<Stored> {
     if let Some(r) = &input.refund {
-        method(records, org, &r.method)?;
+        way_back(records, org, &r.method)?;
     }
     let note = clean(&input.note, 1000, "note")?;
     let settings = Settings::of(records, org).await?;
@@ -499,6 +572,7 @@ pub async fn cancel(
                 .save(MODULE, &before, &values, Some(&d), Save::Figure)
                 .await;
         }
+        online::close(tx, id).await?;
         let number = s(&values, "number").to_owned();
         let back: Vec<stock::Change> = d
             .lines
@@ -552,11 +626,15 @@ pub async fn cancel(
             give_back(tx, &before, &values, &mut d, credit, &back).await?;
         }
         if let Some(r) = input.refund.as_ref().filter(|_| d.paid > d.refunded) {
-            let amount = r.amount.map_or_else(|| d.refundable(&r.method), |m| m.0);
-            give_back(tx, &before, &values, &mut d, amount, r).await?;
+            send_back(tx, &before, &values, &mut d, r.amount, r, None).await?;
+        } else if settings.online.refunds == Refunds::Auto {
+            online::all_back(tx, &before, &mut d).await?;
+        }
+        if let Some(id) = d.subscription.as_ref().filter(|_| d.quiet) {
+            subscriptions::unpaid(tx, id, &number, &settings).await?;
         }
         let saved = keep(tx, &before, values, &d).await?;
-        if actor.email == SHOPPER {
+        if actor.email == SHOPPER && !d.quiet {
             let subject = format!("Order {number} was cancelled by the customer");
             let mut lines = vec![s(saved.values(), "items").to_owned()];
             if d.paid > d.refunded {
@@ -575,6 +653,20 @@ async fn has_customer(tx: &mut Tx<'_>, values: &Values) -> ApiResult<bool> {
     }
 }
 
+/// Cancels an order nobody paid, as it was read before: somebody who pays in this moment keeps it.
+pub async fn not_paid(records: &Records, org: &str, o: &Stored, by: &Actor) -> ApiResult<Stored> {
+    let why = "payment-failed";
+    let offered = records.offered(org, MODULE, "cancelReason");
+    let known = offered.iter().any(|(v, _)| v == why);
+    let input = Cancel {
+        version: Some(o.view.version),
+        why: known.then(|| why.to_owned()),
+        note: "Not paid in time.".into(),
+        ..Cancel::default()
+    };
+    cancel(records, org, o.id(), &input, by).await
+}
+
 /// Cancels orders of the shop page that waited too long for their payment. Orders paid on delivery do not wait, and
 /// what was paid in part is for a person to decide. Answers how many.
 pub async fn cancel_unpaid(records: &Records, org: &str) -> ApiResult<u32> {
@@ -588,11 +680,8 @@ pub async fn cancel_unpaid(records: &Records, org: &str) -> ApiResult<u32> {
         "orgId": org, "deletedAt": Bson::Null, "detail.web": true,
         // Nothing but store credit, which goes back.
         "$expr": { "$eq": ["$detail.paid", { "$ifNull": ["$detail.creditUsed", 0_i64] }] },
-        "values.status": "pending", "values.payOnDelivery": false, "createdAt": { "$lt": before },
+        "values.status": "pending", "values.payOnDelivery": false, "detail.quiet": { "$ne": true }, "createdAt": { "$lt": before },
     };
-    let why = "payment-failed";
-    let offered = records.offered(org, MODULE, "cancelReason");
-    let known = offered.iter().any(|(v, _)| v == why);
     let late: Vec<Document> = records
         .coll(MODULE)
         .find(waiting)
@@ -602,14 +691,7 @@ pub async fn cancel_unpaid(records: &Records, org: &str) -> ApiResult<u32> {
         .await?;
     let mut done = 0;
     for o in late.into_iter().map(Stored::new) {
-        let input = Cancel {
-            // Somebody who pays in this moment keeps the order.
-            version: Some(o.view.version),
-            why: known.then(|| why.to_owned()),
-            note: "Not paid in time.".into(),
-            ..Cancel::default()
-        };
-        match cancel(records, org, o.id(), &input, &Actor::person(credit::CLOCK)).await {
+        match not_paid(records, org, &o, &Actor::person(credit::CLOCK)).await {
             Ok(_) => done += 1,
             Err(e) if e.status.is_server_error() => return Err(e),
             Err(_) => {}
@@ -620,11 +702,8 @@ pub async fn cancel_unpaid(records: &Records, org: &str) -> ApiResult<u32> {
 
 /// [`cancel_unpaid`] for every organization, on a clock.
 pub async fn sweep(records: Records) -> Result<(), String> {
-    let mut failed = None;
-    for org in portal_engine::schedule::orgs(&records).await? {
-        if let Err(e) = cancel_unpaid(&records, &org).await {
-            failed = Some(format!("{org}: {}", e.message));
-        }
-    }
-    failed.map_or(Ok(()), Err)
+    own::every_shop(&records, |r, org| {
+        Box::pin(async move { cancel_unpaid(r, org).await.map(drop) })
+    })
+    .await
 }

@@ -3,8 +3,9 @@ import { FormDialog, FormSelect, FormText, rules, useSchemaForm, y } from '@dash
 import { NO_ADDRESS, type Address, type TimelineEvent } from './api.ts';
 import { COUNT, count } from './checks.ts';
 import { addressSchema, FormAddress, Row } from './common.tsx';
+import type { ReactNode } from 'react';
 
-export type How = 'delivery' | 'remind';
+export type How = 'delivery' | 'online' | 'remind';
 /** Something a shopper gets again every few weeks. */
 export type Subscription = {
   id: string; product: string; variant: string; title: string; quantity: number; weeks: number;
@@ -15,13 +16,15 @@ export type Subscription = {
 };
 
 export const everyWeeks = (weeks: number): string => (weeks === 1 ? 'Every week' : `Every ${weeks} weeks`);
-export const HOW: Record<How, string> = { delivery: 'The shop orders it, paid on arrival', remind: 'An email says when it is time to order' };
+export const HOW: Record<How, string> = { delivery: 'The shop orders it, paid on arrival', online: 'The shop orders it, and each order is paid online', remind: 'An email says when it is time to order' };
 
 export type Choices = {
   /** How often it can come. */
   weeks: readonly number[]; least: number; most: number;
   /** The shop can order by itself: it takes money at the door. */
   delivery: boolean;
+  /** It takes money at its gateway. */
+  online: boolean;
 };
 export type SubscriptionValues = { name: string; quantity: number; weeks: number; how: How; phone: string; delivery: Address };
 
@@ -35,15 +38,18 @@ const schemaOf = ({ least, most }: Choices) => y.object({
 });
 
 /** How many, how often, how and where: for a new subscription or one that is changed. */
-export function SubscriptionDialog({ title, description, submitLabel, choices, start, naming, onSubmit, onClose }: Readonly<{
+export function SubscriptionDialog({ title, description, submitLabel, choices, start, naming, prove, onSubmit, onClose }: Readonly<{
   title: string; description?: string; submitLabel: string; choices: Choices;
   start: Pick<Subscription, 'name' | 'quantity' | 'phone' | 'delivery'> & Partial<Pick<Subscription, 'weeks' | 'how'>>;
   /** Also asks who it is for. */
-  naming?: boolean; onSubmit: (values: SubscriptionValues) => Promise<unknown>; onClose: () => void;
+  naming?: boolean;
+  /** What proves a number that is new here for paying at the door; `wrong` says at the field why it cannot. */
+  prove?: (phone: string, wrong: (message: string) => void) => ReactNode;
+  onSubmit: (values: SubscriptionValues) => Promise<unknown>; onClose: () => void;
 }>) {
   // What was agreed stays possible, also when the shop offers something else now.
   const weeks = [...new Set([start.weeks ?? choices.weeks[0]!, ...choices.weeks])].sort((a, b) => a - b);
-  const ways = (Object.keys(HOW) as How[]).filter((how) => how === 'remind' || choices.delivery);
+  const ways = (Object.keys(HOW) as How[]).filter((how) => how === 'remind' || choices[how]);
   const form = useSchemaForm(schemaOf(choices), {
     defaultValues: {
       name: start.name, quantity: String(start.quantity), weeks: String(start.weeks ?? weeks[0]), how: ways.find((w) => w === start.how) ?? ways[0]!, phone: start.phone,
@@ -54,6 +60,8 @@ export function SubscriptionDialog({ title, description, submitLabel, choices, s
       onClose();
     },
   });
+  const [how, phone] = form.watch(['how', 'phone']);
+  const wrong = (message: string) => (message ? form.setError('phone', { type: 'server', message }) : form.clearErrors('phone'));
   return (
     <FormDialog title={title} description={description} submitLabel={submitLabel} form={form} onClose={onClose}>
       <Row>
@@ -65,6 +73,7 @@ export function SubscriptionDialog({ title, description, submitLabel, choices, s
         {naming && <FormText name="name" label="Contact name" size="small" required autoComplete="name" />}
         <FormText name="phone" label="Contact phone" size="small" required autoComplete="tel" />
       </Row>
+      {how === 'delivery' && (start.how !== how || start.phone !== phone) && prove?.(phone, wrong)}
       <FormAddress name="delivery" group="Delivery address" />
     </FormDialog>
   );

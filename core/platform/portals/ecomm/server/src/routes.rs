@@ -14,6 +14,7 @@ use crate::customers;
 use crate::dashboard::{self, Query as DashboardQuery};
 use crate::giftcards;
 use crate::menus;
+use crate::online;
 use crate::orders::{self, steps};
 use crate::own::Find;
 use crate::parcels::{self, Act, back, desk, packs::At};
@@ -122,6 +123,10 @@ pub fn router() -> Router<AppState> {
         )
         .route("/o/{org}/shop/shipping", get(needs))
         .route("/o/{org}/shop/shipping/{what}", post(many_orders))
+        .route("/o/{org}/shop/online", get(online_payments))
+        .route("/o/{org}/shop/online/{id}", get(online_payment))
+        .route("/o/{org}/shop/online/{id}/check", post(check_online))
+        .route("/o/{org}/shop/online/{id}/retry", post(retry_online))
         .route("/o/{org}/shop/cod", get(cod_ledger))
         .route("/o/{org}/shop/cod/payouts", get(payouts).post(add_payout))
         .route("/o/{org}/shop/returns", post(open_return))
@@ -1226,6 +1231,34 @@ async fn suggest_postcodes(
     Ok(Json(
         postcodes::suggest(&w.records, &org, &read(body)?, &w.actor.email).await?,
     ))
+}
+
+async fn online_payments(
+    State(st): State<AppState>,
+    Path(org): Path<String>,
+    Query(q): Query<Find>,
+    h: HeaderMap,
+) -> Answer {
+    let w = Staff::of(&st, &h, &org).await?;
+    Ok(Json(online::list(&w.records, &org, &q).await?))
+}
+
+async fn online_payment(State(st): State<AppState>, Path((org, id)): One, h: HeaderMap) -> Answer {
+    let w = Staff::of(&st, &h, &org).await?;
+    Ok(Json(online::view(&w.records, &org, &id).await?))
+}
+
+async fn check_online(State(st): State<AppState>, Path((org, id)): One, h: HeaderMap) -> Answer {
+    let w = Staff::of(&st, &h, &org).await?;
+    Ok(Json(
+        online::ask_again(&w.records, &org, &id, &w.actor).await?,
+    ))
+}
+
+async fn retry_online(State(st): State<AppState>, Path((org, id)): One, h: HeaderMap) -> Answer {
+    let w = Staff::of(&st, &h, &org).await?;
+    w.must_manage("give money back")?;
+    Ok(Json(online::retry(&w.records, &org, &id, &w.actor).await?))
 }
 
 async fn clear_tests(State(st): State<AppState>, Path(org): Path<String>, h: HeaderMap) -> Answer {

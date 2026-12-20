@@ -134,6 +134,10 @@ fi
 if ! grep -q '^HR_SEAL_KEY=' platform/hr.env; then
   printf 'HR_SEAL_KEY=%s\n' "$(openssl rand -base64 32)" >> platform/hr.env
 fi
+# Admin seals the identity documents people send. Losing this key makes their numbers and files unreadable.
+if ! grep -q '^ADMIN_SEAL_KEY=' platform/admin.env; then
+  printf 'ADMIN_SEAL_KEY=%s\n' "$(openssl rand -base64 32)" >> platform/admin.env
+fi
 # Finance seals the account numbers it pays into the same way, under its own key.
 if ! grep -q '^FINANCE_SEAL_KEY=' platform/finance.env; then
   printf 'FINANCE_SEAL_KEY=%s\n' "$(openssl rand -base64 32)" >> platform/finance.env

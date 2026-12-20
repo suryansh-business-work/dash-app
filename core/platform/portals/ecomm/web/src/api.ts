@@ -68,8 +68,23 @@ export type Order = Figures & {
   /** The subscription it was ordered for. */
   subscription: string | null;
   payments: PortalRecord[]; returns: PortalRecord[]; shop: Shop; parcel: Parcel;
+  /** Its online payments and refunds, the most the gateway can send back at once, and what is on its way back. */
+  online: Try[]; toOriginal: number; refunding: number;
+  /** Until when it waits to be paid online; nobody heard of the order yet. */
+  waitsUntil: string | null;
   /** The others of an order whose products lie in several warehouses. */
   otherParcels: Parcel[];
+};
+/** One page to pay on at the gateway, or one refund through it. */
+export type Try = {
+  id: string; kind: 'payment' | 'refund'; order: string; orderNumber: string; name: string; email: string; amount: number; currency: string; status: string; provider: string;
+  /** Their numbers at the gateway. */
+  payment: string | null; refund: string | null;
+  method: string; error: string;
+  /** What of a payment went back. */
+  back: number; return: string | null; events: TimelineEvent[]; createdAt: string; updatedAt: string; endsAt: string | null;
+  /** The gateway has not said its last word; a refund it did not make can be sent once more. */
+  canAsk: boolean; canRetry: boolean;
 };
 export const parcelsOf = (order: Order): Parcel[] => [order.parcel, ...order.otherParcels];
 
@@ -102,6 +117,8 @@ export type Return = {
   record: PortalRecord; lines: ReturnLine[]; events: TimelineEvent[]; worth: number;
   /** The customer wants store credit instead of the money. */
   toCredit: boolean;
+  /** The gateway can send the money back. */
+  toOriginal: boolean;
   /** The courier that fetches the goods from the customer; `from`: where, while one can be booked. */
   parcel: Omit<Parcel, 'lines' | 'n' | 'warehouse'> & { from: Address | null; warehouse: string | null };
   actions: Record<'approve' | 'reject' | 'receive' | 'refund' | 'close', boolean>;
@@ -212,6 +229,8 @@ export type Settings = {
   pageOn: boolean; tagline: string; announcement: string; whatsapp: string; socialLinks: string[]; codOn: boolean; codFee: number; codMin: number; codMax: number;
   codBlocked: string[]; payLaterOn: boolean; payNote: string; holdDays: number; shoppersCancel: boolean; reviewsOn: boolean; stockAlertsOn: boolean;
   customerEmails: boolean; teamEmail: string;
+  /** Paying at the gateway; how refunds go back through it; the code for paying at the door, and the country of phone numbers without one. */
+  onlineOn: boolean; onlineMinutes: number; onlineRefunds: 'off' | 'ask' | 'auto'; codCode: '' | 'sms' | 'whatsapp'; phoneCountry: string;
   testOn: boolean; postcodesOnly: boolean; accountsOn: boolean; guestCheckout: boolean; creditOn: boolean; creditDays: number;
   giftCardsOn: boolean; giftAmounts: number[]; giftMin: number; giftMax: number; giftDays: number; giftMost: number;
   referralsOn: boolean; referralReward: 'credit' | 'coupon'; referralAmount: number; referralCoupon: string; referralFriendCoupon: string; referralMinOrder: number; referralMessage: string;

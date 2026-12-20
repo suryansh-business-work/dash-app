@@ -8,6 +8,7 @@ mod catalogue;
 pub mod checkout;
 pub mod head;
 mod mine;
+mod pay;
 pub mod sections;
 
 use crate::notices::{SHOPPER, shop_name};
@@ -67,6 +68,11 @@ pub fn router() -> Router<AppState> {
         .route("/public/shop/{org}/orders", post(checkout::place))
         .route("/public/shop/{org}/orders/find", post(mine::find))
         .route("/public/shop/{org}/orders/cancel", post(mine::cancel))
+        .route("/public/shop/{org}/orders/pay", post(pay::start))
+        .route("/public/shop/{org}/orders/pay/state", post(pay::state))
+        .route("/public/shop/{org}/orders/pay/stop", post(pay::stop))
+        .route("/public/shop/{org}/phone", post(pay::phone))
+        .route("/public/shop/{org}/phone/state", post(pay::phone_state))
         .route("/public/shop/{org}/orders/invoice", post(mine::invoice))
         .route("/public/shop/{org}/orders/photo", post(mine::photo))
         .route("/public/shop/{org}/orders/return", post(mine::send_back))
@@ -231,7 +237,7 @@ async fn facts(State(st): State<AppState>, Path(org): Path<String>, h: HeaderMap
             .collect()
     };
     let p = &settings.page;
-    Ok(Json(json!({
+    let mut out = json!({
         "name": shop_name(records, &org, &settings).await?,
         "logo": logo.then(|| format!("/api/public/shop/{org}/logo")),
         "open": settings.open, "currency": records.currency(&org),
@@ -253,7 +259,10 @@ async fn facts(State(st): State<AppState>, Path(org): Path<String>, h: HeaderMap
         "referralsOn": settings.referrals.on,
         "subscriptionsOn": settings.subscriptions.on && !p.test,
         "testOn": p.test, "dealsOn": cheaper.is_some(), "links": menus::shown(records, &org).await?, "occasion": occasion(records, &org).await?,
-    })))
+    });
+    out["onlineOn"] = json!(settings.online.on && !p.test);
+    out["codCode"] = json!(!settings.online.code.is_empty());
+    Ok(Json(out))
 }
 
 /// How the shop dresses up today: the first occasion whose days it is.

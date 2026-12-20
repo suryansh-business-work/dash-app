@@ -66,6 +66,10 @@ pub enum Save {
     Figure,
     /// A figure others want to hear about (a product ran out): an event, no new version.
     Told,
+    /// Someone changed it while nobody else knows it yet: a new version, no event.
+    Quiet,
+    /// From now on others know it: a new version, and the event of something new.
+    Shown,
 }
 
 /// What became of one run.
@@ -394,7 +398,7 @@ impl<'a> Tx<'a> {
         if let Some(d) = detail {
             set.insert("detail", to_bson(d)?);
         }
-        if how == Save::Change {
+        if !matches!(how, Save::Figure | Save::Told) {
             set.insert("updatedAt", DateTime::now());
             set.insert("updatedBy", &self.actor.email);
             set.insert("version", before.view.version + 1);
@@ -403,8 +407,14 @@ impl<'a> Tx<'a> {
         let mut after = before.doc.clone();
         after.extend(set);
         let stored = Stored::new(after);
-        if how != Save::Figure {
-            let event = self.event(module, "updated", &stored.view, &changed);
+        if !matches!(how, Save::Figure | Save::Quiet) {
+            let (action, changed) = if how == Save::Shown {
+                let all = values.iter().filter(|(_, v)| !v.is_null());
+                ("created", all.map(|(k, _)| k.clone()).collect())
+            } else {
+                ("updated", changed)
+            };
+            let event = self.event(module, action, &stored.view, &changed);
             self.tell(event).await?;
         }
         Ok(stored)

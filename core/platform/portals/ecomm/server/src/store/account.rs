@@ -478,6 +478,9 @@ pub async fn subscribe(
 struct ChangeForm {
     id: String,
     change: subscriptions::Change,
+    /// What a new phone number was proven with.
+    #[serde(default)]
+    key: String,
 }
 
 pub async fn change_subscription(
@@ -491,6 +494,6 @@ pub async fn change_subscription(
     let by = shopper();
     let r = &st.records;
     Ok(Json(
-        subscriptions::change(r, &org, Some(&who), &f.id, &f.change, &by).await?,
+        subscriptions::change(r, &org, Some((&who, &f.key)), &f.id, &f.change, &by).await?,
     ))
 }

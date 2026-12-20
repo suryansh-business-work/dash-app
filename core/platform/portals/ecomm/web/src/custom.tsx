@@ -4,6 +4,7 @@ import { CouponsPage } from './CouponsPage.tsx';
 import { CustomersPage } from './CustomersPage.tsx';
 import { Dashboard } from './Dashboard.tsx';
 import { LoyaltyPage } from './LoyaltyPage.tsx';
+import { OnlinePage } from './online/OnlinePage.tsx';
 import { OrdersPage } from './orders/OrdersPage.tsx';
 import { ShopPage } from './page/ShopPage.tsx';
 import { PagesPage } from './PagesPage.tsx';
@@ -29,6 +30,7 @@ export const custom: CustomSections = {
   orders: OrdersPage,
   shipping: ShippingPage,
   cod: CodPage,
+  online: OnlinePage,
   returns: ReturnsPage,
   customers: CustomersPage,
   loyalty: LoyaltyPage,

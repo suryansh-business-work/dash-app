@@ -13,7 +13,7 @@ import { useState } from 'react';
 import { isCount, photosOf, text, type Return } from '../api.ts';
 import { fitted, linesAt } from '../checks.ts';
 import { AskDialog, ChoiceChip, Facts, Missing, Photo, RecordLink, Timeline, useSection, useShop, type Ask } from '../common.tsx';
-import { useMoneyAsks } from '../orders/OrderDialogs.tsx';
+import { refunded, useMoneyAsks } from '../orders/OrderDialogs.tsx';
 import { ParcelCard } from '../orders/ParcelCard.tsx';
 import { BACK_LABELS } from '../parcel.tsx';
 import { useMethods } from '../programs/Answers.tsx';
@@ -79,8 +79,8 @@ const SIMPLE = {
 
 function StepDialog({ step, data, onSaved, onClose }: DialogProps & Readonly<{ step: Step }>) {
   const { api } = useShop();
-  const asks = useMoneyAsks(true);
-  const { first } = useMethods(false);
+  const asks = useMoneyAsks(true, data.toOriginal);
+  const { first } = useMethods(false, data.toOriginal);
   const post = async (path: string, body: Record<string, unknown>, done: string) => {
     onSaved(await request<Return>(`${api}/returns/${data.record.id}/${path}`, { method: 'POST', body }));
     notifySuccess(done);
@@ -88,9 +88,9 @@ function StepDialog({ step, data, onSaved, onClose }: DialogProps & Readonly<{ s
   if (step === 'receive') return <Receive data={data} onSaved={onSaved} onClose={onClose} />;
   if (step === 'refund') {
     return (
-      <AskDialog title="Refund the return" submitLabel="Write down the refund" danger asks={asks} start={{ amount: String(data.worth), method: data.toCredit ? 'store-credit' : first }} onClose={onClose}
-        description={`The customer paid ${formatMoney(data.worth)} for these pieces. This writes the refund down; send the money itself with your bank or provider.${data.toCredit ? ' The customer asked for store credit.' : ''}`}
-        onSubmit={(values) => post('refund', values, 'The refund was written down.')} />
+      <AskDialog title="Refund the return" submitLabel={data.toOriginal ? 'Give it back' : 'Write down the refund'} danger asks={asks} start={{ amount: String(data.worth), method: data.toCredit ? 'store-credit' : first }} onClose={onClose}
+        description={`The customer paid ${formatMoney(data.worth)} for these pieces. ${data.toOriginal ? 'The gateway can send it back to where it came from. Any other way only writes the refund down.' : 'This writes the refund down; send the money itself with your bank or provider.'}${data.toCredit ? ' The customer asked for store credit.' : ''}`}
+        onSubmit={(values) => post('refund', values, refunded(values.method))} />
     );
   }
   const { status, title, done, danger } = SIMPLE[step];

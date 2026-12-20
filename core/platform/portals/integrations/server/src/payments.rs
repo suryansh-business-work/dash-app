@@ -1,7 +1,10 @@
 //! Money through a gateway. Finance asks with a `finance.payment-requests.created` event for a refund, a payout or the
 //! check of a bank account; what becomes of it, and what the gateway posts about payments, goes out as
 //! `integrations.payments.updated`, `.refunds.updated`, `.payouts.updated`, `.account-checks.updated` and
-//! `.settlements.created`. Any portal may ask what one payment is now (`kind: status`).
+//! `.settlements.created`. Any portal may ask what one payment is now (`kind: status`), open a page of the gateway to be
+//! paid on (`checkout`, told as `integrations.checkouts.updated`), close it again (`checkout-end`), and refund what was
+//! paid on a page of its own. Who paid is told with the request of that page as the source, so nobody has to believe
+//! what the payer's browser says.
 //!
 //! A request is sent once, however often it is asked for: its claim is turned from "new" to "sent" before the gateway
 //! is called, and only that turn calls it. When the answer gets lost the gateway is asked what it knows, by our own
@@ -12,13 +15,13 @@
 
 use crate::calls::logged;
 use crate::dispatch::{self, now_iso, pick, pick_named};
-use crate::gateway::{self, Account, At, Fail, Kind, News, Order, Sent, Settlement};
+use crate::gateway::{self, Account, At, Fail, Kind, News, Order, Page, Sent, Settlement};
 use crate::http::truncate;
 use crate::inbound::queue;
 use crate::oauth::value_str;
 use crate::store::{self, Conn, Status};
 use crate::webhooks::{expires, expiry};
-use crate::{Integrations, providers};
+use crate::{Integrations, codes, providers};
 use futures::TryStreamExt;
 use mongodb::bson::{DateTime, Document, doc};
 use mongodb::options::ReturnDocument;
@@ -37,7 +40,7 @@ pub const ANSWER: &str = "integrations.payment-answers.created";
 pub const SETTLED: &str = "integrations.settlements.created";
 /// The key Finance seals an account with and this portal opens it with.
 pub const TRANSIT: &str = "PAYOUT_TRANSIT_KEY";
-/// The portal that moves the organization's money; no other one is listened to for that.
+/// The portal that moves the organization's money; another one may only give back what was paid on its own page.
 const MONEY_PORTAL: &str = "finance";
 
 /// One document per request: what was asked, and how far it is.
@@ -149,12 +152,27 @@ async fn claim_of(db: &Database, org: &str, n: &News) -> Result<Option<Document>
     claims(db).find_one(by).await.map_err(|e| e.to_string())
 }
 
-/// How long until the gateway is asked again: often at first, once a day after a week.
+/// The page a payment was made on: by our number in its notes, by the gateway's order, or known from before.
+async fn page_of(db: &Database, org: &str, n: &News) -> Result<Option<Document>, String> {
+    let mut ways = vec![doc! { "payment": &n.id }];
+    if !n.request.is_empty() {
+        ways.push(doc! { "_id": &n.request });
+    }
+    if !n.order.is_empty() {
+        ways.push(doc! { "providerOrder": &n.order });
+    }
+    let by = doc! { "org": org, "kind": Kind::Checkout.id(), "$or": ways };
+    claims(db).find_one(by).await.map_err(|e| e.to_string())
+}
+
+/// How long until the gateway is asked again: often at first, once a day after a week. Somebody who pays waits for it.
 fn again(claim: &Document) -> DateTime {
     let since = claim
         .get_datetime("triedAt")
         .map_or(0, |t| gateway::now() - t.timestamp_millis());
+    let waits = text(claim, "kind") == Kind::Checkout.id();
     in_ms(match since / MINUTE {
+        ..60 if waits => MINUTE,
         ..60 => 5 * MINUTE,
         60..1440 => 60 * MINUTE,
         1440..10_080 => 360 * MINUTE,
@@ -170,13 +188,19 @@ async fn mark(records: &Records, claim: &Document, n: &News) -> Result<(), Strin
         ("providerId", &n.id),
         ("bankReference", &n.bank_reference),
         ("registeredName", &n.name),
+        ("providerOrder", &n.order),
+        ("url", &n.url),
+        ("payment", &n.payment),
     ] {
         if !value.is_empty() {
             set.insert(key, value);
         }
     }
+    if n.until > 0 {
+        set.insert("until", n.until);
+    }
     let change = if n.kind.ended(n.status) {
-        doc! { "$set": set, "$unset": { "nextAt": "", "account": "" } }
+        doc! { "$set": set, "$unset": { "nextAt": "", "account": "", "page": "" } }
     } else {
         set.insert("nextAt", again(claim));
         doc! { "$set": set }
@@ -207,6 +231,7 @@ async fn delivery(records: &Records, claim: &Document, n: &News) -> Result<(), S
     let mut v = old.as_ref().map(|r| r.values.clone()).unwrap_or_default();
     let what = match n.kind {
         Kind::Payment => "Payment",
+        Kind::Checkout => "Checkout page",
         Kind::Refund => "Refund",
         Kind::Payout => "Payout",
         Kind::Check => "Account check",
@@ -274,12 +299,32 @@ async fn take(
     if !newest(db, &state, org, &n).await? {
         return Ok(false);
     }
-    let source = claim.map(|c| text(c, "source"));
+    let page = if n.kind == Kind::Payment {
+        page_of(db, org, &n).await?
+    } else {
+        None
+    };
+    if let Some(p) = &page {
+        n.reference = text(p, "reference");
+    }
+    let source = claim.or(page.as_ref()).map(|c| text(c, "source"));
     tell(records, org, provider, key, source.as_deref(), &n).await?;
     if let Some(c) = claim {
         mark(records, c, &n).await?;
     }
+    if let Some(p) = page.filter(|_| n.status == "captured") {
+        mark(records, &p, &paid_on(&p, &n.id)).await?;
+    }
     Ok(true)
+}
+
+/// A page that was paid; the news of its payment tells the portals.
+fn paid_on(page: &Document, payment: &str) -> News {
+    News {
+        id: text(page, "providerId"),
+        payment: payment.to_owned(),
+        ..base(page, Kind::Checkout, "paid")
+    }
 }
 
 /* -------------------------------- what is posted ------------------------------ */
@@ -361,7 +406,7 @@ async fn connection(
     payment: &str,
 ) -> Result<Conn, String> {
     let slot = match kind {
-        Kind::Payment | Kind::Refund => "payments",
+        Kind::Payment | Kind::Checkout | Kind::Refund => "payments",
         Kind::Payout | Kind::Check => "payouts",
     };
     let via = if payment.is_empty() {
@@ -408,13 +453,40 @@ fn claim(ev: &Envelope, kind: Kind, v: &Values, source: &str) -> Result<Document
         "currency": s(v, "currency").to_uppercase(), "purpose": s(v, "purpose"), "last4": s(v, "last4").chars().take(4).collect::<String>(), "source": source,
         "state": "new", "createdAt": store::now(), "nextAt": in_ms(2 * MINUTE),
     };
-    if kind != Kind::Refund {
-        d.insert("account", s(v, "account"));
+    match kind {
+        Kind::Payout | Kind::Check => drop(d.insert("account", s(v, "account"))),
+        Kind::Checkout => {
+            let until = DateTime::parse_rfc3339_str(s(v, "expiresAt"));
+            let page = Page {
+                title: truncate(&s(v, "title"), 200),
+                name: truncate(&s(v, "name"), 100),
+                email: s(v, "email"),
+                phone: s(v, "phone"),
+                back: s(v, "returnUrl"),
+                until: until.map_or(0, DateTime::timestamp_millis),
+            };
+            d.insert("page", serde_json::to_string(&page).unwrap_or_default());
+        }
+        Kind::Payment | Kind::Refund => {}
     }
     Ok(d)
 }
 
-/// A request from Finance. The same one again is answered with what is known of it.
+/// May this portal ask for that? Finance for all of it, another one for pages to be paid on, and for refunds of what was
+/// paid there.
+async fn may(db: &Database, ev: &Envelope, kind: Kind, payment: &str) -> Result<bool, String> {
+    if ev.source == MONEY_PORTAL || kind == Kind::Checkout {
+        return Ok(true);
+    }
+    if kind != Kind::Refund || payment.is_empty() {
+        return Ok(false);
+    }
+    let own = doc! { "org": &ev.org_id, "kind": Kind::Checkout.id(), "portal": &ev.source, "payment": payment };
+    let found = claims(db).find_one(own).await;
+    Ok(found.map_err(|e| e.to_string())?.is_some())
+}
+
+/// A request for money. The same one again is answered with what is known of it.
 async fn on_money(
     ext: &Integrations,
     records: &Records,
@@ -423,7 +495,7 @@ async fn on_money(
     v: &Values,
     source: &str,
 ) -> Result<(), String> {
-    if ev.source != MONEY_PORTAL {
+    if !may(&records.db, ev, kind, &s(v, "paymentId")).await? {
         return Err(format!("{} may not move money", ev.source));
     }
     let fresh = claim(ev, kind, v, source)?;
@@ -431,12 +503,88 @@ async fn on_money(
     match claims(&records.db).insert_one(&fresh).await {
         Ok(_) => run(ext, records, &fresh, dispatch::age_ms(ev)).await,
         Err(e) if store::duplicate(&e) => {
-            let d = claims(&records.db).find_one(doc! { "_id": &id }).await;
-            let d = d.map_err(|e| e.to_string())?.ok_or("the request is gone")?;
+            let d = known(records, &id).await?.ok_or("the request is gone")?;
+            if kind == Kind::Checkout && open(&d) {
+                // Somebody came back from the page: the gateway says whether they paid.
+                if let Err(e) = follow(ext, records, &d, 0).await {
+                    tracing::warn!(org = %text(&d, "org"), error = %e, "asking about a page failed");
+                }
+            }
+            let d = known(records, &id).await?.ok_or("the request is gone")?;
             repeat(records, &d).await
         }
         Err(e) => Err(e.to_string()),
     }
+}
+
+async fn known(records: &Records, id: &str) -> Result<Option<Document>, String> {
+    let d = claims(&records.db).find_one(doc! { "_id": id }).await;
+    d.map_err(|e| e.to_string())
+}
+
+/// Was it sent, and may still change?
+fn open(d: &Document) -> bool {
+    matches!(text(d, "status").as_str(), "open" | "processing")
+}
+
+/// Closes a page nobody should pay on any more. The wish is kept with the request: a page that is being opened right now
+/// is closed as soon as it is there, and one the gateway could not close is tried again.
+async fn on_close(
+    ext: &Integrations,
+    records: &Records,
+    ev: &Envelope,
+    v: &Values,
+    source: &str,
+) -> Result<(), String> {
+    let id = text(&claim(ev, Kind::Checkout, v, source)?, "_id");
+    let all = claims(&records.db);
+    let wish = doc! { "$set": { "closeAt": DateTime::from_millis(0) } };
+    let first = doc! { "_id": &id, "closeAt": { "$exists": false } };
+    let put = all.update_one(first, wish).await;
+    put.map_err(|e| e.to_string())?;
+    // Not sent yet: it never is.
+    let never = doc! { "$set": { "state": "sent", "status": "ended" }, "$unset": { "nextAt": "", "page": "" } };
+    let new = all.find_one_and_update(doc! { "_id": &id, "state": "new" }, never);
+    if let Some(d) = new.await.map_err(|e| e.to_string())? {
+        return lost(
+            records,
+            &d,
+            &own(&d, Kind::Checkout, "ended", String::new()),
+        )
+        .await;
+    }
+    close_wanted(ext, records, &id).await
+}
+
+/// Closes a page that is there and that somebody wants closed. Only the one who takes the wish asks the gateway.
+async fn close_wanted(ext: &Integrations, records: &Records, id: &str) -> Result<(), String> {
+    let open = doc! { "_id": id, "status": { "$in": ["open", "processing"] }, "closeAt": { "$lte": DateTime::now() } };
+    let taken = claims(&records.db)
+        .find_one_and_update(open, doc! { "$set": { "closeAt": in_ms(MINUTE) } })
+        .await
+        .map_err(|e| e.to_string())?;
+    match taken {
+        Some(d) => shut(ext, records, &d, 0).await,
+        None => Ok(()),
+    }
+}
+
+/// Asks the gateway to close a page. One that was paid in this moment is told as paid.
+async fn shut(ext: &Integrations, records: &Records, d: &Document, age: i64) -> Result<(), String> {
+    let (conn, g) = its_gateway(ext, records, d).await?;
+    let page = text(d, "providerId");
+    if !page.is_empty() {
+        let at = At {
+            ctx: &ext.ctx,
+            conn: &conn,
+        };
+        if let Ok(n) = logged(records, &conn, "close", g.close(at, &page)).await
+            && n.status != "paid"
+        {
+            return settle(records, d, n).await;
+        }
+    }
+    follow(ext, records, d, age).await
 }
 
 /// Tells once more how a request stands.
@@ -456,6 +604,8 @@ async fn repeat(records: &Records, d: &Document) -> Result<(), String> {
         error: text(d, "error"),
         bank_reference: text(d, "bankReference"),
         name: text(d, "registeredName"),
+        url: text(d, "url"),
+        until: d.get_i64("until").unwrap_or(0),
         unsent: d.get_bool("unsent").unwrap_or(false),
         at: at.unwrap_or_else(gateway::now),
         ..base(d, kind, word(&status))
@@ -476,7 +626,8 @@ async fn repeat(records: &Records, d: &Document) -> Result<(), String> {
 /// A status read back from a claim.
 fn word(status: &str) -> &'static str {
     [
-        "refunded", "paid", "verified", "failed", "reversed", "captured",
+        "refunded", "paid", "verified", "failed", "reversed", "captured", "open", "expired",
+        "ended",
     ]
     .into_iter()
     .find(|w| *w == status)
@@ -519,15 +670,17 @@ fn order(ext: &Integrations, d: &Document, open: bool) -> Result<Order, String> 
         currency: text(d, "currency"),
         purpose: text(d, "purpose"),
         account,
+        page: serde_json::from_str(&text(d, "page")).unwrap_or_default(),
     })
 }
 
 /// What is missing before a gateway can be asked.
 fn complete(kind: Kind, o: &Order) -> Result<(), String> {
     let why = match kind {
-        Kind::Refund | Kind::Payout if o.amount <= 0 || o.currency.len() != 3 => {
+        Kind::Checkout | Kind::Refund | Kind::Payout if o.amount <= 0 || o.currency.len() != 3 => {
             "The amount or its currency is missing."
         }
+        Kind::Checkout if o.page.back.is_empty() => "The page to go back to is missing.",
         Kind::Refund if o.payment.is_empty() => "The gateway's id of the payment is missing.",
         Kind::Payout | Kind::Check if o.account.number.is_empty() && o.account.upi.is_empty() => {
             "The bank account to send to is missing."
@@ -547,6 +700,7 @@ async fn run(ext: &Integrations, records: &Records, d: &Document, age: i64) -> R
         }
         let o = order(ext, d, true)?;
         complete(kind, &o)?;
+        codes::way_back(&o.page.back)?;
         let who = (text(d, "portal"), text(d, "name"));
         let conn = connection(ext, records, (&org, &who.0, &who.1), kind, &o.payment).await?;
         let g = gateway::of(&conn.provider.id).ok_or("This provider moves no money.")?;
@@ -555,7 +709,7 @@ async fn run(ext: &Integrations, records: &Records, d: &Document, age: i64) -> R
     let ready = ready.await;
     let mut set = doc! { "state": "sent", "triedAt": DateTime::now(), "nextAt": in_ms(5 * MINUTE) };
     if let Ok((o, conn, _)) = &ready {
-        if kind != Kind::Refund {
+        if matches!(kind, Kind::Payout | Kind::Check) {
             set.insert("last4", o.account.last4());
         }
         set.extend(doc! { "connection": &conn.id, "connectionName": &conn.name, "provider": &conn.provider.id,
@@ -564,7 +718,7 @@ async fn run(ext: &Integrations, records: &Records, d: &Document, age: i64) -> R
     let mine = claims(&records.db)
         .find_one_and_update(
             doc! { "_id": &id, "state": "new" },
-            doc! { "$set": set, "$unset": { "account": "" } },
+            doc! { "$set": set, "$unset": { "account": "", "page": "" } },
         )
         .return_document(ReturnDocument::After)
         .await
@@ -582,6 +736,7 @@ async fn run(ext: &Integrations, records: &Records, d: &Document, age: i64) -> R
             let todo = match kind {
                 Kind::Payout => g.payout(at, &o),
                 Kind::Check => g.check(at, &o),
+                Kind::Checkout => g.checkout(at, &o),
                 Kind::Payment | Kind::Refund => g.refund(at, &o),
             };
             let done = logged(records, &conn, kind.id(), todo).await;
@@ -604,7 +759,8 @@ async fn run(ext: &Integrations, records: &Records, d: &Document, age: i64) -> R
             ),
         ),
     };
-    settle(records, &now, n).await
+    settle(records, &now, n).await?;
+    close_wanted(ext, records, &id).await
 }
 
 /// An account number a gateway repeats in its error is not told on.
@@ -716,6 +872,9 @@ pub async fn on_request(
     if kind == "status" {
         return on_question(ext, records, ev, &values, &source).await;
     }
+    if kind == "checkout-end" {
+        return on_close(ext, records, ev, &values, &source).await;
+    }
     let kind = Kind::read(&kind).ok_or_else(|| format!("unknown kind of request \"{kind}\""))?;
     on_money(ext, records, ev, kind, &values, &source).await
 }
@@ -741,6 +900,8 @@ pub async fn sweep(ext: &Integrations, records: &Records) -> Result<(), String> 
         };
         let done = if text(&d, "state") == "new" {
             run(ext, records, &d, since("createdAt")).await
+        } else if d.contains_key("closeAt") {
+            shut(ext, records, &d, since("triedAt")).await
         } else {
             follow(ext, records, &d, since("triedAt")).await
         };
@@ -755,6 +916,52 @@ pub async fn sweep(ext: &Integrations, records: &Records) -> Result<(), String> 
     Ok(())
 }
 
+/// The connection a request went through, opened, and its gateway.
+async fn its_gateway(
+    ext: &Integrations,
+    records: &Records,
+    d: &Document,
+) -> Result<(Conn, &'static dyn gateway::Gateway), String> {
+    let c = store::coll(&records.db)
+        .find_one(doc! { "_id": text(d, "connection"), "org": text(d, "org") })
+        .await
+        .map_err(|e| e.to_string())?
+        .ok_or("its connection was removed")?;
+    let conn = store::open(&ext.vault, &c)?;
+    let g = gateway::of(&conn.provider.id).ok_or("its provider moves no money")?;
+    Ok((conn, g))
+}
+
+/// Somebody paid on a page: asks for that payment and tells it, with the page's request as its source. Told before from
+/// a post without our number, it is told again.
+async fn paid(
+    ext: &Integrations,
+    records: &Records,
+    conn: &Conn,
+    page: &Document,
+    payment: &str,
+) -> Result<(), String> {
+    let g = gateway::of(&conn.provider.id).ok_or("its provider moves no money")?;
+    let at = At {
+        ctx: &ext.ctx,
+        conn,
+    };
+    let found = logged(records, conn, "payment", g.payment(at, payment)).await;
+    let n = found.map_err(|e| e.text().to_owned())?;
+    let n = n.filter(|n| n.status != "pending");
+    let n = n.ok_or("the gateway does not know its own payment yet")?;
+    through(&records.db, conn, payment)
+        .await
+        .map_err(|e| e.message)?;
+    let set = doc! { "$set": { "payment": payment } };
+    let one = doc! { "_id": text(page, "_id") };
+    let put = claims(&records.db).update_one(one, set).await;
+    put.map_err(|e| e.to_string())?;
+    let key = hash(&uuid::Uuid::new_v4().to_string());
+    take(records, &conn.org, &conn.provider.id, n, &key, None).await?;
+    Ok(())
+}
+
 /// Asks the gateway what became of one request.
 async fn follow(
     ext: &Integrations,
@@ -763,13 +970,7 @@ async fn follow(
     age: i64,
 ) -> Result<(), String> {
     let kind = Kind::read(&text(d, "kind")).ok_or("an unknown kind of request")?;
-    let c = store::coll(&records.db)
-        .find_one(doc! { "_id": text(d, "connection"), "org": text(d, "org") })
-        .await
-        .map_err(|e| e.to_string())?
-        .ok_or("its connection was removed")?;
-    let conn = store::open(&ext.vault, &c)?;
-    let g = gateway::of(&conn.provider.id).ok_or("its provider moves no money")?;
+    let (conn, g) = its_gateway(ext, records, d).await?;
     let (o, id) = (order(ext, d, false)?, text(d, "providerId"));
     let at = At {
         ctx: &ext.ctx,
@@ -782,6 +983,9 @@ async fn follow(
     };
     let said = logged(records, &conn, "status", g.ask(at, sent)).await;
     match said.map_err(|e| e.text().to_owned())? {
+        Some(n) if kind == Kind::Checkout && !n.payment.is_empty() => {
+            paid(ext, records, &conn, d, &n.payment).await
+        }
         Some(n) if n.status != text(d, "status") || id.is_empty() => settle(records, d, n).await,
         None if id.is_empty() && age > LOST => {
             let why =

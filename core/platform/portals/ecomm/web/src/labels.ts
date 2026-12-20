@@ -21,6 +21,8 @@ const TONES: Record<string, Tone> = {
   ready: 'good',
   // Subscriptions
   paused: 'warn', failing: 'bad',
+  // Online payments
+  authorised: 'info', processing: 'info', review: 'bad',
 };
 export const toneOf = (status: string): Tone => TONES[status] ?? 'neutral';
 
@@ -30,6 +32,10 @@ export const CREDIT_LABELS: Record<string, string> = {
   given: 'Given', taken: 'Taken away', refund: 'Refund', 'gift-card': 'Gift card', referral: 'Friend who bought', used: 'Used', 'given-back': 'Given back', expired: 'Ran out',
 };
 export const GIFT_LABELS: Record<string, string> = { waiting: 'Waiting for payment', printed: 'On paper, not sold', scheduled: 'Sent later', active: 'Can be used', used: 'Used', expired: 'Ran out', cancelled: 'Cancelled' };
+/** Tries to pay at the gateway, and refunds through it. */
+export const ONLINE_LABELS: Record<string, string> = {
+  waiting: 'Waits for the gateway', open: 'Being paid', authorised: 'Reserved', paid: 'Paid', failed: 'Failed', ended: 'Not paid', review: 'Needs a look', processing: 'On its way', refunded: 'Given back',
+};
 export const CART_LABELS: Record<string, string> = { open: 'Left behind', reminded: 'Reminded', ordered: 'Ordered', stopped: 'No more emails' };
 export const SUBSCRIPTION_LABELS: Record<string, string> = { active: 'Active', paused: 'Paused', failing: 'Could not be ordered', cancelled: 'Cancelled' };
 export const CASE_LABELS: Record<string, string> = { booking: 'Not booked', pickup: 'Not fetched', delivery: 'Could not be delivered', back: 'Coming back' };

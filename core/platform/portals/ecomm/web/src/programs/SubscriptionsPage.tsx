@@ -13,7 +13,7 @@ export type Subscribed = Subscription & { customer: string; email: string; failu
 /** `soon`: due within a week. */
 export type Subscriptions = { items: Subscribed[]; total: number; active: number; paused: number; failing: number; soon: number; on: boolean };
 
-const WAYS: Record<How, string> = { delivery: 'Ordered by the shop', remind: 'Reminded by email' };
+const WAYS: Record<How, string> = { delivery: 'Ordered by the shop', online: 'Ordered by the shop, paid online', remind: 'Reminded by email' };
 const stateOf = (s: Subscribed) => (s.failures > 0 && s.status === 'active' ? 'failing' : s.status);
 
 const COLUMNS = plain<Subscribed>([
@@ -89,7 +89,7 @@ function View({ id }: Readonly<{ id: string }>) {
       <Card title="History"><Timeline events={s.events} /></Card>
       {editing && (
         <SubscriptionDialog title="Change the subscription" description={`${s.name} gets an email about it.`} submitLabel="Save" start={s} onClose={() => setEditing(false)}
-          choices={{ weeks: settings!.subscriptionWeeks, least: 1, most: settings!.maxPerLine, delivery: settings!.codOn }}
+          choices={{ weeks: settings!.subscriptionWeeks, least: 1, most: settings!.maxPerLine, delivery: settings!.codOn, online: settings!.onlineOn }}
           onSubmit={async ({ name: _, ...change }) => { await send(change); notifySuccess('The subscription was changed.'); }} />
       )}
     </DetailPage>

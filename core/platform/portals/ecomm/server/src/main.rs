@@ -23,9 +23,11 @@ mod mcp;
 mod menus;
 mod money;
 mod notices;
+mod online;
 mod orders;
 mod own;
 mod parcels;
+mod phones;
 mod pictures;
 mod postcodes;
 mod pricing;
@@ -183,6 +185,7 @@ async fn indexes(records: &Records) -> Result<(), mongodb::error::Error> {
     // What is over goes by itself; asked codes stay an hour longer, to count them.
     for (coll, key, seconds) in [
         (accounts::CODES, "expiresAt", 3600),
+        (phones::COLL, "expiresAt", 3600),
         (accounts::SESSIONS, "expiresAt", 0),
         (carts::COLL, "expiresAt", 0),
         (giftcards::WRONG, "until", 0),
@@ -203,7 +206,7 @@ async fn indexes(records: &Records) -> Result<(), mongodb::error::Error> {
             .create_index(index)
             .await?;
     }
-    Ok(())
+    online::indexes(records).await
 }
 
 impl Extension for Ecomm {
@@ -215,6 +218,8 @@ impl Extension for Ecomm {
         [parcels::ANSWERS]
             .iter()
             .chain(&parcels::NEWS)
+            .chain(&online::EVENTS)
+            .chain(&phones::EVENTS)
             .map(|k| (*k).to_owned())
             .collect()
     }
@@ -224,7 +229,14 @@ impl Extension for Ecomm {
         records: &'a Records,
         ev: &'a Envelope,
     ) -> BoxFuture<'a, Result<(), String>> {
-        Box::pin(parcels::on_event(records, ev))
+        let kind = ev.kind.as_str();
+        if online::EVENTS.contains(&kind) {
+            Box::pin(online::on_event(records, ev))
+        } else if phones::EVENTS.contains(&kind) {
+            Box::pin(phones::on_event(records, ev))
+        } else {
+            Box::pin(parcels::on_event(records, ev))
+        }
     }
 
     fn before_write<'a>(
@@ -253,6 +265,11 @@ impl Extension for Ecomm {
                 "ecomm.back-in-stock",
                 Duration::from_secs(900),
                 alerts::sweep,
+            ),
+            Schedule::every(
+                "ecomm.online-payments",
+                Duration::from_secs(60),
+                online::sweep,
             ),
             Schedule::every(
                 "ecomm.unpaid-orders",

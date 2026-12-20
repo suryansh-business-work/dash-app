@@ -6,13 +6,14 @@ use crate::accounts::{self, Book, email_of};
 use crate::credit;
 use crate::money::{self, Money};
 use crate::orders::{self, Address, Detail, Input, LineInput};
+use crate::phones;
 use crate::postcodes;
 use crate::products;
 use crate::settings::Settings;
 use crate::stock::called;
 use crate::subscriptions::{self, Cycle, Off};
 use crate::tx::{Stored, Tx};
-use crate::util::{bad_field, conflict, s, yes};
+use crate::util::{bad_field, conflict, now_ms, s, yes};
 use axum::Json;
 use axum::extract::{Path, State};
 use axum::http::HeaderMap;
@@ -34,6 +35,8 @@ pub enum Pays {
     Open,
     Delivery,
     Later,
+    /// Before the order counts, through the shop's payment gateway.
+    Online,
     /// No money at all: only while the shop is being tried out.
     Test,
 }
@@ -446,7 +449,7 @@ fn channel(records: &Records, org: &str) -> Option<String> {
     website.then(|| "website".to_owned())
 }
 
-/// An order the shop places by itself for a subscription: paid at the door, sent the first way that fits.
+/// An order the shop places by itself for a subscription: paid at the door or online, sent the first way that fits.
 pub struct Again {
     pub cycle: Cycle,
     pub off: Off,
@@ -454,7 +457,12 @@ pub struct Again {
     pub name: String,
     pub phone: String,
     pub delivery: Address,
+    /// Paid online each time, instead of at the door.
+    pub online: bool,
 }
+
+/// How long the order of a subscription waits for its online payment, in milliseconds.
+const WAITS: i64 = 72 * 3_600_000;
 
 /// Places that order by the same rules as the checkout. The same day of the same subscription is the same order.
 pub async fn again(
@@ -474,7 +482,11 @@ pub async fn again(
         }],
         delivery: a.delivery,
         phone: a.phone,
-        pay: Pays::Delivery,
+        pay: if a.online {
+            Pays::Online
+        } else {
+            Pays::Delivery
+        },
         off: Some(a.off),
         ..Cart::default()
     };
@@ -485,6 +497,7 @@ pub async fn again(
     possible(&cart, &quote)?;
     let input = Input {
         name: a.name,
+        pay_until: a.online.then(|| now_ms() + WAITS),
         channel: channel(records, org),
         ..cart.input(&cart.lines, Some(who))
     };
@@ -511,7 +524,7 @@ pub async fn place(
     }
     let key = token_hash(&c.key);
     if let Some(o) = known(records, &org, &key).await? {
-        return Ok(Json(json!({ "number": o.values()["number"] })));
+        return Ok(Json(placed(&o)?));
     }
     let who = accounts::signed_in(records, &org, &settings, &h).await?;
     if who.is_none() && !settings.accounts.guests {
@@ -521,11 +534,14 @@ pub async fn place(
     let offered = match c.pay {
         Pays::Later => settings.page.pay_later,
         Pays::Test => settings.page.test,
+        Pays::Online => settings.online.on && !settings.page.test,
         _ => true,
     };
     if !offered {
         return Err(bad_field("pay", "The shop does not offer this."));
     }
+    // As messages are sent to it.
+    let phone = phones::whole(&c.phone, &settings).unwrap_or(c.phone);
     let mut cart = Cart {
         lines: c.lines,
         coupon: c.coupon,
@@ -533,7 +549,7 @@ pub async fn place(
         shipping_rate: c.shipping_rate.clone(),
         pay: c.pay,
         email: c.email,
-        phone: c.phone,
+        phone,
         credit: c.credit,
         off: subscriptions::off(records, &org, &settings, who.as_ref(), &c.subscription).await?,
         subscription: c.subscription,
@@ -550,6 +566,9 @@ pub async fn place(
     if cart.pay == Pays::Open && due > 0 {
         return Err(bad_field("pay", "Choose how you pay."));
     }
+    if cart.pay == Pays::Delivery && due > 0 && !settings.online.code.is_empty() {
+        phones::confirmed(records, &org, &cart.phone, &key).await?;
+    }
     let same =
         |k: &str, seen: Option<Money>| seen.is_none_or(|t| money::of(quote.get(k)) == Some(t.0));
     if !same("total", c.total) || !same("due", c.due) {
@@ -561,6 +580,7 @@ pub async fn place(
         name: c.name,
         billing: c.billing,
         note: c.note,
+        pay_until: (cart.pay == Pays::Online).then(|| now_ms() + settings.online.minutes * 60_000),
         channel: channel(records, &org),
         credit: Money(money::of(quote.get("creditUsed")).unwrap_or(0)),
         ..cart.input(&cart.lines, who.as_ref())
@@ -581,9 +601,17 @@ pub async fn place(
         let kept = accounts::book(records, &org, c.id(), Book::Keep(&d.delivery)).await;
         drop(kept);
     }
-    Ok(Json(json!({
-        "number": o.values()["number"], "total": money::major(d.total), "due": money::major(d.due(false)), "test": d.test,
-    })))
+    Ok(Json(placed(&o)?))
+}
+
+/// What the browser hears about its order; `pay`: it is paid on the next page.
+fn placed(o: &Stored) -> ApiResult<Value> {
+    let d: Detail = o.detail()?;
+    let cancelled = s(o.values(), "status") == "cancelled";
+    Ok(json!({
+        "number": o.values()["number"], "total": money::major(d.total), "due": money::major(d.due(cancelled)),
+        "test": d.test, "pay": d.quiet && !cancelled,
+    }))
 }
 
 /// The order this key already placed.

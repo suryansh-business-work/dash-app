@@ -17,9 +17,10 @@ use crate::stock::called;
 use crate::store::checkout::{self, Again};
 use crate::tx::{self, Stored, Tx};
 use crate::util::{clean, conflict, from_now, iso, new_id, now_iso, now_ms, plural, s};
-use crate::{customers, store};
+use crate::{customers, phones, store};
 use mongodb::bson::{Bson, DateTime, Document, doc};
 use portal_engine::error::{ApiError, ApiResult};
+use portal_engine::links::token_hash;
 use portal_engine::records::{Actor, Records};
 use portal_engine::values::FieldErrors;
 use schemars::JsonSchema;
@@ -43,6 +44,8 @@ const STATUSES: [&str; 4] = ["active", "paused", "cancelled", "failing"];
 pub enum How {
     /// The shop places the order, which is paid when it arrives.
     Delivery,
+    /// The shop places the order and asks for its online payment; unpaid, it is cancelled again.
+    Online,
     /// The shop writes that it is time to order.
     #[default]
     Remind,
@@ -251,9 +254,48 @@ pub async fn ordered(tx: &mut Tx<'_>, cycle: &Cycle, number: &str) -> ApiResult<
     sub.order = Some(number.to_owned());
     sub.last_at = Some(DateTime::now());
     sub.runs += 1;
-    sub.failures = 0;
+    if sub.how != How::Online || cycle.due.is_none() {
+        // An order that is still to be paid proves nothing yet.
+        sub.failures = 0;
+    }
     let by = tx.actor.email.clone();
     sub.event(&by, "ordered", "Ordered", number);
+    sub.save(tx).await
+}
+
+/// The order the shop placed for a subscription was paid online.
+pub async fn paid(tx: &mut Tx<'_>, id: &str) -> ApiResult<()> {
+    let one = doc! { "_id": id, "orgId": tx.org, "failures": { "$gt": 0 } };
+    tx.update(COLL, one, doc! { "$set": { "failures": 0_i64 } })
+        .await?;
+    Ok(())
+}
+
+/// Nobody paid the order `number` of a subscription that is paid online each time. After a few of them, or when the very
+/// first one was not paid, it pauses.
+pub async fn unpaid(tx: &mut Tx<'_>, id: &str, number: &str, settings: &Settings) -> ApiResult<()> {
+    let one = doc! { "_id": id, "orgId": tx.org };
+    let Some(d) = tx.find_one(COLL, one).await? else {
+        return Ok(());
+    };
+    let mut sub: Subscription = read(d)?;
+    if sub.how != How::Online || sub.order.as_deref() != Some(number) {
+        return Ok(());
+    }
+    sub.failures += 1;
+    let by = tx.actor.email.clone();
+    sub.event(&by, "failed", "Not paid in time", number);
+    let mut lines = vec![format!(
+        "Your order {number} was not paid in time, so we cancelled it."
+    )];
+    if sub.status == "active" && (sub.runs <= 1 || sub.failures >= MOST_FAILURES) {
+        sub.status = "paused".into();
+        sub.event(CLOCK, "paused", "Paused", "");
+        lines.push("Your subscription is paused until you let it go on.".into());
+    }
+    let subject = format!("Your order {number} was not paid");
+    sub.tell(tx, settings, &subject, lines, "See your subscriptions")
+        .await?;
     sub.save(tx).await
 }
 
@@ -270,6 +312,8 @@ pub struct Input {
     pub name: String,
     pub phone: String,
     pub delivery: Address,
+    /// What the phone number was proven with, where the shop wants that for paying at the door.
+    pub key: String,
 }
 
 /// What becomes of a subscription.
@@ -329,6 +373,10 @@ fn fits(
     if !weeks.contains(&every) {
         errors.insert("weeks".into(), "Choose how often it comes.".into());
     }
+    if how == How::Online && !settings.online.on {
+        let why = "The shop takes no online payments now.";
+        errors.insert("how".into(), why.into());
+    }
     if how == How::Delivery && !settings.page.cod {
         let why = "The shop cannot order for you: nobody can pay at the door now.";
         errors.insert("how".into(), why.into());
@@ -357,6 +405,23 @@ async fn offered(
     Ok(offer.map(|(weeks, percent)| (p, v, weeks, percent)))
 }
 
+/// The number of who pays at the door; the shop may want it proven first.
+async fn at_the_door(
+    records: &Records,
+    org: &str,
+    settings: &Settings,
+    phone: &str,
+    key: &str,
+) -> ApiResult<String> {
+    let whole = phones::whole(phone, settings);
+    if settings.online.code.is_empty() {
+        return Ok(whole.unwrap_or_else(|_| phone.to_owned()));
+    }
+    let whole = whole?;
+    phones::confirmed(records, org, &whole, &token_hash(key)).await?;
+    Ok(whole)
+}
+
 const NOT_OFFERED: &str = "The shop does not offer this as a subscription.";
 
 /// Subscribes a shopper. When the shop orders by itself the first order is placed now, or there is no subscription.
@@ -369,7 +434,10 @@ pub async fn create(
 ) -> ApiResult<Value> {
     let by = store::shopper();
     let name = clean(&input.name, 120, "name")?;
-    let phone = clean(&input.phone, 40, "phone")?;
+    let mut phone = clean(&input.phone, 40, "phone")?;
+    if input.how == How::Delivery {
+        phone = at_the_door(records, org, settings, &phone, &input.key).await?;
+    }
     let delivery = input.delivery.cleaned("delivery")?;
     let mine = doc! { "orgId": org, "customer": who.id(), "live": { "$type": "string" } };
     let has = records.db.collection::<Document>(COLL);
@@ -399,7 +467,7 @@ pub async fn create(
             let why = "You already have a subscription for this. Change it under Subscriptions in your account.";
             return Err(conflict(why));
         }
-        let now = input.how == How::Delivery;
+        let now = input.how != How::Remind;
         let mut sub = Subscription {
             id: id.clone(),
             org_id: org.to_owned(),
@@ -430,7 +498,7 @@ pub async fn create(
     });
     made?;
     let this = doc! { "_id": &id, "orgId": org };
-    if input.how == How::Delivery
+    if input.how != How::Remind
         && let Err(e) = order(records, org, settings, &one(records, this.clone()).await?).await
     {
         // The clock of a server may have been faster: then there is an order, and all is well.
@@ -516,15 +584,17 @@ pub async fn mine(
     for sub in &found {
         items.push(shown(records, org, settings, sub).await?);
     }
-    Ok(json!({ "items": items, "on": settings.subscriptions.on, "delivery": settings.page.cod }))
+    Ok(
+        json!({ "items": items, "on": settings.subscriptions.on, "delivery": settings.page.cod, "online": settings.online.on }),
+    )
 }
 
-/// Changes a subscription. `who`: the shopper, who reaches only their own; None for the shop's staff, whose change the
-/// shopper gets an email about.
+/// Changes a subscription. `who`: the shopper, who reaches only their own, with the key of a phone number they proved; None
+/// for the shop's staff, whose change the shopper gets an email about.
 pub async fn change(
     records: &Records,
     org: &str,
-    who: Option<&Stored>,
+    who: Option<(&Stored, &str)>,
     id: &str,
     c: &Change,
     actor: &Actor,
@@ -532,13 +602,20 @@ pub async fn change(
     let settings = Settings::of(records, org).await?;
     let saved: ApiResult<Subscription> = in_tx!(records, org, actor, |tx| {
         let mut sub = Subscription::of(tx, id).await?;
-        if who.is_some_and(|w| w.id() != sub.customer) {
+        if who.is_some_and(|(w, _)| w.id() != sub.customer) {
             return Err(ApiError::not_found(MISSING));
         }
         if sub.status == "cancelled" {
             return Err(conflict("This subscription was cancelled."));
         }
+        let before = (sub.how, sub.phone.clone());
         let (kind, text) = apply(tx, &settings, &mut sub, c).await?;
+        if let Some((_, key)) = who
+            && sub.how == How::Delivery
+            && (sub.how, &sub.phone) != (before.0, &before.1)
+        {
+            sub.phone = at_the_door(records, org, &settings, &sub.phone, key).await?;
+        }
         sub.event(&actor.email, kind, text, "");
         sub.save(tx).await?;
         if who.is_none() {
@@ -705,6 +782,7 @@ async fn order(
         name: sub.name.clone(),
         phone: sub.phone.clone(),
         delivery: sub.delivery.clone(),
+        online: sub.how == How::Online,
     };
     checkout::again(records, org, settings, &who, again).await
 }
@@ -782,12 +860,7 @@ async fn remind(
 
 /// Handles, on a clock, every subscription whose day has come. A shop that is closed or only tried out waits.
 pub async fn sweep(records: Records) -> Result<(), String> {
-    for org in portal_engine::schedule::orgs(&records).await? {
-        run(&records, &org)
-            .await
-            .map_err(|e| format!("{org}: {}", e.message))?;
-    }
-    Ok(())
+    own::every_shop(&records, |r, org| Box::pin(run(r, org))).await
 }
 
 async fn run(records: &Records, org: &str) -> ApiResult<()> {

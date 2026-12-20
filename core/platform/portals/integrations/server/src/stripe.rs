@@ -1,4 +1,4 @@
-//! Stripe: payments (payment intents), refunds and what Stripe paid to the organization's bank. Stripe's plain payouts
+//! Stripe: payments (payment intents), checkout sessions as pages to pay on, refunds and what Stripe paid to the organization's bank. Stripe's plain payouts
 //! go to the organization's own bank only, so paying others out needs another provider.
 
 use crate::gateway::{
@@ -60,6 +60,7 @@ fn payment(p: &Value, at: i64) -> News {
         id: value_str(&p["id"]),
         order: value_str(&p["metadata"]["order_id"]),
         reference: reference(&p["metadata"]),
+        request: value_str(&p["metadata"]["request"]),
         status,
         amount: int(amount),
         currency: money(&p["currency"]),
@@ -71,6 +72,36 @@ fn payment(p: &Value, at: i64) -> News {
             "failed" => error,
             _ => String::new(),
         },
+        at,
+        ..News::default()
+    }
+}
+
+/// A checkout session, as a page to pay on.
+fn session(s: &Value, at: i64) -> News {
+    let paid = s["status"] == "complete" && s["payment_status"] == "paid";
+    News {
+        kind: Kind::Checkout,
+        id: value_str(&s["id"]),
+        payment: if paid {
+            value_str(&s["payment_intent"])
+        } else {
+            String::new()
+        },
+        reference: reference(&s["metadata"]),
+        request: value_str(&s["metadata"]["request"]),
+        status: if paid {
+            "paid"
+        } else if s["status"] == "expired" {
+            "expired"
+        } else {
+            // Complete and not paid: the bank takes its time.
+            "open"
+        },
+        amount: int(&s["amount_total"]),
+        currency: money(&s["currency"]),
+        url: value_str(&s["url"]),
+        until: int(&s["expires_at"]) * 1000,
         at,
         ..News::default()
     }
@@ -196,6 +227,45 @@ impl Gateway for Stripe {
         })
     }
 
+    fn checkout<'a>(&'a self, at: At<'a>, o: &'a Order) -> Answer<'a, News> {
+        Box::pin(async move {
+            let p = &o.page;
+            let (amount, closes) = (o.amount.to_string(), p.closes(31).to_string());
+            let currency = o.currency.to_lowercase();
+            let mut form = vec![
+                ("mode", "payment"),
+                ("success_url", p.back.as_str()),
+                ("cancel_url", &p.back),
+                ("expires_at", &closes),
+                ("client_reference_id", &o.id),
+                ("metadata[request]", &o.id),
+                ("metadata[reference]", &o.reference),
+                ("payment_intent_data[metadata][request]", &o.id),
+                ("payment_intent_data[metadata][reference]", &o.reference),
+                ("line_items[0][quantity]", "1"),
+                ("line_items[0][price_data][currency]", &currency),
+                ("line_items[0][price_data][unit_amount]", &amount),
+                ("line_items[0][price_data][product_data][name]", &p.title),
+            ];
+            if !p.email.is_empty() {
+                form.push(("customer_email", &p.email));
+            }
+            let url = at.ctx.url(&format!("{API}/checkout/sessions"));
+            let req = signed(at, at.ctx.http.post(url))
+                .header("Idempotency-Key", &o.id)
+                .form(&form);
+            taken(session(&call(req).await?, now()))
+        })
+    }
+
+    fn close<'a>(&'a self, at: At<'a>, id: &'a str) -> Answer<'a, News> {
+        Box::pin(async move {
+            let path = format!("{API}/checkout/sessions/{}/expire", encode(id));
+            let req = signed(at, at.ctx.http.post(at.ctx.url(&path)));
+            taken(session(&call(req).await?, now()))
+        })
+    }
+
     fn refund<'a>(&'a self, at: At<'a>, o: &'a Order) -> Answer<'a, News> {
         Box::pin(async move {
             let req = signed(at, at.ctx.http.post(at.ctx.url(&format!("{API}/refunds"))))
@@ -228,8 +298,17 @@ impl Gateway for Stripe {
     }
 
     fn ask<'a>(&'a self, at: At<'a>, sent: Sent<'a>) -> Answer<'a, Option<News>> {
-        let Sent { order: o, id, .. } = sent;
+        let Sent { kind, order: o, id } = sent;
         Box::pin(async move {
+            if kind == Kind::Checkout && id.is_empty() {
+                let v = call(get(at, "/checkout/sessions?limit=100")).await?;
+                let mut all = list(&v["data"]).map(|s| session(s, now()));
+                return Ok(all.find(|n| n.request == o.id));
+            }
+            if kind == Kind::Checkout {
+                let found = look(get(at, &format!("/checkout/sessions/{}", encode(id)))).await?;
+                return Ok(found.map(|s| session(&s, now())));
+            }
             if id.is_empty() {
                 let path = format!("/refunds?payment_intent={}&limit=100", encode(&o.payment));
                 let v = call(get(at, &path)).await?;
@@ -258,6 +337,14 @@ mod tests {
             (n.currency.as_str(), n.reference.as_str(), n.method.as_str()),
             ("USD", "A-1", "card")
         );
+        let page = |status: &str, paid: &str| {
+            let s = json!({ "status": status, "payment_status": paid, "payment_intent": "pi_1" });
+            let n = session(&s, 1);
+            (n.status, n.payment)
+        };
+        assert_eq!(page("complete", "paid"), ("paid", "pi_1".into()));
+        assert_eq!(page("complete", "unpaid"), ("open", String::new()));
+        assert_eq!(page("expired", "unpaid").0, "expired");
         let hold = payment(&json!({ "status": "requires_capture", "amount": 5 }), 1);
         assert_eq!(
             (hold.status, hold.amount, hold.fee),
