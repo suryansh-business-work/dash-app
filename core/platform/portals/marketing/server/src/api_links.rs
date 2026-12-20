@@ -21,6 +21,7 @@ pub fn router() -> Router<AppState> {
     Router::new()
         .route("/o/{org}/links/new", post(create))
         .route("/o/{org}/links/check", get(check_code))
+        .route("/o/{org}/links/page", post(page_route))
         .route("/o/{org}/links/policy", get(get_policy).put(put_policy))
         .route("/o/{org}/links/policy/sweep", post(sweep_now))
         .route("/o/{org}/links/policy/rotate", post(rotate))
@@ -131,6 +132,29 @@ async fn check_code(
     Ok(Json(
         json!({ "code": code, "available": problem.is_none(), "problem": problem, "url": short_url(&state, &org, &code) }),
     ))
+}
+
+/// Pages opened for one person's address, and for one organization, in a minute.
+const PAGES: portal_engine::ratelimit::Limit = portal_engine::ratelimit::Limit::per_minute(30, 120);
+
+#[derive(Deserialize)]
+struct PageInput {
+    url: String,
+}
+
+/// The title, text and picture the destination shows of itself.
+async fn page_route(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Path(org): Path<String>,
+    Json(i): Json<PageInput>,
+) -> ApiResult<Json<crate::link_page::Page>> {
+    viewer(&state, &headers, &org).await?;
+    let ip = crate::api_public::client_ip(&headers);
+    state
+        .limiter
+        .check("marketing-link-page", ip.as_deref(), &org, PAGES)?;
+    Ok(Json(crate::link_page::open(&i.url).await?))
 }
 
 /// The checks of the new-link form, by field.

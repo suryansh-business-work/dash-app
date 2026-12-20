@@ -54,12 +54,12 @@ pub enum Found {
     Video { name: String },
 }
 
-fn bad(why: impl Into<String>) -> ApiError {
+pub fn bad(why: impl Into<String>) -> ApiError {
     let why: String = why.into();
     fields(&[("url", why)])
 }
 
-fn unreachable(e: &reqwest::Error) -> ApiError {
+pub fn unreachable(e: &reqwest::Error) -> ApiError {
     bad(if e.is_timeout() {
         "The other site took too long to answer."
     } else {
@@ -68,7 +68,7 @@ fn unreachable(e: &reqwest::Error) -> ApiError {
 }
 
 /// The address, if it may be opened at all.
-fn parse(raw: &str) -> ApiResult<Url> {
+pub fn parse(raw: &str) -> ApiResult<Url> {
     let whole = || bad("Write a whole address, starting with https://");
     let u = Url::parse(raw.trim()).map_err(|_| whole())?;
     if u.scheme() != "https" {
@@ -88,7 +88,7 @@ fn host(u: &Url) -> String {
     }
 }
 
-async fn addresses(u: &Url) -> ApiResult<Vec<SocketAddr>> {
+pub async fn addresses(u: &Url) -> ApiResult<Vec<SocketAddr>> {
     let found = public_addresses(&host(u)).await;
     found.map_err(|why| bad(format!("{why} Only public addresses can be opened.")))
 }
@@ -104,8 +104,8 @@ fn name_in(u: &Url) -> String {
     }
 }
 
-/// Opens the address at exactly these machines, and reads what is there.
-pub async fn fetch(u: &Url, at: &[SocketAddr]) -> ApiResult<Found> {
+/// Asks for the address at exactly these machines, and follows it nowhere else.
+pub async fn ask(u: &Url, at: &[SocketAddr]) -> ApiResult<Response> {
     let http = Client::builder()
         .resolve_to_addrs(&host(u), at)
         .redirect(redirect::Policy::none())
@@ -115,18 +115,29 @@ pub async fn fetch(u: &Url, at: &[SocketAddr]) -> ApiResult<Found> {
         .build()
         .map_err(|e| ApiError::internal(&e))?;
     let sent = http.get(u.clone()).send().await;
-    let mut res = sent.map_err(|e| unreachable(&e))?;
+    sent.map_err(|e| unreachable(&e))
+}
+
+/// Refuses an answer that is not what was asked for (`what`: "a file").
+pub fn found(res: &Response, what: &str) -> ApiResult<()> {
+    if res.status().is_success() {
+        return Ok(());
+    }
+    let status = res.status().as_u16();
+    Err(bad(format!(
+        "The other site answered {status} instead of {what}."
+    )))
+}
+
+/// Opens the address at exactly these machines, and reads what is there.
+pub async fn fetch(u: &Url, at: &[SocketAddr]) -> ApiResult<Found> {
+    let mut res = ask(u, at).await?;
     if res.status().is_redirection() {
         return Err(bad(
             "This address leads somewhere else. Use the file's own address.",
         ));
     }
-    if !res.status().is_success() {
-        let status = res.status().as_u16();
-        return Err(bad(format!(
-            "The other site answered {status} instead of a file."
-        )));
-    }
+    found(&res, "a file")?;
     let name = name_in(u);
     let says = res.headers().get("content-type");
     let says = says.and_then(|t| t.to_str().ok()).unwrap_or_default();

@@ -5,6 +5,7 @@ import {
 import Alert from '@mui/material/Alert';
 import Autocomplete from '@mui/material/Autocomplete';
 import Button from '@mui/material/Button';
+import Stack from '@mui/material/Stack';
 import TextField from '@mui/material/TextField';
 import Typography from '@mui/material/Typography';
 import { useState } from 'react';
@@ -13,7 +14,10 @@ import { mediaSchema, priceSchema } from './schemas.ts';
 
 export type Template = {
   id: string; name: string; language: string | null; category: string | null; status: string; reason: string | null; header: string | null; body: string | null; footer: string | null; variables: number | null;
+  links: TemplateLink[];
 };
+/** A button of a template that opens an address: for each person their own (`personal`), counted by this portal (`ours`). */
+export type TemplateLink = { index: number; text: string; url: string; personal: boolean; ours: boolean };
 export type Cost = {
   messages: number; category: string; amount: number; unpriced: number; sent: boolean; lines: Array<{ code: string; price: number; messages: number; amount: number }>;
 };
@@ -34,14 +38,54 @@ export function templateProblem(t: Template, given: number): string {
   return '';
 }
 
+/** The templates of the provider, none until Integrations has read them, and the address that makes a button countable. */
+function useTemplates(): { items: Template[]; buttonBase: string } {
+  const { org } = usePortal();
+  return useApi<{ items: Template[]; buttonBase: string }>(templatesPath(org.slug)).data ?? { items: [], buttonBase: '' };
+}
+
+/** A template by its name: the approved one of its languages first. */
+function templateNamed(all: Template[], name: string): Template | undefined {
+  const same = all.filter((t) => t.name === name.trim());
+  return same.find((t) => t.status === 'approved') ?? same[0];
+}
+
+/** What each link button of a template opens: a field per button that asks for something, words for the rest. */
+export function ButtonLinks({ template, value, onChange, error }: Readonly<{ template: string; value: string; onChange: (lines: string) => void; error?: string }>) {
+  const { items, buttonBase } = useTemplates();
+  const links = templateNamed(items, template)?.links ?? [];
+  const asked = links.filter((l) => l.personal);
+  const lines = value.split('\n');
+  const set = (at: number, line: string) => onChange(asked.map((_, n) => (n === at ? line : lines[n] ?? '')).join('\n'));
+  if (links.length === 0) return null;
+  return (
+    <Stack spacing={2} role="group" aria-label="Buttons">
+      <Typography variant="subtitle2" component="h3">Buttons</Typography>
+      {asked.map((l, n) => (
+        <TextField
+          key={l.index}
+          label={l.ours ? `Page the button “${l.text}” opens` : `End of the address of “${l.text}”`}
+          placeholder={l.ours ? 'https://' : undefined}
+          value={lines[n] ?? ''}
+          onChange={(e) => set(n, e.target.value)}
+          helperText={l.ours ? 'Every person gets an address of their own, so presses are counted per button and person.' : `It comes after ${l.url} and can use personal fields. Presses are not counted.`}
+          size="small"
+          fullWidth
+        />
+      ))}
+      {links.filter((l) => !l.personal).map((l) => <Typography key={l.index} variant="body2" color="text.secondary" sx={{ overflowWrap: 'anywhere' }}>“{l.text}” always opens {l.url}</Typography>)}
+      {error && <Alert severity="error">{error}</Alert>}
+      {!links.some((l) => l.ours) && <Typography variant="body2" color="text.secondary" sx={{ overflowWrap: 'anywhere' }}>To count who presses a button, give it this address in the template: {buttonBase}</Typography>}
+    </Stack>
+  );
+}
+
 /** The name of a template: picked from the provider's, or typed when Integrations has not read them. */
 export function TemplateField({ label, value, given, onChange, error, helperText }: Readonly<{
   label: string; value: string; given: number; onChange: (name: string) => void; error?: string; helperText: string;
 }>) {
-  const { org } = usePortal();
-  const all = useApi<{ items: Template[] }>(templatesPath(org.slug)).data?.items ?? [];
-  const same = all.filter((t) => t.name === value.trim());
-  const picked = same.find((t) => t.status === 'approved') ?? same[0];
+  const { items: all } = useTemplates();
+  const picked = templateNamed(all, value);
   const problem = picked ? templateProblem(picked, given) : '';
   const names = [...new Set(all.map((t) => t.name))];
   return (

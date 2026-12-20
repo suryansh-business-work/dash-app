@@ -291,6 +291,36 @@ describe('Links that are in use', () => {
     expect(api.to(`PUT ${L}`)[0]?.body).toEqual({ label: 'Spring sale', destination: 'https://shop.example.com/new', channel: 'instagram', medium: 'organic-social', campaign: 'c1', previewTitle: 'Summer is here', previewDescription: 'All week' });
   });
 
+  it('shows the card of the page it leads to, which a person can change', async () => {
+    const P = `POST ${API}/links/page`;
+    const shop = { title: 'Our shop', description: 'Everything we make', image: 'https://shop.example.com/a.png', site: 'Shop' };
+    const api = mockApi({ ...routes, [P]: shop });
+    await open();
+    await press('Edit');
+    const dialog = screen.getByRole('dialog', { name: 'Change link' });
+    const card = within(dialog).getByRole('group', { name: 'Card preview' });
+    await waitFor(() => expect(card).toHaveTextContent('Our shopEverything we make'));
+    expect(card.querySelector('img')).toHaveAttribute('src', shop.image);
+    expect(api.to(P).at(-1)?.body).toEqual({ url: link.values.destination });
+    await press("Change the page's title and picture", dialog);
+    expect(within(dialog).getByLabelText('Title on the card (optional)')).toHaveValue('Our shop');
+    expect(within(dialog).getByLabelText('Picture on the card (optional)')).toHaveValue(shop.image);
+    expect(within(dialog).queryByRole('button', { name: "Change the page's title and picture" })).toBeNull();
+
+    let answer: (page: unknown) => void = () => {};
+    api.set(P, () => new Promise((done) => { answer = done; }));
+    const to = within(dialog).getByLabelText('Destination');
+    await userEvent.clear(to);
+    await userEvent.type(to, 'https://plain.example.com');
+    expect(await within(dialog).findByText('Reading the page…')).toBeInTheDocument();
+    answer({ title: '', description: '', image: '', site: '' });
+    expect(await within(dialog).findByText(/shows no title or picture of its own/)).toBeInTheDocument();
+    api.set(P, { status: 422, body: { error: 'Not reachable' } });
+    await userEvent.type(to, '/away');
+    await waitFor(() => expect(api.to(P).at(-1)?.body).toEqual({ url: 'https://plain.example.com/away' }));
+    expect(await within(dialog).findByText(/shows no title or picture of its own/)).toBeInTheDocument();
+  });
+
   it('copies the address and shows it as a QR code', async () => {
     mockApi(routes);
     const user = userEvent.setup();

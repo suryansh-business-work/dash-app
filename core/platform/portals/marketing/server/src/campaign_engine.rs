@@ -27,6 +27,8 @@ pub const EVENTS: &str = "_campaign_events";
 /// Campaigns whose counters changed since they were last written to the campaign.
 const DIRTY: &str = "_campaign_dirty";
 pub const ACTOR: &str = "campaigns@dashapp.cloud";
+/// What stands for the recipient in the links of a test, before the campaign's id.
+pub const TEST: &str = "test-";
 /// Recipient records made, or cancelled, in one pass.
 const CHUNK: usize = 500;
 /// A hand-over that did not finish in this time is picked up again.
@@ -45,7 +47,7 @@ const COUNTERS: [&str; 7] = [
     "sentAt",
 ];
 /// What cannot change once a campaign is launched or waits for approval.
-const LOCKED: [(&str, &str); 12] = [
+const LOCKED: [(&str, &str); 13] = [
     ("status", "status"),
     ("channel", "channel"),
     ("audience", "audience"),
@@ -56,6 +58,7 @@ const LOCKED: [(&str, &str); 12] = [
     ("design", "message"),
     ("template", "template"),
     ("params", "template values"),
+    ("buttonLinks", "button links"),
     ("mediaUrl", "header media"),
     ("scheduledAt", "send time"),
 ];
@@ -332,7 +335,25 @@ pub async fn compose(
         let (template, own) = (get("template"), text(v, "mediaUrl"));
         let media = crate::whatsapp::media(records, org, &template, own);
         task.insert("mediaUrl".into(), json!(media.await?.ok().flatten()));
-        campaigns::render_params(&get("params"), &who)
+        let key = signing_key(&records.db).await?;
+        // A test has links that work and count nothing.
+        let id = recipient.map_or_else(|| format!("{TEST}{}", campaign.id), str::to_owned);
+        let own = |n: usize| {
+            let sig = campaigns::sign(&key, org, &id, &format!("click:{n}"));
+            format!("{id}/{n}/{sig}")
+        };
+        let buttons = crate::whatsapp::buttons(records, org, origin, &template).await?;
+        let filled = crate::wa_buttons::values(v, &buttons, &who, own);
+        task.insert("buttonValues".into(), json!(filled));
+        let base = crate::wa_buttons::base(origin, org);
+        let links = campaigns::message_links(v);
+        campaigns::render_params(&get("params"), &who, |url| {
+            let n = links
+                .iter()
+                .position(|l| l == url)
+                .filter(|_| recipient.is_some());
+            n.map_or_else(|| url.to_owned(), |n| format!("{base}{}", own(n)))
+        })
     } else {
         let email = to("email");
         let origin = origin.trim_end_matches('/');

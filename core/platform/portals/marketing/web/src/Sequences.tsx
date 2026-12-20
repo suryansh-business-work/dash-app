@@ -18,7 +18,7 @@ import {
   createRecord, enroll, num, sequencesPath, str, switchSequence, tzOffset, updateRecord,
   type EnrollInput, type EnrollResult, type Page, type SequenceOverview, type Step,
 } from './api.ts';
-import { choices, Empty, Loading, Problem, RecordSelect, Status, useRun } from './common.tsx';
+import { choices, Empty, HOURS, Loading, Problem, RecordSelect, Status, useRun } from './common.tsx';
 import { DraftStep } from './DraftStep.tsx';
 import { enrollSchema, MAX_STEPS, sequenceSchema } from './schemas.ts';
 import { OpenTasks } from './Tasks.tsx';
@@ -142,7 +142,6 @@ const blank = (kind: string) =>
 /** A saved step as the form holds it: values as lines, days as text. */
 const typedStep = ({ params, waitDays, ...s }: Step) => ({ ...blank(s.kind), ...s, ...(params && { params: params.join('\n') }), ...(s.kind === 'wait' && { waitDays: String(waitDays ?? '') }) });
 type TypedStep = { kind: Step['kind']; subject?: string; body?: string; params?: string };
-const HOURS = choices(Array.from({ length: 24 }, (_, h): [string, string] => [String(h), `${h}:00`]));
 
 export function SequenceDialog({ sequence, onClose, onDone }: Readonly<{ sequence: PortalRecord | null; onClose: () => void; onDone: () => void }>) {
   const { org } = usePortal();

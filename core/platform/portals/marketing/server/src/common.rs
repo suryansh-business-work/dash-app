@@ -226,12 +226,14 @@ pub async fn log_run(
         .map(|s| doc! { "label": &s.label, "ok": s.ok, "detail": &s.detail })
         .collect();
     let now = crate::util::now_ms();
-    let run = doc! {
+    let mut run = doc! {
         "orgId": org, "workflow": workflow, "name": name, "trigger": trigger, "status": status,
         "steps": steps, "startedAt": started, "finishedAt": now,
     };
-    if let Err(e) = db.collection::<Document>(RUNS).insert_one(run).await {
-        tracing::warn!(error = %e, "could not log a run");
+    crate::runs::complete(&mut run);
+    match db.collection::<Document>(RUNS).insert_one(run).await {
+        Ok(done) => crate::runs::logged(&done.inserted_id),
+        Err(e) => tracing::warn!(error = %e, "could not log a run"),
     }
 }
 

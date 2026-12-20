@@ -5,10 +5,10 @@ use super::chats::{self, Chat, Message};
 use super::{accounts::Account, cut, plain, tracked};
 use crate::ai_studio::ask_as;
 use crate::common::{conflict, fields, live, refuse, tell};
+use crate::contacts::known;
 use crate::store::{self, Row, key};
 use crate::util::now_ms;
-use futures::TryStreamExt;
-use mongodb::bson::{Bson, Document, doc};
+use mongodb::bson::doc;
 use portal_engine::ai::PromptDef;
 use portal_engine::error::ApiResult;
 use portal_engine::mcp::schemars::JsonSchema;
@@ -132,7 +132,7 @@ pub async fn judge(records: &Records, org: &str, id: &str, by: &str) -> ApiResul
         .var("network", chat.network.clone())
         .var("person", chat.title())
         .var("chat", transcript(records, org, id, READ).await?);
-    let got: Judgement = records.ai().ask_json(org, a).await?;
+    let got: Judgement = crate::spend::ask_json(records, org, "chat-judge", by, a).await?;
     let got = got.tidy();
     let now = now_ms();
     let with = |c: &mut Chat| {
@@ -193,35 +193,14 @@ async fn contact_of(records: &Records, org: &str, chat: &Chat) -> ApiResult<Opti
         return Ok(Some(c));
     }
     let wrote = chat.judged.clone().unwrap_or_default();
-    let handle = plain(&chat.handle);
-    let mut any = Vec::new();
-    if !handle.is_empty() {
-        let with = format!("@{handle}");
-        any.push(doc! { "values.handle": { "$in": [&handle, &with] } });
-    }
-    any.extend(same(&wrote.email, &wrote.phone));
-    found(records, org, any).await
-}
-
-fn same(email: &str, phone: &str) -> Vec<Document> {
-    let of = [
-        ("email", email.trim().to_lowercase()),
-        ("phone", phone.trim().to_owned()),
-    ];
-    let full = of.into_iter().filter(|(_, v)| !v.is_empty());
-    full.map(|(k, v)| doc! { format!("values.{k}"): v })
-        .collect()
-}
-
-async fn found(records: &Records, org: &str, any: Vec<Document>) -> ApiResult<Option<RecordView>> {
-    if any.is_empty() {
-        return Ok(None);
-    }
-    let filter = doc! { "orgId": org, "deletedAt": Bson::Null, "$or": any };
-    let coll = records.coll("contacts");
-    let one = coll.find(filter).sort(doc! { "createdAt": 1 }).limit(1);
-    let rows: Vec<Document> = one.await?.try_collect().await?;
-    Ok(rows.first().map(RecordView::from_doc))
+    known(
+        records,
+        org,
+        &wrote.email,
+        &wrote.phone,
+        &plain(&chat.handle),
+    )
+    .await
 }
 
 #[derive(Debug, Clone, Default, Deserialize, JsonSchema)]
@@ -286,7 +265,7 @@ async fn add(
     if !problems.is_empty() {
         return Err(fields(&problems));
     }
-    if let Some(c) = found(records, org, same(&email, &p.phone)).await? {
+    if let Some(c) = known(records, org, &email, &p.phone, "").await? {
         let who = c.values.get("name").and_then(Value::as_str);
         return Err(conflict(format!(
             "{} is a contact with this email or phone already. Tie the chat to them instead.",

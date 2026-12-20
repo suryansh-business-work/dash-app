@@ -5,13 +5,12 @@ import {
 import Alert from '@mui/material/Alert';
 import Box from '@mui/material/Box';
 import Stack from '@mui/material/Stack';
-import { Loading, Problem } from '../common.tsx';
+import { HOURS, Loading, Problem } from '../common.tsx';
 import { sendingSchema } from '../schemas.ts';
 import { DefaultMedia } from '../WhatsApp.tsx';
 import { EmailLook, OwnFields } from './EmailLook.tsx';
 import { addresses, saveSettings, settingsPath, type Settings } from './api.ts';
 
-const HOURS = Array.from({ length: 24 }, (_, h) => ({ value: String(h), label: `${h}:00` }));
 /** The clocks in use, as minutes ahead of UTC. */
 const CLOCKS = [...Array.from({ length: 27 }, (_, i) => (i - 12) * 60), -570, -210, 210, 270, 330, 345, 390, 570, 630].sort((a, b) => a - b);
 export const clock = (m: number): string => {

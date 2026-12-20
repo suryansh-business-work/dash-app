@@ -97,7 +97,7 @@ pub async fn draft(records: &Records, org: &str, i: &DraftInput, by: &str) -> Ap
         .var("sequence", cut(&i.sequence, 200))
         .var("about", about)
         .var("before", before);
-    let got: Draft = records.ai().ask_json(org, a).await?;
+    let got: Draft = crate::spend::ask_json(records, org, "sequence-step", by, a).await?;
     let email = i.kind == "email";
     let out = Draft {
         subject: cut(if email { &got.subject } else { "" }, MAX_SUBJECT),

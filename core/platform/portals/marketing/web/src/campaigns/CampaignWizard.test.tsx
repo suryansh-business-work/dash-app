@@ -56,7 +56,7 @@ describe('CampaignWizard', () => {
     expect(await screen.findByText('Lists could not be saved')).toBeInTheDocument();
     expect(api.to(`POST ${API}/m/campaigns`)[0]?.body).toEqual({
       values: {
-        name: 'Winter', goal: 'Ten orders', channel: 'email', audience: 'a1', subject: 'Hello', preheader: null, bodyMode: 'text', body: 'Dear {{first_name}}', design: null, template: null, params: null, mediaUrl: null,
+        name: 'Winter', goal: 'Ten orders', channel: 'email', audience: 'a1', subject: 'Hello', preheader: null, bodyMode: 'text', body: 'Dear {{first_name}}', design: null, template: null, params: null, mediaUrl: null, buttonLinks: null,
         scheduledAt: new Date('2099-01-02T10:30').toISOString(), status: 'planned',
       },
     });
@@ -93,7 +93,9 @@ describe('CampaignWizard', () => {
   });
 
   it('makes a WhatsApp campaign from an approved template', async () => {
-    const api = mockApi({ [`GET ${API}/m/audiences`]: lists, [`POST ${API}/m/campaigns`]: saved });
+    const buy = { index: 0, text: 'Buy', url: 'https://m.example/c/', personal: true, ours: true };
+    const template = { id: 't1', name: 'winter_offer', language: 'en', category: 'marketing', status: 'approved', reason: null, header: null, body: 'Hi {{1}}', footer: null, variables: 1, links: [buy] };
+    const api = mockApi({ [`GET ${API}/m/audiences`]: lists, [`POST ${API}/m/campaigns`]: saved, [`GET ${API}/whatsapp/templates`]: { items: [template], buttonBase: 'https://m.example/c/{{1}}' } });
     show();
     await userEvent.type(await screen.findByLabelText('Name'), 'Winter');
     await pick('Channel', 'WhatsApp');
@@ -106,11 +108,12 @@ describe('CampaignWizard', () => {
     await userEvent.type(screen.getByLabelText('Values for the template (optional)'), 'Dear ');
     await userEvent.click(screen.getByRole('button', { name: 'Full name' }));
     await userEvent.type(screen.getByLabelText('Picture, video or document (optional)'), 'https://acme.com/a.jpg');
+    await userEvent.type(await screen.findByLabelText('Page the button “Buy” opens'), 'https://acme.com/buy');
     await next();
     expect(within(screen.getByRole('group', { name: 'Time and review' })).getByText('winter_offer')).toBeInTheDocument();
     await userEvent.click(screen.getByRole('button', { name: 'Save campaign' }));
     await waitFor(() => expect(onDone).toHaveBeenCalledWith('c1'));
-    expect(api.to(`POST ${API}/m/campaigns`)[0]?.body).toMatchObject({ values: { channel: 'whatsapp', template: 'winter_offer', params: 'Dear {{name}}', mediaUrl: 'https://acme.com/a.jpg', body: null, subject: null, bodyMode: null, scheduledAt: null } });
+    expect(api.to(`POST ${API}/m/campaigns`)[0]?.body).toMatchObject({ values: { channel: 'whatsapp', template: 'winter_offer', params: 'Dear {{name}}', mediaUrl: 'https://acme.com/a.jpg', buttonLinks: 'https://acme.com/buy', body: null, subject: null, bodyMode: null, scheduledAt: null } });
   });
 
   it('says when there is no audience, and when it cannot load', async () => {

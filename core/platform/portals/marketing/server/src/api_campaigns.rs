@@ -97,6 +97,10 @@ async fn check_ready(
         if let Some(why) = crate::whatsapp::problem(records, org, &name, given).await? {
             return Err(fields(&[("template", why)]));
         }
+        let buttons = crate::whatsapp::buttons(records, org, origin, &name).await?;
+        if let Some(why) = crate::wa_buttons::problem(&c.values, &buttons) {
+            return Err(fields(&[("buttonLinks", why)]));
+        }
         let own = text(&c.values, "mediaUrl");
         if let Err(why) = crate::whatsapp::media(records, org, &name, own).await? {
             return Err(fields(&[("mediaUrl", why)]));
@@ -279,6 +283,7 @@ pub async fn duplicate(records: &Records, org: &str, id: &str, by: &str) -> ApiR
         "design",
         "template",
         "params",
+        "buttonLinks",
         "mediaUrl",
     ]
     .iter()
@@ -577,7 +582,7 @@ async fn visits(records: &Records, filter: Document) -> ApiResult<Vec<Document>>
 }
 
 /// A campaign with its funnel, links, devices and why people were left out or not reached.
-pub async fn detail(records: &Records, org: &str, id: &str) -> ApiResult<Value> {
+pub async fn detail(records: &Records, org: &str, origin: &str, id: &str) -> ApiResult<Value> {
     let c = live(records, org, "campaigns", id).await?;
     let rows = recipients(records, org, id).await?;
     let counts: Map<String, Value> = GROUPS
@@ -616,9 +621,10 @@ pub async fn detail(records: &Records, org: &str, id: &str) -> ApiResult<Value> 
             }
         }
     }
-    let body = text(&c.values, "body").unwrap_or_default();
-    let mode = text(&c.values, "bodyMode").unwrap_or_default();
-    let links: Vec<Value> = campaigns::links_of(&campaigns::source_html(&mode, &body))
+    let template = text(&c.values, "template").unwrap_or_default();
+    let buttons = crate::whatsapp::buttons(records, org, origin, &template).await?;
+    let fixed = crate::wa_buttons::fixed(records, org, &c, &buttons).await?;
+    let links: Vec<Value> = campaigns::message_links(&c.values)
         .into_iter()
         .zip(0_i64..)
         .map(|(url, n)| {
@@ -634,7 +640,7 @@ pub async fn detail(records: &Records, org: &str, id: &str) -> ApiResult<Value> 
     let [c] = items;
     let s = engine::settings(records, org).await?;
     Ok(json!({
-        "campaign": c.json(), "counts": counts, "leftOut": why("skipped"), "failures": why("failed"), "links": links,
+        "campaign": c.json(), "counts": counts, "leftOut": why("skipped"), "failures": why("failed"), "links": links, "buttons": fixed,
         "devices": devices.into_iter().map(|(d, n)| json!({ "device": d, "count": n })).collect::<Vec<_>>(),
         "machineOpens": seen.len() - people_seen.len(),
         "quietNow": is(&c, &["active"]) && s.quiet(now_ms()),
@@ -783,10 +789,7 @@ async fn timeline(records: &Records, org: &str, id: &str) -> ApiResult<Value> {
         Some(c) => records
             .get(org, "campaigns", &c)
             .await?
-            .map(|c| {
-                let get = |k: &str| text(&c.values, k).unwrap_or_default();
-                campaigns::links_of(&campaigns::source_html(&get("bodyMode"), &get("body")))
-            })
+            .map(|c| campaigns::message_links(&c.values))
             .unwrap_or_default(),
         None => Vec::new(),
     };
@@ -1059,7 +1062,9 @@ async fn detail_route(
     Path((org, id)): Path<(String, String)>,
 ) -> Res {
     viewer(&st, &h, &org).await?;
-    Ok(Json(detail(&st.records, &org, &id).await?))
+    Ok(Json(
+        detail(&st.records, &org, &st.cfg.public_origin, &id).await?,
+    ))
 }
 
 async fn people_route(
@@ -1383,7 +1388,7 @@ async fn opened(
     Ok(res)
 }
 
-/// A link of an email: counted, then on to the address written in the campaign (never one from the request).
+/// A link of a message: counted, then on to the address written in the campaign (never one from the request).
 async fn clicked(
     State(st): State<AppState>,
     h: HeaderMap,
@@ -1401,24 +1406,23 @@ async fn clicked(
     if !campaigns::signed(&key, &org, &recipient, &format!("click:{link}"), &sig) {
         return Ok(gone());
     }
-    let Ok(r) = live(records, &org, RECIPIENTS, &recipient).await else {
+    let r = live(records, &org, RECIPIENTS, &recipient).await.ok();
+    let of = match (recipient.strip_prefix(engine::TEST), &r) {
+        (Some(campaign), _) => campaign.to_owned(),
+        (None, Some(r)) => text(&r.values, "campaign").unwrap_or_default(),
+        (None, None) => return Ok(gone()),
+    };
+    let campaign = records.get(&org, "campaigns", &of).await?;
+    let Some((url, c)) =
+        campaign.and_then(|c| Some((campaigns::message_links(&c.values).get(link)?.clone(), c)))
+    else {
         return Ok(gone());
     };
-    let campaign = records
-        .get(
-            &org,
-            "campaigns",
-            &text(&r.values, "campaign").unwrap_or_default(),
-        )
-        .await?;
-    let Some((url, name)) = campaign.and_then(|c| {
-        let get = |k: &str| text(&c.values, k).unwrap_or_default();
-        let html = campaigns::source_html(&get("bodyMode"), &get("body"));
-        Some((campaigns::links_of(&html).get(link)?.clone(), get("name")))
-    }) else {
-        return Ok(gone());
-    };
-    visit(&st, &h, &org, &r, Some(link)).await;
+    if let Some(r) = &r {
+        visit(&st, &h, &org, r, Some(link)).await;
+    }
+    let get = |k: &str| text(&c.values, k).unwrap_or_default();
     let utm = engine::settings(records, &org).await?.utm;
-    Ok(Redirect::to(&campaigns::destination(&url, &name, utm)).into_response())
+    let to = campaigns::destination(&url, &get("name"), &get("channel"), utm);
+    Ok(Redirect::to(&to).into_response())
 }

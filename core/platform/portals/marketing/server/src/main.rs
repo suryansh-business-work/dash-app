@@ -3,6 +3,8 @@
 //! coupons, sending campaigns, the publishing calendar and approvals, the social inbox, mail preferences, app pop-ups, analytics and the
 //! scheduled jobs behind them.
 
+mod agent_work;
+mod agents;
 mod ai_studio;
 mod alerts;
 mod analytics;
@@ -32,33 +34,46 @@ mod drafts;
 mod email_design;
 mod engagement;
 mod followups;
+mod found;
+mod funnel;
 mod jobs;
 mod journeys;
+mod link_page;
 mod links;
 mod mcp;
 mod mcp_planner;
 mod media;
 mod own_fields;
 mod planner;
+mod popups;
 mod push;
 mod rules;
+mod runs;
 mod sequences;
 mod series;
 mod social;
 mod social_campaigns;
+mod spend;
 mod store;
 mod takedown;
 #[cfg(test)]
 mod tests;
 #[cfg(test)]
+mod tests_agents;
+#[cfg(test)]
 mod tests_campaigns;
 #[cfg(test)]
 mod tests_engagement;
 #[cfg(test)]
+mod tests_found;
+#[cfg(test)]
 mod tests_planner;
+#[cfg(test)]
+mod tests_reach;
 #[cfg(test)]
 mod tests_social_campaigns;
 mod util;
+mod wa_buttons;
 mod website;
 mod whatsapp;
 
@@ -90,7 +105,7 @@ pub struct Marketing {
 
 pub async fn ensure_indexes(db: &mongodb::Database) -> Result<(), mongodb::error::Error> {
     let index = |keys: Document| IndexModel::builder().keys(keys).build();
-    let plan: [(&str, Vec<Document>); 32] = [
+    let plan: [(&str, Vec<Document>); 37] = [
         (
             CLICKS,
             vec![
@@ -98,7 +113,27 @@ pub async fn ensure_indexes(db: &mongodb::Database) -> Result<(), mongodb::error
                 doc! { "orgId": 1, "at": 1 },
             ],
         ),
-        (RUNS, vec![doc! { "orgId": 1, "startedAt": -1 }]),
+        (
+            RUNS,
+            vec![
+                doc! { "orgId": 1, "startedAt": -1 },
+                doc! { "orgId": 1, "agent": 1, "startedAt": -1 },
+                doc! { "status": 1, "beat": 1 },
+            ],
+        ),
+        (spend::CALLS, vec![doc! { "orgId": 1, "at": -1 }]),
+        (
+            found::FOUND,
+            vec![doc! { "orgId": 1, "data.status": 1, "at": -1 }],
+        ),
+        (agents::AGENTS, vec![doc! { "orgId": 1, "at": -1 }]),
+        (
+            agent_work::DRAFTS,
+            vec![
+                doc! { "orgId": 1, "data.status": 1, "at": -1 },
+                doc! { "orgId": 1, "data.agent": 1 },
+            ],
+        ),
         (
             STAGE_MOVES,
             vec![doc! { "orgId": 1, "contact": 1, "at": -1 }],
@@ -117,6 +152,7 @@ pub async fn ensure_indexes(db: &mongodb::Database) -> Result<(), mongodb::error
         (MEMBERS, vec![doc! { "orgId": 1 }]),
         (SNAPSHOTS, vec![doc! { "orgId": 1, "account": 1, "day": 1 }]),
         (POPUP_SEEN, vec![doc! { "orgId": 1, "visitor": 1 }]),
+        (popups::PEOPLE, vec![doc! { "orgId": 1, "popup": 1 }]),
         (
             campaign_engine::EVENTS,
             vec![
@@ -223,7 +259,8 @@ pub async fn ensure_indexes(db: &mongodb::Database) -> Result<(), mongodb::error
             .create_indexes(keys.into_iter().map(index))
             .await?;
     }
-    // Who saw a website campaign is forgotten at the day written in the document.
+    // Who saw a website campaign or a pop-up, and what a question to AI took, is forgotten at the day written in
+    // the document.
     let ttl = mongodb::options::IndexOptions::builder()
         .expire_after(Duration::ZERO)
         .build();
@@ -231,9 +268,11 @@ pub async fn ensure_indexes(db: &mongodb::Database) -> Result<(), mongodb::error
         .keys(doc! { "expireAt": 1 })
         .options(ttl)
         .build();
-    db.collection::<Document>(website::PEOPLE)
-        .create_index(gone)
-        .await?;
+    for people in [website::PEOPLE, popups::PEOPLE, POPUP_SEEN, spend::CALLS] {
+        db.collection::<Document>(people)
+            .create_index(gone.clone())
+            .await?;
+    }
     Ok(())
 }
 
@@ -309,6 +348,7 @@ impl Extension for Marketing {
             takedown::ANSWER.into(),
         ];
         bindings.extend(whatsapp::bindings());
+        bindings.extend(spend::bindings());
         bindings.extend(conversions::bindings());
         bindings.extend(social::bindings());
         bindings.extend(contests::bindings());
@@ -345,6 +385,7 @@ impl Extension for Marketing {
         prompts.extend(competitors::prompts());
         prompts.extend(drafts::prompts());
         prompts.extend(social::prompts());
+        prompts.extend(agent_work::prompts());
         prompts
     }
 
@@ -366,6 +407,12 @@ impl Extension for Marketing {
         tools.extend(own_fields::tools());
         tools.extend(email_design::tools());
         tools.extend(social_campaigns::tools());
+        tools.extend(popups::tools());
+        tools.extend(agents::tools());
+        tools.extend(found::tools());
+        tools.extend(funnel::tools());
+        tools.extend(runs::tools());
+        tools.extend(spend::tools());
         tools
     }
 
@@ -393,7 +440,8 @@ impl Extension for Marketing {
                 Duration::from_secs(3600),
                 |records: Records| async move {
                     for org in jobs::orgs(&records).await.map_err(|e| e.message)? {
-                        if let Err(e) = competitors::run(&records, &org, util::now_ms()).await {
+                        let job = competitors::run(&records, &org, util::now_ms());
+                        if let Err(e) = jobs::own(job).await {
                             tracing::warn!(org = %org, error = %e.message, "refreshing competitors failed");
                         }
                     }
@@ -405,6 +453,15 @@ impl Extension for Marketing {
                 Duration::from_secs(60),
                 |records: Records| async move {
                     social::tick(&records, util::now_ms())
+                        .await
+                        .map_err(|e| e.message)
+                },
+            ),
+            Schedule::every(
+                "marketing.agents",
+                Duration::from_secs(60),
+                |records: Records| async move {
+                    agents::tick(&records, util::now_ms())
                         .await
                         .map_err(|e| e.message)
                 },
@@ -443,6 +500,7 @@ impl Extension for Marketing {
                     .await
                     .map_err(|e| e.message);
             }
+            spend::on_event(records, ev).await.map_err(|e| e.message)?;
             if social::on_event(records, ev).await.map_err(|e| e.message)? {
                 return Ok(());
             }
@@ -501,10 +559,15 @@ impl Extension for Marketing {
             .merge(api_insights::router())
             .merge(api_preferences::router())
             .merge(api_public::router())
+            .merge(popups::router())
+            .merge(agents::router())
+            .merge(found::router())
+            .merge(funnel::router())
+            .merge(runs::router())
     }
 
     fn public_routes(self: Arc<Self>) -> axum::Router<portal_engine::http::AppState> {
-        api_public::public_router()
+        popups::public_router()
             .merge(engagement::public_router())
             .merge(website::public_router())
             .merge(contests::public_router())

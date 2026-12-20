@@ -283,25 +283,65 @@ pub fn render_email(mode: &str, body: &str, who: &Person, wrap: &Wrap) -> String
     html
 }
 
-/// The values of a WhatsApp template, one per line of the campaign.
-pub fn render_params(params: &str, who: &Person) -> String {
+/// The web addresses of a text that are the same for everyone.
+fn addresses(words: &str) -> impl Iterator<Item = &str> {
+    crate::social::people::addresses(words).filter(|u| !u.contains("{{"))
+}
+
+/// What the message of a campaign links to, each address once. The position is the link's number in tracking.
+pub fn message_links(values: &Map<String, Value>) -> Vec<String> {
+    let get = |k: &str| text(values, k).unwrap_or_default();
+    if get("channel") != "whatsapp" {
+        return links_of(&source_html(&get("bodyMode"), &get("body")));
+    }
+    let (params, buttons) = (get("params"), get("buttonLinks"));
+    let mut out: Vec<String> = Vec::new();
+    let all = params.lines().flat_map(addresses);
+    for u in all.chain(buttons.lines().flat_map(addresses)) {
+        if !out.iter().any(|x| x == u) {
+            out.push(u.to_owned());
+        }
+    }
+    out
+}
+
+/// The values of a WhatsApp template, one per line of the campaign, with their addresses passed to `track`.
+pub fn render_params(params: &str, who: &Person, track: impl Fn(&str) -> String) -> String {
+    let swap = |line: &str| {
+        let mut out = String::new();
+        let mut rest = line;
+        for url in addresses(line) {
+            // Each address comes after the one before it, so it is found in what is left.
+            if let Some((before, after)) = rest.split_once(url) {
+                out.push_str(before);
+                out.push_str(&track(url));
+                rest = after;
+            }
+        }
+        out + rest
+    };
     params
         .lines()
         .map(str::trim)
         .filter(|l| !l.is_empty())
-        .map(|l| fill(l, who, false))
+        .map(|l| fill(&swap(l), who, false))
         .collect::<Vec<_>>()
         .join("\n")
 }
 
 /// A link's address with the campaign's tags, when tagging is on.
-pub fn destination(url: &str, campaign: &str, utm: bool) -> String {
+pub fn destination(url: &str, campaign: &str, channel: &str, utm: bool) -> String {
     if !utm {
         return url.to_owned();
     }
     let tags = Utm {
-        source: "email".into(),
-        medium: "email".into(),
+        source: channel.to_owned(),
+        medium: if channel == "email" {
+            "email"
+        } else {
+            "messaging"
+        }
+        .into(),
         campaign: Some(crate::links::utm_slug(campaign)),
     };
     tagged(url, &tags, "", None, true)
@@ -729,16 +769,33 @@ mod tests {
             },
         );
         assert!(plain.contains("href=\"https://a.example\"") && !plain.contains("<img"));
-        assert_eq!(render_params("{{first_name}}\n\n 20% ", &p), "Asha\n20%");
+        assert_eq!(
+            render_params("{{first_name}}\n\n 20% ", &p, str::to_owned),
+            "Asha\n20%"
+        );
+        let links = "See https://a.example/x, or https://a.example and https://a.example/x.\nhttps://b.example/{{first_name}}";
+        assert_eq!(
+            render_params(links, &p, |u| format!("<{}>", u.len())),
+            "See <19>, or <17> and <19>.\nhttps://b.example/Asha"
+        );
+        let c = json!({ "channel": "whatsapp", "params": links, "buttonLinks": "https://c.example/\nhttps://a.example" });
+        assert_eq!(
+            message_links(c.as_object().unwrap()),
+            [
+                "https://a.example/x",
+                "https://a.example",
+                "https://c.example/"
+            ]
+        );
     }
 
     #[test]
     fn tags_links_and_signs_addresses() {
         assert_eq!(
-            destination("https://a.example/", "Big Sale", false),
+            destination("https://a.example/", "Big Sale", "email", false),
             "https://a.example/"
         );
-        let to = destination("https://a.example/", "Big Sale", true);
+        let to = destination("https://a.example/", "Big Sale", "email", true);
         assert!(
             to.contains("utm_source=email") && to.contains("utm_campaign="),
             "{to}"

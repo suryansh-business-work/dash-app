@@ -59,6 +59,9 @@ export type NewLink = {
 export const linksPath = (org: string) => `${orgApi(org)}/links`;
 export const createLink = (org: string, body: NewLink) => request<{ link: PortalRecord; shortUrl: string }>(`${linksPath(org)}/new`, { method: 'POST', body });
 export const updateLink = (org: string, id: string, body: NewLink) => request<{ link: PortalRecord }>(`${linksPath(org)}/${enc(id)}`, { method: 'PUT', body });
+/** What the destination says of itself: the card chat apps show for it. */
+export type LinkPage = { title: string; description: string; image: string; site: string };
+export const readLinkPage = (org: string, url: string) => request<LinkPage>(`${linksPath(org)}/page`, { method: 'POST', body: { url } });
 export const linkStatsPath = (org: string, id: string, days: number) => `${linksPath(org)}/${enc(id)}/stats?days=${days}`;
 /** What people did after a click, through the script on the destination's website. */
 export type JourneyStep = { kind: string; page: string; value: number | null; at: string };

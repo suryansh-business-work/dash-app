@@ -657,7 +657,7 @@ pub async fn draft(
             },
         )
         .var("longest", max.to_string());
-    let got: Drafts = records.ai().ask_json(org, a).await?;
+    let got: Drafts = crate::spend::ask_json(records, org, "chat-replies", by, a).await?;
     let replies: Vec<String> = got
         .replies
         .iter()

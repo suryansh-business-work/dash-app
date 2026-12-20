@@ -11,7 +11,9 @@ import { Competitors } from './competitors/Competitors.tsx';
 import { Contests } from './contests/Contests.tsx';
 import { Coupons } from './Coupons.tsx';
 import { CustomerInbox } from './CustomerInbox.tsx';
+import { Agents } from './Agents.tsx';
 import { Enrollments } from './Enrollments.tsx';
+import { Found } from './Found.tsx';
 import { Inbox } from './Inbox.tsx';
 import { Links } from './Links.tsx';
 import { Media } from './media/Media.tsx';
@@ -38,6 +40,8 @@ export const custom: CustomSections = {
   audiences: Audiences,
   preferences: Preferences,
   sequences: Sequences,
+  agents: Agents,
+  found: Found,
   enrollments: Enrollments,
   links: Links,
   coupons: Coupons,

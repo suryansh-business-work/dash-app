@@ -21,10 +21,10 @@ import TableRow from '@mui/material/TableRow';
 import Tabs from '@mui/material/Tabs';
 import TextField from '@mui/material/TextField';
 import Typography from '@mui/material/Typography';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import {
-  createLink, deleteRecord, eraseClicks, linkStatsPath, num, policyPath, rotateSalt, savePolicy, str, sweepNow, updateLink, updateRecord,
-  type LinkDetail, type LinkPolicy, type Page,
+  createLink, deleteRecord, eraseClicks, linkStatsPath, num, policyPath, readLinkPage, rotateSalt, savePolicy, str, sweepNow, updateLink, updateRecord,
+  type LinkDetail, type LinkPage, type LinkPolicy, type Page,
 } from './api.ts';
 import { choices, Empty, FormRecord, Loading, Problem, Status, useRun } from './common.tsx';
 import { Journeys } from './Journeys.tsx';
@@ -125,6 +125,47 @@ function LinkList({ kind, onOpen }: Readonly<{ kind: 'short' | 'external'; onOpe
 }
 
 /** A new link, or another destination and name for one in use: its short address never changes. */
+/** The card of the page a link leads to, read again when the address rests; null while it is read, '' when there is none to show. */
+function useLinkPage(destination: string): LinkPage | null | '' {
+  const { org } = usePortal();
+  const url = useDebounced(destination.trim(), 600);
+  const [read, setRead] = useState<{ url: string; page: LinkPage | '' }>({ url: '', page: '' });
+  const asks = /^https:\/\/[^/\s]+\.[^\s]+$/.test(url);
+  useEffect(() => {
+    if (!asks) return undefined;
+    let here = true;
+    const keep = (page: LinkPage | '') => here && setRead({ url, page });
+    readLinkPage(org.slug, url).then(keep, () => keep(''));
+    return () => { here = false; };
+  }, [asks, org.slug, url]);
+  if (!asks) return '';
+  return read.url === url ? read.page : null;
+}
+
+type OwnCard = Readonly<{ destination: string; name: string; title: string; text: string; image: string; onUse: (page: LinkPage) => void }>;
+
+/** The card as chat apps show it: the link's own words when it has any, else what the page says of itself. */
+function CardPreview({ destination, name, title, text, image, onUse }: OwnCard) {
+  const page = useLinkPage(destination);
+  const own = Boolean(title || text || image);
+  const found = page || { title: '', description: '', image: '', site: '' };
+  const card = own ? { title, description: text, image } : found;
+  const bare = page === '' || !(found.title || found.image);
+  return (
+    <Stack spacing={1}>
+      <Paper variant="outlined" role="group" aria-label="Card preview" sx={{ p: 2, overflowWrap: 'anywhere' }}>
+        {card.image.startsWith('https://') && <Box component="img" key={card.image} src={card.image} alt="" sx={{ display: 'block', width: '100%', maxHeight: 180, objectFit: 'cover', borderRadius: 1, mb: 1 }} />}
+        <Typography variant="body2" sx={{ fontWeight: 600 }}>{card.title || name || 'Title'}</Typography>
+        {card.description && <Typography variant="body2">{card.description}</Typography>}
+        <Typography variant="caption" color="text.secondary">{/^https?:\/\/([^/?#]+)/.exec(destination)?.[1] ?? 'your link'}</Typography>
+      </Paper>
+      {page === null && <Typography variant="body2" color="text.secondary" role="status">Reading the page…</Typography>}
+      {page !== null && bare && destination.startsWith('https://') && <Typography variant="body2" color="text.secondary">The page shows no title or picture of its own that could be read. Write them above.</Typography>}
+      {page && !bare && !own && <div><Button size="small" onClick={() => onUse(page)}>Change the page's title and picture</Button></div>}
+    </Stack>
+  );
+}
+
 export function LinkDialog({ link, start, onClose, onDone }: Readonly<{ link?: PortalRecord; start?: PortalRecord['values']; onClose: () => void; onDone: (shortUrl: string) => void }>) {
   const { org } = usePortal();
   const old = (k: string) => str((link?.values ?? start)?.[k]);
@@ -138,7 +179,13 @@ export function LinkDialog({ link, start, onClose, onDone }: Readonly<{ link?: P
       onDone(link ? '' : (await createLink(org.slug, body)).shortUrl);
     },
   });
-  const { channel, medium, previewTitle, previewDescription, label: name, destination } = form.watch();
+  const { channel, medium, previewTitle, previewDescription, previewImage, label: name, destination } = form.watch();
+  const useCard = (page: LinkPage) => {
+    const set = (field: 'previewTitle' | 'previewDescription' | 'previewImage', value: string, most: number) => form.setValue(field, value.slice(0, most), { shouldDirty: true, shouldValidate: true });
+    set('previewTitle', page.title, 120);
+    set('previewDescription', page.description, 300);
+    set('previewImage', page.image, 2000);
+  };
   return (
     <FormDialog
       title={link ? 'Change link' : 'New short link'}
@@ -158,11 +205,7 @@ export function LinkDialog({ link, start, onClose, onDone }: Readonly<{ link?: P
       <FormText name="previewTitle" label="Title on the card (optional)" hint="For chat apps and social networks. Leave all three empty to show the page's own card." />
       <FormText name="previewDescription" label="Text on the card (optional)" multiline />
       <FormText name="previewImage" label="Picture on the card (optional)" placeholder="https://" />
-      <Paper variant="outlined" role="group" aria-label="Card preview" sx={{ p: 2, overflowWrap: 'anywhere' }}>
-        <Typography variant="body2" sx={{ fontWeight: 600 }}>{previewTitle.trim() || name.trim() || 'Title'}</Typography>
-        {previewDescription.trim() && <Typography variant="body2">{previewDescription.trim()}</Typography>}
-        <Typography variant="caption" color="text.secondary">{/^https?:\/\/([^/?#]+)/.exec(destination)?.[1] ?? 'your link'}</Typography>
-      </Paper>
+      <CardPreview destination={destination} name={name.trim()} title={previewTitle.trim()} text={previewDescription.trim()} image={previewImage.trim()} onUse={useCard} />
       {!link && <FormText name="code" label="Custom path (optional)" hint="Leave empty for a random 8-character path." />}
     </FormDialog>
   );

@@ -6,6 +6,7 @@ use crate::campaign_engine::{people, recipients};
 use crate::campaigns::in_group;
 use crate::common::{fields, keep_settings, live, manager, refuse, settings, viewer};
 use crate::util::{day_key, now_ms, parse_instant, round2, text};
+use crate::wa_buttons::{self, Button};
 use axum::extract::{Path, State};
 use axum::http::HeaderMap;
 use axum::{Json, Router, routing::get};
@@ -25,6 +26,9 @@ use std::collections::BTreeMap;
 pub const MIRROR: &str = "_whatsapp_mirror";
 const TEMPLATES: &str = "templates";
 const RATES: &str = "message-rates";
+/// The AI models with their prices, kept the same way.
+pub const MODELS: &str = "ai-models";
+const KINDS: [&str; 3] = [TEMPLATES, RATES, MODELS];
 /// What the picker and the preview need of a template.
 const SHOWN: [&str; 12] = [
     "name",
@@ -41,8 +45,8 @@ const SHOWN: [&str; 12] = [
     "connectionName",
 ];
 
-pub fn bindings() -> [String; 2] {
-    [TEMPLATES, RATES].map(|m| format!("integrations.{m}.#"))
+pub fn bindings() -> [String; 3] {
+    KINDS.map(|m| format!("integrations.{m}.#"))
 }
 
 pub fn router() -> Router<AppState> {
@@ -67,10 +71,7 @@ pub async fn on_event(records: &Records, ev: &Envelope) -> ApiResult<()> {
     let (Some(kind), Some(action)) = (parts.next(), parts.next()) else {
         return Ok(());
     };
-    let Some(id) = ev.data["id"]
-        .as_str()
-        .filter(|_| [TEMPLATES, RATES].contains(&kind))
-    else {
+    let Some(id) = ev.data["id"].as_str().filter(|_| KINDS.contains(&kind)) else {
         return Ok(());
     };
     let key = format!("{}:{kind}:{id}", ev.org_id);
@@ -92,7 +93,7 @@ pub async fn on_event(records: &Records, ev: &Envelope) -> ApiResult<()> {
     Ok(())
 }
 
-async fn mirrored(
+pub async fn mirrored(
     records: &Records,
     org: &str,
     kind: &str,
@@ -117,7 +118,8 @@ async fn mirrored(
 // ---- Templates ----
 
 /// The templates of the provider, by name.
-pub async fn templates(records: &Records, org: &str) -> ApiResult<Value> {
+pub async fn templates(records: &Records, org: &str, origin: &str) -> ApiResult<Value> {
+    let base = wa_buttons::base(origin, org);
     let items: Vec<Value> = mirrored(records, org, TEMPLATES)
         .await?
         .into_iter()
@@ -127,10 +129,27 @@ pub async fn templates(records: &Records, org: &str) -> ApiResult<Value> {
                 .map(|k| ((*k).to_owned(), v.get(*k).cloned().unwrap_or_default()))
                 .collect();
             t.insert("id".into(), json!(id));
+            t.insert("links".into(), json!(wa_buttons::read(&v, &base)));
             Value::Object(t)
         })
         .collect();
-    Ok(json!({ "items": items }))
+    // What a button of a new template opens, so that every person gets a tracked address.
+    Ok(json!({ "items": items, "buttonBase": format!("{base}{{{{1}}}}") }))
+}
+
+/// The link buttons of the template a message names.
+pub async fn buttons(
+    records: &Records,
+    org: &str,
+    origin: &str,
+    template: &str,
+) -> ApiResult<Vec<Button>> {
+    let known = named(records, org, template).await?;
+    let base = wa_buttons::base(origin, org);
+    Ok(known
+        .first()
+        .map(|t| wa_buttons::read(t, &base))
+        .unwrap_or_default())
 }
 
 /// A template by the name or the provider's id a message gives, each language it exists in.
@@ -268,7 +287,9 @@ async fn templates_route(
     Path(org): Path<String>,
 ) -> ApiResult<Json<Value>> {
     viewer(&st, &h, &org).await?;
-    Ok(Json(templates(&st.records, &org).await?))
+    Ok(Json(
+        templates(&st.records, &org, &st.cfg.public_origin).await?,
+    ))
 }
 
 // ---- Prices ----
@@ -460,8 +481,10 @@ pub fn tools() -> Vec<McpTool> {
     vec![
         McpTool::read(
             "list_whatsapp_templates",
-            "The WhatsApp templates of the provider for campaigns and sequences: name, language, kind, whether they are approved, their text and how many values they need.",
-            |c: ToolCall, _: NoArgs| async move { templates(&c.state.records, &c.org).await },
+            "The WhatsApp templates of the provider for campaigns and sequences: name, language, kind, whether they are approved, their text, how many values they need and their link buttons (`links`: a `personal` one needs a line in `buttonLinks` of the campaign; with `ours` that line is the page to open, and each person's clicks are counted).",
+            |c: ToolCall, _: NoArgs| async move {
+                templates(&c.state.records, &c.org, &c.state.cfg.public_origin).await
+            },
         ),
         McpTool::read(
             "estimate_campaign_cost",

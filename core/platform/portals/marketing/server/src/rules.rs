@@ -98,17 +98,18 @@ pub struct Popup<'a> {
     pub start: Option<i64>,
     pub end: Option<i64>,
     pub platform: &'a str,
+    /// "any", "phone", "tablet" or "computer".
+    pub device: &'a str,
 }
 
-/// Shows while enabled, inside its window, on its platform ("all" shows everywhere; a web client gets only those).
-pub fn popup_shows(p: &Popup, client: &str, now: i64) -> bool {
+/// Shows while enabled, inside its window, on its platform and kind of device.
+pub fn popup_shows(p: &Popup, client: &str, device: &str, now: i64) -> bool {
     matches!(p.kind, "popup" | "in-app")
         && p.enabled
         && p.start.is_some_and(|s| s <= now)
         && p.end.is_none_or(|e| now <= e)
-        && (p.platform == "all"
-            || (client != "web" && p.platform == client)
-            || (client == "web" && p.platform == "web"))
+        && (p.platform == "all" || p.platform == client)
+        && (p.device == "any" || p.device == device)
 }
 
 /// The pop-up's own checks before saving.
@@ -293,7 +294,16 @@ mod tests {
             start,
             end,
             platform,
+            device: "any",
         };
+        let popup_shows = |p: &Popup, client, now| popup_shows(p, client, "phone", now);
+        for (device, shows) in [("phone", true), ("tablet", false)] {
+            let aimed = Popup {
+                device,
+                ..p("all", true, Some(NOW - 1), None)
+            };
+            assert_eq!(popup_shows(&aimed, "web", NOW), shows);
+        }
         assert!(popup_shows(
             &p("all", true, Some(NOW - 1), Some(NOW + 1)),
             "ios",

@@ -1,12 +1,10 @@
-//! Marketing analytics (overview, funnel, content, social, contacts, automation), the dashboard's insights and the
-//! Activity log of automation runs.
+//! Marketing analytics (overview, funnel, content, social, contacts, automation) and the dashboard's insights.
 
 use crate::analytics::{self, Facts, Journey};
 use crate::api_links::{clicks_by_link, link_titles};
 use crate::common::{RUNS, SNAPSHOTS, STAGE_MOVES, every, refuse, viewer};
 use crate::util::{
-    DAY_MS, day_key, day_start, hour_of, instant, int, list, now_ms, num, parse_instant, percent,
-    round1, text,
+    DAY_MS, day_key, day_start, hour_of, int, list, now_ms, num, parse_instant, percent, text,
 };
 use axum::extract::{Path, Query, State};
 use axum::http::HeaderMap;
@@ -25,7 +23,6 @@ pub fn router() -> Router<AppState> {
     Router::new()
         .route("/o/{org}/analytics", get(analytics_route))
         .route("/o/{org}/insights", get(insights_route))
-        .route("/o/{org}/runs", get(runs))
 }
 
 #[derive(Deserialize)]
@@ -352,6 +349,7 @@ async fn analytics_route(
         "automation": {
             "runs": run_docs.len(), "completed": completed, "partial": partial, "failed": failed,
             "successRate": analytics::success_rate(completed, partial, failed),
+            "ai": crate::spend::report(records, &org, start, end).await?,
             "byWorkflow": tally(run_docs.iter().map(|r| r.get_str("workflow").unwrap_or_default().to_owned())),
             "enrollments": tally(enrollments.iter().map(|e| text(&e.values, "status").unwrap_or_default())),
             "tasks": tally(tasks_window.iter().map(|t| format!("{}:{}", text(&t.values, "kind").unwrap_or_default(), text(&t.values, "status").unwrap_or_default()))),
@@ -506,64 +504,4 @@ pub fn network_name(n: &str) -> String {
         other => other,
     }
     .to_owned()
-}
-
-#[derive(Deserialize)]
-struct RunsQuery {
-    status: Option<String>,
-    workflow: Option<String>,
-    page: Option<u64>,
-}
-
-#[allow(clippy::cast_precision_loss)]
-/// Every automation run, newest first, 50 a page, with counts by status.
-async fn runs(
-    State(state): State<AppState>,
-    headers: HeaderMap,
-    Path(org): Path<String>,
-    Query(q): Query<RunsQuery>,
-) -> ApiResult<Json<Value>> {
-    viewer(&state, &headers, &org).await?;
-    let coll = state.records.db.collection::<Document>(RUNS);
-    let mut filter = doc! { "orgId": &org };
-    if let Some(s) = q.status.as_deref().filter(|s| !s.is_empty()) {
-        filter.insert("status", s);
-    }
-    if let Some(w) = q.workflow.as_deref().filter(|s| !s.is_empty()) {
-        filter.insert("workflow", w);
-    }
-    let page = q.page.unwrap_or(1).max(1);
-    let total = coll.count_documents(filter.clone()).await?;
-    let items: Vec<Document> = coll
-        .find(filter)
-        .sort(doc! { "startedAt": -1 })
-        .skip((page - 1) * 50)
-        .limit(50)
-        .await?
-        .try_collect()
-        .await?;
-    let items: Vec<Value> = items
-        .iter()
-        .map(|r| {
-            let steps: Vec<Value> = r
-                .get_array("steps")
-                .map(|a| a.iter().filter_map(|s| s.as_document()).map(|s| json!({ "label": s.get_str("label").unwrap_or_default(), "ok": s.get_bool("ok").unwrap_or(false), "detail": s.get_str("detail").unwrap_or_default() })).collect())
-                .unwrap_or_default();
-            let started = r.get_i64("startedAt").unwrap_or(0);
-            let finished = r.get_i64("finishedAt").unwrap_or(started);
-            json!({
-                "id": r.get_object_id("_id").map(|o| o.to_hex()).unwrap_or_default(),
-                "workflow": r.get_str("workflow").unwrap_or_default(), "name": r.get_str("name").unwrap_or_default(),
-                "trigger": r.get_str("trigger").unwrap_or_default(), "status": r.get_str("status").unwrap_or_default(),
-                "startedAt": instant(started), "finishedAt": instant(finished), "seconds": round1((finished - started) as f64 / 1000.0), "steps": steps,
-            })
-        })
-        .collect();
-    let week = now_ms() - 7 * DAY_MS;
-    let failed_week = coll
-        .count_documents(doc! { "orgId": &org, "status": "failed", "startedAt": { "$gte": week } })
-        .await?;
-    Ok(Json(
-        json!({ "items": items, "total": total, "page": page, "pageSize": 50, "failedThisWeek": failed_week }),
-    ))
 }

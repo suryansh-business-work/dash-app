@@ -1,15 +1,14 @@
-//! Routes anyone may open without signing in: the short-link redirect, and the pop-ups an app or site shows.
+//! Routes anyone may open without signing in: the short-link redirect and the pictures of pop-ups.
 
 use crate::api_links::policy;
-use crate::common::{CLICKS, POPUP_SEEN, SETTINGS};
+use crate::common::{CLICKS, SETTINGS};
 use crate::links::{self, Click, Utm};
-use crate::rules::{self, Popup};
-use crate::util::{instant, now_ms, parse_instant, text};
+use crate::util::{instant, now_ms, text};
 use axum::body::{Body, Bytes};
-use axum::extract::{Path, Query, State};
+use axum::extract::{Path, State};
 use axum::http::{HeaderMap, HeaderValue, StatusCode, header};
 use axum::response::{Html, IntoResponse, Redirect, Response};
-use axum::{Json, Router, routing::get, routing::post};
+use axum::{Router, routing::get};
 use futures::AsyncReadExt;
 use mongodb::Database;
 use mongodb::bson::{Bson, Document, doc};
@@ -17,8 +16,7 @@ use portal_engine::error::{ApiError, ApiResult};
 use portal_engine::files;
 use portal_engine::http::AppState;
 use portal_engine::records::{RecordView, Records};
-use serde::Deserialize;
-use serde_json::{Value, json};
+use serde_json::Value;
 use sha2::{Digest, Sha256};
 
 pub fn router() -> Router<AppState> {
@@ -26,18 +24,6 @@ pub fn router() -> Router<AppState> {
         .route("/r/{org}/{code}", get(redirect))
         .route("/p/{org}/popups/{id}/image", get(popup_image))
 }
-
-/// The pop-up routes an app or another site's pages call from the browser: CORS for any origin and no write guard
-/// (the engine's `Extension::public_routes`). They take no session and only anonymous input, rate limited.
-pub fn public_router() -> Router<AppState> {
-    Router::new()
-        .route("/p/{org}/popups", get(popups))
-        .route("/p/{org}/popups/{id}/seen", post(seen))
-}
-
-/// "Seen" marks per client address and per organization (per minute).
-const SEEN_LIMIT: portal_engine::ratelimit::Limit =
-    portal_engine::ratelimit::Limit::per_minute(60, 6000);
 
 /// The portal's signing key (for unsubscribe links), made on first use.
 pub async fn signing_key(db: &Database) -> ApiResult<Vec<u8>> {
@@ -99,7 +85,11 @@ pub fn ip_hash(salt: &str, ip: &str) -> String {
     hex::encode(Sha256::digest(format!("{salt}:{ip}").as_bytes()))
 }
 
-async fn link_by_code(records: &Records, org: &str, code: &str) -> ApiResult<Option<RecordView>> {
+pub async fn link_by_code(
+    records: &Records,
+    org: &str,
+    code: &str,
+) -> ApiResult<Option<RecordView>> {
     let d = records
         .coll("links")
         .find_one(doc! { "orgId": org, "values.code": code, "deletedAt": Bson::Null })
@@ -252,12 +242,6 @@ pub async fn record_click(
     crate::click_news::note(records, org, link).await
 }
 
-#[derive(Deserialize)]
-struct PopupQuery {
-    platform: Option<String>,
-    visitor: Option<String>,
-}
-
 pub fn visitor_key(v: Option<&str>) -> Option<String> {
     v.map(str::trim)
         .filter(|v| {
@@ -266,127 +250,6 @@ pub fn visitor_key(v: Option<&str>) -> Option<String> {
                     .all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_')
         })
         .map(str::to_owned)
-}
-
-/// Live pop-ups and in-app messages for one app open, newest first: the visitor sees one pop-up (the newest they
-/// have not closed) and every in-app message.
-async fn popups(
-    State(state): State<AppState>,
-    Path(org): Path<String>,
-    Query(q): Query<PopupQuery>,
-) -> ApiResult<Json<Value>> {
-    let records = &state.records;
-    let client = q.platform.as_deref().unwrap_or("web");
-    if !["web", "ios", "android"].contains(&client) {
-        return Err(ApiError::bad_request(
-            "platform has to be web, ios or android",
-        ));
-    }
-    let visitor = visitor_key(q.visitor.as_deref());
-    let seen: Vec<String> = match &visitor {
-        Some(v) => {
-            use futures::TryStreamExt;
-            records
-                .db
-                .collection::<Document>(POPUP_SEEN)
-                .find(doc! { "orgId": &org, "visitor": v })
-                .await?
-                .try_collect::<Vec<Document>>()
-                .await?
-                .iter()
-                .filter_map(|d| d.get_str("popup").ok().map(str::to_owned))
-                .collect()
-        }
-        None => Vec::new(),
-    };
-    let now = now_ms();
-    let mut showing: Vec<(i64, RecordView)> = crate::common::every(records, &org, "notifications")
-        .await?
-        .into_iter()
-        .filter_map(|n| {
-            let start = text(&n.values, "startAt").and_then(|s| parse_instant(&s));
-            let shows = rules::popup_shows(
-                &Popup {
-                    kind: n
-                        .values
-                        .get("kind")
-                        .and_then(Value::as_str)
-                        .unwrap_or_default(),
-                    enabled: n.values.get("enabled") != Some(&Value::Bool(false)),
-                    start,
-                    end: text(&n.values, "endAt").and_then(|s| parse_instant(&s)),
-                    platform: n
-                        .values
-                        .get("platform")
-                        .and_then(Value::as_str)
-                        .unwrap_or("all"),
-                },
-                client,
-                now,
-            );
-            (shows && !seen.contains(&n.id)).then_some((start.unwrap_or(0), n))
-        })
-        .collect();
-    showing.sort_by_key(|(start, _)| -start);
-    let card = |n: &RecordView| {
-        let v = &n.values;
-        json!({
-            "id": n.id, "kind": text(v, "kind"), "title": text(v, "title"), "body": text(v, "body"),
-            "image": v.get("image").filter(|i| i.is_object()).map(|_| format!("/api/p/{org}/popups/{}/image", n.id)),
-            "ctaLabel": text(v, "ctaLabel"), "ctaUrl": text(v, "ctaUrl"), "linkUrl": text(v, "linkUrl"),
-            "closeButton": v.get("closeButton") != Some(&Value::Bool(false)),
-        })
-    };
-    let popup = showing
-        .iter()
-        .find(|(_, n)| text(&n.values, "kind").as_deref() == Some("popup"))
-        .map(|(_, n)| card(n));
-    let messages: Vec<Value> = showing
-        .iter()
-        .filter(|(_, n)| text(&n.values, "kind").as_deref() == Some("in-app"))
-        .map(|(_, n)| card(n))
-        .collect();
-    Ok(Json(json!({ "popup": popup, "messages": messages })))
-}
-
-#[derive(Deserialize)]
-struct SeenInput {
-    visitor: String,
-}
-
-/// A pop-up closed once never shows again to the same visitor.
-async fn seen(
-    State(state): State<AppState>,
-    headers: HeaderMap,
-    Path((org, id)): Path<(String, String)>,
-    Json(input): Json<SeenInput>,
-) -> ApiResult<Json<Value>> {
-    state.limiter.check(
-        "marketing-popup-seen",
-        client_ip(&headers).as_deref(),
-        &org,
-        SEEN_LIMIT,
-    )?;
-    let visitor = visitor_key(Some(&input.visitor)).ok_or_else(|| {
-        ApiError::bad_request("visitor has to be 1 to 100 letters, digits, - or _")
-    })?;
-    if crate::common::live(&state.records, &org, "notifications", &id)
-        .await
-        .is_err()
-    {
-        return Err(ApiError::not_found("This pop-up does not exist."));
-    }
-    let _ = state
-        .records
-        .db
-        .collection::<Document>(POPUP_SEEN)
-        .update_one(
-            doc! { "_id": format!("{org}:{id}:{visitor}") },
-            doc! { "$setOnInsert": { "orgId": &org, "popup": &id, "visitor": &visitor, "at": now_ms() } },
-        )
-        .upsert(true)
-        .await?;
-    Ok(Json(json!({ "ok": true })))
 }
 
 /// The picture of a pop-up or in-app message, for apps that are not signed in.

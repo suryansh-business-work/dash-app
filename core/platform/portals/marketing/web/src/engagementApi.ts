@@ -31,3 +31,8 @@ export const estimateReach = (org: string, audience: string, platform: string) =
 export type TestAnswer = { sent: string[]; leftOut: string[]; withoutDevice: string[] };
 export const testNotification = (org: string, id: string, to: string[]) =>
   request<TestAnswer>(`${orgApi(org)}/notifications/${encodeURIComponent(id)}/test`, { method: 'POST', body: { to } });
+
+/** What people did with a pop-up or an in-app message, counted once per person. */
+export type PopupCount = { key: string; people: number; shown: number; clicked: number; closed: number; clickRate: number; closeRate: number };
+export type PopupReport = { id: string; title: string; total: PopupCount | null; days: PopupCount[]; platforms: PopupCount[]; devices: PopupCount[] };
+export const popupReportPath = (org: string, id: string) => `${orgApi(org)}/popups/${encodeURIComponent(id)}/report`;

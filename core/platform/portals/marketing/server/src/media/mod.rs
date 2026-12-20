@@ -5,9 +5,9 @@
 //! one stays; a folder that only a file names is one too.
 
 mod api;
-mod import;
+pub mod import;
 #[cfg(test)]
-mod tests;
+pub mod tests;
 
 pub use api::{router, tools};
 

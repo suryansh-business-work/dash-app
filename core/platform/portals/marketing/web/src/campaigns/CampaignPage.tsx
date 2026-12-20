@@ -165,7 +165,7 @@ function Facts({ detail }: Readonly<{ detail: Detail }>) {
 const Quiet = ({ children }: Readonly<{ children: string }>) => <Typography variant="body2" color="text.secondary">{children}</Typography>;
 
 function Results({ detail }: Readonly<{ detail: Detail }>) {
-  const { counts: n, links, devices, machineOpens, leftOut, failures } = detail;
+  const { counts: n, links, buttons, devices, machineOpens, leftOut, failures } = detail;
   const stage = (key: string, label: string) => ({ key, label, count: n[key]! });
   return (
     <Stack spacing={2}>
@@ -180,9 +180,12 @@ function Results({ detail }: Readonly<{ detail: Detail }>) {
       </Paper>
       <Box sx={{ display: 'grid', gap: 2, gridTemplateColumns: { xs: '1fr', md: '1fr 1fr' } }}>
         <Card title="Links people pressed">
-          {links.length === 0 && <Quiet>The message has no links.</Quiet>}
+          {links.length === 0 && buttons.length === 0 && <Quiet>The message has no links.</Quiet>}
           {links.map((l) => (
             <Typography key={l.url} variant="body2" sx={{ overflowWrap: 'anywhere' }}>{l.url}: {plural(l.clicks, 'click', 'clicks')} by {plural(l.people, 'person', 'people')}</Typography>
+          ))}
+          {buttons.map((b) => (
+            <Typography key={b.url} variant="body2" sx={{ overflowWrap: 'anywhere' }}>Button “{b.text}”, {b.url}: {b.clicks === null ? 'not counted, it opens no short link of yours' : plural(b.clicks, 'click', 'clicks')}</Typography>
           ))}
         </Card>
         <Card title="Devices">

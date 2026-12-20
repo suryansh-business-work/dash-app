@@ -237,7 +237,13 @@ fn reads() -> Vec<McpTool> {
             "get_campaign_results",
             "A sent campaign's results: how many people are waiting, reached, delivered, opened, clicked, unsubscribed, failed and left out, with the reasons, clicks per link and devices.",
             |c: ToolCall, a: CampaignId| async move {
-                campaigns::detail(&c.state.records, &c.org, &a.campaign_id).await
+                campaigns::detail(
+                    &c.state.records,
+                    &c.org,
+                    &c.state.cfg.public_origin,
+                    &a.campaign_id,
+                )
+                .await
             },
         ),
         McpTool::read(

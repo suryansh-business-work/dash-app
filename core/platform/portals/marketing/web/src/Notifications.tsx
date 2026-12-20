@@ -7,6 +7,7 @@ import { useState } from 'react';
 import { str, type Page } from './api.ts';
 import { choices, RecordSelect, useModule } from './common.tsx';
 import { addresses } from './campaigns/api.ts';
+import { PopupCard } from './Popups.tsx';
 import { pushTestSchema, reachSchema } from './schemas.ts';
 import { estimateReach, testNotification, type Reach, type TestAnswer } from './engagementApi.ts';
 
@@ -22,6 +23,7 @@ export function Notifications({ title }: Readonly<{ title: string }>) {
         <ReachCard />
         <TestCard />
       </Box>
+      <PopupCard />
       <ModuleSection module={module} title="All notifications" />
     </Stack>
   );

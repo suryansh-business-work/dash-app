@@ -9,9 +9,9 @@ mod accounts;
 mod api;
 mod automation;
 mod chats;
-mod comments;
+pub mod comments;
 mod mentions;
-mod people;
+pub mod people;
 mod queue;
 mod replies;
 mod review;
@@ -23,6 +23,7 @@ mod tracked;
 mod triage;
 
 pub use api::router;
+pub use people::LEAD;
 pub use tools::tools;
 
 use crate::common::{live, save};

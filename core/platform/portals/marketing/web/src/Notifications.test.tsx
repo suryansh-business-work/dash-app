@@ -22,7 +22,7 @@ describe('Push and pop-ups', () => {
     expect(await screen.findByText('2 left out by their own choice')).toBeInTheDocument();
     expect(screen.getByText('4 ios, 3 web')).toBeInTheDocument();
     expect(api.to(`POST ${API}/engagement/reach`)[0]?.body).toEqual({ audience: 'u1', platform: 'all' });
-    await choose('Device', 'Browsers');
+    await choose('Device', 'Browsers', screen.getByRole('button', { name: 'Count them' }).closest('form')!);
     expect(screen.queryByText('4 ios, 3 web')).toBeNull();
   });
 
