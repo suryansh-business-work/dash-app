@@ -1,7 +1,7 @@
 import { mockApi } from '@dashapp/platform-ui/testing';
 import { screen } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
-import { Forms, Legal, Links, Payments, Payouts, People, Staff, Support } from './Departments.tsx';
+import { Campaigns, Content, Customers, Forms, Legal, Links, Messages, Money, Payments, Payouts, People, Staff, Support } from './Departments.tsx';
 import { API, board, member, show, tile, window2 } from './fixtures.ts';
 import { when } from './format.ts';
 
@@ -28,6 +28,7 @@ describe('Departments', () => {
 
   it.each([
     ['payments', Payments], ['payouts', Payouts], ['support', Support], ['people', People], ['staff', Staff], ['legal', Legal], ['forms', Forms], ['links', Links],
+    ['money', Money], ['customers', Customers], ['messages', Messages], ['campaigns', Campaigns], ['content', Content],
   ] as const)('reads its own area and says when nothing was told: %s', async (area, Page) => {
     const api = mockApi({ [`GET ${API}/board/${area}`]: { window: window2, since: null, board: board([tile(`${area}-x`, 'Counted', 0, null)]) }, [`GET ${API}/notes`]: { window: window2, notes: [] } });
     show(<Page title={area} />);

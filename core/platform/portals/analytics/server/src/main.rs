@@ -13,8 +13,10 @@ mod bulk;
 mod business;
 mod dashboards;
 mod departments;
+mod dept_buyers;
 mod dept_money;
 mod dept_people;
+mod dept_reach;
 mod erase;
 mod explain;
 mod explorer;
@@ -51,6 +53,7 @@ mod planner;
 mod predictions;
 mod product;
 mod readers;
+mod readings;
 mod reports;
 mod routes;
 mod rules;
@@ -60,6 +63,7 @@ mod store;
 mod target_reminders;
 mod targets;
 mod team_targets;
+mod technical;
 mod templates;
 #[cfg(test)]
 mod tests;
@@ -154,6 +158,9 @@ impl Extension for Analytics {
                 .await
                 .map_err(|e| e.to_string())?;
             facts::hear(records, ev).await?;
+            readings::hear(&records.db, ev)
+                .await
+                .map_err(|e| e.to_string())?;
             link_clicks::hear(&records.db, ev)
                 .await
                 .map_err(|e| e.to_string())?;

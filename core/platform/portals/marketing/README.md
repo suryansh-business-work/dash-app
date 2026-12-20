@@ -228,6 +228,25 @@ The address behind a short link gets the click's id as `dlc`. The website sends 
 Figures are entered by hand or come from the web searches and AI of the organization (through Integrations and AI); numbers
 are counted here, AI only words them. A refresh runs by itself as often as the settings say.
 
+## Agents and found contacts
+
+Two pages of the web app, `web/src/Agents.tsx` and `web/src/Found.tsx`, sit on the routes of `server/src/agents.rs` and
+`server/src/found.rs` (their shapes and routes are in `web/src/agentApi.ts` and `web/src/foundApi.ts`). Every member
+reads both; the pages show no button somebody could not use.
+
+- **Agents** (section `agents`, group Plan; changing anything is for owners and admins): a card for each agent with its goal, what it may do, its days and hour, when it works
+  next, its last run and how many drafts wait. Owners and admins make, change and delete agents (a form of React Hook Form and
+  Yup, `agentSchema`) and press *Run now*. Under the agents, *What the agents drafted* lists the drafts of one state (waiting,
+  approved or left out). An owner or admin can change the words of a draft that still waits (`draftSchema`); nobody decides it
+  there: *Decide in Approvals* leads to the approval queue, where each draft is approved or rejected like any other request.
+- **Found contacts** (section `found`, group Audience): the review list of businesses, web pages and commenters somebody found,
+  in three tabs (waiting, added, left out) that can be narrowed by source, by who looks after them and by a word. A yes (one
+  row or many chosen) makes contacts, optionally on an audience list, with tags, and passes them on as leads; a no leaves them out
+  with a reason and keeps them from coming back with the next search; *Give to someone* names who looks after them; *Bring back*
+  undoes a no. A row can be edited, and *Look on their website* fills in an email address and a phone number from it, never over
+  what a person wrote. Owners and admins start searches, because a search costs money. A decision on many names every one of them
+  and says who could not be changed, so one problem does not stop the rest.
+
 ## Post planner
 
 A post written for several networks becomes one `posts` record per network, with that network's own text when it has one. The

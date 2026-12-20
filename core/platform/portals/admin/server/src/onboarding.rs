@@ -8,12 +8,16 @@
 mod cases;
 mod decide;
 mod figures;
+mod meetings;
 mod settings;
 
-pub use cases::{Which, detail, list};
+pub use cases::{Which, detail, list, literal};
 pub use decide::{Act, act};
 pub use figures::figures;
-pub use settings::{Settings, read as read_settings, save as save_settings};
+pub use settings::{
+    Settings, emails as emails_of, keep as keep_settings, keyed, read as read_settings,
+    save as save_settings,
+};
 
 use crate::people::Caller;
 use axum::extract::{Path, Query, State};
@@ -47,7 +51,7 @@ pub async fn ensure(records: &Records) -> ApiResult<()> {
     coll(records, CASES)
         .create_indexes([newest, person])
         .await?;
-    Ok(())
+    meetings::ensure(records).await
 }
 
 fn coll(records: &Records, name: &str) -> Collection<Document> {
@@ -58,8 +62,9 @@ fn now() -> i64 {
     DateTime::now().timestamp_millis()
 }
 
-pub fn bindings() -> [String; 4] {
+pub fn bindings() -> [String; 5] {
     [
+        format!("{}*", meetings::HEARD),
         format!("{HEARD}*"),
         format!("{OWN}*"),
         LISTS.to_owned(),
@@ -71,6 +76,8 @@ pub fn bindings() -> [String; 4] {
 pub async fn on_event(records: &Records, ev: &Envelope) -> ApiResult<bool> {
     if ev.kind.starts_with(HEARD) {
         cases::hear(records, ev).await?;
+    } else if ev.kind.starts_with(meetings::HEARD) {
+        meetings::hear(records, ev).await?;
     } else if ev.kind.starts_with(OWN) {
         let id = ev.data["id"].as_str().unwrap_or_default();
         settings::tell_account(records, &ev.org_id, id).await?;
@@ -89,7 +96,7 @@ pub async fn on_event(records: &Records, ev: &Envelope) -> ApiResult<bool> {
 }
 
 /// Queues events for the other portals.
-async fn say(records: &Records, all: Vec<Envelope>) -> ApiResult<()> {
+pub async fn say(records: &Records, all: Vec<Envelope>) -> ApiResult<()> {
     if !records.events || all.is_empty() {
         return Ok(());
     }
@@ -151,6 +158,8 @@ async fn get_list(
 #[serde(default)]
 struct Days {
     days: i64,
+    /// The time zone of who looks, for today's meetings.
+    tz: String,
 }
 
 async fn get_figures(
@@ -160,7 +169,9 @@ async fn get_figures(
     Query(q): Query<Days>,
 ) -> ApiResult<Json<Value>> {
     let who = Caller::signed_in(&state, &headers, &org).await?;
-    Ok(Json(figures(&state.records, &org, &who, q.days).await?))
+    Ok(Json(
+        figures(&state.records, &org, &who, q.days, &q.tz).await?,
+    ))
 }
 
 async fn get_one(

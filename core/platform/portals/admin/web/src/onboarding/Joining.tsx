@@ -1,9 +1,10 @@
-/** How joining goes: what came in, where it stands, how long a decision takes and what is late. */
-import { Card, DayBars, formatDate, Stat, useApi, usePortal } from '@dashapp/platform-ui';
+/** How joining goes: what came in, where it stands, how long a decision takes, what is late and today's meetings. */
+import { Card, DayBars, formatDate, formatDateTime, Stat, StatusChip, type Tone, useApi, usePortal } from '@dashapp/platform-ui';
 import Box from '@mui/material/Box';
 import MenuItem from '@mui/material/MenuItem';
 import Stack from '@mui/material/Stack';
 import TextField from '@mui/material/TextField';
+import Typography from '@mui/material/Typography';
 import { useState } from 'react';
 import { Bars } from '../Bars.tsx';
 import { Loading, Problem, text } from '../common.tsx';
@@ -14,6 +15,27 @@ import { STATUS } from './status.tsx';
 export function took(hours: number | null): string {
   if (hours === null) return '—';
   return hours < 48 ? `${hours} hours` : `${Math.round(hours / 24)} days`;
+}
+
+const MEETING: Record<string, [string, Tone]> = { pending: ['Not confirmed', 'warn'], confirmed: ['Confirmed', 'info'], completed: ['Done', 'good'], 'no-show': ['Did not come', 'bad'] };
+
+function Meetings({ of: { items, total } }: Readonly<{ of: Figures['meetings'] }>) {
+  if (!total) return <Typography color="text.secondary">No meetings today. They come from Bookings.</Typography>;
+  return (
+    <Stack component="ul" spacing={1} sx={{ m: 0, p: 0, listStyle: 'none' }}>
+      {items.map((m, i) => {
+        const [label, tone] = MEETING[m.status] ?? [m.status, 'neutral'];
+        return (
+          <Stack component="li" key={`${m.at}${i}`} direction="row" spacing={1} sx={{ flexWrap: 'wrap', alignItems: 'center' }}>
+            <Typography sx={{ fontWeight: 600 }}>{formatDateTime(m.at)}</Typography>
+            <Typography sx={{ overflowWrap: 'anywhere' }}>{[m.what, m.name].filter(Boolean).join(' · ')}</Typography>
+            <StatusChip label={label} tone={tone} />
+          </Stack>
+        );
+      })}
+      {total > items.length && <Typography component="li" color="text.secondary">And {total - items.length} more.</Typography>}
+    </Stack>
+  );
 }
 
 export function Joining() {
@@ -32,7 +54,11 @@ export function Joining() {
         <Stat label="Approved" value={data.approvedPercent === null ? '—' : `${data.approvedPercent}%`} hint="Of those decided" />
         <Stat label="Time to decide" value={took(data.hoursToDecide)} hint="Half are faster" />
         <Stat label="Late now" value={data.late} hint="Requests of any kind" />
+        <Stat label="Meetings today" value={data.meetings.total} hint={`${data.meetings.left} still to come`} />
       </Box>
+      <Card title="Today's meetings">
+        <Meetings of={data.meetings} />
+      </Card>
       <Card title="Applications by day">
         <DayBars label="Applications by day" bars={data.byDay.map((d) => ({ key: d.day, text: `${formatDate(d.day)}: ${d.count}`, parts: [{ value: d.count, color: 'primary.main' }] }))} />
       </Card>

@@ -20,7 +20,8 @@ use std::collections::BTreeSet;
 pub const CANDIDATES: &str = "_competitor_candidates";
 /// Competitors one pass of the clock refreshes per organization.
 const PER_PASS: usize = 5;
-const CONNECT: &str = "Connect a places search or a web search in the Integrations portal first.";
+pub const CONNECT: &str =
+    "Connect a places search or a web search in the Integrations portal first.";
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 #[serde(default, rename_all = "camelCase")]
@@ -46,8 +47,23 @@ fn question(kind: &str, query: &str, limit: u32, by: &str) -> Lookup {
     if is_email(by) { l.by(by) } else { l }
 }
 
-async fn ask(records: &Records, org: &str, l: Lookup) -> Result<Vec<Map<String, Value>>, String> {
-    let answer = records.lookups().ask(org, l).await.map_err(|e| e.message)?;
+/// Asks one of the connected searches; its call shows with the run it is a part of.
+pub async fn ask(
+    records: &Records,
+    org: &str,
+    kind: &str,
+    query: &str,
+    limit: u32,
+    by: &str,
+) -> Result<Vec<Map<String, Value>>, String> {
+    let name = if kind == PLACES {
+        "Places search"
+    } else {
+        "Web search"
+    };
+    let l = question(kind, query, limit, by);
+    let answer = crate::runs::lookup(records, org, name, query, l).await;
+    let answer = answer.map_err(|e| e.message)?;
     Ok(answer["items"]
         .as_array()
         .into_iter()
@@ -82,8 +98,8 @@ async fn rating(
     by: &str,
 ) -> Result<String, String> {
     let c = &row.data;
-    let l = question(PLACES, format!("{} {}", c.name, c.place).trim(), 8, by);
-    let found = ask(records, org, l).await?;
+    let query = format!("{} {}", c.name, c.place);
+    let found = ask(records, org, PLACES, query.trim(), 8, by).await?;
     let Some(p) = same_place(c, &found) else {
         return Ok("Not found on the map. Add its website or city to help the search".into());
     };
@@ -117,7 +133,7 @@ async fn pages(
     day: &str,
     by: &str,
 ) -> Result<String, String> {
-    let found = ask(records, org, question(WEB, &format!("site:{host}"), 20, by)).await?;
+    let found = ask(records, org, WEB, &format!("site:{host}"), 20, by).await?;
     let coll = records.db.collection::<Document>(PAGES);
     let (mut count, mut fresh, now) = (0_u32, 0, now_ms());
     for p in &found {
@@ -286,7 +302,7 @@ pub async fn discover(records: &Records, org: &str, i: &Search, by: &str) -> Api
     } else {
         return Err(refuse(CONNECT));
     };
-    let found = ask(records, org, question(kind, query.trim(), limit, by))
+    let found = ask(records, org, kind, query.trim(), limit, by)
         .await
         .map_err(refuse)?;
     let mut names = BTreeSet::new();

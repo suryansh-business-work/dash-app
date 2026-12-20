@@ -4,6 +4,7 @@ use crate::in_tx;
 use crate::links;
 use crate::money;
 use crate::notices::{self, SHOPPER};
+use crate::online;
 use crate::orders::{self, Address, Detail as Order, steps};
 use crate::parcels::back;
 use crate::pricing::share;
@@ -384,7 +385,7 @@ pub async fn refund(
     input: &steps::Refund,
     actor: &Actor,
 ) -> ApiResult<Stored> {
-    steps::method(records, org, &input.method)?;
+    steps::way_back(records, org, &input.method)?;
     in_tx!(records, org, actor, |tx| {
         let before = tx.live(MODULE, id, MISSING).await?;
         if s(before.values(), "status") != "received" {
@@ -406,16 +407,43 @@ pub async fn refund(
             .amount
             .map_or_else(|| d.worth().min(o.refundable(&input.method)), |m| m.0);
         let order_values = order.values().clone();
-        steps::give_back(tx, &order, &order_values, &mut o, amount, input).await?;
+        let sum = Some(money::Money(amount));
+        steps::send_back(tx, &order, &order_values, &mut o, sum, input, Some(id)).await?;
         steps::keep(tx, &order, order_values, &o).await?;
         values.insert("status".into(), json!("refunded"));
         values.insert("refundAmount".into(), money::major(amount));
         values.insert("refundedAt".into(), json!(now_iso()));
-        let text = steps::money_text(tx, "Gave back", amount, &input.method);
+        let text = if input.method == online::ORIGINAL {
+            online::on_its_way(tx, amount)
+        } else {
+            steps::money_text(tx, "Gave back", amount, &input.method)
+        };
         d.event(actor, "refunded", &text, &input.note);
         tx.save(MODULE, &before, &values, Some(&d), Save::Change)
             .await
     })
+}
+
+/// The gateway did not give the money of return `id` back (or, with `sent`, somebody sent it once more).
+pub async fn money_moved(tx: &mut Tx<'_>, id: &str, sent: bool, note: &str) -> ApiResult<()> {
+    let (from, to, text) = if sent {
+        ("received", "refunded", "The money was sent back once more")
+    } else {
+        ("refunded", "received", "The money did not go back")
+    };
+    let Some(r) = tx.maybe(MODULE, id).await? else {
+        return Ok(());
+    };
+    if s(r.values(), "status") != from {
+        return Ok(());
+    }
+    let mut d: Detail = r.detail()?;
+    let mut values = r.values().clone();
+    values.insert("status".into(), json!(to));
+    values.insert("refundedAt".into(), json!(sent.then(now_iso)));
+    d.event(tx.actor, to, text, note);
+    tx.save(MODULE, &r, &values, Some(&d), Save::Change).await?;
+    Ok(())
 }
 
 /// A return as its page shows it.
@@ -424,14 +452,17 @@ pub async fn view(records: &Records, org: &str, r: &Stored) -> ApiResult<Value> 
     let values = checked(records, org, MODULE, r.values())?;
     let status = s(&values, "status");
     let waiting = matches!(status, "requested" | "approved");
-    let left = match opt(&values, "order") {
+    let (left, original) = match opt(&values, "order") {
         Some(id) => {
             let o = tx::read(records, org, orders::MODULE, id, orders::MISSING).await?;
             let o: Order = o.detail()?;
-            o.paid - o.refunded
+            let settings = Settings::of(records, org).await?;
+            let (_, most) = online::of_order(records, org, id, &o, &settings).await?;
+            (o.paid - o.refunded, most)
         }
-        None => 0,
+        None => (0, 0),
     };
+    let worth = d.worth().min(left.max(0));
     let lines: Vec<Value> = d
         .lines
         .iter()
@@ -448,7 +479,9 @@ pub async fn view(records: &Records, org: &str, r: &Stored) -> ApiResult<Value> 
         "lines": lines,
         "events": d.events,
         "parcel": back::view(records, org, r, &d).await?,
-        "worth": money::major(d.worth().min(left.max(0))),
+        "worth": money::major(worth),
+        // It can go back through the gateway it was paid at.
+        "toOriginal": original > 0 && original >= worth,
         "actions": {
             "approve": status == "requested",
             "reject": waiting,

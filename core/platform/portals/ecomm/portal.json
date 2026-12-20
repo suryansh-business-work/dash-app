@@ -2746,6 +2746,12 @@
       "group": "Selling"
     },
     {
+      "id": "online",
+      "label": "Online payments",
+      "kind": "custom",
+      "group": "Selling"
+    },
+    {
       "id": "returns",
       "label": "Returns",
       "kind": "custom",

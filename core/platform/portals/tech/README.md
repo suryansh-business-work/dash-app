@@ -169,6 +169,13 @@ machine's own) and disk (as MongoDB measures the disk it writes to) in `tech_ser
 the page comes from plain rules over these readings. The database page shows the databases this portal's sign-in may
 see, with sizes and counts only.
 
+Analytics draws the platform team's dashboards from readings this portal tells with `tech.readings.snapshot`
+(`{what, rows: [{at, v: {numbers}, parts: [{name, v}]}]}`, organization `platform`): `server` every five minutes; `portals`
+every 15 minutes (`tech.portal-answers` asks each portal's `/health` at its public address and tells the milliseconds and
+whether it was well); `database` (size, records, ping) every hour with `tech.readings`, which also tells `env-keys`: how many
+keys of the list are set and missing per service and environment, under the organization whose list it is, never a name or
+a value. When Analytics starts (`platform.snapshot.requested`) it hears the kept month of the server and how things are now.
+
 ## API keys
 
 `dtk_…` keys, made by owners and admins, stored hashed and shown once. A key opens one thing:

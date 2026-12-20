@@ -125,7 +125,7 @@ async fn ask(
         .var("count", items.len().to_string())
         .var("longest", longest.to_string())
         .var("comments", list);
-    let got: Readings = records.ai().ask_json(org, a).await?;
+    let got: Readings = crate::spend::ask_json(records, org, "comment-read", by, a).await?;
     let mut done = 0;
     for r in got.comments {
         let Some(item) = r.number.checked_sub(1).and_then(|n| items.get(n)) else {

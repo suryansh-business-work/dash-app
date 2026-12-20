@@ -238,7 +238,7 @@ async fn a_file_says_where_it_is_used() {
 }
 
 /// Answers one request with these bytes, and gives the address to ask for and where it really is.
-async fn serve(name: &str, head: &str, body: Vec<u8>) -> (Url, SocketAddr) {
+pub async fn serve(name: &str, head: &str, body: Vec<u8>) -> (Url, SocketAddr) {
     let l = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let at = l.local_addr().unwrap();
     let head = format!("HTTP/1.1 {head}\r\nconnection: close\r\n\r\n");

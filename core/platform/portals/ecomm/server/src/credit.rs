@@ -314,15 +314,18 @@ pub async fn sweep(records: Records) -> Result<(), String> {
         .await
         .map_err(|e| e.message)?;
     let clock = Actor::person(CLOCK);
+    let mut failed = None;
     for c in found {
         let (Ok(org), Ok(id)) = (c.get_str("orgId"), c.get_str("_id")) else {
             continue;
         };
         let done: ApiResult<i64> =
             async { in_tx!(&records, org, &clock, |tx| expire(tx, id).await) }.await;
-        done.map_err(|e| format!("{org}: {}", e.message))?;
+        if let Err(e) = done {
+            failed = Some(format!("{org}: {}", e.message));
+        }
     }
-    Ok(())
+    failed.map_or(Ok(()), Err)
 }
 
 #[cfg(test)]

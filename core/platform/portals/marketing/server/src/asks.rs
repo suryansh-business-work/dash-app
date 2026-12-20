@@ -1,6 +1,6 @@
 //! What waits for the yes of an owner or admin: one request in the approval queue for each, whoever asks and whatever
 //! it is about. Posts and campaigns do their own part in `api_social::settle`; answers of the social inbox, website
-//! campaigns and contests do theirs through here.
+//! campaigns, contests and the drafts of marketing agents do theirs through here.
 
 use crate::common::{
     Viewer, address, conflict, fields, keep_settings, live, manager, refuse, save, settings, viewer,
@@ -116,6 +116,10 @@ pub async fn carry_out(
         Some(WEBSITE) => {
             let id = text(&a.values, "work").unwrap_or_default();
             crate::website::decided(records, org, &id, decision, by).await
+        }
+        Some(crate::agent_work::DRAFT) => {
+            let id = text(&a.values, "work").unwrap_or_default();
+            crate::agent_work::decided(records, org, &id, decision, note, by).await
         }
         Some(contests::START) => {
             let id = text(&a.values, "work").unwrap_or_default();

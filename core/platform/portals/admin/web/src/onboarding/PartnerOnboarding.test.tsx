@@ -123,16 +123,23 @@ describe('partner onboarding', () => {
   });
 
   it('shows how it goes', async () => {
-    const figures: Figures = { days: 30, came: 4, stages: { approved: 3, declined: 1 }, approvedPercent: 75, hoursToDecide: 5.5, late: 2, kinds: [{ label: 'Supplier', count: 4 }], byDay: [{ day: '2026-12-01', count: 4 }] };
+    const figures: Figures = { days: 30, came: 4, stages: { approved: 3, declined: 1 }, approvedPercent: 75, hoursToDecide: 5.5, late: 2, kinds: [{ label: 'Supplier', count: 4 }], byDay: [{ day: '2026-12-01', count: 4 }],
+      meetings: { total: 3, left: 1, items: [{ at: '2026-12-01T10:00:00Z', what: 'Onboarding call', name: 'Asha', status: 'pending' }, { at: '2026-12-01T11:00:00Z', what: 'Visit', name: '', status: 'new' }] } };
     const api = mockApi({ [`GET ${at}/figures`]: figures });
     const first = show('/o/acme?selectedtab=figures');
     expect(await screen.findByText('75%')).toBeInTheDocument();
     expect(screen.getByText('5.5 hours')).toBeInTheDocument();
     expect(screen.getByText('3 of 4')).toBeInTheDocument();
+    expect(screen.getByText('1 still to come')).toBeInTheDocument();
+    expect(screen.getByText('Onboarding call · Asha').closest('li')).toHaveTextContent('Not confirmed');
+    expect(screen.getByText('Visit').closest('li')).toHaveTextContent('new');
+    expect(screen.getByText('And 1 more.')).toBeInTheDocument();
+    expect(api.calls.at(-1)!.query.get('tz')).toBeTruthy();
     await userEvent.click(screen.getByLabelText('Days'));
-    api.set(`GET ${at}/figures`, { ...figures, came: 0, stages: {}, approvedPercent: null, hoursToDecide: null, kinds: [] });
+    api.set(`GET ${at}/figures`, { ...figures, came: 0, stages: {}, approvedPercent: null, hoursToDecide: null, kinds: [], meetings: { total: 0, left: 0, items: [] } });
     await userEvent.click(await screen.findByRole('option', { name: 'Last 90 days' }));
     expect(await screen.findAllByText('No applications in these days.')).toHaveLength(2);
+    expect(screen.getByText('No meetings today. They come from Bookings.')).toBeInTheDocument();
     expect(api.calls.at(-1)!.query.get('days')).toBe('90');
     expect([took(48), took(60)]).toEqual(['2 days', '3 days']);
     first.unmount();
@@ -145,7 +152,7 @@ describe('partner onboarding', () => {
     const path = '/api/o/acme/admin/partner-settings';
     const kept: Settings = {
       open: false, area: false, word: 'Partner', words: 'Partners', title: 'Become a partner', intro: '', consent: '', questions: [], filesHint: '', papers: [], checklist: [],
-      reapplyDays: 30, answerDays: 3, version: 0, kinds: [{ value: 'supplier', label: 'Supplier' }], page: 'https://client.test/apply/acme',
+      reapplyDays: 30, answerDays: 3, meetings: '', version: 0, kinds: [{ value: 'supplier', label: 'Supplier' }], page: 'https://client.test/apply/acme',
     };
     const api = mockApi({ [`GET ${path}`]: { status: 500, body: { error: 'Broken' } } });
     show('/o/acme?selectedtab=settings');

@@ -11,7 +11,7 @@ import { useRef } from 'react';
 import { createRecord, num, str, updateRecord, type Page } from '../api.ts';
 import { instant, Loading, localInput, plural, Problem } from '../common.tsx';
 import { campaignSchema } from '../schemas.ts';
-import { TemplateField } from '../WhatsApp.tsx';
+import { ButtonLinks, TemplateField } from '../WhatsApp.tsx';
 import { EmailBlocks } from './EmailBlocks.tsx';
 import { ownFieldsPath, readDesign, type OwnFields } from './email.ts';
 import { peoplePath, saveHand, sends, type AudienceCheck, type Hand } from './api.ts';
@@ -44,7 +44,7 @@ function Form({ campaign, hand, lists, onCancel, onDone }: FormProps) {
   const form = useSchemaForm(campaignSchema, {
     defaultValues: {
       name: str(v.name), goal: str(v.goal), channel: sends(v.channel) ? str(v.channel) : 'email', audience: str(v.audience), exclude: hand.exclude, subject: str(v.subject),
-      preheader: str(v.preheader), bodyMode: str(v.bodyMode) || 'text', body: str(v.body), template: str(v.template), params: str(v.params), mediaUrl: str(v.mediaUrl),
+      preheader: str(v.preheader), bodyMode: str(v.bodyMode) || 'text', body: str(v.body), template: str(v.template), params: str(v.params), mediaUrl: str(v.mediaUrl), buttonLinks: str(v.buttonLinks),
       scheduledAt: localInput(str(v.scheduledAt)), ...readDesign(str(v.design)),
     },
     onSubmit: async ({ exclude, blocks, noLogo, ...c }) => {
@@ -52,7 +52,7 @@ function Form({ campaign, hand, lists, onCancel, onDone }: FormProps) {
       const made = mail && c.bodyMode === 'blocks';
       const values = {
         ...c, subject: mail ? c.subject : null, preheader: mail ? c.preheader : null, bodyMode: mail ? c.bodyMode : null, body: mail && !made ? c.body : null, design: made ? JSON.stringify({ noLogo, blocks }) : null,
-        template: mail ? null : c.template, params: mail ? null : c.params, mediaUrl: (!mail && c.mediaUrl) || null, scheduledAt: instant(String(c.scheduledAt)) || null,
+        template: mail ? null : c.template, params: mail ? null : c.params, mediaUrl: (!mail && c.mediaUrl) || null, buttonLinks: (!mail && c.buttonLinks) || null, scheduledAt: instant(String(c.scheduledAt)) || null,
       };
       // A second try, after the excluded lists failed to save, changes the campaign the first try made.
       const saved = record.current ? await updateRecord(org.slug, 'campaigns', record.current, values) : await createRecord(org.slug, 'campaigns', { ...values, status: 'planned' });
@@ -103,7 +103,7 @@ function Form({ campaign, hand, lists, onCancel, onDone }: FormProps) {
     },
     {
       label: 'Message',
-      fields: ['subject', 'preheader', 'body', 'blocks', 'template', 'params', 'mediaUrl'],
+      fields: ['subject', 'preheader', 'body', 'blocks', 'template', 'params', 'mediaUrl', 'buttonLinks'],
       content: email ? (
         <Stack spacing={2}>
           <FormText name="subject" label="Subject" />
@@ -129,6 +129,7 @@ function Form({ campaign, hand, lists, onCancel, onDone }: FormProps) {
           </FormField>
           <FormText name="params" label="Values for the template (optional)" hint="One a line, in the order of the template's placeholders." multiline minRows={4} />
           <Personal onPick={(f) => add('params', now.params + f)} />
+          <FormField<string> name="buttonLinks">{({ value, onChange, error }) => <ButtonLinks template={now.template} value={value} onChange={onChange} error={error} />}</FormField>
           <FormText name="mediaUrl" label="Picture, video or document (optional)" hint="The https:// address of what the template starts with, if it starts with one." />
         </Stack>
       ),

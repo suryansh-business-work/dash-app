@@ -6,6 +6,9 @@
 //! inboxes connected in Integrations.
 
 mod alerts;
+#[cfg(test)]
+mod answer_tests;
+mod approvals;
 mod ask;
 mod customers;
 mod dashboard;
@@ -27,6 +30,7 @@ mod my_tickets;
 #[cfg(test)]
 mod new_tests;
 mod payments;
+mod playbook;
 mod rating;
 mod rich;
 mod routes;
@@ -175,7 +179,14 @@ impl Extension for Support {
 
     fn bindings(&self) -> Vec<String> {
         let mut all = payments::EVENTS.map(str::to_owned).to_vec();
-        all.extend([inbox::EVENT, inbox::HEALTH, HANDOVER_ANSWERED].map(str::to_owned));
+        let more = [
+            inbox::EVENT,
+            inbox::HEALTH,
+            HANDOVER_ANSWERED,
+            approvals::ANSWERED,
+            alerts::SURVEY,
+        ];
+        all.extend(more.map(str::to_owned));
         all
     }
 
@@ -230,6 +241,10 @@ impl Extension for Support {
                     finish_ticket(records, ev).await
                 }
                 HANDOVER_ANSWERED => handover_answered(records, ev).await.map_err(|e| e.message),
+                approvals::ANSWERED => approvals::answered(records, ev)
+                    .await
+                    .map_err(|e| e.message),
+                alerts::SURVEY => alerts::survey(records, ev).await.map_err(|e| e.message),
                 inbox::EVENT => inbox::arrived(records, ev).await.map_err(|e| e.message),
                 inbox::HEALTH => inbox::health(records, ev).await.map_err(|e| e.message),
                 "communications.messages.created" | "communications.messages.updated" => {
@@ -256,6 +271,8 @@ impl Extension for Support {
             .merge(table::router())
             .merge(transcripts::router())
             .merge(ask::router())
+            .merge(approvals::router())
+            .merge(playbook::router())
             .merge(rating::router())
             .merge(customers::router())
             .merge(dashboard::router())
@@ -285,6 +302,7 @@ impl Extension for Support {
     fn ai_prompts(&self) -> Vec<PromptDef> {
         let mut all = ask::prompts();
         all.extend(subtitles::prompts());
+        all.extend(playbook::prompts());
         all
     }
 

@@ -71,7 +71,7 @@ describe('Campaign dashboard', () => {
 
 describe('Campaigns', () => {
   it('lists every campaign and opens one, then goes back', async () => {
-    mockApi({ [`GET ${API}/m/campaigns`]: page([record({ name: 'Winter', channel: 'email', status: 'planned' }, { id: 'c1' })]), [`GET ${API}/views/marketing-campaigns`]: { items: [] }, [`GET ${C}/c1/detail`]: { campaign: record({ name: 'Winter', channel: 'events', status: 'planned' }, { id: 'c1' }), counts: {}, leftOut: [], failures: [], links: [], devices: [], machineOpens: 0, quietNow: false } });
+    mockApi({ [`GET ${API}/m/campaigns`]: page([record({ name: 'Winter', channel: 'email', status: 'planned' }, { id: 'c1' })]), [`GET ${API}/views/marketing-campaigns`]: { items: [] }, [`GET ${C}/c1/detail`]: { campaign: record({ name: 'Winter', channel: 'events', status: 'planned' }, { id: 'c1' }), counts: {}, leftOut: [], failures: [], links: [], buttons: [], devices: [], machineOpens: 0, quietNow: false } });
     show('all');
     await userEvent.click(await screen.findByText('Winter'));
     expect(await screen.findByText(/runs outside this portal/)).toBeInTheDocument();
@@ -91,7 +91,7 @@ describe('Campaigns', () => {
   it('edits a campaign and comes back to it', async () => {
     const winter = record({ name: 'Winter', channel: 'email', status: 'planned' }, { id: 'c1' });
     mockApi({
-      [`GET ${C}/c1/detail`]: { campaign: winter, counts: {}, leftOut: [], failures: [], links: [], devices: [], machineOpens: 0, quietNow: false }, [`GET ${C}/c1/preview`]: { contact: null, subject: '', preheader: '', body: '', problems: {}, fields: [] },
+      [`GET ${C}/c1/detail`]: { campaign: winter, counts: {}, leftOut: [], failures: [], links: [], buttons: [], devices: [], machineOpens: 0, quietNow: false }, [`GET ${C}/c1/preview`]: { contact: null, subject: '', preheader: '', body: '', problems: {}, fields: [] },
       [`GET ${API}/m/audiences`]: page([]), [`GET ${API}/m/campaigns/c1`]: winter, [`GET ${C}/c1/people`]: { reached: 0, leftOut: 0, reasons: [], items: [], total: 0, page: 1, pageSize: 25, hand: { exclude: [], include: [], leaveOut: [] } },
     });
     renderPage(<Campaigns title="Campaigns" />, { definition, session: owner, path: '/o/acme/campaigns?campaign=c1' });

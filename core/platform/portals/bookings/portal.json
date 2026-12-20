@@ -1348,6 +1348,110 @@
           "label": "Times moved",
           "type": "number",
           "defaultValue": 0
+        },
+        {
+          "key": "link",
+          "label": "Link to join online",
+          "type": "url",
+          "private": true,
+          "help": "Where they join an online call. Sent once the booking is sure."
+        }
+      ]
+    },
+    {
+      "id": "outcomes",
+      "name": "Results",
+      "singular": "Result",
+      "description": "What came out of a visit: yes or no to the person who came. Other portals hear of each one.",
+      "titleField": "bookingNumber",
+      "defaultSort": {
+        "field": "decidedAt",
+        "dir": "desc"
+      },
+      "writes": "extension",
+      "boardField": "result",
+      "fields": [
+        {
+          "key": "bookingNumber",
+          "label": "Booking",
+          "type": "text",
+          "required": true,
+          "list": true,
+          "search": true
+        },
+        {
+          "key": "booking",
+          "label": "Booking record",
+          "type": "ref",
+          "module": "bookings"
+        },
+        {
+          "key": "what",
+          "label": "Booked",
+          "type": "text",
+          "list": true,
+          "search": true
+        },
+        {
+          "key": "name",
+          "label": "Name",
+          "type": "text",
+          "required": true,
+          "list": true,
+          "search": true
+        },
+        {
+          "key": "email",
+          "label": "Email",
+          "type": "email",
+          "search": true
+        },
+        {
+          "key": "phone",
+          "label": "Phone",
+          "type": "phone"
+        },
+        {
+          "key": "metAt",
+          "label": "Met",
+          "type": "datetime",
+          "list": true
+        },
+        {
+          "key": "result",
+          "label": "Result",
+          "type": "select",
+          "required": true,
+          "list": true,
+          "filter": true,
+          "options": [
+            {
+              "value": "approved",
+              "label": "Approved"
+            },
+            {
+              "value": "denied",
+              "label": "Denied"
+            }
+          ]
+        },
+        {
+          "key": "note",
+          "label": "Why",
+          "type": "longtext",
+          "maxLength": 2000
+        },
+        {
+          "key": "decidedBy",
+          "label": "Decided by",
+          "type": "email",
+          "list": true
+        },
+        {
+          "key": "decidedAt",
+          "label": "Decided",
+          "type": "datetime",
+          "list": true
         }
       ]
     },
@@ -2186,6 +2290,13 @@
       "label": "Check-in",
       "kind": "custom",
       "group": "Bookings"
+    },
+    {
+      "id": "outcomes",
+      "label": "Results",
+      "kind": "module",
+      "module": "outcomes",
+      "group": "People"
     },
     {
       "id": "waitlist",

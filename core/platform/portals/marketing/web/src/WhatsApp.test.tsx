@@ -5,10 +5,10 @@ import userEvent from '@testing-library/user-event';
 import { useState } from 'react';
 import { describe, expect, it } from 'vitest';
 import { API, definition, member, owner } from './fixtures.ts';
-import { CostCard, TemplateField, templateProblem, type Cost, type Template } from './WhatsApp.tsx';
+import { ButtonLinks, CostCard, TemplateField, templateProblem, type Cost, type Template } from './WhatsApp.tsx';
 
 const template = (values: Partial<Template>): Template => ({
-  id: 't1', name: 'spring', language: 'en', category: 'marketing', status: 'approved', reason: null, header: null, body: 'Hi {{1}}', footer: null, variables: 1, ...values,
+  id: 't1', name: 'spring', language: 'en', category: 'marketing', status: 'approved', reason: null, header: null, body: 'Hi {{1}}', footer: null, variables: 1, links: [], ...values,
 });
 
 function Field({ given = 0, start = '' }: Readonly<{ given?: number; start?: string }>) {
@@ -42,6 +42,40 @@ describe('A WhatsApp template', () => {
     await userEvent.type(box, 'winter');
     expect(screen.getByText('Warm {{1}}')).toBeInTheDocument();
     expect(screen.getByText(/^It starts with a picture\./)).toBeInTheDocument();
+  });
+});
+
+describe('The buttons of a WhatsApp template', () => {
+  const base = 'https://m.example.com/api/p/acme/c/{{1}}';
+  const button = (index: number, text: string, more: object) => ({ index, text, url: 'https://shop.example/', personal: true, ours: false, ...more });
+  const Buttons = ({ error }: Readonly<{ error?: string }>) => {
+    const [value, setValue] = useState('');
+    return <><ButtonLinks template="spring" value={value} onChange={setValue} error={error} /><output>{value}</output></>;
+  };
+
+  it('asks for the page of each counted button and the end of the others', async () => {
+    mockApi({ [`GET ${API}/whatsapp/templates`]: { buttonBase: base, items: [template({ links: [button(0, 'Buy', { ours: true }), button(2, 'Track', {}), button(3, 'Help', { personal: false })] })] } });
+    renderPage(<Buttons error="Keep it shorter" />, { definition, session: owner });
+    await userEvent.type(await screen.findByLabelText('Page the button “Buy” opens'), 'https://');
+    expect(screen.getByRole('status').textContent).toBe('https://\n');
+    await userEvent.type(screen.getByLabelText('End of the address of “Track”'), 'a1');
+    expect(screen.getByRole('status')).toHaveTextContent('a1');
+    await userEvent.type(screen.getByLabelText('Page the button “Buy” opens'), 'acme.com');
+    expect(screen.getByRole('status').textContent).toBe('https://acme.com\na1');
+    expect(screen.getByText('“Help” always opens https://shop.example/')).toBeInTheDocument();
+    expect(screen.getByText('Keep it shorter')).toBeInTheDocument();
+    expect(screen.queryByText(/^To count who presses/)).toBeNull();
+  });
+
+  it('says how a button becomes countable, and shows nothing without buttons', async () => {
+    const api = mockApi({ [`GET ${API}/whatsapp/templates`]: { buttonBase: base, items: [template({ links: [button(0, 'Help', { personal: false })] })] } });
+    const view = renderPage(<Buttons />, { definition, session: owner });
+    expect(await screen.findByText(`To count who presses a button, give it this address in the template: ${base}`)).toBeInTheDocument();
+    view.unmount();
+    api.set(`GET ${API}/whatsapp/templates`, { buttonBase: base, items: [template({})] });
+    renderPage(<Buttons />, { definition, session: owner });
+    await waitFor(() => expect(api.calls).toHaveLength(2));
+    expect(screen.queryByRole('group', { name: 'Buttons' })).toBeNull();
   });
 });
 

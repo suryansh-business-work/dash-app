@@ -12,7 +12,7 @@ use crate::subtitles::{self, Cue, TrackInput};
 use crate::table::{self, Change, Filter, Selection};
 use crate::transcripts::{self, About};
 use crate::visitor_chat::{self, VisitorInput};
-use crate::{alerts, ask, customers, dashboard, inbox, payments, rating};
+use crate::{alerts, approvals, ask, customers, dashboard, inbox, payments, playbook, rating};
 use portal_engine::error::{ApiError, ApiResult};
 use portal_engine::mcp::{McpTool, ToolCall, schemars};
 use portal_engine::records::RecordView;
@@ -293,6 +293,19 @@ args!(WordsArgs {
 args!(RuleArgs {
     /// The alert rule's id.
     rule: String,
+});
+args!(AllowArgs {
+    ticket: String,
+    /// What should be allowed, in one line.
+    what: String,
+    /// Why; whoever decides reads it.
+    why: String,
+    /// refund, expense, change or other.
+    kind: String,
+});
+args!(PlaybookArgs {
+    /// What the customer asks, in their words.
+    question: String,
 });
 args!(NothingArgs {});
 args!(LearningArgs {
@@ -600,6 +613,31 @@ fn upkeep_tools() -> Vec<McpTool> {
             },
         ),
         McpTool::write(
+            "support_ask_approval",
+            "Ask owners and admins for a yes about a ticket, such as a refund or an exception. It waits in the approvals of the Admin portal, and the answer shows in the conversation.",
+            |call: ToolCall, a: AllowArgs| async move {
+                let input = approvals::AskInput {
+                    what: a.what,
+                    why: a.why,
+                    kind: a.kind,
+                };
+                let by = &call.actor.email;
+                let t =
+                    approvals::ask(&call.state.records, &call.org, &a.ticket, &input, by).await?;
+                whole(&call, t).await
+            },
+        ),
+        McpTool::write(
+            "support_withdraw_approval",
+            "Take back what a ticket asked owners and admins for, while it has no answer.",
+            |call: ToolCall, a: TicketArgs| async move {
+                let by = &call.actor.email;
+                let t =
+                    approvals::take_back(&call.state.records, &call.org, &a.ticket, by).await?;
+                whole(&call, t).await
+            },
+        ),
+        McpTool::write(
             "support_name_chat_visitor",
             "Write down who the visitor of a chat is: name, email and phone number.",
             |call: ToolCall, a: VisitorArgs| async move {
@@ -856,6 +894,14 @@ fn other_tools() -> Vec<McpTool> {
                     routes::take_report(&call.state.records, &call.org, input, &call.actor.email)
                         .await?;
                 Ok(json!({ "reportNo": text(&made.values, "reportNo"), "report": record(&made) }))
+            },
+        ),
+        McpTool::read(
+            "support_ask_playbook",
+            "Answer a customer's question from the team's own playbook, with the entries it is from; known is false when the playbook says nothing about it.",
+            |call: ToolCall, a: PlaybookArgs| async move {
+                let by = &call.actor.email;
+                playbook::answer(&call.state.records, &call.org, &a.question, by).await
             },
         ),
         McpTool::read(

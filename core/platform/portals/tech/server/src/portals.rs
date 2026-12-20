@@ -4,6 +4,7 @@ use futures::StreamExt;
 use portal_engine::catalog::catalog;
 use portal_engine::config::portal_url;
 use portal_engine::http::AppState;
+use portal_engine::records::Records;
 use serde_json::{Value, json};
 use std::time::{Duration, Instant};
 
@@ -48,26 +49,37 @@ async fn ask(client: &reqwest::Client, id: &str, name: &str, base: &str) -> Valu
     row
 }
 
-pub async fn all(state: &AppState) -> Value {
+/// Every other portal, asked at once.
+async fn asked(records: &Records) -> Vec<Value> {
     let client = reqwest::Client::builder()
         .timeout(PATIENCE)
         .no_proxy()
         .build()
         .unwrap_or_default();
-    let me = state.records.def.id.clone();
+    let me = records.def.id.clone();
     let apps = catalog().apps.iter();
     let others: Vec<(String, String)> = apps
         .filter(|a| a.id != me)
         .map(|a| (a.id.clone(), a.name.clone()))
         .collect();
-    let mut items: Vec<Value> = futures::stream::iter(others)
+    futures::stream::iter(others)
         .map(|(id, name)| {
             let client = client.clone();
             async move { ask(&client, &id, &name, &portal_url(&id)).await }
         })
         .buffer_unordered(AT_ONCE)
         .collect()
-        .await;
+        .await
+}
+
+/// Who answers and how fast, as Analytics hears it.
+pub async fn answers(records: &Records) -> Vec<Value> {
+    let part = |r: &Value| json!({ "name": r["name"], "v": { "ms": r["ms"], "up": i64::from(r["state"] != "down") } });
+    asked(records).await.iter().map(part).collect()
+}
+
+pub async fn all(state: &AppState) -> Value {
+    let mut items = asked(&state.records).await;
     items.sort_by_key(|i| {
         (
             i["state"] == "ok",

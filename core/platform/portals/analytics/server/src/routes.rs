@@ -41,6 +41,7 @@ use crate::storage;
 use crate::store::{self, EVENTS, KEYS, Narrow, SESSIONS};
 use crate::targets;
 use crate::team_targets;
+use crate::technical;
 use crate::traffic;
 use axum::extract::{Path, Query, State};
 use axum::http::{HeaderMap, StatusCode};
@@ -1151,6 +1152,12 @@ async fn board(
     Query(q): Query<PeriodQuery>,
     Query(s): Query<SuiteQuery>,
 ) -> ApiResult<Json<Value>> {
+    if technical::is_technical(&area) {
+        jobs::team(&state, &headers, &org, technical::REFUSAL).await?;
+        return technical::board_of(&state.records.db, &org, &area, &q)
+            .await
+            .map(Json);
+    }
     let (user, access) = state.org(&headers, &org).await?;
     readers::allow(&state.records.db, &org, &Viewer::of(&user, &access), &area).await?;
     if area == "testing" && !user.admin {

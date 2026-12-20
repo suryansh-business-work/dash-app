@@ -1382,6 +1382,7 @@ async fn on_moved(
     }
     crate::activity::rename(records, org, from, to).await?;
     crate::health::rename(records, org, from, to).await?;
+    crate::identity::rename(records, org, from, to).await?;
     let Some(old) = profile_of(records, org, from)
         .await?
         .filter(|p| str_of(&p.values, "status") == "active")

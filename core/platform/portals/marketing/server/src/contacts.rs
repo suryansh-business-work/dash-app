@@ -6,7 +6,7 @@ use portal_engine::error::{ApiError, ApiResult};
 use portal_engine::events::Envelope;
 use portal_engine::extension::{Draft, Via, WriteKind};
 use portal_engine::reactions::source_ref;
-use portal_engine::records::Records;
+use portal_engine::records::{RecordView, Records};
 use serde_json::{Map, Value};
 
 const MODULE: &str = "contacts";
@@ -24,6 +24,37 @@ fn same(org: &str, values: &Map<String, Value>) -> Option<Document> {
         f.insert("values.phone", full(of("phone"))?);
     }
     Some(f)
+}
+
+/// The contact with this email address, phone number or social handle; the oldest when there are several.
+pub async fn known(
+    records: &Records,
+    org: &str,
+    email: &str,
+    phone: &str,
+    handle: &str,
+) -> ApiResult<Option<RecordView>> {
+    let mut any = Vec::new();
+    let handle = handle.trim().trim_start_matches('@').to_lowercase();
+    if !handle.is_empty() {
+        let with = format!("@{handle}");
+        any.push(doc! { "values.handle": { "$in": [&handle, &with] } });
+    }
+    for (key, is) in [
+        ("email", email.trim().to_lowercase()),
+        ("phone", phone.trim().to_owned()),
+    ] {
+        if !is.is_empty() {
+            any.push(doc! { format!("values.{key}"): is });
+        }
+    }
+    if any.is_empty() {
+        return Ok(None);
+    }
+    let filter = doc! { "orgId": org, "deletedAt": Bson::Null, "$or": any };
+    let oldest = doc! { "createdAt": 1 };
+    let one = records.coll(MODULE).find_one(filter).sort(oldest).await?;
+    Ok(one.as_ref().map(RecordView::from_doc))
 }
 
 /// Refuses a contact made by another portal's record for somebody who is a contact already (the reaction is then

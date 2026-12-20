@@ -31,7 +31,10 @@ export type Breakdown = { key: string; title: string; format: FigureFormat; slic
 export type Table = { title: string; columns: Array<[string, FigureFormat]>; rows: Array<[string, Array<number | null>]> };
 export type Board = { tiles: Tile[]; trends: Trend[]; breakdowns: Breakdown[]; table: Table | null };
 /** The dashboards made of what other portals told about single records. */
-export type DepartmentArea = 'payments' | 'payouts' | 'support' | 'people' | 'staff' | 'legal' | 'forms' | 'links';
+/** The dashboards of the platform itself, for its team only. */
+export type TechnicalArea = 'server' | 'database' | 'answers' | 'background' | 'keys';
+
+export type DepartmentArea = 'payments' | 'payouts' | 'support' | 'people' | 'staff' | 'legal' | 'forms' | 'links' | 'money' | 'customers' | 'messages' | 'campaigns' | 'content';
 
 /** `since`: when Analytics first heard of the records behind a department's dashboard. */
 export type BoardAnswer = { window: Window; board: Board; since?: string | null };

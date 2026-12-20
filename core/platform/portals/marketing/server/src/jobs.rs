@@ -1,9 +1,10 @@
 //! The portal's clock: every few minutes, for every organization, scheduled posts go to the publishing queue, app
 //! messages go live and end, sequences send their due steps, follower counts are noted for the day, live audience
-//! lists refresh and old link clicks are swept. Each job logs a run for Activity.
+//! lists refresh and old link clicks are swept. Each job logs a run for Activity, with what it asked other services.
 
 use crate::api_audiences::{clock, refresh};
 use crate::common::{POLICY, RunStep, SNAPSHOTS, every, log_run, save};
+use crate::runs::{Work, within};
 use crate::util::{DAY_MS, HOUR_MS, day_key, now_ms, num, parse_instant, text};
 use futures::TryStreamExt;
 use mongodb::bson::{Document, doc};
@@ -11,6 +12,8 @@ use portal_engine::error::ApiResult;
 use portal_engine::records::Records;
 use portal_engine::tenancy::ORGS;
 use serde_json::{Map, json};
+use std::future::Future;
+use std::sync::Arc;
 use std::time::Duration;
 
 pub const TICK: Duration = Duration::from_secs(5 * 60);
@@ -44,24 +47,37 @@ pub async fn orgs(records: &Records) -> ApiResult<Vec<String>> {
         .collect())
 }
 
+/// Does one job as a run of its own.
+pub async fn own<F: Future>(job: F) -> F::Output {
+    within(Arc::new(Work::default()), job).await
+}
+
 pub async fn tick(records: &Records, origin: &str, now: i64) -> ApiResult<()> {
     for org in orgs(records).await? {
         let jobs: [(&str, ApiResult<()>); 8] = [
-            ("publishing", publish_due(records, &org, now).await),
-            ("messages", app_messages(records, &org, now).await),
+            ("publishing", own(publish_due(records, &org, now)).await),
+            ("messages", own(app_messages(records, &org, now)).await),
             (
                 "outreach",
-                crate::api_outreach::run(records, &org, now, origin, "schedule")
-                    .await
-                    .map(|_| ()),
+                own(crate::api_outreach::run(
+                    records, &org, now, origin, "schedule",
+                ))
+                .await
+                .map(|_| ()),
             ),
             ("followers", snapshot_followers(records, &org, now).await),
-            ("audiences", refresh_audiences(records, &org, now).await),
+            (
+                "audiences",
+                own(refresh_audiences(records, &org, now)).await,
+            ),
             ("links", sweep_clicks(records, &org, now).await),
-            ("followups", crate::followups::run(records, &org, now).await),
+            (
+                "followups",
+                own(crate::followups::run(records, &org, now)).await,
+            ),
             (
                 "series",
-                crate::series::run(records, &org, origin, now).await,
+                own(crate::series::run(records, &org, origin, now)).await,
             ),
         ];
         for (job, result) in jobs {

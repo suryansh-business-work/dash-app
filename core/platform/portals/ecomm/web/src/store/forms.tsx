@@ -6,7 +6,7 @@ import Alert from '@mui/material/Alert';
 import IconButton from '@mui/material/IconButton';
 import Stack from '@mui/material/Stack';
 import TextField from '@mui/material/TextField';
-import { useEffect, useState, type FormEvent, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import { post, useStore, type Quote } from './api.ts';
 
 /** Sends a form: whether it is on its way, the fields that were wrong, and what went wrong besides them. */
@@ -60,6 +60,18 @@ export function Quantity({ label, value, most, least = 1, onChange }: Readonly<{
       <IconButton aria-label={`More: ${label}`} disabled={value >= most} onClick={() => set(value + 1)}><Add fontSize="small" /></IconButton>
     </Stack>
   );
+}
+
+/** Asks again every few seconds while `on`, and never before the last answer is there. */
+export function useAgain(on: boolean, ask: () => Promise<unknown>): void {
+  const latest = useRef(ask);
+  latest.current = ask;
+  const [round, setRound] = useState(0);
+  useEffect(() => {
+    if (!on) return undefined;
+    const timer = setTimeout(() => void latest.current().then(() => setRound((n) => n + 1)), 3000);
+    return () => clearTimeout(timer);
+  }, [on, round]);
 }
 
 /** Something of the account; whoever is not signed in any more sees the sign-in again. */

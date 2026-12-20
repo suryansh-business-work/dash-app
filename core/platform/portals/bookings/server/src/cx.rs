@@ -421,7 +421,9 @@ impl<'a> Tx<'a> {
         let rec = self.quiet_rec(module, v, detail).await?;
         let keys = rec.v.iter().filter(|(_, x)| !x.is_null());
         let keys: Vec<&String> = keys.map(|(k, _)| k).collect();
-        self.tell(module, "created", &rec, &rec.v, &keys).await?;
+        // What only this portal may read stays here.
+        let shown = self.cx.r.shareable(module, &rec.v);
+        self.tell(module, "created", &rec, &shown, &keys).await?;
         Ok(rec)
     }
 
@@ -477,7 +479,8 @@ impl<'a> Tx<'a> {
         raw.extend(set);
         let after = Rec::new(raw);
         if !changed.is_empty() {
-            self.tell(module, "updated", &after, &after.v, &changed)
+            let shown = self.cx.r.shareable(module, &after.v);
+            self.tell(module, "updated", &after, &shown, &changed)
                 .await?;
         }
         Ok(after)
@@ -492,13 +495,19 @@ impl<'a> Tx<'a> {
         v: &Values,
         changed: &[&String],
     ) -> ApiResult<()> {
+        let def = self.cx.r.module(module)?;
+        let title = v.s(&def.title_field);
+        let data = json!({ "id": rec.id, "title": title, "values": v, "changed": changed, "source": null });
+        self.say(&format!("{module}.{what}"), data).await
+    }
+
+    /// Queues `bookings.<what>` as it is.
+    pub async fn say(&mut self, what: &str, data: Value) -> ApiResult<()> {
         if !self.cx.r.events {
             return Ok(());
         }
-        let title = v.s(&self.cx.r.module(module)?.title_field);
-        let data = json!({ "id": rec.id, "title": title, "values": v, "changed": changed, "source": null });
         let portal = &self.cx.r.def.id;
-        let (kind, by) = (format!("{portal}.{module}.{what}"), self.cx.who);
+        let (kind, by) = (format!("{portal}.{what}"), self.cx.who);
         let event = Envelope::new(&kind, portal, self.cx.org, &by.email, by.hops, data);
         self.add(OUTBOX, event.outbox_doc()).await
     }

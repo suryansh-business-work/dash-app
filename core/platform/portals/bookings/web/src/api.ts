@@ -25,7 +25,9 @@ export type Payment = { id: string; number: string; kind: 'payment' | 'refund'; 
 export type Booking = {
   record: PortalRecord; guests: Array<{ name: string; code: string; came: string }>; answers: Array<{ question: string; answer: string }>; policy: { name: string; lines: string[] };
   crew: string[]; place: string | null; rule: string; waitPay: boolean; waitTeam: boolean; owed: number; kept: number; back: number; accepted: string;
-  log: Array<{ at: string; by: string; what: string }>; payments: Payment[]; talk: Said[];
+  log: Array<{ at: string; by: string; what: string }>; payments: Payment[]; talk: Said[]; link: string;
+  ask: { amount: number; why: string; by: string; at: string; status: 'pending' | 'approved' | 'denied' | 'withdrawn'; decidedBy: string; answer: string } | null;
+  outcome: { result: string; note: string; by: string; at: string } | null;
 };
 
 export type Plan = {

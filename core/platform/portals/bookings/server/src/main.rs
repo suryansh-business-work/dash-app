@@ -3,6 +3,7 @@
 //! with the checks of [`guard`]; bookings, events, waiting lists and payments change only through this crate, in
 //! transactions, so that nothing is ever given away twice.
 
+mod asks;
 mod bookings;
 mod clock;
 mod cx;
@@ -11,6 +12,7 @@ mod events;
 mod guard;
 mod hours;
 mod notices;
+mod outcome;
 mod price;
 mod proof;
 mod public;
@@ -76,6 +78,7 @@ async fn indexes(records: &Records) -> Result<(), mongodb::error::Error> {
         "values.email",
         "values.event",
         "values.refundDue",
+        "detail.ask.id",
     ] {
         add(bookings::MODULE, doc! { "orgId": 1, key: 1 }, plain()).await?;
     }
@@ -92,6 +95,12 @@ async fn indexes(records: &Records) -> Result<(), mongodb::error::Error> {
     )
     .await?;
     add("waitlist", doc! { "orgId": 1, "values.event": 1 }, plain()).await?;
+    add(
+        outcome::MODULE,
+        doc! { "orgId": 1, "values.booking": 1 },
+        plain(),
+    )
+    .await?;
     add(
         slots::BUSY,
         doc! { "orgId": 1, "thing": 1, "until": 1 },
@@ -117,7 +126,7 @@ impl Extension for Bookings {
     }
 
     fn bindings(&self) -> Vec<String> {
-        vec![clock::PAID.to_owned()]
+        vec![clock::PAID.to_owned(), asks::ANSWERED.to_owned()]
     }
 
     fn before_write<'a>(

@@ -23,13 +23,13 @@ fn amount(f: &Fact, key: &str) -> f64 {
 
 // ---- Payments ----
 
-const PAID: [&str; 3] = ["success", "partially-refunded", "refunded"];
+pub const PAID: [&str; 3] = ["success", "partially-refunded", "refunded"];
 
-fn went_through(f: &Fact) -> bool {
+pub fn went_through(f: &Fact) -> bool {
     f.first(&PAID).is_some() || PAID.contains(&f.text("status"))
 }
 
-fn failed(f: &Fact) -> bool {
+pub fn failed(f: &Fact) -> bool {
     f.text("status") == "failed"
 }
 
@@ -201,7 +201,7 @@ pub async fn payments(
 
 const WAITING: [&str; 4] = ["pending", "approved", "partially-approved", "processing"];
 
-fn payout_amount(f: &Fact) -> f64 {
+pub fn payout_amount(f: &Fact) -> f64 {
     f.num("approvedAmount")
         .or_else(|| f.num("amountRequested"))
         .unwrap_or(0.0)
@@ -211,7 +211,7 @@ fn total(list: &[&Fact]) -> f64 {
     list.iter().map(|f| payout_amount(f)).sum()
 }
 
-fn paid_at(f: &Fact) -> Option<i64> {
+pub fn paid_at(f: &Fact) -> Option<i64> {
     if f.text("status") != "paid" {
         return None;
     }
@@ -228,7 +228,7 @@ fn days_to_pay(f: &Fact) -> Option<f64> {
     (took >= 0).then(|| took as f64 / DAY_MS as f64)
 }
 
-fn inside(at: Option<i64>, (from, to): (i64, i64)) -> bool {
+pub fn inside(at: Option<i64>, (from, to): (i64, i64)) -> bool {
     at.is_some_and(|at| (from..to).contains(&at))
 }
 

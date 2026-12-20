@@ -385,7 +385,8 @@ async fn chat_from_ai(
             people::transcript(records, org, &chat.id, 12).await?,
         )
         .var("longest", max.to_string());
-    let got: ChatAnswer = records.ai().ask_json(org, a).await?;
+    let got: ChatAnswer =
+        crate::spend::ask_json(records, org, "chat-answer", "automation", a).await?;
     let words = got.answer.trim();
     if got.person || chats::check_text(&c.network, words, "").is_err() {
         let why = super::cut(&got.reason, 200);

@@ -180,7 +180,7 @@ pub async fn write(records: &Records, org: &str, p: &Period, by: &str) -> ApiRes
         .var("from", day(p.from))
         .var("to", day(p.to))
         .var("chats", list);
-    let got: Verdict = records.ai().ask_json(org, a).await?;
+    let got: Verdict = crate::spend::ask_json(records, org, "chat-review", by, a).await?;
     let remarks = |all: &[Point]| {
         let one = |x: &Point| {
             let (chat, person) = read.get(x.number.checked_sub(1)?)?;

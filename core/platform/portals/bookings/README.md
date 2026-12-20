@@ -18,6 +18,7 @@ reasons, payment methods) are option lists each organization changes under Lists
 | Repeating events | One plan and one rule; dates are added ahead, all of them can be changed or ended together |
 | Check-in | A ticket is typed, or read by the camera in browsers that have `BarcodeDetector` (Chrome, Edge, Android) |
 | Services, Team and rooms, Places | The records, who and what a service needs, and opening hours with days that are different |
+| Results | What was decided after a meeting: yes or no, by whom and why |
 | Booking page and rules | Look, texts, payment, reminders, waiting list, time zone |
 | Waiting list, Interested people, Payments and refunds, Messages, Holidays, Price rules, Cancellation rules, Coupons | Lists of the engine |
 
@@ -39,7 +40,13 @@ list, news of events, and `/my#<key>` with tickets, paying, moving, cancelling a
   another amount. When the team moves a booking, the visitor may leave with all their money.
 - **Events** with a least number of people are called off when booking closes with fewer. A place that gets free is
   offered to the first who waits, for some hours, then to the next. Visits are closed two hours after they end.
-- **Who may what**: members work with bookings and events. Giving money back, choosing another refund, calling events off
+- **Results**: after a visit an owner, an admin or the person who held it writes down approved or denied with a note. A second
+  look changes it, and other portals hear of both.
+- **Rules to accept** are read to their end first: the box can be ticked once the text was scrolled through, by mouse, finger
+  or keyboard, or after "I have read it to the end" for a screen reader.
+- **Link to join**: a booking has its own link, else the one of its service or event. Only who booked and the team see it.
+- **Who may what**: members work with bookings and events. A member who wants to give money back asks: the request waits in
+  Admin under Approvals, and after a yes the member can give back up to that sum. Giving money back without asking, choosing another refund, calling events off
   and the settings are for owners and admins. The server checks it for each route and each tool.
 
 ## What visitors can and cannot learn
@@ -61,7 +68,7 @@ For the team, under `/api/o/{org}/bookings`:
 | `GET, PUT services/{id}/crew`, `GET services/{id}/slots` | Who does it; free times |
 | `POST quote`, `POST book` | The price; a booking for somebody |
 | `GET, PUT bookings/{id}`, `GET bookings/{id}/tickets` | One booking; its tickets as PDF |
-| `POST bookings/{id}/{step}` | `cancel`, `move`, `confirm`, `pay`, `refund`, `say`, `came`, `finish`, `resend` |
+| `POST bookings/{id}/{step}` | `cancel`, `move`, `confirm`, `pay`, `refund`, `say`, `came`, `finish`, `resend`, `ask-refund`, `unask`, `decide` |
 | `POST events`, `GET, PUT events/{id}`, `POST events/{id}/{step}` | `publish`, `cancel`, `complete`, `copy` |
 | `POST series`, `GET, PUT series/{id}`, `POST series/{id}/stop` | Repeating events |
 | `POST waitlist/{id}/leave`, `POST check-in` | Taking somebody off the list; letting a ticket in |
@@ -77,9 +84,14 @@ Every record tells the other portals when it changes (`bookings.<module>.created
 | Event | For |
 | --- | --- |
 | `bookings.notices.created` (status queued) | Communications sends it by email or WhatsApp. Kinds: `code`, `booked`, `pending`, `moved`, `cancelled`, `payment`, `reminder`, `waitlist`, `interest`, `message` hold a code or a private link and must go out as `secret`; `team` does not. The text of a secret one is in the event only, the record says that it is not kept. |
+| `bookings.approval-requests.asked`, `.closed` | Admin: a refund a member asks for, or that needs no answer any more |
+| `bookings.outcomes.created`, `.updated` | Whoever works on with the person: the booking, approved or denied |
 | `bookings.payments.created` | Finance: `kind` payment or refund, amount, method, reference and whose booking |
 
+Private fields (the team's note, the link to join) are left out of these events.
+
 It hears `integrations.payments.updated` (a payment whose reference is a booking number pays that booking),
+`admin.approvals.updated` (the answer to a refund somebody asked for),
 `communications.messages.updated` (what became of a message), `marketing.coupons.*` and `hr.holidays.*`.
 
 Every five minutes the clock ends holds that ran out, sends reminders, offers free places, calls off events with too few
@@ -93,9 +105,10 @@ Besides the engine's tools for records:
   `get_repeating_event`, `get_opening_hours`, `get_service_crew`, `get_booking_settings`.
 - Write: `book_for`, `move_booking`, `confirm_booking`, `record_booking_payment`, `message_visitor`, `edit_booking`,
   `finish_booking`, `resend_booking`, `check_in_ticket`, `create_event`, `publish_event`, `complete_event`,
-  `copy_event`, `repeat_event`, `stop_repeating_event`, `leave_waitlist`, `set_opening_hours`, `set_service_crew`.
+  `copy_event`, `repeat_event`, `stop_repeating_event`, `leave_waitlist`, `set_opening_hours`, `set_service_crew`,
+  `ask_booking_refund`, `withdraw_refund_request`.
 - Write after a confirmation: `cancel_booking`, `record_booking_refund`, `change_event`, `cancel_event`,
-  `change_repeating_event`, `save_booking_settings`.
+  `change_repeating_event`, `save_booking_settings`, `decide_booking_result`.
 
 ## Tests
 

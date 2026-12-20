@@ -20,6 +20,7 @@ import { ListPage } from './ListPage.tsx';
 import { Nudge } from './Nudge.tsx';
 import { Effect } from './Occasion.tsx';
 import { Nothing } from './parts.tsx';
+import { PayPage } from './PayPage.tsx';
 import { useStored } from './stored.ts';
 import { TrackPage } from './TrackPage.tsx';
 
@@ -78,6 +79,7 @@ function Open({ org, api, facts }: Readonly<{ org: string; api: string; facts: F
               <Route path="/checkout" element={<CheckoutPage />} />
               <Route path="/account/:part?" element={<AccountPage />} />
               <Route path="/gift-cards" element={<GiftCardPage />} />
+              <Route path="/pay" element={<PayPage />} />
               <Route path="/track" element={<TrackPage />} />
               <Route path="/saved" element={<SavedPage />} />
               <Route path="/pages/:slug" element={<TextPage />} />

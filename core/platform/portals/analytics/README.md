@@ -3,7 +3,8 @@
 `analytics.dashapp.cloud`: product analytics for an organization's own apps and websites, the growth funnel, revenue,
 provider costs, test health, dashboards people make themselves from the records of every portal, insights, goals, alerts,
 scheduled report mails, monthly targets of people, a growth planner, app downloads, and dashboards of other departments:
-payments, payouts, support, people, staff targets, legal, website forms, links and coupons.
+payments, payouts, what became of the money, customers, messages and their cost, campaigns, content, support, people,
+staff targets, legal, website forms, links and coupons. The platform team also sees how the platform itself is doing.
 
 Records (`portal.json`): goals, reports, sources, funnels, revenue (payments), costs, test runs, alerts, mail
 subscribers, deliveries, Slack notices and chart notes. The extension (`server/src`) adds event ingestion, the views computed from events, the
@@ -97,13 +98,14 @@ browsing before sign-in is not a second person; a device nobody signed in on is 
 | Funnels | `POST funnel` `{ steps, windowDays }`, `GET funnel-steps` (what was really sent, and ready-made funnels) |
 | Retention | `GET retention?basis=first-seen\|signed-up&weekly=` |
 | Time spent | `GET time-spent` |
-| Heatmaps | `GET heatmap?screen=&by=before\|platform\|version&against=` (10 columns and 20 rows of the page, scroll depth, the difference in points) |
+| Heatmaps | `GET heatmap?screen=&by=before\|platform\|version&against=` (10 columns and 20 rows of the page, scroll depth, the difference in points; each saves as an image that names its page and days) |
 | Users | `GET users?q=` (id, and name, email or phone where kept), `GET users/<id>` |
 | Tracking health | `GET tracking-health`, `GET event-names`, `PUT event-names/<name>` `{ description }` |
 | Predictions | `GET predictions` (below) |
 | Working time | `GET board/tracker` (from the events of the Time Tracker) |
 | App downloads | `GET board/installs`, `POST installs/import` `{ source, platform, file, preview }`, `GET installs/missing` (below) |
-| Payments, Payouts, Support, People, Staff targets, Legal, Website forms, Links and coupons | `GET board/<payments\|payouts\|support\|people\|staff\|legal\|forms\|links>` (below) |
+| Payments, Payouts, Support, People, Staff targets, Legal, Website forms, Links and coupons, Where the money goes, Customers, Messages and costs, Campaigns, Content | `GET board/<payments\|payouts\|support\|people\|staff\|legal\|forms\|links\|money\|customers\|messages\|campaigns\|content>` (below) |
+| Server, Database, Answer times, Background jobs, Server keys | `GET board/<server\|database\|answers\|background\|keys>` (platform team, below) |
 | Stored data | `GET storage`, `POST storage/count`, `GET stored-sources`, `POST bulk-delete/count`, `POST bulk-delete` (below) |
 | Background jobs | `GET jobs`, `GET jobs/<key>/runs?page=`, `POST jobs/<key>/run`, `GET/PUT storage/all` (platform team) |
 | Data access | `GET/POST grants`, `GET readers`, `PUT readers/<area>` |
@@ -139,7 +141,7 @@ button under them.
 They count what other portals tell about single records. Nothing is read from another portal: `_facts` keeps one row per
 record with the few fields a dashboard needs, made from the record events in the table. Fields a portal calls private are
 never kept; employees and people who accepted are kept as a hash, agents and payees as they were told. Payments, payouts,
-tickets, forms and orders go three years after their last change. Counting starts with the first event that arrives; `since` in the answer says when, and a
+refunds, messages, campaigns, content, tickets, forms and orders go three years after their last change. Counting starts with the first event that arrives; `since` in the answer says when, and a
 period is compared with the one before only when that was counted whole.
 
 | Dashboard | Made from | What it cannot know |
@@ -151,7 +153,29 @@ period is compared with the one before only when that was counted whole.
 | Staff targets | HR: targets, joined to the department of the employee | targets of people HR has no employee for |
 | Legal | Legal: policies, acceptances | who was never asked: the rate is of those who ever accepted it and, per policy, of those Legal told about the wording |
 | Website forms | Website: submissions; page views of your own tracking | views of a page without the tracking script |
+| Where the money goes | Finance: payments, refunds, payouts and withdrawals | provider fees before the provider told them |
+| Customers | Shop: customers; of email, phone and address only whether they are filled in | people of your own app who never bought in the shop |
+| Messages and costs | Communications: messages, without their text or recipient | a price Communications did not write down |
+| Campaigns | Marketing: campaigns and their recipients, without who they are | what a campaign's messages cost, unless it is written on the campaign as spent |
+| Content | Marketing: content plan and social posts | |
 | Links and coupons | Marketing: links, their clicks (`marketing.link-clicks.updated`) and coupons; shop orders; visits of your own tracking | clicks from before Analytics listened, and the visits of a link without campaign tags, which look like any other |
+
+## The platform itself
+
+Five dashboards under Platform are for dashapp's platform team; the server refuses everybody else (403), also for the export
+and the tool. They are no dashboards of an organization: alerts, reports, mails, targets and own dashboards cannot name
+them. Nothing is read from another portal. `_readings` keeps what Tech tells (`tech.readings.snapshot`) for 400 days;
+`_tool_calls` and `_server_faults` keep, for 100 days, how long each call of a portal's tool took
+(`<portal>.mcp-calls.created`) and the errors of its server (`<portal>.server-errors.created`), without who called or what
+the error said.
+
+| Dashboard | Shows | What it cannot know |
+| --- | --- | --- |
+| Server | Processor, memory, disk, load, restarts, busiest days | single containers |
+| Database | Size, growth, records, ping with p95 | databases Tech's sign-in may not see, and queries |
+| Answer times | How long portals take to answer and tools take to run (usual, p95), failures, errors per portal | the time of each API route: the engine does not tell it |
+| Background jobs | Failed runs per job and portal | runs that went well, and how long they took: the engine does not tell them |
+| Server keys | Missing and set keys per service, of the organization's list in Tech | |
 
 ## App downloads
 
@@ -348,7 +372,7 @@ owners and admins `assign_team_target`, `update_team_target`, `review_team_targe
 
 Departments, downloads and stored data: `get_business_dashboard` reads every ready dashboard; `list_days_without_app_downloads`,
 `record_app_downloads`, `get_stored_data`, `count_stored_data`, `count_tracking_data`, `list_dashboard_readers`,
-`set_dashboard_readers` and, after a confirmation, `delete_tracking_data`. For the platform team `list_analytics_jobs`,
+`set_dashboard_readers` and, after a confirmation, `delete_tracking_data`. For the platform team `get_platform_dashboard`, `list_analytics_jobs`,
 `list_analytics_job_runs`, `run_analytics_job`, `list_storage_by_organization`, `set_storage_limit`.
 
 Changing, for owners and

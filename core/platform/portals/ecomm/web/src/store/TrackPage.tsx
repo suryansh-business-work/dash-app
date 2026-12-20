@@ -9,13 +9,13 @@ import StepLabel from '@mui/material/StepLabel';
 import Stepper from '@mui/material/Stepper';
 import Typography from '@mui/material/Typography';
 import { useEffect, useState } from 'react';
-import { useSearchParams } from 'react-router-dom';
+import { useNavigate, useSearchParams } from 'react-router-dom';
 import { AskDialog, Choice, Field, Row, Toggle, type Errors } from '../common.tsx';
 import { toneOf } from '../labels.ts';
 import { Sheet, type Printed } from '../orders/Invoice.tsx';
 import { BACK_LABELS, courierTime, PARCEL_LABELS, ParcelSteps } from '../parcel.tsx';
 import { PrintDialog } from '../print/PrintDialog.tsx';
-import { post, useStore, type Order, type OrderLine, type OrderReturn, type Proof } from './api.ts';
+import { payPath, post, useStore, type Order, type OrderLine, type OrderReturn, type Proof } from './api.ts';
 import { Quantity, useForm } from './forms.tsx';
 import { useTitle } from './head.ts';
 import { Picture, Sums, Title, To } from './parts.tsx';
@@ -135,7 +135,8 @@ function Sent({ back: r }: Readonly<{ back: OrderReturn }>) {
 }
 
 function OrderView({ order, proof, isNew, onChange }: Readonly<{ order: Order; proof: Proof; isNew: boolean; onChange: (order: Order) => void }>) {
-  const { api, facts, money } = useStore();
+  const { api, facts, money, setPaying } = useStore();
+  const navigate = useNavigate();
   const [asking, setAsking] = useState<'cancel' | 'return' | null>(null);
   const [reviewing, setReviewing] = useState<OrderLine | null>(null);
   const [invoice, setInvoice] = useState<Printed | null>(null);
@@ -152,7 +153,7 @@ function OrderView({ order, proof, isNew, onChange }: Readonly<{ order: Order; p
   ];
   return (
     <Stack spacing={2}>
-      {isNew && <Alert severity="success">Thank you. The shop has your order. This device remembers it; elsewhere, use its number with your email or phone number.</Alert>}
+      {isNew && !order.waitsUntil && <Alert severity="success">Thank you. The shop has your order. This device remembers it; elsewhere, use its number with your email or phone number.</Alert>}
       <Stack direction="row" sx={{ gap: 1.5, alignItems: 'center', flexWrap: 'wrap' }}>
         <Title>Order {order.number}</Title>
         <StatusChip label={called(order)} tone={toneOf(order.status)} />
@@ -164,6 +165,8 @@ function OrderView({ order, proof, isNew, onChange }: Readonly<{ order: Order; p
         </Stepper>
       )}
       {cancelling && <Alert severity="info">The order is being cancelled. The courier is asked to keep the parcel; you hear from the shop as soon as it answers.</Alert>}
+      {order.waitsUntil && !off && <Alert severity="warning">The shop starts on this order once it is paid. Its products are kept for you until {formatDateTime(order.waitsUntil)}.</Alert>}
+      {order.refunding > 0 && <Alert severity="info">{money(order.refunding)} is on its way back to the card or account you paid with. That can take a few days.</Alert>}
       {order.due > 0 && !off && (
         <Alert severity="info" sx={{ whiteSpace: 'pre-line' }}>
           {order.payOnDelivery ? `Please have ${money(order.due)} ready when it arrives.` : `${money(order.due)} is still to be paid.`}
@@ -171,6 +174,7 @@ function OrderView({ order, proof, isNew, onChange }: Readonly<{ order: Order; p
         </Alert>
       )}
       <Stack direction="row" sx={{ gap: 1, flexWrap: 'wrap' }}>
+        {order.payNow && <Button variant="contained" color="inherit" onClick={() => { setPaying(proof); void navigate(payPath(order.number)); }}>Pay now</Button>}
         {one && order.trackingUrl && <Button component="a" href={order.trackingUrl} target="_blank" rel="noopener noreferrer" variant="outlined">Follow the parcel</Button>}
         {order.full && !off && <Button variant="outlined" onClick={() => void post<Printed>(`${api}/orders/invoice`, { proof }).then(setInvoice, (error: unknown) => { notifyError(errorMessage(error)); })}>Invoice</Button>}
         {order.canReturn && order.lines.some((l) => l.returnable > 0) && <Button variant="outlined" onClick={() => setAsking('return')}>Send something back</Button>}

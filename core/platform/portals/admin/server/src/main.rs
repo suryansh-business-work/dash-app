@@ -2,8 +2,9 @@
 //! a module page cannot do on its own: the people of the organization with their profiles, access and history, the
 //! roles' permission matrix, deciding approval requests, the settings records (branding, app settings) with their
 //! rules, the category tree's levels and cascade delete, the zones a place serves, the badges people hold, the public
-//! list of plans, who was here on which day and who is here now (the live board), the points of an account, the people
-//! of partner companies, approval requests of other portals and the changes of access they ask for, and email validation (DNS and SMTP checks, kept as a log).
+//! list of plans, the people who wait for a place to open, who was here on which day and who is here now (the live board), the points of an account, the people
+//! of partner companies, approval requests of other portals and the changes of access they ask for, the identity
+//! documents people send and their review, and email validation (DNS and SMTP checks, kept as a log).
 
 mod access;
 mod access_requests;
@@ -15,9 +16,11 @@ mod categories;
 mod email;
 mod email_reports;
 mod health;
+mod identity;
 mod intake;
 mod live;
 mod locations;
+mod mails;
 mod onboarding;
 mod partners;
 mod people;
@@ -30,6 +33,7 @@ mod settings;
 #[cfg(test)]
 mod tests;
 mod tools;
+mod waitlist;
 
 use portal_engine::ai::PromptDef;
 use portal_engine::boards::Board;
@@ -38,6 +42,7 @@ use portal_engine::extension::{BoxFuture, Draft, Extension, Via};
 use portal_engine::mcp::McpTool;
 use portal_engine::records::Records;
 use portal_engine::schedule::Schedule;
+use portal_engine::seal::Sealer;
 use portal_engine::{presence, setup, tenancy};
 use std::process::ExitCode;
 use std::sync::Arc;
@@ -45,6 +50,8 @@ use std::sync::Arc;
 pub struct Admin {
     /// Answers for DNS and SMTP; tests swap in a fake.
     pub verifier: Arc<dyn email::Verifier>,
+    /// Seals the numbers and files of identity documents; without a key none are taken.
+    pub sealer: Option<Sealer>,
 }
 
 impl Extension for Admin {
@@ -53,6 +60,8 @@ impl Extension for Admin {
             activity::ensure(records).await.map_err(|e| e.to_string())?;
             live::ensure(records).await.map_err(|e| e.to_string())?;
             health::ensure(records).await.map_err(|e| e.to_string())?;
+            waitlist::ensure(records).await.map_err(|e| e.message)?;
+            identity::ensure(records).await.map_err(|e| e.message)?;
             onboarding::ensure(records).await.map_err(|e| e.message)
         })
     }
@@ -61,9 +70,12 @@ impl Extension for Admin {
         routes::router(self)
     }
 
-    /// What a website asks without signing in: the plans, the list to hear about them, and whether a PIN code is served.
+    /// What anybody asks without signing in: the plans, the list to hear about them, whether a PIN code is served, and
+    /// the form to wait for a place.
     fn public_routes(self: Arc<Self>) -> axum::Router<portal_engine::http::AppState> {
-        plans::public_router().merge(locations::public_router())
+        plans::public_router()
+            .merge(locations::public_router())
+            .merge(waitlist::public_router())
     }
 
     /// Plain members read what the generic API serves here; only owners and admins write it.
@@ -99,6 +111,7 @@ impl Extension for Admin {
         all.extend(live::bindings());
         all.extend(health::bindings());
         all.extend(onboarding::bindings());
+        all.push(waitlist::binding());
         all
     }
 
@@ -111,6 +124,9 @@ impl Extension for Admin {
             if onboarding::on_event(records, ev)
                 .await
                 .map_err(|e| e.message)?
+                || waitlist::on_event(records, ev)
+                    .await
+                    .map_err(|e| e.message)?
             {
                 return Ok(());
             }
@@ -140,7 +156,9 @@ impl Extension for Admin {
     }
 
     fn mcp_tools(self: Arc<Self>) -> Vec<McpTool> {
-        tools::tools(&self)
+        let mut all = tools::tools(&self);
+        all.extend(identity::tools());
+        all
     }
 
     fn boards(self: Arc<Self>) -> Vec<Board> {
@@ -161,10 +179,18 @@ impl Extension for Admin {
 const DEFINITION: &str = include_str!("../../portal.json");
 
 fn main() -> ExitCode {
+    let sealer = match identity::sealer() {
+        Ok(sealer) => sealer,
+        Err(why) => {
+            eprintln!("{why}");
+            return ExitCode::FAILURE;
+        }
+    };
     portal_engine::run_with(
         DEFINITION,
         Some(Arc::new(Admin {
             verifier: Arc::new(email::Network),
+            sealer,
         })),
     )
 }

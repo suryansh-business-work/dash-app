@@ -9,7 +9,7 @@ mod score;
 
 pub use advice::{ANALYSES, SUGGESTIONS, prompts};
 pub use api::{router, tools};
-pub use find::{CANDIDATES, run};
+pub use find::{CANDIDATES, CONNECT, ask as search, run};
 
 use crate::common::{SNAPSHOTS, every, fields, settings};
 use crate::links::normalize_domain;

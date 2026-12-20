@@ -207,7 +207,7 @@ pub async fn analyse(records: &Records, org: &str, id: &str, by: &str) -> ApiRes
         .var("pages", nothing(titles.join("\n")))
         .var("planned", nothing(planned.join("\n")))
         .var("areas", AREAS.join(", "));
-    let got: Answer = records.ai().ask_json(org, ask).await?;
+    let got: Answer = crate::spend::ask_json(records, org, "competitor-analysis", by, ask).await?;
     let a = Analysis {
         competitor: id.into(),
         summary: short(&got.summary, 2000),

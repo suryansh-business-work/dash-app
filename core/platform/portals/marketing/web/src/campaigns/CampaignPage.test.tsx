@@ -18,7 +18,7 @@ const counts = { all: 60, waiting: 5, reached: 50, delivered: 45, opened: 20, 'n
 const zero = Object.fromEntries(Object.keys(counts).map((k) => [k, 0]));
 const detail = (values: object, more: object = {}) => ({
   campaign: { ...record({ name: 'Winter', channel: 'email', status: 'planned', goal: 'Ten orders', audience: 'a1', ...values }, { id: 'c1' }), refs: { audience: { id: 'a1', title: 'Buyers', module: 'audiences' } } },
-  counts: zero, leftOut: [], failures: [], links: [], devices: [], machineOpens: 0, quietNow: false, ...more,
+  counts: zero, leftOut: [], failures: [], links: [], buttons: [], devices: [], machineOpens: 0, quietNow: false, ...more,
 });
 const launched = { launchedAt: '2026-12-01T10:00:00.000Z', launchedBy: 'boss@acme.com' };
 const preview = { contact: 'p1', name: 'Asha', to: 'asha@x.com', channel: 'email', subject: 'Hi Asha', preheader: 'New things', body: '<p>Hello Asha</p>', mediaUrl: null, problems: {}, fields: [] };
@@ -198,13 +198,15 @@ describe('Who gets it', () => {
 describe('A launched campaign', () => {
   const done = detail({ status: 'completed', sentAt: '2026-12-01T11:00:00.000Z', recipients: 60, unsubscribes: 1, ...launched }, {
     counts, leftOut: [{ reason: 'Opted out of marketing email', count: 2 }], failures: [{ reason: 'Mailbox full', count: 3 }],
-    links: [{ url: 'https://shop.example/', clicks: 9, people: 1 }], devices: [{ device: 'phone', count: 12 }], machineOpens: 4,
+    links: [{ url: 'https://shop.example/', clicks: 9, people: 1 }], buttons: [{ text: 'Book', url: 'https://m.example/r/a', clicks: 1 }, { text: 'Help', url: 'https://help.example/', clicks: null }], devices: [{ device: 'phone', count: 12 }], machineOpens: 4,
   });
 
   it('shows the results and tries the failed ones again', async () => {
     const api = mockApi({ [`GET ${C}/detail`]: done, [`GET ${C}/preview`]: preview, [`POST ${C}/do/retry`]: {} });
     show();
     expect(await screen.findByText('https://shop.example/: 9 clicks by 1 person')).toBeInTheDocument();
+    expect(screen.getByText('Button “Book”, https://m.example/r/a: 1 click')).toBeInTheDocument();
+    expect(screen.getByText(/^Button “Help”, .*not counted/)).toBeInTheDocument();
     expect(screen.getByText('phone: 12')).toBeInTheDocument();
     expect(screen.getByText('Opted out of marketing email: 2')).toBeInTheDocument();
     expect(screen.getByText('Mailbox full: 3')).toBeInTheDocument();

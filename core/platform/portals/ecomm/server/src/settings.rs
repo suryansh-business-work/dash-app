@@ -118,6 +118,45 @@ impl Default for ShopPage {
     }
 }
 
+/// How money goes back through the payment gateway. Finance has the same three words.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "lowercase")]
+pub enum Refunds {
+    /// Not from here: somebody gives it back at the bank, or Finance does.
+    Off,
+    /// When somebody of the shop says so.
+    #[default]
+    Ask,
+    /// Also by itself, when an order that was paid online is cancelled.
+    Auto,
+}
+
+/// Orders paid online, through the gateway that is connected in Integrations, and codes that prove a phone number.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct Online {
+    pub on: bool,
+    /// Minutes an order waits for its payment before its products go back on the shelf.
+    pub minutes: i64,
+    pub refunds: Refunds,
+    /// Who pays on delivery proves their phone number with a code by `sms` or `whatsapp`; empty for no code.
+    pub code: String,
+    /// The country code of phone numbers written without one, such as +1.
+    pub country: String,
+}
+
+impl Default for Online {
+    fn default() -> Self {
+        Self {
+            on: false,
+            minutes: 30,
+            refunds: Refunds::Ask,
+            code: String::new(),
+            country: String::new(),
+        }
+    }
+}
+
 /// Shoppers who sign in with a code from their email.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
@@ -363,6 +402,7 @@ pub struct Settings {
     pub carts: Carts,
     pub subscriptions: Subscriptions,
     pub shipping: Shipping,
+    pub online: Online,
     /// What shoppers see and may do on the shop's own page.
     pub page: ShopPage,
 }
@@ -401,6 +441,7 @@ impl Default for Settings {
             carts: Carts::default(),
             subscriptions: Subscriptions::default(),
             shipping: Shipping::default(),
+            online: Online::default(),
             page: ShopPage::default(),
         }
     }
@@ -453,6 +494,17 @@ pub struct Patch {
     pub min_points: Option<i64>,
     /// The most of an order points may pay, in percent.
     pub max_points_percent: Option<i64>,
+    /// Shoppers may pay online. Integrations must have a payment gateway (Razorpay or Stripe).
+    pub online_on: Option<bool>,
+    /// Minutes an order waits for its online payment, 30 to 1440.
+    pub online_minutes: Option<i64>,
+    /// Money back through the gateway: off, ask (when somebody of the shop says so) or auto (also when an order that
+    /// was paid online is cancelled).
+    pub online_refunds: Option<Refunds>,
+    /// Who pays on delivery proves their phone number with a code: sms, whatsapp, or empty for no code.
+    pub cod_code: Option<String>,
+    /// The country code of phone numbers written without one, such as +1.
+    pub phone_country: Option<String>,
     /// The shop page is open to everyone with its address.
     pub page_on: Option<bool>,
     pub tagline: Option<String>,
@@ -621,7 +673,12 @@ impl Settings {
             "shippingOn": s.on, "parcelWeight": s.weight, "parcelLength": s.length, "parcelWidth": s.width,
             "parcelHeight": s.height, "pickupName": s.pickup, "pickupPostcode": s.from,
         });
-        for (k, v) in [page, programs, shipping]
+        let o = &self.online;
+        let online = json!({
+            "onlineOn": o.on, "onlineMinutes": o.minutes, "onlineRefunds": o.refunds, "codCode": o.code,
+            "phoneCountry": o.country,
+        });
+        for (k, v) in [page, programs, shipping, online]
             .iter()
             .filter_map(Value::as_object)
             .flatten()
@@ -643,10 +700,30 @@ impl Settings {
             (&mut self.carts.nudge, p.cart_nudge_on),
             (&mut self.subscriptions.on, p.subscriptions_on),
             (&mut self.shipping.on, p.shipping_on),
+            (&mut self.online.on, p.online_on),
             (&mut self.page.test, p.test_on),
             (&mut self.page.postcodes_only, p.postcodes_only),
         ] {
             *to = from.unwrap_or(*to);
+        }
+        self.online.refunds = p.online_refunds.unwrap_or(self.online.refunds);
+        if let Some(code) = &p.cod_code {
+            code.trim().clone_into(&mut self.online.code);
+            if !["", "sms", "whatsapp"].contains(&self.online.code.as_str()) {
+                errors.insert("codCode".into(), "Choose sms, whatsapp or no code.".into());
+            }
+        }
+        if let Some(country) = &p.phone_country {
+            let digits: String = country.chars().filter(char::is_ascii_digit).collect();
+            if digits.len() > 4 || digits.is_empty() != country.trim().is_empty() {
+                let why = "Enter a country code, such as +1.";
+                errors.insert("phoneCountry".into(), why.into());
+            }
+            self.online.country = if digits.is_empty() {
+                digits
+            } else {
+                format!("+{digits}")
+            };
         }
         self.referrals.reward = p.referral_reward.unwrap_or(self.referrals.reward);
         let r = &mut self.referrals;
@@ -674,7 +751,14 @@ impl Settings {
         let of = |m: Option<Money>| m.map(|m| m.0);
         let parcel = &mut self.shipping;
         let c = &mut self.carts;
-        let numbers: [Number<'_>; 17] = [
+        let numbers: [Number<'_>; 18] = [
+            (
+                "onlineMinutes",
+                &mut self.online.minutes,
+                p.online_minutes,
+                30,
+                1440,
+            ),
             (
                 "parcelWeight",
                 &mut parcel.weight,
@@ -1017,7 +1101,8 @@ impl Settings {
         if (n.page.pay_later || n.gifts.on) && n.page.pay_note.is_empty() {
             errors.insert("payNote".into(), "Say how shoppers can pay.".into());
         }
-        if n.page.on && !n.page.cod && !n.page.pay_later && !n.page.test {
+        let pays = n.page.cod || n.page.pay_later || n.online.on;
+        if n.page.on && !pays && !n.page.test {
             errors.insert(
                 "codOn".into(),
                 "Choose at least one way to pay for the shop page.".into(),
@@ -1166,6 +1251,19 @@ mod tests {
             assert!(fields[k].is_string(), "{k}: {fields}");
         };
         problem(json!({ "pageOn": true, "codOn": false }), "codOn");
+        assert!(page(json!({ "pageOn": true, "codOn": false, "onlineOn": true })).is_ok());
+        let o = page(
+            json!({ "onlineRefunds": "auto", "codCode": "sms", "phoneCountry": "0 44", "onlineMinutes": 60 }),
+        );
+        let o = o.unwrap().json();
+        assert_eq!(
+            (&o["onlineRefunds"], &o["phoneCountry"]),
+            (&json!("auto"), &json!("+044"))
+        );
+        problem(json!({ "onlineMinutes": 29 }), "onlineMinutes");
+        problem(json!({ "codCode": "fax" }), "codCode");
+        problem(json!({ "phoneCountry": "home" }), "phoneCountry");
+        problem(json!({ "phoneCountry": "12345" }), "phoneCountry");
         problem(json!({ "payLaterOn": true }), "payNote");
         problem(json!({ "codMin": 10, "codMax": 5 }), "codMax");
         problem(json!({ "socialLinks": ["http://x"] }), "socialLinks");

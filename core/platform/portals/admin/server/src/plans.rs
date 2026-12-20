@@ -143,7 +143,7 @@ async fn plans_route(
     Ok(Json(pricing(&state.records, &org).await?))
 }
 
-async fn known(records: &Records, org: &str) -> ApiResult<()> {
+pub async fn known(records: &Records, org: &str) -> ApiResult<()> {
     if tenancy::members(&records.db, org).await?.is_empty() {
         return Err(ApiError::not_found("There is no such organization."));
     }

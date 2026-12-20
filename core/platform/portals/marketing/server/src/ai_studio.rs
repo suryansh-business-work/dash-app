@@ -178,7 +178,7 @@ pub async fn captions(
         .await?
         .var("networks", nets)
         .var("brief", about);
-    let got: Captions = records.ai().ask_json(org, a).await?;
+    let got: Captions = crate::spend::ask_json(records, org, "social-captions", by, a).await?;
     let mut out = Vec::new();
     for r in rules {
         let Some(c) = got.captions.iter().find(|c| c.network == r.id) else {
@@ -279,7 +279,7 @@ pub async fn ideas(records: &Records, org: &str, i: &IdeaInput, by: &str) -> Api
         .var("topic", topic)
         .var("channels", channels.join(", "))
         .var("planned", planned.join("\n"));
-    let got: Ideas = records.ai().ask_json(org, a).await?;
+    let got: Ideas = crate::spend::ask_json(records, org, "content-ideas", by, a).await?;
     let ideas = got
         .ideas
         .into_iter()
@@ -416,7 +416,7 @@ async fn check(records: &Records, org: &str, id: &str, by: &str) -> ApiResult<Va
         .var("network", network_name(&p))
         .var("parameters", s.parameters.join("\n"))
         .var("post", described(&p));
-    let got: Judged = records.ai().ask_json(org, a).await?;
+    let got: Judged = crate::spend::ask_json(records, org, "social-check", by, a).await?;
     // The list decides what counts, not the model.
     let is = |x: &Point, name: &str| x.parameter.trim().eq_ignore_ascii_case(name);
     let points: Vec<Value> = s
@@ -525,7 +525,7 @@ pub async fn analyse(records: &Records, org: &str, id: &str, by: &str) -> ApiRes
         .var("network", network_name(&p))
         .var("post", described(&p))
         .var("facts", facts.clone());
-    let got: Analysed = records.ai().ask_json(org, a).await?;
+    let got: Analysed = crate::spend::ask_json(records, org, "social-analysis", by, a).await?;
     let few = |v: Vec<String>| {
         v.into_iter()
             .map(|x| x.trim().to_owned())

@@ -1,7 +1,8 @@
-//! How joining goes: what came in over some days, where it stands, how long a decision takes and what is late.
+//! How joining goes: what came in over some days, where it stands, how long a decision takes and what is late, with
+//! today's meetings.
 
 use super::cases::{self, Case};
-use super::{CASES, now, settings};
+use super::{CASES, meetings, now, settings};
 use crate::partners;
 use crate::people::Caller;
 use mongodb::bson::{DateTime, doc};
@@ -27,9 +28,16 @@ fn median(mut all: Vec<i64>) -> Option<f64> {
     Some(f64::from(tenths) / 10.0)
 }
 
-/// The applications of the last `days` (7 to 365, 30 when left out), and what waits now of any kind.
-pub async fn figures(records: &Records, org: &str, who: &Caller, days: i64) -> ApiResult<Value> {
+/// The applications of the last `days` (7 to 365, 30 when left out), and what waits now of any kind. `tz` says when today is.
+pub async fn figures(
+    records: &Records,
+    org: &str,
+    who: &Caller,
+    days: i64,
+    tz: &str,
+) -> ApiResult<Value> {
     who.must_manage()?;
+    let meetings = meetings::today(records, org, tz).await?;
     let days = if days == 0 { 30 } else { days.clamp(7, 365) };
     let today = now().div_euclid(DAY) * DAY;
     let first = today - (days - 1) * DAY;
@@ -92,7 +100,7 @@ pub async fn figures(records: &Records, org: &str, who: &Caller, days: i64) -> A
         .collect();
     Ok(json!({
         "days": days, "came": came, "stages": stages, "approvedPercent": rate, "hoursToDecide": median(took), "late": overdue,
-        "kinds": kinds, "byDay": by_day,
+        "kinds": kinds, "byDay": by_day, "meetings": meetings,
     }))
 }
 

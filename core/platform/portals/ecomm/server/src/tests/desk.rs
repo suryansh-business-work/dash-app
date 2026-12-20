@@ -423,3 +423,21 @@ async fn tools_run_the_desk() {
     assert_eq!(l["total"], 1);
     w.h.drop().await;
 }
+
+#[tokio::test]
+async fn one_shop_that_fails_does_not_keep_the_others_waiting() {
+    let w = world().await;
+    let seen = std::sync::Mutex::new(Vec::new());
+    let failed = crate::own::every_shop(&w.h.records, |_, org| {
+        seen.lock().unwrap().push(org.to_owned());
+        Box::pin(async move { Err(crate::util::conflict(format!("{org} is broken"))) })
+    })
+    .await;
+    let mut seen = seen.into_inner().unwrap();
+    let last = seen.last().unwrap().clone();
+    seen.sort();
+    assert_eq!(seen, [ORG, "other"]);
+    assert_eq!(failed, Err(format!("{last}: {last} is broken")));
+    let fine = crate::own::every_shop(&w.h.records, |_, _| Box::pin(async { Ok(()) })).await;
+    assert_eq!(fine, Ok(()));
+}

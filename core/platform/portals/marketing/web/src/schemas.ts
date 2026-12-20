@@ -51,6 +51,7 @@ export const campaignSchema = y.object({
   template: only('whatsapp', rules.text(200).required('Name the approved template')),
   params: rules.textOrNull(5000),
   mediaUrl: media(),
+  buttonLinks: y.string().trim().default('').max(3000, 'Keep the addresses of the buttons shorter'),
   scheduledAt: y.string(),
 });
 
@@ -346,3 +347,39 @@ export const bannerSchema = y.object({
 export const preferenceSchema = y.object({ email: rules.email().required('Enter the email address.'), category: y.string().required(), enabled: y.boolean().required(), reason: rules.text(500) });
 export const reachSchema = y.object({ audience: y.string().default(''), platform: y.string().required() });
 export const pushTestSchema = y.object({ notification: y.string().default('').required('Pick a push notification'), to: y.string().default('') });
+
+// ---- Agents ----
+export const agentSchema = y.object({
+  name: rules.text(120).required('Give it a name'),
+  goal: rules.text(1500).required('Say what it works for, in up to 1,500 characters'),
+  can: y.array().of(y.string().required()).default([]).min(1, 'Pick what it may do'),
+  networks: y.array().of(y.string().required()).default([]).when('can', ([can], plain) => ((can as string[]).some((c) => c === 'posts' || c === 'replies') ? plain.min(1, 'Pick at least one network') : plain)),
+  audience: y.string().default('').when('can', ([can], plain) => ((can as string[]).includes('email') ? plain.required('Pick who its emails are for') : plain)),
+  most: rules.whole(1, 10, 'Pick 1 to 10'),
+  days: y.array().of(y.string().required()).default([]).when('on', ([on], plain) => (on ? plain.min(1, 'Pick the days it works') : plain)),
+  hour: rules.whole(0, 23, 'Pick an hour of the day'),
+  on: y.boolean().default(false),
+  reviewer: rules.email(),
+});
+/** The words of a draft that waits for a decision; `kind` tells which of them it needs. */
+export const draftSchema = y.object({
+  kind: y.string().default(''),
+  title: rules.text(200).required('Give it a title'),
+  subject: whenIs('kind', 'email', rules.text(200).required('Write the subject')),
+  text: rules.text(20_000).required('Write the text'),
+  mediaUrl: media(),
+  at: y.string().default(''),
+});
+
+// ---- Found contacts ----
+export const findSchema = y.object({
+  source: y.string().required('Pick where to look'),
+  what: rules.text(120).when('source', ([source], plain) => (source === 'comments' ? plain : plain.required('Say what to look for, in a few words'))),
+  area: rules.text(120),
+  owner: rules.email(),
+});
+export const foundEditSchema = y.object({
+  name: rules.text(120).required('Write a name'), email: rules.email(), phone: rules.text(40), company: rules.text(120), city: rules.text(120), website: rules.text(500), owner: rules.email(),
+});
+/** What a yes, a no or a new owner carries; the action decides which of them are asked for. */
+export const decideSchema = y.object({ audience: y.string().default(''), tags: fileTags(), passOn: y.boolean().default(false), note: rules.text(500), owner: rules.email() });

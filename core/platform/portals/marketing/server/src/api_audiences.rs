@@ -200,16 +200,27 @@ struct ListQuery {
     tz: Option<i64>,
 }
 
+/// What the people of an audience are read from: the list itself, every contact and the marks of its members.
+async fn shown_list(
+    state: &AppState,
+    headers: &HeaderMap,
+    org: &str,
+    id: &str,
+) -> ApiResult<(RecordView, Vec<RecordView>, HashMap<String, Mark>)> {
+    viewer(state, headers, org).await?;
+    let list = live(&state.records, org, "audiences", id).await?;
+    let contacts = every(&state.records, org, "contacts").await?;
+    let m = marks(&state.records, org, id).await?;
+    Ok((list, contacts, m))
+}
+
 async fn members(
     State(state): State<AppState>,
     headers: HeaderMap,
     Path((org, id)): Path<(String, String)>,
     Query(q): Query<ListQuery>,
 ) -> ApiResult<Json<Value>> {
-    viewer(&state, &headers, &org).await?;
-    let list = live(&state.records, &org, "audiences", &id).await?;
-    let contacts = every(&state.records, &org, "contacts").await?;
-    let m = marks(&state.records, &org, &id).await?;
+    let (list, contacts, m) = shown_list(&state, &headers, &org, &id).await?;
     let all = resolve(&list, &contacts, &m, clock(q.tz));
     let counts = audiences::counts(all.iter().map(|c| &c.values));
     let mut out = page_of(&searched(all, q.q.as_deref()), q.page.unwrap_or(1), &m);
@@ -224,10 +235,7 @@ async fn candidates(
     Path((org, id)): Path<(String, String)>,
     Query(q): Query<ListQuery>,
 ) -> ApiResult<Json<Value>> {
-    viewer(&state, &headers, &org).await?;
-    let list = live(&state.records, &org, "audiences", &id).await?;
-    let contacts = every(&state.records, &org, "contacts").await?;
-    let m = marks(&state.records, &org, &id).await?;
+    let (list, contacts, m) = shown_list(&state, &headers, &org, &id).await?;
     let inside: HashSet<&str> = resolve(&list, &contacts, &m, clock(q.tz))
         .iter()
         .map(|c| c.id.as_str())

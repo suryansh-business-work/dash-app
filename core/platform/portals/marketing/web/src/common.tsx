@@ -81,6 +81,9 @@ const STATUS: Record<string, { label: string; tone: Tone }> = {
   planned: { label: 'Draft', tone: 'neutral' },
   cancelled: { label: 'Cancelled', tone: 'neutral' },
   archived: { label: 'Archived', tone: 'neutral' },
+  new: { label: 'New', tone: 'info' },
+  added: { label: 'Added', tone: 'good' },
+  left: { label: 'Left out', tone: 'neutral' },
 };
 
 export function Status({ value }: Readonly<{ value: unknown }>) {
@@ -94,6 +97,9 @@ export const plural = (n: number, one: string, many: string): string => `${forma
 /** Choices for a select, from names by value. */
 export const choices = (all: Record<string, string> | ReadonlyArray<readonly [string, string]>): FormOption[] =>
   (Array.isArray(all) ? all as ReadonlyArray<readonly [string, string]> : Object.entries(all)).map(([value, label]) => ({ value, label }));
+
+/** The hours of a day, for a pick list: "9:00". */
+export const HOURS: FormOption[] = Array.from({ length: 24 }, (_, h) => ({ value: String(h), label: `${h}:00` }));
 
 /** Today as YYYY-MM-DD on the viewer's clock. */
 export function today(now = new Date()): string {

@@ -13,12 +13,12 @@ use crate::returns;
 use crate::reviews;
 use crate::settings::Settings;
 use crate::tx::Stored;
-use crate::util::{bad_field, conflict, opt, s, yes};
+use crate::util::{bad_field, conflict, iso, opt, s, yes};
 use axum::Json;
 use axum::extract::{Path, State};
 use axum::http::HeaderMap;
 use futures::TryStreamExt;
-use mongodb::bson::{Bson, Document, doc};
+use mongodb::bson::{Bson, DateTime, Document, doc};
 use portal_engine::error::{ApiError, ApiResult};
 use portal_engine::files;
 use portal_engine::http::AppState;
@@ -77,7 +77,7 @@ async fn proven(
 }
 
 /// [`proven`] for a change.
-async fn owned(
+pub(super) async fn owned(
     records: &Records,
     org: &str,
     p: &Proof,
@@ -188,7 +188,9 @@ async fn view(
     let free = sending.free;
     let due = d.due(status == "cancelled");
     let cod = yes(v, "payOnDelivery");
-    let note = (due > 0 && !cod && settings.page.pay_later).then_some(&settings.page.pay_note);
+    let pays = full && due > 0 && !cod && !d.test && settings.online.on;
+    let note =
+        (due > 0 && !cod && !d.quiet && settings.page.pay_later).then_some(&settings.page.pay_note);
     let mut returns = Vec::new();
     for r in &sent {
         let fetched = parcels::back::for_shopper(records, org, r.id()).await?;
@@ -204,6 +206,8 @@ async fn view(
         "shipping": money::major(d.shipping), "shippingName": d.shipping_name, "fee": money::major(d.fee),
         "tax": money::major(d.tax), "pricesIncludeTax": d.inclusive, "total": money::major(d.total),
         "due": money::major(due), "creditUsed": money::major(d.credit_used), "payOnDelivery": cod, "payNote": note,
+        "payNow": pays, "refunding": money::major(d.refunding),
+        "waitsUntil": d.pay_until.filter(|_| d.quiet && due > 0).map(|at| iso(DateTime::from_millis(at))),
         // Money can become store credit when there is a customer to have it.
         "toCredit": full && opt(v, "customer").is_some(), "test": d.test,
         "courier": courier.map(|(_, label)| label), "parcel": sending.first, "parcels": sending.all,

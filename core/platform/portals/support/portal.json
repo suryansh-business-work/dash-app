@@ -31,6 +31,17 @@
       ]
     },
     {
+      "id": "playbook-categories", "name": "Playbook categories",
+      "description": "The groups of the team's playbook.",
+      "options": [
+        { "value": "general", "label": "General" },
+        { "value": "pricing", "label": "Pricing" },
+        { "value": "product", "label": "Product" },
+        { "value": "objections", "label": "Objections" },
+        { "value": "joining", "label": "Joining" }
+      ]
+    },
+    {
       "id": "faq-categories", "name": "FAQ categories",
       "description": "How the questions and answers are grouped.",
       "options": [
@@ -83,7 +94,10 @@
         { "key": "attachments", "label": "Attachments", "type": "file", "multiple": true },
         { "key": "customerReadAt", "label": "Customer read it", "type": "datetime", "help": "When the customer last opened the ticket on their own page." },
         { "key": "paymentRef", "label": "Payment or order", "type": "text", "search": true, "help": "The reference of the payment, refund or order this ticket is about. Finance and the shop keep its status up to date." },
-        { "key": "paymentStatus", "label": "Payment status", "type": "select", "filter": true, "options": [{ "value": "pending", "label": "Pending" }, { "value": "paid", "label": "Paid" }, { "value": "failed", "label": "Failed" }, { "value": "refund-processing", "label": "Refund on its way" }, { "value": "refund-failed", "label": "Refund failed" }, { "value": "partly-refunded", "label": "Partly refunded" }, { "value": "refunded", "label": "Refunded" }] }
+        { "key": "paymentStatus", "label": "Payment status", "type": "select", "filter": true, "options": [{ "value": "pending", "label": "Pending" }, { "value": "paid", "label": "Paid" }, { "value": "failed", "label": "Failed" }, { "value": "refund-processing", "label": "Refund on its way" }, { "value": "refund-failed", "label": "Refund failed" }, { "value": "partly-refunded", "label": "Partly refunded" }, { "value": "refunded", "label": "Refunded" }] },
+        { "key": "approval", "label": "Approval", "type": "select", "filter": true, "help": "What owners and admins said to the last request about this ticket.", "options": [{ "value": "pending", "label": "Waiting for a yes" }, { "value": "approved", "label": "Approved" }, { "value": "denied", "label": "Denied" }, { "value": "withdrawn", "label": "Not needed any more" }] },
+        { "key": "approvalFor", "label": "Asked for", "type": "text" },
+        { "key": "approvalRef", "label": "Approval request", "type": "text" }
       ]
     },
     {
@@ -159,6 +173,21 @@
         { "key": "audience", "label": "For", "type": "select", "list": true, "filter": true, "optionList": "faq-audiences", "help": "Empty is for everyone." },
         { "key": "active", "label": "Shown", "type": "boolean", "defaultValue": true, "list": true, "filter": true },
         { "key": "sortOrder", "label": "Order", "type": "number", "defaultValue": 0, "list": true }
+      ]
+    },
+    {
+      "id": "playbook",
+      "name": "Playbook",
+      "singular": "Playbook entry",
+      "description": "What the team says when customers ask. Only people who can open Support see it.",
+      "titleField": "question",
+      "defaultSort": { "field": "question", "dir": "asc" },
+      "fields": [
+        { "key": "question", "label": "What customers ask", "type": "text", "required": true, "list": true, "search": true },
+        { "key": "answer", "label": "What we say", "type": "longtext", "required": true, "search": true, "private": true, "maxLength": 8000 },
+        { "key": "category", "label": "Category", "type": "select", "required": true, "defaultValue": "general", "list": true, "filter": true, "optionList": "playbook-categories" },
+        { "key": "tags", "label": "Other words for it", "type": "tags", "help": "Words customers use for the same thing." },
+        { "key": "active", "label": "In use", "type": "boolean", "defaultValue": true, "list": true, "filter": true }
       ]
     },
     {
@@ -324,7 +353,7 @@
         { "key": "status", "label": "Status", "type": "select", "required": true, "defaultValue": "queued", "list": true, "filter": true, "options": [{ "value": "queued", "label": "Queued" }, { "value": "sending", "label": "Sending" }, { "value": "sent", "label": "Sent" }, { "value": "skipped", "label": "Skipped" }, { "value": "failed", "label": "Failed" }] },
         { "key": "sentAt", "label": "Sent", "type": "datetime", "list": true },
         { "key": "error", "label": "Error", "type": "text" },
-        { "key": "event", "label": "Alert for", "type": "select", "filter": true, "options": [{ "value": "ticket-created", "label": "New ticket" }, { "value": "ticket-reopened", "label": "Ticket reopened" }, { "value": "low-rating", "label": "Low rating" }, { "value": "callback-requested", "label": "Callback requested" }, { "value": "chat-started", "label": "Chat started" }, { "value": "faq-submitted", "label": "FAQ question" }, { "value": "problem-reported", "label": "Problem reported" }, { "value": "sos-raised", "label": "Urgent alert" }] },
+        { "key": "event", "label": "Alert for", "type": "select", "filter": true, "options": [{ "value": "ticket-created", "label": "New ticket" }, { "value": "ticket-reopened", "label": "Ticket reopened" }, { "value": "low-rating", "label": "Low rating" }, { "value": "callback-requested", "label": "Callback requested" }, { "value": "chat-started", "label": "Chat started" }, { "value": "faq-submitted", "label": "FAQ question" }, { "value": "problem-reported", "label": "Problem reported" }, { "value": "sos-raised", "label": "Urgent alert" }, { "value": "survey-answered", "label": "Survey answered" }] },
         { "key": "mailbox", "label": "Mailbox", "type": "ref", "module": "mailboxes", "filter": true },
         { "key": "fromEmail", "label": "Sender", "type": "email", "search": true },
         { "key": "fromName", "label": "Sender name", "type": "text" },
@@ -344,7 +373,7 @@
       "defaultSort": { "field": "createdAt", "dir": "asc" },
       "fields": [
         { "key": "name", "label": "Name", "type": "text", "required": true, "list": true, "search": true },
-        { "key": "event", "label": "When", "type": "select", "required": true, "list": true, "filter": true, "options": [{ "value": "ticket-created", "label": "A ticket is opened" }, { "value": "ticket-reopened", "label": "A ticket is reopened" }, { "value": "low-rating", "label": "A ticket is rated 2 or less" }, { "value": "callback-requested", "label": "A callback is requested" }, { "value": "chat-started", "label": "A chat starts" }, { "value": "faq-submitted", "label": "A question is submitted" }, { "value": "problem-reported", "label": "A problem is reported" }, { "value": "sos-raised", "label": "Someone asks for urgent help" }] },
+        { "key": "event", "label": "When", "type": "select", "required": true, "list": true, "filter": true, "options": [{ "value": "ticket-created", "label": "A ticket is opened" }, { "value": "ticket-reopened", "label": "A ticket is reopened" }, { "value": "low-rating", "label": "A ticket is rated 2 or less" }, { "value": "callback-requested", "label": "A callback is requested" }, { "value": "chat-started", "label": "A chat starts" }, { "value": "faq-submitted", "label": "A question is submitted" }, { "value": "problem-reported", "label": "A problem is reported" }, { "value": "sos-raised", "label": "Someone asks for urgent help" }, { "value": "survey-answered", "label": "A survey is answered by email address" }] },
         { "key": "channel", "label": "Channel", "type": "select", "required": true, "defaultValue": "slack", "list": true, "filter": true, "options": [{ "value": "slack", "label": "Slack" }, { "value": "email", "label": "Email" }, { "value": "whatsapp", "label": "WhatsApp" }, { "value": "sms", "label": "SMS" }] },
         { "key": "destination", "label": "Send to", "type": "text", "required": true, "list": true, "search": true, "help": "A Slack channel (#support), an email address or a phone number." },
         { "key": "active", "label": "On", "type": "boolean", "defaultValue": true, "list": true, "filter": true },
@@ -501,6 +530,7 @@
     { "id": "customers", "label": "Customer history", "kind": "custom", "module": "tickets", "group": "Queues" },
     { "id": "ticket-replies", "label": "Ticket replies", "kind": "module", "module": "ticket-replies", "group": "Queues" },
     { "id": "chat-messages", "label": "Chat messages", "kind": "module", "module": "chat-messages", "group": "Queues" },
+    { "id": "playbook", "label": "Playbook", "kind": "custom", "module": "playbook", "group": "Knowledge" },
     { "id": "articles", "label": "Articles", "kind": "module", "module": "articles", "group": "Knowledge" },
     { "id": "faqs", "label": "FAQs", "kind": "module", "module": "faqs", "group": "Knowledge" },
     { "id": "faq-submissions", "label": "FAQ submissions", "kind": "custom", "module": "faq-submissions", "group": "Knowledge" },

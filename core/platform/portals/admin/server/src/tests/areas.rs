@@ -26,7 +26,12 @@ impl World {
     }
 
     /// Without signing in, from one address.
-    async fn public(&self, method: Method, path: &str, body: Option<Value>) -> (StatusCode, Value) {
+    pub async fn public(
+        &self,
+        method: Method,
+        path: &str,
+        body: Option<Value>,
+    ) -> (StatusCode, Value) {
         let headers = [("x-real-ip", "203.0.113.7")];
         let path = format!("/api/p/{path}");
         self.h.call_with(method, &path, body, None, &headers).await

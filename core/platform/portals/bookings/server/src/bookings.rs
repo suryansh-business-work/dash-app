@@ -1,6 +1,7 @@
 //! Bookings: made by a visitor, by the team or by an AI assistant, then paid, confirmed, moved, cancelled and done.
 //! Whoever acts, the same rules count, and each change is one transaction with its messages and events.
 
+use crate::asks::Request;
 use crate::change;
 use crate::cx::{
     Cx, DAY, HOUR, MINUTE, Read, Rec, Tx, Values, amount, bad, code, iso, now, taken, text, values,
@@ -69,8 +70,11 @@ pub struct Detail {
     /// When the visitor accepted the rules.
     pub accepted: String,
     pub prepare: String,
+    /// Where older bookings kept the link to join; now it is a field.
     pub link: String,
     pub rule: String,
+    /// The latest request to give money back.
+    pub ask: Request,
     pub log: Vec<Entry>,
 }
 
@@ -88,12 +92,19 @@ impl Booking {
     pub async fn of(cx: Cx<'_>, id: &str) -> ApiResult<Self> {
         Self::new(cx.get(MODULE, id).await?)
     }
-    async fn within(tx: &mut Tx<'_>, id: &str) -> ApiResult<Self> {
+    pub async fn within(tx: &mut Tx<'_>, id: &str) -> ApiResult<Self> {
         Self::new(tx.rec(MODULE, id).await?)
     }
     /// Pending or confirmed: it holds its place.
     pub fn live(&self) -> bool {
         matches!(self.rec.v.s("status"), "pending" | "confirmed")
+    }
+    /// Where to join it online; empty when people come in person.
+    pub fn link(&self) -> &str {
+        match self.rec.v.s("link") {
+            "" => &self.detail.link,
+            link => link,
+        }
     }
     /// Money in minus money out.
     pub fn kept(&self) -> i64 {
@@ -107,7 +118,7 @@ impl Booking {
             0
         }
     }
-    fn set(&mut self, key: &str, v: impl Into<Value>) {
+    pub fn set(&mut self, key: &str, v: impl Into<Value>) {
         self.rec.v.insert(key.into(), v.into());
     }
     /// The payment state its sums say.
@@ -126,7 +137,7 @@ impl Booking {
         };
         self.set("payment", state);
     }
-    async fn save(&mut self, tx: &mut Tx<'_>) -> ApiResult<()> {
+    pub async fn save(&mut self, tx: &mut Tx<'_>) -> ApiResult<()> {
         self.rec = tx.save(MODULE, &self.rec, Some(&self.detail)).await?;
         Ok(())
     }
@@ -479,7 +490,6 @@ async fn booked(
         wait_team,
         accepted: if ask.team { String::new() } else { iso(now()) },
         prepare: of.s("prepare").to_owned(),
-        link: of.s("link").to_owned(),
         rule: q.rule.clone(),
         ..Detail::default()
     };
@@ -501,7 +511,7 @@ async fn booked(
         "name": ask.name, "email": ask.email, "phone": some(&ask.phone), "guests": ask.guests,
         "status": if wait_pay || wait_team { "pending" } else { "confirmed" },
         "price": amount(q.total), "discount": amount(q.discount), "coupon": some(&q.coupon), "paid": 0, "refunded": 0,
-        "payment": if q.total == 0 { "free" } else { "unpaid" }, "channel": ask.channel, "note": some(&ask.note),
+        "payment": if q.total == 0 { "free" } else { "unpaid" }, "channel": ask.channel, "note": some(&ask.note), "link": some(of.s("link")),
     }));
     if wait_pay {
         v.insert("holdUntil".into(), iso(hold).into());
@@ -737,6 +747,7 @@ pub async fn move_to(cx: Cx<'_>, setup: &Setup, id: &str, to: &To, by: By) -> Ap
             events::offer(tx, setup, &old).await?;
             for (key, from) in [
                 ("what", "title"),
+                ("link", "link"),
                 ("place", "place"),
                 ("timeZone", "timeZone"),
             ] {
@@ -784,6 +795,7 @@ pub async fn follow(cx: Cx<'_>, setup: &Setup, id: &str, event: &Rec) -> ApiResu
         let from = Setup::when(&setup.zone_of(b.rec.v.s("place")), b.rec.v.at("startsAt"));
         for (key, from) in [
             ("what", "title"),
+            ("link", "link"),
             ("place", "place"),
             ("timeZone", "timeZone"),
         ] {
@@ -840,6 +852,8 @@ pub async fn confirm(cx: Cx<'_>, setup: &Setup, id: &str) -> ApiResult<Booking> 
 #[derive(Debug, Clone, Default)]
 pub struct Money {
     pub refund: bool,
+    /// Whoever writes it down runs the organization; others need a yes first.
+    pub boss: bool,
     pub cents: i64,
     pub method: String,
     pub reference: String,
@@ -863,6 +877,11 @@ pub async fn money(cx: Cx<'_>, setup: &Setup, id: &str, m: &Money) -> ApiResult<
             // The same payment told twice.
             return Ok(b);
         }
+        if m.refund && !m.boss && !b.detail.ask.allows(m.cents) {
+            return Err(ApiError::forbidden(
+                "Only owners and admins can give money back. Ask them for it first.",
+            ));
+        }
         if m.refund && m.cents > b.kept() {
             return Err(bad(
                 "amount",
@@ -875,6 +894,8 @@ pub async fn money(cx: Cx<'_>, setup: &Setup, id: &str, m: &Money) -> ApiResult<
         let was = b.rec.v.cents("refundDue");
         if m.refund {
             b.set("refundDue", amount((was - m.cents).max(0)));
+            b.detail.ask.close(tx).await?;
+            b.detail.ask.cents = (b.detail.ask.cents - m.cents).max(0);
         } else if !b.live() && b.rec.v.s("status") == "cancelled" {
             // It came after the booking was cancelled: all of it goes back.
             b.set("refundDue", amount(was + m.cents));
@@ -925,6 +946,7 @@ pub async fn captured(cx: Cx<'_>, v: &Values) -> ApiResult<()> {
     let setup = Setup::load(cx).await?;
     let m = Money {
         refund: false,
+        boss: true,
         // Gateways count in the smallest unit, as we do.
         cents: v.n("amount"),
         method: "online-payment".into(),
@@ -952,22 +974,29 @@ pub async fn captured(cx: Cx<'_>, v: &Values) -> ApiResult<()> {
 pub struct Edit {
     pub name: Option<String>,
     pub phone: Option<String>,
+    /// Where they join online. They get a message with the new one.
+    pub link: Option<String>,
     /// Only the team sees it.
     pub team_note: Option<String>,
     /// Names of the people who come, the first is whoever booked.
     pub names: Option<Vec<String>>,
 }
 
-pub async fn edit(cx: Cx<'_>, id: &str, e: &Edit) -> ApiResult<Booking> {
+pub async fn edit(cx: Cx<'_>, setup: &Setup, id: &str, e: &Edit) -> ApiResult<Booking> {
     change!(cx, |tx| {
         let mut b = Booking::within(tx, id).await?;
+        let joined = b.link().to_owned();
         for (key, given, max) in [
             ("name", &e.name, 200),
             ("phone", &e.phone, 40),
+            ("link", &e.link, 500),
             ("teamNote", &e.team_note, 4000),
         ] {
             if let Some(t) = given {
                 let t = text(key, t, max)?;
+                if key == "link" {
+                    b.detail.link.clear();
+                }
                 b.set(key, Some(t).filter(|t| !t.is_empty()));
             }
         }
@@ -978,7 +1007,18 @@ pub async fn edit(cx: Cx<'_>, id: &str, e: &Edit) -> ApiResult<Booking> {
             };
             g.name = n;
         }
+        // Only people whose place is sure have a link to lose.
+        let told = b.link() != joined && !b.link().is_empty() && b.rec.v.s("status") == "confirmed";
+        let lines = vec![
+            "There is a new link to join.".into(),
+            format!("Join here: {}", b.link()),
+        ];
+        let letter = told.then(|| about(tx, setup, &mut b, "message", lines));
         b.save(tx).await?;
+        if let Some(l) = letter {
+            l.send(tx, setup, b.rec.v.s("email"), b.rec.v.s("phone"))
+                .await?;
+        }
         Ok(b)
     })
 }

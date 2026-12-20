@@ -1,4 +1,4 @@
-//! Razorpay (payments, refunds and settlements) and RazorpayX (payouts and checks of bank accounts). Each request
+//! Razorpay (payments, payment links as pages to pay on, refunds and settlements) and RazorpayX (payouts and checks of bank accounts). Each request
 //! carries our own number of it, as idempotency key and in the notes, so it can be found again when its answer got
 //! lost.
 
@@ -54,6 +54,7 @@ fn payment(p: &Value, at: i64) -> News {
         id: value_str(&p["id"]),
         order: value_str(&p["order_id"]),
         reference: reference(&p["notes"]),
+        request: value_str(&p["notes"]["request"]),
         status: match value_str(&p["status"]).as_str() {
             "authorized" => "authorised",
             "captured" | "refunded" => "captured",
@@ -73,6 +74,41 @@ fn payment(p: &Value, at: i64) -> News {
             .unwrap_or_default(),
         at,
         ..News::default()
+    }
+}
+
+/// A payment link, as a page to pay on.
+fn link(l: &Value, at: i64) -> News {
+    let paid = list(&l["payments"]).find(|p| p["status"] == "captured");
+    News {
+        kind: Kind::Checkout,
+        id: value_str(&l["id"]),
+        order: value_str(&l["order_id"]),
+        payment: paid.map_or_else(String::new, |p| value_str(&p["payment_id"])),
+        reference: reference(&l["notes"]),
+        request: value_str(&l["reference_id"]),
+        status: match value_str(&l["status"]).as_str() {
+            "paid" => "paid",
+            "expired" => "expired",
+            "cancelled" => "ended",
+            _ => "open",
+        },
+        amount: int(&l["amount"]),
+        currency: value_str(&l["currency"]),
+        url: value_str(&l["short_url"]),
+        until: int(&l["expire_by"]) * 1000,
+        at,
+        ..News::default()
+    }
+}
+
+/// The payment that paid a link. Its own notes may be empty, so the link says which request it belongs to.
+fn paid_link(v: &Value, at: i64) -> News {
+    let of = link(entity(v, "payment_link"), at);
+    News {
+        reference: of.reference,
+        request: of.request,
+        ..payment(entity(v, "payment"), at)
     }
 }
 
@@ -263,6 +299,7 @@ impl Gateway for Razorpay {
             "payment.authorized" | "payment.captured" | "payment.failed" => {
                 Some(payment(entity(v, "payment"), at))
             }
+            "payment_link.paid" => Some(paid_link(v, at)),
             e if e.starts_with("refund.") => Some(refund(entity(v, "refund"), at)),
             _ => None,
         };
@@ -287,6 +324,29 @@ impl Gateway for Razorpay {
         })
     }
 
+    fn checkout<'a>(&'a self, at: At<'a>, o: &'a Order) -> Answer<'a, News> {
+        Box::pin(async move {
+            let some = |s: &str| (!s.is_empty()).then(|| s.to_owned());
+            let p = &o.page;
+            let body = json!({
+                "amount": o.amount, "currency": o.currency, "accept_partial": false, "reference_id": o.id,
+                "description": p.title, "expire_by": p.closes(16), "reminder_enable": false,
+                "customer": { "name": some(&p.name), "email": some(&p.email), "contact": some(&p.phone) },
+                "notify": { "sms": false, "email": false },
+                "notes": { "request": o.id, "reference": o.reference },
+                "callback_url": p.back, "callback_method": "get",
+            });
+            taken(link(&call(post(at, "/payment_links", &body)).await?, now()))
+        })
+    }
+
+    fn close<'a>(&'a self, at: At<'a>, id: &'a str) -> Answer<'a, News> {
+        Box::pin(async move {
+            let path = format!("/payment_links/{}/cancel", encode(id));
+            taken(link(&call(post(at, &path, &json!({}))).await?, now()))
+        })
+    }
+
     fn refund<'a>(&'a self, at: At<'a>, o: &'a Order) -> Answer<'a, News> {
         Box::pin(async move {
             let path = format!("/payments/{}/refund", encode(&o.payment));
@@ -298,8 +358,17 @@ impl Gateway for Razorpay {
     }
 
     fn ask<'a>(&'a self, at: At<'a>, sent: Sent<'a>) -> Answer<'a, Option<News>> {
-        let Sent { order: o, id, .. } = sent;
+        let Sent { kind, order: o, id } = sent;
         Box::pin(async move {
+            if kind == Kind::Checkout && id.is_empty() {
+                let v = call(get(at, &format!("/payment_links?reference_id={}", o.id))).await?;
+                let mut all = list(&v["payment_links"]).map(|l| link(l, now()));
+                return Ok(all.find(|n| n.request == o.id));
+            }
+            if kind == Kind::Checkout {
+                let found = look(get(at, &format!("/payment_links/{}", encode(id)))).await?;
+                return Ok(found.map(|l| link(&l, now())));
+            }
             if id.is_empty() {
                 let path = format!("/payments/{}/refunds?count=100", encode(&o.payment));
                 return Ok(ours(&call(get(at, &path)).await?, o, refund));
@@ -438,6 +507,15 @@ mod tests {
             ("failed", "failed"),
         ] {
             assert_eq!(payment(&json!({ "status": theirs }), 1).status, ours);
+        }
+        for (theirs, ours) in [
+            ("created", "open"),
+            ("partially_paid", "open"),
+            ("paid", "paid"),
+            ("expired", "expired"),
+            ("cancelled", "ended"),
+        ] {
+            assert_eq!(link(&json!({ "status": theirs }), 1).status, ours);
         }
         for (theirs, ours) in [
             ("queued", "processing"),

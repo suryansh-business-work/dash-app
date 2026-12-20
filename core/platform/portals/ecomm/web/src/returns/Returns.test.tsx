@@ -95,6 +95,14 @@ test('one that does not load can be tried again, and a wrong address leads back'
   expect(address()).toBe('/o/acme/returns');
 });
 
+test('what was paid online goes back through the gateway', async () => {
+  const { api, box } = await start(returned({ toOriginal: true, actions: { refund: true } }), 'Refund', { [`POST ${ONE}/refund`]: returned() });
+  expect(within(box).getByText(/The gateway can send it back/)).toBeInTheDocument();
+  click('Give it back', box);
+  await gone();
+  expect(api.to(`POST ${ONE}/refund`)[0]!.body).toMatchObject({ amount: '190', method: 'original' });
+});
+
 test('a customer who asked for store credit gets it', async () => {
   const { box } = await start(returned({ toCredit: true, actions: { refund: true } }), 'Refund', {});
   expect(screen.getByText('Store credit instead of the money')).toBeInTheDocument();

@@ -64,6 +64,9 @@ function SettingsForm({ kept, onSaved }: Readonly<{ kept: Settings; onSaved: () 
           <FormNumber name="reapplyDays" label="Wait after a no (days)" hint="Before the same person can apply again." />
         </Stack>
       </Card>
+      <Card title="Meetings">
+        <FormText name="meetings" label="Which bookings are meetings with them" hint="A word in the name of the booking, like onboarding. Left empty, every booking of today counts." />
+      </Card>
       <FormSubmit sx={{ alignSelf: 'flex-start' }}>Save settings</FormSubmit>
     </Form>
   );

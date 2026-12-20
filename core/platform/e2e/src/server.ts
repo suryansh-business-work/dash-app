@@ -46,7 +46,7 @@ function secrets(): Record<string, string> {
   const list = join(tmpdir(), `e2e-secrets-${process.pid}.list`);
   writeFileSync(list, 'platform/crm.env:MCP_TOKEN=not-a-real-token-only-for-tests\n');
   return {
-    INTEGRATIONS_KEY: key(), HR_SEAL_KEY: key(), FINANCE_SEAL_KEY: key(), BANK_TRANSIT_KEY: key(), PAYOUT_TRANSIT_KEY: key(),
+    INTEGRATIONS_KEY: key(), HR_SEAL_KEY: key(), ADMIN_SEAL_KEY: key(), FINANCE_SEAL_KEY: key(), BANK_TRANSIT_KEY: key(), PAYOUT_TRANSIT_KEY: key(),
     PAYMENTS_KEY: key(), MCP_TOKEN: key(),
     TECH_SECRETS_FILE: list,
   };

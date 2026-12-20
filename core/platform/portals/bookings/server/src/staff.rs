@@ -9,7 +9,7 @@ use crate::hours::{self, COMMON, Hours};
 use crate::series::{self, Rule};
 use crate::setup::{Settings, Setup};
 use crate::slots::{self, Crew};
-use crate::{door, public};
+use crate::{asks, door, outcome, public};
 use axum::extract::{Path, Query, State};
 use axum::http::HeaderMap;
 use axum::response::Response;
@@ -449,7 +449,7 @@ pub async fn full(cx: Cx<'_>, setup: &Setup, b: &Booking) -> ApiResult<Value> {
         "record": b.rec.view(), "guests": guests, "answers": d.answers, "policy": { "name": d.policy.name, "lines": d.policy.lines() },
         "crew": names, "place": setup.place(v.s("place")).map(|p| p.v.s("name")), "rule": d.rule, "waitPay": d.wait_pay, "waitTeam": d.wait_team,
         "owed": amount(b.owed()), "kept": amount(b.kept()), "back": amount(back), "accepted": d.accepted, "log": d.log, "payments": pays,
-        "talk": door::talk(cx, &b.rec.id).await?,
+        "talk": door::talk(cx, &b.rec.id).await?, "link": b.link(), "ask": d.ask.json(), "outcome": outcome::json(outcome::of(cx, &b.rec.id).await?.as_ref()),
     }))
 }
 
@@ -473,8 +473,9 @@ async fn edit(
 ) -> Answer {
     let d = desk(&st, &h, &org).await?;
     let cx = d.cx(&st, &org);
-    let b = bookings::edit(cx, &id, &e).await?;
-    full(cx, &Setup::load(cx).await?, &b).await.map(Json)
+    let setup = Setup::load(cx).await?;
+    let b = bookings::edit(cx, &setup, &id, &e).await?;
+    full(cx, &setup, &b).await.map(Json)
 }
 
 async fn tickets(
@@ -514,12 +515,14 @@ fn cents(field: &str, n: f64) -> ApiResult<i64> {
     Err(bad(field, "Enter an amount of 0 or more."))
 }
 
-/// One step of a booking: `cancel`, `move`, `confirm`, `pay`, `refund`, `say`, `came`, `finish` or `resend`.
+/// One step of a booking: `cancel`, `move`, `confirm`, `pay`, `refund`, `ask-refund`, `unask`, `say`, `came`, `finish`,
+/// `decide` or `resend`.
 pub async fn act(cx: Cx<'_>, is_boss: bool, id: &str, step: &str, s: &Step) -> ApiResult<Booking> {
     let setup = Setup::load(cx).await?;
     let money = |refund: bool| -> ApiResult<Money> {
         Ok(Money {
             refund,
+            boss: is_boss,
             cents: cents("amount", s.amount)?,
             method: s.method.clone(),
             reference: s.reference.clone(),
@@ -554,10 +557,10 @@ pub async fn act(cx: Cx<'_>, is_boss: bool, id: &str, step: &str, s: &Step) -> A
         }
         "confirm" => bookings::confirm(cx, &setup, id).await,
         "pay" => bookings::money(cx, &setup, id, &money(false)?).await,
-        "refund" => {
-            boss(is_boss, "give money back")?;
-            bookings::money(cx, &setup, id, &money(true)?).await
-        }
+        "refund" => bookings::money(cx, &setup, id, &money(true)?).await,
+        "ask-refund" => asks::ask(cx, &setup, id, cents("amount", s.amount)?, &s.note).await,
+        "unask" => asks::take_back(cx, id).await,
+        "decide" => outcome::decide(cx, &setup, is_boss, id, &s.reason, &s.note).await,
         "say" => {
             door::say(cx, &setup, id, By::Team, &cx.who.email, &s.text).await?;
             Booking::of(cx, id).await

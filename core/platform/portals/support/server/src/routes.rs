@@ -891,6 +891,11 @@ pub async fn set_status(
         email,
     )
     .await?;
+    let saved = if rules::is_done(status) {
+        crate::approvals::close(records, org, saved, email).await?
+    } else {
+        saved
+    };
     let no = number_of(&saved);
     let subject = text(&saved.values, "subject").unwrap_or_default();
     match status {

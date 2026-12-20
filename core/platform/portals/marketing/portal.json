@@ -69,6 +69,7 @@
         { "key": "design", "label": "Blocks", "type": "longtext", "maxLength": 20000, "help": "The blocks of a message of that format, as JSON. The message is made from them." },
         { "key": "template", "label": "WhatsApp template", "type": "text", "help": "The name of the approved template." },
         { "key": "params", "label": "Template values", "type": "longtext", "help": "One value per line, in the template's order." },
+        { "key": "buttonLinks", "label": "Button links", "type": "longtext", "help": "One line for each template button that needs a value, in order: the page it opens, or the end of its address." },
         { "key": "mediaUrl", "label": "Header media", "type": "url", "help": "The picture, video or document a WhatsApp template starts with; empty for the usual one." },
         { "key": "scheduledAt", "label": "Send at", "type": "datetime" },
         { "key": "launchedAt", "label": "Launched at", "type": "datetime", "help": "Set when the campaign is launched." },
@@ -230,6 +231,7 @@
         { "key": "handle", "label": "Social handle", "type": "text", "search": true },
         { "key": "origin", "label": "Source", "type": "select", "defaultValue": "other", "list": true, "filter": true, "optionList": "contact-origins" },
         { "key": "stage", "label": "Stage", "type": "select", "required": true, "defaultValue": "new", "list": true, "filter": true, "options": [{ "value": "new", "label": "New" }, { "value": "contacted", "label": "Contacted" }, { "value": "replied", "label": "Replied" }, { "value": "qualified", "label": "Qualified" }, { "value": "converted", "label": "Converted" }, { "value": "lost", "label": "Lost" }] },
+        { "key": "leadType", "label": "Lead type", "type": "text", "search": true, "help": "What the CRM calls this lead, like partner or customer. Analytics shows the funnel of each type." },
         { "key": "audience", "label": "Added to list", "type": "ref", "module": "audiences", "filter": true },
         { "key": "tags", "label": "Tags", "type": "tags", "list": true },
         { "key": "owner", "label": "Owner", "type": "email" },
@@ -357,6 +359,7 @@
         { "key": "toEmail", "label": "To (email)", "type": "email" },
         { "key": "toPhone", "label": "To (phone)", "type": "phone" },
         { "key": "mediaUrl", "label": "Header media", "type": "url" },
+        { "key": "buttonValues", "label": "Button values", "type": "longtext", "help": "What fills the template's buttons for this person, as JSON [{ index, value }]." },
         { "key": "subject", "label": "Subject", "type": "text" },
         { "key": "body", "label": "Message", "type": "longtext", "search": true },
         { "key": "link", "label": "Link", "type": "url" },
@@ -374,7 +377,7 @@
       "defaultSort": { "field": "createdAt", "dir": "desc" },
       "fields": [
         { "key": "title", "label": "Title", "type": "text", "required": true, "list": true, "search": true },
-        { "key": "kind", "label": "For", "type": "select", "required": true, "list": true, "filter": true, "options": [{ "value": "post", "label": "Social post" }, { "value": "campaign", "label": "Campaign" }, { "value": "reply", "label": "Inbox answer" }, { "value": "web-campaign", "label": "Website campaign" }, { "value": "contest", "label": "Contest" }, { "value": "contest-result", "label": "Contest winners" }, { "value": "content", "label": "Content" }, { "value": "banner", "label": "Banner" }, { "value": "coupon", "label": "Coupon" }, { "value": "other", "label": "Other" }] },
+        { "key": "kind", "label": "For", "type": "select", "required": true, "list": true, "filter": true, "options": [{ "value": "post", "label": "Social post" }, { "value": "campaign", "label": "Campaign" }, { "value": "reply", "label": "Inbox answer" }, { "value": "web-campaign", "label": "Website campaign" }, { "value": "contest", "label": "Contest" }, { "value": "contest-result", "label": "Contest winners" }, { "value": "agent-draft", "label": "Agent draft" }, { "value": "content", "label": "Content" }, { "value": "banner", "label": "Banner" }, { "value": "coupon", "label": "Coupon" }, { "value": "other", "label": "Other" }] },
         { "key": "status", "label": "Status", "type": "select", "required": true, "defaultValue": "pending", "list": true, "filter": true, "options": [{ "value": "pending", "label": "Awaiting approval" }, { "value": "approved", "label": "Approved" }, { "value": "changes-requested", "label": "Changes requested" }, { "value": "rejected", "label": "Rejected" }] },
         { "key": "requestedBy", "label": "Requested by", "type": "email", "list": true, "search": true },
         { "key": "reviewer", "label": "Reviewer", "type": "email", "search": true },
@@ -383,7 +386,7 @@
         { "key": "content", "label": "Content", "type": "ref", "module": "content" },
         { "key": "banner", "label": "Banner", "type": "ref", "module": "banners" },
         { "key": "inbox", "label": "Comment", "type": "ref", "module": "inbox" },
-        { "key": "work", "label": "Chat, website campaign or contest", "type": "text" },
+        { "key": "work", "label": "Chat, website campaign, contest or draft", "type": "text" },
         { "key": "details", "label": "Details", "type": "longtext", "search": true },
         { "key": "dueDate", "label": "Needed by", "type": "date", "list": true },
         { "key": "note", "label": "Decision note", "type": "longtext" },
@@ -407,6 +410,7 @@
         { "key": "linkUrl", "label": "Opens", "type": "text", "pattern": "^(https?://\\S+|/\\S*)$", "patternMessage": "Use a full https:// link or an in-app path like /offers" },
         { "key": "audience", "label": "Audience list", "type": "ref", "module": "audiences", "filter": true, "help": "Empty: everyone." },
         { "key": "platform", "label": "Platform", "type": "select", "defaultValue": "all", "list": true, "filter": true, "options": [{ "value": "all", "label": "All" }, { "value": "ios", "label": "iOS" }, { "value": "android", "label": "Android" }, { "value": "web", "label": "Web" }] },
+        { "key": "device", "label": "Device", "type": "select", "defaultValue": "any", "filter": true, "help": "For pop-ups and in-app messages.", "options": [{ "value": "any", "label": "Any" }, { "value": "phone", "label": "Phone" }, { "value": "tablet", "label": "Tablet" }, { "value": "computer", "label": "Computer" }] },
         { "key": "startAt", "label": "Shows from", "type": "datetime", "list": true },
         { "key": "endAt", "label": "Shows until", "type": "datetime", "list": true },
         { "key": "ctaLabel", "label": "Button label", "type": "text", "pattern": "^.{1,60}$", "patternMessage": "Keep the button label under 60 characters" },
@@ -568,10 +572,12 @@
     { "id": "campaign-recipients", "label": "Campaign recipients", "kind": "module", "module": "campaign-recipients", "group": "Plan" },
     { "id": "calendar", "label": "Calendar", "kind": "custom", "group": "Plan" },
     { "id": "content", "label": "Content", "kind": "module", "module": "content", "group": "Plan" },
+    { "id": "agents", "label": "Agents", "kind": "custom", "group": "Plan" },
     { "id": "approvals", "label": "Approvals", "kind": "custom", "module": "approvals", "group": "Plan" },
     { "id": "tasks", "label": "Tasks", "kind": "custom", "module": "tasks", "group": "Plan" },
     { "id": "audiences", "label": "Audiences", "kind": "custom", "module": "audiences", "group": "Audience" },
     { "id": "contacts", "label": "Contacts", "kind": "module", "module": "contacts", "group": "Audience" },
+    { "id": "found", "label": "Found contacts", "kind": "custom", "group": "Audience" },
     { "id": "preferences", "label": "Mail preferences", "kind": "custom", "group": "Audience" },
     { "id": "sequences", "label": "Sequences", "kind": "custom", "module": "sequences", "group": "Outreach" },
     { "id": "enrollments", "label": "Enrollments", "kind": "custom", "module": "enrollments", "group": "Outreach" },
@@ -618,13 +624,13 @@
       "on": "crm.leads.created",
       "action": "create",
       "module": "contacts",
-      "set": { "name": "$title", "email": "$values.email", "phone": "$values.phone", "company": "$values.company", "stage": "$values.stage", "origin": "crm", "followUp": "$values.nextFollowUp" }
+      "set": { "name": "$title", "email": "$values.email", "phone": "$values.phone", "company": "$values.company", "stage": "$values.stage", "leadType": "$values.leadType", "origin": "crm", "followUp": "$values.nextFollowUp" }
     },
     {
       "on": "crm.leads.updated",
       "action": "update",
       "module": "contacts",
-      "set": { "name": "$title", "email": "$values.email", "phone": "$values.phone", "company": "$values.company", "stage": "$values.stage", "followUp": "$values.nextFollowUp" }
+      "set": { "name": "$title", "email": "$values.email", "phone": "$values.phone", "company": "$values.company", "stage": "$values.stage", "leadType": "$values.leadType", "followUp": "$values.nextFollowUp" }
     },
     {
       "on": "website.subscribers.created",

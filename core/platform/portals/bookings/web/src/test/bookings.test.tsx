@@ -306,8 +306,62 @@ describe('what the team does with a booking', () => {
     fireEvent.change(ask.getByLabelText(/^Note of the team/), { target: { value: 'VIP' } });
     fireEvent.change(ask.getByLabelText('Name on ticket 2'), { target: { value: 'Olaf' } });
     fireEvent.click(ask.getByRole('button', { name: 'Save' }));
-    await waitFor(() => expect(api.to(`PUT ${B}`)[0]?.body).toEqual({ name: 'Ida Moe', phone: '', teamNote: 'VIP', names: ['Ida Moe', 'Olaf'] }));
+    await waitFor(() => expect(api.to(`PUT ${B}`)[0]?.body).toEqual({ name: 'Ida Moe', phone: '', teamNote: 'VIP', link: '', names: ['Ida Moe', 'Olaf'] }));
     expect(await screen.findByText('VIP')).toBeInTheDocument();
+  });
+
+  it('a member asks for money back, and takes the question back', async () => {
+    const asked = { amount: 15, why: 'She was ill', by: 'ravi@acme.com', at: from(-1), status: 'pending' as const, decidedBy: '', answer: '' };
+    const { api, unmount } = show(paid, { [at('ask-refund')]: { ...paid, ask: asked }, [at('unask')]: { ...paid, ask: { ...asked, status: 'withdrawn' } } }, 'member');
+    await press('Money', 'tab');
+    expect(screen.queryByRole('button', { name: 'Give money back' })).toBeNull();
+    await press('Ask to give money back');
+    const ask = await dialog();
+    expect(ask.getByLabelText(/^Amount/)).toHaveValue('40');
+    fireEvent.change(ask.getByLabelText(/^Amount/), { target: { value: '41' } });
+    fireEvent.click(ask.getByRole('button', { name: 'Ask' }));
+    expect(await ask.findByText('Say why they should get it back.')).toBeInTheDocument();
+    expect(ask.getByText(/^They paid /)).toBeInTheDocument();
+    fireEvent.change(ask.getByLabelText(/^Amount/), { target: { value: '15' } });
+    fireEvent.change(ask.getByLabelText(/^Why/), { target: { value: 'She was ill' } });
+    fireEvent.click(ask.getByRole('button', { name: 'Ask' }));
+    expect(await screen.findByText('Waiting for a yes')).toBeInTheDocument();
+    expect(api.to(at('ask-refund'))[0]!.body).toEqual({ amount: 15, note: 'She was ill' });
+    expect(screen.queryByRole('button', { name: 'Ask to give money back' })).toBeNull();
+    click('Take it back');
+    expect(await screen.findByText('Not needed any more')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Ask to give money back' })).toBeInTheDocument();
+    unmount();
+
+    show({ ...paid, ask: { ...asked, status: 'approved', decidedBy: 'asha@acme.com', answer: 'Fine' } }, {}, 'member');
+    await press('Money', 'tab');
+    expect(await screen.findByText('Fine')).toBeInTheDocument();
+    click('Give money back');
+    expect((await dialog()).getByLabelText(/^Amount/)).toHaveValue('15');
+  });
+
+  it('says yes or no after the visit', async () => {
+    const past = { startsAt: from(-2), endsAt: from(-1) };
+    const outcome = { result: 'denied', note: 'No room this year', by: 'asha@acme.com', at: from(0) };
+    const { api, unmount } = show(booking(past), { [at('decide')]: booking({ ...past, status: 'completed' }, { outcome }) });
+    await press('Approve or deny');
+    let ask = await dialog();
+    await pick(/^Result/, 'Denied');
+    fireEvent.click(ask.getByRole('button', { name: 'Save' }));
+    expect(await ask.findByText('Say why.')).toBeInTheDocument();
+    fireEvent.change(ask.getByLabelText(/^Why/), { target: { value: 'No room this year' } });
+    fireEvent.click(ask.getByRole('button', { name: 'Save' }));
+    expect(await screen.findByText('The result is saved.')).toBeInTheDocument();
+    expect(api.to(at('decide'))[0]!.body).toEqual({ reason: 'denied', note: 'No room this year' });
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(screen.getByText('No room this year')).toBeInTheDocument();
+    click('Change the result');
+    ask = await dialog();
+    expect(ask.getByLabelText(/^Why/)).toHaveValue('No room this year');
+    unmount();
+    show(booking(past, { outcome: { ...outcome, result: 'approved', note: '' }, link: 'https://meet.test/a' }));
+    expect(await screen.findByText('Approved')).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'https://meet.test/a' })).toHaveAttribute('target', '_blank');
   });
 
   it('a single person has no list of names', async () => {

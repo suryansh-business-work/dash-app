@@ -228,6 +228,38 @@ describe('booking a service', () => {
     expect(api.to(POST('/book'))).toHaveLength(1);
   });
 
+  it('long rules are read to the end before they can be accepted', async () => {
+    const tall = vi.spyOn(HTMLElement.prototype, 'scrollHeight', 'get').mockReturnValue(900);
+    const seen = vi.spyOn(HTMLElement.prototype, 'clientHeight', 'get').mockReturnValue(280);
+    const start = async () => {
+      const view = visit('/s/s1', book, { terms: 'Be on time.' });
+      await press(/^10:00/);
+      await prove();
+      await screen.findByLabelText(/^Your name/);
+      return { ...view, box: screen.getByRole('region', { name: 'Rules and terms' }), accept: screen.getByRole('checkbox', { name: 'I accept these rules and terms' }) };
+    };
+    const { box, accept, unmount } = await start();
+    expect(accept).toBeDisabled();
+    expect(accept).toHaveAccessibleDescription('Read them to the end first.');
+    expect(box).toHaveAttribute('tabindex', '0');
+    fireEvent.scroll(box, { target: { scrollTop: 200 } });
+    expect(accept).toBeDisabled();
+    fireEvent.scroll(box, { target: { scrollTop: 620 } });
+    expect(accept).toBeEnabled();
+    expect(screen.queryByRole('button', { name: 'I have read it to the end' })).toBeNull();
+    fireEvent.scroll(box, { target: { scrollTop: 0 } });
+    expect(accept).toBeEnabled();
+    unmount();
+
+    // With a screen reader or the keyboard: the button after the last line.
+    const again = await start();
+    click('I have read it to the end');
+    expect(again.accept).toBeEnabled();
+    expect(again.box).toHaveFocus();
+    tall.mockRestore();
+    seen.mockRestore();
+  });
+
   it('that is gone cannot be booked', async () => {
     visit('/s/old');
     expect(await screen.findByText('This cannot be booked any more.')).toBeInTheDocument();

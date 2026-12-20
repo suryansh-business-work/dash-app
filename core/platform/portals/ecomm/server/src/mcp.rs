@@ -2,6 +2,7 @@
 //! same rules hold. Amounts are in the organization's currency, with at most two decimals.
 
 mod back;
+mod online;
 mod page;
 
 use crate::orders::steps::{self, Cancel, Pay, Refund, Step};
@@ -400,6 +401,7 @@ pub fn tools() -> Vec<McpTool> {
     all.extend(parcel_tools());
     all.extend(back::tools());
     all.extend(page::tools());
+    all.extend(online::tools());
     all.extend(desk_tools());
     all.extend(people_tools());
     all.extend(program_tools());
@@ -409,6 +411,7 @@ pub fn tools() -> Vec<McpTool> {
         .map(|t| {
             let name = t.name.as_str();
             let staff = STAFF.iter().chain(&back::STAFF).chain(&page::STAFF);
+            let staff = staff.chain(&online::STAFF);
             if { staff }.any(|s| *s == name) {
                 t.for_members()
             } else {
@@ -688,7 +691,7 @@ fn order_tools() -> Vec<McpTool> {
         ),
         McpTool::write(
             "refund_order",
-            "Records money given back for an order, at most what was paid. It does not move money itself.",
+            "Gives money back for an order, at most what was paid. With the method `original` the payment gateway sends it to the card or account an online payment came from; with any other method this only writes down what somebody already gave back.",
             |c: ToolCall, a: OrderRefund| async move {
                 let id = order_id(&c, &a.order).await?;
                 let o = steps::refund(&c.state.records, &c.org, &id, &a.refund, &c.actor).await?;
@@ -698,7 +701,7 @@ fn order_tools() -> Vec<McpTool> {
         .confirmed(),
         McpTool::write(
             "cancel_order",
-            "Cancels an order that was not sent yet: stock and points go back, and the payment too when a refund is given.",
+            "Cancels an order that was not sent yet: stock and points go back, and the payment too when a refund is given (method `original`: through the payment gateway) or the shop settings say that online payments go back by themselves.",
             |c: ToolCall, a: OrderCancel| async move {
                 if a.cancel.refund.is_some() && !manages(&c) {
                     return Err(managers_only("give money back"));
@@ -737,7 +740,7 @@ fn order_tools() -> Vec<McpTool> {
         ),
         McpTool::write(
             "refund_return",
-            "Records the money given back for a received return; without an amount, what its pieces cost the customer.",
+            "Gives the money of a received return back; without an amount, what its pieces cost the customer. The method `original` sends it through the payment gateway, any other one writes down what was already given back.",
             |c: ToolCall, a: ReturnRefund| async move {
                 let r =
                     returns::refund(&c.state.records, &c.org, &a.id, &a.refund, &c.actor).await?;

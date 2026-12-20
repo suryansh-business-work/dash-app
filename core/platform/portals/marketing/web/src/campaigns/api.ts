@@ -37,6 +37,8 @@ export type Detail = {
   leftOut: Reason[];
   failures: Reason[];
   links: Array<{ url: string; clicks: number; people: number }>;
+  /** Link buttons of the WhatsApp template that open the same address for everybody; no clicks: nobody counts them. */
+  buttons: Array<{ text: string; url: string; clicks: number | null }>;
   devices: Array<{ device: string; count: number }>;
   machineOpens: number;
   quietNow: boolean;

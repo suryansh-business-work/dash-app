@@ -1,7 +1,8 @@
 //! Alert rules: the checks on where they send, a test message, and how the last message of each went, so a wrong
 //! channel name is seen before the alert that matters.
 
-use crate::routes::{live, person, queue, view};
+use crate::SYSTEM;
+use crate::routes::{self, live, person, queue, view};
 use crate::rules::text;
 use axum::extract::{Path, State};
 use axum::http::{HeaderMap, StatusCode};
@@ -9,12 +10,40 @@ use axum::routing::{get, post};
 use axum::{Json, Router};
 use mongodb::bson::{Bson, doc};
 use portal_engine::error::ApiResult;
+use portal_engine::events::Envelope;
 use portal_engine::http::AppState;
 use portal_engine::records::{RecordView, Records};
 use portal_engine::values::is_email;
 use regex::Regex;
 use serde_json::{Map, Value, json};
 use std::sync::LazyLock;
+
+/// CRM sends whoever answered an open survey a copy of it: the sign that there is a new answer.
+pub const SURVEY: &str = "crm.survey-mails.created";
+
+/// Tells the rules about a survey that was answered. The answers stay in CRM.
+pub async fn survey(records: &Records, ev: &Envelope) -> ApiResult<()> {
+    let v = &ev.data["values"];
+    if v["kind"] != "copy" {
+        return Ok(());
+    }
+    let said = |k: &str| v[k].as_str().unwrap_or_default();
+    let detail = format!(
+        "By {}. Read it in CRM, under Survey results.",
+        said("email")
+    );
+    let org = &ev.org_id;
+    routes::alert(
+        records,
+        org,
+        "survey-answered",
+        said("survey"),
+        &detail,
+        ("", ""),
+        SYSTEM,
+    )
+    .await
+}
 
 /// What is wrong with the place a rule sends to.
 pub fn check_destination(channel: &str, to: &str) -> Option<&'static str> {

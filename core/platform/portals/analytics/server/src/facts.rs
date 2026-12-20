@@ -32,9 +32,17 @@ pub const FORMS: &str = "website.submissions";
 pub const LINKS: &str = "marketing.links";
 pub const COUPONS: &str = "marketing.coupons";
 pub const ORDERS: &str = "ecomm.orders";
+pub const CUSTOMERS: &str = "ecomm.customers";
+pub const REFUNDS: &str = "finance.refunds";
+pub const MESSAGES: &str = "communications.messages";
+pub const CAMPAIGNS: &str = "marketing.campaigns";
+pub const RECIPIENTS: &str = "marketing.campaign-recipients";
+pub const CONTENT: &str = "marketing.content";
+pub const POSTS: &str = "marketing.posts";
 
 struct Kind {
     of: &'static str,
+    /// With a `+` before its name only whether a field is filled in is kept, under that name.
     fields: &'static [&'static str],
     /// Whose record it is, kept as a hash.
     person: Option<&'static str>,
@@ -64,10 +72,57 @@ const fn stays(
     }
 }
 
-const KINDS: [Kind; 13] = [
+const KINDS: [Kind; 20] = [
     once(
         PAYMENTS,
-        &["method", "gateway", "total", "status", "attempts", "error"],
+        &[
+            "method",
+            "gateway",
+            "total",
+            "status",
+            "attempts",
+            "error",
+            "tax",
+            "fee",
+            "gatewayFee",
+            "gatewayTax",
+            "paidAt",
+        ],
+    ),
+    once(REFUNDS, &["amount", "kind", "mode", "status", "refundedAt"]),
+    once(
+        MESSAGES,
+        &["channel", "category", "status", "origin", "cost"],
+    ),
+    once(CAMPAIGNS, &["channel", "status", "spend"]),
+    once(
+        RECIPIENTS,
+        &[
+            "campaignName",
+            "channel",
+            "status",
+            "openedAt",
+            "clickedAt",
+            "unsubscribedAt",
+            "revenue",
+        ],
+    ),
+    once(CONTENT, &["channel", "status"]),
+    once(POSTS, &["network", "status", "views"]),
+    stays(
+        CUSTOMERS,
+        &[
+            "city",
+            "orders",
+            "spent",
+            "account",
+            "marketing",
+            "lastOrderAt",
+            "+email",
+            "+phone",
+            "+line1",
+        ],
+        None,
     ),
     once(RETRIES, &["amount", "status"]),
     once(
@@ -287,10 +342,13 @@ pub async fn hear(records: &Records, ev: &Envelope) -> Result<(), String> {
     let told = &ev.data["values"];
     let mut values = Document::new();
     if what != "deleted" {
-        for key in kind.fields.iter().filter(|k| open(k)) {
-            if let Some(v) = plain(&told[*key]) {
-                values.insert(*key, v);
-            }
+        for key in kind.fields {
+            let field = key.trim_start_matches('+');
+            match plain(&told[field]).filter(|_| open(field)) {
+                Some(_) if field != *key => values.insert(*key, true),
+                Some(v) => values.insert(*key, v),
+                None => None,
+            };
         }
     }
     let person = kind.person.filter(|k| what != "deleted" && open(k));
@@ -367,6 +425,20 @@ pub async fn made_between(
 ) -> Result<Vec<Fact>, mongodb::error::Error> {
     let span = doc! { "$gte": DateTime::from_millis(from), "$lt": DateTime::from_millis(to) };
     all(db, org, of, doc! { "createdAt": span }).await
+}
+
+/// When Analytics first kept this field of a kind: it did not keep every field from the beginning.
+pub async fn since_field(
+    db: &Database,
+    org: &str,
+    of: &str,
+    field: &str,
+) -> Result<Option<i64>, mongodb::error::Error> {
+    let first = store::coll(db, FACTS)
+        .find_one(doc! { "orgId": org, "of": of, format!("v.{field}"): { "$exists": true } })
+        .sort(doc! { "at": 1 })
+        .await?;
+    Ok(first.map(|d| ms(&d, "at")))
 }
 
 /// When Analytics first heard of any of these kinds; None when it never did. Figures from before it are not known,

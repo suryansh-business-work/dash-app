@@ -67,6 +67,19 @@ test('opens the shop page and says how shoppers pay', async () => {
   });
 });
 
+test('paying online and the code for paying at the door', async () => {
+  const api = mockApi({ [GET]: settings(), [PUT]: settings({ version: 5 }) });
+  show();
+  fireEvent.click(await screen.findByLabelText('Shoppers may pay online'));
+  type('Minutes an order waits for the payment', '45');
+  await choose('Refunds of online payments', /when an order is cancelled/);
+  await choose('Confirm the phone number first', 'With a code by SMS');
+  type('Country code of phone numbers', '44');
+  click('Save the settings');
+  await waitFor(() => expect(api.to(PUT)).toHaveLength(1));
+  expect(api.to(PUT)[0]!.body).toMatchObject({ onlineOn: true, onlineMinutes: 45, onlineRefunds: 'auto', codCode: 'sms', phoneCountry: '44' });
+});
+
 test('carts: more reminders need the hours between them, and the note its times', async () => {
   const api = mockApi({ [GET]: settings(), [PUT]: settings({ version: 5 }) });
   show();

@@ -1,7 +1,7 @@
 import { mockApi } from '@dashapp/platform-ui/testing';
 import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import type { Order } from '../api.ts';
-import { address, choose, click, dialog, home, line, open, order, parcel, payment, returned, SHOP, type } from '../test/fixtures.tsx';
+import { address, choose, click, dialog, home, line, open, order, parcel, payment, returned, SHOP, tried, type } from '../test/fixtures.tsx';
 import { OrdersPage } from './OrdersPage.tsx';
 
 const ONE = `${SHOP}/orders/o1`;
@@ -45,6 +45,21 @@ test('a refund starts with all that can go back, the way it came; the server may
   expect(screen.getByText('The refund was written down.')).toBeInTheDocument();
 });
 
+test('what was paid online goes back through the gateway', async () => {
+  const data = order({ actions: { refund: true }, refundable: 190, toOriginal: 150, refunding: 20, waitsUntil: '2026-12-19T10:30:00Z', payments: [payment({ method: 'card' })], online: [tried({ amount: 150 }), tried({ id: 't2', kind: 'refund', status: 'processing', amount: 20 })] });
+  const { api, box } = await start(data, 'Refund', { [`POST ${ONE}/refunds`]: order() });
+  expect(screen.getByText('₹20.00 is on its way back through the gateway.')).toBeInTheDocument();
+  expect(screen.getByText(/The customer is paying this order online/)).toBeInTheDocument();
+  expect(screen.getByText('Payment of ₹150.00').closest('a')).toHaveAttribute('href', '/o/acme/online/t1');
+  expect(screen.getByText('Refund of ₹20.00')).toBeInTheDocument();
+  expect(within(box).getByText(/The gateway sends up to ₹150.00 back/)).toBeInTheDocument();
+  expect(within(box).queryByLabelText('Reference')).not.toBeInTheDocument();
+  click('Give it back', box);
+  await gone();
+  expect(api.to(`POST ${ONE}/refunds`)[0]!.body).toMatchObject({ amount: '150', method: 'original' });
+  expect(screen.getByText('The refund is on its way to the gateway.')).toBeInTheDocument();
+});
+
 test('a refund without a payment record asks for cash', async () => {
   const { box } = await start(order({ actions: { refund: true }, refundable: 10 }), 'Refund', {});
   expect(within(box).getByRole('combobox', { name: 'Paid by' })).toHaveTextContent('Cash');
@@ -82,6 +97,13 @@ test('cancels with a reason, stock back and the money back', async () => {
   click('Cancel the order', box);
   await gone();
   expect(api.to(`POST ${ONE}/cancel`)[0]!.body).toMatchObject({ version: 3, restock: true, refund: { method: 'cash' } });
+});
+
+test('a cancelled order that was paid online gives the money back where it came from', async () => {
+  const { api, box } = await start(order({ actions: { cancel: true }, refundable: 190, toOriginal: 190 }), 'Cancel order', { [`POST ${ONE}/cancel`]: order() });
+  click('Cancel the order', box);
+  await gone();
+  expect(api.to(`POST ${ONE}/cancel`)[0]!.body).toMatchObject({ refund: { method: 'original' } });
 });
 
 test('cancels without giving money back', async () => {

@@ -20,18 +20,19 @@ export type Act = { action: string; version: number; text?: string; key?: string
 export type Figures = {
   days: number; came: number; stages: Record<string, number>; approvedPercent: number | null; hoursToDecide: number | null; late: number;
   kinds: Array<{ label: string; count: number }>; byDay: Array<{ day: string; count: number }>;
+  meetings: { total: number; left: number; items: Array<{ at: string; what: string; name: string; status: string }> };
 };
 export type Question = { key: string; label: string; type: string; required: boolean; options: string[]; help: string };
 export type Item = { key: string; label: string; required: boolean };
 export type Settings = {
   open: boolean; area: boolean; word: string; words: string; title: string; intro: string; consent: string; questions: Question[]; filesHint: string;
-  papers: Item[]; checklist: Item[]; reapplyDays: number; answerDays: number; version: number; kinds: Array<{ value: string; label: string }>; page: string;
+  papers: Item[]; checklist: Item[]; reapplyDays: number; answerDays: number; meetings: string; version: number; kinds: Array<{ value: string; label: string }>; page: string;
 };
 
 const base = (org: string) => `${orgApi(org)}/admin`;
 export const settingsPath = (org: string) => `${base(org)}/partner-settings`;
 export const casePath = (org: string, id: string) => `${base(org)}/partner-cases/${encodeURIComponent(id)}`;
 export const queuePath = (org: string, query: Record<string, string>) => withQuery(`${base(org)}/partner-cases`, new URLSearchParams(Object.entries(query).filter(([, v]) => v)).toString());
-export const figuresPath = (org: string, days: string) => `${base(org)}/partner-cases/figures?days=${days}`;
+export const figuresPath = (org: string, days: string) => withQuery(`${base(org)}/partner-cases/figures`, new URLSearchParams({ days, tz: Intl.DateTimeFormat().resolvedOptions().timeZone }).toString());
 export const act = (org: string, id: string, body: Act) => request<Review>(casePath(org, id), { method: 'POST', body });
 export const saveSettings = (org: string, body: unknown) => request<Settings>(settingsPath(org), { method: 'PUT', body });

@@ -19,13 +19,13 @@ import ToggleButtonGroup from '@mui/material/ToggleButtonGroup';
 import Typography from '@mui/material/Typography';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
-  changeTickets, linkPayment, num, openTicket, rateTicket, ratingLink, reopenTicket, replyToTicket, setTicketStatus, str, ticketPath, triageTicket, type TicketChange, type TicketDetail,
+  askApproval, changeTickets, linkPayment, num, openTicket, rateTicket, ratingLink, reopenTicket, replyToTicket, setTicketStatus, str, takeBackApproval, ticketPath, triageTicket, type TicketChange, type TicketDetail,
 } from './api.ts';
 import { Attach, ByDay, CHANNELS, Chip, Empty, filesOf, FormRich, labelOf, Loading, Message, PRIORITIES, Problem, SelectField, SLA_TEXT, TICKET_STATUSES, useParam, wasRead } from './common.tsx';
 import { CustomerCard, CustomerPicker } from './Customers.tsx';
 import { chime, useLiveReload } from './live.ts';
 import { QueueTable, sayDone, type Cells } from './QueueTable.tsx';
-import { changeSchema, feedbackSchema, paymentSchema, reasonSchema, richReplySchema, ticketSchema } from './schemas.ts';
+import { approvalSchema, changeSchema, feedbackSchema, paymentSchema, reasonSchema, richReplySchema, ticketSchema } from './schemas.ts';
 import { TranscriptMenu } from './Transcript.tsx';
 
 export function Tickets({ title }: Readonly<{ title: string }>) {
@@ -178,7 +178,7 @@ export function TicketPage({ id, onBack }: Readonly<{ id: string; onBack: () => 
   const [mode, setMode] = useState<'agent' | 'note'>('agent');
   const [problem, setProblem] = useState<string | null>(null);
   const [acting, setActing] = useState(false);
-  const [dialog, setDialog] = useState<'reopen' | 'feedback' | null>(null);
+  const [dialog, setDialog] = useState<'reopen' | 'feedback' | 'approval' | null>(null);
   const form = useSchemaForm(richReplySchema, {
     defaultValues: { body: '', attachments: [] as FileValue[] },
     onSubmit: async ({ body, attachments }) => {
@@ -277,6 +277,7 @@ export function TicketPage({ id, onBack }: Readonly<{ id: string; onBack: () => 
             </Stack>
           </Card>
           <PaymentCard key={str(v.paymentRef)} ticket={t} busy={busy} onSave={(reference) => act(() => linkPayment(org.slug, id, reference))} />
+          <ApprovalCard ticket={t} busy={busy} onAsk={() => setDialog('approval')} onTakeBack={() => void act(() => takeBackApproval(org.slug, id))} />
           <Card title="Details">
             <KeyValues
               columns={1}
@@ -300,6 +301,7 @@ export function TicketPage({ id, onBack }: Readonly<{ id: string; onBack: () => 
       </Box>
       {dialog === 'reopen' && <ReopenDialog onClose={() => setDialog(null)} onSubmit={async (reason) => { setFresh(await reopenTicket(org.slug, id, reason)); setDialog(null); }} />}
       {dialog === 'feedback' && <FeedbackDialog onClose={() => setDialog(null)} onSubmit={async (b) => { setFresh(await rateTicket(org.slug, id, b)); setDialog(null); }} />}
+      {dialog === 'approval' && <ApprovalDialog onClose={() => setDialog(null)} onSubmit={async (b) => { setFresh(await askApproval(org.slug, id, b)); setDialog(null); }} />}
       {data.reopen.expired && <Typography variant="body2" color="text.secondary">The {data.reopen.days}-day reopen window has passed: a new message needs a new ticket.</Typography>}
     </Stack>
   );
@@ -325,6 +327,40 @@ function PaymentCard({ ticket, busy, onSave }: Readonly<{ ticket: PortalRecord; 
         {typed !== kept && <Box><Button type="submit" size="small" disabled={busy}>{typed ? 'Follow this payment' : 'Take it off'}</Button></Box>}
       </Form>
     </Card>
+  );
+}
+
+/** A yes the agent needs from an owner or admin. They answer in Admin; the answer shows here and in the conversation. */
+function ApprovalCard({ ticket, busy, onAsk, onTakeBack }: Readonly<{ ticket: PortalRecord; busy: boolean; onAsk: () => void; onTakeBack: () => void }>) {
+  const state = str(ticket.values.approval);
+  const waits = state === 'pending';
+  return (
+    <Card title="Approval" action={state ? <Chip value={state} /> : undefined}>
+      <Stack spacing={1} sx={{ alignItems: 'flex-start' }}>
+        <Typography variant="body2" color={state ? undefined : 'text.secondary'}>
+          {state ? str(ticket.values.approvalFor) : 'For a refund, a discount or an exception you may not give alone.'}
+        </Typography>
+        <Button size="small" disabled={busy} onClick={waits ? onTakeBack : onAsk}>{waits ? 'Take it back' : state ? 'Ask again' : 'Ask for a yes'}</Button>
+      </Stack>
+    </Card>
+  );
+}
+
+const APPROVALS = [
+  { value: 'refund', label: 'Refund' },
+  { value: 'expense', label: 'Expense' },
+  { value: 'change', label: 'Change' },
+  { value: 'other', label: 'Something else' },
+];
+
+function ApprovalDialog({ onClose, onSubmit }: Readonly<{ onClose: () => void; onSubmit: (b: { kind: string; what: string; why: string }) => Promise<void> }>) {
+  const form = useSchemaForm(approvalSchema, { defaultValues: { kind: 'refund', what: '', why: '' }, onSubmit });
+  return (
+    <FormDialog form={form} title="Ask for a yes" description="Owners and admins see it in Admin, under Approvals. The customer sees nothing of it." submitLabel="Ask" onClose={onClose}>
+      <FormSelect name="kind" label="Kind" size="small" options={APPROVALS} />
+      <FormText name="what" label="What should be allowed" size="small" placeholder="Refund the second payment" />
+      <FormText name="why" label="Why" size="small" multiline minRows={3} />
+    </FormDialog>
   );
 }
 

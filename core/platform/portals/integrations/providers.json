@@ -4182,7 +4182,7 @@
       ],
       "setup": [
         "Save the connection, then open More → Receive payment news and copy its address.",
-        "In Razorpay open Account & settings → Webhooks, paste the address and the webhook secret, and choose payment.authorized, payment.captured, payment.failed, refund.created, refund.processed, refund.failed and settlement.processed.",
+        "In Razorpay open Account & settings → Webhooks, paste the address and the webhook secret, and choose payment.authorized, payment.captured, payment.failed, payment_link.paid, refund.created, refund.processed, refund.failed and settlement.processed.",
         "Put your own order or invoice number into the notes of an order as “reference”: Finance then knows what was paid."
       ]
     },
@@ -4202,7 +4202,7 @@
           "label": "Secret or restricted key",
           "secret": true,
           "required": true,
-          "help": "Stripe → Developers → API keys. A restricted key needs: payment intents, charges, balance and payouts (read), refunds (write)."
+          "help": "Stripe → Developers → API keys. A restricted key needs: payment intents, charges, balance and payouts (read), refunds and checkout sessions (write)."
         },
         {
           "key": "webhook_secret",

@@ -21,6 +21,10 @@ export type Facts = {
   dealsOn: boolean;
   /** Orders are only for trying the shop out. */
   testOn: boolean; occasion: Occasion | null; links: ShopLinks;
+  /** Orders can be paid at the shop's gateway. */
+  onlineOn: boolean;
+  /** Who pays at the door first proves the phone number with a code. */
+  codCode: boolean;
   /** After how many quiet minutes a note about the cart shows, and for how many seconds. */
   nudge: { minutes: number; seconds: number } | null;
 };
@@ -109,6 +113,8 @@ export type Order = {
   subtotal: number; discount: number; code: string | null; shipping: number; shippingName: string; fee: number; tax: number; pricesIncludeTax: boolean; total: number; due: number;
   payOnDelivery: boolean; payNote: string | null; courier: string | null; trackingNumber: string | null; trackingUrl: string | null; email: string; city: string;
   canCancel: boolean; canReturn: boolean; returns: OrderReturn[];
+  /** It can be paid online now; until when its products are kept for that; what is on its way back to the card or account. */
+  payNow: boolean; waitsUntil: string | null; refunding: number;
   name?: string; phone?: string; delivery?: Place; creditUsed: number; test: boolean;
   /** A refund can become store credit. */
   toCredit: boolean;
@@ -139,6 +145,12 @@ export type GiftOffer = {
 };
 /** What shows that an order is the shopper's. */
 export type Proof = { order: string; key?: string; email?: string; phone?: string };
+/** How the online payment of an order stands. `waits`: the order counts only once it is paid. */
+export type PayState = {
+  number: string; status: 'none' | 'waiting' | 'open' | 'checking' | 'paid' | 'failed' | 'ended' | 'cancelled'; due: number; url: string | null; refused: boolean; until: string | null; waits: boolean;
+};
+/** A code that was sent to a phone number; it is typed in on `page`. */
+export type PhoneState = { id: string; status: 'asked' | 'sent' | 'verified' | 'failed' | 'expired'; page: string | null };
 
 export const PLACE_PARTS = ['line1', 'line2', 'city', 'region', 'postalCode', 'country'] as const;
 export type Place = Record<(typeof PLACE_PARTS)[number], string>;
@@ -153,6 +165,10 @@ export const listOf = (key: string, slug: string): string => `/shop?${new URLSea
 
 export const shopApi = (org: string): string => `/api/public/shop/${encodeURIComponent(org)}`;
 export const post = <T>(path: string, body: unknown): Promise<T> => request<T>(path, { method: 'POST', body });
+
+/** Leaves the shop page for another site. */
+export const browser = { leave: (url: string): void => window.location.assign(url) };
+export const payPath = (number: string): string => `/pay?order=${encodeURIComponent(number)}`;
 
 /** The open shop, for every page of it. */
 export type Shop = StoredState & { org: string; api: string; facts: Facts; money: (amount: number) => string; image: (id: string) => string;

@@ -131,6 +131,22 @@ export const problemSchema = (minLength: number) => y.object({
 /** The same on the help page, with screenshots. */
 export const visitorProblemSchema = (minLength: number) => problemSchema(minLength).shape({ files: allSent });
 
+/** A yes an agent needs about a ticket. */
+export const approvalSchema = y.object({
+  kind: text().required(CHOOSE),
+  what: text(160).required('Say what should be allowed'),
+  why: text(2000).required('Say why'),
+});
+
+export const playbookSchema = y.object({
+  question: text(200).required('Write what customers ask'),
+  answer: text(8000).required('Write what we say'),
+  category: text().required(CHOOSE),
+  tags: y.array(y.string().defined()).default([]),
+  active: flag,
+});
+export const askPlaybookSchema = y.object({ question: text(500).required('Enter a question') });
+
 export const ruleSchema = y.object({
   name: text(200).required('Name this rule'),
   event: text().required('Choose when it alerts'),

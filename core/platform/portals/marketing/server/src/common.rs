@@ -1,5 +1,6 @@
 //! What every route shares: who is asking, record reads and writes, the portal's own collections and the run log.
 
+use axum::Json;
 use axum::http::{HeaderMap, StatusCode};
 use mongodb::Database;
 use mongodb::bson::{Document, doc};
@@ -56,6 +57,17 @@ pub async fn manager(state: &AppState, headers: &HeaderMap, org: &str) -> ApiRes
             "Only an owner or admin of the organization can do this.",
         ))
     }
+}
+
+/// A read route: whoever may open the portal gets the answer of `read` as JSON.
+pub async fn shown(
+    state: &AppState,
+    headers: &HeaderMap,
+    org: &str,
+    read: impl AsyncFnOnce(&Records) -> ApiResult<Value>,
+) -> ApiResult<Json<Value>> {
+    viewer(state, headers, org).await?;
+    Ok(Json(read(&state.records).await?))
 }
 
 pub fn refuse(message: impl Into<String>) -> ApiError {
@@ -226,12 +238,14 @@ pub async fn log_run(
         .map(|s| doc! { "label": &s.label, "ok": s.ok, "detail": &s.detail })
         .collect();
     let now = crate::util::now_ms();
-    let run = doc! {
+    let mut run = doc! {
         "orgId": org, "workflow": workflow, "name": name, "trigger": trigger, "status": status,
         "steps": steps, "startedAt": started, "finishedAt": now,
     };
-    if let Err(e) = db.collection::<Document>(RUNS).insert_one(run).await {
-        tracing::warn!(error = %e, "could not log a run");
+    crate::runs::complete(&mut run);
+    match db.collection::<Document>(RUNS).insert_one(run).await {
+        Ok(done) => crate::runs::logged(&done.inserted_id),
+        Err(e) => tracing::warn!(error = %e, "could not log a run"),
     }
 }
 

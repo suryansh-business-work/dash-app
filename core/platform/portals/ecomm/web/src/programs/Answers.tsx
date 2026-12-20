@@ -69,13 +69,15 @@ export function Off({ children }: Readonly<{ children: ReactNode }>) {
 }
 
 const CREDIT = 'store-credit';
-/** How money can come in or go back. Store credit is no money: it stands at the end, and only where `credit` says so. */
-export function useMethods(credit: boolean) {
+/** The way of a refund the gateway makes itself. */
+export const ORIGINAL = 'original';
+/** How money can come in or go back. Store credit is no money: it stands at the end, and only where `credit` says so. `original`: the gateway can send it back. */
+export function useMethods(credit: boolean, original = false) {
   const { offered, initial, label } = useChoices('payments', 'method');
-  const money = offered().filter((o) => o.value !== CREDIT);
+  const money = [...(original ? [{ value: ORIGINAL, label: 'Back to the card or account it came from' }] : []), ...offered().filter((o) => o.value !== CREDIT)];
   const name = label(CREDIT);
   return {
     options: credit ? [...money, { value: CREDIT, label: name === CREDIT ? 'Store credit' : name }] : money,
-    first: initial('cash'),
+    first: original ? ORIGINAL : initial('cash'),
   };
 }

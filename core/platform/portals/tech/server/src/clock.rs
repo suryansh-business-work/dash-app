@@ -3,7 +3,7 @@
 
 use mongodb::bson::DateTime;
 use portal_engine::calendar::day_number;
-use portal_engine::values::civil_from_days;
+use portal_engine::values::{civil_from_days, field_flag};
 use serde_json::{Map, Value};
 
 pub const MINUTE_MS: i64 = 60_000;
@@ -47,22 +47,11 @@ pub fn days_between(from: &str, to: &str) -> Option<i64> {
     Some(day_number(to)? - day_number(from)?)
 }
 
-/// Text of a value, trimmed; None when absent or blank.
-pub fn text(values: &Map<String, Value>, key: &str) -> Option<String> {
-    values
-        .get(key)
-        .and_then(Value::as_str)
-        .map(str::trim)
-        .filter(|s| !s.is_empty())
-        .map(str::to_owned)
-}
+pub use portal_engine::values::{field_number as number, field_text as text};
 
-pub fn number(values: &Map<String, Value>, key: &str) -> Option<f64> {
-    values.get(key).and_then(Value::as_f64)
-}
-
+/// Whether a value is the boolean true; anything else, or nothing, is false.
 pub fn flag(values: &Map<String, Value>, key: &str) -> bool {
-    values.get(key).and_then(Value::as_bool) == Some(true)
+    field_flag(values, key) == Some(true)
 }
 
 /// A list kept as text, one item per line or comma (what people paste), trimmed, blanks dropped.

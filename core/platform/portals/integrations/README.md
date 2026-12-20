@@ -22,7 +22,7 @@ A portal saves a request record with status `queued`. Integrations listens for t
 | `<portal>.ai-requests` | ai | The model chosen for the kind of question, else the default AI connection usable by the portal (OpenAI, Claude, Gemini and the others in `ai.rs`). With `values.ask` (`prompt`, `model`, `images`) a person picked the model, which must be one the connection offers, or sent pictures along. |
 | `<portal>.lookup-requests` | lookup | The default connection of the kind's slot usable by the portal (`lookups.rs`, `services.rs`). |
 | `<portal>.shipping-requests` | shipping | The default courier connection usable by the portal (`shipping.rs`). |
-| `finance.payment-requests` | payment | A refund: the gateway the payment came through, else the default one. A payout or an account check: the default payout connection (`payments.rs`). |
+| `<portal>.payment-requests` | payment | A page to pay on: the default gateway usable by the portal. A refund: the gateway the payment came through, else the default one. A payout or an account check: the default payout connection (`payments.rs`). |
 
 An AI request is answered with the event `integrations.ai-answers.created` (the text, model and tokens, or why it
 failed). The `deliveries` record keeps the feature, model, tokens and outcome, never the prompt or the answer. Answers
@@ -213,16 +213,21 @@ courier and are not kept here. Shiprocket counts in rupees: `currency` says so, 
 Gateways (Razorpay, Stripe) and bank payouts (RazorpayX) sit behind one trait (`gateway.rs`); a new one is one more adapter.
 Amounts are whole numbers of the currency's smallest unit, and a fee includes its tax.
 
-**Ask**: `finance.payment-requests.created` with `status: "queued"`, a `kind`, your own `requestId` and a `reference` you get back:
+**Ask**: `<portal>.payment-requests.created` with `status: "queued"`, a `kind`, your own `requestId` and a `reference` you get back:
 
 | `kind` | Needs | Answer |
 | --- | --- | --- |
 | `refund` | `paymentId` (the gateway's), `amount`, `currency` | `integrations.refunds.updated`: `processing`, `refunded`, `failed` |
+| `checkout` | `amount`, `currency`, `title`, `returnUrl` (https), `expiresAt`; `name`, `email` and `phone` if you have them | `integrations.checkouts.updated`: `processing`, `open` (with the `url` to pay on), `failed`, `expired`, `ended`; then `integrations.payments.updated` |
+| `checkout-end` | the `requestId` of the checkout | Closes the page: `integrations.checkouts.updated` with `ended`, unless it was paid. Asked while the page is still being opened, it is closed as soon as it is there; a close the gateway did not take is tried again |
 | `payout` | `account` (sealed), `amount`, `currency`, `purpose` (`salary`, `refund` or `payout`) | `integrations.payouts.updated`: `processing`, `paid`, `failed`, `reversed` |
 | `account-check` | `account` (sealed) | `integrations.account-checks.updated`: `processing`, `verified`, `failed`, with `registeredName` and `last4` |
 | `status` (any portal) | `paymentId` | `integrations.payment-answers.created`: `payment` is what the gateway says now, or null when it does not know it |
 
-The answers carry the `source` of the request. Only Finance moves money: the same request of another portal is refused.
+The answers carry the `source` of the request. Finance may ask for all of it. Another portal (Ecomm does) may open checkouts and refund only what was paid on a page of its own; everything else of it is refused.
+
+A checkout is a page at the gateway (a Payment Link of Razorpay, a Checkout Session of Stripe), so no card ever reaches DashApp. It opens on the default
+gateway connection the portal may use. Asked again with the same `requestId`, the gateway is asked how it stands now and the answer told again; a second page is never made.
 
 - **Once.** One `requestId` is sent one time. It is kept as a claim, which is turned from "new" to "sent" before the gateway is
   called, and its number is the gateway's idempotency key. The same request again only tells how the first one stands.
@@ -311,7 +316,7 @@ delivery's `template`), number and time. Meta, Gupshup, WATI and Interakt have n
 | `integrations.ai-models.created`, `.updated`, `.deleted` | The models the AI connections can use; all again for the AI portal on `platform.snapshot.requested` | The fields of the module `ai-models` |
 | `integrations.message-rates.*` | The organization's message prices; all again (as `.updated`) for marketing on `platform.snapshot.requested` | `name`, `category`, `countryCode`, `price` |
 | `integrations.inbound-emails.created`, `integrations.shipping-answers.created`, `integrations.shipments.*`, `integrations.post-removal-answers.created` | See above | See above |
-| `integrations.payments.updated`, `.refunds.updated`, `.payouts.updated`, `.account-checks.updated`, `.settlements.created`, `.payment-answers.created` | See Payments | See Payments |
+| `integrations.payments.updated`, `.checkouts.updated`, `.refunds.updated`, `.payouts.updated`, `.account-checks.updated`, `.settlements.created`, `.payment-answers.created` | See Payments | See Payments |
 | `integrations.push-tokens.expired` | A push service no longer knows a device | `device`, `reason`; `source` is `marketing.push-devices:<id>` |
 
 Templates are read every 6 hours, when Meta says one changed, and on **Read templates now**. Communications can send a new one for

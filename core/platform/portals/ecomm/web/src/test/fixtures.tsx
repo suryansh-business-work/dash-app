@@ -5,7 +5,7 @@ import { act, fireEvent, screen, within } from '@testing-library/react';
 import { useLocation } from 'react-router-dom';
 import type { ReactElement } from 'react';
 import portal from '../../../portal.json';
-import type { Customer, Dashboard, Level, Order, OrderLine, Parcel, Product, Quote, Return, Settings, Variant } from '../api.ts';
+import type { Customer, Dashboard, Level, Order, OrderLine, Parcel, Product, Quote, Return, Settings, Try, Variant } from '../api.ts';
 
 // Whole forms are filled in here, and a busy machine (CI, many workspaces at once) needs longer than five seconds for one.
 vi.setConfig({ testTimeout: 30_000 });
@@ -71,7 +71,7 @@ export const order = ({ values, actions, version = 3, ...change }: OrderChange =
   lines: [line()], delivery: home, billing: null, discountKind: 'amount', discountValue: 10, shippingRate: null, coupon: null, fromShopPage: false, fee: 0, shippingName: '', shippingTax: 0, pricesIncludeTax: true,
   taxes: [{ name: 'GST 5', rate: 5, taxable: 180.95, tax: 9.05 }], pointsUsed: 0, pointsWorth: 0, pointsEarned: 0, subtotal: 200, discount: 10, shipping: 0, tax: 9.05,
   roundOff: { minus: false, amount: 0 }, total: 190, creditUsed: 0, credit: 0, creditOn: true, test: false, subscription: null, events: [{ at: '2026-12-01T10:00:00Z', kind: 'placed', text: 'Order placed', note: '', by: 'asha@acme.com' }],
-  actions: { ...NO_ACTIONS, ...actions }, refundable: 0, refundableMoney: change.refundable ?? 0, payments: [], returns: [],
+  actions: { ...NO_ACTIONS, ...actions }, refundable: 0, refundableMoney: change.refundable ?? 0, online: [], toOriginal: 0, refunding: 0, waitsUntil: null, payments: [], returns: [],
   shop: { shopName: 'Acme Shop', legalName: '', taxNumber: '', address: '', email: '', phone: '', website: '', invoiceNote: '' }, parcel: parcel({ on: false }), otherParcels: [], ...change,
 });
 export const quote = (change: Partial<Quote> = {}): Quote => ({
@@ -80,11 +80,17 @@ export const quote = (change: Partial<Quote> = {}): Quote => ({
 
 export const payment = (values: PortalRecord['values'] = {}) => record({ kind: 'payment', method: 'cash', amount: 190, reference: '', ...values }, { id: `pay-${String(values.kind ?? 'payment')}` });
 
+export const tried = (change: Partial<Try> = {}): Try => ({
+  id: 't1', kind: 'payment', order: 'o1', orderNumber: 'ORD-1001', name: 'Asha Rao', email: 'asha@acme.com', amount: 190, currency: 'INR', status: 'paid', provider: 'stripe', payment: 'pay_1', refund: null,
+  method: 'card', error: '', back: 0, return: null, events: [{ at: '2026-12-01T10:00:00Z', kind: 'open', text: 'The shopper got the page', note: '', by: '' }],
+  createdAt: '2026-12-01T10:00:00Z', updatedAt: '2026-12-01T10:05:00Z', endsAt: '2026-12-01T11:00:00Z', canAsk: false, canRetry: false, ...change,
+});
+
 type ReturnChange = { values?: PortalRecord['values']; actions?: Partial<Return['actions']>; version?: number } & Partial<Omit<Return, 'record' | 'actions'>>;
 export const returned = ({ values, actions, version = 2, ...change }: ReturnChange = {}): Return => ({
   record: record({ number: 'RET-1001', status: 'requested', order: 'o1', orderNumber: 'ORD-1001', customerName: 'Asha Rao', email: 'asha@acme.com', reason: 'damaged', units: 2, refundAmount: 190, comments: 'A hole', items: '2 x Cotton shirt', ...values }, { id: 'r1', version }),
   lines: [{ product: 'p1', variant: 'v1', title: 'Cotton shirt (M)', sku: 'SKU-1', image: 'f1', quantity: 2, amount: 190, restocked: 0 }],
-  events: [], worth: 190, toCredit: false, parcel: { ...parcel({ on: false, number: 'RET-1001' }), from: null, warehouse: null }, actions: { approve: false, reject: false, receive: false, refund: false, close: false, ...actions }, ...change,
+  events: [], worth: 190, toCredit: false, toOriginal: false, parcel: { ...parcel({ on: false, number: 'RET-1001' }), from: null, warehouse: null }, actions: { approve: false, reject: false, receive: false, refund: false, close: false, ...actions }, ...change,
 });
 
 export const buyer = record({
@@ -122,7 +128,7 @@ export const settings = (change: Partial<Settings> = {}): Settings => ({
   pricesIncludeTax: true, shippingTax: 0, roundTotal: false, lowStockAt: 5, minOrder: 0, maxPerLine: 100, restockOnCancel: true, returnsOn: true, returnDays: 14, publishNeeds: ['photo', 'category'],
   loyaltyOn: false, spendPerPoint: 100, pointValue: 1, minPoints: 1, maxPointsPercent: 100,
   pageOn: false, tagline: '', announcement: '', whatsapp: '', socialLinks: [], codOn: true, codFee: 0, codMin: 0, codMax: 0, codBlocked: [], payLaterOn: false, payNote: '', holdDays: 0,
-  shoppersCancel: true, reviewsOn: true, stockAlertsOn: true, customerEmails: false, teamEmail: '', testOn: false, postcodesOnly: false, accountsOn: false, guestCheckout: true, creditOn: true, creditDays: 0,
+  shoppersCancel: true, reviewsOn: true, stockAlertsOn: true, customerEmails: false, teamEmail: '', onlineOn: false, onlineMinutes: 60, onlineRefunds: 'ask', codCode: '', phoneCountry: '', testOn: false, postcodesOnly: false, accountsOn: false, guestCheckout: true, creditOn: true, creditDays: 0,
   giftCardsOn: false, giftAmounts: [500, 1000], giftMin: 100, giftMax: 10000, giftDays: 365, giftMost: 5,
   referralsOn: false, referralReward: 'credit', referralAmount: 100, referralCoupon: '', referralFriendCoupon: '', referralMinOrder: 0, referralMessage: '',
   cartsOn: false, cartHours: 4, cartAgainHours: 24, cartMost: 1, cartCoupon: '', cartNudgeOn: false, cartNudgeMinutes: 10, cartNudgeSeconds: 8,

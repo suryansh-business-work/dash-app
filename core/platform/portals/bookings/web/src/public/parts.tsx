@@ -6,7 +6,7 @@ import Button from '@mui/material/Button';
 import Link from '@mui/material/Link';
 import Stack from '@mui/material/Stack';
 import Typography from '@mui/material/Typography';
-import { useEffect, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useState, type ReactNode } from 'react';
 import { useVisit, type Place, type Policy } from './page.ts';
 
 /** Text written by the business, with its line breaks. */
@@ -52,6 +52,25 @@ export const Rules = ({ policy }: Readonly<{ policy: Policy }>) => (
     <Words>{policy.text}</Words>
   </div>
 );
+
+/**
+ * Text that has to be read to its end, in a box that scrolls when it is long. The box can be scrolled with the keys; the button after the last line
+ * does the same for whoever listens to it.
+ */
+export function ReadAll({ label, read, onRead, children }: Readonly<{ label: string; read: boolean; onRead: () => void; children: ReactNode }>) {
+  const look = (box: HTMLElement) => { if (!read && box.scrollTop + box.clientHeight >= box.scrollHeight - 8) onRead(); };
+  // Short text is in sight at once.
+  const start = useCallback((box: HTMLElement | null) => { if (box) look(box); }, []);
+  return (
+    <Box
+      ref={start} role="region" aria-label={label} tabIndex={0} onScroll={(e) => look(e.currentTarget)}
+      sx={{ position: 'relative', maxHeight: 280, overflowY: 'auto', p: 2, border: 1, borderColor: 'divider', borderRadius: 'var(--corner)' }}
+    >
+      {children}
+      {!read && <Button color="inherit" variant="outlined" sx={{ mt: 2, minHeight: 44 }} onClick={(e) => { e.currentTarget.parentElement!.focus(); onRead(); }}>I have read it to the end</Button>}
+    </Box>
+  );
+}
 
 /** A field no person sees. Who fills it in is a robot. */
 export const Trap = () => (

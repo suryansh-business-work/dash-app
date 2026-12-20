@@ -138,6 +138,35 @@ describe('Ticket page', () => {
     expect(api.to(`POST ${API}/tickets/t1/reopen`)[0]?.body).toEqual({ reason: 'Charged again' });
   });
 
+  it('asks an owner for a yes, takes it back and shows the answer', async () => {
+    const PATH = `${API}/tickets/t1/approval`;
+    const asked = { approvalFor: 'Refund the second payment' };
+    const api = mockApi({
+      [`GET ${API}/tickets/t1`]: ticketAnswer(),
+      [`POST ${PATH}`]: ticketAnswer({}, { ...asked, approval: 'pending' }),
+      [`DELETE ${PATH}`]: ticketAnswer({}, { ...asked, approval: 'withdrawn' }),
+    });
+    detail();
+    const open = async (button: string) => {
+      await userEvent.click(await screen.findByRole('button', { name: button }));
+      return within(screen.getByRole('dialog', { name: 'Ask for a yes' }));
+    };
+    const dialog = await open('Ask for a yes');
+    await userEvent.click(dialog.getByRole('button', { name: 'Ask' }));
+    expect(await dialog.findByText('Say what should be allowed')).toBeInTheDocument();
+    expect(dialog.getByText('Say why')).toBeInTheDocument();
+    fireEvent.change(dialog.getByLabelText('What should be allowed'), { target: { value: asked.approvalFor } });
+    fireEvent.change(dialog.getByLabelText('Why'), { target: { value: 'Charged twice' } });
+    await userEvent.click(dialog.getByRole('button', { name: 'Ask' }));
+    expect(await screen.findByText(asked.approvalFor)).toBeInTheDocument();
+    expect(api.to(`POST ${PATH}`)[0]?.body).toEqual({ kind: 'refund', what: asked.approvalFor, why: 'Charged twice' });
+    expect(screen.getByText('Pending')).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: 'Take it back' }));
+    expect(await screen.findByText('Withdrawn')).toBeInTheDocument();
+    await userEvent.click((await open('Ask again')).getByRole('button', { name: 'Cancel' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+  });
+
   it('says when the reopen window has passed', async () => {
     mockApi({ [`GET ${API}/tickets/t1`]: ticketAnswer({ reopen: { days: 3, deadline: '2026-12-01T18:30:00Z', expired: true } }, { status: 'closed', rating: 5 }) });
     detail();

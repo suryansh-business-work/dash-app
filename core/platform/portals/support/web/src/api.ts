@@ -116,6 +116,10 @@ export const rateTicket = (org: string, ticket: string, body: { rating: number; 
 /** Says which payment, refund or order a ticket is about; '' takes it off. */
 export const linkPayment = (org: string, ticket: string, reference: string) =>
   request<TicketDetail>(`${ticketPath(org, ticket)}/payment`, { method: 'PUT', body: { reference } });
+/** Asks owners and admins for a yes, or takes the question back. */
+export const askApproval = (org: string, ticket: string, body: { what: string; why: string; kind: string }) =>
+  request<TicketDetail>(`${ticketPath(org, ticket)}/approval`, { method: 'POST', body });
+export const takeBackApproval = (org: string, ticket: string) => request<TicketDetail>(`${ticketPath(org, ticket)}/approval`, { method: 'DELETE' });
 export const ratingLink = (org: string, ticket: string) =>
   request<{ url: string }>(`${ticketPath(org, ticket)}/rating-link`, { method: 'POST', body: {} });
 /** Emails a transcript (`path` is the ticket's or the chat's); the address it went to. */
@@ -310,6 +314,12 @@ export type AlertResult = { status: string | null; error: string | null; at: str
 export const alertResultsPath = (org: string) => `${supportApi(org)}/alert-rules/results`;
 export const testAlert = (org: string, rule: string) =>
   request<{ message: PortalRecord }>(`${supportApi(org)}/alert-rules/${id(rule)}/test`, { method: 'POST', body: {} });
+
+// ---- playbook ----
+
+export type PlaybookAnswer = { known: boolean; answer: string; sources: Array<{ id: string; question: string }> };
+export const askPlaybook = (org: string, question: string) =>
+  request<PlaybookAnswer>(`${supportApi(org)}/playbook/ask`, { method: 'POST', body: { question } });
 
 // ---- values ----
 

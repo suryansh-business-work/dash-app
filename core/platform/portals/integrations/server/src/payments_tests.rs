@@ -913,3 +913,248 @@ async fn an_agent_asks_a_gateway_and_reads_settlements() {
     );
     h.drop().await;
 }
+
+const PAGES: &str = "integrations.checkouts.updated";
+
+/// A page to be paid on, as a shop asks for it.
+fn page(portal: &str, id: &str) -> Envelope {
+    let back = format!("{}/p/demo/pay", portal_engine::config::portal_url("ecomm"));
+    let v = json!({ "kind": "checkout", "amount": 50_000, "title": "Order A-1", "name": "Asha", "email": "asha@x.com",
+        "phone": "+919876543210", "returnUrl": back, "expiresAt": "2099-01-01T00:00:00Z", "reference": "A-1" });
+    request(portal, id, v)
+}
+
+fn link(status: &str, payments: Value) -> Value {
+    json!({ "id": "plink_1", "status": status, "amount": 50_000, "currency": "INR", "short_url": "https://rzp.io/i/1",
+        "expire_by": 4_070_908_800_i64, "payments": payments })
+}
+
+async fn the_claim(h: &Harness) -> Document {
+    let all = h.records.db.collection::<Document>("_money_requests");
+    let one = doc! { "kind": "checkout" };
+    all.find_one(one).await.unwrap().unwrap()
+}
+
+#[tokio::test]
+async fn a_page_is_opened_once_and_who_paid_is_told_with_its_request() {
+    let (h, ext, seen, replies) = gateways(vec![
+        ("/v1/payment_links", ok(link("created", json!([])))),
+        ("/v1/payment_links/plink_1", ok(link("created", json!([])))),
+        (
+            "/v1/payments/pay_1",
+            ok(json!({ "id": "pay_1", "status": "captured", "amount": 50_000, "currency": "INR", "method": "card" })),
+        ),
+        (
+            "/v1/payments/pay_1/refund",
+            ok(json!({ "id": "rfnd_1", "payment_id": "pay_1", "amount": 2000, "currency": "INR", "status": "processed" })),
+        ),
+    ])
+    .await;
+    let id = connected(&h, "razorpay").await;
+    let path = address(&h, &id).await;
+    let back = |id: &str, payment: &str, portal: &str| {
+        let v = json!({ "kind": "refund", "paymentId": payment, "amount": 2000 });
+        request(portal, id, v)
+    };
+    h.send(page("ecomm", "t1")).await;
+    let first = until(&h, PAGES, 1).await;
+    assert_eq!(
+        (&first[0]["status"], &first[0]["url"]),
+        (&json!("open"), &json!("https://rzp.io/i/1")),
+        "{first:?}"
+    );
+    assert!(first[0]["expiresAt"].as_str().unwrap().starts_with("2099"));
+    let made = asked(&seen, "POST", "/v1/payment_links");
+    let body: Value = serde_json::from_str(&made[0].body).unwrap();
+    assert_eq!(
+        (
+            &body["amount"],
+            &body["notes"]["reference"],
+            &body["accept_partial"]
+        ),
+        (&json!(50_000), &json!("A-1"), &json!(false))
+    );
+    let claim = the_claim(&h).await;
+    assert_eq!(body["reference_id"], claim.get_str("_id").unwrap());
+    assert!(
+        claim.get_str("page").is_err(),
+        "who pays is not kept: {claim:?}"
+    );
+    // Nothing was paid there yet, so a shop has nothing to give back.
+    h.send(back("b0", "pay_1", "ecomm")).await;
+
+    // Asked again the gateway is asked how it stands; there is one page.
+    h.send(page("ecomm", "t1")).await;
+    assert_eq!(until(&h, PAGES, 2).await[1]["status"], "open");
+    assert_eq!(asked(&seen, "POST", "/v1/payment_links").len(), 1);
+
+    // Paid, and no post came: the schedule finds out.
+    let paid = link(
+        "paid",
+        json!([{ "payment_id": "pay_1", "status": "captured" }]),
+    );
+    answer(&replies, "/v1/payment_links/plink_1", ok(paid));
+    due(&h, 1).await;
+    payments::sweep(&ext, &h.records).await.unwrap();
+    let news = sent(&h, PAID).await;
+    assert_eq!(news.len(), 1);
+    assert_eq!(news[0]["data"]["source"], "ecomm.payment-requests:t1");
+    let v = &news[0]["data"]["values"];
+    assert_eq!(
+        (&v["status"], &v["reference"], &v["amount"]),
+        (&json!("captured"), &json!("A-1"), &json!(50_000))
+    );
+    assert_eq!(the_claim(&h).await.get_str("status").unwrap(), "paid");
+    // The post that comes late tells nothing new of it.
+    due(&h, 1).await;
+    payments::sweep(&ext, &h.records).await.unwrap();
+    assert_eq!(told(&h, PAID).await.len(), 1);
+    let body = json!({ "event": "payment_link.paid", "created_at": seconds(60), "payload": {
+        "payment_link": { "entity": link("paid", json!([])) },
+        "payment": { "entity": { "id": "pay_1", "status": "captured", "amount": 50_000, "currency": "INR" } } } });
+    assert_eq!(razorpay(&h, &path, "late", &body).await, StatusCode::OK);
+    assert_eq!(told(&h, PAID).await.len(), 1);
+
+    // Now the shop may give back, only what was paid on its own page; another portal may not.
+    h.send(back("b1", "pay_2", "ecomm")).await;
+    h.send(back("b2", "pay_1", "bookings")).await;
+    h.send(back("b3", "pay_1", "ecomm")).await;
+    let all = until(&h, REFUNDED, 1).await;
+    assert_eq!((all.len(), &all[0]["status"]), (1, &json!("refunded")));
+    assert_eq!(asked(&seen, "POST", "/v1/payments/pay_1/refund").len(), 1);
+    assert_eq!(all[0]["reference"], "b3");
+    h.drop().await;
+}
+
+#[tokio::test]
+async fn a_page_is_closed_unless_it_was_paid() {
+    let one = |id: &str, status: &str, paid: &str| {
+        json!({ "id": id, "status": status, "payment_status": paid, "payment_intent": "pi_1", "amount_total": 50_000,
+            "currency": "inr", "url": "https://checkout.stripe.com/1", "expires_at": 4_070_908_800_i64 })
+    };
+    let session = |status: &str, paid: &str| one("cs_1", status, paid);
+    let (h, ext, seen, replies) = gateways(vec![
+        ("/v1/checkout/sessions", ok(session("open", "unpaid"))),
+        (
+            "/v1/checkout/sessions/cs_2",
+            ok(one("cs_2", "open", "unpaid")),
+        ),
+        ("/v1/checkout/sessions/cs_1", ok(session("open", "unpaid"))),
+        (
+            "/v1/checkout/sessions/cs_2/expire",
+            ok(one("cs_2", "expired", "unpaid")),
+        ),
+        (
+            "/v1/checkout/sessions/cs_1/expire",
+            ok(session("expired", "unpaid")),
+        ),
+        (
+            "/v1/payment_intents/pi_1",
+            ok(json!({ "id": "pi_1", "status": "succeeded", "amount": 50_000, "amount_received": 50_000, "currency": "inr" })),
+        ),
+    ])
+    .await;
+    connected(&h, "stripe").await;
+    let end = |id: &str| request("ecomm", id, json!({ "kind": "checkout-end" }));
+    h.send(page("ecomm", "t1")).await;
+    until(&h, PAGES, 1).await;
+    let body = &asked(&seen, "POST", "/v1/checkout/sessions")[0].body;
+    assert!(
+        body.contains("unit_amount%5D=50000") && body.contains("mode=payment"),
+        "{body}"
+    );
+    h.send(end("t1")).await;
+    assert_eq!(until(&h, PAGES, 2).await[1]["status"], "expired");
+    h.send(end("t1")).await;
+    h.send(end("nobody")).await;
+
+    // Paid in the moment it is closed: the payment is told, not the end.
+    let next = ok(one("cs_2", "open", "unpaid"));
+    answer(&replies, "/v1/checkout/sessions", next);
+    h.send(page("ecomm", "t2")).await;
+    until(&h, PAGES, 3).await;
+    let no = (
+        400,
+        json!({ "error": { "message": "This session is complete." } }),
+        vec![],
+    );
+    answer(&replies, "/v1/checkout/sessions/cs_2/expire", no);
+    answer(
+        &replies,
+        "/v1/checkout/sessions/cs_2",
+        ok(one("cs_2", "complete", "paid")),
+    );
+    h.send(end("t2")).await;
+    let news = until(&h, PAID, 1).await;
+    assert_eq!(news[0]["status"], "captured");
+    assert_eq!(told(&h, PAGES).await.len(), 3);
+
+    // A page is not opened for an address elsewhere, nor without a gateway.
+    let mut away = page("ecomm", "t3");
+    away.data["values"]["returnUrl"] = json!("https://evil.example/p");
+    h.send(away).await;
+    let v = until(&h, PAGES, 4).await;
+    assert_eq!(
+        (&v[3]["status"], &v[3]["sent"]),
+        (&json!("failed"), &json!(false))
+    );
+
+    // Closed while the gateway is still opening it: the wish is kept, and the page closed once it is there.
+    answer(
+        &replies,
+        "/v1/checkout/sessions/cs_2/expire",
+        ok(one("cs_2", "expired", "unpaid")),
+    );
+    h.send(page("ecomm", "t4")).await;
+    until(&h, PAGES, 5).await;
+    let all = h.records.db.collection::<Document>("_money_requests");
+    let by = doc! { "requestId": "t4" };
+    let opening = doc! { "$unset": { "status": "", "providerId": "" } };
+    all.update_one(by.clone(), opening).await.unwrap();
+    let wish = end("t4");
+    payments::on_request(&ext, &h.records, &wish).await.unwrap();
+    assert_eq!(told(&h, PAGES).await.len(), 5);
+    let there = doc! { "$set": { "status": "open", "providerId": "cs_2", "nextAt": DateTime::from_millis(0) } };
+    all.update_one(by, there).await.unwrap();
+    payments::sweep(&ext, &h.records).await.unwrap();
+    let v = told(&h, PAGES).await;
+    assert_eq!((v.len(), &v[5]["status"]), (6, &json!("expired")));
+
+    // The same when the wish comes before the request went out.
+    let keep = all.find_one(doc! { "requestId": "t1" }).await.unwrap();
+    let mut new = keep.unwrap();
+    let back = format!("{}/p/demo/pay", portal_engine::config::portal_url("ecomm"));
+    new.extend(doc! { "_id": "t5", "requestId": "t5", "source": "t5", "state": "new", "closeAt": DateTime::from_millis(0),
+        "createdAt": DateTime::now(), "nextAt": DateTime::from_millis(0),
+        "page": json!({ "title": "Order", "name": "Asha", "email": "", "phone": "", "back": back, "until": 0 }).to_string() });
+    for gone in ["status", "providerId", "url"] {
+        new.remove(gone);
+    }
+    all.insert_one(new).await.unwrap();
+    payments::sweep(&ext, &h.records).await.unwrap();
+    let v = told(&h, PAGES).await;
+    let last: Vec<_> = v[6..].iter().map(|v| v["status"].clone()).collect();
+    assert_eq!(last, ["open", "expired"]);
+    let closed = asked(&seen, "POST", "/v1/checkout/sessions/cs_1/expire");
+    assert_eq!(closed.len(), 1, "two wishes close it once");
+
+    // One that did not go out yet never does, and that is told.
+    let mut new = all.find_one(doc! { "_id": "t5" }).await.unwrap().unwrap();
+    let id = all
+        .find_one(doc! { "requestId": "t4" })
+        .await
+        .unwrap()
+        .unwrap();
+    new.extend(doc! { "_id": id.get_str("_id").unwrap(), "requestId": "t4", "source": id.get_str("source").unwrap(), "state": "new" });
+    for gone in ["status", "providerId", "url", "closeAt"] {
+        new.remove(gone);
+    }
+    all.replace_one(doc! { "requestId": "t4" }, new)
+        .await
+        .unwrap();
+    let before = asked(&seen, "POST", "/v1/checkout/sessions").len();
+    h.send(end("t4")).await;
+    assert_eq!(until(&h, PAGES, 9).await[8]["status"], "ended");
+    assert_eq!(asked(&seen, "POST", "/v1/checkout/sessions").len(), before);
+    h.drop().await;
+}

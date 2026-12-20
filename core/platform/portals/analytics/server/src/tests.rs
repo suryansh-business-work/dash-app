@@ -26,6 +26,7 @@ mod places;
 mod plan;
 mod saved;
 mod team;
+mod technical;
 mod visitors;
 
 const DEFINITION: &str = include_str!("../../portal.json");

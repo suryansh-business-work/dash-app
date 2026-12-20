@@ -1,0 +1,254 @@
+//! A yes for a ticket, the playbook, and alerts about surveys.
+
+use crate::tests::{ORG, World, world_with};
+use axum::http::{Method, StatusCode};
+use mongodb::bson::{Document, doc};
+use portal_engine::events::Envelope;
+use serde_json::{Value, json};
+
+const WRONG: StatusCode = StatusCode::UNPROCESSABLE_ENTITY;
+
+impl World {
+    /// All that the last event of a kind says.
+    async fn news(&self, kind: &str) -> Value {
+        let outbox = self.h.records.db.collection::<Document>("_outbox");
+        let last = outbox
+            .find_one(doc! { "routingKey": kind })
+            .sort(doc! { "createdAt": -1, "_id": -1 });
+        let last = last.await.unwrap().expect("an event");
+        let e: Value = serde_json::from_str(last.get_str("body").unwrap()).unwrap();
+        e["data"].clone()
+    }
+
+    async fn hear(&self, kind: &str, org: &str, data: Value) {
+        let from = kind.split('.').next().unwrap();
+        self.h
+            .send(Envelope::new(kind, from, org, "", 0, data))
+            .await;
+    }
+
+    async fn decide(&self, org: &str, source: &Value, status: &str) {
+        let values = json!({ "status": status, "reviewedBy": "owner@acme.com", "reviewNotes": "Only this once" });
+        let data = json!({ "id": "a1", "values": values, "source": source });
+        self.hear("admin.approvals.updated", org, data).await;
+    }
+
+    async fn said(&self, id: &str) -> (Value, Vec<String>) {
+        let (_, v) = self.get(&format!("/tickets/{id}")).await;
+        let lines = v["replies"].as_array().unwrap().iter();
+        let lines = lines.map(|r| r["values"]["body"].as_str().unwrap().to_owned());
+        (v["ticket"]["values"]["approval"].clone(), lines.collect())
+    }
+}
+
+fn source(asked: &Value) -> Value {
+    json!(format!("support:{}", asked["ref"].as_str().unwrap()))
+}
+
+#[tokio::test]
+async fn a_ticket_gets_its_yes_from_admin() {
+    let w = world_with(true).await;
+    let id = w.ticket(json!({})).await;
+    let path = format!("/tickets/{id}/approval");
+    let ask = json!({ "what": "Give 20 back", "why": "We charged twice", "kind": "refund" });
+    let (s, v) = w
+        .post(
+            &path,
+            json!({ "what": " ", "why": "x".repeat(2001), "kind": "gift" }),
+        )
+        .await;
+    assert_eq!(s, WRONG);
+    for key in ["what", "why", "kind"] {
+        assert!(v["fields"][key].is_string(), "{key} {v}");
+    }
+    let (s, _) = w.call(&w.agent, Method::DELETE, &path, None).await;
+    assert_eq!(s, WRONG, "nothing to take back");
+    let (s, v) = w.post(&path, ask.clone()).await;
+    assert_eq!(s, StatusCode::OK, "{v}");
+    assert_eq!(v["ticket"]["values"]["approval"], "pending");
+    assert_eq!(w.post(&path, ask).await.0, WRONG, "one at a time");
+    let asked = w.news("support.approval-requests.asked").await;
+    assert_eq!(asked["requestedBy"], "agent@acme.com");
+    assert_eq!(asked["type"], "refund");
+    assert_eq!(asked["link"], format!("/o/{ORG}/tickets?ticket={id}"));
+    assert!(asked["title"].as_str().unwrap().contains("Give 20 back"));
+
+    let mine = source(&asked);
+    for (org, source, status) in [
+        (ORG, &json!("hr:1"), "approved"),
+        (ORG, &json!(null), "approved"),
+        (ORG, &json!("support:nobody"), "approved"),
+        ("other", &mine, "approved"),
+        (ORG, &mine, "pending"),
+    ] {
+        w.decide(org, source, status).await;
+        assert_eq!(w.said(&id).await.0, "pending");
+    }
+    w.decide(ORG, &mine, "approved").await;
+    w.decide(ORG, &mine, "denied").await;
+    let (state, lines) = w.said(&id).await;
+    assert_eq!(state, "approved", "the first answer counts");
+    let last = lines.last().unwrap();
+    assert_eq!(
+        last,
+        "Approved by owner@acme.com: Give 20 back. Only this once"
+    );
+    w.h.drop().await;
+}
+
+#[tokio::test]
+async fn a_request_goes_with_its_ticket() {
+    let w = world_with(true).await;
+    let id = w.ticket(json!({})).await;
+    let path = format!("/tickets/{id}/approval");
+    let ask = json!({ "what": "Free month", "why": "Long wait", "kind": "other" });
+    w.call(
+        &w.agent,
+        Method::PUT,
+        &format!("/tickets/{id}/payment"),
+        Some(json!({ "reference": "PAY-1" })),
+    )
+    .await;
+    w.post(&path, ask.clone()).await;
+    let asked = w.news("support.approval-requests.asked").await;
+    assert!(asked["details"].as_str().unwrap().contains("PAY-1"));
+    let (s, v) = w.call(&w.agent, Method::DELETE, &path, None).await;
+    assert_eq!(s, StatusCode::OK, "{v}");
+    let closed = w.news("support.approval-requests.closed").await;
+    assert_eq!(closed["ref"], asked["ref"]);
+
+    // A no without a word of who and why still says no.
+    w.post(&path, ask.clone()).await;
+    let asked = w.news("support.approval-requests.asked").await;
+    let data = json!({ "values": { "status": "denied" }, "source": source(&asked) });
+    w.hear("admin.approvals.updated", ORG, data).await;
+    let (state, lines) = w.said(&id).await;
+    assert_eq!(state, "denied");
+    assert_eq!(lines.last().unwrap(), "Denied by Admin: Free month.");
+
+    // A resolved ticket needs no answer.
+    w.post(&path, ask).await;
+    let asked = w.news("support.approval-requests.asked").await;
+    w.post(
+        &format!("/tickets/{id}/status"),
+        json!({ "status": "resolved" }),
+    )
+    .await;
+    let closed = w.news("support.approval-requests.closed").await;
+    assert_eq!(closed["ref"], asked["ref"]);
+    assert_eq!(w.said(&id).await.0, "withdrawn");
+
+    let mut mcp = w.h.mcp().await;
+    let id = w.ticket(json!({})).await;
+    let mut args = json!({ "org": ORG, "reason": "Asked by the team", "ticket": id, "what": "A gift", "why": "Loyal", "kind": "expense" });
+    let v = mcp
+        .call("support_ask_approval", args.clone())
+        .await
+        .unwrap();
+    assert_eq!(v["ticket"]["values"]["approval"], "pending");
+    for k in ["what", "why", "kind"] {
+        args.as_object_mut().unwrap().remove(k);
+    }
+    let v = mcp.call("support_withdraw_approval", args).await.unwrap();
+    assert_eq!(v["ticket"]["values"]["approval"], "withdrawn");
+    w.h.drop().await;
+}
+
+#[tokio::test]
+async fn the_playbook_answers_the_team_and_says_when_it_cannot() {
+    let w = world_with(true).await;
+    let entry = async |question: &str, answer: &str, more: Value| {
+        let mut v = json!({ "question": question, "answer": answer, "category": "pricing" });
+        let more = more.as_object().unwrap().clone();
+        v.as_object_mut().unwrap().extend(more);
+        w.seed("playbook", v).await
+    };
+    let price = entry(
+        "What does it cost?",
+        "Nothing for the first month.",
+        json!({ "tags": ["price", "fee"] }),
+    )
+    .await;
+    entry("Old price", "Ten a month.", json!({ "active": false })).await;
+    let ask = |q: &str| w.post("/playbook/ask", json!({ "question": q }));
+    for bad in [String::new(), "x".repeat(501)] {
+        assert_eq!(ask(&bad).await.0, WRONG);
+    }
+    let unknown = json!({ "known": false, "answer": crate::playbook::UNKNOWN, "sources": [] });
+    // Nothing fits: nobody asks AI.
+    assert_eq!(ask("Where are you from?").await.1, unknown);
+
+    let good =
+        json!({ "known": true, "answer": " The first month is free. ", "sources": [1, 1, 9, 0] })
+            .to_string();
+    let ((s, v), _) = tokio::join!(ask("Which fee is there?"), w.h.ai_reply(ORG, Ok(&good), 10));
+    assert_eq!(s, StatusCode::OK, "{v}");
+    assert_eq!(
+        v,
+        json!({ "known": true, "answer": "The first month is free.", "sources": [{ "id": price, "question": "What does it cost?" }] })
+    );
+    for made in [
+        json!({ "known": false, "answer": "Maybe", "sources": [1] }),
+        json!({ "known": true, "answer": "Made up", "sources": [] }),
+        json!({ "known": true, "answer": " ", "sources": [1] }),
+    ] {
+        let made = made.to_string();
+        let ((_, v), _) = tokio::join!(ask("the price"), w.h.ai_reply(ORG, Ok(&made), 10));
+        assert_eq!(v, unknown, "{made}");
+    }
+    let ((s, _), _) = tokio::join!(ask("the price"), w.h.ai_reply(ORG, Err("No credit"), 0));
+    assert!(!s.is_success());
+
+    // Only the team: nobody from outside.
+    let stranger = portal_engine::testing::sso("x@other.com", false);
+    let (s, _) = w
+        .call(
+            &stranger,
+            Method::POST,
+            "/playbook/ask",
+            Some(json!({ "question": "price" })),
+        )
+        .await;
+    assert!(s.is_client_error());
+    let mut mcp = w.h.mcp().await;
+    let v = mcp
+        .call(
+            "support_ask_playbook",
+            json!({ "org": ORG, "question": "Are you hiring?" }),
+        )
+        .await
+        .unwrap();
+    assert_eq!(v["known"], false);
+    w.h.drop().await;
+}
+
+#[tokio::test]
+async fn a_survey_answer_reaches_the_channel_and_the_log() {
+    let w = world_with(true).await;
+    let rule = |to: &str, on: bool| json!({ "name": to, "event": "survey-answered", "channel": "slack", "destination": to, "active": on });
+    w.seed("alert-rules", rule("#answers", true)).await;
+    w.seed("alert-rules", rule("#quiet", false)).await;
+    let mail = |kind: &str| json!({ "id": "m1", "values": { "kind": kind, "survey": "How was it?", "email": "asha@example.com", "body": "<p>Secret words</p>" } });
+    w.hear("crm.survey-mails.created", ORG, mail("code")).await;
+    assert!(w.all("outbox").await.is_empty(), "a code is no answer");
+    w.hear("crm.survey-mails.created", ORG, mail("copy")).await;
+    let log = w.all("outbox").await;
+    assert_eq!(log.len(), 1);
+    let v = &log[0]["values"];
+    assert_eq!(
+        (&v["to"], &v["event"], &v["subject"]),
+        (
+            &json!("#answers"),
+            &json!("survey-answered"),
+            &json!("Survey answered: How was it?")
+        )
+    );
+    let body = v["body"].as_str().unwrap();
+    assert!(body.contains("asha@example.com") && !body.contains("Secret words"));
+    // Slack says no: the log keeps why.
+    let data = json!({ "id": "s1", "source": format!("support.outbox:{}", log[0]["id"].as_str().unwrap()), "values": { "status": "failed", "error": "channel_not_found" } });
+    w.hear("communications.slack-messages.updated", ORG, data)
+        .await;
+    assert_eq!(w.all("outbox").await[0]["values"]["status"], "failed");
+    w.h.drop().await;
+}

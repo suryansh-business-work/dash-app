@@ -7,7 +7,7 @@ use crate::orders::{Detail, Event};
 use crate::parcels::Kept;
 use crate::settings::Settings;
 use crate::tx::{Stored, Tx};
-use crate::util::{Values, opt, s};
+use crate::util::{Values, now_ms, opt, plural, s};
 use mongodb::bson::{Document, doc};
 use portal_engine::config::portal_url;
 use portal_engine::error::ApiResult;
@@ -233,7 +233,7 @@ pub async fn order(
     }
     for e in news
         .iter()
-        .filter(|e| ["payment", "refund"].contains(&e.kind.as_str()))
+        .filter(|e| ["payment", "refund", "refunding"].contains(&e.kind.as_str()))
     {
         letter
             .lines
@@ -245,6 +245,72 @@ pub async fn order(
     }
     let to = to.to_owned();
     letter.send(tx, settings, &to).await
+}
+
+/// Tells the customer that the courier comes today.
+pub async fn arriving(
+    tx: &mut Tx<'_>,
+    settings: &Settings,
+    order: &Stored,
+    due: i64,
+) -> ApiResult<()> {
+    let v = order.values();
+    let Some(to) = opt(v, "email").filter(|_| settings.page.emails) else {
+        return Ok(());
+    };
+    let number = s(v, "number");
+    let mut lines = vec![String::from("The courier is on the way to you today.")];
+    if due > 0 {
+        let owed = money::shown(due, &tx.records.currency(tx.org));
+        lines.push(format!("Please have {owed} ready."));
+    }
+    let letter = Letter {
+        kind: "shipped",
+        subject: format!("Your order {number} arrives today"),
+        name: s(v, "customerName").to_owned(),
+        lines,
+        button: settings.page.on.then(|| {
+            let path = format!("/track?order={}", link_part(number));
+            ("See your order", page_url(tx.org, &path))
+        }),
+        order: Some(order.id().to_owned()),
+        ..Letter::default()
+    };
+    let to = to.to_owned();
+    letter.send(tx, settings, &to).await
+}
+
+/// Asks the customer to pay an order the shop placed for them.
+pub async fn to_pay(
+    tx: &mut Tx<'_>,
+    settings: &Settings,
+    order: &Stored,
+    d: &Detail,
+) -> ApiResult<()> {
+    let v = order.values();
+    let (number, currency) = (s(v, "number"), tx.records.currency(tx.org));
+    let path = format!("/track?order={}", link_part(number));
+    let days = d.pay_until.map_or(0, |at| (at - now_ms()) / 86_400_000 + 1);
+    let letter = Letter {
+        kind: "subscription",
+        subject: format!("Your order {number} waits for your payment"),
+        name: s(v, "customerName").to_owned(),
+        lines: vec![
+            format!(
+                "It is time for your subscription. Please pay {} online.",
+                money::shown(d.due(false), &currency)
+            ),
+            format!(
+                "We keep the products for you for {}.",
+                plural(days, "day", "days")
+            ),
+        ],
+        rows: items(d, &currency),
+        button: Some(("Pay now", page_url(tx.org, &path))),
+        order: Some(order.id().to_owned()),
+        ..Letter::default()
+    };
+    letter.send(tx, settings, s(v, "email")).await
 }
 
 /// A number in an address: prefixes may hold a `/`.

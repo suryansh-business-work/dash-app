@@ -22,7 +22,7 @@ const view = (values: object, posts: unknown[], more: object = {}) => ({
 });
 const open = (answer: unknown, routes: Record<string, unknown> = {}, session = owner, path = '/o/acme/campaigns?campaign=c1') => {
   const api = mockApi({
-    [`GET ${C}/detail`]: { campaign: campaign(), counts: {}, leftOut: [], failures: [], links: [], devices: [], machineOpens: 0, quietNow: false },
+    [`GET ${C}/detail`]: { campaign: campaign(), counts: {}, leftOut: [], failures: [], links: [], buttons: [], devices: [], machineOpens: 0, quietNow: false },
     [`GET ${W}`]: answer, [`GET ${API}/planner`]: planner, [`GET ${API}/m/campaigns`]: { items: [campaign()] }, [`GET ${API}/planner/times`]: { times: [] }, ...routes,
   });
   renderPage(<Campaigns title="Campaigns" />, { definition, session, path });

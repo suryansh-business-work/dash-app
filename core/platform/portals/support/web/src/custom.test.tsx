@@ -12,6 +12,7 @@ import { LearningInsights } from './LearningInsights.tsx';
 import { Learnings } from './Learnings.tsx';
 import { LiveChat } from './LiveChat.tsx';
 import { MailAutomation } from './MailAutomation.tsx';
+import { Playbook } from './Playbook.tsx';
 import { Problems } from './Problems.tsx';
 import { Settings } from './Settings.tsx';
 import { SosAlerts } from './SosAlerts.tsx';
@@ -27,6 +28,7 @@ describe('custom sections', () => {
       'live-chat': LiveChat,
       problems: Problems,
       customers: Customers,
+      playbook: Playbook,
       'faq-submissions': FaqSubmissions,
       learnings: Learnings,
       'learning-insights': LearningInsights,
