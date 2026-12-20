@@ -88,7 +88,7 @@ export function Page({ title, description, actions, children }: Readonly<{ title
 }
 
 const TONES: Readonly<Record<string, Tone>> = {
-  pending: 'warn', confirmed: 'good', 'no-show': 'bad', cancelled: 'bad', published: 'good', completed: 'info', unpaid: 'warn', part: 'warn', paid: 'good', waiting: 'warn', offered: 'info',
+  pending: 'warn', confirmed: 'good', 'no-show': 'bad', cancelled: 'bad', published: 'good', completed: 'info', unpaid: 'warn', part: 'warn', paid: 'good', waiting: 'warn', offered: 'info', approved: 'good', denied: 'bad',
 };
 
 /** A record's choice (a status, a kind) as a coloured label, named as the organization names it. */

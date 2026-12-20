@@ -11,6 +11,7 @@ use crate::categories;
 use crate::email;
 use crate::email_reports;
 use crate::health;
+use crate::identity;
 use crate::live;
 use crate::locations;
 use crate::onboarding;
@@ -20,6 +21,7 @@ use crate::people_routes;
 use crate::plans;
 use crate::roles;
 use crate::settings;
+use crate::waitlist;
 use axum::extract::{Path, Query, State};
 use axum::http::{HeaderMap, StatusCode};
 use axum::routing::{get, post, put};
@@ -34,7 +36,7 @@ use serde_json::{Map, Value, json};
 use std::sync::Arc;
 use std::time::{SystemTime, UNIX_EPOCH};
 
-type Ext = Extension<Arc<Admin>>;
+pub type Ext = Extension<Arc<Admin>>;
 
 pub fn router(ext: Arc<Admin>) -> Router<AppState> {
     Router::new()
@@ -71,7 +73,9 @@ pub fn router(ext: Arc<Admin>) -> Router<AppState> {
         .merge(live::router())
         .merge(partners::router())
         .merge(onboarding::router())
+        .merge(identity::router())
         .merge(plans::router())
+        .merge(waitlist::router())
         .layer(Extension(ext))
 }
 

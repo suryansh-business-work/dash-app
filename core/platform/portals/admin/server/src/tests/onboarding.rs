@@ -73,6 +73,102 @@ fn settings() -> Value {
 }
 
 #[tokio::test]
+async fn todays_meetings_come_from_bookings() {
+    let w = world_with(true).await;
+    let now = mongodb::bson::DateTime::now().timestamp_millis();
+    let at = |ms: i64| portal_engine::values::stamp(mongodb::bson::DateTime::from_millis(now + ms));
+    let told = |org: &str, id: &str, kind: &str, n: u32, values: Value| {
+        let kind = format!("bookings.bookings.{kind}");
+        let data = json!({ "id": id, "values": values });
+        let mut ev = Envelope::new(&kind, "bookings", org, "system", 0, data);
+        ev.occurred_at = format!("2026-12-01T10:{n:02}:00.000Z");
+        w.h.send(ev)
+    };
+    let booked = |what: &str, starts: String, status: &str| json!({ "what": what, "name": "Asha", "startsAt": starts, "status": status });
+    for (org, id, v) in [
+        (ORG, "m1", booked("Onboarding call", at(0), "confirmed")),
+        (ORG, "m2", booked("Haircut", at(0), "confirmed")),
+        (ORG, "gone", booked("Onboarding call", at(0), "cancelled")),
+        (
+            ORG,
+            "far",
+            booked("Onboarding call", at(3 * 86_400_000), "confirmed"),
+        ),
+        (
+            ORG,
+            "bad",
+            booked("Onboarding call", "soon".into(), "confirmed"),
+        ),
+        (
+            "other",
+            "theirs",
+            booked("Onboarding call", at(0), "confirmed"),
+        ),
+    ] {
+        told(org, id, "created", 1, v).await;
+    }
+    let seen = async |tz: &str| {
+        let path = format!("/partner-cases/figures?tz={tz}");
+        w.call(&w.owner, Method::GET, &path, None).await
+    };
+    // The same moment is today in every time zone.
+    for tz in ["", "Asia/Kolkata", "America/Los_Angeles"] {
+        let (s, v) = seen(tz).await;
+        assert_eq!(
+            (s, &v["meetings"]["total"]),
+            (StatusCode::OK, &json!(2)),
+            "{v}"
+        );
+    }
+    assert_eq!(seen("Mars%20base").await.0, StatusCode::BAD_REQUEST);
+    // Moved to another day, then older news of it: it stays moved. Taken out of Bookings: it goes.
+    told(
+        ORG,
+        "m1",
+        "updated",
+        5,
+        booked("Onboarding call", at(3 * 86_400_000), "confirmed"),
+    )
+    .await;
+    told(
+        ORG,
+        "m1",
+        "updated",
+        2,
+        booked("Onboarding call", at(0), "confirmed"),
+    )
+    .await;
+    told(
+        ORG,
+        "far",
+        "updated",
+        5,
+        booked("Onboarding call", at(0), "pending"),
+    )
+    .await;
+    told(ORG, "m2", "deleted", 5, json!({})).await;
+    let (_, v) = seen("").await;
+    let want =
+        json!([{ "at": at(0), "what": "Onboarding call", "name": "Asha", "status": "pending" }]);
+    assert_eq!(
+        v["meetings"],
+        json!({ "total": 1, "left": 0, "items": want })
+    );
+    // The settings say which bookings count.
+    let mut s = settings();
+    for (word, total) in [(" onboarding ", 1), ("workshop", 0)] {
+        s["meetings"] = json!(word);
+        let (code, kept) = w
+            .call(&w.owner, Method::PUT, "/partner-settings", Some(s.clone()))
+            .await;
+        assert_eq!(code, StatusCode::OK, "{kept}");
+        s["version"] = kept["version"].clone();
+        assert_eq!(seen("").await.1["meetings"]["total"], total, "{word}");
+    }
+    w.h.drop().await;
+}
+
+#[tokio::test]
 async fn the_settings_are_checked_and_told_without_how_the_team_works() {
     let w = world_with(true).await;
     let (s, v) = w

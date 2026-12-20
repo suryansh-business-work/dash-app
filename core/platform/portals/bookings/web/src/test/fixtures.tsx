@@ -38,7 +38,7 @@ export const booking = (values: Record<string, unknown> = {}, change: Partial<Bo
     paid: 0, refunded: 0, refundDue: 0, email: 'ida@example.com', ...values,
   }),
   guests: [{ name: 'Ida Moe', code: 'AAAA2222BBBB3333', came: '' }, { name: '', code: 'CCCC2222DDDD3333', came: '' }], answers: [], policy: { name: 'Standard', lines: ['Free until 24 hours before.'] }, crew: ['Ben'], place: 'Main Street',
-  rule: '', waitPay: false, waitTeam: false, owed: 0, kept: 0, back: 0, accepted: '', log: [], payments: [], talk: [], ...change,
+  rule: '', waitPay: false, waitTeam: false, owed: 0, kept: 0, back: 0, accepted: '', log: [], payments: [], talk: [], link: '', ask: null, outcome: null, ...change,
 });
 
 export const plan = (change: Partial<Plan> = {}): Plan => ({

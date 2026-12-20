@@ -1,7 +1,7 @@
 //! Events on a fixed date: written by the team, opened for booking, filled, moved, cancelled, held. Who leads one and
 //! its room are taken for as long as it is open for booking, like any appointment.
 
-use crate::bookings::{self, Ask, By, Off, figure};
+use crate::bookings::{self, Ask, By, Edit, Off, figure};
 use crate::change;
 use crate::cx::{Cx, DAY, HOUR, MINUTE, Read, Rec, Tx, amount, bad, iso, now, taken, values};
 use crate::notices::{Letter, new_key, page};
@@ -234,7 +234,7 @@ pub async fn update(
     plan: &Plan,
 ) -> ApiResult<Rec> {
     let new = plan.values(setup)?;
-    let (rec, moved) = change!(cx, |tx| {
+    let (rec, moved, joins) = change!(cx, |tx| {
         tx.lock(&[guard(id)]).await?;
         let mut rec = tx.rec(MODULE, id).await?;
         if rec.version != version {
@@ -265,13 +265,26 @@ pub async fn update(
             offer(tx, setup, id).await?;
         }
         let moved = open && other(&["startsAt", "place"]);
-        Ok((tx.save(MODULE, &rec, Some(&detail)).await?, moved))
+        let joins = open && !moved && other(&["link"]);
+        let rec = tx.save(MODULE, &rec, Some(&detail)).await?;
+        Ok((rec, moved, joins))
     })?;
     if moved {
         let all = booked(cx, id).await?;
         let rec = &rec;
         each(all, |b| async move {
             bookings::follow(cx, setup, &b.id, rec).await
+        })
+        .await?;
+    }
+    if joins {
+        let new = Edit {
+            link: Some(rec.v.s("link").to_owned()),
+            ..Edit::default()
+        };
+        let new = &new;
+        each(booked(cx, id).await?, |b| async move {
+            bookings::edit(cx, setup, &b.id, new).await.map(|_| ())
         })
         .await?;
     }

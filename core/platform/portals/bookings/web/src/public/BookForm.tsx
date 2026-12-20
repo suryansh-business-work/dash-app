@@ -8,7 +8,7 @@ import type { Quote } from '../api.ts';
 import { Side } from '../common.tsx';
 import { Price, useQuote } from '../quote.tsx';
 import { useVisit, type Ask, type Mine, type Offer, type Policy } from './page.ts';
-import { Note, Rules, Trap, Words } from './parts.tsx';
+import { Note, ReadAll, Rules, Trap, Words } from './parts.tsx';
 
 export type Wanted = { service: string; start: string; with: string } | { event: string };
 export type KeptPlace = Offer & { key: string };
@@ -36,6 +36,7 @@ export function BookForm({ wanted, guests, asks, policy, payment, proof, waits =
   // However often one attempt is sent, it books once.
   const [attempt] = useState(() => crypto.randomUUID());
   const [place, setPlace] = useState(0);
+  const [read, setRead] = useState(false);
   const post = <T,>(path: string, body: object) => request<T>(`${api}/${path}`, { method: 'POST', body: { ...wanted, guests, ...body } });
   const form = useSchemaForm(detailsSchema(asks, waits), {
     defaultValues: { name: offer?.name ?? '', phone: offer?.phone ?? '', names: Array.from({ length: guests - 1 }, () => ''), answers: asks.map(() => ''), note: '', coupon: '', accepted: false, website2: '' },
@@ -70,11 +71,13 @@ export function BookForm({ wanted, guests, asks, policy, payment, proof, waits =
           {pays && <Typography variant="body2">{payment === 'before' ? 'It is yours once you have paid. How to pay comes next.' : 'You pay at your visit.'}</Typography>}
           <div>
             <Typography sx={{ fontWeight: 600, mb: 1 }}>Moving and cancelling</Typography>
-            <Rules policy={policy} />
-            <Words>{facts.terms}</Words>
+            <ReadAll label="Rules and terms" read={read} onRead={() => setRead(true)}>
+              <Rules policy={policy} />
+              <Words>{facts.terms}</Words>
+            </ReadAll>
             {facts.privacyUrl && <Link variant="body2" href={facts.privacyUrl} target="_blank" rel="noopener noreferrer">How we handle your data</Link>}
           </div>
-          <FormCheckbox name="accepted" label={facts.terms ? 'I accept these rules and terms' : 'I accept these rules'} />
+          <FormCheckbox name="accepted" label={facts.terms ? 'I accept these rules and terms' : 'I accept these rules'} disabled={!read} hint={read ? undefined : 'Read them to the end first.'} />
         </>
       )}
       <Trap />

@@ -654,7 +654,7 @@ async fn my_json(cx: Cx<'_>, setup: &Setup, b: &Booking) -> ApiResult<Value> {
         "refunded": amount(v.cents("refunded")), "refundDue": amount(v.cents("refundDue")), "payment": v.s("payment"),
         "owed": amount(b.owed()), "holdUntil": v.s("holdUntil"), "payNote": setup.settings.pay_note, "payLink": notices::pay_link(setup, b),
         "waitTeam": d.wait_team, "canCancel": open, "back": amount(back), "canMove": open && v.n("moves") < d.policy.moves,
-        "policy": policy_json(&d.policy), "prepare": d.prepare, "link": if sure { d.link.as_str() } else { "" },
+        "policy": policy_json(&d.policy), "prepare": d.prepare, "link": if sure { b.link() } else { "" },
         "cancelNote": v.s("cancelNote"), "talk": door::talk(cx, &b.rec.id).await?,
     }))
 }
@@ -739,7 +739,7 @@ own!(names, |cx, setup, b, c| {
         names: Some(c.names),
         ..bookings::Edit::default()
     };
-    bookings::edit(cx, &b.rec.id, &e).await
+    bookings::edit(cx, &setup, &b.rec.id, &e).await
 });
 
 /// The tickets of a booking that is sure.

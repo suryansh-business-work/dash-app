@@ -252,7 +252,7 @@ fn states(state: &str) -> &'static [&'static str] {
 }
 
 /// The text with everything a pattern could mean taken literally.
-fn literal(text: &str) -> String {
+pub fn literal(text: &str) -> String {
     let plain = |c: char| c.is_alphanumeric() || c.is_whitespace();
     text.chars()
         .flat_map(|c| (!plain(c)).then_some('\\').into_iter().chain([c]))

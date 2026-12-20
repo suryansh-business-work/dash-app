@@ -8,6 +8,7 @@ use crate::email::{Rcpt, SmtpAnswer};
 use axum::http::{Method, StatusCode};
 use portal_engine::events::Envelope;
 use portal_engine::records::Actor;
+use portal_engine::seal::{DEV_KEY, Sealer};
 use portal_engine::setup;
 use portal_engine::testing::{Harness, member_event, org_event, sso};
 use serde_json::{Map, Value, json};
@@ -17,12 +18,14 @@ mod access_requests;
 mod areas;
 mod awards;
 mod health;
+mod identity;
 mod live;
 mod onboarding;
 mod people;
 mod requests;
 mod roles;
 mod signals;
+mod waitlist;
 
 const DEFINITION: &str = include_str!("../../portal.json");
 const ORG: &str = "acme";
@@ -88,6 +91,7 @@ async fn world_with(events: bool) -> World {
     fake.answers.extend(gone.answers);
     let ext = Admin {
         verifier: Arc::new(fake),
+        sealer: Some(Sealer::from_base64(DEV_KEY, "DEV_KEY").unwrap()),
     };
     let h = Harness::with_ext(DEFINITION, true, events, Some(Arc::new(ext))).await;
     h.send(org_event(ORG, 1, "Acme")).await;

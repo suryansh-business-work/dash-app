@@ -41,4 +41,5 @@ export const settingsSchema = y.object({
   checklist: items(),
   reapplyDays: rules.whole(0, 365, 'Enter a whole number from 0 to 365.'),
   answerDays: rules.whole(1, 60, 'Enter a whole number from 1 to 60.'),
+  meetings: text(100),
 });

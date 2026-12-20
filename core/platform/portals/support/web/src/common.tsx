@@ -49,6 +49,7 @@ const TONES: Record<string, Tone> = {
   draft: 'neutral', published: 'good',
   queued: 'warn', sending: 'warn', sent: 'good', failed: 'bad',
   acknowledged: 'warn', online: 'good',
+  approved: 'good', denied: 'bad', withdrawn: 'neutral',
   paid: 'good', refunded: 'good', 'refund-processing': 'warn', 'refund-failed': 'bad', 'partly-refunded': 'info',
   low: 'neutral', medium: 'info', high: 'warn', urgent: 'bad',
   met: 'good', late: 'bad', overdue: 'bad', 'due-soon': 'warn', 'on-track': 'info',

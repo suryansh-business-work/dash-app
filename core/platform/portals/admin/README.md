@@ -16,8 +16,10 @@ the super-admin's event says it is applied. The person's details and custom role
 | People | Roles and permissions | custom (`roles`) | Roles with a level per portal (none, view, edit, manage), copies of a role, who has it and what changed about it. |
 | People | Role history | custom (`role-history`) | Every role that was made, changed or deleted: who, when, why, and what it was before. |
 | People | Approvals | custom (`approvals`) | Requests from every portal; anyone can ask and take an own waiting request back; approve or deny (a denial needs a reason). Approving a request for portals also asks for that access. A request from another portal links to its page there. One that names a change of access (HR) makes that change once it is approved, on its day ("Access that another portal asks for"). |
+| People | Identity documents | custom | What the organization asks of a person to know who they are, what they sent, the review by hand (approve, reject with a reason, ask again) and the log of every step and every look. Everyone sends their own there. The kinds of document, which are on and how many may be sent in a day are settings of the organization. |
 | Organization | Departments, Locations, Policies, Partners | custom, over the module list | Plain records that owners and admins write and everyone reads. Locations nest (`parent`) and have a launch status. Partners have a tab with the people who work for each company, whether they sign in here, and an invitation for those who do not. |
 | Organization | Partner onboarding | custom, with Partners | Who applied, sent documents or asked something in the Client portal: the list by kind and state, the review with checks, notes, questions and the decision, the figures, and the settings (the word for a partner, the form, documents, checks, waits). For owners and admins. |
+| Organization | Launch waitlist | custom | Who waits for a place to open, per place and city, and one launch email to each of them. |
 | Organization | Service areas | custom (`locations`) | The zones and PIN codes each location serves, zones the AI suggests, and a check of one PIN code. |
 | Organization | Categories | custom (`categories`) | Three-level tree: super category, category, sub-category, with icons (also one for dark), an image, a gallery and a lock. |
 | Membership | Plans, Benefits | custom | Plans and the benefits table that compares them (cells keyed by plan key). |
@@ -51,7 +53,12 @@ module API refuses to write them, so their rules cannot be skipped. For the othe
 | `GET/PUT partner-settings` | Owners and admins: how joining works, with `version`. Applications open only with a consent text. |
 | `GET partner-cases?kind=&state=todo\|waiting\|done&q=&page=`, `GET partner-cases/{id}` | Owners and admins: the requests of partners and applicants. |
 | `POST partner-cases/{id}` | `{ action: take\|check\|note\|ask\|reply\|close\|approve\|decline, text, key, done, partner, version }`. An application is approved once its required checks are done; it makes a partner, or adds the person to `partner`. Never about oneself or a partner one works for. 409 once decided. |
-| `GET partner-cases/figures?days=` | Applications per day, kind and stage over 7 to 365 days, the median time to a decision, how many were approved, and what is late. |
+| `GET partner-cases/figures?days=&tz=` | Applications per day, kind and stage over 7 to 365 days, the median time to a decision, how many were approved, what is late, and today's meetings (`meetings`). The setting `meetings` is a word in the name of the bookings that count; empty counts all. |
+| `GET identity/mine`, `POST identity/send`, `POST identity/files`, `POST identity/files/{file}/{n}` | Anyone: what is asked of them, and sending a number and files, in pieces. |
+| `GET identity`, `POST identity/ask`, `GET/POST identity/documents/{id}` | Owners and admins: the list (numbers masked), asking people for documents, one document and the decision about it. |
+| `POST identity/documents/{id}/number`, `GET identity/files/{file}` | The whole number, or a file. Each look is a line in the log. |
+| `GET identity/log`, `GET/PUT identity/settings` | Owners and admins: the log; the kinds of document and the limit for a day. |
+| `GET waitlist`, `GET waitlist/people?place=&city=&q=&page=`, `POST waitlist/launch`, `POST waitlist/remove` | Owners and admins: the counts, the people, the launch email (once per person and place, never after an unsubscribe) and taking somebody off. |
 | `POST categories`, `PUT/DELETE categories/{id}` | Level rules for the parent, unique names among siblings, slug from the name; level and parent are fixed after creation; delete takes the branch. |
 | `PUT categories/{id}/lock` | `{ locked, version }`, owners only: a locked category keeps its name and state and cannot be deleted. |
 | `PUT locations/{id}/zones` | `{ zones: [{ name, pins }], version }`: a PIN code is in one zone of a location. |
@@ -82,6 +89,7 @@ Without signing in (`server/src/plans.rs`, `locations.rs`, under `/api/p/{org}`,
 | `GET plans` | The active plans and the benefits table. |
 | `POST plan-subscribers` | `{ email, name?, plan?, channel? }`: waits to hear about a plan; the answer never tells whether the address was known. |
 | `GET service-area?pin=` | Whether a PIN code is served. Locations that are only planned are left out. |
+| `GET waitlist`, `POST waitlist` | The places one can wait for, and the form of `/waitlist/<organization>`. The answer never tells whether the address was known. |
 
 ## Access rules (`access.rs`, `roles.rs`)
 
@@ -92,10 +100,19 @@ every change needs a reason of 3 to 500 characters.
 An admin cannot raise a role they hold (an owner has everything already). Every change of a role writes a line
 in Role history, which nobody can edit.
 
+## Identity documents (`identity.rs`, `identity/`)
+
+Numbers and files are sealed with `ADMIN_SEAL_KEY` (32 random bytes in base64) in this portal's own collections, and are in no
+record, event, list or tool. Without the key nothing can be sent, and the pages say so. No outside service checks them: a
+person compares them by hand. Nobody decides about their own, unless nobody else could.
+
 ## Events
 
 | Event | Use |
 | --- | --- |
+| `admin.mails.created` (sent) | An email Admin wants sent: a document is asked for or decided, a place opens. Communications delivers it; `communications.messages.*` (read) says what became of a launch email. |
+| `admin.identity-documents.updated` (sent) | `{ person, kind, status }` of a document: never its number or files. |
+| `bookings.bookings.*` (read) | When and what a booking is, for today's meetings. Kept until two days after it. |
 | `admin.brand.snapshot` (sent) | The brand of one organization with its pictures, after a save and to a portal that starts. Every portal and the emails show it (`core/platform/README.md`, "An organization's brand"). |
 | `admin.member-changes.created` / `.updated` (sent) | A change of access that waits, or was taken back. |
 | `admin.partner-forms.snapshot`, `admin.partner-accounts.snapshot` (sent) | `{ org, values }`, without an organization on the event, so that they stay out of audit logs: how joining works, and a partner with its people. After a change, and when the Client portal or the sign-in portal (`superadmin.partners.requested`) starts. |
@@ -109,7 +126,7 @@ in Role history, which nobody can edit.
 | `legal.appeals.*` (read) | An appeal by a person that quotes the number of a deduction (`P-…`) in its subject, account, remark or message shows with the points; once accepted, they no longer count. |
 | `<portal>.approval-requests.asked` (read) | `{ ref, title, requestedBy, type?, summary?, details?, subjectName?, subjectEmail?, dueDate?, link?, access? }`: a request from another portal, once per `ref`. `link` is a path of that portal. `access` is `{ action, email, name?, role?, portals? }`, see below. |
 | `<portal>.approval-requests.closed` (read) | `{ ref }`: the portal no longer needs the answer; the request counts as taken back. A change of access that was approved for a later day is dropped. |
-| `admin.approvals.updated` (sent) | The decision. `source` is `<portal>:<ref>`, so the portal that asked finds its own request. Sent again when its change of access moves on (`accessStatus`, `accessAnswer`). |
+| `admin.approvals.updated` (sent) | The decision. `source` is `<portal>:<ref>`, so the portal that asked finds its own request: Bookings (a refund a member may not give) and Support (a yes about a ticket) ask here and act on it. Sent again when its change of access moves on (`accessStatus`, `accessAnswer`). |
 | `superadmin.member-change.updated` (read) | `{ id, status: "refused", response }`: the change was refused. |
 
 ## Access that another portal asks for
@@ -135,14 +152,14 @@ interrupted; each is made once.
 
 ## MCP tools (`tools.rs`)
 
-Members, their history, details and custom roles, the figures of the members dashboard and the days someone was here; the health of an account with giving, correcting and taking back points; the people of a partner; requests of partners (list, read, answer, decide, figures) and the settings of joining, without phone numbers and files; access changes, and taking back one that is approved for a later day (need a confirmation); the live board for a city or a day; roles, permissions and their history;
+Members, their history, details and custom roles, the figures of the members dashboard and the days someone was here; the health of an account with giving, correcting and taking back points; the people of a partner; identity documents (one's own; for owners and admins the list, asking, the decision, the log and the settings, never a number or file); the launch waitlist and its email; requests of partners (list, read, answer, decide, figures) and the settings of joining, without phone numbers and files; access changes, and taking back one that is approved for a later day (need a confirmation); the live board for a city or a day; roles, permissions and their history;
 asking for, taking back and deciding approvals; organization settings; categories and their lock; service areas and zones;
 interest in plans; badges (progress, give, revoke); checking an address, the counts and the log. Every tool checks the
 caller's role on the server; members only get `list_approvals`, `raise_approval`, `withdraw_approval`, `check_service_area`,
 `get_member_activity`, `get_member_health` and `get_badge_progress` of these new ones, with their own data.
 
 The rules live in `access.rs`, `access_requests.rs`, `people.rs`, `rbac.rs`, `approvals.rs`, `categories.rs`, `settings.rs`, `email.rs`,
-`email_reports.rs`, `roles.rs`, `locations.rs`, `plans.rs`, `awards.rs`, `activity.rs`, `live.rs`, `health.rs`, `intake.rs`, `partners.rs` and `onboarding/`; `tests.rs` and `tests/` run the routes end to end against MongoDB (`TEST_MONGODB_URI`) with a fake mail verifier.
+`email_reports.rs`, `roles.rs`, `locations.rs`, `plans.rs`, `awards.rs`, `activity.rs`, `live.rs`, `health.rs`, `intake.rs`, `partners.rs`, `identity/`, `waitlist.rs`, `mails.rs` and `onboarding/`; `tests.rs` and `tests/` run the routes end to end against MongoDB (`TEST_MONGODB_URI`) with a fake mail verifier.
 
 ## Web (`web/src`)
 

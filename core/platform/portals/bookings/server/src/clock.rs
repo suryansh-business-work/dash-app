@@ -1,6 +1,7 @@
 //! What happens by itself, every five minutes: holds that ran out, reminders, offers to the waiting list, events with too
 //! few people, visits that are over, and repeating events that need new dates.
 
+use crate::asks;
 use crate::bookings::{self, captured};
 use crate::cx::{CLOCK, Cx, DAY, HOUR, Read, Rec, iso, now};
 use crate::events;
@@ -79,11 +80,8 @@ pub async fn round(records: Records) -> Result<(), String> {
     Ok(())
 }
 
-/// News from other portals that needs more than a record: money that arrived for a booking.
+/// News from other portals that needs more than a record: money that arrived for a booking, an answer to a request.
 pub async fn heard(records: &Records, ev: &Envelope) -> Result<(), String> {
-    if ev.kind != PAID {
-        return Ok(());
-    }
     let who = Actor {
         email: CLOCK.into(),
         hops: ev.hops + 1,
@@ -93,6 +91,10 @@ pub async fn heard(records: &Records, ev: &Envelope) -> Result<(), String> {
         org: &ev.org_id,
         who: &who,
     };
-    let values = crate::cx::values(ev.data["values"].clone());
-    captured(cx, &values).await.map_err(|e| e.message)
+    let done = match ev.kind.as_str() {
+        PAID => captured(cx, &crate::cx::values(ev.data["values"].clone())).await,
+        asks::ANSWERED => asks::answered(cx, ev).await,
+        _ => Ok(()),
+    };
+    done.map_err(|e| e.message)
 }

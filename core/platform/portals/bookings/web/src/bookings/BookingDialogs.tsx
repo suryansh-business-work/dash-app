@@ -58,12 +58,44 @@ export function MoveBooking(props: DialogProps) {
   );
 }
 
+/** A member asks whether money may be given back; owners and admins find it in the approvals of Admin. */
+export function AskRefund(props: DialogProps) {
+  const { b, onClose } = props;
+  const schema = y.object({
+    amount: rules.money().required('Enter an amount.').moreThan(0, 'Enter an amount above 0.').max(b.kept, `They paid ${money(b.kept)}.`), note: rules.text(1000).required('Say why they should get it back.'),
+  });
+  const form = useStep(props, 'ask-refund', 'The request is sent.', schema, { amount: String(b.kept), note: '' });
+  return (
+    <FormDialog title="Ask to give money back" description="Owners and admins decide in the Admin portal. After a yes you can give it back here." submitLabel="Ask" busyLabel="Sending…" form={form} onClose={onClose}>
+      <FormMoney name="amount" label="Amount" required />
+      <FormText name="note" label="Why" required multiline minRows={2} />
+    </FormDialog>
+  );
+}
+
+/** What came out of the visit. Other portals hear of it. */
+export function DecideResult(props: DialogProps) {
+  const { b, onClose } = props;
+  const results = useChoices('outcomes', 'result').offered();
+  const schema = y.object({
+    reason: y.string().required('Choose a result.'), note: rules.text(2000).when('reason', { is: 'denied', then: (s) => s.required('Say why.') }),
+  });
+  const form = useStep(props, 'decide', 'The result is saved.', schema, { reason: b.outcome?.result ?? '', note: b.outcome?.note ?? '' });
+  return (
+    <FormDialog title="Result of the visit" description="Say yes or no to the person who came. They do not get a message by themselves; write to them under Messages." form={form} onClose={onClose}>
+      <FormSelect name="reason" label="Result" required options={results} />
+      <FormText name="note" label="Why" multiline minRows={2} hint="Needed for a no." />
+    </FormDialog>
+  );
+}
+
 /** Money that came in, or that is given back. */
 export function MoneyDialog({ back, ...props }: DialogProps & { back: boolean }) {
   const { b, onClose } = props;
   const methods = useChoices('payments', 'method');
   const { price, refundDue } = b.record.values as { price: number; refundDue: number };
-  const amount = back ? refundDue || b.kept : Math.max(0, price - b.kept);
+  const { boss } = useDesk();
+  const amount = back ? (boss ? refundDue || b.kept : b.ask!.amount) : Math.max(0, price - b.kept);
   const schema = y.object({ amount: rules.money().required('Enter an amount.').moreThan(0, 'Enter an amount above 0.'), method: y.string().required('Choose how.'), reference: rules.text(200), note: rules.text(500) });
   const form = useStep(props, back ? 'refund' : 'pay', back ? 'The refund is written down.' : 'The payment is written down.', schema, { amount: String(amount), method: methods.initial('cash'), reference: '', note: '' });
   return (
@@ -83,14 +115,15 @@ export function EditBooking(props: DialogProps) {
   const { b, onClose } = props;
   const v = b.record.values as { name: string; phone?: string; teamNote?: string };
   const schema = y.object({
-    name: rules.text(200).required('Who is it for?'), phone: rules.phone(), teamNote: rules.text(4000), names: y.array(y.object({ name: rules.text(200) })).required(),
+    name: rules.text(200).required('Who is it for?'), phone: rules.phone(), teamNote: rules.text(4000), names: y.array(y.object({ name: rules.text(200) })).required(), link: rules.url(),
   });
-  const form = useStep(props, '', 'Saved.', schema, { name: v.name, phone: v.phone ?? '', teamNote: v.teamNote ?? '', names: b.guests.map((g) => ({ name: g.name })) },
+  const form = useStep(props, '', 'Saved.', schema, { name: v.name, phone: v.phone ?? '', teamNote: v.teamNote ?? '', link: b.link, names: b.guests.map((g) => ({ name: g.name })) },
     ({ names, ...rest }) => ({ ...rest, names: names.map((n: { name: string }) => n.name) }));
   return (
     <FormDialog title="Change the booking" form={form} onClose={onClose}>
       <FormText name="name" label="Name" required />
       <FormPhone name="phone" label="Phone" />
+      <FormText name="link" label="Link to join online" type="url" hint="With a new link they get a message." />
       <FormText name="teamNote" label="Note of the team" multiline minRows={2} hint="Visitors never see it." />
       {b.guests.length > 1 && b.guests.map((g, i) => <FormText key={g.code} name={`names.${i}.name`} label={`Name on ticket ${i + 1}`} />)}
     </FormDialog>

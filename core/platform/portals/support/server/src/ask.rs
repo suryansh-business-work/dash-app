@@ -186,19 +186,17 @@ fn words_of(s: &str) -> BTreeSet<String> {
         .collect()
 }
 
-/// The texts that share the most words with `question`, best first; a word in the title counts three times.
-fn best(question: &str, texts: Vec<(String, String)>) -> Vec<(String, String)> {
+/// Which texts (title, body) share words with `question`, the most first; a word in the title counts three times.
+pub fn ranked(question: &str, texts: &[(String, String)]) -> Vec<usize> {
     let asked = words_of(question);
-    let mut scored: Vec<(usize, (String, String))> = texts
-        .into_iter()
-        .map(|(title, body)| {
-            let hits = |s: &str| words_of(s).intersection(&asked).count();
-            (hits(&title) * 3 + hits(&body), (title, body))
-        })
+    let hits = |s: &str| words_of(s).intersection(&asked).count();
+    let scored = texts.iter().enumerate();
+    let mut scored: Vec<(usize, usize)> = scored
+        .map(|(i, (title, body))| (hits(title) * 3 + hits(body), i))
         .filter(|(score, _)| *score > 0)
         .collect();
     scored.sort_by_key(|(score, _)| std::cmp::Reverse(*score));
-    scored.into_iter().take(TEXTS).map(|(_, t)| t).collect()
+    scored.into_iter().map(|(_, i)| i).collect()
 }
 
 /// The published FAQs and articles that fit `question`, as one text.
@@ -224,7 +222,8 @@ async fn knowledge(records: &Records, org: &str, question: &str) -> ApiResult<St
         }
     }
     let mut out = String::new();
-    for (title, body) in best(question, texts) {
+    for i in ranked(question, &texts).into_iter().take(TEXTS) {
+        let (title, body) = &texts[i];
         let body: String = body.chars().take(1500).collect();
         let _ = writeln!(out, "# {title}\n{body}\n");
     }
@@ -321,8 +320,7 @@ mod tests {
             t("Delivery", "A refund takes five days."),
             t("How do I get a refund?", "Write to us."),
         ];
-        let found = best("Where is my REFUND", texts.clone());
-        assert_eq!(found, [texts[2].clone(), texts[1].clone()]);
-        assert!(best("hi", texts).is_empty());
+        assert_eq!(ranked("Where is my REFUND", &texts), [2, 1]);
+        assert!(ranked("hi", &texts).is_empty());
     }
 }

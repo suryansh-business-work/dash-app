@@ -1,19 +1,19 @@
 # Support portal
 
 `support.dashapp.cloud`: customer tickets with their conversation and first-reply times, callback requests, live
-chat, urgent alerts, FAQs and the questions people ask, learnings (help videos) with insights, reported problems, mail
+chat, urgent alerts, a playbook for the team, FAQs and the questions people ask, learnings (help videos) with insights, reported problems, mail
 automation and alerts. Two kinds of page open without sign-in: `/s/<token>` (a personal link from an email: rate a
 closed ticket, read and answer one ticket, or all the tickets of an address) and `/help/<organization>` (the public help
 page, once it is turned on in Settings; with live chat, My tickets and urgent help when Settings adds them).
 
-- `portal.json`: 18 modules, KPIs, charts, sections and reactions.
+- `portal.json`: 19 modules, KPIs, charts, sections and reactions.
 - `server/`: the engine plus an `Extension`. `src/routes.rs` has the routes, `src/rules.rs` the logic and its unit
   tests, `table.rs` the server side tables, `transcripts.rs` and `docx.rs` the transcripts, `customers.rs` the
   customer history, `rating.rs`, `my_tickets.rs` and `help.rs` the public pages, `visitor_chat.rs` the customer's side of
   live chat, `sos.rs` urgent alerts, `payments.rs` the payment a ticket is about, `mail_rules.rs` word rules and incoming
   addresses, `mail_in.rs` what an arriving email does, `dashboard.rs` the dashboard, `rich.rs` the formatted text of replies, `uploads.rs` the files of
-  people who do not sign in, `subtitles.rs` the subtitles of learnings, `inbox.rs` the inboxes connected in Integrations, `alerts.rs` alert rules, `ask.rs` the AI prompts, `mcp.rs` the MCP tools. End-to-end tests are in
-  `src/tests.rs`, `src/more_tests.rs`, `src/new_tests.rs`, `src/file_tests.rs`, `src/dashboard_tests.rs`, `src/inbox_tests.rs` and `src/subtitles_tests.rs`.
+  people who do not sign in, `subtitles.rs` the subtitles of learnings, `inbox.rs` the inboxes connected in Integrations, `alerts.rs` alert rules, `approvals.rs` what needs a yes from Admin, `playbook.rs` answers from the playbook, `ask.rs` the AI prompts, `mcp.rs` the MCP tools. End-to-end tests are in
+  `src/tests.rs`, `src/more_tests.rs`, `src/new_tests.rs`, `src/file_tests.rs`, `src/dashboard_tests.rs`, `src/inbox_tests.rs`, `src/answer_tests.rs` and `src/subtitles_tests.rs`.
 - `web/`: the generated app plus pages of its own (`src/custom.tsx`), each with a vitest test next to it;
   `public/chat.js` is the chat button for other websites.
 
@@ -25,6 +25,7 @@ page, once it is turned on in Settings; with live chat, My tickets and urgent he
 | `ticket-replies` | The conversation: customer messages, agent replies, internal notes and system lines. |
 | `articles` | Knowledge base articles. |
 | `callbacks` | Callback requests (`CB-XXXXXX`) and the call outcome (length, what was agreed). |
+| `playbook` | What customers ask and what the team says, by category. Only for the team: no public page, customer answer or chat AI uses it. |
 | `faqs`, `faq-submissions` | Published FAQs with a category, a topic and who they are for (the organization's own lists), and questions people asked (new, converted, ignored). |
 | `learnings`, `learning-topics`, `learning-activity` | Help videos by topic, their counters, and every view, play, like, comment, save, share, download and rating. |
 | `learning-subtitles` | The subtitles of a learning, one track per language: who or what wrote them, and whether a person checked them. Written through their own routes only. |
@@ -51,6 +52,8 @@ page, once it is turned on in Settings; with live chat, My tickets and urgent he
 | `POST tickets/bulk` | One status, priority or assignee for many tickets: chosen ones, everything a table query matches, or a row range of it. Answers how many changed and why others could not. |
 | `POST tickets/:id/rating-link` | A link the customer can rate a resolved or closed ticket with, once, within 30 days. |
 | `PUT tickets/:id/payment` | The payment, refund or order a ticket is about (`reference`; empty takes it off). Finance's and the shop's events then keep its status; a finished refund tells the customer and resolves the ticket. |
+| `POST tickets/:id/approval`, `DELETE tickets/:id/approval` | `{ what, why, kind: refund\|expense\|change\|other }` asks owners and admins for a yes, in Admin under Approvals; the second takes it back, as closing the ticket does. The answer shows on the ticket and in its conversation. |
+| `POST playbook/ask` | `{ question }`: AI answers only from the playbook: `{ known, answer, sources: [{ id, question }] }`. Nothing fits: `known` is false and it says "I don't know". |
 | `GET tickets/:id/transcript?format=txt\|docx`, `POST tickets/:id/transcript/email` | The transcript without internal notes, as a text or Word file, or emailed to `to`. The same two exist for `chats/:id`. |
 | `GET customers?q` | People who wrote before, by name, email or phone, for the customer picker of a new ticket. |
 | `GET customer?email&phone` | Everything one customer asked: tickets, callbacks, chats, reported problems and questions, newest first, with their open tickets and average rating. |
@@ -120,11 +123,12 @@ also need a person's yes.
 | Tools | For |
 | --- | --- |
 | `support_dashboard`, `support_list`, `support_get_ticket`, `support_find_customers`, `support_customer_history`, `support_transcript`, `support_mail_threads` | Reading a queue, one ticket, one customer, a transcript, the latest emails. |
-| `support_open_ticket`, `support_reply_to_ticket`, `support_set_ticket_status`, `support_triage_ticket`, `support_reopen_ticket`, `support_change_tickets`*, `support_rating_link`, `support_email_transcript`*, `support_link_payment` | Working on tickets. |
+| `support_open_ticket`, `support_reply_to_ticket`, `support_set_ticket_status`, `support_triage_ticket`, `support_reopen_ticket`, `support_change_tickets`*, `support_rating_link`, `support_email_transcript`*, `support_link_payment`, `support_ask_approval`, `support_withdraw_approval` | Working on tickets. |
 | `support_raise_urgent_alert`, `support_take_urgent_alert`, `support_resolve_urgent_alert`, `support_urgent_alert_to_ticket` | Urgent alerts. |
 | `support_request_callback`, `support_check_callback_reason`, `support_record_call` | Callbacks. |
 | `support_get_chat`, `support_reply_to_chat`, `support_close_chat`, `support_chat_to_ticket`, `support_name_chat_visitor` | Live chat. |
 | `support_set_mail_words`, `support_list_inboxes`, `support_read_inbox`*, `support_alert_results`, `support_test_alert`* | Word rules of a mailbox and the connected inbox it reads (owners and admins), alert rules. |
+| `support_ask_playbook` | An answer from the playbook, with the entries it is from. |
 | `support_publish_learning`, `support_delete_learning`* | Learnings. |
 | `support_list_subtitles`, `support_save_subtitles`, `support_translate_subtitles`, `support_write_subtitles_from_speech`, `support_delete_subtitles`* | The subtitles of a learning. |
 | `support_publish_question`, `support_ignore_question`, `support_report_problem` | Questions and problem reports. |
@@ -152,6 +156,9 @@ takes it. `support.chat-typing` says that a visitor is typing.
   ticket's conversation says so once.
 - Listens to `finance.payments.*`, `finance.refunds.*` and `ecomm.orders.*` (created and updated): the tickets that name
   the payment, refund or order keep its status.
+- Listens to `crm.survey-mails.created`: somebody confirmed an answer to a survey by email. Alert rules for "A survey is answered
+  by email address" tell a Slack channel (or email, WhatsApp, SMS); the answers themselves stay in CRM. Anonymous answers send no event.
+- Sends `support.approval-requests.asked` and `.closed` to Admin, and listens to `admin.approvals.updated` for the answer.
 - Sends `support.tickets.created` with the ticket's values. A complaint carries the category `grievance`, also when a
   word rule of a mailbox set it: that is what Legal can listen for.
 - Sends `support.outbox.created` for every queued message. Communications' reactions deliver them: email, SMS and

@@ -16,7 +16,7 @@ import Typography from '@mui/material/Typography';
 import { useState, type ReactNode } from 'react';
 import type { Booking } from '../api.ts';
 import { act, Choice, free, Line, Lines, money, people, send, span, useDesk, when, longDay } from '../common.tsx';
-import { CancelBooking, EditBooking, MoneyDialog, MoveBooking, type DialogProps } from './BookingDialogs.tsx';
+import { AskRefund, CancelBooking, DecideResult, EditBooking, MoneyDialog, MoveBooking, type DialogProps } from './BookingDialogs.tsx';
 
 type Values = {
   number: string; name: string; what: string; kind: string; status: string; payment: string; startsAt: string; endsAt: string; timeZone: string; guests: number; price: number; discount: number; coupon?: string;
@@ -25,11 +25,14 @@ type Values = {
 export const valuesOf = (b: Booking) => b.record.values as unknown as Values;
 
 const DIALOGS = {
-  move: MoveBooking, cancel: CancelBooking, edit: EditBooking,
+  move: MoveBooking, cancel: CancelBooking, edit: EditBooking, ask: AskRefund, decide: DecideResult,
   pay: (p: DialogProps) => <MoneyDialog {...p} back={false} />, refund: (p: DialogProps) => <MoneyDialog {...p} back />,
 };
 
-function Guests({ b, take }: Readonly<{ b: Booking; take: (step: string, body: object, done: string) => void }>) {
+type Show = (what: keyof typeof DIALOGS) => void;
+type Take = (step: string, body: object, done: string) => void;
+
+function Guests({ b, take }: Readonly<{ b: Booking; take: Take }>) {
   const { status } = valuesOf(b);
   const sure = status === 'confirmed' || status === 'completed' || status === 'no-show';
   return (
@@ -98,10 +101,20 @@ function Details({ b }: Readonly<{ b: Booking }>) {
         <KeyValues items={[
           ['What', v.event ? <Link component="button" onClick={() => open('events', `/${v.event}`)}>{v.what}</Link> : v.what], ['When', `${longDay(v.startsAt, v.timeZone)}, ${span(v.startsAt, v.endsAt, v.timeZone)} (${v.timeZone})`],
           ['Place', b.place], ['With', b.crew.join(', ')], ['Email', <Link key="mail" href={`mailto:${v.email}`}>{v.email}</Link>], ['Phone', v.phone && <Link href={`tel:${v.phone}`}>{v.phone}</Link>],
+          ['Join online', b.link && <Link key="link" href={b.link} target="_blank" rel="noopener noreferrer">{b.link}</Link>],
           ['Note', v.note], ['Note of the team', v.teamNote], ...b.answers.map((a): [string, ReactNode] => [a.question, a.answer]),
           ...(v.status === 'cancelled' ? [['Why it was cancelled', [v.cancelReason && reason.label(v.cancelReason), v.cancelNote].filter(Boolean).join('. ')] as [string, ReactNode]] : []),
         ]} />
       </Card>
+      {b.outcome && (
+        <Card title="Result">
+          <Stack spacing={1} sx={{ alignItems: 'flex-start' }}>
+            <Choice module="outcomes" field="result" value={b.outcome.result} />
+            {b.outcome.note && <Typography variant="body2" sx={{ whiteSpace: 'pre-line', overflowWrap: 'anywhere' }}>{b.outcome.note}</Typography>}
+            <Typography variant="caption" color="text.secondary">{b.outcome.by}, {when(b.outcome.at, v.timeZone)}</Typography>
+          </Stack>
+        </Card>
+      )}
       <Card title="Cancellation rules">
         <Typography variant="body2" sx={{ fontWeight: 600 }}>{b.policy.name}</Typography>
         {b.policy.lines.map((l) => <Typography key={l} variant="body2">{l}</Typography>)}
@@ -111,10 +124,26 @@ function Details({ b }: Readonly<{ b: Booking }>) {
   );
 }
 
-function Money({ b, show }: Readonly<{ b: Booking; show: (what: keyof typeof DIALOGS) => void }>) {
+const ASKED = { pending: 'Waiting for a yes', approved: 'Approved', denied: 'Denied', withdrawn: 'Not needed any more' };
+
+/** A request to give money back, and what became of it. */
+function Asked({ ask, zone, take }: Readonly<{ ask: NonNullable<Booking['ask']>; zone: string; take: Take }>) {
+  const waits = ask.status === 'pending';
+  return (
+    <Card title="Request to give money back" action={waits && <Button color="inherit" variant="outlined" onClick={() => take('unask', {}, 'The request is taken back.')}>Take it back</Button>}>
+      <KeyValues items={[
+        ['State', ASKED[ask.status]], ['Amount', money(ask.amount)], ['Why', ask.why], ['Asked by', `${ask.by}, ${when(ask.at, zone)}`], ['Decided by', ask.decidedBy], ['Answer', ask.answer],
+      ]} />
+    </Card>
+  );
+}
+
+function Money({ b, show, take }: Readonly<{ b: Booking; show: Show; take: Take }>) {
   const v = valuesOf(b);
   const { boss } = useDesk();
   const method = useChoices('payments', 'method');
+  const button = (label: string, what: keyof typeof DIALOGS) => <Button color="inherit" variant="outlined" onClick={() => show(what)}>{label}</Button>;
+  const back = boss || (b.ask?.status === 'approved' && b.ask.amount > 0);
   return (
     <Stack spacing={2}>
       <Card title="Price">
@@ -124,17 +153,24 @@ function Money({ b, show }: Readonly<{ b: Booking; show: (what: keyof typeof DIA
       </Card>
       <Lines
         title="Payments" empty="No money was written down yet."
-        action={<>{v.status !== 'cancelled' && b.kept < v.price && <Button color="inherit" variant="outlined" onClick={() => show('pay')}>Payment received</Button>}{boss && b.kept > 0 && <Button color="inherit" variant="outlined" onClick={() => show('refund')}>Give money back</Button>}</>}
+        action={(
+          <>
+            {v.status !== 'cancelled' && b.kept < v.price && button('Payment received', 'pay')}
+            {b.kept > 0 && back && button('Give money back', 'refund')}
+            {b.kept > 0 && !back && b.ask?.status !== 'pending' && button('Ask to give money back', 'ask')}
+          </>
+        )}
       >
         {b.payments.map((p) => (
           <Line key={p.id} main={`${p.kind === 'refund' ? '−' : '+'} ${money(p.amount)}`} detail={[method.label(p.method), p.reference, p.note, when(p.at, v.timeZone)].filter(Boolean).join(' · ')} />
         ))}
       </Lines>
+      {b.ask && <Asked ask={b.ask} zone={v.timeZone} take={take} />}
     </Stack>
   );
 }
 
-function Actions({ b, show, take }: Readonly<{ b: Booking; show: (what: keyof typeof DIALOGS) => void; take: (step: string, body: object, done: string) => void }>) {
+function Actions({ b, show, take }: Readonly<{ b: Booking; show: Show; take: Take }>) {
   const { api } = useDesk();
   const confirm = useConfirm();
   const { status, startsAt, number } = valuesOf(b);
@@ -151,6 +187,7 @@ function Actions({ b, show, take }: Readonly<{ b: Booking; show: (what: keyof ty
       {live && !begun && button('Move', () => show('move'))}
       {begun && status !== 'completed' && status !== 'cancelled' && button('They came', () => take('finish', { came: true }, 'Marked as done.'))}
       {begun && status !== 'no-show' && status !== 'cancelled' && button('Did not come', () => take('finish', { came: false }, 'Marked as not come.'))}
+      {begun && (status === 'confirmed' || status === 'completed') && button(b.outcome ? 'Change the result' : 'Approve or deny', () => show('decide'))}
       {button('Change', () => show('edit'))}
       {live && button('Send again', () => take('resend', {}, 'They get it again with a new link.'))}
       {(status === 'confirmed' || status === 'completed') && <DownloadButton variant="outlined" path={api(`bookings/${b.record.id}/tickets`)} fileName={`${number}.pdf`}>Tickets</DownloadButton>}
@@ -190,7 +227,7 @@ export function BookingView({ id }: Readonly<{ id: string }>) {
         )}
         tabs={[
           { value: 'details', label: 'Details', content: <Details b={b} /> }, { value: 'people', label: 'People and tickets', content: <Guests b={b} take={take} /> },
-          { value: 'messages', label: 'Messages', content: <Talk b={b} onDone={setAfter} /> }, { value: 'money', label: 'Money', content: <Money b={b} show={setOpen} /> },
+          { value: 'messages', label: 'Messages', content: <Talk b={b} onDone={setAfter} /> }, { value: 'money', label: 'Money', content: <Money b={b} show={setOpen} take={take} /> },
           { value: 'history', label: 'History', content: <Lines title="What happened" empty="Nothing yet.">{b.log.map((l) => <Line key={l.at + l.what} main={l.what} detail={`${l.by}, ${when(l.at, v.timeZone)}`} />)}</Lines> },
         ]}
       />

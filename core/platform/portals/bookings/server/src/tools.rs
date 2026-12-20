@@ -117,6 +117,28 @@ struct Pay {
 
 #[derive(Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
+struct AskBack {
+    /// The booking's id.
+    id: String,
+    amount: f64,
+    /// Why they should get it back; whoever decides reads it.
+    why: String,
+}
+
+#[derive(Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+struct Decide {
+    /// The booking's id.
+    id: String,
+    /// approved or denied.
+    result: String,
+    /// Needed for denied.
+    #[serde(default)]
+    why: String,
+}
+
+#[derive(Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
 struct Say {
     /// The booking's id.
     id: String,
@@ -316,12 +338,21 @@ pub fn tools() -> Vec<McpTool> {
         .confirmed(),
         McpTool::write("confirm_booking", "Confirm a booking that waits for the team, or one that waits for money without it.", |c: ToolCall, a: One| async move { step(&c, &a.id, "confirm", Step::default()).await }),
         McpTool::write("record_booking_payment", "Write down money received for a booking. Finance hears of it.", |c: ToolCall, a: Pay| async move { pay(&c, "pay", a).await }),
-        McpTool::write("record_booking_refund", "Write down money given back for a booking (owners and admins).", |c: ToolCall, a: Pay| async move { pay(&c, "refund", a).await }).confirmed(),
+        McpTool::write("record_booking_refund", "Write down money given back for a booking (owners and admins, others after a yes to ask_booking_refund).", |c: ToolCall, a: Pay| async move { pay(&c, "refund", a).await }).confirmed(),
+        McpTool::write("ask_booking_refund", "Ask owners and admins whether money may be given back for a booking. The request waits in the approvals of the Admin portal.", |c: ToolCall, a: AskBack| async move {
+            step(&c, &a.id, "ask-refund", Step { amount: a.amount, note: a.why, ..Step::default() }).await
+        }),
+        McpTool::write("withdraw_refund_request", "Take back a request to give money back that has no answer yet.", |c: ToolCall, a: One| async move { step(&c, &a.id, "unask", Step::default()).await }),
+        McpTool::write("decide_booking_result", "Say what came out of a visit: approved or denied. Other portals hear of it. For owners, admins and the person the booking was with.", |c: ToolCall, a: Decide| async move {
+            step(&c, &a.id, "decide", Step { reason: a.result, note: a.why, ..Step::default() }).await
+        })
+        .confirmed(),
         McpTool::write("message_visitor", "Write to the visitor of a booking.", |c: ToolCall, a: Say| async move { step(&c, &a.id, "say", Step { text: a.text, ..Step::default() }).await }),
-        McpTool::write("edit_booking", "Change the name, phone, names of the people or the team's note of a booking.", |c: ToolCall, a: Change| async move {
+        McpTool::write("edit_booking", "Change the name, phone, link to join, names of the people or the team's note of a booking.", |c: ToolCall, a: Change| async move {
             let cx = cx(&c);
-            let b = bookings::edit(cx, &a.id, &a.changes).await?;
-            staff::full(cx, &Setup::load(cx).await?, &b).await
+            let setup = Setup::load(cx).await?;
+            let b = bookings::edit(cx, &setup, &a.id, &a.changes).await?;
+            staff::full(cx, &setup, &b).await
         }),
         McpTool::write("finish_booking", "Mark a visit as done or as not come.", |c: ToolCall, a: Finish| async move { step(&c, &a.id, "finish", Step { came: Some(a.came), ..Step::default() }).await }),
         McpTool::write("resend_booking", "Send the visitor their booking again with a new private link.", |c: ToolCall, a: One| async move { step(&c, &a.id, "resend", Step::default()).await }),

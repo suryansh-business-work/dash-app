@@ -76,6 +76,8 @@ pub struct Settings {
     pub reapply_days: i64,
     /// Days after which a request without an answer counts as late.
     pub answer_days: i64,
+    /// Words in the name of the bookings that are meetings with partners; empty counts every booking.
+    pub meetings: String,
     /// As read: saving fails when somebody else saved meanwhile.
     pub version: i64,
 }
@@ -96,6 +98,7 @@ impl Default for Settings {
             checklist: Vec::new(),
             reapply_days: 30,
             answer_days: 3,
+            meetings: String::new(),
             version: 0,
         }
     }
@@ -143,6 +146,7 @@ fn tidy(mut s: Settings) -> Settings {
         &mut s.intro,
         &mut s.consent,
         &mut s.files_hint,
+        &mut s.meetings,
     ] {
         *text = text.trim().to_owned();
     }
@@ -176,7 +180,8 @@ fn tidy(mut s: Settings) -> Settings {
     s
 }
 
-fn keyed<'a>(all: impl Iterator<Item = (&'a mut String, &'a str)>) {
+/// Gives every line a short key of its own: those that have one keep it.
+pub fn keyed<'a>(all: impl Iterator<Item = (&'a mut String, &'a str)>) {
     let mut taken = HashSet::new();
     let all: Vec<_> = all.collect();
     // Those kept come first, so that a new one never takes the key of an old one.
@@ -218,6 +223,7 @@ fn check(s: &Settings) -> FieldErrors {
         ("intro", &s.intro, 2000),
         ("consent", &s.consent, 1000),
         ("filesHint", &s.files_hint, 300),
+        ("meetings", &s.meetings, 100),
     ] {
         if long(text, max) {
             say(key.into(), format!("Use at most {max} characters."));
@@ -305,23 +311,30 @@ pub async fn save(records: &Records, org: &str, who: &Caller, input: Settings) -
     }
     next.version += 1;
     let kept = to_bson(&next).map_err(|e| ApiError::internal(&e))?;
-    let rows = coll(records, SETTINGS);
     let set = doc! { "settings": kept, "by": &who.email, "at": DateTime::now() };
-    let done = if read == 0 {
-        let first = rows.update_one(doc! { "_id": org }, doc! { "$setOnInsert": set });
-        first.upsert(true).await?.upserted_id.is_some()
-    } else {
-        let mine = doc! { "_id": org, "settings.version": read };
-        rows.update_one(mine, doc! { "$set": set })
-            .await?
-            .matched_count
-            == 1
-    };
-    if !done {
+    if !keep(records, SETTINGS, org, read, set).await? {
         return Err(late(&of(records, org).await?));
     }
     tell(records, org).await?;
     Ok(shown(records, org, &next).await)
+}
+
+/// Keeps the settings of an organization, unless somebody saved after version `read`. Says whether it did.
+pub async fn keep(
+    records: &Records,
+    name: &str,
+    org: &str,
+    read: i64,
+    set: Document,
+) -> ApiResult<bool> {
+    let rows = coll(records, name);
+    if read == 0 {
+        let first = rows.update_one(doc! { "_id": org }, doc! { "$setOnInsert": set });
+        return Ok(first.upsert(true).await?.upserted_id.is_some());
+    }
+    let mine = doc! { "_id": org, "settings.version": read };
+    let done = rows.update_one(mine, doc! { "$set": set }).await?;
+    Ok(done.matched_count == 1)
 }
 
 /// Tells the Client portal the form of one organization, once it has one.

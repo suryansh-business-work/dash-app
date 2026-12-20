@@ -106,13 +106,12 @@ impl Letter {
             "subject": self.subject.chars().take(300).collect::<String>(), "email": to.0, "phone": to.1, "channel": channel,
             "kind": self.kind, "booking": booking, "status": "queued", "body": if self.secret { KEPT } else { &body },
         }));
-        if !self.secret {
-            tx.new_rec(MODULE, &v, &json!({})).await?;
-            return Ok(());
-        }
         let rec = tx.quiet_rec(MODULE, &v, &json!({})).await?;
+        // Communications sends it, so it hears the whole text.
         v.insert("body".into(), body.into());
-        v.insert("secret".into(), Value::Bool(true));
+        if self.secret {
+            v.insert("secret".into(), Value::Bool(true));
+        }
         tx.tell(MODULE, "created", &rec, &v, &[]).await
     }
 
@@ -232,8 +231,8 @@ pub fn about(
     }
     if matches!(kind, "booked" | "reminder") {
         lines.extend([b.detail.prepare.clone()]);
-        if !b.detail.link.is_empty() {
-            lines.push(format!("Join here: {}", b.detail.link));
+        if !b.link().is_empty() {
+            lines.push(format!("Join here: {}", b.link()));
         }
         if let Some(p) = setup.place(v.s("place")) {
             lines.extend([p.v.s("directions").to_owned(), p.v.s("map").to_owned()]);

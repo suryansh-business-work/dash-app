@@ -17,6 +17,7 @@ use crate::plans;
 use crate::rbac;
 use crate::roles;
 use crate::routes::{self, str_of};
+use crate::waitlist::{self, Launch};
 use portal_engine::error::ApiResult;
 use portal_engine::mcp::{McpTool, ToolCall, schemars};
 use portal_engine::records::RecordView;
@@ -173,6 +174,13 @@ args!(PinArgs {
     /// The PIN (postal) code.
     pin: String,
 });
+args!(JoiningArgs {
+    /// From 7 to 365; 30 when left out.
+    days: Option<i64>,
+    /// The time zone that says when today is, like Europe/London; UTC when left out.
+    tz: Option<String>,
+});
+
 args!(StatsArgs {
     /// How many days up to today: 7 to 365, 30 when left out.
     #[serde(default)]
@@ -651,6 +659,24 @@ pub fn tools(ext: &Arc<Admin>) -> Vec<McpTool> {
                 locations::suggest(&call.state.records, &call.org, &who, &place).await
             },
         ),
+        McpTool::read(
+            "get_location_waitlist",
+            "How many people wait for each planned place, and for cities without one, and how many were told. Counts only, never who.",
+            |call: ToolCall, _: NoArgs| async move {
+                let who = Caller::of_tool(&call).await?;
+                waitlist::counts(&call.state.records, &call.org, &who).await
+            },
+        ),
+        McpTool::write(
+            "send_launch_message",
+            "Email everybody who still waits for a place or a city, once each. It cannot be taken back: show the user the \
+             text and how many wait first.",
+            |call: ToolCall, a: Launch| async move {
+                let who = Caller::of_tool(&call).await?;
+                waitlist::launch(&call.state.records, &call.org, &who, &a).await
+            },
+        )
+        .confirmed(),
         McpTool::write(
             "set_partner_people",
             "Set the people who work for a partner company. It replaces the partner's whole list.",
@@ -707,10 +733,11 @@ pub fn tools(ext: &Arc<Admin>) -> Vec<McpTool> {
         .confirmed(),
         McpTool::read(
             "get_partner_onboarding_figures",
-            "How many applied over the last days, where they stand, how long a decision takes and what is late.",
-            |call: ToolCall, a: StatsArgs| async move {
+            "How many applied over the last days, where they stand, how long a decision takes, what is \
+             late and today's meetings.",
+            |call: ToolCall, a: JoiningArgs| async move {
                 let who = Caller::of_tool(&call).await?;
-                onboarding::figures(&call.state.records, &call.org, &who, a.days.unwrap_or_default()).await
+                onboarding::figures(&call.state.records, &call.org, &who, a.days.unwrap_or_default(), &a.tz.unwrap_or_default()).await
             },
         ),
         McpTool::read(

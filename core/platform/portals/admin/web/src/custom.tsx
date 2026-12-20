@@ -8,6 +8,7 @@ import { Branding } from './Branding.tsx';
 import { Categories } from './Categories.tsx';
 import { EmailValidations } from './EmailValidations.tsx';
 import { Departments, Locations, Partners, Policies, Subscribers } from './Lists.tsx';
+import { Identity } from './identity/Identity.tsx';
 import { LiveBoard } from './LiveBoard.tsx';
 import { Members } from './Members.tsx';
 import { Benefits, Plans } from './Membership.tsx';
@@ -17,6 +18,7 @@ import { Roles } from './Roles.tsx';
 import { ServiceAreas } from './ServiceAreas.tsx';
 import { UploadSettings } from './UploadSettings.tsx';
 import { UsersDashboard } from './UsersDashboard.tsx';
+import { Waitlist } from './waitlist/Waitlist.tsx';
 
 /** Pages for the `custom` sections in portal.json. */
 export const custom: CustomSections = {
@@ -28,9 +30,11 @@ export const custom: CustomSections = {
   roles: Roles,
   'role-history': RoleHistory,
   approvals: Approvals,
+  identity: Identity,
   departments: Departments,
   locations: Locations,
   'service-areas': ServiceAreas,
+  waitlist: Waitlist,
   categories: Categories,
   policies: Policies,
   partners: Partners,
