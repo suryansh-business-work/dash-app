@@ -41,7 +41,7 @@ export function Mine() {
             {p && <Where of={p} />}
             <Stack direction="row" sx={{ gap: 1, flexWrap: 'wrap' }}>
               {data.ready && data.left > 0 && kind.on && (p?.canSend ?? true) && (
-                <Button variant="contained" aria-label={`Send: ${kind.label}`} onClick={() => setSending(kind)}>{p?.sentAt ? 'Send another' : 'Send it'}</Button>
+                <Button variant="contained" aria-label={`${p?.sentAt ? 'Send another' : 'Send it'}: ${kind.label}`} onClick={() => setSending(kind)}>{p?.sentAt ? 'Send another' : 'Send it'}</Button>
               )}
               {p && <PaperFiles paper={p} />}
               {p?.status === 'sent' && <Button color="inherit" onClick={() => void takeBack(p)}>Take it back</Button>}

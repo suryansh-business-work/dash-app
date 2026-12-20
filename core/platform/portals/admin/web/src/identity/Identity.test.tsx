@@ -46,7 +46,7 @@ describe('my documents', () => {
     for (const text of ['We check who guides people.', 'Approved', '•••• 4567', 'All good', 'Asked for', 'Late', 'olga@acme.com: For the visit', /Needed by/, 'Too dark', 'Ended', `Ended ${formatDate('2020-01-31')}`]) {
       expect(await screen.findByText(text)).toBeInTheDocument();
     }
-    expect(screen.getAllByRole('button', { name: /^Send:/ })).toHaveLength(1);
+    expect(screen.getAllByRole('button', { name: /^Send (it|another):/ })).toHaveLength(1);
     expect(screen.queryByRole('tab')).toBeNull();
     first.unmount();
     api.set(`GET ${at}/mine`, mine([], { ready: false, left: 0 }));
@@ -62,7 +62,7 @@ describe('my documents', () => {
       [`POST ${at}/files/f9/0`]: new Response(null, { status: 204 }), [`POST ${at}/files/f9/1`]: new Response(null, { status: 204 }), [`POST ${at}/send`]: paper,
     });
     show('/o/acme', 'member');
-    await userEvent.click(await screen.findByRole('button', { name: 'Send: Passport' }));
+    await userEvent.click(await screen.findByRole('button', { name: 'Send it: Passport' }));
     const d = await dialog();
     expect(d.getByText('The page with your photo')).toBeInTheDocument();
     await userEvent.click(d.getByRole('button', { name: 'Send' }));
