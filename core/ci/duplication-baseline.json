@@ -6,12 +6,9 @@
     "portals/client": 22,
     "portals/crm": 301,
     "portals/employee": 46,
-    "portals/finance": 39,
+    "portals/finance": 25,
     "portals/hr": 15,
     "portals/legal": 70,
-    "portals/marketing": 22,
-    "portals/support": 15,
-    "portals/tech": 16,
     "portals/website": 19,
     "ui": 14
   }

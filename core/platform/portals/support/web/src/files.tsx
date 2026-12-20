@@ -3,13 +3,10 @@
  * message, then names the key. The server reads the file's type from its bytes, so what is checked here only saves a
  * wait.
  */
-import { ApiError, downloadBlob, errorMessage, request, useFormField, useFormScope } from '@dashapp/platform-ui';
+import { ApiError, downloadBlob, errorMessage, PickedFiles, request, useFormField, useFormScope } from '@dashapp/platform-ui';
 import Alert from '@mui/material/Alert';
 import Box from '@mui/material/Box';
 import Button from '@mui/material/Button';
-import FormHelperText from '@mui/material/FormHelperText';
-import Stack from '@mui/material/Stack';
-import Typography from '@mui/material/Typography';
 import { useRef, useState } from 'react';
 
 /** A picked file; its key is there once it arrived. */
@@ -80,35 +77,11 @@ export function FormFiles({ base, purpose, label, hint, most, maxMb, disabled }:
   };
   const wrong = problem ?? error;
   return (
-    <Box>
-      <Button component="label" size="small" color="inherit" variant="outlined" disabled={disabled || value.length >= most} sx={TAP}>
-        {label}
-        <Box
-          component="input"
-          type="file"
-          multiple={most > 1}
-          accept={ACCEPT[purpose]}
-          disabled={disabled || value.length >= most}
-          onChange={(e: React.ChangeEvent<HTMLInputElement>) => {
-            const picked = [...(e.target.files ?? [])];
-            e.target.value = '';
-            void add(picked);
-          }}
-          sx={{ position: 'absolute', width: 1, height: 1, opacity: 0, overflow: 'hidden' }}
-        />
-      </Button>
-      {value.length > 0 && (
-        <Stack component="ul" aria-label="Added files" sx={{ listStyle: 'none', p: 0, m: 0, mt: 0.5 }}>
-          {value.map((f) => (
-            <Stack key={f.id} component="li" direction="row" spacing={1} sx={{ alignItems: 'center' }}>
-              <Typography variant="body2" sx={{ overflowWrap: 'anywhere' }}>{f.name}{f.key ? '' : ' · sending…'}</Typography>
-              <Button size="small" color="inherit" aria-label={`Take off ${f.name}`} disabled={disabled} onClick={() => { setProblem(null); change((files) => files.filter((x) => x.id !== f.id)); }} sx={TAP}>Take off</Button>
-            </Stack>
-          ))}
-        </Stack>
-      )}
-      <FormHelperText error={Boolean(wrong)} role={wrong ? 'alert' : undefined}>{wrong ?? hint}</FormHelperText>
-    </Box>
+    <PickedFiles
+      label={label} accept={ACCEPT[purpose]} multiple={most > 1} size="small" disabled={disabled || value.length >= most} locked={disabled}
+      files={value} onPick={(picked) => void add(picked)} onTakeOff={(f) => { setProblem(null); change((files) => files.filter((x) => x.id !== f.id)); }}
+      hint={hint} problem={wrong}
+    />
   );
 }
 

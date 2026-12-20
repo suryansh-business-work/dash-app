@@ -2,7 +2,7 @@
 //! works with it.
 
 use super::{Ask, bin, detail, drop_folder, import, library, make, put_files, shift};
-use crate::common::viewer;
+use crate::common::{shown, viewer};
 use axum::extract::{Path, Query, State};
 use axum::http::HeaderMap;
 use axum::{Json, Router, routing::get, routing::post};
@@ -62,8 +62,7 @@ async fn library_route(
     Path(org): Path<String>,
     Query(q): Query<Ask>,
 ) -> Res {
-    viewer(&st, &h, &org).await?;
-    Ok(Json(library(&st.records, &org, &q).await?))
+    shown(&st, &h, &org, async |r| library(r, &org, &q).await).await
 }
 
 async fn detail_route(
@@ -71,8 +70,7 @@ async fn detail_route(
     h: HeaderMap,
     Path((org, id)): Path<(String, String)>,
 ) -> Res {
-    viewer(&st, &h, &org).await?;
-    Ok(Json(detail(&st.records, &org, &id).await?))
+    shown(&st, &h, &org, async |r| detail(r, &org, &id).await).await
 }
 
 async fn make_route(

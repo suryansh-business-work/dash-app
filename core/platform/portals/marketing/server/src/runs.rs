@@ -1,7 +1,7 @@
 //! Activity: everything that ran by itself or was started by hand, with its steps, what it called and what its AI
 //! cost. A run that is still going can be stopped; one that failed can be tried again.
 
-use crate::common::{RUNS, RunStep, conflict, manager, refuse, viewer};
+use crate::common::{RUNS, RunStep, conflict, manager, refuse, shown};
 use crate::util::{DAY_MS, instant, now_ms, round1};
 use crate::{agents, jobs, spend};
 use axum::extract::{Path, Query, State};
@@ -434,8 +434,7 @@ async fn list_route(
     Path(org): Path<String>,
     Query(q): Query<Filter>,
 ) -> Res {
-    viewer(&st, &h, &org).await?;
-    Ok(Json(list(&st.records, &org, &q).await?))
+    shown(&st, &h, &org, async |r| list(r, &org, &q).await).await
 }
 
 async fn detail_route(
@@ -443,8 +442,7 @@ async fn detail_route(
     h: HeaderMap,
     Path((org, id)): Path<(String, String)>,
 ) -> Res {
-    viewer(&st, &h, &org).await?;
-    Ok(Json(detail(&st.records, &org, &id).await?))
+    shown(&st, &h, &org, async |r| detail(r, &org, &id).await).await
 }
 
 async fn cancel_route(

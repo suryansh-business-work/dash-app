@@ -1,14 +1,11 @@
 /** Pictures and PDFs of an identity document: picking them, and opening one (the server writes down who did). */
-import { downloadBlob, errorMessage, notifyError, useFormField, useFormScope, usePortal } from '@dashapp/platform-ui';
+import { downloadBlob, errorMessage, notifyError, PickedFiles, useFormField, useFormScope, usePortal } from '@dashapp/platform-ui';
 import Box from '@mui/material/Box';
 import Button from '@mui/material/Button';
 import Dialog from '@mui/material/Dialog';
 import DialogActions from '@mui/material/DialogActions';
 import DialogContent from '@mui/material/DialogContent';
 import DialogTitle from '@mui/material/DialogTitle';
-import FormHelperText from '@mui/material/FormHelperText';
-import Stack from '@mui/material/Stack';
-import Typography from '@mui/material/Typography';
 import { useRef, useState } from 'react';
 import { filePath, sendFile, type Paper } from './api.ts';
 
@@ -51,31 +48,11 @@ export function FormPapers() {
   };
   const wrong = problem ?? error;
   return (
-    <Box>
-      <Button component="label" color="inherit" variant="outlined" disabled={value.length >= MOST} sx={TAP}>
-        Add pictures or a PDF
-        <Box
-          component="input" type="file" multiple accept="image/png,image/jpeg,image/webp,application/pdf" disabled={value.length >= MOST}
-          onChange={(e: React.ChangeEvent<HTMLInputElement>) => {
-            const files = [...e.target.files!];
-            e.target.value = '';
-            void add(files);
-          }}
-          sx={{ position: 'absolute', width: 1, height: 1, opacity: 0, overflow: 'hidden' }}
-        />
-      </Button>
-      {value.length > 0 && (
-        <Stack component="ul" aria-label="Added files" sx={{ listStyle: 'none', p: 0, m: 0, mt: 0.5 }}>
-          {value.map((f) => (
-            <Stack key={f.id} component="li" direction="row" spacing={1} sx={{ alignItems: 'center' }}>
-              <Typography variant="body2" sx={{ overflowWrap: 'anywhere' }}>{f.name}{f.key ? '' : ' · sending…'}</Typography>
-              <Button size="small" color="inherit" aria-label={`Take off ${f.name}`} onClick={() => change((all) => all.filter((x) => x.id !== f.id))} sx={TAP}>Take off</Button>
-            </Stack>
-          ))}
-        </Stack>
-      )}
-      <FormHelperText error={Boolean(wrong)} role={wrong ? 'alert' : undefined}>{wrong ?? `Up to ${MOST} files of ${MAX_MB} MB. All four corners have to be in the picture.`}</FormHelperText>
-    </Box>
+    <PickedFiles
+      label="Add pictures or a PDF" accept="image/png,image/jpeg,image/webp,application/pdf" multiple disabled={value.length >= MOST}
+      files={value} onPick={(picked) => void add(picked)} onTakeOff={(f) => change((all) => all.filter((x) => x.id !== f.id))}
+      hint={`Up to ${MOST} files of ${MAX_MB} MB. All four corners have to be in the picture.`} problem={wrong}
+    />
   );
 }
 

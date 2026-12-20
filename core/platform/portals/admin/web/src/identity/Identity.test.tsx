@@ -1,3 +1,4 @@
+import { formatDate } from '@dashapp/platform-ui';
 import { checkForm, mockApi, renderPage, sessionAs } from '@dashapp/platform-ui/testing';
 import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
@@ -42,7 +43,7 @@ describe('my documents', () => {
       { kind: old, document: { ...paper, id: 'd3', kind: 'old', label: 'Old card', status: 'rejected', reason: 'Too dark', expired: true, expiresOn: '2020-01-31', number: '', files: [] } },
     ], { intro: 'We check who guides people.' }));
     await userEvent.click(screen.getByRole('button', { name: 'Try again' }));
-    for (const text of ['We check who guides people.', 'Approved', '•••• 4567', 'All good', 'Asked for', 'Late', 'olga@acme.com: For the visit', /Needed by/, 'Too dark', 'Ended', /Ended 31/]) {
+    for (const text of ['We check who guides people.', 'Approved', '•••• 4567', 'All good', 'Asked for', 'Late', 'olga@acme.com: For the visit', /Needed by/, 'Too dark', 'Ended', `Ended ${formatDate('2020-01-31')}`]) {
       expect(await screen.findByText(text)).toBeInTheDocument();
     }
     expect(screen.getAllByRole('button', { name: /^Send:/ })).toHaveLength(1);

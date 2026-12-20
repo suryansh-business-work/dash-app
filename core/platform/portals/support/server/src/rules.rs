@@ -19,26 +19,7 @@ const MINUTE_MS: i64 = 60_000;
 
 // ---------- values and time ----------
 
-/// Text of a value, trimmed; None when absent or blank.
-pub fn text(values: &Map<String, Value>, key: &str) -> Option<String> {
-    values
-        .get(key)
-        .and_then(Value::as_str)
-        .map(str::trim)
-        .filter(|s| !s.is_empty())
-        .map(str::to_owned)
-}
-
-pub fn number(values: &Map<String, Value>, key: &str) -> Option<f64> {
-    values
-        .get(key)
-        .and_then(Value::as_f64)
-        .filter(|n| n.is_finite())
-}
-
-pub fn flag(values: &Map<String, Value>, key: &str) -> Option<bool> {
-    values.get(key).and_then(Value::as_bool)
-}
+pub use portal_engine::values::{field_flag as flag, field_number as number, field_text as text};
 
 pub fn now_ms() -> i64 {
     SystemTime::now()

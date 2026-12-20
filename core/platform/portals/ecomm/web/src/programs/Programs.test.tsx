@@ -142,6 +142,7 @@ describe('gift cards', () => {
     expect(api.to(`POST ${ONE}/payment`)[0]!.body).toEqual({ method: 'cash', reference: 'TX9' });
     expect(screen.getByText('WXYZ')).toBeInTheDocument();
     expect(screen.getByText('Bought on the shop page')).toBeInTheDocument();
+    await screen.findByRole('button', { name: 'Send the code again' });
     click('Send the code again');
     const send = await dialog();
     expect(within(send).getByLabelText(/^Email/)).toHaveValue('bela@example.com');
@@ -222,6 +223,7 @@ describe('gift cards', () => {
     expect(within(sell).getByText('The code on this card works from now on.')).toBeInTheDocument();
     click('It is paid', sell);
     await gone();
+    await screen.findByRole('button', { name: 'Send the code again' });
     click('Send the code again');
     expect(within(await dialog()).getByText(/the one on paper stops working/)).toBeInTheDocument();
   });

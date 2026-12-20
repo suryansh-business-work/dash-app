@@ -345,11 +345,53 @@ pub fn civil_from_days(days: i64) -> String {
     format!("{y:04}-{m:02}-{d:02}")
 }
 
+/// Text of a value, trimmed; None when absent, not text or blank.
+pub fn field_text(values: &Map<String, Value>, key: &str) -> Option<String> {
+    values
+        .get(key)
+        .and_then(Value::as_str)
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(str::to_owned)
+}
+
+/// A number of a value; None when absent, not a number or not finite.
+pub fn field_number(values: &Map<String, Value>, key: &str) -> Option<f64> {
+    values
+        .get(key)
+        .and_then(Value::as_f64)
+        .filter(|n| n.is_finite())
+}
+
+/// A yes or no of a value; None when absent or not a boolean.
+pub fn field_flag(values: &Map<String, Value>, key: &str) -> Option<bool> {
+    values.get(key).and_then(Value::as_bool)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::def::PortalDef;
     use serde_json::json;
+
+    #[test]
+    fn reads_text_numbers_and_flags_of_a_set_of_values() {
+        let Value::Object(v) =
+            json!({ "a": "  hi ", "blank": "  ", "n": 2.5, "yes": true, "no": false, "word": "x" })
+        else {
+            unreachable!()
+        };
+        assert_eq!(field_text(&v, "a").as_deref(), Some("hi"));
+        assert_eq!(field_text(&v, "blank"), None);
+        assert_eq!(field_text(&v, "n"), None);
+        assert_eq!(field_text(&v, "missing"), None);
+        assert_eq!(field_number(&v, "n"), Some(2.5));
+        assert_eq!(field_number(&v, "word"), None);
+        assert_eq!(field_number(&v, "missing"), None);
+        assert_eq!(field_flag(&v, "yes"), Some(true));
+        assert_eq!(field_flag(&v, "no"), Some(false));
+        assert_eq!(field_flag(&v, "word"), None);
+    }
 
     #[test]
     fn stamps_sort_by_time() {
