@@ -1,9 +1,21 @@
-// The home films: our own controls on a <video>, and the slider between them. Loaded only where they are.
-import { cueText, formatTime, keyAction, nextSpeed, percent, slideAt, type Action } from '../scripts/player';
+// The home films: our own controls on a <video>, the floating mini player and the slider between them. Loaded only where
+// they are.
+import { cueText, formatTime, keyAction, nextDock, nextSpeed, percent, slideAt, type Action, type Dock, type DockEvent } from '../scripts/player';
+import { createTranscript, type Film, type Transcript } from './transcript';
 
-type Player = { pause: () => void };
+type Player = { leave: () => void; film: Film };
 
-function bindPlayer(root: HTMLElement, track: (event: string) => void): Player {
+/** A button's name, and the tooltip that says it with its key. */
+function label(button: HTMLButtonElement, name: string, key?: string): void {
+  button.setAttribute('aria-label', name);
+  button.dataset['tip'] = key ? `${name} (${key})` : name;
+}
+
+const still = () => globalThis.matchMedia('(prefers-reduced-motion: reduce)').matches;
+const HIDDEN_BELOW = { transform: 'translateY(110%)', opacity: 0 };
+const SHOWN = { transform: 'none', opacity: 1 };
+
+function bindPlayer(root: HTMLElement, track: (event: string) => void, transcript: Transcript): Player {
   const q = <T extends HTMLElement>(selector: string) => root.querySelector<T>(selector)!;
   const video = q<HTMLVideoElement>('video');
   const bar = q('[data-bar]');
@@ -16,6 +28,14 @@ function bindPlayer(root: HTMLElement, track: (event: string) => void): Player {
   const captions = q<HTMLButtonElement>('[data-captions]');
   const speed = q<HTMLButtonElement>('[data-speed]');
   const full = q<HTMLButtonElement>('[data-full]');
+  const dockBar = q('[data-dock]');
+  const dockPlay = q<HTMLButtonElement>('[data-dock-play]');
+  const minimize = q<HTMLButtonElement>('[data-min]');
+  const close = q<HTMLButtonElement>('[data-close]');
+  const mini = q<HTMLButtonElement>('[data-mini]');
+  const lines = q<HTMLButtonElement>('[data-transcript-toggle]');
+  const slide = root.parentElement!;
+  const film: Film = { video, name: q('.player__title').textContent, srt: q('a[download]').getAttribute('href')! };
 
   video.controls = false;
   bar.hidden = false;
@@ -55,6 +75,44 @@ function bindPlayer(root: HTMLElement, track: (event: string) => void): Player {
     seek.style.setProperty('--at', `${at}%`);
     q('[data-now]').textContent = formatTime(video.currentTime);
   };
+  const showPlaying = (playing: boolean) => {
+    for (const button of [play, dockPlay]) {
+      button.classList.toggle('is-playing', playing);
+      label(button, playing ? 'Pause' : 'Play', 'K');
+    }
+  };
+  const silent = () => video.muted || video.volume === 0;
+
+  // Floating at the bottom while the film plays and its place in the page is out of sight.
+  let dock: Dock = 'inline';
+  const animate = (frames: Keyframe[]) => root.animate(frames, { duration: still() ? 0 : 320, easing: 'cubic-bezier(0.2, 0.8, 0.2, 1)' });
+  const setDock = (next: Dock) => {
+    if (next === dock) return;
+    const arriving = dock === 'inline';
+    dock = next;
+    root.classList.toggle('is-mini', dock !== 'inline');
+    root.classList.toggle('is-minimized', dock === 'minimized');
+    dockBar.hidden = dock === 'inline';
+    label(minimize, dock === 'minimized' ? 'Expand' : 'Minimize');
+    label(mini, dock === 'inline' ? 'Mini player' : 'Back to page', 'I');
+    if (dock !== 'inline') animate([arriving ? HIDDEN_BELOW : { transform: 'translateY(1rem)', opacity: 0 }, SHOWN]);
+  };
+  const move = (event: DockEvent) => setDock(nextDock(dock, event, !video.paused));
+  // The slide keeps the player's place in the page, so it is what is watched.
+  new IntersectionObserver((entries) => move(entries.at(-1)!.intersectionRatio < 0.35 ? 'out' : 'in'), { threshold: 0.35 })
+    .observe(slide);
+  const pin = () => {
+    const docked = dock !== 'inline';
+    if (document.fullscreenElement) void document.exitFullscreen();
+    move('pin');
+    // Back to the page means to where the film is.
+    if (docked) slide.scrollIntoView({ block: 'nearest', behavior: still() ? 'instant' : 'smooth' });
+  };
+  const read = () => {
+    if (document.fullscreenElement) void document.exitFullscreen();
+    transcript.toggle(film);
+  };
+
   // A move of the seek bar made before the film's length is known waits here.
   let wanted: number | null = null;
   const jump = (at: number) => { video.currentTime = (at / 100) * video.duration; };
@@ -64,11 +122,12 @@ function bindPlayer(root: HTMLElement, track: (event: string) => void): Player {
     wanted = null;
   });
   video.addEventListener('timeupdate', paint);
-  video.addEventListener('play', () => { play.textContent = 'Pause'; big.hidden = true; wake(); track('video_play'); });
-  video.addEventListener('pause', () => { play.textContent = 'Play'; wake(); });
+  video.addEventListener('play', () => { showPlaying(true); big.hidden = true; wake(); track('video_play'); });
+  video.addEventListener('pause', () => { showPlaying(false); wake(); });
   video.addEventListener('ended', () => { big.hidden = false; drawCue(); track('video_end'); });
   video.addEventListener('volumechange', () => {
-    mute.setAttribute('aria-pressed', String(video.muted));
+    mute.classList.toggle('is-muted', silent());
+    label(mute, silent() ? 'Unmute' : 'Mute', 'M');
     volume.value = String(video.muted ? 0 : video.volume);
   });
 
@@ -80,7 +139,11 @@ function bindPlayer(root: HTMLElement, track: (event: string) => void): Player {
     toggle,
     back: () => skip(-5),
     forward: () => skip(5),
-    mute: () => { video.muted = !video.muted; },
+    mute: () => {
+      const wasSilent = silent();
+      video.muted = !wasSilent;
+      if (wasSilent && video.volume === 0) video.volume = 1;
+    },
     captions: () => {
       showCaptions = !showCaptions;
       captions.setAttribute('aria-pressed', String(showCaptions));
@@ -92,11 +155,24 @@ function bindPlayer(root: HTMLElement, track: (event: string) => void): Player {
       // iPhones only let the video itself go full screen.
       else (video as HTMLVideoElement & { webkitEnterFullscreen?: () => void }).webkitEnterFullscreen?.();
     },
+    mini: pin,
+    transcript: read,
   };
 
   big.addEventListener('click', toggle);
   video.addEventListener('click', toggle);
   play.addEventListener('click', toggle);
+  dockPlay.addEventListener('click', toggle);
+  mini.addEventListener('click', pin);
+  lines.addEventListener('click', read);
+  minimize.addEventListener('click', () => move('minimize'));
+  close.addEventListener('click', () => {
+    video.pause();
+    void animate([SHOWN, HIDDEN_BELOW]).finished.then(() => {
+      move('close');
+      video.focus({ preventScroll: true });
+    });
+  });
   mute.addEventListener('click', actions.mute);
   captions.addEventListener('click', actions.captions);
   full.addEventListener('click', actions.fullscreen);
@@ -129,18 +205,26 @@ function bindPlayer(root: HTMLElement, track: (event: string) => void): Player {
     actions[action]();
   });
 
-  return { pause: () => video.pause() };
+  return {
+    film,
+    leave: () => {
+      video.pause();
+      setDock('inline');
+    },
+  };
 }
 
 export function initShowcase(showcase: HTMLElement, track: (event: string) => void): void {
   const slides = [...showcase.querySelectorAll<HTMLElement>('[data-slide]')];
   const tabs = [...showcase.querySelectorAll<HTMLButtonElement>('[data-tab]')];
-  const players = slides.map((slide) => bindPlayer(slide.querySelector<HTMLElement>('[data-player]')!, track));
+  const transcript = createTranscript(showcase);
+  const players = slides.map((slide) => bindPlayer(slide.querySelector<HTMLElement>('[data-player]')!, track, transcript));
   let current = 0;
 
   const show = (index: number, focus = false) => {
-    players[current]!.pause();
+    players[current]!.leave();
     current = index;
+    transcript.follow(players[current]!.film);
     slides.forEach((slide, i) => slide.classList.toggle('is-active', i === index));
     tabs.forEach((tab, i) => {
       tab.setAttribute('aria-selected', String(i === index));

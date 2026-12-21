@@ -6,10 +6,10 @@ export function formatTime(seconds: number): string {
   return `${Math.floor(whole / 60)}:${String(whole % 60).padStart(2, '0')}`;
 }
 
-export type Action = 'toggle' | 'back' | 'forward' | 'mute' | 'captions' | 'fullscreen';
+export type Action = 'toggle' | 'back' | 'forward' | 'mute' | 'captions' | 'fullscreen' | 'mini' | 'transcript';
 
 const KEYS: Record<string, Action> = {
-  ' ': 'toggle', k: 'toggle', arrowleft: 'back', arrowright: 'forward', m: 'mute', c: 'captions', f: 'fullscreen',
+  ' ': 'toggle', k: 'toggle', arrowleft: 'back', arrowright: 'forward', m: 'mute', c: 'captions', f: 'fullscreen', i: 'mini', t: 'transcript',
 };
 
 /**
@@ -20,6 +20,27 @@ export function keyAction(key: string, onControl: boolean): Action | null {
   const action = KEYS[key.toLowerCase()] ?? null;
   if (onControl && (action === 'toggle' && key === ' ' || action === 'back' || action === 'forward')) return null;
   return action;
+}
+
+/** Where the player is: in the page, floating at the bottom, or floating as a thin bar. */
+export type Dock = 'inline' | 'mini' | 'minimized';
+/** `out` and `in`: its place in the page left the screen or came back. `pin` is the mini player button, `minimize` also expands. */
+export type DockEvent = 'out' | 'in' | 'pin' | 'minimize' | 'close';
+
+const SHRINK: Record<Dock, Dock> = { inline: 'inline', mini: 'minimized', minimized: 'mini' };
+
+/** Only a film that is playing follows the reader down the page by itself; the button floats it at any time. */
+export function nextDock(dock: Dock, event: DockEvent, playing: boolean): Dock {
+  if (event === 'in' || event === 'close') return 'inline';
+  if (event === 'minimize') return SHRINK[dock];
+  if (event === 'pin') return dock === 'inline' ? 'mini' : 'inline';
+  return dock === 'inline' && playing ? 'mini' : dock;
+}
+
+/** The caption line being said at `time`, or -1 before the first one. */
+export function activeLine(starts: readonly number[], time: number): number {
+  // A film sent to the start of a line can report a moment just before it.
+  return starts.findLastIndex((start) => start <= time + 0.05);
 }
 
 /** The slide `step` places from `index`, going round at both ends. */
