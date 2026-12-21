@@ -4,6 +4,7 @@
 import { AI_HREF } from '../data/ai';
 import { BUILD_HREF, PIPELINE, PLATFORMS } from '../data/site';
 import Icon from './Icon.astro';
+import VideoShowcase from './VideoShowcase.astro';
 
 type Status = [label: string, state: 'off' | 'wip' | 'on'];
 const STATUS: Record<string, Status[]> = {
@@ -39,6 +40,8 @@ const bars = [3, 4, 3, 5, 6, 5, 7, 8];
       {PLATFORMS.map((p) => <li class="chip chip--accent">{p}</li>)}
     </ul>
   </div>
+
+  <VideoShowcase />
 
   <div class="container">
     <div class="stage reveal" data-tabs="pipeline" data-autoplay="4200" style="--delay: 120ms">

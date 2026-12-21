@@ -1,0 +1,80 @@
+{
+ "voice": "en-US-AndrewNeural",
+ "rate": 2,
+ "beats": [
+  {
+   "scene": "problem",
+   "text": "Meet Asha. She runs a bakery."
+  },
+  {
+   "scene": "problem",
+   "text": "Orders arrive on WhatsApp, accounts sit in a notebook, and follow-ups get forgotten."
+  },
+  {
+   "scene": "problem",
+   "text": "She wants her own app. But where does she start?"
+  },
+  {
+   "scene": "idea",
+   "text": "Step one. Tell us your idea, in your own words."
+  },
+  {
+   "scene": "idea",
+   "text": "Together we write a clear plan: what will be built, and what will not."
+  },
+  {
+   "scene": "idea",
+   "text": "You sign it off. Only then do the thirty days start."
+  },
+  {
+   "scene": "build",
+   "text": "Days one to nine: the scope and the screen designs. You see how your app will look."
+  },
+  {
+   "scene": "build",
+   "text": "Days ten to seventeen: AI agents build it, engineers review it, and you try it on your phone."
+  },
+  {
+   "scene": "build",
+   "text": "Days eighteen to twenty-six: the connections in your plan are added, and everything is tested."
+  },
+  {
+   "scene": "build",
+   "text": "By day thirty your web app is live, and the Android and iPhone apps go to the stores for review."
+  },
+  {
+   "scene": "run",
+   "text": "After launch, switch on the portals you need, and run the business from one place."
+  },
+  {
+   "scene": "run",
+   "text": "Customers and follow-ups in CRM. Bills in Finance. Offers from Marketing."
+  },
+  {
+   "scene": "run",
+   "text": "A WhatsApp agent answers customers, and hands over to your team when needed."
+  },
+  {
+   "scene": "run",
+   "text": "Or just ask your AI: who has not paid yet?",
+   "hold": 2.2
+  },
+  {
+   "scene": "control",
+   "text": "And you stay in charge. You approve the scope, the release, and every risky step."
+  },
+  {
+   "scene": "control",
+   "text": "Every paid account is in your name, and every invoice comes to you."
+  },
+  {
+   "scene": "cta",
+   "text": "Have an idea? Write it down in seven steps at dashapp.cloud.",
+   "say": "Have an idea? Write it down in seven steps, at dashapp dot cloud."
+  },
+  {
+   "scene": "cta",
+   "text": "DashApp. Agents build. People decide."
+  }
+ ]
+}

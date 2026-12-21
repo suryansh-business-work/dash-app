@@ -1,0 +1,120 @@
+{
+ "name": "video-2",
+ "voice": "en-US-AndrewNeural",
+ "rate": 3,
+ "duration": 148,
+ "lines": [
+  {
+   "at": 0.5,
+   "text": "Your business runs on a dozen different tools."
+  },
+  {
+   "at": 4,
+   "text": "DashApp puts them on one platform, and lets your AI work inside it."
+  },
+  {
+   "at": 9.4,
+   "text": "Twenty-seven portals, in five groups."
+  },
+  {
+   "at": 12.4,
+   "text": "One sign-in, one organization, one set of permissions."
+  },
+  {
+   "at": 17.4,
+   "text": "Growth. CRM holds your leads, deals and pipeline."
+  },
+  {
+   "at": 21.6,
+   "text": "Marketing runs campaigns, audiences, social posts and coupons."
+  },
+  {
+   "at": 26.4,
+   "text": "Plus your website, messages, online shop, WhatsApp bots and bookings."
+  },
+  {
+   "at": 32,
+   "text": "Operations. Finance handles invoices, expenses and the ledger."
+  },
+  {
+   "at": 36.8,
+   "text": "Legal keeps contracts. Support tracks tickets. Clients get their own space."
+  },
+  {
+   "at": 42.8,
+   "text": "People. HR from hiring to payroll, employee self-service, and work time tracking."
+  },
+  {
+   "at": 49.4,
+   "text": "Product. Issues and releases, developer keys, testing, languages, and the MCP portal."
+  },
+  {
+   "at": 57,
+   "text": "And Workspace. Admin, analytics, audit logs, AI, integrations, files, workflows and business intelligence."
+  },
+  {
+   "at": 66.4,
+   "text": "So how does your AI get in? Every portal speaks MCP, the Model Context Protocol."
+  },
+  {
+   "at": 73.2,
+   "text": "Step one. Copy the portal's address."
+  },
+  {
+   "at": 76.8,
+   "text": "Step two. In Claude, open Settings, then Connectors, and add a custom connector."
+  },
+  {
+   "at": 82.8,
+   "text": "Step three. Sign in, choose your organization, and press Allow."
+  },
+  {
+   "at": 88.6,
+   "text": "It only reads, unless you switch changes on."
+  },
+  {
+   "at": 92.8,
+   "text": "Now just ask. Show me this week's new leads."
+  },
+  {
+   "at": 98,
+   "text": "The assistant calls list records, and answers from your CRM."
+  },
+  {
+   "at": 103.8,
+   "text": "Remind Ravi to call Neha tomorrow."
+  },
+  {
+   "at": 107.4,
+   "text": "It creates the reminder, and saves the reason in the audit log."
+  },
+  {
+   "at": 113,
+   "text": "Delete the lost lead."
+  },
+  {
+   "at": 115.8,
+   "text": "It stops, and asks you first."
+  },
+  {
+   "at": 119.6,
+   "text": "Marketing connects the same way, so your AI can draft a campaign for those leads."
+  },
+  {
+   "at": 126.4,
+   "text": "Your AI works as you, in one organization, and never with more access than you have."
+  },
+  {
+   "at": 133.6,
+   "text": "And every call goes into a log."
+  },
+  {
+   "at": 138,
+   "text": "DashApp. Your business, ready for your AI."
+  },
+  {
+   "at": 143,
+   "text": "DashApp dot cloud."
+  }
+ ]
+}

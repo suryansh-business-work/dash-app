@@ -1,0 +1,85 @@
+WEBVTT
+
+00:00.500 --> 00:02.840
+Your business runs on a dozen different tools.
+
+00:04.000 --> 00:08.000
+DashApp puts them on one platform, and lets your AI work inside it.
+
+00:09.400 --> 00:11.780
+Twenty-seven portals, in five groups.
+
+00:12.400 --> 00:15.700
+One sign-in, one organization, one set of permissions.
+
+00:17.400 --> 00:21.280
+Growth. CRM holds your leads, deals and pipeline.
+
+00:21.600 --> 00:25.640
+Marketing runs campaigns, audiences, social posts and coupons.
+
+00:26.400 --> 00:30.960
+Plus your website, messages, online shop, WhatsApp bots and bookings.
+
+00:32.000 --> 00:36.540
+Operations. Finance handles invoices, expenses and the ledger.
+
+00:36.800 --> 00:41.720
+Legal keeps contracts. Support tracks tickets. Clients get their own space.
+
+00:42.800 --> 00:48.200
+People. HR from hiring to payroll, employee self-service, and work time tracking.
+
+00:49.400 --> 00:55.820
+Product. Issues and releases, developer keys, testing, languages, and the MCP portal.
+
+00:57.000 --> 01:05.320
+And Workspace. Admin, analytics, audit logs, AI, integrations, files, workflows and business intelligence.
+
+01:06.400 --> 01:11.380
+So how does your AI get in? Every portal speaks MCP, the Model Context Protocol.
+
+01:13.200 --> 01:15.800
+Step one. Copy the portal's address.
+
+01:16.800 --> 01:22.320
+Step two. In Claude, open Settings, then Connectors, and add a custom connector.
+
+01:22.800 --> 01:27.020
+Step three. Sign in, choose your organization, and press Allow.
+
+01:28.600 --> 01:31.400
+It only reads, unless you switch changes on.
+
+01:32.800 --> 01:35.680
+Now just ask. Show me this week's new leads.
+
+01:38.000 --> 01:41.560
+The assistant calls list records, and answers from your CRM.
+
+01:43.800 --> 01:45.840
+Remind Ravi to call Neha tomorrow.
+
+01:47.400 --> 01:50.740
+It creates the reminder, and saves the reason in the audit log.
+
+01:53.000 --> 01:54.500
+Delete the lost lead.
+
+01:55.800 --> 01:57.740
+It stops, and asks you first.
+
+01:59.600 --> 02:04.140
+Marketing connects the same way, so your AI can draft a campaign for those leads.
+
+02:06.400 --> 02:11.160
+Your AI works as you, in one organization, and never with more access than you have.
+
+02:13.600 --> 02:15.560
+And every call goes into a log.
+
+02:18.000 --> 02:21.020
+DashApp. Your business, ready for your AI.
+
+02:23.000 --> 02:24.440
+DashApp.cloud.

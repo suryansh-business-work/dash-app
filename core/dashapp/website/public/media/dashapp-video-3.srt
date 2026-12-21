@@ -1,0 +1,71 @@
+1
+00:00:00,500 --> 00:00:02,800
+Meet Asha. She runs a bakery.
+
+2
+00:00:02,800 --> 00:00:07,500
+Orders arrive on WhatsApp, accounts sit in a notebook, and follow-ups get forgotten.
+
+3
+00:00:07,500 --> 00:00:10,200
+She wants her own app. But where does she start?
+
+4
+00:00:10,700 --> 00:00:14,000
+Step one. Tell us your idea, in your own words.
+
+5
+00:00:14,000 --> 00:00:18,000
+Together we write a clear plan: what will be built, and what will not.
+
+6
+00:00:18,000 --> 00:00:21,260
+You sign it off. Only then do the thirty days start.
+
+7
+00:00:21,800 --> 00:00:26,600
+Days one to nine: the scope and the screen designs. You see how your app will look.
+
+8
+00:00:26,600 --> 00:00:32,500
+Days ten to seventeen: AI agents build it, engineers review it, and you try it on your phone.
+
+9
+00:00:32,500 --> 00:00:37,700
+Days eighteen to twenty-six: the connections in your plan are added, and everything is tested.
+
+10
+00:00:37,700 --> 00:00:42,780
+By day thirty your web app is live, and the Android and iPhone apps go to the stores for review.
+
+11
+00:00:43,300 --> 00:00:47,800
+After launch, switch on the portals you need, and run the business from one place.
+
+12
+00:00:47,800 --> 00:00:52,900
+Customers and follow-ups in CRM. Bills in Finance. Offers from Marketing.
+
+13
+00:00:52,900 --> 00:00:57,000
+A WhatsApp agent answers customers, and hands over to your team when needed.
+
+14
+00:00:57,000 --> 00:00:59,800
+Or just ask your AI: who has not paid yet?
+
+15
+00:01:02,400 --> 00:01:07,400
+And you stay in charge. You approve the scope, the release, and every risky step.
+
+16
+00:01:07,400 --> 00:01:10,860
+Every paid account is in your name, and every invoice comes to you.
+
+17
+00:01:11,300 --> 00:01:15,400
+Have an idea? Write it down in seven steps at dashapp.cloud.
+
+18
+00:01:15,400 --> 00:01:18,640
+DashApp. Agents build. People decide.

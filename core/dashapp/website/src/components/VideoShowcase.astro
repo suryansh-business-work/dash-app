@@ -1,0 +1,151 @@
+---
+// The home banner's films: a wide slider with a player of our own. Without JavaScript every film shows with the
+// browser's controls; src/ui/player.ts swaps those for ours.
+import { VIDEOS } from '../data/videos';
+import Icon from './Icon.astro';
+---
+<div class="container showcase" data-showcase role="region" aria-roledescription="carousel" aria-label="DashApp films">
+  <div class="showcase__stage">
+    {VIDEOS.map((v, i) => (
+      <div class:list={['slide', { 'is-active': i === 0 }]} id={`film-${v.id}`} role="tabpanel" aria-labelledby={`film-tab-${v.id}`} data-slide>
+        <div class="player" data-player>
+          <video class="player__video" preload="none" playsinline controls poster={`/media/${v.file}.jpg`} aria-label={v.title} tabindex="0">
+            <source src={`/media/${v.file}.mp4`} type="video/mp4" />
+            <track kind="captions" srclang="en" label="English" src={`/media/${v.file}.vtt`} default />
+          </video>
+          <p class="player__cue" data-cue hidden></p>
+          <button type="button" class="player__big" data-big aria-label={`Play: ${v.title}`} hidden>
+            <span class="player__big-icon" aria-hidden="true"></span>
+          </button>
+          <div class="player__bar" data-bar hidden>
+            <input class="player__seek" type="range" min="0" max="100" step="0.1" value="0" data-seek aria-label="Seek" />
+            <div class="player__row">
+              <button type="button" class="ctl" data-play>Play</button>
+              <span class="player__time"><span data-now>0:00</span> / <span data-total>{v.length}</span></span>
+              <span class="player__spacer"></span>
+              <button type="button" class="ctl" data-mute aria-pressed="false">Mute</button>
+              <input class="player__volume" type="range" min="0" max="1" step="0.05" value="1" data-volume aria-label="Volume" />
+              <button type="button" class="ctl" data-captions aria-pressed="true">CC</button>
+              <button type="button" class="ctl" data-speed aria-label="Playback speed">1×</button>
+              <a class="ctl" href={`/media/${v.file}.srt`} download>SRT</a>
+              <button type="button" class="ctl" data-full>Full screen</button>
+            </div>
+          </div>
+        </div>
+      </div>
+    ))}
+  </div>
+  <div class="showcase__nav" data-nav hidden>
+    <button type="button" class="arrowbtn arrowbtn--prev" data-prev aria-label="Previous film"><Icon name="arrow" size={20} /></button>
+    <div class="showcase__tabs" role="tablist" aria-label="Choose a film">
+      {VIDEOS.map((v, i) => (
+        <button type="button" class="film" role="tab" id={`film-tab-${v.id}`} aria-controls={`film-${v.id}`} aria-selected={i === 0 ? 'true' : 'false'} tabindex={i === 0 ? 0 : -1} data-tab>
+          <img src={`/media/${v.file}.jpg`} alt="" width="160" height="90" loading="lazy" />
+          <span class="film__text">
+            <strong>{v.tab}</strong>
+            <span>{v.summary}</span>
+          </span>
+          <span class="film__length">{v.length}</span>
+        </button>
+      ))}
+    </div>
+    <button type="button" class="arrowbtn" data-next aria-label="Next film"><Icon name="arrow" size={20} /></button>
+  </div>
+</div>
+
+<style lang="scss">
+  @use '../styles/abstracts/mixins' as *;
+
+  .showcase { margin-top: clamp(2.5rem, 5vw, 4rem); max-width: 88rem; }
+  .showcase__stage { display: grid; gap: var(--space-6); }
+  // With JavaScript one film shows at a time, in the same grid cell, so switching never moves the page.
+  .showcase.is-ready .slide { grid-area: 1 / 1; visibility: hidden; opacity: 0; transition: opacity var(--motion-fast); }
+  .showcase.is-ready .slide.is-active { visibility: visible; opacity: 1; }
+
+  .player {
+    position: relative; aspect-ratio: 16 / 9; overflow: hidden; container-type: inline-size;
+    border: 1px solid var(--color-border-strong); border-radius: var(--radius-md);
+    background: #0d0c10; color: #f3f1f6; box-shadow: var(--shadow-card);
+    &:fullscreen { aspect-ratio: auto; border: 0; border-radius: 0; }
+  }
+  .player__video { width: 100%; height: 100%; display: block; object-fit: contain; }
+  .player__video::cue { font-family: var(--font-sans); }
+
+  .player__cue {
+    position: absolute; left: 6%; right: 6%; bottom: 5.5rem; margin: 0 auto; width: fit-content; max-width: 88%;
+    padding: 0.3em 0.8em; border-radius: var(--radius-md); background: rgb(9 8 11 / 0.78); text-align: center;
+    font-size: clamp(0.8rem, 2.2cqw, 1.75rem); font-weight: 600; line-height: 1.35; pointer-events: none;
+  }
+  .player.is-idle .player__cue { bottom: 1.25rem; }
+
+  .player__big {
+    position: absolute; inset: 0; display: grid; place-items: center; border: 0; background: rgb(9 8 11 / 0.18); cursor: pointer;
+  }
+  .player__big-icon {
+    width: clamp(3.5rem, 9cqw, 6rem); aspect-ratio: 1; border-radius: 50%; background: #d10f49;
+    display: grid; place-items: center; box-shadow: 0 0 0 0.6rem rgb(209 15 73 / 0.28); transition: transform var(--motion-fast);
+    &::after { content: ''; border-style: solid; border-width: 0.8em 0 0.8em 1.3em; border-color: transparent transparent transparent #fff; margin-left: 0.25em; }
+  }
+  .player__big:hover .player__big-icon { transform: scale(1.08); }
+
+  .player__bar {
+    position: absolute; left: 0; right: 0; bottom: 0; padding: var(--space-6) var(--space-4) var(--space-3);
+    background: linear-gradient(transparent, rgb(6 5 8 / 0.92)); display: grid; gap: var(--space-2);
+    transition: opacity var(--motion-fast);
+  }
+  .player.is-idle .player__bar { opacity: 0; pointer-events: none; }
+  .player__bar:focus-within { opacity: 1; pointer-events: auto; }
+  .player__row { display: flex; align-items: center; gap: var(--space-2); }
+  .player__spacer { flex: 1; }
+  .player__time { font-family: var(--font-mono); font-size: var(--text-sm); white-space: nowrap; }
+  .ctl {
+    min-height: 2rem; min-width: 2.25rem; padding: 0 var(--space-3); display: inline-grid; place-items: center;
+    border: 1px solid rgb(255 255 255 / 0.18); border-radius: var(--radius-md); background: rgb(255 255 255 / 0.08);
+    color: inherit; font: 600 var(--text-xs) / 1 var(--font-sans); text-decoration: none; cursor: pointer; white-space: nowrap;
+    &:hover { background: rgb(255 255 255 / 0.18); }
+  }
+  .ctl[data-captions][aria-pressed='true'], .ctl[data-mute][aria-pressed='true'] { border-color: #ff4d7d; color: #ff7d9f; }
+  .player__seek {
+    width: 100%; height: 6px; margin: 0; appearance: none; cursor: pointer; border-radius: var(--radius-md);
+    background: linear-gradient(90deg, #ff4d7d var(--at, 0%), rgb(255 255 255 / 0.22) var(--at, 0%));
+    &::-webkit-slider-thumb { appearance: none; width: 14px; height: 14px; border-radius: 50%; background: #fff; }
+    &::-moz-range-thumb { width: 14px; height: 14px; border: 0; border-radius: 50%; background: #fff; }
+  }
+  .player__volume { width: 5rem; accent-color: #ff4d7d; }
+  // A narrow player keeps play, time, captions, SRT and full screen.
+  @container (max-width: 34rem) {
+    .player__volume, .ctl[data-speed], .ctl[data-mute] { display: none; }
+    .player__row { gap: var(--space-1); }
+    .ctl { min-height: 1.6rem; min-width: 1.75rem; padding: 0 var(--space-2); }
+    .player__bar { padding: var(--space-3) var(--space-2) var(--space-2); gap: var(--space-1); }
+    .player__time { font-size: var(--text-xs); }
+    .player__cue, .player.is-idle .player__cue { left: 2%; right: 2%; max-width: 96%; font-size: 0.68rem; line-height: 1.3; }
+    .player__cue { bottom: 3.25rem; }
+    .player.is-idle .player__cue { bottom: 0.4rem; }
+  }
+
+  .showcase__nav { display: flex; align-items: stretch; gap: var(--space-3); margin-top: var(--space-4); text-align: left; }
+  .showcase__nav[hidden] { display: none; }
+  .showcase__tabs { flex: 1; min-width: 0; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--space-3);
+    @include down($bp-md) { grid-template-columns: 1fr; }
+  }
+  .film {
+    display: flex; align-items: center; gap: var(--space-4); padding: var(--space-3); text-align: left; cursor: pointer;
+    border: 1px solid var(--color-border); border-radius: var(--radius-md); background: var(--color-surface-card); color: var(--color-text-primary);
+    &[aria-selected='true'] { border-color: var(--color-accent); background: var(--color-accent-soft); }
+    img { width: 7.5rem; height: auto; flex: none; border-radius: var(--radius-md); @include down($bp-sm) { width: 4.5rem; } }
+    // Three side by side leave little room on a small laptop, so the text takes the picture's place.
+    @include up($bp-md) { @include down($bp-xl) { img { display: none; } } }
+  }
+  .film__text { display: grid; gap: 2px; min-width: 0; font-size: var(--text-sm);
+    span { color: var(--color-text-secondary); @include down($bp-sm) { display: none; } }
+  }
+  .film__length { margin-left: auto; align-self: flex-start; font-family: var(--font-mono); font-size: var(--text-xs); color: var(--color-text-muted); }
+  .arrowbtn {
+    width: 2.75rem; flex: none; display: grid; place-items: center; cursor: pointer; color: var(--color-text-primary);
+    border: 1px solid var(--color-border); border-radius: var(--radius-md); background: var(--color-surface-card);
+    &:hover { border-color: var(--color-accent); }
+    @include down($bp-md) { display: none; }
+  }
+  .arrowbtn--prev :global(svg) { transform: scaleX(-1); }
+</style>

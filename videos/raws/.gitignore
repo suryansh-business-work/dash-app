@@ -1,0 +1,8 @@
+node_modules/
+.remotion/
+out/
+renders/
+.hyperframes/
+hyperframes/finale-reel/
+# Voice clips: `npm run voice` makes them again.
+**/public/vo/
