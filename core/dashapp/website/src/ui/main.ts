@@ -363,6 +363,13 @@ function initBookingForm(): void {
   });
 }
 
+// ---- Home films: their player and slider, in their own chunk. Without it the videos keep the browser's controls. ----
+function initVideos(): void {
+  const showcase = document.querySelector<HTMLElement>('[data-showcase]');
+  if (!showcase) return;
+  void import('./player').then(({ initShowcase }) => initShowcase(showcase, track));
+}
+
 // ---- Pricing estimate: its own chunk, loaded only on the page that has it. ----
 function initPlanner(): void {
   const planner = document.querySelector<HTMLElement>('[data-planner]');
@@ -484,5 +491,6 @@ initTabs();
 initEcosystem();
 initContactForm();
 initPlanner();
+initVideos();
 initBookingForm();
 initBuilder();

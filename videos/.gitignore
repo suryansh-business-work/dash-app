@@ -1,0 +1,4 @@
+
+# Finished videos and third-party style references stay on the machine; the website copies are in public/media.
+outputs/
+reference/

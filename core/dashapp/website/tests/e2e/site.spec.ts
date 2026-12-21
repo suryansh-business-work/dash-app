@@ -63,6 +63,38 @@ test.describe('website', () => {
     await expect(tabs.nth(0)).toHaveAttribute('aria-selected', 'true');
   });
 
+  test('the home films have our player, captions and an SRT, and the slider switches between them', async ({ page }) => {
+    const problems = watch(page);
+    await page.goto('/');
+    const films = page.getByRole('region', { name: 'DashApp films' });
+    const tabs = films.getByRole('tablist', { name: 'Choose a film' }).getByRole('tab');
+    await expect(tabs).toHaveCount(3);
+    const first = films.getByRole('tabpanel');
+    await expect(first.locator('video')).not.toHaveAttribute('controls', /.*/);
+    await expect(first.getByRole('button', { name: /^Play: / })).toBeVisible();
+    for (const file of ['dashapp-video-1', 'dashapp-video-2', 'dashapp-video-3']) {
+      for (const [extension, type] of [['mp4', 'video/mp4'], ['jpg', 'image/jpeg'], ['vtt', 'text/vtt'], ['srt', '']] as const) {
+        const res = await page.request.head(`/media/${file}.${extension}`);
+        expect(res.status(), `${file}.${extension}`).toBe(200);
+        expect(res.headers()['content-type']).toContain(type);
+      }
+    }
+    const captions = first.getByRole('button', { name: 'CC' });
+    await expect(captions).toHaveAttribute('aria-pressed', 'true');
+    await captions.press('c');
+    await expect(captions).toHaveAttribute('aria-pressed', 'false');
+    await expect(first.getByRole('link', { name: 'SRT' })).toHaveAttribute('href', '/media/dashapp-video-3.srt');
+    await tabs.nth(1).click();
+    await expect(tabs.nth(1)).toHaveAttribute('aria-selected', 'true');
+    await expect(films.getByRole('tabpanel').getByRole('link', { name: 'SRT' })).toHaveAttribute('href', '/media/dashapp-video-1.srt');
+    await tabs.nth(1).press('ArrowRight');
+    await expect(tabs.nth(2)).toBeFocused();
+    await expect(films.getByRole('tabpanel').getByRole('link', { name: 'SRT' })).toHaveAttribute('href', '/media/dashapp-video-2.srt');
+    await tabs.nth(2).press('ArrowRight');
+    await expect(tabs.nth(0)).toBeFocused();
+    expect(problems).toEqual([]);
+  });
+
   test('the agent demo shows one example at a time', async ({ page }) => {
     await page.goto('/ai');
     const tabs = page.getByRole('tablist', { name: 'Agents at work' }).getByRole('tab');

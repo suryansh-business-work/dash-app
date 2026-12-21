@@ -1,0 +1,137 @@
+{
+ "voice": "en-US-AndrewNeural",
+ "rate": 3,
+ "duration": 90,
+ "lines": [
+  {
+   "at": 0.4,
+   "text": "AI has changed everything."
+  },
+  {
+   "at": 2.3,
+   "text": "Today, anyone can build an application."
+  },
+  {
+   "at": 4.7,
+   "text": "Launch an idea.",
+   "say": "Launch, an idea.",
+   "rate": 0
+  },
+  {
+   "at": 5.95,
+   "text": "Create an AI product."
+  },
+  {
+   "at": 7.55,
+   "text": "But here's the real question..."
+  },
+  {
+   "at": 10.4,
+   "text": "Does it actually work?"
+  },
+  {
+   "at": 12.2,
+   "text": "Do users really need it?"
+  },
+  {
+   "at": 14,
+   "text": "Is your AI reliable?"
+  },
+  {
+   "at": 15.8,
+   "text": "Is your system secure?"
+  },
+  {
+   "at": 17.6,
+   "text": "And can it survive the real world?"
+  },
+  {
+   "at": 22.9,
+   "text": "Introducing DashApp."
+  },
+  {
+   "at": 25.4,
+   "text": "An AI-native validation company, built to turn uncertainty into evidence."
+  },
+  {
+   "at": 32.5,
+   "text": "We deploy intelligent AI agents, each with a specialized mission."
+  },
+  {
+   "at": 37.4,
+   "text": "They examine your product,"
+  },
+  {
+   "at": 39.3,
+   "text": "challenge your assumptions,"
+  },
+  {
+   "at": 41.2,
+   "text": "test your engineering,"
+  },
+  {
+   "at": 43,
+   "text": "evaluate your AI,"
+  },
+  {
+   "at": 44.8,
+   "text": "uncover risks,"
+  },
+  {
+   "at": 46.4,
+   "text": "and measure real-world readiness."
+  },
+  {
+   "at": 52.4,
+   "text": "Powered by autonomous intelligence."
+  },
+  {
+   "at": 55,
+   "text": "Guided by experienced engineers."
+  },
+  {
+   "at": 57.6,
+   "text": "Every important finding is verified."
+  },
+  {
+   "at": 60.2,
+   "text": "Every recommendation is backed by evidence."
+  },
+  {
+   "at": 63.4,
+   "text": "Start with Validate."
+  },
+  {
+   "at": 66.5,
+   "text": "Move to Prove and Launch."
+  },
+  {
+   "at": 70,
+   "text": "And when you're ready for enterprise, choose Enterprise Assurance."
+  },
+  {
+   "at": 74.5,
+   "text": "One partner. Every stage of product confidence."
+  },
+  {
+   "at": 78.4,
+   "text": "Stop building on assumptions."
+  },
+  {
+   "at": 80.6,
+   "text": "Start moving with evidence."
+  },
+  {
+   "at": 82.8,
+   "text": "DashApp dot cloud."
+  },
+  {
+   "at": 84.6,
+   "text": "Don't just launch your next product."
+  },
+  {
+   "at": 87,
+   "text": "Validate its potential."
+  }
+ ]
+}

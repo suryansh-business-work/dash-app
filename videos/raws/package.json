@@ -1,0 +1,23 @@
+{
+  "name": "dashapp-videos",
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "@remotion/cli": "4.0.547",
+    "@remotion/google-fonts": "4.0.547",
+    "react": "19.3.1",
+    "react-dom": "19.3.1",
+    "remotion": "4.0.547"
+  },
+  "devDependencies": {
+    "@types/react": "19.3.3",
+    "@types/react-dom": "19.3.0",
+    "gsap": "3.14.2",
+    "hyperframes": "0.10.58",
+    "typescript": "5.9.3"
+  },
+  "overrides": {
+    "ws": "^8.23.0",
+    "cross-spawn": "^7.1.2"
+  }
+}

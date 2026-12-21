@@ -1,0 +1,15 @@
+{
+  "name": "dashapp-video-3",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "voice": "node scripts/voices.mjs",
+    "captions": "uv run --no-project --python 3.12 --with faster-whisper python ../video-1/scripts/captions.py",
+    "music": "node scripts/music.mjs",
+    "studio": "remotion studio src/index.ts",
+    "render": "remotion render src/index.ts Video3 out/picture.mp4 --codec=h264 --crf=17 --muted",
+    "render:web": "remotion render src/index.ts Video3 out/picture-web.mp4 --props=\"{\\\"captions\\\":false}\" --codec=h264 --crf=17 --muted",
+    "mix": "node ../video-1/scripts/mix.mjs",
+    "mix:web": "node ../video-1/scripts/mix.mjs web"
+  }
+}

@@ -1,0 +1,175 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=1920, height=1080" />
+    <script src="gsap.min.js"></script>
+    <style>
+      @font-face { font-family: 'Film Sans'; src: url('inter.woff2') format('woff2'); font-weight: 100 900; }
+      * { margin: 0; padding: 0; box-sizing: border-box; }
+      html, body { width: 1920px; height: 1080px; overflow: hidden; background: #0d0c10; }
+      #root { position: relative; width: 1920px; height: 1080px; overflow: hidden; font-family: 'Film Sans', sans-serif; color: #f3f1f6; }
+      #glow { position: absolute; inset: 0; background: radial-gradient(48% 55% at 50% 40%, rgba(209, 15, 73, 0.42), transparent 70%),
+        radial-gradient(45% 50% at 80% 90%, rgba(180, 156, 255, 0.2), transparent 70%); }
+      canvas { position: absolute; left: 0; top: 0; }
+      .line { position: absolute; left: 0; width: 1920px; text-align: center; opacity: 0; letter-spacing: -0.03em; white-space: nowrap; }
+      #wordmark { top: 372px; font-size: 140px; font-weight: 800; letter-spacing: -0.04em; }
+      #wordmark em { font-style: normal; color: #ff4d7d; }
+      #wordmark span { font-weight: 500; color: #aaa5b3; }
+      #company { top: 562px; font-size: 40px; font-weight: 700; letter-spacing: 0.12em; color: #aaa5b3; }
+      #trust { top: 646px; font-size: 62px; font-weight: 800; }
+      #trust b { color: #ff4d7d; font-weight: 800; }
+      #cta { position: absolute; left: 685px; top: 780px; width: 550px; height: 96px; border-radius: 18px; background: #ff4d7d; color: #16040b;
+        display: flex; align-items: center; justify-content: center; font-size: 34px; font-weight: 800; letter-spacing: 0.02em; opacity: 0; }
+      .br { display: none; }
+      .reel, .reel canvas { width: 1080px; height: 1920px; }
+      .reel .line { width: 1080px; }
+      .reel #wordmark { top: 740px; font-size: 132px; }
+      .reel #company { top: 930px; font-size: 33px; }
+      .reel #trust { top: 1040px; font-size: 76px; line-height: 1.2; }
+      .reel #cta { left: 230px; top: 1280px; width: 620px; height: 112px; font-size: 40px; }
+      .reel .br { display: inline; }
+    </style>
+  </head>
+  <body>
+    <div id="root" data-composition-id="finale" data-start="0" data-duration="12" data-width="1920" data-height="1080">
+      <div id="glow"></div>
+      <canvas id="stage" width="1920" height="1080"></canvas>
+      <div id="wordmark" class="line">dashapp<em>.</em><span>cloud</span></div>
+      <div id="company" class="line">THE AI-NATIVE VALIDATION COMPANY.</div>
+      <div id="trust" class="line">DON&rsquo;T TRUST THE DEMO. <br class="br" /><b>TRUST THE EVIDENCE.</b></div>
+      <div id="cta">START YOUR VALIDATION &rarr;</div>
+    </div>
+    <script>
+      // Times are seconds inside this composition; it starts at 78 s of the film.
+      // Everything on the canvas is a pure function of time, so any frame can be rendered on its own.
+      const ctx = document.getElementById('stage').getContext('2d');
+      const {width: W, height: H} = ctx.canvas;
+      const reel = H > W;
+      const AGENTS = ['MARKET', 'PRODUCT', 'ENGINEERING', 'SECURITY', 'AI EVALUATION', 'PERFORMANCE'];
+      const HIT = 4.8; // the voice says "DashApp.cloud"
+      const clamp = (v) => Math.max(0, Math.min(1, v));
+      const span = (t, a, b) => clamp((t - a) / (b - a));
+      const easeIn = (p) => p * p * p;
+      const easeOut = (p) => 1 - (1 - p) ** 3;
+      const rand = (i) => { const x = Math.sin(i * 127.1 + 311.7) * 43758.5453; return x - Math.floor(x); };
+
+      // Logo cells (copy of website/src/data/brand.ts).
+      const ROWS = [[9, 11], [8, 12], [6, 14], [5, 14], [4, 15], [4, 15], [5, 14]];
+      const BARS = [[2, 2], [4, 3], [6, 2]];
+      const cells = ROWS.flatMap(([a, b], row) => Array.from({length: b - a + 1}, (_, i) => ({col: a + i, row})));
+
+      function draw(t) {
+        ctx.clearRect(0, 0, W, H);
+        const cx = W / 2;
+        const cy = reel ? 760 : 420;
+        const gather = easeIn(span(t, 2.6, HIT - 0.1));
+
+        // Streams of evidence falling into the centre.
+        if (t < HIT) {
+          for (let i = 0; i < 420; i++) {
+            const a = rand(i) * Math.PI * 2;
+            const life = (t * (0.18 + rand(i + 1) * 0.3) + rand(i + 2)) % 1;
+            const r = (1 - easeIn(life)) * (380 + rand(i + 3) * 800) * (1 - gather * 0.85);
+            const spin = a + life * 1.6;
+            const x = cx + Math.cos(spin) * r;
+            const y = cy + Math.sin(spin) * r * (reel ? 1.1 : 0.6);
+            ctx.globalAlpha = Math.min(1, life * 2) * span(t, 0, 0.8) * 0.85;
+            ctx.fillStyle = i % 3 ? '#ff4d7d' : '#b49cff';
+            const s = 2 + rand(i + 4) * 4;
+            ctx.fillRect(x - s / 2, y - s / 2, s, s);
+          }
+          // The six agents close in on one point.
+          AGENTS.forEach((name, i) => {
+            const a = (i / 6) * Math.PI * 2 - Math.PI / 2 + t * 0.28 + gather * 2.4;
+            const r = 1 - gather;
+            const x = cx + Math.cos(a) * (reel ? 390 : 640) * r;
+            const y = cy + Math.sin(a) * (reel ? 500 : 310) * r;
+            const appear = easeOut(span(t, 0.15 + i * 0.14, 0.75 + i * 0.14));
+            ctx.globalAlpha = appear * 0.5;
+            ctx.strokeStyle = '#ff4d7d';
+            ctx.lineWidth = 2.5;
+            ctx.beginPath(); ctx.moveTo(x, y); ctx.lineTo(cx, cy); ctx.stroke();
+            ctx.globalAlpha = appear;
+            ctx.shadowColor = '#ff4d7d'; ctx.shadowBlur = 40;
+            ctx.fillStyle = '#ff4d7d';
+            ctx.beginPath(); ctx.arc(x, y, 17 + 8 * gather, 0, Math.PI * 2); ctx.fill();
+            ctx.shadowBlur = 0;
+            ctx.globalAlpha = appear * (1 - span(gather, 0.35, 0.7));
+            ctx.fillStyle = '#f3f1f6';
+            ctx.font = "800 26px 'Film Sans', sans-serif";
+            ctx.textAlign = 'center';
+            ctx.fillText(name, x, y + 56);
+          });
+          // The core that grows as they arrive.
+          ctx.globalAlpha = 0.35 + 0.65 * gather;
+          ctx.shadowColor = '#ff4d7d'; ctx.shadowBlur = 90;
+          ctx.fillStyle = '#d10f49';
+          ctx.beginPath(); ctx.arc(cx, cy, 34 + 90 * gather + Math.sin(t * 12) * 4, 0, Math.PI * 2); ctx.fill();
+          ctx.shadowBlur = 0;
+        } else {
+          // Logo: cells burst out of the core into the pixel cloud.
+          const unit = reel ? 11 : 9.4;
+          const left = cx - (47 * unit) / 2;
+          const top = reel ? 430 : 150;
+          cells.forEach(({col, row}, i) => {
+            const p = easeOut(span(t, HIT + rand(i) * 0.25, HIT + 0.55 + rand(i) * 0.35));
+            const tx = left + col * 3 * unit;
+            const ty = top + row * 3 * unit;
+            ctx.globalAlpha = p;
+            ctx.fillStyle = '#f3f1f6';
+            ctx.fillRect(cx + (tx - cx) * p, cy + (ty - cy) * p, 2 * unit, 2 * unit);
+          });
+          BARS.forEach(([row, len], i) => {
+            const p = easeOut(span(t, HIT + 0.45 + i * 0.09, HIT + 0.95 + i * 0.09));
+            ctx.globalAlpha = p;
+            ctx.fillStyle = '#ff4d7d';
+            ctx.fillRect(left - 200 * (1 - p), top + row * 3 * unit, (len * 3 - 1) * unit * p, 2 * unit);
+          });
+          // Shockwave rings and sparks.
+          [0, 0.18].forEach((delay) => {
+            const p = span(t, HIT + delay, HIT + delay + 1.1);
+            if (p <= 0 || p >= 1) return;
+            ctx.globalAlpha = 1 - p;
+            ctx.strokeStyle = '#ff4d7d';
+            ctx.lineWidth = 10 * (1 - p);
+            ctx.beginPath(); ctx.arc(cx, cy, 60 + easeOut(p) * 1100, 0, Math.PI * 2); ctx.stroke();
+          });
+          for (let i = 0; i < 160; i++) {
+            const a = rand(i + 900) * Math.PI * 2;
+            const p = span(t, HIT, HIT + 1.6);
+            const r = easeOut(p) * (200 + rand(i + 901) * 900);
+            ctx.globalAlpha = (1 - p) * 0.9;
+            ctx.fillStyle = i % 2 ? '#ff4d7d' : '#ffffff';
+            ctx.fillRect(cx + Math.cos(a) * r, cy + Math.sin(a) * r * 0.65, 5, 5);
+          }
+          // Slow dust so the end card keeps moving.
+          for (let i = 0; i < 90; i++) {
+            ctx.globalAlpha = 0.25 * rand(i + 40) * span(t, HIT + 1, HIT + 2);
+            ctx.fillStyle = '#ffffff';
+            ctx.fillRect(rand(i + 41) * W, (rand(i + 42) * H - t * (8 + rand(i + 43) * 18) + 2 * H) % H, 3, 3);
+          }
+          if (t < HIT + 0.35) {
+            ctx.globalAlpha = 0.4 * (1 - span(t, HIT, HIT + 0.35));
+            ctx.fillStyle = '#ffd9e4';
+            ctx.fillRect(0, 0, W, H);
+          }
+        }
+        ctx.globalAlpha = 1;
+      }
+
+      const tl = gsap.timeline({paused: true});
+      const clock = {t: 0};
+      tl.to(clock, {t: 12, duration: 12, ease: 'none', onUpdate: () => draw(clock.t)}, 0);
+      const arrive = (selector, at) => tl.fromTo(selector, {opacity: 0, y: 44, filter: 'blur(16px)'}, {opacity: 1, y: 0, filter: 'blur(0px)', duration: 0.6, ease: 'power3.out'}, at);
+      arrive('#wordmark', HIT + 0.35);
+      arrive('#company', 6.2);
+      arrive('#trust', 7.7);
+      arrive('#cta', 9.1);
+      tl.to('#cta', {scale: 1.06, duration: 0.45, repeat: 3, yoyo: true, ease: 'sine.inOut'}, 9.8);
+      window.__timelines = window.__timelines || {};
+      window.__timelines.finale = tl;
+      draw(0);
+    </script>
+  </body>
+</html>

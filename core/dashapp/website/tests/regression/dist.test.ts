@@ -121,6 +121,19 @@ describe('built site', () => {
     expect(ai.match(/<details class="reveal"/g)).toHaveLength(AI_FAQ.length);
   });
 
+  // The home films: each with its captions track and an SRT download, and every file shipped.
+  it('the home page ships every film with its captions', async () => {
+    const { VIDEOS } = await import('../../src/data/videos');
+    const html = read('index.html');
+    for (const video of VIDEOS) {
+      expect(html).toContain(`<track kind="captions" srclang="en" label="English" src="/media/${video.file}.vtt"`);
+      expect(html).toContain(`href="/media/${video.file}.srt"`);
+      for (const extension of ['mp4', 'jpg', 'vtt', 'srt']) {
+        expect(existsSync(join(dist, 'media', `${video.file}.${extension}`)), `${video.file}.${extension}`).toBe(true);
+      }
+    }
+  });
+
   it('sitemap lists every public page and robots points to it', () => {
     const sitemaps = readdirSync(dist).filter((f) => f.startsWith('sitemap-') && f !== 'sitemap-index.xml');
     const xml = sitemaps.map(read).join('');

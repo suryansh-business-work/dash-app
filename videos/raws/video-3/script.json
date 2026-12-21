@@ -1,0 +1,96 @@
+{
+ "name": "video-3",
+ "duration": 81,
+ "lines": [
+  {
+   "at": 0.5,
+   "scene": "problem",
+   "text": "Meet Asha. She runs a bakery."
+  },
+  {
+   "at": 2.8,
+   "scene": "problem",
+   "text": "Orders arrive on WhatsApp, accounts sit in a notebook, and follow-ups get forgotten."
+  },
+  {
+   "at": 7.5,
+   "scene": "problem",
+   "text": "She wants her own app. But where does she start?"
+  },
+  {
+   "at": 10.7,
+   "scene": "idea",
+   "text": "Step one. Tell us your idea, in your own words."
+  },
+  {
+   "at": 14,
+   "scene": "idea",
+   "text": "Together we write a clear plan: what will be built, and what will not."
+  },
+  {
+   "at": 18,
+   "scene": "idea",
+   "text": "You sign it off. Only then do the thirty days start."
+  },
+  {
+   "at": 21.8,
+   "scene": "build",
+   "text": "Days one to nine: the scope and the screen designs. You see how your app will look."
+  },
+  {
+   "at": 26.6,
+   "scene": "build",
+   "text": "Days ten to seventeen: AI agents build it, engineers review it, and you try it on your phone."
+  },
+  {
+   "at": 32.5,
+   "scene": "build",
+   "text": "Days eighteen to twenty-six: the connections in your plan are added, and everything is tested."
+  },
+  {
+   "at": 37.7,
+   "scene": "build",
+   "text": "By day thirty your web app is live, and the Android and iPhone apps go to the stores for review."
+  },
+  {
+   "at": 43.3,
+   "scene": "run",
+   "text": "After launch, switch on the portals you need, and run the business from one place."
+  },
+  {
+   "at": 47.8,
+   "scene": "run",
+   "text": "Customers and follow-ups in CRM. Bills in Finance. Offers from Marketing."
+  },
+  {
+   "at": 52.9,
+   "scene": "run",
+   "text": "A WhatsApp agent answers customers, and hands over to your team when needed."
+  },
+  {
+   "at": 57,
+   "scene": "run",
+   "text": "Or just ask your AI: who has not paid yet?"
+  },
+  {
+   "at": 62.4,
+   "scene": "control",
+   "text": "And you stay in charge. You approve the scope, the release, and every risky step."
+  },
+  {
+   "at": 67.4,
+   "scene": "control",
+   "text": "Every paid account is in your name, and every invoice comes to you."
+  },
+  {
+   "at": 71.3,
+   "scene": "cta",
+   "text": "Have an idea? Write it down in seven steps at dashapp.cloud."
+  },
+  {
+   "at": 75.4,
+   "scene": "cta",
+   "text": "DashApp. Agents build. People decide."
+  }
+ ]
+}
