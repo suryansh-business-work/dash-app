@@ -95,6 +95,67 @@ test.describe('website', () => {
     expect(problems).toEqual([]);
   });
 
+  test('a playing film floats at the bottom when scrolled past, and can be minimized and closed', async ({ page }) => {
+    const problems = watch(page);
+    await page.goto('/');
+    const films = page.getByRole('region', { name: 'DashApp films' });
+    const player = films.locator('[data-slide].is-active [data-player]');
+    await expect(player.getByRole('button', { name: 'Mute' })).toBeVisible();
+    await player.getByRole('button', { name: 'Mute' }).click();
+    await expect(player.getByRole('button', { name: 'Unmute' })).toHaveAttribute('data-tip', 'Unmute (M)');
+
+    // Not every test browser can decode MP4, so the film is only said to be playing.
+    await player.locator('video').evaluate((video) => {
+      Object.defineProperty(video, 'paused', { configurable: true, get: () => false });
+      video.dispatchEvent(new Event('play'));
+    });
+    await expect(player.getByRole('button', { name: 'Pause' })).toBeVisible();
+    await page.evaluate(() => window.scrollTo({ top: document.body.scrollHeight, behavior: 'instant' }));
+    await expect(player).toHaveClass(/is-mini/);
+    await expect(player).toBeInViewport({ ratio: 1 });
+    const size = page.viewportSize()!;
+    const floating = (await player.boundingBox())!;
+    expect(size.height - floating.y - floating.height).toBeLessThan(40);
+
+    await player.getByRole('button', { name: 'Minimize' }).click();
+    await expect(player.locator('video')).toBeHidden();
+    await expect(player).toBeInViewport({ ratio: 1 });
+    await player.getByRole('button', { name: 'Expand' }).click();
+    await expect(player.locator('video')).toBeVisible();
+
+    await player.getByRole('button', { name: 'Close' }).click();
+    await expect(player).not.toHaveClass(/is-mini/);
+    await expect(player).not.toBeInViewport();
+    expect(problems).toEqual([]);
+  });
+
+  test('the transcript drawer lists the film, seeks and closes; the mini player opens by its button', async ({ page }) => {
+    const problems = watch(page);
+    await page.goto('/');
+    const films = page.getByRole('region', { name: 'DashApp films' });
+    const player = films.locator('[data-slide].is-active [data-player]');
+    const opener = player.getByRole('button', { name: 'Transcript' });
+    await opener.click();
+    await expect(opener).toHaveAttribute('aria-expanded', 'true');
+    const drawer = page.getByRole('dialog', { name: 'Transcript' });
+    await expect(drawer.getByRole('button', { name: 'Close transcript' })).toBeFocused();
+    const third = drawer.getByRole('listitem').nth(2).getByRole('button');
+    await expect(third).toContainText('She wants her own app.');
+    await third.click();
+    await expect.poll(() => player.locator('video').evaluate((v: HTMLVideoElement) => v.currentTime)).toBeGreaterThan(7);
+    await expect(third).toHaveAttribute('aria-current', 'true');
+    await drawer.getByRole('button', { name: 'Close transcript' }).press('Escape');
+    await expect(drawer).toBeHidden();
+    await expect(opener).toBeFocused();
+
+    await player.getByRole('button', { name: 'Mini player' }).click();
+    await expect(player).toHaveClass(/is-mini/);
+    await expect(player).toBeInViewport({ ratio: 1 });
+    await player.getByRole('button', { name: 'Back to page' }).click();
+    await expect(player).not.toHaveClass(/is-mini/);
+    expect(problems).toEqual([]);
+  });
+
   test('the agent demo shows one example at a time', async ({ page }) => {
     await page.goto('/ai');
     const tabs = page.getByRole('tablist', { name: 'Agents at work' }).getByRole('tab');

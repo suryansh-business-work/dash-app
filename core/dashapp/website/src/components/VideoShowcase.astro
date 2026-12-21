@@ -20,16 +20,32 @@ import Icon from './Icon.astro';
           <div class="player__bar" data-bar hidden>
             <input class="player__seek" type="range" min="0" max="100" step="0.1" value="0" data-seek aria-label="Seek" />
             <div class="player__row">
-              <button type="button" class="ctl" data-play>Play</button>
+              <button type="button" class="ctl ctl--icon" data-play aria-label="Play" data-tip="Play (K)">
+                <span class="when-off"><Icon name="play" /></span><span class="when-on"><Icon name="pause" /></span>
+              </button>
               <span class="player__time"><span data-now>0:00</span> / <span data-total>{v.length}</span></span>
               <span class="player__spacer"></span>
-              <button type="button" class="ctl" data-mute aria-pressed="false">Mute</button>
+              <button type="button" class="ctl ctl--icon" data-mute aria-label="Mute" data-tip="Mute (M)">
+                <span class="when-off"><Icon name="volume" /></span><span class="when-on"><Icon name="muted" /></span>
+              </button>
               <input class="player__volume" type="range" min="0" max="1" step="0.05" value="1" data-volume aria-label="Volume" />
-              <button type="button" class="ctl" data-captions aria-pressed="true">CC</button>
-              <button type="button" class="ctl" data-speed aria-label="Playback speed">1×</button>
-              <a class="ctl" href={`/media/${v.file}.srt`} download>SRT</a>
-              <button type="button" class="ctl" data-full>Full screen</button>
+              <button type="button" class="ctl" data-captions aria-pressed="true" data-tip="Captions (C)">CC</button>
+              <button type="button" class="ctl" data-speed aria-label="Playback speed" data-tip="Playback speed">1×</button>
+              <a class="ctl" href={`/media/${v.file}.srt`} download data-tip="Download subtitles">SRT</a>
+              <button type="button" class="ctl ctl--icon" data-transcript-toggle aria-label="Transcript" aria-expanded="false" aria-controls="film-transcript" data-tip="Transcript (T)"><Icon name="transcript" /></button>
+              <button type="button" class="ctl ctl--icon" data-mini aria-label="Mini player" data-tip="Mini player (I)"><Icon name="mini" /></button>
+              <button type="button" class="ctl ctl--icon" data-full aria-label="Full screen" data-tip="Full screen (F)"><Icon name="fullscreen" /></button>
             </div>
+          </div>
+          <div class="player__dock" data-dock hidden>
+            <button type="button" class="ctl ctl--icon player__dock-play" data-dock-play aria-label="Play" data-tip="Play (K)">
+              <span class="when-off"><Icon name="play" /></span><span class="when-on"><Icon name="pause" /></span>
+            </button>
+            <span class="player__title">{v.tab}</span>
+            <button type="button" class="ctl ctl--icon" data-min aria-label="Minimize" data-tip="Minimize">
+              <span class="when-full"><Icon name="minimize" /></span><span class="when-small"><Icon name="expand" /></span>
+            </button>
+            <button type="button" class="ctl ctl--icon" data-close aria-label="Close" data-tip="Close"><Icon name="close" /></button>
           </div>
         </div>
       </div>
@@ -51,6 +67,18 @@ import Icon from './Icon.astro';
     </div>
     <button type="button" class="arrowbtn" data-next aria-label="Next film"><Icon name="arrow" size={20} /></button>
   </div>
+  <div class="transcript" id="film-transcript" role="dialog" aria-modal="false" aria-labelledby="transcript-title" data-transcript hidden>
+    <div class="transcript__head">
+      <div class="transcript__heading">
+        <p class="transcript__title" id="transcript-title">Transcript</p>
+        <p class="transcript__film" data-transcript-film></p>
+      </div>
+      <button type="button" class="transcript__close" data-transcript-close aria-label="Close transcript"><Icon name="close" /></button>
+    </div>
+    <p class="transcript__empty" data-transcript-empty hidden>The transcript is still loading. The SRT file has the same words.</p>
+    <ol class="transcript__list" data-transcript-list></ol>
+    <a class="transcript__srt" data-transcript-srt href="#" download>Download SRT</a>
+  </div>
 </div>
 
 <style lang="scss">
@@ -59,7 +87,8 @@ import Icon from './Icon.astro';
   .showcase { margin-top: clamp(2.5rem, 5vw, 4rem); max-width: 88rem; }
   .showcase__stage { display: grid; gap: var(--space-6); }
   // With JavaScript one film shows at a time, in the same grid cell, so switching never moves the page.
-  .showcase.is-ready .slide { grid-area: 1 / 1; visibility: hidden; opacity: 0; transition: opacity var(--motion-fast); }
+  // The aspect ratio keeps the place in the page while the player floats.
+  .showcase.is-ready .slide { grid-area: 1 / 1; aspect-ratio: 16 / 9; visibility: hidden; opacity: 0; transition: opacity var(--motion-fast); }
   .showcase.is-ready .slide.is-active { visibility: visible; opacity: 1; }
 
   .player {
@@ -104,7 +133,48 @@ import Icon from './Icon.astro';
     color: inherit; font: 600 var(--text-xs) / 1 var(--font-sans); text-decoration: none; cursor: pointer; white-space: nowrap;
     &:hover { background: rgb(255 255 255 / 0.18); }
   }
-  .ctl[data-captions][aria-pressed='true'], .ctl[data-mute][aria-pressed='true'] { border-color: #ff4d7d; color: #ff7d9f; }
+  .ctl[data-captions][aria-pressed='true'], .ctl.is-muted { border-color: #ff4d7d; color: #ff7d9f; }
+  .ctl--icon { padding: 0; width: 2.25rem; }
+  .ctl--icon span { display: grid; }
+  .ctl .when-on, .ctl.is-playing .when-off, .ctl.is-muted .when-off { display: none; }
+  .ctl.is-playing .when-on, .ctl.is-muted .when-on { display: grid; }
+  .ctl .when-small, .player.is-minimized .when-full { display: none; }
+  .player.is-minimized .when-small { display: grid; }
+
+  // Tooltips. The empty alternative text keeps them out of the button's accessible name.
+  .ctl[data-tip] { position: relative; }
+  .ctl[data-tip]::after {
+    content: attr(data-tip); content: attr(data-tip) / '';
+    position: absolute; bottom: calc(100% + 0.5rem); left: 50%; translate: -50% 0; z-index: 3;
+    padding: 0.4rem 0.6rem; border: 1px solid rgb(255 255 255 / 0.18); border-radius: var(--radius-md); background: #0d0c10; color: #f3f1f6;
+    font: 600 var(--text-xs) / 1 var(--font-sans); white-space: nowrap; pointer-events: none;
+    opacity: 0; visibility: hidden; transition: opacity var(--motion-fast);
+  }
+  .ctl[data-tip]:focus-visible::after { opacity: 1; visibility: visible; }
+  @media (hover: hover) { .ctl[data-tip]:hover::after { opacity: 1; visibility: visible; } }
+  // At the edges of the player a centred tooltip would be cut off.
+  .player__row .ctl[data-play]::after, .player__dock-play[data-tip]::after { left: 0; translate: none; }
+  .player__row .ctl[data-full]::after, .player__row .ctl[data-mini]::after, .player__dock .ctl[data-min]::after, .player__dock .ctl[data-close]::after { left: auto; right: 0; translate: none; }
+
+  // Floating at the bottom of the window while the reader is elsewhere on the page.
+  .player.is-mini:not(:fullscreen) {
+    position: fixed; z-index: 60; right: var(--space-4); bottom: var(--space-4); width: min(24rem, calc(100vw - 2 * var(--space-4)));
+    box-shadow: 0 1.25rem 3rem rgb(0 0 0 / 0.55);
+  }
+  .player__dock {
+    position: absolute; left: 0; right: 0; top: 0; z-index: 2; display: flex; align-items: center; gap: var(--space-2);
+    padding: var(--space-2); background: linear-gradient(rgb(6 5 8 / 0.92), transparent);
+  }
+  .player__dock[hidden], .player__dock-play { display: none; }
+  .player__dock .ctl[data-tip]::after { bottom: auto; top: calc(100% + 0.5rem); }
+  .player__title { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--text-sm); font-weight: 600; }
+  .player.is-mini .ctl[data-speed], .player.is-mini .player__volume, .player.is-mini .player__row a.ctl { display: none; }
+  // Minimized: only the thin bar is left, and the sound goes on.
+  .player.is-minimized:not(:fullscreen) { aspect-ratio: auto; overflow: visible; width: min(20rem, calc(100vw - 2 * var(--space-4))); }
+  .player.is-minimized > :not(.player__dock) { display: none; }
+  .player.is-minimized .player__dock { position: static; background: none; }
+  .player.is-minimized .player__dock-play { display: inline-grid; }
+  .player.is-minimized .player__dock .ctl[data-tip]::after { top: auto; bottom: calc(100% + 0.5rem); }
   .player__seek {
     width: 100%; height: 6px; margin: 0; appearance: none; cursor: pointer; border-radius: var(--radius-md);
     background: linear-gradient(90deg, #ff4d7d var(--at, 0%), rgb(255 255 255 / 0.22) var(--at, 0%));
@@ -114,14 +184,63 @@ import Icon from './Icon.astro';
   .player__volume { width: 5rem; accent-color: #ff4d7d; }
   // A narrow player keeps play, time, captions, SRT and full screen.
   @container (max-width: 34rem) {
-    .player__volume, .ctl[data-speed], .ctl[data-mute] { display: none; }
+    .player__volume, .ctl[data-speed] { display: none; }
     .player__row { gap: var(--space-1); }
-    .ctl { min-height: 1.6rem; min-width: 1.75rem; padding: 0 var(--space-2); }
+    .ctl { min-height: 1.75rem; min-width: 1.75rem; padding: 0 var(--space-2); }
+    .ctl--icon { width: 1.75rem; padding: 0; }
     .player__bar { padding: var(--space-3) var(--space-2) var(--space-2); gap: var(--space-1); }
     .player__time { font-size: var(--text-xs); }
     .player__cue, .player.is-idle .player__cue { left: 2%; right: 2%; max-width: 96%; font-size: 0.68rem; line-height: 1.3; }
     .player__cue { bottom: 3.25rem; }
     .player.is-idle .player__cue { bottom: 0.4rem; }
+  }
+
+  // Where the floating player was, so the gap does not look like a fault.
+  .slide:has(.player.is-mini) {
+    display: grid; place-items: center; border: 1px dashed var(--color-border-strong); border-radius: var(--radius-md);
+    &::before { content: 'Playing in the mini player'; grid-area: 1 / 1; color: var(--color-text-muted); font-size: var(--text-sm); }
+  }
+  .slide { scroll-margin-top: calc(var(--header-h) + var(--space-2)); }
+
+  // The transcript drawer: down the right side, or the lower half of a narrow screen.
+  .transcript {
+    position: fixed; z-index: 55; top: var(--header-h); right: 0; bottom: 0; width: 22rem; display: flex; flex-direction: column; text-align: left;
+    border-left: 1px solid var(--color-border-strong); background: var(--color-surface-card); color: var(--color-text-primary);
+    box-shadow: var(--shadow-card); animation: drawer-in var(--motion-base) ease-out;
+    @include down($bp-lg) { top: auto; left: 0; width: auto; height: 55vh; border-left: 0; border-top: 1px solid var(--color-border-strong); animation-name: sheet-in; }
+  }
+  .transcript[hidden] { display: none; }
+  @keyframes drawer-in { from { transform: translateX(100%); } }
+  @keyframes sheet-in { from { transform: translateY(100%); } }
+  .transcript__head { display: flex; align-items: center; gap: var(--space-3); padding: var(--space-3) var(--space-4); border-bottom: 1px solid var(--color-border); }
+  .transcript__heading { flex: 1; min-width: 0; }
+  .transcript__title { font-weight: 600; }
+  .transcript__film { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--color-text-muted); font-size: var(--text-xs); }
+  .transcript__close {
+    width: 2.25rem; height: 2.25rem; flex: none; display: grid; place-items: center; cursor: pointer; color: inherit;
+    border: 1px solid var(--color-border); border-radius: var(--radius-md); background: none;
+    &:hover { border-color: var(--color-accent); }
+  }
+  .transcript__list { position: relative; flex: 1; overflow-y: auto; margin: 0; padding: var(--space-2); list-style: none; overscroll-behavior: contain; }
+  // The lines are made by the script, so they carry no scope of this component.
+  .transcript__list :global(.transcript__line) {
+    display: flex; gap: var(--space-3); width: 100%; padding: var(--space-2); text-align: left; cursor: pointer; color: var(--color-text-secondary);
+    border: 0; border-left: 2px solid transparent; border-radius: var(--radius-sm); background: none; font: inherit; font-size: var(--text-sm); line-height: 1.5;
+  }
+  .transcript__list :global(.transcript__line:hover) { background: var(--color-accent-soft); }
+  .transcript__list :global(.transcript__line[aria-current='true']) { border-left-color: var(--color-accent); background: var(--color-accent-soft); color: var(--color-text-primary); }
+  .transcript__list :global(.transcript__time) { flex: none; min-width: 2.5rem; font-family: var(--font-mono); font-size: var(--text-xs); line-height: 1.9; color: var(--color-text-muted); }
+  .transcript__empty { padding: var(--space-4); color: var(--color-text-muted); font-size: var(--text-sm); }
+  .transcript__srt { padding: var(--space-3) var(--space-4); border-top: 1px solid var(--color-border); font-size: var(--text-sm); }
+
+  // With the drawer open, the film makes room for it, and the floating player moves out of its way.
+  @include up($bp-lg) {
+    .showcase.has-transcript { padding-right: max(var(--space-6), calc(23rem - max(0px, (100vw - 88rem) / 2))); }
+    .showcase.has-transcript .film img { display: none; }
+    .showcase.has-transcript .player.is-mini:not(:fullscreen) { right: calc(22rem + var(--space-4)); }
+  }
+  @include down($bp-lg) {
+    .showcase.has-transcript .player.is-mini:not(:fullscreen) { top: calc(var(--header-h) + var(--space-2)); bottom: auto; }
   }
 
   .showcase__nav { display: flex; align-items: stretch; gap: var(--space-3); margin-top: var(--space-4); text-align: left; }
