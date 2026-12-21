@@ -40,5 +40,6 @@ export function percent(seconds: number, duration: number): number {
 
 /** A caption cue as plain text: WebVTT tags removed, lines joined. */
 export function cueText(raw: string): string {
-  return raw.replace(/<[^>]*>/g, '').replace(/\s+/g, ' ').trim();
+  // A tag holds no `<` either, so a cue full of them is still read in one pass.
+  return raw.replaceAll(/<[^<>]*>/g, '').replaceAll(/\s+/g, ' ').trim();
 }
