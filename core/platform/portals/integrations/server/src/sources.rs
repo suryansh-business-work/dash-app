@@ -1,4 +1,4 @@
-//! What the mail, chat and code connections let others read: the channels of a Slack workspace (for pickers), a Slack
+//! What the mail, chat and code connections let others read (and, for code, start: a workflow of the CI): the channels of a Slack workspace (for pickers), a Slack
 //! channel's history, Gmail searches, GitHub repositories, issues and readmes. Every answer is plain data for a portal
 //! that builds on it (Intel's sources, Tech's channel picker); nothing is stored here.
 
@@ -196,6 +196,66 @@ async fn github(ctx: &Ctx, conn: &Conn, kind: &str, args: &Value) -> Result<Valu
     }
 }
 
+fn ref_ok(s: &str) -> bool {
+    !s.is_empty()
+        && s.len() <= 200
+        && !s.contains("..")
+        && s.chars()
+            .all(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | '.' | '/'))
+}
+
+/// The inputs a workflow takes, as GitHub wants them: text by name, at most 25.
+fn workflow_inputs(args: &Value) -> Result<Value, String> {
+    let mut out = serde_json::Map::new();
+    let Some(given) = args["inputs"].as_object() else {
+        return Ok(Value::Object(out));
+    };
+    if given.len() > 25 {
+        return Err("A workflow takes at most 25 inputs.".into());
+    }
+    for (name, value) in given {
+        let text = value_str(value);
+        if !name_ok(name) || text.chars().count() > 1000 {
+            return Err(format!("The input {} is not valid.", truncate(name, 40)));
+        }
+        out.insert(name.clone(), json!(text));
+    }
+    Ok(Value::Object(out))
+}
+
+/// Starts a workflow of a repository (`workflow_dispatch`). GitHub answers 204 and says nothing of the run.
+async fn workflow_dispatch(ctx: &Ctx, conn: &Conn, args: &Value) -> Result<Value, String> {
+    want(conn, "github", "Starting a workflow")?;
+    let (owner, repo) = repo_of(conn, args)?;
+    let workflow = word(args, "workflow")?;
+    let branch = word(args, "ref")?;
+    if !name_ok(&workflow) {
+        return Err("Write the workflow's file name, like e2e.yml.".into());
+    }
+    if !ref_ok(&branch) {
+        return Err("Write the branch or tag to run on, like main.".into());
+    }
+    let inputs = workflow_inputs(args)?;
+    let res = ctx
+        .http
+        .post(ctx.url(&format!(
+            "https://api.github.com/repos/{owner}/{repo}/actions/workflows/{workflow}/dispatches"
+        )))
+        .bearer_auth(conn.secret("token"))
+        .header("accept", "application/vnd.github+json")
+        .header("x-github-api-version", "2026-03-10")
+        .json(&json!({ "ref": branch, "inputs": inputs }))
+        .send()
+        .await
+        .map_err(|e| e.to_string())?;
+    json_or_error(res)
+        .await
+        .map_err(|e| format!("GitHub: {e}"))?;
+    Ok(
+        json!({ "dispatched": true, "repository": format!("{owner}/{repo}"), "workflow": workflow, "ref": branch }),
+    )
+}
+
 /// Does one reading of mail, chat or code.
 pub async fn work(
     ext: &Integrations,
@@ -215,6 +275,7 @@ pub async fn work(
         }
         "gmail.search" => gmail(ext, conn, args).await,
         "github.repos" | "github.issues" | "github.readme" => github(ctx, conn, kind, args).await,
+        "github.workflow-dispatch" => workflow_dispatch(ctx, conn, args).await,
         _ => Err("Integrations does not know this kind of work.".into()),
     }
 }

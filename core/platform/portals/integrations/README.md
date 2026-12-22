@@ -334,8 +334,9 @@ values `{ kind, status: "completed" | "failed", data, error }`. Each request is 
 | `data.databases`, `data.collections`, `data.find` | `{}`; `{ database }`; `{ database, collection, filter, limit }` | MongoDB reads only |
 | `vobiz.apps`, `vobiz.numbers`, `vobiz.app-save`, `vobiz.attach`, `vobiz.detach` | see `vobiz.rs` | Vobiz applications and numbers; changes need `confirm: true` |
 | `gmail.search`, `slack.history`, `github.repos`, `github.issues`, `github.readme` | see `sources.rs` | what Intel reads |
+| `github.workflow-dispatch` | `{ owner?, repo, workflow, ref, inputs? }` (`workflow` is the file name like `e2e.yml`; inputs are text, at most 25) | `{ dispatched: true, repository, workflow, ref }`: starts the workflow with the code connection's token. GitHub does not say which run it started, so the caller puts its own id in `inputs`. Written to the Deliveries as a "Setup change" |
 
-**Who may ask what** (`requests_in::allowed`): Tech asks `dns.*` and `slack.channels`; Communications `slack.channels` and `vobiz.*`; Finance and Support `slack.channels`;
+**Who may ask what** (`requests_in::allowed`): Tech asks `dns.*` and `slack.channels`; Communications `slack.channels` and `vobiz.*`; Finance, Support and Tests `slack.channels`; Tests alone `github.workflow-dispatch` (its end to end and stress runs);
 Intel `slack.channels`, `gmail.search`, `slack.history`, `github.*` and `mcp.*`; every portal `storage.upload` and `analytics.track`. Any other request is
 answered `failed` ("<portal> may not ask for this kind of work.") and nothing reaches the provider. The connection is looked up in the
 organization of the event only. An answer never holds a key: one that contains a secret of its connection is withheld and answered as a failure.

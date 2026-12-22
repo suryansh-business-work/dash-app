@@ -146,6 +146,8 @@ mod whatsapp_work;
 #[cfg(test)]
 mod whatsapp_work_tests;
 #[cfg(test)]
+mod workflow_tests;
+#[cfg(test)]
 mod workspace_tests;
 
 use portal_engine::events::Envelope;

@@ -37,7 +37,13 @@ pub fn slot_for(kind: &str) -> Option<&'static str> {
 pub fn changes(kind: &str) -> bool {
     matches!(
         kind,
-        "dns.save" | "dns.delete" | "vobiz.app-save" | "vobiz.attach" | "vobiz.detach" | "mcp.call"
+        "dns.save"
+            | "dns.delete"
+            | "vobiz.app-save"
+            | "vobiz.attach"
+            | "vobiz.detach"
+            | "mcp.call"
+            | "github.workflow-dispatch"
     )
 }
 
@@ -79,6 +85,7 @@ async fn note(
         ),
         "dns.delete" => format!("DNS: delete a record of {}", text(args, "domain")),
         "mcp.call" => format!("Tool {}", text(args, "tool")),
+        "github.workflow-dispatch" => format!("Workflow {}", text(args, "workflow")),
         other => other.replace('.', ": "),
     };
     let mut v = Map::new();

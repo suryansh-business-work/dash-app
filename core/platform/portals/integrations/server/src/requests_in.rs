@@ -27,13 +27,21 @@ pub async fn init(db: &mongodb::Database) -> mongodb::error::Result<()> {
 
 /// Which kinds of work a portal may ask for. The asking portal checks who of its people may ask; this is what the
 /// portal may ask at all: Tech works on DNS, Intel reads what it is made to read, a few portals ask for the channels
-/// of the chat workspace, and any portal may store a file or count an event.
+/// of the chat workspace, Tests starts the workflows of its CI, and any portal may store a file or count an event.
 pub fn allowed(portal: &str, kind: &str) -> bool {
     match kind {
         "storage.upload" | "analytics.track" => true,
-        "slack.channels" => {
-            ["tech", "communications", "finance", "intel", "support"].contains(&portal)
-        }
+        "slack.channels" => [
+            "tech",
+            "communications",
+            "finance",
+            "intel",
+            "support",
+            "tests",
+        ]
+        .contains(&portal),
+        // Only Tests starts a workflow of the code host: the end to end and stress runs of its CI.
+        "github.workflow-dispatch" => portal == "tests",
         _ => match portal {
             "communications" => kind.starts_with("vobiz."),
             "tech" => matches!(
