@@ -23,8 +23,8 @@ function Host({ host }: Readonly<{ host: string }>) {
 function AppCard({ item }: Readonly<{ item: Item }>) {
   return (
     <Card variant="outlined" sx={{ height: '100%' }}>
-      <CardActionArea href={item.url} target="_blank" rel="noopener" aria-label={`Open ${item.name} (${item.host})`} sx={{ height: '100%', p: 1.75, display: 'flex', alignItems: 'flex-start', gap: 1.5 }}>
-        <AppIcon icon={item.icon} />
+      <CardActionArea href={item.url} target="_blank" rel="noopener" aria-label={`Open ${item.name} (${item.host})`} sx={{ height: '100%', p: 1.75, display: 'flex', alignItems: 'flex-start', gap: 1.75 }}>
+        <AppIcon icon={item.icon} size={52} />
         <Stack spacing={0.5} sx={{ minWidth: 0, flexGrow: 1, height: '100%' }}>
           <Typography variant="body2" sx={{ fontWeight: 700 }}>{item.name}</Typography>
           <Typography variant="body2" color="text.secondary" sx={{ fontSize: 14, lineHeight: 1.45, display: '-webkit-box', WebkitLineClamp: 3, WebkitBoxOrient: 'vertical', overflow: 'hidden' }}>
@@ -43,7 +43,7 @@ function AppRow({ item }: Readonly<{ item: Item }>) {
   return (
     <CardActionArea href={item.url} target="_blank" rel="noopener" aria-label={`Open ${item.name} (${item.host})`}
       sx={{ px: 1.75, py: 1.25, display: 'flex', alignItems: 'center', gap: 1.5, '& + &': { borderTop: 1, borderColor: 'divider' } }}>
-      <AppIcon icon={item.icon} />
+      <AppIcon icon={item.icon} size={40} />
       <Box sx={{ minWidth: 0, flexGrow: 1 }}>
         <Typography variant="body2" sx={{ fontWeight: 700 }}>{item.name}</Typography>
         <Typography variant="body2" color="text.secondary" noWrap sx={{ fontSize: 14 }}>{item.summary}</Typography>
