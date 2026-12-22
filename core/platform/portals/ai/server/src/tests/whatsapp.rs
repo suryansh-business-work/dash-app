@@ -479,7 +479,8 @@ async fn a_flow_calls_a_web_address_and_keeps_what_it_says() {
 
 #[tokio::test]
 async fn a_name_that_leads_nowhere_is_never_called() {
-    let said = crate::webcall::call("GET", "https://nothing-here.invalid/", "").await;
+    // Looked up on its own: `call` sends everything to a local server while another test holds `BASE`.
+    let said = portal_engine::net::public_addresses("nothing-here.invalid").await;
     assert!(said.err().unwrap().contains("was not found"));
     let said = crate::webcall::call("FETCH ME", "https://api.example.com/", "").await;
     assert!(said.err().unwrap().contains("is not a method"));

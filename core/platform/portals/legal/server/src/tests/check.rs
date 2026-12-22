@@ -308,13 +308,39 @@ async fn deciding_an_appeal_tells_the_other_portals_what_to_lift() {
     let (s, a) = w.post(&w.nisha, "/legal/appeals", new).await;
     assert_eq!(s, StatusCode::CREATED, "{a}");
     let id = a["id"].as_str().unwrap();
-    let (s, d) = w.post(&w.owner, &format!("/legal/appeals/{id}/decide"), json!({ "decision": "accept", "note": "You were right" })).await;
+    let (s, d) = w
+        .post(
+            &w.owner,
+            &format!("/legal/appeals/{id}/decide"),
+            json!({ "decision": "accept", "note": "You were right" }),
+        )
+        .await;
     assert_eq!(s, OK, "{d}");
 
     let told = w.queued(r"^legal\.appeals\.updated$").await;
     let v = &told.last().expect("the decision is told").data["values"];
-    assert_eq!((v["status"].as_str(), v["account"].as_str(), v["accountType"].as_str(), v["action"].as_str()), (Some("accepted"), Some("c@x.com"), Some("customer"), Some("deduction")));
-    assert_eq!((v["points"].as_f64(), v["appealNo"].as_str(), v["decidedBy"].as_str()), (Some(-5.0), Some("APL-000001"), Some("boss@acme.com")));
+    assert_eq!(
+        (
+            v["status"].as_str(),
+            v["account"].as_str(),
+            v["accountType"].as_str(),
+            v["action"].as_str()
+        ),
+        (
+            Some("accepted"),
+            Some("c@x.com"),
+            Some("customer"),
+            Some("deduction")
+        )
+    );
+    assert_eq!(
+        (
+            v["points"].as_f64(),
+            v["appealNo"].as_str(),
+            v["decidedBy"].as_str()
+        ),
+        (Some(-5.0), Some("APL-000001"), Some("boss@acme.com"))
+    );
     assert!(v["subject"].as_str().unwrap().contains("HP-000007"));
     w.h.drop().await;
 }
