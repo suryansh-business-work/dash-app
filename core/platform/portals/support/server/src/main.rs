@@ -39,6 +39,7 @@ mod rating;
 mod rich;
 mod routes;
 mod rules;
+mod slack;
 mod sos;
 mod subtitles;
 #[cfg(test)]
@@ -182,6 +183,9 @@ impl Extension for Support {
             video::init(records).await?;
             feed::init(records).await?;
             subtitles::init(records).await?;
+            slack::ensure_indexes(records)
+                .await
+                .map_err(|e| e.message)?;
             inbox::init(records).await
         })
     }
@@ -194,6 +198,7 @@ impl Extension for Support {
             HANDOVER_ANSWERED,
             approvals::ANSWERED,
             alerts::SURVEY,
+            slack::HEARD,
         ];
         all.extend(more.map(str::to_owned));
         all.extend(alerts::NEWS.map(str::to_owned));
@@ -255,7 +260,11 @@ impl Extension for Support {
                     .await
                     .map_err(|e| e.message),
                 alerts::SURVEY => alerts::survey(records, ev).await.map_err(|e| e.message),
-                kind if kind.starts_with("bookings.") || kind == alerts::PARTNER => {
+                slack::HEARD => slack::heard(records, ev).await.map_err(|e| e.message),
+                kind if kind.starts_with("bookings.")
+                    || kind == alerts::PARTNER
+                    || kind == alerts::APPLICATION =>
+                {
                     alerts::news(records, ev).await.map_err(|e| e.message)
                 }
                 inbox::EVENT => inbox::arrived(records, ev).await.map_err(|e| e.message),

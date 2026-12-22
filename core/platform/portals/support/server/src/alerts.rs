@@ -9,7 +9,7 @@ use axum::http::{HeaderMap, StatusCode};
 use axum::routing::{get, post};
 use axum::{Json, Router};
 use mongodb::bson::{Bson, doc};
-use portal_engine::error::ApiResult;
+use portal_engine::error::{ApiError, ApiResult};
 use portal_engine::events::Envelope;
 use portal_engine::http::AppState;
 use portal_engine::records::{RecordView, Records};
@@ -47,8 +47,15 @@ pub async fn survey(records: &Records, ev: &Envelope) -> ApiResult<()> {
 
 /// Admin tells that an application became a partner.
 pub const PARTNER: &str = "admin.partner-joined.created";
-/// What the other alerts hear: every booking, what was decided after a meeting, a new partner.
-pub const NEWS: [&str; 3] = ["bookings.bookings.*", "bookings.outcomes.*", PARTNER];
+/// What the other alerts hear: every booking, what was decided after a meeting, a new application, a new partner.
+/// Admin tells that an application was sent.
+pub const APPLICATION: &str = "admin.partner-applications.created";
+pub const NEWS: [&str; 4] = [
+    "bookings.bookings.*",
+    "bookings.outcomes.*",
+    PARTNER,
+    APPLICATION,
+];
 
 /// Tells the rules of a booking that was made or cancelled, a result written after a meeting, or a new partner.
 /// Other changes of a booking say nothing.
@@ -96,6 +103,15 @@ pub async fn news(records: &Records, ev: &Envelope) -> ApiResult<()> {
             format!(
                 "Contact: {}. Read it in Admin, under Partner onboarding.",
                 said("contactName")
+            ),
+        ),
+        APPLICATION => (
+            "application-sent",
+            said("name"),
+            format!(
+                "Contact: {}, for {}. Read it in Admin, under Partner onboarding.",
+                said("contactName"),
+                said("kind")
             ),
         ),
         _ => return Ok(()),
@@ -179,8 +195,35 @@ async fn results_route(
     Ok(Json(results(&state.records, &org).await?))
 }
 
+/// The channels of the Slack workspace, for choosing where a rule goes. The workspace is for owners and admins to read.
+pub async fn slack_channels(
+    records: &Records,
+    org: &str,
+    manager: bool,
+    by: &str,
+) -> ApiResult<Value> {
+    if !manager {
+        return Err(ApiError::forbidden(
+            "Only owners and admins can read the Slack workspace.",
+        ));
+    }
+    crate::slack::channels(records, org, by).await
+}
+
+async fn channels_route(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Path(org): Path<String>,
+) -> ApiResult<Json<Value>> {
+    let (email, manager) = person(&state, &headers, &org).await?;
+    Ok(Json(
+        slack_channels(&state.records, &org, manager, &email).await?,
+    ))
+}
+
 pub fn router() -> Router<AppState> {
     Router::new()
+        .route("/o/{org}/support/alert-rules/channels", get(channels_route))
         .route("/o/{org}/support/alert-rules/results", get(results_route))
         .route("/o/{org}/support/alert-rules/{id}/test", post(test_route))
 }

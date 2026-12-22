@@ -12,6 +12,8 @@ const ON = `GET ${M('alert-rules')}`;
 const RESULTS = `GET ${API}/alert-rules/results`;
 const TEST = `POST ${API}/alert-rules/r1/test`;
 const DELETE = `DELETE ${M('alert-rules')}/r1`;
+const CHANNELS = `GET ${API}/alert-rules/channels`;
+const workspace = { team: 'Acme', channels: [{ id: 'C01SUPPORT', name: 'support', private: false, member: true }, { id: 'C02URGENT', name: 'urgent', private: true, member: false }] };
 const failed = { status: 'failed', error: 'channel_not_found', at: '2026-12-10T10:00:00Z' };
 const show = () => renderPage(<AlertRules title="Alert rules" />, { session: agent, definition });
 const line = (name: string) => within(screen.getByRole('row', { name: new RegExp(name) }));
@@ -68,7 +70,65 @@ describe('Alert rules', () => {
     api.set(LIST, rows([rule]));
     await userEvent.click(dialog.getByRole('button', { name: 'Save' }));
     expect(await screen.findByText('New tickets')).toBeInTheDocument();
-    expect(api.to(ADD).at(-1)?.body).toEqual({ values: { name: 'Urgent by email', event: expect.any(String), channel: 'email', destination: 'team@acme.com', active: false } });
+    expect(api.to(ADD).at(-1)?.body).toEqual({ values: { name: 'Urgent by email', event: expect.any(String), channel: 'email', destination: 'team@acme.com', destinationName: '', active: false } });
+  });
+
+  it('lets an admin choose the Slack channel from the workspace', async () => {
+    const ADD = `POST ${M('alert-rules')}`;
+    const api = mockApi({ [LIST]: rows([]), [RESULTS]: { items: {} }, [CHANNELS]: workspace, [ADD]: rule });
+    show();
+    await userEvent.click(await screen.findByRole('button', { name: 'New rule' }));
+    const dialog = within(await screen.findByRole('dialog', { name: 'New alert rule' }));
+    fireEvent.change(dialog.getByLabelText('Name'), { target: { value: 'Urgent' } });
+    await userEvent.click(dialog.getByLabelText('When'));
+    await userEvent.click((await screen.findAllByRole('option'))[0]!);
+    await userEvent.click(await dialog.findByLabelText('Slack channel'));
+    expect(await screen.findByRole('option', { name: '#support' })).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('option', { name: '#urgent (private) (add the app to it first)' }));
+    await userEvent.click(dialog.getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(api.to(ADD)).toHaveLength(1));
+    expect(api.to(ADD)[0]?.body).toMatchObject({ values: { channel: 'slack', destination: 'C02URGENT', destinationName: 'urgent' } });
+  });
+
+  it('keeps the channel a rule had, by its name, and says where it goes', async () => {
+    const chosen = record({ name: 'Urgent', event: 'ticket-created', channel: 'slack', destination: 'C02URGENT', destinationName: 'urgent', active: true }, { id: 'r3', version: 2 });
+    const SAVE = `PUT ${M('alert-rules')}/r3`;
+    const api = mockApi({ [LIST]: rows([chosen, rule]), [RESULTS]: { items: {} }, [CHANNELS]: { team: 'Acme', channels: [workspace.channels[0]] }, [SAVE]: chosen });
+    show();
+    expect(await screen.findByText('#urgent')).toBeInTheDocument();
+    // A channel that was typed once becomes the workspace's channel of that name.
+    await userEvent.click(line('New tickets').getByRole('button', { name: 'Edit' }));
+    const dialog = within(await screen.findByRole('dialog', { name: 'Edit alert rule' }));
+    await waitFor(() => expect(dialog.getByRole('combobox', { name: 'Slack channel' })).toHaveTextContent('#support'));
+    await userEvent.click(dialog.getByRole('button', { name: 'Cancel' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+    // One the workspace does not have any more is still offered, and saving it keeps the name it had.
+    await userEvent.click(line('Urgent').getByRole('button', { name: 'Edit' }));
+    const again = within(await screen.findByRole('dialog', { name: 'Edit alert rule' }));
+    await waitFor(() => expect(again.getByRole('combobox', { name: 'Slack channel' })).toHaveTextContent('#urgent'));
+    await userEvent.click(again.getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(api.to(SAVE)).toHaveLength(1));
+    expect(api.to(SAVE)[0]?.body).toMatchObject({ values: { destination: 'C02URGENT', destinationName: 'urgent' } });
+  });
+
+  it('still offers a typed channel that the workspace does not have', async () => {
+    mockApi({ [LIST]: rows([rule]), [RESULTS]: { items: {} }, [CHANNELS]: { team: 'Acme', channels: [workspace.channels[1]] } });
+    show();
+    await userEvent.click(await screen.findByRole('button', { name: 'Edit' }));
+    const box = await screen.findByRole('combobox', { name: 'Slack channel' });
+    expect(box).toHaveTextContent('#support');
+  });
+
+  it('lets anybody type the channel when the workspace cannot be read, and tries again', async () => {
+    const api = mockApi({ [LIST]: rows([rule]), [RESULTS]: { items: {} }, [CHANNELS]: { status: 403, body: { error: 'Only owners and admins can read the Slack workspace.' } } });
+    show();
+    await userEvent.click(await screen.findByRole('button', { name: 'Edit' }));
+    expect(await screen.findByText('Only owners and admins can read the Slack workspace. You can type the channel instead.')).toBeInTheDocument();
+    expect(screen.getByLabelText('Slack channel')).toHaveValue('#support');
+    api.set(CHANNELS, workspace);
+    await userEvent.click(screen.getByRole('button', { name: 'Try again' }));
+    await waitFor(() => expect(api.to(CHANNELS)).toHaveLength(2));
+    expect(await screen.findByRole('combobox', { name: 'Slack channel' })).toBeInTheDocument();
   });
 
   it('changes a rule at the version it was read, or closes on Cancel', async () => {

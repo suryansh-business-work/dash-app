@@ -1384,7 +1384,7 @@ pub fn insights(days: &[String], learnings: &[LearningFacts], activity: &[Activi
 
 // ---------- alerts ----------
 
-pub const ALERT_EVENTS: [&str; 13] = [
+pub const ALERT_EVENTS: [&str; 14] = [
     "ticket-created",
     "ticket-reopened",
     "low-rating",
@@ -1398,6 +1398,7 @@ pub const ALERT_EVENTS: [&str; 13] = [
     "booking-cancelled",
     "booking-result",
     "partner-joined",
+    "application-sent",
 ];
 
 /// The subject and text of an alert about `title` (and a line of `detail`).
@@ -1416,6 +1417,7 @@ pub fn alert_message(event: &str, title: &str, detail: &str) -> (String, String)
         "booking-cancelled" => "Booking cancelled",
         "booking-result" => "Meeting result",
         "partner-joined" => "New partner",
+        "application-sent" => "New application",
         _ => "Support alert",
     };
     let subject: String = format!("{what}: {title}").chars().take(200).collect();

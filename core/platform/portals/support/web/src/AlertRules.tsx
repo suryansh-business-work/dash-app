@@ -11,8 +11,8 @@ import Alert from '@mui/material/Alert';
 import Button from '@mui/material/Button';
 import Stack from '@mui/material/Stack';
 import Typography from '@mui/material/Typography';
-import { useCallback, useMemo, useRef, useState } from 'react';
-import { alertResultsPath, listPath, saveRecord, str, testAlert, type AlertResult } from './api.ts';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { alertChannelsPath, alertResultsPath, listPath, saveRecord, str, testAlert, type AlertResult, type SlackChannel } from './api.ts';
 import { Chip } from './common.tsx';
 import { useLiveReload } from './live.ts';
 import { QueueTable, useRowsAction, type Cells } from './QueueTable.tsx';
@@ -28,8 +28,11 @@ const CHANNELS: Record<string, Channel> = {
 
 const OLDEST = { field: 'createdAt', dir: 'asc' } as const;
 const SHOWN = ['name', 'event', 'destination', 'active'];
+/** Where a rule goes: a chosen Slack channel by its name, else what was written. */
+const goesTo = (r: PortalRecord) => (r.values.channel === 'slack' && str(r.values.destinationName) ? `#${str(r.values.destinationName)}` : str(r.values.destination));
+const channelLabel = (c: SlackChannel) => `#${c.name}${c.private ? ' (private)' : ''}${c.member ? '' : ' (add the app to it first)'}`;
 const CELLS: Cells = {
-  destination: (r) => <>{str(r.values.destination)}<Typography variant="caption" color="text.secondary" component="div">{CHANNELS[str(r.values.channel)]?.label}</Typography></>,
+  destination: (r) => <>{goesTo(r)}<Typography variant="caption" color="text.secondary" component="div">{CHANNELS[str(r.values.channel)]?.label}</Typography></>,
   active: (r) => (r.values.active === false ? 'Off' : 'On'),
 };
 const ruleCount = (n: number) => `${n} ${n === 1 ? 'rule' : 'rules'}`;
@@ -66,7 +69,7 @@ export function AlertRules({ title }: Readonly<{ title: string }>) {
     setTesting(rule.id);
     try {
       await testAlert(org.slug, rule.id);
-      notifySuccess(`A test is on its way to ${str(rule.values.destination)}.`);
+      notifySuccess(`A test is on its way to ${goesTo(rule)}.`);
       seen.current();
     } catch (error) {
       notifyError(errorMessage(error));
@@ -134,13 +137,29 @@ function RuleDialog({ rule, events, onClose, onDone }: Readonly<{ rule: PortalRe
   const v = rule?.values ?? {};
   const form = useSchemaForm(ruleSchema, {
     defaultValues: { name: str(v.name), event: str(v.event), channel: str(v.channel) || 'slack', destination: str(v.destination), active: v.active !== false },
-    onSubmit: async (values) => {
+    onSubmit: async (typed) => {
+      const picked = slack.data?.channels.find((c) => c.id === typed.destination);
+      const same = typed.destination === str(v.destination);
+      const destinationName = typed.channel === 'slack' ? picked?.name ?? (same ? str(v.destinationName) : '') : '';
+      const values = { ...typed, destinationName };
       if (rule) await saveRecord(org.slug, 'alert-rules', rule, values);
       else await request(moduleApi(org.slug, 'alert-rules'), { method: 'POST', body: { values } });
       onDone();
     },
   });
-  const channel = CHANNELS[form.watch('channel')]!;
+  const kind = form.watch('channel');
+  const channel = CHANNELS[kind]!;
+  // Owners and admins choose from the workspace; anybody else, or a workspace that cannot be read, types the name.
+  const slack = useApi<{ team: string; channels: SlackChannel[] }>(kind === 'slack' ? alertChannelsPath(org.slug) : null);
+  const known = (slack.data?.channels ?? []).map((c) => ({ value: c.id, label: channelLabel(c) }));
+  const saved = str(v.destination);
+  const mine = v.channel === 'slack' && saved ? slack.data?.channels.find((c) => c.id === saved || c.name === saved.replace(/^#/, '')) : undefined;
+  // A channel that was typed once is the workspace's channel of that name from now on.
+  useEffect(() => {
+    if (mine && mine.id !== saved) form.setValue('destination', mine.id);
+  }, [mine, saved, form]);
+  // A channel saved earlier stays in the list, also when the workspace does not have it.
+  const kept = saved && v.channel === 'slack' && known.length > 0 && !mine ? [{ value: saved, label: str(v.destinationName) ? `#${str(v.destinationName)}` : saved }] : [];
   const emptyDestination = () => {
     form.setValue('destination', '');
     form.clearErrors('destination');
@@ -150,7 +169,12 @@ function RuleDialog({ rule, events, onClose, onDone }: Readonly<{ rule: PortalRe
       <FormText name="name" label="Name" size="small" />
       <FormSelect name="event" label="When" size="small" options={events} />
       <FormSelect name="channel" label="Send by" size="small" options={CHANNEL_OPTIONS} onChange={emptyDestination} />
-      <FormText name="destination" label={channel.label} size="small" placeholder={channel.example} hint={channel.help} />
+      {kind === 'slack' && slack.error && (
+        <Alert severity="warning" action={<Button color="inherit" onClick={slack.reload}>Try again</Button>}>{errorMessage(slack.error)} You can type the channel instead.</Alert>
+      )}
+      {kind === 'slack' && known.length > 0
+        ? <FormSelect name="destination" label={channel.label} size="small" options={[...kept, ...known]} hint="Picked from your Slack workspace." />
+        : <FormText name="destination" label={channel.label} size="small" placeholder={channel.example} hint={channel.help} />}
       <FormSwitch name="active" label="On" />
     </FormDialog>
   );

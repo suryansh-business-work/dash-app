@@ -698,6 +698,14 @@ fn upkeep_tools() -> Vec<McpTool> {
                 alerts::results(&call.state.records, &call.org).await
             },
         ),
+        McpTool::read(
+            "support_slack_channels",
+            "The channels of the Slack workspace, to point an alert rule at one: `id` goes in the rule's destination. Owners and admins only. Needs Slack connected in Integrations.",
+            |call: ToolCall, _: NothingArgs| async move {
+                let manager = call.person.as_ref().is_none_or(|p| p.manages());
+                alerts::slack_channels(&call.state.records, &call.org, manager, &call.actor.email).await
+            },
+        ),
         McpTool::write(
             "support_test_alert",
             "Send a test message to where an alert rule sends.",

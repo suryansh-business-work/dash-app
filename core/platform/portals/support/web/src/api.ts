@@ -333,6 +333,9 @@ export const stopAddress = (org: string, mailbox: string) => request<null>(`${ma
 /** How the last message of each rule went, by the rule's id. */
 export type AlertResult = { status: string | null; error: string | null; at: string };
 export const alertResultsPath = (org: string) => `${supportApi(org)}/alert-rules/results`;
+/** A channel of the Slack workspace, as Integrations lists it. */
+export type SlackChannel = { id: string; name: string; private: boolean; member: boolean };
+export const alertChannelsPath = (org: string) => `${supportApi(org)}/alert-rules/channels`;
 export const testAlert = (org: string, rule: string) =>
   request<{ message: PortalRecord }>(`${supportApi(org)}/alert-rules/${id(rule)}/test`, { method: 'POST', body: {} });
 

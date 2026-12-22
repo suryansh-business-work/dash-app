@@ -63,6 +63,7 @@ page, once it is turned on in Settings; with live chat, My tickets and urgent he
 | `POST chats/:id/typing`, `PUT chats/:id/visitor` | Shows the visitor that an agent is typing; writes down who the visitor is (name, email, phone), which joins the chat to that customer's history. |
 | `POST sos`, `sos/:id/{acknowledge,resolve,ticket}` | Logs an urgent alert from a call, takes it (the person is told), writes how it ended, makes a ticket from it. |
 | `GET alert-rules/results`, `POST alert-rules/:id/test` | How the last message of each alert rule went, and a test message. |
+| `GET alert-rules/channels` | The channels of the Slack workspace, to choose where a Slack rule goes (owners and admins). Support holds no key: it asks Integrations with `support.connection-requests.created` (kind `slack.channels`) and hears `integrations.connection-answers.created`, as Tech and Finance do. The rule keeps the channel's id as its destination and its name in `destinationName`. |
 | `POST faq-submissions`, `/:id/convert`, `/:id/ignore` | Ask, publish as an FAQ, set aside. |
 | `POST problems` | Report a problem with the Settings categories and minimum length. |
 | `POST learnings`, `PUT learnings/:id`, `POST learnings/:id/activity`, `GET insights?from&to&learning` | Learnings checked against the Settings rules; activity counted; insights over at most 366 days. |
@@ -137,7 +138,7 @@ also need a person's yes.
 | `support_raise_urgent_alert`, `support_take_urgent_alert`, `support_resolve_urgent_alert`, `support_urgent_alert_to_ticket` | Urgent alerts. |
 | `support_request_callback`, `support_check_callback_reason`, `support_record_call` | Callbacks. |
 | `support_get_chat`, `support_reply_to_chat`, `support_close_chat`, `support_chat_to_ticket`, `support_name_chat_visitor` | Live chat. |
-| `support_set_mail_words`, `support_list_inboxes`, `support_read_inbox`*, `support_alert_results`, `support_test_alert`* | Word rules of a mailbox and the connected inbox it reads (owners and admins), alert rules. |
+| `support_set_mail_words`, `support_list_inboxes`, `support_read_inbox`*, `support_alert_results`, `support_slack_channels`, `support_test_alert`* | Word rules of a mailbox and the connected inbox it reads (owners and admins), alert rules. |
 | `support_ask_playbook` | An answer from the playbook, with the entries it is from. |
 | `support_publish_learning`, `support_delete_learning`* | Learnings. |
 | `support_list_subtitles`, `support_save_subtitles`, `support_translate_subtitles`, `support_write_subtitles_from_speech`, `support_delete_subtitles`* | The subtitles of a learning. |
@@ -168,7 +169,7 @@ takes it. `support.chat-typing` says that a visitor is typing.
   the payment, refund or order keep its status.
 - Listens to `crm.survey-mails.created`: somebody confirmed an answer to a survey by email. Alert rules for "A survey is answered
   by email address" tell a Slack channel (or email, WhatsApp, SMS); the answers themselves stay in CRM. Anonymous answers send no event.
-- Listens to `bookings.bookings.*`, `bookings.outcomes.*` and `admin.partner-joined.created`: alert rules for "A booking is made", "A booking is cancelled" (only when its status changes to cancelled), "A result is written after a meeting" and "An application becomes a partner" tell a channel, with the name, time and result but no email address or phone. Other changes of a booking say nothing.
+- Listens to `bookings.bookings.*`, `bookings.outcomes.*`, `admin.partner-applications.created` and `admin.partner-joined.created`: alert rules for "A booking is made", "A booking is cancelled" (only when its status changes to cancelled), "A result is written after a meeting" and "An application is sent" and "An application becomes a partner" tell a channel, with the name, time and result but no email address or phone. Other changes of a booking say nothing.
 - Sends `support.approval-requests.asked` and `.closed` to Admin, and listens to `admin.approvals.updated` for the answer.
 - Sends `support.tickets.created` with the ticket's values. A complaint carries the category `grievance`, also when a
   word rule of a mailbox set it: that is what Legal can listen for.
