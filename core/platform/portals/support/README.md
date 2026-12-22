@@ -168,6 +168,7 @@ takes it. `support.chat-typing` says that a visitor is typing.
   the payment, refund or order keep its status.
 - Listens to `crm.survey-mails.created`: somebody confirmed an answer to a survey by email. Alert rules for "A survey is answered
   by email address" tell a Slack channel (or email, WhatsApp, SMS); the answers themselves stay in CRM. Anonymous answers send no event.
+- Listens to `bookings.bookings.*`, `bookings.outcomes.*` and `admin.partner-joined.created`: alert rules for "A booking is made", "A booking is cancelled" (only when its status changes to cancelled), "A result is written after a meeting" and "An application becomes a partner" tell a channel, with the name, time and result but no email address or phone. Other changes of a booking say nothing.
 - Sends `support.approval-requests.asked` and `.closed` to Admin, and listens to `admin.approvals.updated` for the answer.
 - Sends `support.tickets.created` with the ticket's values. A complaint carries the category `grievance`, also when a
   word rule of a mailbox set it: that is what Legal can listen for.

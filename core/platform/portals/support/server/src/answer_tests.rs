@@ -1,4 +1,4 @@
-//! A yes for a ticket, the playbook, and alerts about surveys.
+//! A yes for a ticket, the playbook, and alerts about surveys, bookings and new partners.
 
 use crate::tests::{ORG, World, world_with};
 use axum::http::{Method, StatusCode};
@@ -250,5 +250,63 @@ async fn a_survey_answer_reaches_the_channel_and_the_log() {
     w.hear("communications.slack-messages.updated", ORG, data)
         .await;
     assert_eq!(w.all("outbox").await[0]["values"]["status"], "failed");
+    w.h.drop().await;
+}
+
+#[tokio::test]
+async fn bookings_and_new_partners_reach_the_channel() {
+    let w = world_with(true).await;
+    for (event, to) in [
+        ("booking-made", "#new"),
+        ("booking-cancelled", "#off"),
+        ("booking-result", "#met"),
+        ("partner-joined", "#partners"),
+    ] {
+        let rule = json!({ "name": to, "event": event, "channel": "slack", "destination": to, "active": true });
+        w.seed("alert-rules", rule).await;
+    }
+    let booking = json!({ "id": "b1", "values": { "what": "Intro call", "name": "Asha", "number": "B-1", "guests": 2, "startsAt": "2027-03-01T10:00:00Z", "status": "confirmed", "email": "asha@example.com" }, "changed": [] });
+    w.hear("bookings.bookings.created", ORG, booking.clone())
+        .await;
+    w.hear("bookings.bookings.created", "other", booking.clone())
+        .await;
+    // A change of the time is no news; the status turning to cancelled is, and only once it changes.
+    let mut moved = booking.clone();
+    moved["changed"] = json!(["startsAt"]);
+    w.hear("bookings.bookings.updated", ORG, moved).await;
+    let mut off = booking.clone();
+    off["changed"] = json!(["status"]);
+    off["values"]["status"] = json!("cancelled");
+    w.hear("bookings.bookings.updated", ORG, off).await;
+    let result = json!({ "id": "o1", "values": { "what": "Intro call", "name": "Asha", "result": "denied", "decidedBy": "boss@acme.com", "note": "Private words" } });
+    w.hear("bookings.outcomes.created", ORG, result).await;
+    let partner = json!({ "id": "p1", "values": { "name": "Blue Cafe", "contactName": "Asha" } });
+    w.hear("admin.partner-joined.created", ORG, partner).await;
+    w.hear("bookings.waitlist.created", ORG, booking).await;
+    let log = w.all("outbox").await;
+    let line = |at: &str| {
+        let hit = log.iter().find(|m| m["values"]["to"] == at);
+        hit.map(|m| {
+            (
+                m["values"]["subject"].clone(),
+                m["values"]["body"].as_str().unwrap().to_owned(),
+            )
+        })
+    };
+    assert_eq!(log.len(), 4, "{log:?}");
+    let (subject, body) = line("#new").unwrap();
+    assert_eq!(subject, json!("New booking: Intro call"));
+    assert!(body.contains("B-1") && body.contains("Asha") && !body.contains("asha@example.com"));
+    assert_eq!(
+        line("#off").unwrap().0,
+        json!("Booking cancelled: Intro call")
+    );
+    let (subject, body) = line("#met").unwrap();
+    assert_eq!(subject, json!("Meeting result: Intro call"));
+    assert!(body.contains("denied") && !body.contains("Private words"));
+    assert_eq!(
+        line("#partners").unwrap().0,
+        json!("New partner: Blue Cafe")
+    );
     w.h.drop().await;
 }

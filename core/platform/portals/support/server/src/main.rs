@@ -196,6 +196,7 @@ impl Extension for Support {
             alerts::SURVEY,
         ];
         all.extend(more.map(str::to_owned));
+        all.extend(alerts::NEWS.map(str::to_owned));
         all
     }
 
@@ -254,6 +255,9 @@ impl Extension for Support {
                     .await
                     .map_err(|e| e.message),
                 alerts::SURVEY => alerts::survey(records, ev).await.map_err(|e| e.message),
+                kind if kind.starts_with("bookings.") || kind == alerts::PARTNER => {
+                    alerts::news(records, ev).await.map_err(|e| e.message)
+                }
                 inbox::EVENT => inbox::arrived(records, ev).await.map_err(|e| e.message),
                 inbox::HEALTH => inbox::health(records, ev).await.map_err(|e| e.message),
                 "communications.messages.created" | "communications.messages.updated" => {

@@ -45,6 +45,64 @@ pub async fn survey(records: &Records, ev: &Envelope) -> ApiResult<()> {
     .await
 }
 
+/// Admin tells that an application became a partner.
+pub const PARTNER: &str = "admin.partner-joined.created";
+/// What the other alerts hear: every booking, what was decided after a meeting, a new partner.
+pub const NEWS: [&str; 3] = ["bookings.bookings.*", "bookings.outcomes.*", PARTNER];
+
+/// Tells the rules of a booking that was made or cancelled, a result written after a meeting, or a new partner.
+/// Other changes of a booking say nothing.
+pub async fn news(records: &Records, ev: &Envelope) -> ApiResult<()> {
+    let v = &ev.data["values"];
+    let said = |k: &str| v[k].as_str().unwrap_or_default().trim();
+    let status = said("status");
+    let cancelled = ev.data["changed"]
+        .as_array()
+        .is_some_and(|a| a.iter().any(|c| c == "status"));
+    let (event, title, detail) = match ev.kind.as_str() {
+        "bookings.bookings.created" => (
+            "booking-made",
+            said("what"),
+            format!(
+                "Booking {} for {}, {} people, at {}.",
+                said("number"),
+                said("name"),
+                v["guests"],
+                said("startsAt")
+            ),
+        ),
+        "bookings.bookings.updated" if cancelled && status == "cancelled" => (
+            "booking-cancelled",
+            said("what"),
+            format!(
+                "Booking {} of {} was cancelled.",
+                said("number"),
+                said("name")
+            ),
+        ),
+        "bookings.outcomes.created" | "bookings.outcomes.updated" => (
+            "booking-result",
+            said("what"),
+            format!(
+                "{} met us: {}. Decided by {}.",
+                said("name"),
+                said("result"),
+                said("decidedBy")
+            ),
+        ),
+        PARTNER => (
+            "partner-joined",
+            said("name"),
+            format!(
+                "Contact: {}. Read it in Admin, under Partner onboarding.",
+                said("contactName")
+            ),
+        ),
+        _ => return Ok(()),
+    };
+    routes::alert(records, &ev.org_id, event, title, &detail, ("", ""), SYSTEM).await
+}
+
 /// What is wrong with the place a rule sends to.
 pub fn check_destination(channel: &str, to: &str) -> Option<&'static str> {
     static SLACK: LazyLock<Regex> = LazyLock::new(|| {
