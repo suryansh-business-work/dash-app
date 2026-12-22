@@ -55,5 +55,11 @@
     "jsdom": "31.2.0",
     "typescript": "7.0.2",
     "vite": "8.4.0"
+  },
+  "overrides": {
+    "parse5": "8.1.1",
+    "parse5-htmlparser2-tree-adapter": "8.0.2",
+    "parse5-parser-stream": "8.1.1",
+    "domutils": "4.1.2"
   }
 }
