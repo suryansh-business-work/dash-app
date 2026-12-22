@@ -759,7 +759,7 @@ async fn social_chats_and_form_responses_mirror_other_portals_and_match_the_lead
 
 #[tokio::test]
 async fn surveys_fill_manually_send_a_one_use_link_revoke_and_delete() {
-    let w = world(false).await;
+    let w = world(true).await;
     let id = w.lead(json!({})).await;
     let questions = json!([
         { "type": "TEXT", "label": "Your name", "required": true },
@@ -859,6 +859,12 @@ async fn surveys_fill_manually_send_a_one_use_link_revoke_and_delete() {
         )
         .await;
     assert!(s.is_success(), "{s} {v}");
+    let told = w.h.told("crm.survey-answers.created").await;
+    assert_eq!(told.len(), 1, "an answer through a link is told once");
+    assert_eq!(
+        (&told[0]["kind"], &told[0]["survey"]),
+        (&json!("link"), &json!("Venue fit"))
+    );
     let (s, v) =
         w.h.call(Method::GET, &format!("/api/t/{token}"), None, None)
             .await;

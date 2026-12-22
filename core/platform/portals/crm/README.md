@@ -180,6 +180,7 @@ Audience, bulk sends and import write (with a reason): `crm_save_list`, `crm_bul
 - The emails are `survey-mails` records (`kind` `code` or `copy`). What they say is only in the event
   `crm.survey-mails.created` (`secret: true` for a code), never in the record; `communications.messages.updated`
   brings back whether they were sent.
+- An answer with no proven address is told as `crm.survey-answers.created` (`survey` the title, `kind` `anonymous` for an open link without a name or `link` for the one-use link of a lead, `who` the lead's name for `link`): the Logs portal keeps it with every other event, and the alert rules of Support (`survey-answered`) can send it to Slack. An answer with a proven address is told by its copy instead.
 - A rating (1 to 5) has an average; "recommend us" (0 to 10) an NPS: the share of 9 and 10 less the share of 0 to 6.
 
 ## Data: call prompts, services offered, option lists

@@ -442,6 +442,7 @@ impl Open {
             if r.matched_count == 0 {
                 return Err(ApiError::bad_request("You have already sent your answers."));
             }
+            answered(&self.records, &self.org, &self.title(), "anonymous", "").await;
             return Ok(json!({ "state": "done" }));
         }
         let email = rules::email_key(&body.email).ok_or_else(|| {
@@ -691,6 +692,30 @@ impl Letter<'_> {
             .insert_one(event.outbox_doc())
             .await?;
         Ok(())
+    }
+}
+
+/// Tells whoever listens that a survey was answered with no proven address: without a name, or through the link sent
+/// to a lead (`who` names the lead). An answer with a proven address is told by its copy. Telling is never the reason an
+/// answer fails.
+pub async fn answered(records: &Records, org: &str, survey: &str, kind: &str, who: &str) {
+    if !records.events {
+        return;
+    }
+    let id = uuid::Uuid::new_v4().simple().to_string();
+    let values = json!({ "survey": survey, "kind": kind, "who": who });
+    let data =
+        json!({ "id": id, "title": survey, "values": values, "changed": [], "source": null });
+    let portal = &records.def.id;
+    let kind = format!("{portal}.survey-answers.created");
+    let event = Envelope::new(&kind, portal, org, "survey", 0, data);
+    let told = records
+        .db
+        .collection::<Document>(OUTBOX)
+        .insert_one(event.outbox_doc())
+        .await;
+    if told.is_ok() {
+        records.outbox_ready.notify_one();
     }
 }
 

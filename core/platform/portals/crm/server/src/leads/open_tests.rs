@@ -217,6 +217,10 @@ async fn anybody_answers_a_shared_survey_without_a_name() {
         json!({ "visit": visit, "state": "done", "answers": {} })
     );
     assert!(w.h.told("crm.survey-mails.created").await.is_empty());
+    let told = w.h.told("crm.survey-answers.created").await;
+    assert_eq!(told.len(), 1, "an answer without a name is told once");
+    assert_eq!(told[0]["kind"], "anonymous");
+    assert_eq!(told[0]["survey"], "After the visit");
 
     for bad in [
         json!({ "action": "nothing" }),
