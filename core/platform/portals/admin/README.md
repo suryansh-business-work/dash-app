@@ -130,6 +130,7 @@ person compares them by hand. Nobody decides about their own, unless nobody else
 | `admin.member-changes.created` / `.updated` (sent) | A change of access that waits, or was taken back. |
 | `admin.partner-forms.snapshot`, `admin.partner-accounts.snapshot` (sent) | `{ org, values }`, without an organization on the event, so that they stay out of audit logs: how joining works, and a partner with its people. After a change, and when the Client portal or the sign-in portal (`superadmin.partners.requested`) starts. |
 | `admin.partner-answers.created` (sent) | `{ case, status, text, partner, by }`: a question, an answer or the decision, for the Client portal. |
+| `admin.partner-applications.created` (sent) | `{ application, name, contactName, email, phone, kind, submittedAt }`: an application was sent (the first news of it from the Client portal, told once; documents, services and support requests do not count). Support's alert rule "An application is sent" listens. |
 | `admin.partner-joined.created` (sent) | `{ partner, name, contactName, email, phone, kind, application, joinedAt }`: an application was approved. A CRM can mark the lead with that email as won. |
 | `client.partner-cases.*` (read) | What came in. Admin keeps its own copy with the checks, notes and decision; from the Client portal only a withdrawal and new lines count. |
 | `superadmin.member.upserted` / `.removed` (read) | The access someone really has: settles the waiting change and adds a history line. |
