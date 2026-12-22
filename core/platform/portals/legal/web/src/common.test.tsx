@@ -31,7 +31,7 @@ function Missing() {
 
 describe('Shared pieces', () => {
   it('registers every custom section of the portal', () => {
-    expect(Object.keys(custom).sort()).toEqual(['acceptance-log', 'appeals', 'consents', 'contracts', 'documents', 'grievance-officer', 'grievances', 'policies', 'reports', 'requests', 'settings', 'signatures', 'templates', 'types']);
+    expect(Object.keys(custom).sort()).toEqual(['acceptance-log', 'appeals', 'consents', 'content-checks', 'contracts', 'documents', 'grievance-officer', 'grievances', 'policies', 'reports', 'requests', 'settings', 'signatures', 'templates', 'types']);
   });
 
   it('labels a select value, keeps an unknown text and blanks anything else', () => {

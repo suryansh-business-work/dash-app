@@ -59,7 +59,12 @@ export type LegalSettings = {
   publicPages: boolean; publicGrievances: boolean; publicAppeals: boolean; publicRequests: boolean; publicReports: boolean;
   /** Reasons to report content that need details, besides "other". */
   detailsReasons: string[];
+  /** Words and phrases a listing may not hold, sites it may link to, and whether the AI reads it too. */
+  blockedWords: string[]; allowedDomains: string[]; checkWithAi: boolean;
 };
+/** What the automatic check of a listing text found. */
+export type ContentFlag = { kind: 'phone' | 'email' | 'link' | 'payment' | 'word' | 'ai'; found: string; message: string };
+export type ContentCheck = { ok: boolean; decision: 'clear' | 'warn'; flags: ContentFlag[]; ai: { state: 'off' | 'clear' | 'concern' | 'unavailable'; error?: string }; id?: string };
 export type SettingsAnswer = { settings: LegalSettings; version: number | null; publicUrl: string };
 
 export type Verdict = 'take-down' | 'keep';
@@ -139,6 +144,7 @@ export const api = {
   changeRequest: (org: string, ask: PortalRecord, body: object) =>
     put<PortalRecord>(`${legalPath(org)}/requests/${id(ask.id)}`, { ...body, version: ask.version }),
   settings: (org: string) => `${legalPath(org)}/settings`,
+  checkContent: (org: string, body: { subject: string; text: string }) => post<ContentCheck>(`${legalPath(org)}/content-check`, body),
   saveSettings: (org: string, settings: LegalSettings, version: number | null) => put<SettingsAnswer>(`${legalPath(org)}/settings`, { settings, version }),
 };
 

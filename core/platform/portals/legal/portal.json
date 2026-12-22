@@ -486,7 +486,10 @@
         { "key": "publicAppeals", "label": "Public appeal form", "type": "boolean", "defaultValue": false },
         { "key": "publicRequests", "label": "Public request form", "type": "boolean", "defaultValue": false },
         { "key": "publicReports", "label": "Public form to report content", "type": "boolean", "defaultValue": false },
-        { "key": "detailsReasons", "label": "Reasons that need details", "type": "longtext", "help": "Reasons to report content that must come with details, one on each line." }
+        { "key": "detailsReasons", "label": "Reasons that need details", "type": "longtext", "help": "Reasons to report content that must come with details, one on each line." },
+        { "key": "blockedWords", "label": "Words a listing may not hold", "type": "longtext", "help": "Besides the words every check knows. One word or phrase on each line." },
+        { "key": "allowedDomains", "label": "Sites a listing may link to", "type": "longtext", "help": "A link to one of these (or anything under it) passes the check. One on each line, such as shop.example.com." },
+        { "key": "checkWithAi", "label": "Let the AI read listings too", "type": "boolean", "defaultValue": false }
       ]
     },
     {
@@ -521,6 +524,24 @@
         { "key": "decidedBy", "label": "Decided by", "type": "email" },
         { "key": "decidedAt", "label": "Decided at", "type": "datetime" },
         { "key": "history", "label": "History", "type": "longtext", "private": true, "maxLength": 100000 }
+      ]
+    },
+    {
+      "id": "content-checks",
+      "name": "Content checks",
+      "singular": "Content check",
+      "description": "Listing texts that the automatic check warned about before they were published, and what it found.",
+      "titleField": "subject", "writes": "extension", "boardField": "decision",
+      "defaultSort": { "field": "createdAt", "dir": "desc" },
+      "fields": [
+        { "key": "subject", "label": "Listing", "type": "text", "required": true, "list": true, "search": true },
+        { "key": "decision", "label": "Result", "type": "select", "required": true, "defaultValue": "warn", "list": true, "filter": true, "options": [{ "value": "warn", "label": "Warned" }, { "value": "clear", "label": "Clear" }] },
+        { "key": "flagCount", "label": "Findings", "type": "number", "list": true },
+        { "key": "flags", "label": "What was found", "type": "longtext", "search": true },
+        { "key": "excerpt", "label": "The text", "type": "longtext", "search": true },
+        { "key": "origin", "label": "Asked by", "type": "select", "required": true, "defaultValue": "app", "list": true, "filter": true, "options": [{ "value": "app", "label": "An app" }, { "value": "person", "label": "A person" }, { "value": "assistant", "label": "An AI app" }] },
+        { "key": "checkedBy", "label": "Who", "type": "text" },
+        { "key": "ai", "label": "AI second look", "type": "select", "defaultValue": "off", "filter": true, "options": [{ "value": "off", "label": "Not asked" }, { "value": "clear", "label": "Found nothing" }, { "value": "concern", "label": "Found a problem" }, { "value": "unavailable", "label": "Not available" }] }
       ]
     },
     {
@@ -591,6 +612,7 @@
     { "id": "grievance-officer", "label": "Grievance officer", "kind": "custom", "module": "grievance-officer", "group": "Grievances" },
     { "id": "appeals", "label": "Appeals", "kind": "custom", "module": "appeals", "group": "Grievances" },
     { "id": "reports", "label": "Reported content", "kind": "custom", "module": "reports", "group": "Content" },
+    { "id": "content-checks", "label": "Content checks", "kind": "custom", "module": "content-checks", "group": "Content", "paths": ["content-check"] },
     { "id": "blocked-accounts", "label": "Blocked accounts", "kind": "module", "module": "blocked-accounts", "group": "Content" },
     { "id": "obligations", "label": "Obligations", "kind": "module", "module": "obligations", "group": "Compliance" },
     { "id": "compliance", "label": "Compliance", "kind": "module", "module": "compliance", "group": "Compliance" },

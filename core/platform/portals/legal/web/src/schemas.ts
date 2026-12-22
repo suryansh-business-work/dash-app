@@ -259,6 +259,9 @@ const emails = (max: number, many: string) => y.array(y.string().defined()).tran
     return !wrong || createError({ message: `${wrong} is not an email address` });
   });
 
+/** One word, phrase or site on each line. */
+const lines = (max: number, many: string) => y.array(y.string().defined()).transform((_, typed) => String(typed).split(/\r?\n/).map((l) => l.trim()).filter(Boolean)).default([]).max(max, many);
+
 export const shareSchema = y.object({ to: emails(10, 'Enter 1 to 10 email addresses').min(1, 'Enter 1 to 10 email addresses'), message: text.max(1000, 'Keep the message under 1000 characters') });
 
 const days = (least: number) => rules.whole(least, 365, `Enter ${least} to 365 days`);
@@ -277,7 +280,13 @@ export const settingsSchema = y.object({
   publicRequests: flag,
   publicReports: flag,
   detailsReasons: y.array(y.string().defined()).max(100, 'Choose at most 100').default([]),
+  blockedWords: lines(200, 'List at most 200'),
+  allowedDomains: lines(100, 'List at most 100'),
+  checkWithAi: flag,
 });
+
+/** A text to try the check of listings on. */
+export const contentCheckSchema = y.object({ subject: under(200), text: must('Enter the text to check', 20000, 'Use at most 20,000 characters') });
 
 const agree = (say: string) => flag.oneOf([true], say);
 /** The answers to an emailed link: accepting a policy, signing, or saying no. */

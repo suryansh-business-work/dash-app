@@ -17,7 +17,12 @@ use serde_json::{Map, Value, json};
 
 const MODULE: &str = "legal-settings";
 /// Settings that are lists, kept one on each line.
-const LISTS: [&str; 2] = ["alertEmails", "detailsReasons"];
+const LISTS: [&str; 4] = [
+    "alertEmails",
+    "detailsReasons",
+    "blockedWords",
+    "allowedDomains",
+];
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
 #[schemars(crate = "portal_engine::mcp::schemars")]
@@ -45,6 +50,12 @@ pub struct Settings {
     pub public_reports: bool,
     /// Reasons to report content that must come with details, besides `other` (values of the list `report-reasons`).
     pub details_reasons: Vec<String>,
+    /// Words and phrases a listing may not hold, besides the ones every check knows.
+    pub blocked_words: Vec<String>,
+    /// Sites a listing may link to, with everything under them (`shop.example.com`).
+    pub allowed_domains: Vec<String>,
+    /// Let the AI read the text of a listing as well, for what the rules cannot see.
+    pub check_with_ai: bool,
 }
 
 impl Default for Settings {
@@ -64,6 +75,9 @@ impl Default for Settings {
             public_requests: false,
             public_reports: false,
             details_reasons: Vec::new(),
+            blocked_words: Vec::new(),
+            allowed_domains: Vec::new(),
+            check_with_ai: false,
         }
     }
 }
@@ -136,6 +150,20 @@ impl Settings {
             e.insert("alertEmails".into(), "List at most 20 addresses".into());
         }
         self.alert_emails = emails;
+        for (key, list, most) in [
+            ("blockedWords", &mut self.blocked_words, 200),
+            ("allowedDomains", &mut self.allowed_domains, 100),
+        ] {
+            list.iter_mut().for_each(|w| *w = w.trim().to_lowercase());
+            list.retain(|w| !w.is_empty());
+            list.dedup();
+            if list.len() > most {
+                e.insert(key.into(), format!("List at most {most}"));
+            }
+            if list.iter().any(|w| w.chars().count() > 80) {
+                e.insert(key.into(), "Keep each to 80 characters".into());
+            }
+        }
         self.details_reasons.retain(|r| !r.trim().is_empty());
         if self.details_reasons.len() > 100 {
             e.insert("detailsReasons".into(), "Choose at most 100".into());
@@ -149,10 +177,12 @@ impl Settings {
             _ => Map::new(),
         };
         v.insert("name".into(), json!("Legal settings"));
-        for (key, lines) in LISTS
-            .iter()
-            .zip([&self.alert_emails, &self.details_reasons])
-        {
+        for (key, lines) in LISTS.iter().zip([
+            &self.alert_emails,
+            &self.details_reasons,
+            &self.blocked_words,
+            &self.allowed_domains,
+        ]) {
             v.insert((*key).into(), json!(lines.join("\n")));
         }
         v
