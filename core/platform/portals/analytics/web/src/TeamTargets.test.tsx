@@ -244,7 +244,7 @@ describe('TeamTargets for members', () => {
   });
 
   it('sorts the targets by the text of a column', async () => {
-    mockApi(answers([reported]));
+    mockApi(answers([reported, target({ id: 't2', person: 'zoe@acme.com', name: 'Zoe Ray', goals: [] })]));
     show(<TeamTargets title="Team targets" />);
     await screen.findByText(`Targets for ${monthName('2026-12')}`);
     for (const header of ['Goals', 'Status']) {
