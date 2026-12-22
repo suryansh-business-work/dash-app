@@ -4,9 +4,7 @@ import Button from '@mui/material/Button';
 import Stack from '@mui/material/Stack';
 import Typography from '@mui/material/Typography';
 import { cancelRun, retryRun, runPath, type RunDetail } from './api.ts';
-import { Loading, Problem, Status, useRun } from './common.tsx';
-
-const money = (usd: number) => `$${usd.toFixed(usd < 0.01 ? 4 : 2)}`;
+import { Loading, Problem, Status, usd, useRun } from './common.tsx';
 
 export function RunDrawer({ id, onClose, onChanged }: Readonly<{ id: string; onClose: () => void; onChanged: () => void }>) {
   const { org, session } = usePortal();
@@ -52,7 +50,7 @@ export function RunDrawer({ id, onClose, onChanged }: Readonly<{ id: string; onC
       </PanelSection>
       <PanelSection title="What the AI cost">
         <Typography variant="body2">
-          {r.ai.calls === 0 ? 'The AI was not used.' : `${r.ai.calls} AI ${r.ai.calls === 1 ? 'call' : 'calls'}, ${r.ai.tokens} tokens, ${money(r.ai.usd)}${r.ai.unpriced ? ` (${r.ai.unpriced} without a price)` : ''}.`}
+          {r.ai.calls === 0 ? 'The AI was not used.' : `${r.ai.calls} AI ${r.ai.calls === 1 ? 'call' : 'calls'}, ${r.ai.tokens} tokens, ${usd(r.ai.usd)}${r.ai.unpriced ? ` (${r.ai.unpriced} without a price)` : ''}.`}
         </Typography>
       </PanelSection>
       <PanelSection title="Calls to other services">

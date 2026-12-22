@@ -156,6 +156,8 @@
         { "key": "lastSynced", "label": "Last synced", "type": "datetime" },
         { "key": "lastError", "label": "Last error", "type": "text" },
         { "key": "owner", "label": "Owner", "type": "email", "list": true, "search": true, "help": "Gets the reminders when access is about to expire." },
+        { "key": "team", "label": "Team", "type": "tags", "help": "Emails of the people who work on this account besides its owner." },
+        { "key": "limited", "label": "Only the team", "type": "boolean", "defaultValue": false, "filter": true, "help": "On: only the owner and the team work on its posts and messages. Owners and admins of the organization always can." },
         { "key": "monthlyBudget", "label": "Monthly budget", "type": "currency", "currency": "INR" },
         { "key": "active", "label": "Active", "type": "boolean", "defaultValue": true, "list": true, "filter": true }
       ]

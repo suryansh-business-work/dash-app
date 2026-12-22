@@ -16,6 +16,7 @@ mod queue;
 mod replies;
 mod review;
 mod rules;
+pub mod team;
 #[cfg(test)]
 mod tests;
 mod tools;

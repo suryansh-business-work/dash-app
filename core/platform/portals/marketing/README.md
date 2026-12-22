@@ -111,7 +111,8 @@ portal's own origin. Public routes (`/r/...`, `/p/...`) need no session.
 | `GET whatsapp/templates`, `GET/PUT whatsapp/price`, `GET/PUT whatsapp/media`, `GET campaigns/:id/cost` | The provider's templates; the organization's own price of a message; the picture, video and document a template header takes when a campaign names none; what a WhatsApp campaign costs, per country code. |
 | `GET/POST campaigns/:id/series`, `POST campaigns/:id/series/stop` | Repeat a campaign every few days, weeks or months (changes: managers). |
 | `POST sequences/draft` | AI writes one email or direct message of a sequence; nothing is saved (managers). |
-| `GET analytics?from&to&networks&tz`, `GET insights`, `GET runs?status&page` | Analytics (overview, funnel, content, social, contacts, automation, links), insights for the overview, automation runs. |
+| `GET analytics?from&to&networks&tz`, `GET insights`, `GET runs?status&page` | Analytics (overview, funnel, content, social, contacts, automation, links), insights for the overview, automation runs. The Automation tab also shows what AI cost (dollars, calls, tokens) in all and by agent and feature; questions to a model without a price in Integrations are counted apart. |
+| `GET analytics/funnel?from&to&tz&leadType&origin`, `POST links/page` | The funnel of one lead type, one source or both (the Funnel tab has a picker for each, and tables of every lead type and source with their share of customers); the title, text and picture a link's destination shows of itself, read by the server from public https pages only (every address of the host public, no redirect followed blindly, 30 reads a minute), which fills the card of a link. |
 
 ## Approvals
 
@@ -283,6 +284,17 @@ The engine stores no videos: one is kept by its https address and played from th
 An import opens an address a person typed, so it takes https only, without user name, password or port; every address of the host has to
 be public, the connection goes to exactly those, and no redirect is followed. At most 10 MB of PNG, JPEG, WebP, GIF or PDF, told by the
 bytes and not by what the site says. The address is kept in `cameFrom`.
+
+## Who works on a social account
+
+An account (`channels`) has an owner and a team (emails). While "Only the team" is off, every member works on it. Once it is on, only its owner,
+its team and owners and admins of the organization write its posts and inbox messages, reply to or hide its comments, and change the account.
+A member of the team does not change who works on it: only its owner or an admin changes the owner, the team or the limit. The rule holds for the
+record form, MCP apps and workflows (`before_write`) and for the reply and moderate routes; MCP with the operator's token and reactions of other
+portals are not held back.
+
+The profile link of every active account is on its record (`profileUrl`, with `network`), so other portals read it from the `marketing.channels.*`
+events; the footer of Marketing's own emails made of blocks lists them (network name, linked) under the closing lines.
 
 ## Comments, direct messages and mentions
 

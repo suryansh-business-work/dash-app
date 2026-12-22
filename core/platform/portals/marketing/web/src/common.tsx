@@ -91,6 +91,9 @@ export function Status({ value }: Readonly<{ value: unknown }>) {
   return <StatusChip label={s?.label ?? (typeof value === 'string' && value ? value : '—')} tone={s?.tone ?? 'neutral'} />;
 }
 
+/** What AI took, in dollars: more decimals for a few thousandths. */
+export const usd = (v: number): string => '$' + v.toFixed(v < 0.01 ? 4 : 2);
+
 /** "3 people", "1 person". */
 export const plural = (n: number, one: string, many: string): string => `${formatValue(n, 'number')} ${n === 1 ? one : many}`;
 

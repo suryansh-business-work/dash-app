@@ -60,6 +60,10 @@ pub struct Theme {
     pub round: i64,
     /// The last lines of every email: who you are and where.
     pub footer: String,
+    /// The profile links of the organization's social accounts, under the footer: name and address. Read from the
+    /// accounts whenever the look is used; never saved with it.
+    #[serde(skip)]
+    pub profiles: Vec<(String, String)>,
 }
 
 impl Default for Theme {
@@ -76,6 +80,7 @@ impl Default for Theme {
             font: "arial".into(),
             round: 6,
             footer: String::new(),
+            profiles: Vec::new(),
         }
     }
 }
@@ -359,6 +364,24 @@ pub fn html(d: &Design, t: &Theme) -> String {
             words(&t.footer, &t.accent)
         ));
     }
+    if !t.profiles.is_empty() {
+        let links: Vec<String> = t
+            .profiles
+            .iter()
+            .map(|(name, url)| {
+                format!(
+                    "<a style=\"color:{}\" href=\"{}\">{}</a>",
+                    t.accent,
+                    escape(url),
+                    escape(name)
+                )
+            })
+            .collect();
+        rows.push_str(&format!(
+            "<tr><td style=\"padding:8px 24px 16px;font-size:12px\">{}</td></tr>",
+            links.join(" &middot; ")
+        ));
+    }
     format!(
         "<!DOCTYPE html><html><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width\"></head>\
          <body style=\"margin:0;padding:16px 0;background:{};font-family:{font};font-size:15px;line-height:1.5;color:{}\">\
@@ -368,8 +391,32 @@ pub fn html(d: &Design, t: &Theme) -> String {
     )
 }
 
+/// The profile links of the active social accounts that have one: the network's name and the address.
+pub async fn profile_links(records: &Records, org: &str) -> ApiResult<Vec<(String, String)>> {
+    let mut found: Vec<(String, String)> = every(records, org, "channels")
+        .await?
+        .iter()
+        .filter(|a| a.values.get("active").and_then(Value::as_bool) != Some(false))
+        .filter_map(|a| {
+            let url = text(&a.values, "profileUrl").filter(|u| picture_at(u))?;
+            let network = text(&a.values, "network").unwrap_or_default();
+            let name = if network.is_empty() {
+                text(&a.values, "name").unwrap_or_else(|| "Profile".into())
+            } else {
+                crate::api_insights::network_name(&network)
+            };
+            Some((name, url))
+        })
+        .collect();
+    found.sort();
+    found.dedup();
+    Ok(found)
+}
+
 pub async fn theme(records: &Records, org: &str) -> ApiResult<Theme> {
-    settings(records, org, KIND).await
+    let mut t: Theme = settings(records, org, KIND).await?;
+    t.profiles = profile_links(records, org).await?;
+    Ok(t)
 }
 
 /// Reads a campaign's blocks, or says what is wrong with them.
@@ -411,11 +458,12 @@ pub async fn on_write(records: &Records, d: &mut Draft) -> ApiResult<()> {
 
 /// Keeps the look, and writes the campaigns again that did not go out yet.
 async fn keep(records: &Records, org: &str, t: Theme, by: &str) -> ApiResult<Value> {
-    let t = t.tidy();
+    let mut t = t.tidy();
     let problems = t.problems();
     if !problems.is_empty() {
         return Err(fields(&problems));
     }
+    t.profiles = profile_links(records, org).await?;
     keep_settings(records, org, KIND, &t, by).await?;
     let mut changed = 0;
     for c in every(records, org, "campaigns").await? {
@@ -444,11 +492,12 @@ struct Look {
 async fn preview(records: &Records, org: &str, l: Look) -> ApiResult<Value> {
     let t = match l.theme {
         Some(t) => {
-            let t = t.tidy();
+            let mut t = t.tidy();
             let problems = t.problems();
             if !problems.is_empty() {
                 return Err(fields(&problems));
             }
+            t.profiles = profile_links(records, org).await?;
             t
         }
         None => theme(records, org).await?,
@@ -608,7 +657,29 @@ mod tests {
         ] {
             assert!(page.contains(part), "{part}\n{page}");
         }
-        assert!(!html(&Design { no_logo: true, ..d }, &t).contains("logo.png"));
+        assert!(
+            !html(
+                &Design {
+                    no_logo: true,
+                    ..d.clone()
+                },
+                &t
+            )
+            .contains("logo.png")
+        );
+        assert!(!page.contains("Instagram"));
+        let social = Theme {
+            profiles: vec![
+                (
+                    "Instagram".into(),
+                    "https://instagram.com/acme?a=1&b=2".into(),
+                ),
+                ("Acme <fan>".into(), "https://fans.example/acme".into()),
+            ],
+            ..t.clone()
+        };
+        let with = html(&d, &social);
+        assert!(with.contains("<a style=\"color:#f9a825\" href=\"https://instagram.com/acme?a=1&amp;b=2\">Instagram</a> &middot; <a style=\"color:#f9a825\" href=\"https://fans.example/acme\">Acme &lt;fan&gt;</a>"), "{with}");
         // Every link is a link of the campaign, so clicks are counted.
         assert_eq!(campaigns::links_of(&page).len(), 3);
         assert_eq!((on("#1565c0"), on("#ffffff")), ("#ffffff", "#000000"));

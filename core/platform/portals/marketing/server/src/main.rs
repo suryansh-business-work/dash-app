@@ -75,6 +75,8 @@ mod tests_profiles;
 mod tests_reach;
 #[cfg(test)]
 mod tests_social_campaigns;
+#[cfg(test)]
+mod tests_team;
 mod util;
 mod wa_buttons;
 mod website;
@@ -369,6 +371,7 @@ impl Extension for Marketing {
             contacts::once(records, draft).await?;
             own_fields::on_write(records, draft).await?;
             media::check_write(draft)?;
+            social::team::check_write(records, draft).await?;
             api_planner::check_write(records, draft).await
         })
     }
