@@ -10,7 +10,7 @@ import Stack from '@mui/material/Stack';
 import Typography from '@mui/material/Typography';
 import { useState } from 'react';
 import type { SavedSettings, SignalId } from './api.ts';
-import { isConflict } from './common.tsx';
+import { grid, isConflict } from './common.tsx';
 import { SIGNALS } from './Quality.tsx';
 import { settingsSchema } from './schemas.ts';
 
@@ -22,8 +22,6 @@ const HELP: Record<SignalId, string> = {
   stability: 'Drops for every flaky test.',
   regression: 'Drops for every test that passed before and fails now.',
 };
-
-const grid = { display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(260px, 1fr))', gap: 1.5 };
 
 function SettingsForm({ saved, reload }: Readonly<{ saved: SavedSettings; reload: () => void }>) {
   const { org, session } = usePortal();

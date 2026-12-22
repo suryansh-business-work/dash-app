@@ -213,6 +213,7 @@ pub fn tools() -> Vec<McpTool> {
     all.extend(lately());
     all.extend(by_hand());
     all.extend(setup());
+    all.extend(crate::platform_mcp::tools());
     all
 }
 

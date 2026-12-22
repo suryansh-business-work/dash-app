@@ -10,21 +10,30 @@ mod code;
 mod confidence;
 mod coverage;
 mod desk;
+mod e2e;
 mod errors;
+mod github;
 mod intake;
 mod junit;
 mod load;
 mod manual;
 mod mcp;
 mod overview;
+mod platform;
+mod platform_mcp;
+#[cfg(test)]
+mod platform_tests;
+mod prefs;
 mod report;
 mod routes;
 mod runs;
+mod safety;
 mod scenarios;
 mod settings;
 mod steps;
 #[cfg(test)]
 mod story_tests;
+mod stress;
 #[cfg(test)]
 mod tests;
 mod tokens;
@@ -46,6 +55,13 @@ pub struct Tests;
 impl Extension for Tests {
     fn init<'a>(&'a self, records: &'a Records) -> BoxFuture<'a, Result<(), String>> {
         Box::pin(async move {
+            github::LINE
+                .ensure_indexes(&records.db)
+                .await
+                .map_err(|e| e.to_string())?;
+            stress::ensure_indexes(records)
+                .await
+                .map_err(|e| e.to_string())?;
             runs::ensure_indexes(&records.db)
                 .await
                 .map_err(|e| e.to_string())
@@ -66,8 +82,12 @@ impl Extension for Tests {
         ev: &'a Envelope,
     ) -> BoxFuture<'a, Result<(), String>> {
         Box::pin(async move {
+            if ev.kind == portal_engine::asks::HEARD {
+                return github::LINE.heard(records, ev).await;
+            }
             let done = async {
                 case_log::on_event(records, ev).await?;
+                e2e::on_event(records, ev).await?;
                 errors::on_event(records, ev).await
             };
             done.await.map_err(|e| format!("{e:?}"))
@@ -77,6 +97,8 @@ impl Extension for Tests {
     fn bindings(&self) -> Vec<String> {
         let mut all = errors::bindings();
         all.push(case_log::HEARD.into());
+        all.push(e2e::HEARD.into());
+        all.push(portal_engine::asks::HEARD.into());
         all
     }
 
@@ -85,15 +107,28 @@ impl Extension for Tests {
     }
 
     fn public_routes(self: Arc<Self>) -> axum::Router<portal_engine::http::AppState> {
-        intake::router()
+        intake::router().merge(stress::router())
     }
 
     fn schedules(self: Arc<Self>) -> Vec<Schedule> {
-        vec![Schedule::every(
-            "tests.cleanup",
-            Duration::from_secs(6 * 3600),
-            |records| async move { settings::cleanup(&records).await },
-        )]
+        vec![
+            Schedule::every(
+                "tests.cleanup",
+                Duration::from_secs(6 * 3600),
+                |records| async move { settings::cleanup(&records).await },
+            ),
+            // Scheduled end to end runs, runs that never reported, the safety mode's end, and stress tests whose
+            // runner went away. A run's start waits for Integrations, so the lease is longer than usual.
+            Schedule::every(
+                "tests.runs",
+                Duration::from_secs(60),
+                |records| async move {
+                    e2e::tick(&records).await?;
+                    stress::tick(&records).await
+                },
+            )
+            .lease(Duration::from_secs(120)),
+        ]
     }
 
     fn mcp_tools(self: Arc<Self>) -> Vec<McpTool> {

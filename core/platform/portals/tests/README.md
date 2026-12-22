@@ -7,7 +7,7 @@ the last run, and which bugs are open.
 The portal never runs tests, never executes code and never opens a link it is given. Nothing about any repository is
 built in: projects, suites, kinds of tests, case types, board columns and environments are the organization's own.
 
-- `portal.json`: 8 modules, 4 option lists, KPIs, charts and sections.
+- `portal.json`: 12 modules, 5 option lists, KPIs, charts and sections.
 - `server/`: the engine plus an `Extension`. `intake.rs` is the public API a CI posts to, with `tokens.rs`, `report.rs`
   (the JSON shape), `junit.rs` on `xml.rs` (a small XML reader without DTDs or entities of its own) and `coverage.rs`.
   `code.rs` keeps what a code scanner found, `load.rs` the figures of load tests, `errors.rs` turns errors of the
@@ -15,7 +15,9 @@ built in: projects, suites, kinds of tests, case types, board columns and enviro
   `case_log.rs` says who changed what on a case, `overview.rs` answers the front page.
   `runs.rs` reads, compares and finds flaky tests, `confidence.rs` scores, `manual.rs` and `steps.rs` run cases by hand,
   `desk.rs` has a case's page and comments, `bugs.rs`, `settings.rs`, `routes.rs`, `mcp.rs`. End-to-end tests are in
-  `src/tests.rs` and `src/story_tests.rs`.
+  `src/tests.rs` and `src/story_tests.rs`. The platform team's end to end and stress tests are `e2e.rs`, `stress.rs`,
+  `safety.rs`, `github.rs` (what is asked of Integrations), `prefs.rs`, `platform.rs` (routes) and `platform_mcp.rs`, with
+  tests in `platform_tests.rs`.
 - `web/`: the generated app plus pages of its own (`src/custom.tsx`), each with a vitest test next to it.
 
 ## Modules
@@ -29,8 +31,13 @@ built in: projects, suites, kinds of tests, case types, board columns and enviro
 | `manual-runs`, `case-results` | A run of chosen cases and the result of each: steps as they were when the run began, a mark and note per step, evidence, who and when. |
 | `test-runs` | An automated run in short. Its tests, files and metrics are in collections of the portal's own. |
 | `bugs` | Bugs, by severity and status. One failure has one open bug: raising it again counts it. |
+| `e2e-runs` | Every end to end run started from here: who, when, trigger (by hand or schedule), branch, suites, status and result. |
+| `safety-mode` | One record per organization: whether outgoing messages are held for a run, which, until when, and what to clear after. |
+| `alerts` | A failure message for a Slack channel; Communications posts it. |
+| `stress-runs` | Every stress test: scenario, users, seconds, target, status, and what the runner measured. |
 
-`manual-runs`, `case-results` and `test-runs` are `"writes": "extension"`: only the routes below write them.
+`manual-runs`, `case-results`, `test-runs`, `e2e-runs`, `safety-mode`, `alerts` and `stress-runs` are `"writes": "extension"`: only
+the routes below write them.
 
 ## Sending results (`/api/ci/...`, public, with a token)
 
@@ -91,6 +98,43 @@ runs are for owners and admins; finishing, reopening and deleting a manual run a
 Every six hours, runs older than the organization's limit (180 days unless changed, 0 keeps them) are deleted with their tests.
 Bugs stay. Release confidence reads the newest run of each kind on a project's main branch.
 
+## End to end and stress tests (platform team only, staging only)
+
+Pages, routes and tools of this part answer the platform team alone (a signed-in super-admin, or the operator's own
+client); anyone else gets 403. Their sections are marked `"admin": true`. The portal holds no GitHub or Slack key: it
+asks Integrations (`tests.connection-requests.created`, answered by `integrations.connection-answers.created`) to start a
+workflow (`github.workflow-dispatch`) and to list the Slack channels (`slack.channels`).
+
+| Route | Does |
+| --- | --- |
+| `GET/PUT e2e/settings` | The project, repository, workflow file and branch, suites, the schedule (daily or weekly, time in UTC), the safety mode (hold messages, hold one-time codes, clear the test accounts' held messages, their email domain and phone, the longest a run may take) and the failure alert (a channel of `slack.channels`). A save names the version it read; a stale one answers 409. |
+| `GET e2e/runs`, `POST e2e/runs` | The newest runs and the safety mode; start one (`{ ref?, suites?, project? }`; what is left out comes from the settings). The portal makes the run's `dispatch_id` and gives it to the workflow as an input, with `suites` (comma separated) and `safety_mode`. One run at a time: 409 while one is going. |
+| `POST e2e/safety/end`, `GET e2e/channels` | End the safety mode by hand; the channels of the Slack workspace. |
+| `GET/PUT stress/settings` | Switch stress tests on, the workflow, the one allowed host (it must have a label called `staging`; its subdomains are allowed too), most users, longest run, and the percent of failing requests that stops a run. |
+| `GET stress/runs`, `POST stress/runs` | The newest stress tests with the limits; start one (`{ scenario, users, durationSeconds, rampSeconds, target }`). The limits are checked here and again when the runner begins: https only, no credentials, port 443, the allowed host or below it. The workflow gets `dispatch_id, scenario, users, duration_seconds, ramp_seconds, target`. |
+| `GET stress/runs/:id`, `POST stress/runs/:id/stop` | The live view (the run and a point per report; the page asks again every 3 seconds while it is on); ask the runner to stop. |
+
+**Results.** The workflow sends its test results as always (`POST ci/results?run=<dispatch_id>&kind=e2e`, with its project's
+token). A finished test run whose `run` is a started run's id settles it (passed or failed), ends the safety mode and, if
+it failed, writes one `alerts` record. A run that gives no result within the settings' minutes is "timed out". The
+schedule starts at most one run a day, and a run that is already going stops a second start.
+
+**Stress runner** (the same token, run must be of its project): `POST ci/stress/:dispatch_id/claim` (the runner begins; the
+answer has the scenario, users, seconds, ramp and target, or `accepted: false` when the limits changed), `.../report`
+(`{ users, requests, errors, rps, p50Ms, p95Ms, p99Ms }` of the last seconds; the answer says `stop: true` after a Stop, or
+when more than the settings' percent of the requests failed) and `.../finish` (`{ outcome?: "failed", summary?, message? }`). A
+test nobody picks up in 15 minutes, or that stops reporting for 3, ends as timed out or failed. Reports are kept for 30 days.
+
+**Safety mode.** A run with any safety setting on writes the `safety-mode` record before the workflow starts, and ends it
+when the run ends, by hand, or at the longest time. Its changes are the events `tests.safety-mode.created` and
+`tests.safety-mode.updated` (`active`, `muteMessages`, `holdOtp`, `purgeTestData`, `testDomain`, `testPhone`). Communications
+reacts: it pauses the channels while the mode is on (one-time codes are skipped, as for any paused channel), and when it
+ends clears the held messages of the test accounts if asked, and un-pauses only the channels it paused itself.
+The alert is an `alerts` record (`tests.alerts.created`) that Communications turns into a Slack message.
+
+The workflow files are the organization's own: they must declare the inputs above, and the CI keeps its scanner and
+repository secrets. Mock counting and the scanner's own address stay outside this portal.
+
 ## Events
 
 Out: the engine's record events of every module, such as `tests.test-runs.created` and `tests.bugs.created`, for Workflows
@@ -100,7 +144,8 @@ bug" on an error group in Logs) does the same. `logs.error-reports.created` coun
 as Settings says (5 times unless changed, 0 never, at most 20 bugs a day) becomes a bug by itself: one per group, with its
 count and people. `logs.error-decisions.created` moves that bug: resolved makes it fixed, ignored not a bug, and an error
 that comes back opens it again. Every handler may hear an event twice and counts it once. The portal also hears its own
-`tests.cases.*`, for the history of a case.
+`tests.cases.*`, for the history of a case, and its own `tests.test-runs.*`, which settles an end to end run, and the
+answers of Integrations.
 
 ## MCP tools
 
@@ -114,5 +159,7 @@ need a person's yes.
 | `tests_raise_bug`, `tests_delete_run`* | Acting on an automated run. |
 | `tests_get_case`, `tests_comment_case`, `tests_start_manual_run`, `tests_get_manual_run`, `tests_assign_cases`, `tests_record_result`, `tests_finish_manual_run`, `tests_reopen_manual_run`, `tests_delete_manual_run`* | Manual testing. |
 | `tests_list_ci_tokens`, `tests_create_ci_token`, `tests_revoke_ci_token`*, `tests_get_settings`, `tests_save_settings` | Setup. |
+| `tests_e2e_runs`, `tests_e2e_start`*, `tests_e2e_get_settings`, `tests_e2e_save_settings`, `tests_safety_mode`, `tests_safety_mode_end`, `tests_slack_channels` | End to end runs and the safety mode (platform team). |
+| `tests_stress_runs`, `tests_stress_start`*, `tests_stress_live`, `tests_stress_stop`, `tests_stress_get_settings`, `tests_stress_save_settings` | Stress tests (platform team). |
 
 The engine's record tools cover projects, suites, cases, plans and bugs.

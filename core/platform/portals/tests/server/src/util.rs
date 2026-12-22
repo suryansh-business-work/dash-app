@@ -76,11 +76,13 @@ pub fn is_duplicate(e: &Error) -> bool {
     matches!(&*e.kind, ErrorKind::Write(WriteFailure::WriteError(w)) if w.code == 11000)
 }
 
-/// Who asks: an email, and whether they manage the organization (its owners and admins, and the platform team).
+/// Who asks: an email, whether they manage the organization (its owners and admins, and the platform team), and
+/// whether they are of the platform team itself (the end to end and stress tests are for them alone).
 #[derive(Debug, Clone)]
 pub struct Who {
     pub email: String,
     pub manages: bool,
+    pub platform: bool,
 }
 
 impl Who {
@@ -89,6 +91,7 @@ impl Who {
         Self {
             email: email.to_owned(),
             manages: true,
+            platform: true,
         }
     }
 
@@ -102,6 +105,16 @@ impl Who {
         } else {
             Err(ApiError::forbidden(format!(
                 "Only an owner or admin can {what}."
+            )))
+        }
+    }
+
+    pub fn must_be_platform(&self, what: &str) -> ApiResult<()> {
+        if self.platform {
+            Ok(())
+        } else {
+            Err(ApiError::forbidden(format!(
+                "Only the platform team can {what}."
             )))
         }
     }
@@ -122,6 +135,7 @@ pub async fn who(s: &AppState, headers: &HeaderMap, org: &str) -> ApiResult<Who>
     let (user, access) = s.org(headers, org).await?;
     Ok(Who {
         manages: user.admin || matches!(access.role.as_str(), "owner" | "admin"),
+        platform: user.admin,
         email: user.email,
     })
 }

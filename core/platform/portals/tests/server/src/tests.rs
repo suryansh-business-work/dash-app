@@ -1483,7 +1483,7 @@ async fn settings_belong_to_owners_and_clean_up_old_runs() {
         )
         .await
         .unwrap();
-    assert_eq!(w.h.run_schedules().await, ["tests.cleanup"]);
+    assert_eq!(w.h.run_schedules().await, ["tests.cleanup", "tests.runs"]);
     assert_eq!(w.get("/m/test-runs").await["total"], 1);
     assert_eq!(w.rows(runs::TESTS).await, 1);
     save(&w, |s| s["keepDays"] = json!(0)).await;
@@ -1699,7 +1699,7 @@ async fn an_ai_client_does_what_the_pages_do() {
         .map(|t| t["name"].as_str().unwrap().to_owned())
         .filter(|n| n.starts_with("tests_"))
         .collect();
-    assert_eq!(names.len(), 30, "{names:?}");
+    assert_eq!(names.len(), 43, "{names:?}");
     macro_rules! tool {
         ($name:literal, $args:tt) => {{
             let mut args = json!($args);
@@ -1815,11 +1815,13 @@ async fn an_ai_client_does_what_the_pages_do() {
 #[test]
 fn the_extension_names_its_parts() {
     let t = Arc::new(Tests);
-    assert_eq!(t.clone().schedules().len(), 1);
-    assert_eq!(t.clone().mcp_tools().len(), 30);
+    assert_eq!(t.clone().schedules().len(), 2);
+    assert_eq!(t.clone().mcp_tools().len(), 43);
     let heard = t.bindings();
     assert!(heard.contains(&"logs.error-reports.created".to_owned()));
     assert!(heard.contains(&"tests.cases.*".to_owned()));
+    assert!(heard.contains(&"tests.test-runs.*".to_owned()));
+    assert!(heard.contains(&"integrations.connection-answers.created".to_owned()));
 }
 
 #[tokio::test]

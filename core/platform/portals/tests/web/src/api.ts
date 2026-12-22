@@ -149,3 +149,28 @@ export const change = (value: number | null | undefined, write: (n: number) => s
   if (value === 0) return 'No change';
   return `${value > 0 ? '+' : '−'}${write(Math.abs(value))}`;
 };
+
+/* ---- End to end and stress tests of the platform team ---- */
+
+/** What a settings page keeps: the values, and the version the next save must name. */
+export type Saved<T> = { settings: T; version: number; updatedBy: string; updatedAt: string | null };
+
+export type E2eSettingsData = {
+  project: string; repo: string; workflow: string; ref: string; suites: string[]; schedule: boolean; frequency: string; timeOfDay: string; weekday: number;
+  muteMessages: boolean; holdOtp: boolean; purgeAfter: boolean; testDomain: string; testPhone: string; safetyMinutes: number;
+  alert: boolean; slackChannel: string; slackChannelName: string;
+};
+export type E2eRuns = {
+  items: PortalRecord[]; ready: boolean; safety: PortalRecord | null; suites: string[]; ref: string; project: string;
+};
+export type SlackChannel = { id: string; name: string; private?: boolean };
+export type SlackChannels = { team?: string; channels: SlackChannel[] };
+
+export type StressSettingsData = {
+  enabled: boolean; project: string; repo: string; workflow: string; ref: string; allowedHost: string; maxUsers: number; maxDurationSeconds: number; abortErrorPercent: number;
+};
+export type StressRuns = {
+  items: PortalRecord[]; enabled: boolean; allowedHost: string; maxUsers: number; maxDurationSeconds: number; project: string;
+};
+export type StressSample = { at: string; users: number; rps: number; requests: number; errors: number; p50Ms: number; p95Ms: number; p99Ms: number };
+export type StressLive = { run: PortalRecord; samples: StressSample[]; live: boolean; now: string };

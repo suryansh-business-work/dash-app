@@ -38,6 +38,17 @@
       ]
     },
     {
+      "id": "stress-scenarios", "name": "Stress test scenarios",
+      "description": "The shapes of stress test the organization's workflow knows. The workflow receives the chosen value as its scenario input.",
+      "options": [
+        { "value": "smoke", "label": "Smoke: a few users, to see it works" },
+        { "value": "load", "label": "Load: the expected number of users" },
+        { "value": "stress", "label": "Stress: more users than expected" },
+        { "value": "spike", "label": "Spike: a sudden jump in users" },
+        { "value": "soak", "label": "Soak: a steady load for a long time" }
+      ]
+    },
+    {
       "id": "environments", "name": "Environments",
       "description": "Where software is tested.",
       "options": [
@@ -175,6 +186,83 @@
       ]
     },
     {
+      "id": "e2e-runs", "name": "End to end runs", "singular": "End to end run", "description": "End to end runs started from this portal: who started each, when, which suites, and how it ended.",
+      "titleField": "title", "defaultSort": { "field": "createdAt", "dir": "desc" }, "writes": "extension",
+      "fields": [
+        { "key": "title", "label": "Run", "type": "text", "required": true, "list": true, "search": true },
+        { "key": "project", "label": "Project", "type": "ref", "module": "projects", "required": true, "list": true, "filter": true },
+        { "key": "status", "label": "Status", "type": "select", "options": [{ "value": "starting", "label": "Starting" }, { "value": "started", "label": "Running" }, { "value": "passed", "label": "Passed" }, { "value": "failed", "label": "Failed" }, { "value": "error", "label": "Did not start" }, { "value": "timed-out", "label": "No results in time" }], "defaultValue": "starting", "required": true, "list": true, "filter": true },
+        { "key": "trigger", "label": "Started", "type": "select", "options": [{ "value": "manual", "label": "By a person" }, { "value": "schedule", "label": "By the schedule" }], "defaultValue": "manual", "list": true, "filter": true },
+        { "key": "ref", "label": "Branch", "type": "text", "list": true },
+        { "key": "suites", "label": "Suites", "type": "tags", "list": true, "help": "None means every suite." },
+        { "key": "dispatchId", "label": "Run id", "type": "text", "search": true, "help": "Sent to the workflow, which sends it back with its results." },
+        { "key": "startedBy", "label": "Started by", "type": "text", "list": true, "search": true },
+        { "key": "testRun", "label": "Results", "type": "ref", "module": "test-runs" },
+        { "key": "message", "label": "Message", "type": "text" },
+        { "key": "safety", "label": "Safety mode", "type": "boolean", "help": "Outgoing messages were held while it ran." },
+        { "key": "alerted", "label": "Slack told", "type": "boolean" },
+        { "key": "finishedAt", "label": "Finished", "type": "datetime", "list": true }
+      ]
+    },
+    {
+      "id": "safety-mode", "name": "Safety mode", "singular": "Safety mode", "description": "While an end to end run is on, real people must not get its messages. One row per organization; other portals react to its changes.",
+      "titleField": "reason", "defaultSort": { "field": "since", "dir": "desc" }, "writes": "extension", "unique": [["scope"]],
+      "fields": [
+        { "key": "scope", "label": "Scope", "type": "text", "required": true, "defaultValue": "org" },
+        { "key": "active", "label": "On", "type": "boolean", "defaultValue": false, "list": true, "filter": true },
+        { "key": "muteMessages", "label": "Messages held", "type": "boolean", "list": true },
+        { "key": "holdOtp", "label": "Codes held", "type": "boolean", "list": true },
+        { "key": "purgeTestData", "label": "Clear test accounts after", "type": "boolean" },
+        { "key": "testDomain", "label": "Test email domain", "type": "text" },
+        { "key": "testPhone", "label": "Test phone number", "type": "text" },
+        { "key": "run", "label": "Run", "type": "text" },
+        { "key": "reason", "label": "Why", "type": "text", "required": true, "list": true },
+        { "key": "since", "label": "Since", "type": "datetime", "list": true },
+        { "key": "until", "label": "Until at the latest", "type": "datetime", "list": true },
+        { "key": "endedAt", "label": "Ended", "type": "datetime" }
+      ]
+    },
+    {
+      "id": "alerts", "name": "Slack alerts", "singular": "Slack alert", "description": "What this portal tells a Slack channel, such as a failed end to end run. Communications posts it.",
+      "titleField": "title", "defaultSort": { "field": "createdAt", "dir": "desc" }, "writes": "extension",
+      "fields": [
+        { "key": "title", "label": "Title", "type": "text", "required": true, "list": true, "search": true },
+        { "key": "channel", "label": "Channel", "type": "text", "required": true, "list": true },
+        { "key": "text", "label": "Message", "type": "longtext", "required": true, "search": true },
+        { "key": "status", "label": "Status", "type": "select", "options": [{ "value": "queued", "label": "Queued" }, { "value": "sent", "label": "Sent" }], "defaultValue": "queued", "required": true, "list": true },
+        { "key": "run", "label": "Run", "type": "text" }
+      ]
+    },
+    {
+      "id": "stress-runs", "name": "Stress tests", "singular": "Stress test", "description": "Stress tests started from this portal against a staging host, and what each measured.",
+      "titleField": "title", "defaultSort": { "field": "createdAt", "dir": "desc" }, "writes": "extension",
+      "fields": [
+        { "key": "title", "label": "Run", "type": "text", "required": true, "list": true, "search": true },
+        { "key": "project", "label": "Project", "type": "ref", "module": "projects", "required": true, "list": true, "filter": true },
+        { "key": "scenario", "label": "Scenario", "type": "select", "optionList": "stress-scenarios", "list": true, "filter": true },
+        { "key": "status", "label": "Status", "type": "select", "options": [{ "value": "queued", "label": "Waiting for the runner" }, { "value": "running", "label": "Running" }, { "value": "stopping", "label": "Stopping" }, { "value": "completed", "label": "Completed" }, { "value": "aborted", "label": "Stopped" }, { "value": "failed", "label": "Failed" }, { "value": "error", "label": "Did not start" }, { "value": "timed-out", "label": "No runner came" }], "defaultValue": "queued", "required": true, "list": true, "filter": true },
+        { "key": "users", "label": "Users", "type": "number", "list": true },
+        { "key": "durationSeconds", "label": "Seconds", "type": "number", "list": true },
+        { "key": "rampSeconds", "label": "Ramp (seconds)", "type": "number" },
+        { "key": "target", "label": "Target", "type": "text", "list": true, "search": true },
+        { "key": "dispatchId", "label": "Run id", "type": "text", "search": true },
+        { "key": "startedBy", "label": "Started by", "type": "text", "list": true, "search": true },
+        { "key": "stopRequested", "label": "Stop asked", "type": "boolean" },
+        { "key": "requests", "label": "Requests", "type": "number", "list": true },
+        { "key": "errors", "label": "Errors", "type": "number", "list": true },
+        { "key": "errorRate", "label": "Errors (%)", "type": "number", "list": true },
+        { "key": "rps", "label": "Requests per second", "type": "number" },
+        { "key": "p50Ms", "label": "p50 (ms)", "type": "number" },
+        { "key": "p95Ms", "label": "p95 (ms)", "type": "number", "list": true },
+        { "key": "p99Ms", "label": "p99 (ms)", "type": "number" },
+        { "key": "peakUsers", "label": "Most users", "type": "number" },
+        { "key": "message", "label": "Message", "type": "text" },
+        { "key": "startedAt", "label": "Began", "type": "datetime" },
+        { "key": "lastReportAt", "label": "Last report", "type": "datetime" },
+        { "key": "endedAt", "label": "Ended", "type": "datetime" }
+      ]
+    },
+    {
       "id": "bugs", "name": "Bugs", "singular": "Bug", "description": "What failed tests and people found. The same failing test is one bug, however often it fails.",
       "titleField": "title", "boardField": "status", "defaultSort": { "field": "updatedAt", "dir": "desc" },
       "fields": [
@@ -229,6 +317,12 @@
     { "id": "plans", "label": "Test plans", "kind": "module", "module": "plans", "group": "Manual" },
     { "id": "manual-runs", "label": "Manual runs", "kind": "custom", "module": "manual-runs", "group": "Manual" },
     { "id": "case-results", "label": "All results", "kind": "module", "module": "case-results", "group": "Manual" },
+    { "id": "e2e", "label": "End to end runs", "kind": "custom", "module": "e2e-runs", "group": "Platform tests", "admin": true },
+    { "id": "e2e-settings", "label": "End to end settings", "kind": "custom", "module": "e2e-runs", "group": "Platform tests", "admin": true },
+    { "id": "safety-mode", "label": "Safety mode", "kind": "module", "module": "safety-mode", "group": "Platform tests", "admin": true },
+    { "id": "alerts", "label": "Slack alerts", "kind": "module", "module": "alerts", "group": "Platform tests", "admin": true },
+    { "id": "stress", "label": "Stress tests", "kind": "custom", "module": "stress-runs", "group": "Platform tests", "admin": true },
+    { "id": "stress-settings", "label": "Stress test settings", "kind": "custom", "module": "stress-runs", "group": "Platform tests", "admin": true },
     { "id": "bugs", "label": "Bugs", "kind": "module", "module": "bugs", "group": "Bugs" },
     { "id": "screens", "label": "Crashed screens", "kind": "custom", "module": "bugs", "group": "Bugs" },
     { "id": "projects", "label": "Projects", "kind": "module", "module": "projects", "group": "Setup" },
