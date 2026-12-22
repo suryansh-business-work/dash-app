@@ -48,6 +48,16 @@ const SPECIAL: Readonly<Record<string, (n: number) => unknown>> = {
   'places.timeZone': () => 'Europe/Lisbon',
   'bookings.timeZone': () => 'Europe/Lisbon',
   'enrollments.history': () => JSON.stringify([{ at: day(-2), kind: 'enrolled', step: 0, text: 'Enrolled' }]),
+  // Estate: a new unit is on sale in one of the project's towers, buyers are told apart by phone and email, and orders
+  // come first (goods received and issued need an approved order and stock).
+  'units.status': () => 'available',
+  'units.tower': () => 'priority',
+  'buyers.email': (n) => `buyer${n}@customer.example`,
+  'buyers.partner': () => undefined,
+  'purchases.kind': () => 'order',
+  'purchases.status': () => 'draft',
+  'purchases.order': () => undefined,
+  'purchases.items': (n) => `Cement | ${10 * n} | bag | 400 | 18`,
 };
 /** A long text that holds JSON for the portal's own screens, as its help says: left out. */
 const isJson = (field: Field) => field.type === 'longtext' && /\bJSON\b/.test(field.help ?? '');

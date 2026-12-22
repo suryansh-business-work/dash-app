@@ -50,6 +50,22 @@ export const extraSeeds: Readonly<Record<string, ExtraSeed | undefined>> = {
       ids.set('series', [(await api.must<{ record: { id: string } }>('POST', '/bookings/series', weekly)).record.id]);
     },
   },
+  // Payment plans are written as stage lines, and a booking is only made from a cost sheet with its token.
+  estate: {
+    covers: ['plans', 'bookings'],
+    run: async ({ api, ids }) => {
+      const stages = 'On booking | 10 | booking\nWithin 30 days | 40 | days 30\nOn possession | 50 | possession';
+      const plan = (await api.must<{ id: string }>('POST', '/m/plans', { values: { name: 'Construction linked', kind: 'construction-linked', stages, active: true } })).id;
+      ids.set('plans', [plan]);
+      const bookings: string[] = [];
+      for (const n of [0, 1]) {
+        const quote = await api.must<{ record: { id: string } }>('POST', '/estate/quotes', { unit: ids.get('units')![n], buyer: ids.get('buyers')![n], plan });
+        const token = { amount: 100000, receivedOn: new Date().toISOString().slice(0, 10), mode: 'neft', reference: `UTR${n}`, account: 'collection' };
+        bookings.push((await api.must<{ record: { id: string } }>('POST', '/estate/book', { quote: quote.record.id, token })).record.id);
+      }
+      ids.set('bookings', bookings);
+    },
+  },
   // Mailboxes and WhatsApp numbers are kept by Integrations.
   communications: { run: async ({ db }) => answerForIntegrations(db) },
   // Goals, trainings and documents are only for people on record: organization B, where records.spec.ts works, has its owner.

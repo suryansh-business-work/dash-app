@@ -390,6 +390,13 @@ services:
     ports:
       - "127.0.0.1:9127:8080"
 
+  portal-estate:
+    <<: *portal
+    image: suryanshbusiness/dashapp-portal-estate:${IMAGE_TAG:-latest}
+    env_file: platform/estate.env
+    ports:
+      - "127.0.0.1:9128:8080"
+
 networks:
   backend:
   frontend:

@@ -41,6 +41,7 @@
     { "id": "mcp", "name": "MCP", "group": "product", "icon": "mcp", "port": 9124, "summary": "Connect Claude, ChatGPT and other AI apps to the portals: setup guides, connected apps, the tools they may use, limits, usage and a log of every call." },
     { "id": "tests", "name": "Tests", "group": "product", "icon": "tests", "port": 9125, "summary": "Quality of the software: test runs and coverage from CI, release confidence, manual test cases on a board, bugs grouped by error, logs and API speed." },
     { "id": "tracker", "name": "Time Tracker", "group": "people", "icon": "tracker", "port": 9126, "summary": "Work hours from a desktop app: consent, activity and screenshots, off-computer time with approvals, targets, live view, reports and billing by project." },
-    { "id": "bookings", "name": "Bookings", "group": "growth", "icon": "bookings", "port": 9127, "summary": "Classes, events and appointments: a booking page, staff and rooms, waiting lists, tickets with check-in, reminders and refunds." }
+    { "id": "bookings", "name": "Bookings", "group": "growth", "icon": "bookings", "port": 9127, "summary": "Classes, events and appointments: a booking page, staff and rooms, waiting lists, tickets with check-in, reminders and refunds." },
+    { "id": "estate", "name": "Real Estate", "group": "operations", "icon": "estate", "port": 9128, "summary": "Builders and brokers: projects and units with inventory locking, buyers, matching, cost sheets, bookings, channel partners, payment plans, demands and collections, RERA, loans, construction, rentals and handover." },
   ]
 }
