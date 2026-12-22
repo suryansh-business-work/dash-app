@@ -136,16 +136,7 @@ export const submitTarget = (org: string, id: string, body: TargetReport & { ver
 export const requestBankChange = (org: string, body: BankInput) =>
   request<{ change: PortalRecord }>(`${mePath(org)}/bank-changes`, { method: 'POST', body });
 
-/** HR's JSON text fields (payslip breakdown, adjustments): parsed, or an empty list when absent or broken. */
-export function jsonList<T>(raw: unknown): T[] {
-  if (typeof raw !== 'string' || !raw.trim()) return [];
-  try {
-    const v: unknown = JSON.parse(raw);
-    return Array.isArray(v) ? (v as T[]) : [];
-  } catch {
-    return [];
-  }
-}
+export { jsonList } from '@dashapp/platform-ui/json';
 
 export const str = (v: unknown): string => (typeof v === 'string' ? v : '');
 export const num = (v: unknown): number | null => (typeof v === 'number' && Number.isFinite(v) ? v : null);

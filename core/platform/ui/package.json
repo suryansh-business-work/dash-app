@@ -4,6 +4,7 @@
   "type": "module",
   "exports": {
     ".": "./src/index.ts",
+    "./json": "./src/json.ts",
     "./testing": "./src/testing.tsx",
     "./test/setup": "./src/test/setup.ts"
   },
