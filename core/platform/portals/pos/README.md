@@ -9,8 +9,8 @@ network: sales wait in the browser and are sent again when it is back.
 
 | Module | Written by | What |
 | --- | --- | --- |
-| `items`, `taxes`, `outlets`, `registers`, `coupons` | API | Catalogue (SKU, price, tax name, category, active), tax rates (percent, inclusive or not), outlets, registers, coupon codes (percent off, minimum bill, uses, dates, outlet) |
-| `staff`, `shifts`, `sales`, `refunds`, `settings` | extension | Only this portal's routes change them |
+| `items`, `taxes`, `outlets`, `registers`, `staff`, `coupons` | API | Catalogue (SKU, price, tax name, category, active), tax rates (percent, inclusive or not), outlets, registers, coupon codes (percent off, minimum bill, uses, dates, outlet) |
+| `shifts`, `sales`, `refunds`, `devices`, `offers`, `settings` | extension | Only this portal's routes change them |
 
 Option lists each organization edits: `payment-types` (cash, card, upi), `taxes` (tax names), `categories`, `units`,
 `return-reasons`. Money is in the organization's currency; the server keeps it in minor units.
@@ -52,6 +52,7 @@ for voids and refunds), so Finance and Ecomm can react.
 | `GET coupon?code=&outlet=` | members | A coupon's rule if it can be used here |
 | `POST shifts`, `GET shifts/current?register=`, `GET shifts/{id}`, `POST shifts/{id}/close` | members | Open, read, close |
 | `POST devices`, `POST devices/{id}/revoke` | owners, admins | Start pairing (answers a one-time code, shown once, valid 15 minutes) and revoke a device |
+| `POST offers`, `POST offers/{id}/counter\|revise\|accept\|decline`, `GET offers/{id}/agreement.pdf` | members | Offers: put a price to somebody, record their counter-offer, revise our price, accept (agrees on their counter-offer if there is one) or decline; an accepted offer prints its agreement as a PDF (engine PDF facility). Answered or expired offers (409) cannot be answered again |
 | `GET report?from=&to=&outlet=`, `GET report.csv?...&by=day\|hour\|staff\|item\|payment` | members | Bills, takings, discounts, tax, refunds, voids and visitors for a range of days (voided bills counted apart), with tables by day, hour, cashier, item and payment type; the CSV is one table |
 | `POST sales`, `GET sales/{id}`, `POST sales/{id}/void`, `POST sales/{id}/refund` | members (approval where above) | Sell, read, void, refund |
 
@@ -63,10 +64,10 @@ A paired tablet or phone has no sign-in. `POST pair {code}` (rate limited) retur
 
 `pos_catalog`, `pos_price_cart`, `pos_sell` (confirmed), `pos_get_sale`, `pos_void_sale` (confirmed),
 `pos_refund_sale` (confirmed), `pos_open_shift`, `pos_close_shift`, `pos_current_shift`, `pos_set_pin` (confirmed),
-`pos_pair_device` (confirmed), `pos_revoke_device` (confirmed), `pos_sales_report`, `pos_settings`; plus the generic list/create/update tools for the API modules.
+`pos_pair_device` (confirmed), `pos_revoke_device` (confirmed), `pos_sales_report`, `pos_make_offer`, `pos_counter_offer`, `pos_accept_offer` (confirmed), `pos_decline_offer` (confirmed), `pos_settings`; plus the generic list/create/update tools for the API modules.
 
 ## Web (`web/`)
 
 Counter (cart, search, register and shift, pay dialog with split, receipt), Sales (bill view, void and refund
-dialogs), Shifts (open, close, history), Staff (people and PINs), Devices (pairing), Report (tables and CSV), Poster (QR of the public order link, printable), Settings, and the generic module pages from the platform shell.
+dialogs), Shifts (open, close, history), Staff (people and PINs), Devices (pairing), Report (tables and CSV), Offers (counter-offers and the agreement PDF), Poster (QR of the public order link, printable), Settings, and the generic module pages from the platform shell.
 Forms use React Hook Form and Yup with the errors under the field. Tests: `node scripts/coverage.mjs pos` (100 %).

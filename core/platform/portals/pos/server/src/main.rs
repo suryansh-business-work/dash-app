@@ -9,6 +9,7 @@ mod coupons;
 mod desk;
 mod devices;
 mod guard;
+mod offers;
 mod pricing;
 mod public;
 mod report;

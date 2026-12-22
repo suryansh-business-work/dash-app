@@ -614,3 +614,137 @@ async fn the_report_adds_up_bills_by_day_item_cashier_and_payment() {
         StatusCode::UNPROCESSABLE_ENTITY
     );
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn an_offer_is_countered_agreed_and_printed() {
+    let w = World::new().await;
+    w.till().await;
+    let offer = json!({ "title": "Monthly milk", "kind": "contract", "party": "Dairy Co", "partyEmail": "sales@dairy.test", "amount": 1200, "terms": "Delivery every morning.\nPaid on the 5th.", "validUntil": "2999-12-31" });
+    assert_eq!(
+        w.boss(Method::POST, "pos/offers", json!({ "title": " " }))
+            .await
+            .0,
+        StatusCode::UNPROCESSABLE_ENTITY
+    );
+    for (k, v) in [
+        ("party", json!("")),
+        ("kind", json!("nope")),
+        ("partyEmail", json!("x")),
+        ("validUntil", json!("soon")),
+        ("amount", json!(0)),
+    ] {
+        let mut bad = offer.clone();
+        bad[k] = v;
+        assert_eq!(
+            w.boss(Method::POST, "pos/offers", bad).await.0,
+            StatusCode::UNPROCESSABLE_ENTITY,
+            "{k}"
+        );
+    }
+    let made = w.post("pos/offers", offer.clone()).await;
+    let id = made["id"].as_str().unwrap().to_owned();
+    assert_eq!(
+        w.boss(
+            Method::GET,
+            &format!("pos/offers/{id}/agreement.pdf"),
+            Value::Null
+        )
+        .await
+        .0,
+        StatusCode::CONFLICT
+    );
+    assert_eq!(
+        w.boss(
+            Method::POST,
+            &format!("pos/offers/{id}/counter"),
+            json!({ "amount": 0 })
+        )
+        .await
+        .0,
+        StatusCode::UNPROCESSABLE_ENTITY
+    );
+    let countered = w
+        .post(
+            &format!("pos/offers/{id}/counter"),
+            json!({ "amount": 1100 }),
+        )
+        .await;
+    assert_eq!(countered["values"]["status"], "countered");
+    let revised = w
+        .post(
+            &format!("pos/offers/{id}/revise"),
+            json!({ "amount": 1150 }),
+        )
+        .await;
+    assert_eq!(
+        (
+            revised["values"]["status"].clone(),
+            revised["values"]["amount"].clone()
+        ),
+        (json!("draft"), json!(1150.0))
+    );
+    w.post(
+        &format!("pos/offers/{id}/counter"),
+        json!({ "amount": 1120 }),
+    )
+    .await;
+    let agreed = w.post(&format!("pos/offers/{id}/accept"), json!({})).await;
+    assert_eq!(
+        (
+            agreed["values"]["status"].clone(),
+            agreed["values"]["agreedAmount"].clone()
+        ),
+        (json!("accepted"), json!(1120.0))
+    );
+    assert_eq!(
+        w.boss(Method::POST, &format!("pos/offers/{id}/decline"), json!({}))
+            .await
+            .0,
+        StatusCode::CONFLICT
+    );
+    let pdf =
+        w.h.raw(
+            Method::GET,
+            &format!("/api/o/{ORG}/pos/offers/{id}/agreement.pdf"),
+            axum::body::Body::empty(),
+            None,
+            Some(&w.boss),
+        )
+        .await;
+    assert_eq!(pdf.status(), StatusCode::OK);
+    assert_eq!(pdf.headers()["content-type"], "application/pdf");
+    let second = w.post("pos/offers", offer.clone()).await["id"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    assert_eq!(
+        w.post(&format!("pos/offers/{second}/accept"), json!({}))
+            .await["values"]["agreedAmount"],
+        1200.0
+    );
+    let third = w.post("pos/offers", offer.clone()).await["id"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    assert_eq!(
+        w.post(&format!("pos/offers/{third}/decline"), json!({}))
+            .await["values"]["status"],
+        "declined"
+    );
+    let mut old = offer;
+    old["validUntil"] = json!("2001-01-01");
+    let late = w.post("pos/offers", old).await["id"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    assert_eq!(
+        w.boss(
+            Method::POST,
+            &format!("pos/offers/{late}/accept"),
+            json!({})
+        )
+        .await
+        .0,
+        StatusCode::CONFLICT
+    );
+}

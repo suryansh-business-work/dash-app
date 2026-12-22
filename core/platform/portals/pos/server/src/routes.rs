@@ -6,6 +6,7 @@ use crate::after;
 use crate::counter;
 use crate::desk::{Desk, values};
 use crate::devices;
+use crate::offers::{self, NewOffer};
 use crate::pricing::CartIn;
 use crate::report;
 use crate::rules::Rules;
@@ -39,6 +40,12 @@ pub fn router() -> Router<AppState> {
         .route(&at("shifts/{id}/close"), post(close_shift))
         .route(&at("devices"), post(pair_start))
         .route(&at("devices/{id}/revoke"), post(revoke_device))
+        .route(&at("offers"), post(make_offer))
+        .route(&at("offers/{id}/counter"), post(counter_offer))
+        .route(&at("offers/{id}/revise"), post(revise_offer))
+        .route(&at("offers/{id}/accept"), post(accept_offer))
+        .route(&at("offers/{id}/decline"), post(decline_offer))
+        .route(&at("offers/{id}/agreement.pdf"), get(agreement))
         .route(&at("report"), get(report_json))
         .route(&at("report.csv"), get(report_csv))
         .route(&at("sales"), post(sell))
@@ -358,4 +365,72 @@ async fn report_csv(
         "text/csv; charset=utf-8",
         csv.into_bytes(),
     ))
+}
+
+fn offer_json(r: &portal_engine::records::RecordView) -> Value {
+    json!({ "id": r.id, "version": r.version, "values": r.values })
+}
+
+async fn make_offer(
+    State(st): State<AppState>,
+    h: HeaderMap,
+    Path(org): Path<String>,
+    Json(n): Json<NewOffer>,
+) -> Answer {
+    let d = who(&st, &h, &org).await?.at(&st, &org);
+    Ok(Json(offer_json(&offers::make(&d, &n).await?)))
+}
+
+#[derive(Deserialize, Default)]
+#[serde(default)]
+struct Price {
+    amount: f64,
+}
+
+async fn counter_offer(
+    State(st): State<AppState>,
+    h: HeaderMap,
+    Path((org, id)): Path<(String, String)>,
+    Json(p): Json<Price>,
+) -> Answer {
+    let d = who(&st, &h, &org).await?.at(&st, &org);
+    Ok(Json(offer_json(&offers::counter(&d, &id, p.amount).await?)))
+}
+
+async fn revise_offer(
+    State(st): State<AppState>,
+    h: HeaderMap,
+    Path((org, id)): Path<(String, String)>,
+    Json(p): Json<Price>,
+) -> Answer {
+    let d = who(&st, &h, &org).await?.at(&st, &org);
+    Ok(Json(offer_json(&offers::revise(&d, &id, p.amount).await?)))
+}
+
+async fn accept_offer(
+    State(st): State<AppState>,
+    h: HeaderMap,
+    Path((org, id)): Path<(String, String)>,
+) -> Answer {
+    let d = who(&st, &h, &org).await?.at(&st, &org);
+    Ok(Json(offer_json(&offers::accept(&d, &id).await?)))
+}
+
+async fn decline_offer(
+    State(st): State<AppState>,
+    h: HeaderMap,
+    Path((org, id)): Path<(String, String)>,
+) -> Answer {
+    let d = who(&st, &h, &org).await?.at(&st, &org);
+    Ok(Json(offer_json(&offers::decline(&d, &id).await?)))
+}
+
+async fn agreement(
+    State(st): State<AppState>,
+    h: HeaderMap,
+    Path((org, id)): Path<(String, String)>,
+) -> ApiResult<axum::response::Response> {
+    let d = who(&st, &h, &org).await?.at(&st, &org);
+    let (name, bytes) = offers::agreement(&d, &id).await?;
+    Ok(portal_engine::files::made(&name, "application/pdf", bytes))
 }

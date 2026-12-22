@@ -5,6 +5,7 @@ use crate::after;
 use crate::counter;
 use crate::desk::Desk;
 use crate::devices;
+use crate::offers::{self, NewOffer};
 use crate::pricing::CartIn;
 use crate::report;
 use crate::rules::Rules;
@@ -120,6 +121,16 @@ struct Span {
     outlet: String,
 }
 
+#[derive(Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+struct Answer {
+    /// The offer's id.
+    id: String,
+    /// The price, for a counter-offer or a revised offer.
+    #[serde(default)]
+    amount: f64,
+}
+
 pub fn tools() -> Vec<McpTool> {
     vec![
         McpTool::read("pos_catalog", "What the counter sells: items on sale with prices, taxes, the payment types, registers and the shop's rules.", |c: ToolCall, _: NoArgs| async move {
@@ -182,6 +193,24 @@ pub fn tools() -> Vec<McpTool> {
         McpTool::read("pos_sales_report", "Takings, discounts, tax, refunds and visitors for a range of days, with tables by day, hour, cashier, item and payment type.", |c: ToolCall, a: Span| async move {
             report::build(&desk(&c), &a.from, &a.to, &a.outlet).await
         }),
+        McpTool::write("pos_make_offer", "Put an offer to somebody: what it is for, who, the amount, terms and the last day it can be accepted.", |c: ToolCall, a: NewOffer| async move {
+            let o = offers::make(&desk(&c), &a).await?;
+            Ok(json!({ "id": o.id, "values": o.values }))
+        }),
+        McpTool::write("pos_counter_offer", "Record the other side's counter-offer on an open offer.", |c: ToolCall, a: Answer| async move {
+            let o = offers::counter(&desk(&c), &a.id, a.amount).await?;
+            Ok(json!({ "id": o.id, "values": o.values }))
+        }),
+        McpTool::write("pos_accept_offer", "Accept an offer at the counter-offer if there is one, else at our price. The agreement PDF is then available.", |c: ToolCall, a: One| async move {
+            let o = offers::accept(&desk(&c), &a.id).await?;
+            Ok(json!({ "id": o.id, "values": o.values }))
+        })
+        .confirmed(),
+        McpTool::write("pos_decline_offer", "Decline an offer.", |c: ToolCall, a: One| async move {
+            let o = offers::decline(&desk(&c), &a.id).await?;
+            Ok(json!({ "id": o.id, "values": o.values }))
+        })
+        .confirmed(),
         McpTool::read("pos_settings", "The shop's rules: name on the bill, default tax, discount limit and the poster's link.", |c: ToolCall, _: NoArgs| async move {
             Ok(Rules::load(&desk(&c)).await?.json())
         }),

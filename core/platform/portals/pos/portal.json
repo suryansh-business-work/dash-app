@@ -1348,9 +1348,12 @@
     {
       "id": "offers",
       "label": "Offers",
-      "kind": "module",
+      "kind": "custom",
       "group": "Catalog",
-      "module": "offers"
+      "module": "offers",
+      "paths": [
+        "pos/offers"
+      ]
     },
     {
       "id": "report",
