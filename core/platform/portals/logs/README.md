@@ -9,7 +9,7 @@ An audit trail of every change in every portal, the apps' telemetry and errors, 
 ## Reactions
 
 - `integrations.deliveries.created` / `.updated` (email, SMS, WhatsApp): a message log row, kept up to date with the delivery's status, with the template it used.
-- `communications.messages.created` / `.updated` to `skipped`: a message log row with the reason (a message nobody sent never reaches Integrations). Sent and failed messages come from the deliveries, not from here.
+- `communications.messages.created` / `.updated` to `skipped`, and `communications.messages.created` already `failed` (an email, SMS or WhatsApp message that could not be made: no such template, no address, a text that does not fit): a message log row with the reason. A message nobody sent never reaches Integrations; the ones that were sent, and the ones that failed at the provider, come from the deliveries, not from here.
 - `<portal>.blocked-requests.created` from the rate limiter in every portal ("Rate limits" in `core/platform/README.md`): a blocked request, in the organization whose rules they are. Nobody writes one by hand.
 - When a message goes out, its cost is written on the log (`server/src/cost.rs`), from the prices in Settings: one for a channel, a calling code (the longest that fits wins) and a kind of WhatsApp message (`category`: `marketing`, `utility`, `authentication` or `service`, which Integrations puts on its deliveries), where the code counts before the kind. A kind that is only known with the delivery report finds its price then. A later price changes no older log; a WhatsApp message that fails after all costs nothing. Logs from before a price was set have no cost.
 - `finance.payments.created` / `.updated` (`payments.rs`): a payment log row for every payment, kept up to date: waiting (`created`), `captured`, `failed`, `partially-refunded` or `refunded`, with the amount, gateway fee, what was given back, the gateway reference and the error. An invoice that is paid has its payment, so it is logged once.
@@ -56,6 +56,8 @@ DashApp's own errors are groups too, in a place of their own that only platform 
 ## What is kept
 
 Until an organization saves its own settings, logs of the apps stay 365 days and message logs stay for ever. The clean-up runs once a day. Payment logs are never removed.
+
+The payment logs add up the payments found above the table (per status, the gateway fees and what was given back). **Export** offers CSV, Excel and PDF: the PDF opens the browser's Print dialog with the totals on its first lines, and the dialog saves it as a PDF.
 
 ## Alerts
 

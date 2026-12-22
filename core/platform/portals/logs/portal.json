@@ -2099,6 +2099,37 @@
       }
     },
     {
+      "on": "communications.messages.created",
+      "when": [
+        {
+          "field": "status",
+          "op": "eq",
+          "value": "failed"
+        },
+        {
+          "field": "channel",
+          "op": "in",
+          "value": [
+            "email",
+            "sms",
+            "whatsapp"
+          ]
+        }
+      ],
+      "action": "create",
+      "module": "message-logs",
+      "set": {
+        "summary": "$title",
+        "channel": "$values.channel",
+        "status": "failed",
+        "recipient": "$values.recipient",
+        "subject": "$values.subject",
+        "template": "$values.template",
+        "requestedBy": "$actor",
+        "error": "$values.error"
+      }
+    },
+    {
       "on": "communications.messages.updated",
       "when": [
         {

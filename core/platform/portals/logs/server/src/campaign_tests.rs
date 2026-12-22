@@ -481,6 +481,24 @@ async fn a_message_that_was_skipped_is_logged_and_one_that_was_sent_is_left_to_i
             Some("Mia asked for no email")
         )
     );
+    // A message that never got made is logged as failed, once; one that failed at the provider is Integrations' to log.
+    told(
+        &w,
+        "communications.messages.created",
+        "communications",
+        "m4",
+        said("failed"),
+    )
+    .await;
+    told(
+        &w,
+        "communications.messages.updated",
+        "communications",
+        "m2",
+        said("failed"),
+    )
+    .await;
+    assert_eq!(w.find("message-logs", json!({})).await["total"], 2);
     // A message that is held first and skipped later comes in when it is skipped.
     told(
         &w,
@@ -490,7 +508,7 @@ async fn a_message_that_was_skipped_is_logged_and_one_that_was_sent_is_left_to_i
         said("skipped"),
     )
     .await;
-    assert_eq!(w.find("message-logs", json!({})).await["total"], 2);
+    assert_eq!(w.find("message-logs", json!({})).await["total"], 3);
 }
 
 #[tokio::test]

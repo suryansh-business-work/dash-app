@@ -312,6 +312,16 @@ describe('DataTable (client rows)', () => {
     await userEvent.click(screen.getByRole('menuitem', { name: 'Excel: this page (25)' }));
     await waitFor(() => expect(xlsx).toHaveBeenCalledTimes(2));
   });
+
+  it('prints the page as a PDF, with the notes above', async () => {
+    localStorage.clear();
+    const print = vi.spyOn(model, 'printHtml').mockImplementation(() => undefined);
+    show({ exportFormats: ['pdf'], exportName: 'My leads', exportNotes: ['Total: 30'] });
+    await userEvent.click(screen.getByRole('button', { name: 'Export' }));
+    await userEvent.click(screen.getByRole('menuitem', { name: 'PDF: this page (25)' }));
+    await waitFor(() => expect(print).toHaveBeenCalledTimes(1));
+    expect(print.mock.calls[0]![0]).toContain('<h1>My leads</h1><p>Total: 30</p>');
+  });
 });
 
 describe('DataTable (server rows)', () => {

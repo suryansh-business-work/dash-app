@@ -67,7 +67,7 @@ export { searchStaff, staffByEmails, staffPath, useStaffSearch, type StaffMember
 // Data table: saved views, columns, bulk select and actions, filters, CSV/Excel export, server paging.
 export {
   cellValue, describeFilter, displayText, downloadBlob, exportCell, exportFileName, fetchAllRows, isFilterComplete, isViewState, matchesFilter,
-  queryRows, readPath, TABLE_PAGE_SIZES, toCsv, toXlsx,
+  printHtml, queryRows, readPath, TABLE_PAGE_SIZES, toCsv, toPrintHtml, toXlsx,
   type BulkAction, type ColumnFilter, type ColumnOption, type ColumnType, type DataColumn, type FetchRows, type FilterOp, type SavedView,
   type TablePage, type TableQuery, type TableSelection, type ViewState,
 } from './table/model.ts';

@@ -35,7 +35,7 @@ import type { Sort } from '../types.ts';
 import { ColumnFilterPopover } from './ColumnFilterPopover.tsx';
 import {
   columnType, describeFilter, displayText, downloadBlob, exportFileName, fetchAllRows, isExportableColumn, isFilterableColumn,
-  isSortableColumn, isViewState, queryRows, TABLE_PAGE_SIZES, toCsv, toXlsx,
+  isSortableColumn, isViewState, printHtml, queryRows, TABLE_PAGE_SIZES, toCsv, toPrintHtml, toXlsx,
   type BulkAction, type ColumnFilter, type DataColumn, type FetchRows, type SavedView, type TablePage,
   type TableQuery, type TableSelection, type ViewState,
 } from './model.ts';
@@ -87,10 +87,12 @@ export type DataTableProps<T> = Readonly<{
   onQueryChange?: (query: TableQuery, total: number) => void;
   /** Named views saved per person through the engine (default on). */
   savedViews?: boolean;
-  /** Export formats offered (default CSV and Excel); `[]` hides Export. */
+  /** Export formats offered (default CSV and Excel; `'pdf'` opens the Print dialog); `[]` hides Export. */
   exportFormats?: readonly ExportFormat[];
   /** File name base of exports (default the aria label). */
   exportName?: string;
+  /** Lines printed above the table of a PDF export, such as the totals of what is listed. */
+  exportNotes?: readonly string[];
   /** Most rows an "all matching" export reads (default 10 000). */
   maxExportRows?: number;
 }>;
@@ -126,7 +128,7 @@ export function DataTable<T>(props: DataTableProps<T>) {
     tableId, ariaLabel, columns, rows, fetchRows, getRowId, rowLabel, onRowClick, rowTone, toolbarActions, bulkActions = [],
     onSelectionChange, emptyText = t('Nothing to show.'), defaultSort, defaultPageSize = 25, searchable = true,
     searchPlaceholder = t('Search'), externalFilters, initialFilters = [], refetchRef, onQueryChange, savedViews = true,
-    exportFormats = ['csv', 'xlsx'], exportName, maxExportRows = 10_000,
+    exportFormats = ['csv', 'xlsx'], exportName, exportNotes, maxExportRows = 10_000,
   } = props;
   const selectable = props.selectable || bulkActions.length > 0;
   const confirm = useConfirmOrNative();
@@ -316,6 +318,7 @@ export function DataTable<T>(props: DataTableProps<T>) {
       const cols = visible.filter(isExportableColumn);
       const base = exportName ?? ariaLabel;
       if (format === 'csv') downloadBlob(new Blob([toCsv(out, cols)], { type: 'text/csv;charset=utf-8' }), exportFileName(base, 'csv'));
+      else if (format === 'pdf') printHtml(toPrintHtml(out, cols, base, exportNotes));
       else downloadBlob(await toXlsx(out, cols, base), exportFileName(base, 'xlsx'));
     } catch (err) {
       notify(t('The export failed: {{message}}', { message: errorMessage(err) }), 'error');
