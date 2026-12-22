@@ -35,6 +35,8 @@ mod tests_gigs;
 #[cfg(test)]
 mod tests_live;
 #[cfg(test)]
+mod tests_roles;
+#[cfg(test)]
 mod tests_sites;
 mod tools;
 mod uploads;

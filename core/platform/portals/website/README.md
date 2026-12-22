@@ -66,6 +66,19 @@ The design screen saves the blocks and the HTML they make, previews them in a sa
 | Domains | `GET sites/{id}/domains`, `POST sites/{id}/domains/check` (looks DNS up now) |
 | Submissions | `GET submissions/{id}/links` (the ticket and the lead other portals made from it) |
 
+## Roles
+
+Owners and admins do everything, including a site's design script, head code and code. Everyone else is a member who only opens what an owner or admin gives them in "Who may do what" (account menu). Every page of this portal can be given on its own (each custom page names its routes in `portal.json`, `paths`), so:
+
+- **Content manager**: Blog, Newsroom, Solutions, Products, Offers, Videos and Images (add Collection entries and Sites if they also write collection items).
+- **Designer**: Sites, Pages, Components, Error pages and Navigation.
+- **Careers colleague**: Job posts, Applications and Settings under Careers.
+- **Support colleague**: Contact submissions, Newsletter and Form settings.
+- **Gigs colleague**: Gigs, Freelancers and Gig settings.
+- **Viewer**: "Only read": every page opens and nothing can be changed, over the screens, MCP and workflows alike.
+
+A page lists records of another module only when that module has a page of theirs (the Entries page and Navigation show the sites list when Sites is given too). `tests_roles.rs` holds each of these.
+
 ## Rules on every write (`guards.rs`)
 
 They hold for the module API, imports, MCP and workflows alike: a domain belongs to one site; a site that still holds pages, components, entries or links stays; collections have their own paths; a component in use is not deleted, nor does its key change; a page or component goes live only with a published design; content gets its web address from its title and its publish date by itself, is scheduled only for a time ahead, and holds no scripts or frames; code put on every page and base CSS are refused, with the line, when a brace, comment, script or style never ends; a person applies once for a job; a submission is given only to a colleague who can open the portal.
