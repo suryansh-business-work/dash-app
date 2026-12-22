@@ -19,6 +19,7 @@ use std::sync::Arc;
 use std::time::Duration;
 use tower::ServiceExt;
 
+mod gateway;
 mod prompts;
 
 const DEFINITION: &str = include_str!("../../portal.json");
@@ -71,8 +72,9 @@ async fn deliver(from: &Harness, to: &Harness) {
 }
 
 async fn world() -> World {
-    let h = Harness::with_ext(DEFINITION, true, true, Some(Arc::new(Mcp::default()))).await;
     let crm = Harness::new(CRM, true, true).await;
+    let hop = near(crm.app.clone());
+    let h = Harness::with_ext(DEFINITION, true, true, Some(Arc::new(Mcp::with_hop(hop)))).await;
     for p in [&h, &crm] {
         p.send(org_event("acme", 1, "Acme")).await;
         p.send(org_event("globex", 1, "Globex")).await;
@@ -90,6 +92,30 @@ async fn world() -> World {
     };
     w.sync().await;
     w
+}
+
+/// The gateway's way to the CRM, which runs in this process: the request goes straight into its router.
+fn near(crm: axum::Router) -> crate::gateway::Hop {
+    Arc::new(move |hit| {
+        let crm = crm.clone();
+        Box::pin(async move {
+            let req = Request::post("/mcp")
+                .header(header::HOST, "localhost")
+                .header(header::CONTENT_TYPE, "application/json")
+                .header(header::ACCEPT, "application/json, text/event-stream")
+                .header("mcp-protocol-version", "2025-11-25")
+                .header(header::AUTHORIZATION, format!("Bearer {}", hit.token))
+                .body(Body::from(hit.body.to_string()))
+                .map_err(|e| e.to_string())?;
+            let res = crm.oneshot(req).await.unwrap();
+            let status = res.status().as_u16();
+            let bytes = res.into_body().collect().await.map_err(|e| e.to_string())?;
+            Ok((
+                status,
+                String::from_utf8_lossy(&bytes.to_bytes()).into_owned(),
+            ))
+        })
+    })
 }
 
 fn challenge(verifier: &str) -> String {

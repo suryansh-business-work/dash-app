@@ -18,10 +18,30 @@ organization's rules. The tools themselves live in each portal, at `https://<por
 | Own prompts | The organization's prompts (module `prompts`): members read, owners and admins write. `{{value}}` is a blank, `{{value|fallback}}` one with a usual answer |
 | Coverage | For owners and admins: what each portal's tools can do and which portals have none |
 | Calls | Each call: when, who, app, portal, tool, result, time, the reason the app gave. Kept 180 days |
-| Settings | The organization's rules, and the prices of AI models that the cost of calls is worked out with. Everybody reads them, owners and admins change them |
+| Settings | The organization's rules, the guard against prompt injection, and the prices of AI models that the cost of calls is worked out with. Everybody reads them, owners and admins change them |
 
 Two pages stand outside the portal (`web/src/main.tsx`): `/authorize`, where an app asks for permission, and `/guide`,
 the public page on how to connect an app.
+
+## One connector for every portal
+
+Connect an AI app to this portal (tick every portal it needs) and it reaches the tools of all of them through this portal's
+`/mcp`. `search_ai_tools` and `list_portal_tools` find a tool, `describe_ai_tool` shows the values it takes, `call_portal_tool`
+runs one that reads and `change_in_portal` one that changes data (with the reason, and `confirm` for a tool that asks first).
+A call goes to that portal's own `/mcp` as the same person with a signed token of one minute for that portal only, so the
+portal checks access, rules, limits, reason and confirmation itself and writes the call in its own log. The gateway adds:
+the connection must have been made for that portal, a read-only connection or organization cannot change data, and the
+guard below. It also works for the file tools of the Uploads portal and every other portal's special tools. The operator's
+`MCP_TOKEN` has no person to act as and uses each portal's own address.
+
+## Guard against prompt injection
+
+Text people wrote (a lead's note, a mail, a file) reaches the model through tool answers. The gateway looks at the values an
+app sends and at the answers it gets back (phrases like "ignore all previous instructions", fake role or system messages,
+chat-template tokens, tool-call markup, invisible Unicode, image links that carry data out). The organization chooses in
+Settings: **block** (default: values with a takeover phrase are refused and nothing is sent; answers are only flagged),
+**warn** (values go through and the answer says what was found) or **off**. Answers are never refused, since they are real
+data: found phrases are flagged in `guard.flags` with their path, and invisible characters are removed. `get_ai_guard` shows the mode.
 
 ## Who may do what
 
@@ -64,6 +84,7 @@ use a personal token).
 | `GET /api/o/:org/mcp/tools` | member | the tools of the portals the person may open |
 | `GET /api/o/:org/mcp/calls`, `GET …/mcp/usage?days=` | member (own), owners and admins (all) | the log and its figures |
 | `GET /api/o/:org/mcp/prompts` | member | the built-in prompts and the organization's own, each cut into text and blanks |
+| `GET`, `PUT /api/o/:org/mcp/guard` | member reads, owners and admins change | block, warn or off; `version` guards against overwriting (409 `{ current }`) |
 | `GET /api/o/:org/mcp/coverage` | owners and admins | what the tools of each portal cover |
 | `GET`, `PUT /api/o/:org/mcp/prices` | member reads, owners and admins change | the prices; `version` guards against overwriting (409 `{ current }`) |
 | `/api/o/:org/m/prompts` | member reads, owners and admins write | the organization's own prompts |
@@ -76,13 +97,14 @@ use a personal token).
 | --- | --- | --- |
 | `mcp.access.snapshot` | out, to every portal | the public key, connections (hashes only) and rules; changes at once, everything again every 6 hours |
 | `mcp.tool-requests.created` | out | asks every portal to tell its tools |
-| `mcp.settings.updated`, `mcp.prices.updated`, `mcp.connections.*` | out | for the Logs portal |
+| `mcp.settings.updated`, `mcp.prices.updated`, `mcp.guard.updated`, `mcp.connections.*` | out | for the Logs portal |
 | `<portal>.mcp-tools.snapshot` | in | a portal's tools |
-| `<portal>.mcp-calls.created` | in | one call: who, app, tool, result, time. Never its arguments or its answer; `askedChars` and `answerChars` (only their lengths) are kept when a portal tells them, and give the estimated tokens and cost. The engine does not send them yet, so no cost shows until it does |
+| `<portal>.mcp-calls.created` | in | one call: who, app, tool, result, time. Never its arguments or its answer; `askedChars` and `answerChars` (only their lengths) are kept when a portal tells them, and give the estimated tokens and cost. The engine sends them, so cost shows once prices are set |
 
 ## MCP tools
 
-`list_ai_connections`, `ai_usage`, `list_ai_calls`, `search_ai_tools`, `get_ai_rules`, `list_ai_prompts`, `get_ai_prompt` read,
+`list_ai_connections`, `ai_usage`, `list_ai_calls`, `search_ai_tools`, `list_portal_tools`, `describe_ai_tool`, `call_portal_tool`,
+`get_ai_rules`, `get_ai_guard`, `list_ai_prompts`, `get_ai_prompt` read, `change_in_portal` changes data in another portal (reason needed),
 and `ai_tool_coverage` for owners and admins; `end_ai_connection` ends a
 connection (needs a reason and a yes). Each person gets the same rows as on the pages.
 

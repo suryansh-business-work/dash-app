@@ -14,7 +14,7 @@ use portal_engine::records::Records;
 use serde_json::{Value, json};
 
 /// Values the engine adds to a portal's tools.
-const ENGINES: [&str; 3] = ["org", "reason", "confirm"];
+pub const ENGINES: [&str; 3] = ["org", "reason", "confirm"];
 
 fn says(v: &Value) -> bool {
     v["description"]

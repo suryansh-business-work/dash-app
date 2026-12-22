@@ -3244,6 +3244,8 @@ dependencies = [
  "http-body-util",
  "mongodb",
  "portal-engine",
+ "regex",
+ "reqwest",
  "schemars",
  "serde",
  "serde_json",

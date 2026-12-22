@@ -36,7 +36,7 @@ export function Connect({ title }: Readonly<{ title: string }>) {
               {chosen.problem
                 ? <Alert severity="warning">{chosen.problem}</Alert>
                 : <CopyText label={t('Address of {{portal}}', { portal: chosen.name })} text={chosen.url} />}
-              <Typography variant="caption" color="text.secondary">{t('Each portal has its own address. Connect one portal at a time, and only those the app needs.')}</Typography>
+              <Typography variant="caption" color="text.secondary">{t('Each portal has its own address, and only the portals the app needs should be connected. To reach many portals with one connector, choose MCP and tick them all: the app then finds and runs their tools through MCP.')}</Typography>
             </Stack>
           </Card>
           <Card title={t('2. Add it to your AI app')}>
