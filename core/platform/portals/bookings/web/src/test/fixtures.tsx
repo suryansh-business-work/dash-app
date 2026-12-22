@@ -26,10 +26,10 @@ export const row = (change: Partial<BookingRow> = {}): BookingRow => ({
   payment: 'unpaid', resource: 'r1', with: 'Ben', refundDue: 0, ...change,
 });
 export const eventRow = (change: Partial<EventRow> = {}): EventRow => ({
-  id: 'e1', title: 'Yoga', startsAt: '2027-03-01T17:00:00Z', endsAt: '2027-03-01T18:00:00Z', timeZone: 'Europe/Berlin', seats: 10, booked: 3, attended: 1, waiting: 0, minGuests: 5, closesAt: '2027-03-01T15:00:00Z', ...change,
+  id: 'e1', title: 'Yoga', startsAt: '2027-03-01T17:00:00Z', endsAt: '2027-03-01T18:00:00Z', timeZone: 'Europe/Berlin', seats: 10, booked: 3, attended: 1, waiting: 0, minGuests: 5, closesAt: '2027-03-01T15:00:00Z', missing: 2, held: 0, ...change,
 });
 export const today = (change: Partial<Today> = {}): Today => ({
-  day: '2027-03-01', timeZone: 'Europe/Berlin', page: true, visits: [], events: [], pending: [], refunds: [], refundsDue: 0, atRisk: [], lastWeek: 4, weekBefore: 3, load: [], ...change,
+  day: '2027-03-01', timeZone: 'Europe/Berlin', page: true, visits: [], events: [], pending: [], refunds: [], refundsDue: 0, atRisk: [], heldAtRisk: 0, lastWeek: 4, weekBefore: 3, load: [], ...change,
 });
 
 export const booking = (values: Record<string, unknown> = {}, change: Partial<Booking> = {}): Booking => ({

@@ -11,7 +11,7 @@ reasons, payment methods) are option lists each organization changes under Lists
 
 | Section | What |
 | --- | --- |
-| Today | Who comes, what waits for an answer or a payment, money to give back, events with too few people, how full the week is |
+| Today | Who comes, what waits for an answer or a payment, money to give back, events with too few people (how many are missing and the money paid for them that would go back), how full the week is |
 | Calendar | Appointments, events and days off by day, week and month, for everybody or one person, room or place |
 | Bookings | The list, booking for somebody, and one booking: people and tickets, messages, money, history; move, cancel, change |
 | Events | The list, the form, and one event: who booked, who waits, opening, changing, copying, closing, calling off |
@@ -40,6 +40,7 @@ list, news of events, and `/my#<key>` with tickets, paying, moving, cancelling a
   another amount. When the team moves a booking, the visitor may leave with all their money.
 - **Events** with a least number of people are called off when booking closes with fewer. A place that gets free is
   offered to the first who waits, for some hours, then to the next. Visits are closed two hours after they end.
+- **Opening a called-off event again** tells the people its call-off cancelled that it takes place after all, with a link to book again (once; people who cancelled by themselves before are left out). Their old bookings stay cancelled, so they book again.
 - **Results**: after a visit an owner, an admin or the person who held it writes down approved or denied with a note. A second
   look changes it, and other portals hear of both.
 - **Rules to accept** are read to their end first: the box can be ticked once the text was scrolled through, by mouse, finger

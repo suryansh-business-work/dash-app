@@ -23,6 +23,7 @@ use portal_engine::records::Actor;
 use portal_engine::values::is_date;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
+use std::collections::HashMap;
 
 type Answer = ApiResult<Json<Value>>;
 
@@ -98,6 +99,25 @@ pub fn row(setup: &Setup, b: &Rec) -> Value {
     })
 }
 
+/// The money people paid for each of these events and still have there: what goes back if it is called off.
+async fn held_by_event(cx: Cx<'_>, list: &[Rec]) -> ApiResult<HashMap<String, i64>> {
+    let ids: Vec<&str> = list.iter().map(|e| e.id.as_str()).collect();
+    let live = doc! { "values.event": { "$in": ids }, "values.status": { "$in": ["pending", "confirmed"] } };
+    let mut held = HashMap::new();
+    for b in cx.find(MODULE, live, doc! {}).await? {
+        *held.entry(b.v.s("event").to_owned()).or_default() +=
+            b.v.cents("paid") - b.v.cents("refunded");
+    }
+    Ok(held)
+}
+
+/// An event with too few people: how many are missing and how much money would go back.
+fn at_risk(mut card: Value, e: &Rec, held: &HashMap<String, i64>) -> Value {
+    card["missing"] = json!((e.v.n("minGuests") - e.v.n("booked")).max(0));
+    card["held"] = amount(held.get(&e.id).copied().unwrap_or(0));
+    card
+}
+
 /// The day: who comes, what waits for somebody, which events need people, and how full everyone is.
 pub async fn today(cx: Cx<'_>, setup: &Setup) -> ApiResult<Value> {
     let zone = &setup.zone;
@@ -122,6 +142,7 @@ pub async fn today(cx: Cx<'_>, setup: &Setup) -> ApiResult<Value> {
         "$expr": { "$lt": ["$values.booked", "$values.minGuests"] },
     };
     let risk = cx.find(events::MODULE, soon, by_start()).await?;
+    let held = held_by_event(cx, &risk).await?;
     let week = slots::load(cx, setup, &day, &add_days(&day, 6)).await?;
     let since = |days: i64| doc! { "values.startsAt": { "$gte": iso(from - days * DAY), "$lt": iso(until - DAY) }, "values.status": { "$in": ["confirmed", "completed"] } };
     let last = cx.find(MODULE, since(7), doc! {}).await?;
@@ -139,7 +160,8 @@ pub async fn today(cx: Cx<'_>, setup: &Setup) -> ApiResult<Value> {
     Ok(json!({
         "day": day, "timeZone": zone.name, "page": setup.settings.page,
         "visits": rows(&visits), "events": events.iter().map(event).collect::<Vec<_>>(), "pending": rows(&pending), "refunds": rows(&refunds),
-        "refundsDue": amount(due), "atRisk": risk.iter().map(event).collect::<Vec<_>>(),
+        "refundsDue": amount(due), "atRisk": risk.iter().map(|e| at_risk(event(e), e, &held)).collect::<Vec<_>>(),
+        "heldAtRisk": amount(held.values().sum()),
         "lastWeek": last.len(), "weekBefore": before,
         "load": week.iter().map(|(id, used, open)| json!({ "id": id, "name": setup.resources[id].v.s("name"), "used": used, "open": open })).collect::<Vec<_>>(),
     }))

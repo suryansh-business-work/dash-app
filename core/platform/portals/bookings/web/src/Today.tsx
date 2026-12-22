@@ -65,6 +65,7 @@ function Board({ d }: Readonly<{ d: Facts }>) {
         <Stat label="People today" value={guests} hint={`${d.visits.length} bookings`} />
         <Stat label="Waiting for an answer" value={d.pending.length} />
         <Stat label="To give back" value={money(d.refundsDue)} />
+        {d.heldAtRisk > 0 && <Stat label="Paid for events with too few people" value={money(d.heldAtRisk)} hint="Goes back if they are called off" />}
         <Stat label="Bookings in the last 7 days" value={d.lastWeek} hint={`${d.weekBefore} in the 7 days before`} />
       </Box>
       <Box sx={{ display: 'grid', gap: 2, alignItems: 'start', gridTemplateColumns: { xs: 'minmax(0, 1fr)', md: 'repeat(2, minmax(0, 1fr))' } }}>
@@ -72,7 +73,7 @@ function Board({ d }: Readonly<{ d: Facts }>) {
         <Events title="Events today" empty="No event today." list={d.events} tell={(e) => `${clock(e.startsAt, e.timeZone)} · ${e.booked} of ${e.seats} booked · ${e.attended} came`} />
         <Visits title="Waiting for an answer or a payment" empty="Nothing waits." list={d.pending} />
         <Visits title="Money to give back" empty="Nothing to give back." list={d.refunds} />
-        <Events title="Too few people so far" empty="Every event has the people it needs." list={d.atRisk} tell={(e) => `${e.booked} of ${e.minGuests} needed, decided ${when(e.closesAt, e.timeZone)}`} />
+        <Events title="Too few people so far" empty="Every event has the people it needs." list={d.atRisk} tell={(e) => `${e.booked} of ${e.minGuests} needed (${e.missing} more), decided ${when(e.closesAt, e.timeZone)}${e.held > 0 ? ` · ${money(e.held)} would go back` : ''}`} />
         <Fullness load={d.load} />
       </Box>
     </Stack>
