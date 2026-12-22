@@ -350,3 +350,57 @@ async fn a_schedule_of_a_paused_workflow_says_why_it_did_not_start() {
     assert_eq!(w.get(CEO, "~/flow-schedules").await["items"], json!([]));
     w.h.drop().await;
 }
+
+#[tokio::test]
+async fn a_run_says_which_call_it_is_about() {
+    let w = World::new().await;
+    let on = |kind: &str| {
+        let mut d = single("set_values", set(json!({ "x": 1 })));
+        d.starts.events = serde_json::from_value(json!([{ "event": kind }])).unwrap();
+        d
+    };
+    w.live("Calls", &on("communications.calls.created")).await;
+    w.live("Lines", &on("communications.call-events.created"))
+        .await;
+    w.live("Leads", &on_lead(json!([]), false)).await;
+    let ring = json!({ "contact": "Asha", "reference": "CA77" });
+    w.h.send(event(
+        "communications.calls.created",
+        "acme",
+        0,
+        "call1",
+        ring,
+        json!([]),
+    ))
+    .await;
+    let line = json!({ "call": "call2", "message": "Routed" });
+    w.h.send(event(
+        "communications.call-events.created",
+        "acme",
+        0,
+        "e1",
+        line,
+        json!([]),
+    ))
+    .await;
+    w.h.send(lead("acme", 0, "l1", "Sam")).await;
+    w.work().await;
+    let told = w.sent("workflows.runs.updated").await;
+    let call = |name: &str| {
+        let ev = told.iter().find(|e| e.data["values"]["name"] == name);
+        ev.unwrap().data["values"]["call"].clone()
+    };
+    assert_eq!(call("Calls"), "call1");
+    assert_eq!(call("Lines"), "call2");
+    // A run that has nothing to do with a call does not say so.
+    assert!(call("Leads").is_null());
+    // A person can hand a call to a run as an input: the carrier's reference works too.
+    let d = with_inputs(
+        single("set_values", set(json!({ "x": 1 }))),
+        json!([{ "key": "call", "kind": "text" }]),
+    );
+    w.whole(&d, json!({ "call": " CA88 " })).await;
+    let told = w.sent("workflows.runs.updated").await;
+    assert_eq!(told.last().unwrap().data["values"]["call"], "CA88");
+    w.h.drop().await;
+}
