@@ -7,8 +7,11 @@ mod after;
 mod counter;
 mod coupons;
 mod desk;
+mod devices;
 mod guard;
 mod pricing;
+mod public;
+mod report;
 mod routes;
 mod rules;
 mod sales;
@@ -52,6 +55,8 @@ async fn indexes(records: &Records) -> Result<(), mongodb::error::Error> {
         ("sales", doc! { "orgId": 1, "values.shift": 1 }),
         ("sales", doc! { "orgId": 1, "values.soldAt": -1 }),
         ("refunds", doc! { "orgId": 1, "values.shift": 1 }),
+        ("devices", doc! { "orgId": 1, "detail.tokenHash": 1 }),
+        ("devices", doc! { "orgId": 1, "detail.codeHash": 1 }),
         (
             "shifts",
             doc! { "orgId": 1, "values.register": 1, "values.status": 1 },
@@ -82,6 +87,10 @@ impl Extension for Pos {
 
     fn routes(self: Arc<Self>) -> axum::Router<AppState> {
         routes::router()
+    }
+
+    fn public_routes(self: Arc<Self>) -> axum::Router<AppState> {
+        public::router()
     }
 
     fn mcp_tools(self: Arc<Self>) -> Vec<McpTool> {

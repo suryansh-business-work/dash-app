@@ -51,16 +51,22 @@ for voids and refunds), so Finance and Ecomm can react.
 | `POST quote` | members | Cart in, priced bill out (no sale) |
 | `GET coupon?code=&outlet=` | members | A coupon's rule if it can be used here |
 | `POST shifts`, `GET shifts/current?register=`, `GET shifts/{id}`, `POST shifts/{id}/close` | members | Open, read, close |
+| `POST devices`, `POST devices/{id}/revoke` | owners, admins | Start pairing (answers a one-time code, shown once, valid 15 minutes) and revoke a device |
+| `GET report?from=&to=&outlet=`, `GET report.csv?...&by=day\|hour\|staff\|item\|payment` | members | Bills, takings, discounts, tax, refunds, voids and visitors for a range of days (voided bills counted apart), with tables by day, hour, cashier, item and payment type; the CSV is one table |
 | `POST sales`, `GET sales/{id}`, `POST sales/{id}/void`, `POST sales/{id}/refund` | members (approval where above) | Sell, read, void, refund |
+
+## Device API (`/api/public/pos/{org}/…`, header `x-pos-device`)
+
+A paired tablet or phone has no sign-in. `POST pair {code}` (rate limited) returns its token once; only hashes of the code and the token are stored. With the token it may `GET device/catalog`, `POST device/quote`, `POST device/sales` (its register is forced), `POST device/shifts`, `GET device/shifts/current` and `POST device/shifts/{id}/close`; the same PIN and approval rules apply. A revoked device is refused at once. Devices are written only by the portal (`devices` module is extension-written).
 
 ## MCP tools
 
 `pos_catalog`, `pos_price_cart`, `pos_sell` (confirmed), `pos_get_sale`, `pos_void_sale` (confirmed),
 `pos_refund_sale` (confirmed), `pos_open_shift`, `pos_close_shift`, `pos_current_shift`, `pos_set_pin` (confirmed),
-`pos_settings`; plus the generic list/create/update tools for the API modules.
+`pos_pair_device` (confirmed), `pos_revoke_device` (confirmed), `pos_sales_report`, `pos_settings`; plus the generic list/create/update tools for the API modules.
 
 ## Web (`web/`)
 
 Counter (cart, search, register and shift, pay dialog with split, receipt), Sales (bill view, void and refund
-dialogs), Shifts (open, close, history), Staff (PINs), Settings, and the generic module pages from the platform shell.
+dialogs), Shifts (open, close, history), Staff (people and PINs), Devices (pairing), Report (tables and CSV), Poster (QR of the public order link, printable), Settings, and the generic module pages from the platform shell.
 Forms use React Hook Form and Yup with the errors under the field. Tests: `node scripts/coverage.mjs pos` (100 %).

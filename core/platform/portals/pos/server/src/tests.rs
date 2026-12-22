@@ -75,6 +75,30 @@ impl World {
         made["id"].as_str().unwrap().to_owned()
     }
 
+    async fn device(&self, token: &str, method: Method, path: &str, body: Value) -> Said {
+        let body = (method != Method::GET).then_some(body);
+        self.h
+            .call_with(
+                method,
+                &format!("/api/public/pos/{ORG}/{path}"),
+                body,
+                None,
+                &[("x-pos-device", token)],
+            )
+            .await
+    }
+
+    async fn pair(&self, code: &str) -> Said {
+        self.h
+            .call(
+                Method::POST,
+                &format!("/api/public/pos/{ORG}/pair"),
+                Some(json!({ "code": code })),
+                None,
+            )
+            .await
+    }
+
     async fn till(&self) -> Till {
         let outlet = self.add("outlets", json!({ "name": "Main street" })).await;
         let register = self
@@ -392,4 +416,201 @@ async fn voids_and_refunds_need_a_manager_and_keep_the_drawer_right() {
     assert_eq!(close["values"]["expectedCash"], -272.5, "{close}");
     let refunds = w.get("m/refunds").await;
     assert_eq!(refunds["total"], 3);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_paired_device_sells_until_it_is_revoked() {
+    let w = World::new().await;
+    let t = w.till().await;
+    let wish = json!({ "name": "Front tablet", "kind": "counter", "register": t.register });
+    assert_eq!(
+        w.hand(Method::POST, "pos/devices", wish.clone()).await.0,
+        StatusCode::FORBIDDEN
+    );
+    assert_eq!(
+        w.boss(Method::POST, "pos/devices", json!({ "name": " " }))
+            .await
+            .0,
+        StatusCode::UNPROCESSABLE_ENTITY
+    );
+    let made = w.post("pos/devices", wish).await;
+    let (id, code) = (
+        made["id"].as_str().unwrap().to_owned(),
+        made["code"].as_str().unwrap().to_owned(),
+    );
+    assert_eq!(w.pair("00000000").await.0, StatusCode::UNAUTHORIZED);
+    assert_eq!(w.pair("").await.0, StatusCode::UNAUTHORIZED);
+    let paired = ok(w.pair(&code).await);
+    let token = paired["token"].as_str().unwrap().to_owned();
+    assert_eq!(
+        w.pair(&code).await.0,
+        StatusCode::UNAUTHORIZED,
+        "a code works once"
+    );
+    assert_eq!(
+        w.device("", Method::GET, "device/catalog", Value::Null)
+            .await
+            .0,
+        StatusCode::UNAUTHORIZED
+    );
+    assert_eq!(
+        w.device("nope", Method::GET, "device/catalog", Value::Null)
+            .await
+            .0,
+        StatusCode::UNAUTHORIZED
+    );
+    let catalog = ok(w
+        .device(&token, Method::GET, "device/catalog", Value::Null)
+        .await);
+    assert_eq!(catalog["items"].as_array().unwrap().len(), 2);
+    let cart = json!({ "lines": [{ "item": t.tea, "qty": 1 }] });
+    assert_eq!(
+        ok(w.device(&token, Method::POST, "device/quote", cart).await)["total"],
+        105.0
+    );
+    let none = ok(w
+        .device(&token, Method::GET, "device/shifts/current", Value::Null)
+        .await);
+    assert!(none["shift"].is_null());
+    let start = json!({ "staff": t.cashier, "pin": "1357", "openingCash": 50 });
+    let shift = ok(w.device(&token, Method::POST, "device/shifts", start).await);
+    assert_eq!(
+        ok(
+            w.device(&token, Method::GET, "device/shifts/current", Value::Null)
+                .await
+        )["shift"]["id"],
+        shift["id"]
+    );
+    let mut sale = bill(&t, "d1", json!({ "type": "cash", "amount": 472.5 }));
+    sale["register"] = json!("");
+    let sold = ok(w.device(&token, Method::POST, "device/sales", sale).await);
+    assert_eq!(sold["values"]["register"], json!(t.register));
+    let closed = ok(w
+        .device(
+            &token,
+            Method::POST,
+            &format!("device/shifts/{}/close", shift["id"].as_str().unwrap()),
+            json!({ "closingCash": 522.5, "approval": { "staff": t.manager, "pin": "2468" } }),
+        )
+        .await);
+    assert_eq!(closed["values"]["variance"], 0.0);
+    let seen = w.get("m/devices").await;
+    assert_eq!(seen["items"][0]["values"]["status"], "paired");
+    assert_eq!(
+        w.hand(Method::POST, &format!("pos/devices/{id}/revoke"), json!({}))
+            .await
+            .0,
+        StatusCode::FORBIDDEN
+    );
+    assert_eq!(
+        w.post(&format!("pos/devices/{id}/revoke"), json!({})).await["values"]["status"],
+        "revoked"
+    );
+    assert_eq!(
+        w.boss(Method::POST, &format!("pos/devices/{id}/revoke"), json!({}))
+            .await
+            .0,
+        StatusCode::CONFLICT
+    );
+    assert_eq!(
+        w.device(&token, Method::GET, "device/catalog", Value::Null)
+            .await
+            .0,
+        StatusCode::UNAUTHORIZED
+    );
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn the_report_adds_up_bills_by_day_item_cashier_and_payment() {
+    let w = World::new().await;
+    let t = w.till().await;
+    w.open(&t, 0.0).await;
+    ok(w.hand(
+        Method::POST,
+        "pos/sales",
+        bill(&t, "r1", json!({ "type": "cash", "amount": 472.5 })),
+    )
+    .await);
+    ok(w.hand(
+        Method::POST,
+        "pos/sales",
+        bill(&t, "r2", json!({ "type": "card", "amount": 472.5 })),
+    )
+    .await);
+    let gone = ok(w
+        .hand(
+            Method::POST,
+            "pos/sales",
+            bill(&t, "r3", json!({ "type": "card", "amount": 472.5 })),
+        )
+        .await);
+    let ask = json!({ "reason": "wrong-bill", "approval": { "staff": t.manager, "pin": "2468" } });
+    ok(w.hand(
+        Method::POST,
+        &format!("pos/sales/{}/void", gone["id"].as_str().unwrap()),
+        ask,
+    )
+    .await);
+    let today = crate::desk::now_iso()[..10].to_owned();
+    let r = w.get(&format!("pos/report?from={today}&to={today}")).await;
+    assert_eq!(
+        (
+            r["bills"].clone(),
+            r["voided"].clone(),
+            r["takings"].clone()
+        ),
+        (json!(2), json!(1), json!(945.0))
+    );
+    assert_eq!(r["visitors"]["walkIns"], 2);
+    assert_eq!(r["byDay"].as_array().unwrap().len(), 1);
+    let tea = r["byItem"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|i| i["name"] == "Tea")
+        .unwrap()
+        .clone();
+    assert_eq!(tea["qty"], 4.0);
+    let pay: Vec<_> = r["byPayment"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|p| p["key"].as_str().unwrap().to_owned())
+        .collect();
+    assert!(pay.contains(&"cash".to_owned()) && pay.contains(&"card".to_owned()));
+    assert_eq!(r["byStaff"][0]["name"], "Carl");
+    assert_eq!(
+        w.boss(
+            Method::GET,
+            &format!("pos/report?from={today}&to=2020-01-01"),
+            Value::Null
+        )
+        .await
+        .0,
+        StatusCode::UNPROCESSABLE_ENTITY
+    );
+    let outlet = w
+        .get(&format!("pos/report?from={today}&to={today}&outlet=none"))
+        .await;
+    assert_eq!(outlet["bills"], 0);
+    let csv =
+        w.h.raw(
+            Method::GET,
+            &format!("/api/o/{ORG}/pos/report.csv?from={today}&to={today}&by=item"),
+            axum::body::Body::empty(),
+            None,
+            Some(&w.boss),
+        )
+        .await;
+    assert_eq!(csv.status(), StatusCode::OK);
+    assert_eq!(
+        w.boss(
+            Method::GET,
+            &format!("pos/report.csv?from={today}&to={today}&by=year"),
+            Value::Null
+        )
+        .await
+        .0,
+        StatusCode::UNPROCESSABLE_ENTITY
+    );
 }

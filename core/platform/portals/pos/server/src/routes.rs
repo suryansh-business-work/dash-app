@@ -5,7 +5,9 @@
 use crate::after;
 use crate::counter;
 use crate::desk::{Desk, values};
+use crate::devices;
 use crate::pricing::CartIn;
+use crate::report;
 use crate::rules::Rules;
 use crate::sales::{self, NewSale};
 use crate::shifts;
@@ -35,6 +37,10 @@ pub fn router() -> Router<AppState> {
         .route(&at("shifts/current"), get(current_shift))
         .route(&at("shifts/{id}"), get(shift))
         .route(&at("shifts/{id}/close"), post(close_shift))
+        .route(&at("devices"), post(pair_start))
+        .route(&at("devices/{id}/revoke"), post(revoke_device))
+        .route(&at("report"), get(report_json))
+        .route(&at("report.csv"), get(report_csv))
         .route(&at("sales"), post(sell))
         .route(&at("sales/{id}"), get(sale))
         .route(&at("sales/{id}/void"), post(void))
@@ -143,11 +149,11 @@ async fn coupon(
 
 #[derive(Deserialize, Default)]
 #[serde(default, rename_all = "camelCase")]
-struct OpenShift {
-    register: String,
-    staff: String,
-    pin: String,
-    opening_cash: f64,
+pub struct OpenShift {
+    pub register: String,
+    pub staff: String,
+    pub pin: String,
+    pub opening_cash: f64,
 }
 
 async fn open_shift(
@@ -195,10 +201,10 @@ async fn shift(
 
 #[derive(Deserialize, Default)]
 #[serde(default, rename_all = "camelCase")]
-struct CloseShift {
-    closing_cash: f64,
-    note: String,
-    approval: Option<Approval>,
+pub struct CloseShift {
+    pub closing_cash: f64,
+    pub note: String,
+    pub approval: Option<Approval>,
 }
 
 async fn close_shift(
@@ -283,5 +289,73 @@ async fn refund(
             u.approval.as_ref(),
         )
         .await?,
+    ))
+}
+
+#[derive(Deserialize, Default)]
+#[serde(default)]
+struct NewDevice {
+    name: String,
+    kind: String,
+    register: String,
+}
+
+/// Starts pairing a tablet or phone: answers the one-time code, once.
+async fn pair_start(
+    State(st): State<AppState>,
+    h: HeaderMap,
+    Path(org): Path<String>,
+    Json(n): Json<NewDevice>,
+) -> Answer {
+    let d = who(&st, &h, &org).await?.at(&st, &org);
+    Ok(Json(
+        devices::start(&d, &n.name, &n.kind, &n.register).await?,
+    ))
+}
+
+async fn revoke_device(
+    State(st): State<AppState>,
+    h: HeaderMap,
+    Path((org, id)): Path<(String, String)>,
+) -> Answer {
+    let d = who(&st, &h, &org).await?.at(&st, &org);
+    let rec = devices::revoke(&d, &id).await?;
+    Ok(Json(
+        json!({ "id": rec.id, "version": rec.version, "values": rec.values }),
+    ))
+}
+
+#[derive(Deserialize, Default)]
+#[serde(default)]
+pub struct Span {
+    pub from: String,
+    pub to: String,
+    pub outlet: String,
+    pub by: String,
+}
+
+async fn report_json(
+    State(st): State<AppState>,
+    h: HeaderMap,
+    Path(org): Path<String>,
+    Query(s): Query<Span>,
+) -> Answer {
+    let d = who(&st, &h, &org).await?.at(&st, &org);
+    Ok(Json(report::build(&d, &s.from, &s.to, &s.outlet).await?))
+}
+
+async fn report_csv(
+    State(st): State<AppState>,
+    h: HeaderMap,
+    Path(org): Path<String>,
+    Query(s): Query<Span>,
+) -> ApiResult<axum::response::Response> {
+    let d = who(&st, &h, &org).await?.at(&st, &org);
+    let by = if s.by.is_empty() { "day" } else { &s.by };
+    let csv = report::csv(&report::build(&d, &s.from, &s.to, &s.outlet).await?, by)?;
+    Ok(portal_engine::files::made(
+        &format!("sales-by-{by}-{}-{}.csv", s.from, s.to),
+        "text/csv; charset=utf-8",
+        csv.into_bytes(),
     ))
 }

@@ -4,7 +4,9 @@
 use crate::after;
 use crate::counter;
 use crate::desk::Desk;
+use crate::devices;
 use crate::pricing::CartIn;
+use crate::report;
 use crate::rules::Rules;
 use crate::sales::{self, NewSale};
 use crate::shifts;
@@ -93,6 +95,31 @@ struct SetPin {
     pin: String,
 }
 
+#[derive(Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+struct Pair {
+    /// What the device is called, so you know it again.
+    name: String,
+    /// What the device does, from the organization's list: counter, kitchen, handheld or display. Empty means counter.
+    #[serde(default)]
+    kind: String,
+    /// The register it sells at (id); empty to let it choose.
+    #[serde(default)]
+    register: String,
+}
+
+#[derive(Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+struct Span {
+    /// First day, like 2026-12-01.
+    from: String,
+    /// Last day, included.
+    to: String,
+    /// One outlet (id); empty for all.
+    #[serde(default)]
+    outlet: String,
+}
+
 pub fn tools() -> Vec<McpTool> {
     vec![
         McpTool::read("pos_catalog", "What the counter sells: items on sale with prices, taxes, the payment types, registers and the shop's rules.", |c: ToolCall, _: NoArgs| async move {
@@ -143,6 +170,18 @@ pub fn tools() -> Vec<McpTool> {
             Ok(json!({ "id": rec.id, "pinSet": true }))
         })
         .confirmed(),
+        McpTool::write("pos_pair_device", "Start pairing a tablet or phone: answers a one-time code to type on the device. The code is shown once.", |c: ToolCall, a: Pair| async move {
+            devices::start(&desk(&c), &a.name, &a.kind, &a.register).await
+        })
+        .confirmed(),
+        McpTool::write("pos_revoke_device", "Revoke a paired device: its token stops working at once.", |c: ToolCall, a: One| async move {
+            let rec = devices::revoke(&desk(&c), &a.id).await?;
+            Ok(json!({ "id": rec.id, "status": "revoked" }))
+        })
+        .confirmed(),
+        McpTool::read("pos_sales_report", "Takings, discounts, tax, refunds and visitors for a range of days, with tables by day, hour, cashier, item and payment type.", |c: ToolCall, a: Span| async move {
+            report::build(&desk(&c), &a.from, &a.to, &a.outlet).await
+        }),
         McpTool::read("pos_settings", "The shop's rules: name on the bill, default tax, discount limit and the poster's link.", |c: ToolCall, _: NoArgs| async move {
             Ok(Rules::load(&desk(&c)).await?.json())
         }),

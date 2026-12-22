@@ -1353,6 +1353,25 @@
       "module": "offers"
     },
     {
+      "id": "report",
+      "label": "Report",
+      "kind": "custom",
+      "group": "Insights",
+      "module": "sales",
+      "paths": [
+        "pos/report"
+      ]
+    },
+    {
+      "id": "poster",
+      "label": "Poster",
+      "kind": "custom",
+      "group": "Insights",
+      "paths": [
+        "pos/settings"
+      ]
+    },
+    {
       "id": "outlets",
       "label": "Outlets",
       "kind": "module",
@@ -1379,9 +1398,12 @@
     {
       "id": "devices",
       "label": "Devices",
-      "kind": "module",
+      "kind": "custom",
       "group": "Setup",
-      "module": "devices"
+      "module": "devices",
+      "paths": [
+        "pos/devices"
+      ]
     },
     {
       "id": "settings",
