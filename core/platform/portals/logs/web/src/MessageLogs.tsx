@@ -45,7 +45,7 @@ export function PaymentLogs({ title }: Readonly<{ title: string }>) {
       )}
       <LogsTable
         module={module} tabs={PAYMENT_TABS} columns={PAYMENT_COLUMNS} onFound={(found) => setTotals(found.totals!)}
-        empty="No payments logged yet. Paid invoices from the Finance portal appear here."
+        empty="No payments logged yet. Every payment of the Finance portal appears here, paid or not."
       />
     </Stack>
   );

@@ -11,6 +11,8 @@ use portal_engine::error::{ApiError, ApiResult};
 use portal_engine::events::{Envelope, OUTBOX};
 use portal_engine::mcp::schemars;
 use portal_engine::records::{ListQuery, RecordView, Records};
+
+use crate::campaigns::{CAMPAIGNS, RECIPIENTS};
 use serde::Deserialize;
 use serde_json::{Value, json};
 
@@ -95,7 +97,7 @@ pub fn instant(s: &str) -> Option<i64> {
 
 /// The logs of one module this portal searches and counts this way.
 pub fn module<'a>(records: &'a Records, id: &str) -> ApiResult<&'a Module> {
-    if [LOGS, MESSAGES, PAYMENTS].contains(&id) {
+    if [LOGS, MESSAGES, PAYMENTS, CAMPAIGNS, RECIPIENTS].contains(&id) {
         records.module(id)
     } else {
         Err(ApiError::not_found("There are no logs of that kind."))
@@ -339,6 +341,11 @@ pub async fn wipe(
     let module = module(records, id)?;
     if id == PAYMENTS {
         return Err(ApiError::forbidden("Payment logs cannot be deleted."));
+    }
+    if id == CAMPAIGNS || id == RECIPIENTS {
+        return Err(ApiError::forbidden(
+            "Campaign logs follow the campaigns and cannot be deleted.",
+        ));
     }
     let gone = if w.ids.is_empty() {
         let before = w.before.as_deref().and_then(instant).ok_or_else(|| {

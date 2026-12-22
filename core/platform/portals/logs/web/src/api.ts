@@ -96,6 +96,8 @@ const LEVEL_TONE: Record<string, Tone> = { error: 'bad', warn: 'warn', info: 'in
 const ENV_TONE: Record<string, Tone> = { production: 'bad', staging: 'warn', development: 'neutral' };
 const STATUS_TONE: Record<string, Tone> = {
   delivered: 'good', read: 'good', sent: 'info', queued: 'neutral', bounced: 'bad', failed: 'bad',
+  pending: 'neutral', skipped: 'warn', cancelled: 'neutral', draft: 'neutral', planned: 'neutral', scheduled: 'neutral', 'pending-approval': 'warn',
+  active: 'info', running: 'info', paused: 'warn', completed: 'good', done: 'good',
   captured: 'good', authorized: 'info', created: 'neutral', refunded: 'warn', 'partially-refunded': 'warn', disputed: 'bad',
 };
 

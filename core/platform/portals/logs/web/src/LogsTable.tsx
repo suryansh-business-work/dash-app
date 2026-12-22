@@ -46,6 +46,8 @@ function columnsOf(module: Module, shown: readonly string[], extra: readonly Dat
   return [...all.slice(0, 1), ...extra, ...all.slice(1)];
 }
 
+/** Logs the portals write about money and campaigns: they are the books, so nobody deletes them here. */
+const KEPT = ['payment-logs', 'campaign-logs', 'campaign-recipient-logs'];
 const NONE: readonly DataColumn<PortalRecord>[] = [];
 
 export function LogsTable(props: Props) {
@@ -88,7 +90,7 @@ function Rows({ module, columns: shown, extra = NONE, filters, empty, onOpen, ac
       notifySuccess(`Deleted ${deleted}.`);
     },
   };
-  const mayDelete = canManage(session, org) && module.id !== 'payment-logs';
+  const mayDelete = canManage(session, org) && !KEPT.includes(module.id);
 
   return (
     <>
