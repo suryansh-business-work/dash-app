@@ -377,6 +377,46 @@ async fn content_gets_its_address_and_goes_live_on_time() {
 }
 
 #[tokio::test]
+async fn hiding_what_is_public_needs_a_reason_that_is_kept() {
+    let w = world().await;
+    let post = json!({ "title": "Old news", "status": "published" });
+    let (_, b) = w.make("posts", post).await;
+    let id = b["id"].as_str().unwrap().to_owned();
+    let (st, b) = w.change("posts", &id, json!({ "status": "draft" })).await;
+    assert_eq!(st, REFUSED);
+    assert_eq!(b["fields"]["hiddenReason"], "Say why it is hidden.");
+    let by_hand = json!({ "status": "draft", "hiddenReason": "Out of date", "visibilityLog": "nothing happened" });
+    let (st, b) = w.change("posts", &id, by_hand).await;
+    assert_eq!(st, OK, "{b}");
+    assert_eq!(b["values"]["hiddenReason"], "Out of date");
+    let log = b["values"]["visibilityLog"].as_str().unwrap();
+    assert!(
+        log.contains("hid it: Out of date") && !log.contains("nothing happened"),
+        "{log}"
+    );
+    // Editing a hidden post keeps its reason and its log.
+    let (_, b) = w.change("posts", &id, json!({ "excerpt": "Words" })).await;
+    assert_eq!(b["values"]["hiddenReason"], "Out of date");
+    let (_, b) = w
+        .change("posts", &id, json!({ "status": "published" }))
+        .await;
+    assert_eq!(b["values"]["hiddenReason"].as_str().unwrap_or(""), "");
+    let log = b["values"]["visibilityLog"].as_str().unwrap();
+    assert_eq!(log.lines().count(), 2);
+    assert!(log.contains("showed it again"), "{log}");
+    // A page that was never hidden is shown without a line.
+    let (_, b) = w
+        .make("posts", json!({ "title": "Fresh", "status": "draft" }))
+        .await;
+    let fresh = b["id"].as_str().unwrap().to_owned();
+    let (_, b) = w
+        .change("posts", &fresh, json!({ "status": "published" }))
+        .await;
+    assert_eq!(b["values"]["visibilityLog"].as_str().unwrap_or(""), "");
+    w.h.drop().await;
+}
+
+#[tokio::test]
 async fn the_live_site_reads_published_content() {
     let w = world().await;
     let s = w.site().await;

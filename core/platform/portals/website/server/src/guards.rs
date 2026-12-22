@@ -14,9 +14,15 @@ use serde_json::{Map, Value, json};
 pub async fn check(records: &Records, d: &mut Draft) -> ApiResult<()> {
     match d.module.as_str() {
         "sites" => site(records, d).await,
-        "pages" | "fragments" => design_record(records, d).await,
+        "pages" => {
+            visibility(d, rules::now_millis())?;
+            design_record(records, d).await
+        }
+        "fragments" => design_record(records, d).await,
         "posts" | "entries" | "press-releases" | "solutions" | "products" => {
-            content(d, rules::now_millis())
+            let now = rules::now_millis();
+            visibility(d, now)?;
+            content(d, now)
         }
         "offers" => offer(d),
         "videos" => video(d),
@@ -249,6 +255,45 @@ async fn template(records: &Records, d: &Draft) -> ApiResult<()> {
         let taken = "This site already has this page of the collection. Change that one.";
         return Err(one("collection", taken));
     }
+    Ok(())
+}
+
+/// The lines of hiding and showing a record keeps.
+const VISIBILITY_LINES: usize = 40;
+
+/// Taking off what was public needs a reason, and putting it back clears it. Each is a line in the record's own
+/// `visibilityLog`, which nobody writes by hand.
+fn visibility(d: &mut Draft, now: i64) -> ApiResult<()> {
+    if !saves(d) {
+        return Ok(());
+    }
+    let kept = d.was("visibilityLog").to_owned();
+    d.values.insert("visibilityLog".into(), json!(kept));
+    if d.kind != WriteKind::Update {
+        return Ok(());
+    }
+    let (was, next) = (d.was("status"), d.text("status"));
+    let hiding = was == "published" && !next.is_empty() && next != "published";
+    let showing = was != "published" && next == "published" && !d.was("hiddenReason").is_empty();
+    if !hiding && !showing {
+        return Ok(());
+    }
+    let when: String = rules::rfc3339(now).chars().take(16).collect();
+    let reason = d.text("hiddenReason").trim().to_owned();
+    let (line, reason) = if hiding {
+        if reason.is_empty() {
+            return Err(one("hiddenReason", "Say why it is hidden."));
+        }
+        (format!("{when} {} hid it: {reason}", d.actor), reason)
+    } else {
+        (format!("{when} {} showed it again", d.actor), String::new())
+    };
+    let mut lines: Vec<&str> = kept.lines().collect();
+    lines.push(&line);
+    let from = lines.len().saturating_sub(VISIBILITY_LINES);
+    d.values
+        .insert("visibilityLog".into(), json!(lines[from..].join("\n")));
+    d.values.insert("hiddenReason".into(), json!(reason));
     Ok(())
 }
 

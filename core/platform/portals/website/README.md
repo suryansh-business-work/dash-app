@@ -43,6 +43,8 @@ Runs an organization's websites: sites with their pages, components and collecti
 | submissions | Submissions by form and status, searched and exported; one with its attachments, the ticket and lead made from it, who answers it, a note, a reply by email and delete (`?submission=<id>`); the files held back; the settings of the forms. |
 | newsletter | Subscriber counts and list with export; add, unsubscribe and subscribe again by hand. |
 
+**Hiding.** Taking a page, post, entry, press release, solution or product off the public site (from Published to anything else) needs `hiddenReason`; the record keeps a line for it, and for putting it back, in `visibilityLog` (who, when, why; the last 40 lines; nobody writes it by hand). Showing it again clears the reason.
+
 The design screen builds a page or component from blocks: heading, paragraph, image, button, list, quote, divider, spacer, video, HTML, a placed component, and the boxes section and columns that hold other blocks. Each block can have its own look (colours from the design system, alignment, spacing, corners, width, hidden on phones or computers). Blocks move by dragging them, with buttons or with Alt and the arrow keys: up, down, right (into the box above) and left (out of it).
 
 Live blocks fill themselves when a visitor opens the page: latest content, open jobs, offers, the plans kept in Admin (`pricing.rs`, from the event `admin.pricing.snapshot`), the video library, a form and, on a collection's own pages, its items, page links and the parts of one item. In the HTML of a page a live block is `<cms-live data-kind="posts" data-options="{&quot;count&quot;:3}"></cms-live>`; `live.rs` holds the kinds and their options, and the MCP tool `list_live_blocks` lists them.
