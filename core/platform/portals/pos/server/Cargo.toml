@@ -1,0 +1,22 @@
+[package]
+name = "portal-pos"
+version = "0.1.0"
+edition.workspace = true
+publish.workspace = true
+description = "dashapp.cloud Counter POS portal: bills with discounts, tax and split payments, staff PINs, registers and shifts, manager approval, offline sales, paired devices, sales reports, offers and coupons."
+
+[dependencies]
+axum = "0.8.9"
+mongodb = { version = "3.11.0", default-features = false, features = ["compat-3-0-0", "rustls-tls"] }
+portal-engine = { path = "../../../engine" }
+schemars = "1.2.3"
+serde = { version = "1.0.230", features = ["derive"] }
+serde_json = "1.0.157"
+tokio = { version = "1.54.2", features = ["time"] }
+tracing = "0.1.44"
+uuid = { version = "1.29.3", features = ["v4"] }
+
+[dev-dependencies]
+portal-engine = { path = "../../../engine", features = ["testing"] }
+tokio = { version = "1.54.2", features = ["macros", "rt-multi-thread"] }
+tower = { version = "0.5", features = ["util"] }

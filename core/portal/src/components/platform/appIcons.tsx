@@ -1,6 +1,7 @@
 import AccountTree from '@mui/icons-material/AccountTreeOutlined';
 import Apartment from '@mui/icons-material/ApartmentOutlined';
 import LocalLaundryService from '@mui/icons-material/LocalLaundryServiceOutlined';
+import PointOfSale from '@mui/icons-material/PointOfSaleOutlined';
 import AdminPanelSettings from '@mui/icons-material/AdminPanelSettingsOutlined';
 import AccountBalance from '@mui/icons-material/AccountBalanceOutlined';
 import AutoAwesome from '@mui/icons-material/AutoAwesomeOutlined';
@@ -38,7 +39,7 @@ const ICONS: Record<string, SvgIconComponent> = {
   crm: Groups, marketing: Campaign, website: Web, communications: ChatBubble, finance: AccountBalance, legal: Gavel,
   support: HeadsetMic, tech: ViewInAr, developers: Code, hr: Badge, employee: Person, client: Handshake,
   ecomm: Storefront, uploads: CloudUpload, workflows: AccountTree, agents: SmartToy, intel: Insights,
-  localization: Translate, mcp: Hub, tests: FactCheck, tracker: Timer, bookings: EventAvailable, estate: Apartment, laundry: LocalLaundryService,
+  localization: Translate, mcp: Hub, tests: FactCheck, tracker: Timer, bookings: EventAvailable, estate: Apartment, laundry: LocalLaundryService, pos: PointOfSale,
 };
 
 export function appIconFor(icon: string): SvgIconComponent {

@@ -1,0 +1,1506 @@
+{
+  "id": "pos",
+  "name": "Counter POS",
+  "description": "A till for any counter business, a shop, a cafe or a salon: bills with discounts and tax, cash, card or UPI, staff PINs, registers and shifts, manager approval, offline sales, devices, reports, posters, offers and coupons.",
+  "modules": [
+    {
+      "id": "items",
+      "name": "Items",
+      "singular": "Item",
+      "description": "What the counter sells: goods and services with a price. Products of Ecomm arrive here by themselves; add the rest by hand.",
+      "titleField": "name",
+      "defaultSort": {
+        "field": "createdAt",
+        "dir": "desc"
+      },
+      "unique": [
+        [
+          "sku"
+        ]
+      ],
+      "fields": [
+        {
+          "key": "name",
+          "label": "Name",
+          "type": "text",
+          "required": true,
+          "list": true,
+          "search": true
+        },
+        {
+          "key": "sku",
+          "label": "Code",
+          "type": "text",
+          "list": true,
+          "search": true,
+          "help": "The short code or barcode typed or scanned at the counter."
+        },
+        {
+          "key": "price",
+          "label": "Price",
+          "type": "currency",
+          "currency": "INR",
+          "required": true,
+          "list": true
+        },
+        {
+          "key": "unit",
+          "label": "Unit",
+          "type": "select",
+          "optionList": "units",
+          "list": true,
+          "filter": true
+        },
+        {
+          "key": "category",
+          "label": "Category",
+          "type": "select",
+          "optionList": "categories",
+          "list": true,
+          "filter": true
+        },
+        {
+          "key": "tax",
+          "label": "Tax",
+          "type": "select",
+          "optionList": "taxes",
+          "help": "Empty: the tax chosen in Settings."
+        },
+        {
+          "key": "active",
+          "label": "On sale",
+          "type": "boolean",
+          "defaultValue": true,
+          "list": true,
+          "filter": true
+        }
+      ]
+    },
+    {
+      "id": "taxes",
+      "name": "Taxes",
+      "singular": "Tax",
+      "description": "The taxes bills carry and their rates.",
+      "titleField": "title",
+      "defaultSort": {
+        "field": "createdAt",
+        "dir": "desc"
+      },
+      "unique": [
+        [
+          "name"
+        ]
+      ],
+      "fields": [
+        {
+          "key": "title",
+          "label": "Name on the bill",
+          "type": "text",
+          "required": true,
+          "list": true,
+          "search": true
+        },
+        {
+          "key": "name",
+          "label": "Tax",
+          "type": "select",
+          "optionList": "taxes",
+          "required": true,
+          "list": true,
+          "filter": true
+        },
+        {
+          "key": "rate",
+          "label": "Rate (%)",
+          "type": "number",
+          "required": true,
+          "defaultValue": 0,
+          "list": true
+        },
+        {
+          "key": "inclusive",
+          "label": "Prices already include it",
+          "type": "boolean",
+          "defaultValue": false,
+          "list": true,
+          "help": "Then the tax is part of the price; if not, it is added on the bill."
+        }
+      ]
+    },
+    {
+      "id": "outlets",
+      "name": "Outlets",
+      "singular": "Outlet",
+      "description": "The places that sell: a shop, a cafe, a branch.",
+      "titleField": "name",
+      "defaultSort": {
+        "field": "createdAt",
+        "dir": "desc"
+      },
+      "unique": [
+        [
+          "name"
+        ]
+      ],
+      "fields": [
+        {
+          "key": "name",
+          "label": "Name",
+          "type": "text",
+          "required": true,
+          "list": true,
+          "search": true
+        },
+        {
+          "key": "address",
+          "label": "Address",
+          "type": "text",
+          "search": true
+        },
+        {
+          "key": "phone",
+          "label": "Phone",
+          "type": "phone",
+          "list": true
+        },
+        {
+          "key": "active",
+          "label": "Open for business",
+          "type": "boolean",
+          "defaultValue": true,
+          "list": true,
+          "filter": true
+        }
+      ]
+    },
+    {
+      "id": "registers",
+      "name": "Registers",
+      "singular": "Register",
+      "description": "A till at an outlet. One shift is open on a register at a time.",
+      "titleField": "name",
+      "defaultSort": {
+        "field": "createdAt",
+        "dir": "desc"
+      },
+      "unique": [
+        [
+          "name"
+        ]
+      ],
+      "fields": [
+        {
+          "key": "name",
+          "label": "Name",
+          "type": "text",
+          "required": true,
+          "list": true,
+          "search": true
+        },
+        {
+          "key": "outlet",
+          "label": "Outlet",
+          "type": "ref",
+          "module": "outlets",
+          "list": true,
+          "filter": true
+        },
+        {
+          "key": "active",
+          "label": "In use",
+          "type": "boolean",
+          "defaultValue": true,
+          "list": true,
+          "filter": true
+        }
+      ]
+    },
+    {
+      "id": "staff",
+      "name": "Staff",
+      "singular": "Staff member",
+      "description": "People who work the counter. Each has a PIN; managers approve big discounts, voids and refunds with theirs. PINs are set on the Staff page and kept only as a hash.",
+      "titleField": "name",
+      "defaultSort": {
+        "field": "createdAt",
+        "dir": "desc"
+      },
+      "fields": [
+        {
+          "key": "name",
+          "label": "Name",
+          "type": "text",
+          "required": true,
+          "list": true,
+          "search": true
+        },
+        {
+          "key": "email",
+          "label": "Email",
+          "type": "email",
+          "list": true,
+          "search": true
+        },
+        {
+          "key": "role",
+          "label": "Role",
+          "type": "select",
+          "options": [
+            {
+              "value": "cashier",
+              "label": "Cashier"
+            },
+            {
+              "value": "manager",
+              "label": "Manager"
+            }
+          ],
+          "required": true,
+          "defaultValue": "cashier",
+          "list": true,
+          "filter": true
+        },
+        {
+          "key": "pinSet",
+          "label": "Has a PIN",
+          "type": "boolean",
+          "list": true,
+          "help": "Set by the Staff page."
+        },
+        {
+          "key": "active",
+          "label": "Working",
+          "type": "boolean",
+          "defaultValue": true,
+          "list": true,
+          "filter": true
+        }
+      ]
+    },
+    {
+      "id": "shifts",
+      "name": "Shifts",
+      "singular": "Shift",
+      "description": "A cashier's time on a register: the cash it opened with, the cash counted at the close and the difference.",
+      "titleField": "title",
+      "defaultSort": {
+        "field": "createdAt",
+        "dir": "desc"
+      },
+      "writes": "extension",
+      "fields": [
+        {
+          "key": "title",
+          "label": "Shift",
+          "type": "text",
+          "required": true,
+          "list": true,
+          "search": true
+        },
+        {
+          "key": "register",
+          "label": "Register",
+          "type": "ref",
+          "module": "registers",
+          "required": true,
+          "list": true,
+          "filter": true
+        },
+        {
+          "key": "staff",
+          "label": "Cashier",
+          "type": "ref",
+          "module": "staff",
+          "required": true,
+          "list": true,
+          "filter": true
+        },
+        {
+          "key": "status",
+          "label": "Status",
+          "type": "select",
+          "options": [
+            {
+              "value": "open",
+              "label": "Open"
+            },
+            {
+              "value": "closed",
+              "label": "Closed"
+            }
+          ],
+          "required": true,
+          "defaultValue": "open",
+          "list": true,
+          "filter": true
+        },
+        {
+          "key": "openedAt",
+          "label": "Opened",
+          "type": "datetime",
+          "list": true
+        },
+        {
+          "key": "openingCash",
+          "label": "Cash at the start",
+          "type": "currency",
+          "currency": "INR",
+          "list": true
+        },
+        {
+          "key": "closedAt",
+          "label": "Closed",
+          "type": "datetime",
+          "list": true
+        },
+        {
+          "key": "expectedCash",
+          "label": "Cash expected",
+          "type": "number",
+          "list": true
+        },
+        {
+          "key": "closingCash",
+          "label": "Cash counted",
+          "type": "currency",
+          "currency": "INR",
+          "list": true
+        },
+        {
+          "key": "variance",
+          "label": "Difference",
+          "type": "number",
+          "list": true,
+          "help": "Counted minus expected: below zero is short."
+        },
+        {
+          "key": "note",
+          "label": "Note",
+          "type": "text"
+        }
+      ]
+    },
+    {
+      "id": "sales",
+      "name": "Sales",
+      "singular": "Sale",
+      "description": "Every bill the counter made. A bill is never edited: it is voided or refunded, with a manager's PIN.",
+      "titleField": "number",
+      "defaultSort": {
+        "field": "soldAt",
+        "dir": "desc"
+      },
+      "writes": "extension",
+      "fields": [
+        {
+          "key": "number",
+          "label": "Bill",
+          "type": "text",
+          "required": true,
+          "list": true,
+          "search": true
+        },
+        {
+          "key": "clientId",
+          "label": "Device id",
+          "type": "text",
+          "help": "Made by the counter; the same id never makes a second bill."
+        },
+        {
+          "key": "status",
+          "label": "Status",
+          "type": "select",
+          "options": [
+            {
+              "value": "completed",
+              "label": "Completed"
+            },
+            {
+              "value": "voided",
+              "label": "Voided"
+            },
+            {
+              "value": "partly-refunded",
+              "label": "Partly refunded"
+            },
+            {
+              "value": "refunded",
+              "label": "Refunded"
+            }
+          ],
+          "required": true,
+          "defaultValue": "completed",
+          "list": true,
+          "filter": true
+        },
+        {
+          "key": "register",
+          "label": "Register",
+          "type": "ref",
+          "module": "registers",
+          "list": true,
+          "filter": true
+        },
+        {
+          "key": "shift",
+          "label": "Shift",
+          "type": "ref",
+          "module": "shifts",
+          "filter": true
+        },
+        {
+          "key": "outlet",
+          "label": "Outlet",
+          "type": "ref",
+          "module": "outlets",
+          "list": true,
+          "filter": true
+        },
+        {
+          "key": "cashier",
+          "label": "Cashier",
+          "type": "ref",
+          "module": "staff",
+          "list": true,
+          "filter": true
+        },
+        {
+          "key": "soldAt",
+          "label": "Sold",
+          "type": "datetime",
+          "list": true
+        },
+        {
+          "key": "customerName",
+          "label": "Customer",
+          "type": "text",
+          "list": true,
+          "search": true
+        },
+        {
+          "key": "customerPhone",
+          "label": "Customer phone",
+          "type": "phone",
+          "search": true
+        },
+        {
+          "key": "customerEmail",
+          "label": "Customer email",
+          "type": "email"
+        },
+        {
+          "key": "subtotal",
+          "label": "Subtotal",
+          "type": "currency",
+          "currency": "INR"
+        },
+        {
+          "key": "discount",
+          "label": "Discount",
+          "type": "currency",
+          "currency": "INR",
+          "list": true
+        },
+        {
+          "key": "tax",
+          "label": "Tax",
+          "type": "currency",
+          "currency": "INR",
+          "list": true
+        },
+        {
+          "key": "total",
+          "label": "Total",
+          "type": "currency",
+          "currency": "INR",
+          "required": true,
+          "list": true
+        },
+        {
+          "key": "refunded",
+          "label": "Given back",
+          "type": "currency",
+          "currency": "INR",
+          "list": true
+        },
+        {
+          "key": "cash",
+          "label": "Cash kept in the till",
+          "type": "currency",
+          "currency": "INR",
+          "help": "What was paid in cash, less the change."
+        },
+        {
+          "key": "paymentType",
+          "label": "Paid with",
+          "type": "select",
+          "optionList": "payment-types",
+          "list": true,
+          "filter": true,
+          "options": [
+            {
+              "value": "split",
+              "label": "Split"
+            }
+          ],
+          "help": "One payment type, or split between several."
+        },
+        {
+          "key": "coupon",
+          "label": "Coupon",
+          "type": "text",
+          "search": true
+        },
+        {
+          "key": "approvedBy",
+          "label": "Approved by",
+          "type": "text"
+        },
+        {
+          "key": "offline",
+          "label": "Sold offline",
+          "type": "boolean",
+          "list": true,
+          "filter": true
+        },
+        {
+          "key": "items",
+          "label": "Items",
+          "type": "longtext",
+          "help": "The lines of the bill, as text.",
+          "maxLength": 20000
+        }
+      ]
+    },
+    {
+      "id": "refunds",
+      "name": "Refunds",
+      "singular": "Refund",
+      "description": "Money given back, and bills voided, each approved by a manager.",
+      "titleField": "number",
+      "defaultSort": {
+        "field": "createdAt",
+        "dir": "desc"
+      },
+      "writes": "extension",
+      "fields": [
+        {
+          "key": "number",
+          "label": "Number",
+          "type": "text",
+          "required": true,
+          "list": true,
+          "search": true
+        },
+        {
+          "key": "sale",
+          "label": "Bill",
+          "type": "ref",
+          "module": "sales",
+          "required": true,
+          "list": true,
+          "filter": true
+        },
+        {
+          "key": "kind",
+          "label": "Kind",
+          "type": "select",
+          "options": [
+            {
+              "value": "refund",
+              "label": "Refund"
+            },
+            {
+              "value": "void",
+              "label": "Void"
+            }
+          ],
+          "required": true,
+          "list": true,
+          "filter": true
+        },
+        {
+          "key": "amount",
+          "label": "Amount",
+          "type": "currency",
+          "currency": "INR",
+          "required": true,
+          "list": true
+        },
+        {
+          "key": "reason",
+          "label": "Reason",
+          "type": "select",
+          "optionList": "return-reasons",
+          "list": true,
+          "filter": true
+        },
+        {
+          "key": "method",
+          "label": "Given back as",
+          "type": "select",
+          "optionList": "payment-types",
+          "list": true,
+          "filter": true
+        },
+        {
+          "key": "cash",
+          "label": "Cash taken out of the till",
+          "type": "currency",
+          "currency": "INR"
+        },
+        {
+          "key": "shift",
+          "label": "Shift",
+          "type": "ref",
+          "module": "shifts",
+          "filter": true
+        },
+        {
+          "key": "note",
+          "label": "Note",
+          "type": "text"
+        },
+        {
+          "key": "cashier",
+          "label": "Done by",
+          "type": "ref",
+          "module": "staff",
+          "list": true,
+          "filter": true
+        },
+        {
+          "key": "approvedBy",
+          "label": "Approved by",
+          "type": "text",
+          "list": true
+        },
+        {
+          "key": "refundedAt",
+          "label": "When",
+          "type": "datetime",
+          "list": true
+        }
+      ]
+    },
+    {
+      "id": "devices",
+      "name": "Devices",
+      "singular": "Device",
+      "description": "Tablets and phones paired with the counter by a one-time code. Revoke one and it stops working at once.",
+      "titleField": "name",
+      "defaultSort": {
+        "field": "createdAt",
+        "dir": "desc"
+      },
+      "writes": "extension",
+      "fields": [
+        {
+          "key": "name",
+          "label": "Name",
+          "type": "text",
+          "required": true,
+          "list": true,
+          "search": true
+        },
+        {
+          "key": "kind",
+          "label": "Role",
+          "type": "select",
+          "optionList": "device-kinds",
+          "required": true,
+          "list": true,
+          "filter": true
+        },
+        {
+          "key": "register",
+          "label": "Register",
+          "type": "ref",
+          "module": "registers",
+          "list": true,
+          "filter": true
+        },
+        {
+          "key": "status",
+          "label": "Status",
+          "type": "select",
+          "options": [
+            {
+              "value": "waiting",
+              "label": "Waiting for its code"
+            },
+            {
+              "value": "paired",
+              "label": "Paired"
+            },
+            {
+              "value": "revoked",
+              "label": "Revoked"
+            }
+          ],
+          "required": true,
+          "defaultValue": "waiting",
+          "list": true,
+          "filter": true
+        },
+        {
+          "key": "pairedAt",
+          "label": "Paired",
+          "type": "datetime",
+          "list": true
+        },
+        {
+          "key": "seenAt",
+          "label": "Last seen",
+          "type": "datetime",
+          "list": true
+        }
+      ]
+    },
+    {
+      "id": "coupons",
+      "name": "Coupons",
+      "singular": "Coupon",
+      "description": "Discount codes. Codes made in Marketing arrive here by themselves; choose the outlets each one works at.",
+      "titleField": "code",
+      "defaultSort": {
+        "field": "createdAt",
+        "dir": "desc"
+      },
+      "unique": [
+        [
+          "code"
+        ]
+      ],
+      "fields": [
+        {
+          "key": "code",
+          "label": "Code",
+          "type": "text",
+          "required": true,
+          "list": true,
+          "search": true
+        },
+        {
+          "key": "description",
+          "label": "Description",
+          "type": "text",
+          "search": true
+        },
+        {
+          "key": "discountPct",
+          "label": "Discount (%)",
+          "type": "number",
+          "list": true
+        },
+        {
+          "key": "minOrder",
+          "label": "Minimum bill",
+          "type": "currency",
+          "currency": "INR",
+          "list": true
+        },
+        {
+          "key": "maxUses",
+          "label": "Most uses",
+          "type": "number"
+        },
+        {
+          "key": "used",
+          "label": "Used at the counter",
+          "type": "number",
+          "list": true
+        },
+        {
+          "key": "validFrom",
+          "label": "Valid from",
+          "type": "date",
+          "list": true
+        },
+        {
+          "key": "validUntil",
+          "label": "Valid until",
+          "type": "date",
+          "list": true
+        },
+        {
+          "key": "outlet",
+          "label": "Only at",
+          "type": "ref",
+          "module": "outlets",
+          "list": true,
+          "filter": true,
+          "help": "Empty: every outlet."
+        },
+        {
+          "key": "active",
+          "label": "Active",
+          "type": "boolean",
+          "defaultValue": true,
+          "list": true,
+          "filter": true
+        }
+      ]
+    },
+    {
+      "id": "offers",
+      "name": "Offers",
+      "singular": "Offer",
+      "description": "A customer names a price, the owner counters, and when they agree an agreement is made as a PDF for both.",
+      "titleField": "title",
+      "defaultSort": {
+        "field": "createdAt",
+        "dir": "desc"
+      },
+      "writes": "extension",
+      "fields": [
+        {
+          "key": "title",
+          "label": "What is offered",
+          "type": "text",
+          "required": true,
+          "list": true,
+          "search": true
+        },
+        {
+          "key": "kind",
+          "label": "Kind",
+          "type": "select",
+          "optionList": "offer-kinds",
+          "list": true,
+          "filter": true
+        },
+        {
+          "key": "party",
+          "label": "Customer",
+          "type": "text",
+          "required": true,
+          "list": true,
+          "search": true
+        },
+        {
+          "key": "partyEmail",
+          "label": "Customer email",
+          "type": "email",
+          "list": true,
+          "search": true
+        },
+        {
+          "key": "amount",
+          "label": "Offered amount",
+          "type": "currency",
+          "currency": "INR",
+          "required": true,
+          "list": true
+        },
+        {
+          "key": "counterAmount",
+          "label": "Our counter",
+          "type": "currency",
+          "currency": "INR",
+          "list": true
+        },
+        {
+          "key": "terms",
+          "label": "Terms",
+          "type": "longtext",
+          "maxLength": 20000
+        },
+        {
+          "key": "validUntil",
+          "label": "Open until",
+          "type": "date",
+          "list": true
+        },
+        {
+          "key": "status",
+          "label": "Status",
+          "type": "select",
+          "options": [
+            {
+              "value": "draft",
+              "label": "Draft"
+            },
+            {
+              "value": "countered",
+              "label": "Countered"
+            },
+            {
+              "value": "accepted",
+              "label": "Accepted"
+            },
+            {
+              "value": "declined",
+              "label": "Declined"
+            }
+          ],
+          "required": true,
+          "defaultValue": "draft",
+          "list": true,
+          "filter": true
+        },
+        {
+          "key": "agreedAmount",
+          "label": "Agreed amount",
+          "type": "currency",
+          "currency": "INR",
+          "list": true
+        },
+        {
+          "key": "agreedAt",
+          "label": "Agreed",
+          "type": "datetime"
+        }
+      ]
+    },
+    {
+      "id": "settings",
+      "name": "Settings",
+      "singular": "Setting",
+      "description": "The shop's rules at the counter.",
+      "titleField": "shopName",
+      "defaultSort": {
+        "field": "createdAt",
+        "dir": "desc"
+      },
+      "writes": "extension",
+      "fields": [
+        {
+          "key": "shopName",
+          "label": "Name on the bill",
+          "type": "text",
+          "required": true,
+          "list": true
+        },
+        {
+          "key": "address",
+          "label": "Address on the bill",
+          "type": "text"
+        },
+        {
+          "key": "phone",
+          "label": "Phone on the bill",
+          "type": "phone"
+        },
+        {
+          "key": "taxNumber",
+          "label": "Tax registration number",
+          "type": "text"
+        },
+        {
+          "key": "defaultTax",
+          "label": "Tax on items with none",
+          "type": "select",
+          "optionList": "taxes"
+        },
+        {
+          "key": "discountLimit",
+          "label": "Discount without a manager (%)",
+          "type": "number",
+          "defaultValue": 10
+        },
+        {
+          "key": "requireShift",
+          "label": "A shift must be open to sell",
+          "type": "boolean",
+          "defaultValue": true
+        },
+        {
+          "key": "receiptFooter",
+          "label": "Under the bill",
+          "type": "longtext",
+          "maxLength": 500
+        },
+        {
+          "key": "orderLink",
+          "label": "Link for the poster",
+          "type": "url",
+          "help": "The address of your public order or booking page; the poster carries it as a QR code."
+        }
+      ]
+    }
+  ],
+  "optionLists": [
+    {
+      "id": "payment-types",
+      "name": "Payment types",
+      "description": "How customers pay. \"cash\" is the money counted in the till at the end of a shift.",
+      "options": [
+        {
+          "value": "cash",
+          "label": "Cash"
+        },
+        {
+          "value": "card",
+          "label": "Card"
+        },
+        {
+          "value": "upi",
+          "label": "UPI"
+        }
+      ]
+    },
+    {
+      "id": "taxes",
+      "name": "Tax names",
+      "description": "The taxes your bills carry.",
+      "options": [
+        {
+          "value": "tax",
+          "label": "Sales tax"
+        },
+        {
+          "value": "gst-5",
+          "label": "GST 5%"
+        },
+        {
+          "value": "gst-12",
+          "label": "GST 12%"
+        },
+        {
+          "value": "gst-18",
+          "label": "GST 18%"
+        }
+      ]
+    },
+    {
+      "id": "categories",
+      "name": "Categories",
+      "description": "How items are grouped on the counter.",
+      "options": [
+        {
+          "value": "general",
+          "label": "General"
+        },
+        {
+          "value": "services",
+          "label": "Services"
+        }
+      ]
+    },
+    {
+      "id": "units",
+      "name": "Units",
+      "description": "How items are counted.",
+      "options": [
+        {
+          "value": "pcs",
+          "label": "Piece"
+        },
+        {
+          "value": "kg",
+          "label": "Kilogram"
+        },
+        {
+          "value": "g",
+          "label": "Gram"
+        },
+        {
+          "value": "l",
+          "label": "Litre"
+        },
+        {
+          "value": "ml",
+          "label": "Millilitre"
+        },
+        {
+          "value": "hour",
+          "label": "Hour"
+        },
+        {
+          "value": "service",
+          "label": "Service"
+        }
+      ]
+    },
+    {
+      "id": "return-reasons",
+      "name": "Reasons for giving money back",
+      "description": "Why a bill is refunded or voided.",
+      "options": [
+        {
+          "value": "wrong-bill",
+          "label": "Wrong bill"
+        },
+        {
+          "value": "defective",
+          "label": "Defective"
+        },
+        {
+          "value": "changed-mind",
+          "label": "Changed their mind"
+        },
+        {
+          "value": "overcharged",
+          "label": "Overcharged"
+        },
+        {
+          "value": "other",
+          "label": "Other"
+        }
+      ]
+    },
+    {
+      "id": "device-kinds",
+      "name": "Device roles",
+      "description": "What a paired device does.",
+      "options": [
+        {
+          "value": "counter",
+          "label": "Counter"
+        },
+        {
+          "value": "kitchen",
+          "label": "Kitchen display"
+        },
+        {
+          "value": "handheld",
+          "label": "Handheld"
+        },
+        {
+          "value": "display",
+          "label": "Customer display"
+        }
+      ]
+    },
+    {
+      "id": "offer-kinds",
+      "name": "Kinds of offer",
+      "description": "What an offer is about.",
+      "options": [
+        {
+          "value": "price",
+          "label": "Price"
+        },
+        {
+          "value": "bulk",
+          "label": "Bulk order"
+        },
+        {
+          "value": "package",
+          "label": "Package"
+        },
+        {
+          "value": "contract",
+          "label": "Contract"
+        }
+      ]
+    }
+  ],
+  "kpis": [
+    {
+      "id": "bills",
+      "label": "Bills",
+      "module": "sales",
+      "kind": "count",
+      "where": [
+        {
+          "field": "status",
+          "op": "ne",
+          "value": "voided"
+        }
+      ],
+      "format": "number",
+      "hint": "Not voided",
+      "featured": true
+    },
+    {
+      "id": "takings",
+      "label": "Takings",
+      "module": "sales",
+      "kind": "sum",
+      "field": "total",
+      "where": [
+        {
+          "field": "status",
+          "op": "ne",
+          "value": "voided"
+        }
+      ],
+      "format": "currency",
+      "hint": "Value of the bills that stand",
+      "featured": true
+    },
+    {
+      "id": "given-back",
+      "label": "Given back",
+      "module": "refunds",
+      "kind": "sum",
+      "field": "amount",
+      "format": "currency",
+      "hint": "Refunds and voids",
+      "featured": true
+    },
+    {
+      "id": "open-shifts",
+      "label": "Open shifts",
+      "module": "shifts",
+      "kind": "count",
+      "where": [
+        {
+          "field": "status",
+          "op": "eq",
+          "value": "open"
+        }
+      ],
+      "format": "number",
+      "hint": "Registers selling now"
+    }
+  ],
+  "widgets": [
+    {
+      "id": "bills-per-day",
+      "title": "Bills per day",
+      "module": "sales",
+      "kind": "trend",
+      "field": "createdAt",
+      "chart": "line",
+      "description": "Bills of the last 30 days.",
+      "featured": true
+    },
+    {
+      "id": "by-payment",
+      "title": "Bills by payment",
+      "module": "sales",
+      "kind": "group",
+      "field": "paymentType",
+      "chart": "doughnut",
+      "description": "How customers pay.",
+      "featured": true
+    },
+    {
+      "id": "by-cashier",
+      "title": "Bills by cashier",
+      "module": "sales",
+      "kind": "group",
+      "field": "cashier",
+      "chart": "bar",
+      "description": "Who sold."
+    }
+  ],
+  "sections": [
+    {
+      "id": "overview",
+      "label": "Overview",
+      "kind": "overview"
+    },
+    {
+      "id": "counter",
+      "label": "Counter",
+      "kind": "custom",
+      "group": "Counter",
+      "module": "sales",
+      "paths": [
+        "pos/catalog",
+        "pos/cart",
+        "pos/sales",
+        "pos/queue"
+      ]
+    },
+    {
+      "id": "sales",
+      "label": "Bills",
+      "kind": "custom",
+      "group": "Counter",
+      "module": "sales",
+      "paths": [
+        "pos/sales"
+      ]
+    },
+    {
+      "id": "shifts",
+      "label": "Shifts",
+      "kind": "custom",
+      "group": "Counter",
+      "module": "shifts",
+      "paths": [
+        "pos/shifts"
+      ]
+    },
+    {
+      "id": "refunds",
+      "label": "Refunds and voids",
+      "kind": "module",
+      "group": "Counter",
+      "module": "refunds"
+    },
+    {
+      "id": "items",
+      "label": "Items",
+      "kind": "module",
+      "group": "Catalog",
+      "module": "items"
+    },
+    {
+      "id": "taxes",
+      "label": "Taxes",
+      "kind": "module",
+      "group": "Catalog",
+      "module": "taxes"
+    },
+    {
+      "id": "coupons",
+      "label": "Coupons",
+      "kind": "module",
+      "group": "Catalog",
+      "module": "coupons"
+    },
+    {
+      "id": "offers",
+      "label": "Offers",
+      "kind": "module",
+      "group": "Catalog",
+      "module": "offers"
+    },
+    {
+      "id": "outlets",
+      "label": "Outlets",
+      "kind": "module",
+      "group": "Setup",
+      "module": "outlets"
+    },
+    {
+      "id": "registers",
+      "label": "Registers",
+      "kind": "module",
+      "group": "Setup",
+      "module": "registers"
+    },
+    {
+      "id": "staff",
+      "label": "Staff",
+      "kind": "custom",
+      "group": "Setup",
+      "module": "staff",
+      "paths": [
+        "pos/staff"
+      ]
+    },
+    {
+      "id": "devices",
+      "label": "Devices",
+      "kind": "module",
+      "group": "Setup",
+      "module": "devices"
+    },
+    {
+      "id": "settings",
+      "label": "Settings",
+      "kind": "custom",
+      "group": "Setup",
+      "module": "settings",
+      "paths": [
+        "pos/settings"
+      ]
+    },
+    {
+      "id": "lists",
+      "label": "Lists",
+      "kind": "lists",
+      "group": "Setup"
+    }
+  ],
+  "reactions": [
+    {
+      "on": "ecomm.products.created",
+      "when": [
+        {
+          "field": "status",
+          "op": "eq",
+          "value": "active"
+        }
+      ],
+      "action": "create",
+      "module": "items",
+      "set": {
+        "name": "$values.name",
+        "sku": "$values.sku",
+        "price": "$values.price",
+        "active": true
+      }
+    },
+    {
+      "on": "ecomm.products.updated",
+      "when": [
+        {
+          "field": "status",
+          "op": "eq",
+          "value": "active"
+        }
+      ],
+      "action": "create",
+      "module": "items",
+      "set": {
+        "name": "$values.name",
+        "sku": "$values.sku",
+        "price": "$values.price",
+        "active": true
+      }
+    },
+    {
+      "on": "ecomm.products.updated",
+      "when": [
+        {
+          "field": "status",
+          "op": "ne",
+          "value": "active"
+        }
+      ],
+      "action": "update",
+      "module": "items",
+      "set": {
+        "active": false
+      }
+    },
+    {
+      "on": "ecomm.products.deleted",
+      "when": [],
+      "action": "update",
+      "module": "items",
+      "set": {
+        "active": false
+      }
+    },
+    {
+      "on": "marketing.coupons.created",
+      "when": [],
+      "action": "create",
+      "module": "coupons",
+      "set": {
+        "code": "$values.code",
+        "description": "$values.description",
+        "discountPct": "$values.discountPct",
+        "minOrder": "$values.minOrder",
+        "maxUses": "$values.maxUses",
+        "validFrom": "$values.validFrom",
+        "validUntil": "$values.validUntil",
+        "active": "$values.active"
+      }
+    },
+    {
+      "on": "marketing.coupons.updated",
+      "when": [],
+      "action": "create",
+      "module": "coupons",
+      "set": {
+        "code": "$values.code",
+        "description": "$values.description",
+        "discountPct": "$values.discountPct",
+        "minOrder": "$values.minOrder",
+        "maxUses": "$values.maxUses",
+        "validFrom": "$values.validFrom",
+        "validUntil": "$values.validUntil",
+        "active": "$values.active"
+      }
+    },
+    {
+      "on": "marketing.coupons.deleted",
+      "when": [],
+      "action": "update",
+      "module": "coupons",
+      "set": {
+        "active": false
+      }
+    }
+  ]
+}

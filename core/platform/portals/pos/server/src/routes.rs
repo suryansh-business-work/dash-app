@@ -1,0 +1,287 @@
+//! What the team's pages call, under `/o/{org}/pos/`. Everybody in the organization sells and opens shifts; owners and
+//! admins set PINs and change settings; a manager's PIN (not a role of the person signed in) approves big discounts,
+//! voids and refunds.
+
+use crate::after;
+use crate::counter;
+use crate::desk::{Desk, values};
+use crate::pricing::CartIn;
+use crate::rules::Rules;
+use crate::sales::{self, NewSale};
+use crate::shifts;
+use crate::staff::{self, Approval};
+use axum::extract::{Path, Query, State};
+use axum::http::HeaderMap;
+use axum::routing::{get, post};
+use axum::{Json, Router};
+use portal_engine::error::ApiResult;
+use portal_engine::http::{AppState, limited};
+use portal_engine::records::Actor;
+use serde::Deserialize;
+use serde_json::{Value, json};
+
+type Answer = ApiResult<Json<Value>>;
+
+pub fn router() -> Router<AppState> {
+    let at = |path: &str| format!("/o/{{org}}/pos/{path}");
+    Router::new()
+        .route(&at("catalog"), get(catalog))
+        .route(&at("settings"), get(settings).put(save_settings))
+        .route(&at("managers"), get(managers))
+        .route(&at("staff/{id}/pin"), post(set_pin))
+        .route(&at("quote"), post(quote))
+        .route(&at("coupon"), get(coupon))
+        .route(&at("shifts"), post(open_shift))
+        .route(&at("shifts/current"), get(current_shift))
+        .route(&at("shifts/{id}"), get(shift))
+        .route(&at("shifts/{id}/close"), post(close_shift))
+        .route(&at("sales"), post(sell))
+        .route(&at("sales/{id}"), get(sale))
+        .route(&at("sales/{id}/void"), post(void))
+        .route(&at("sales/{id}/refund"), post(refund))
+}
+
+/// Who asks, and whether they run the organization.
+pub struct Who(Actor, bool);
+
+pub async fn who(st: &AppState, h: &HeaderMap, org: &str) -> ApiResult<Who> {
+    let (user, access) = st.org(h, org).await?;
+    Ok(Who(Actor::person(&user.email), !limited(&user, &access)))
+}
+
+impl Who {
+    /// A desk of `org` for them.
+    pub fn at<'a>(&self, st: &'a AppState, org: &'a str) -> Desk<'a> {
+        Desk {
+            r: &st.records,
+            org,
+            who: self.0.clone(),
+            boss: self.1,
+        }
+    }
+}
+
+async fn catalog(State(st): State<AppState>, h: HeaderMap, Path(org): Path<String>) -> Answer {
+    let d = who(&st, &h, &org).await?.at(&st, &org);
+    Ok(Json(counter::catalog(&d).await?))
+}
+
+async fn settings(State(st): State<AppState>, h: HeaderMap, Path(org): Path<String>) -> Answer {
+    let d = who(&st, &h, &org).await?.at(&st, &org);
+    Ok(Json(Rules::load(&d).await?.json()))
+}
+
+async fn save_settings(
+    State(st): State<AppState>,
+    h: HeaderMap,
+    Path(org): Path<String>,
+    Json(v): Json<Value>,
+) -> Answer {
+    let d = who(&st, &h, &org).await?.at(&st, &org);
+    Ok(Json(Rules::save(&d, values(v)).await?.json()))
+}
+
+async fn managers(State(st): State<AppState>, h: HeaderMap, Path(org): Path<String>) -> Answer {
+    let d = who(&st, &h, &org).await?.at(&st, &org);
+    Ok(Json(json!({ "managers": staff::managers(&d).await? })))
+}
+
+#[derive(Deserialize, Default)]
+#[serde(default)]
+struct Pin {
+    pin: String,
+}
+
+async fn set_pin(
+    State(st): State<AppState>,
+    h: HeaderMap,
+    Path((org, id)): Path<(String, String)>,
+    Json(p): Json<Pin>,
+) -> Answer {
+    let d = who(&st, &h, &org).await?.at(&st, &org);
+    let rec = staff::set_pin(&d, &id, &p.pin).await?;
+    Ok(Json(
+        json!({ "id": rec.id, "version": rec.version, "values": rec.values }),
+    ))
+}
+
+#[derive(Deserialize, Default)]
+#[serde(default, rename_all = "camelCase")]
+struct Quote {
+    #[serde(flatten)]
+    cart: CartIn,
+    register: String,
+}
+
+async fn quote(
+    State(st): State<AppState>,
+    h: HeaderMap,
+    Path(org): Path<String>,
+    Json(q): Json<Quote>,
+) -> Answer {
+    let d = who(&st, &h, &org).await?.at(&st, &org);
+    Ok(Json(counter::quote(&d, &q.cart, &q.register, false).await?))
+}
+
+#[derive(Deserialize, Default)]
+#[serde(default)]
+struct Code {
+    code: String,
+    register: String,
+}
+
+/// What a coupon code gives at a register, so the counter can show it before the bill is made.
+async fn coupon(
+    State(st): State<AppState>,
+    h: HeaderMap,
+    Path(org): Path<String>,
+    Query(c): Query<Code>,
+) -> Answer {
+    let d = who(&st, &h, &org).await?.at(&st, &org);
+    Ok(Json(counter::coupon(&d, &c.code, &c.register).await?))
+}
+
+#[derive(Deserialize, Default)]
+#[serde(default, rename_all = "camelCase")]
+struct OpenShift {
+    register: String,
+    staff: String,
+    pin: String,
+    opening_cash: f64,
+}
+
+async fn open_shift(
+    State(st): State<AppState>,
+    h: HeaderMap,
+    Path(org): Path<String>,
+    Json(o): Json<OpenShift>,
+) -> Answer {
+    let d = who(&st, &h, &org).await?.at(&st, &org);
+    let s = shifts::open(&d, &o.register, &o.staff, &o.pin, o.opening_cash).await?;
+    Ok(Json(shifts::shown(&d, &s).await?))
+}
+
+#[derive(Deserialize, Default)]
+#[serde(default)]
+struct Which {
+    register: String,
+}
+
+/// The open shift of a register: `{ "shift": null }` when there is none.
+async fn current_shift(
+    State(st): State<AppState>,
+    h: HeaderMap,
+    Path(org): Path<String>,
+    Query(w): Query<Which>,
+) -> Answer {
+    let d = who(&st, &h, &org).await?.at(&st, &org);
+    let shift = match shifts::open_on(&d, &w.register).await? {
+        Some(s) => shifts::shown(&d, &s).await?,
+        None => Value::Null,
+    };
+    Ok(Json(json!({ "shift": shift })))
+}
+
+async fn shift(
+    State(st): State<AppState>,
+    h: HeaderMap,
+    Path((org, id)): Path<(String, String)>,
+) -> Answer {
+    let d = who(&st, &h, &org).await?.at(&st, &org);
+    Ok(Json(
+        shifts::shown(&d, &d.get(shifts::MODULE, &id).await?).await?,
+    ))
+}
+
+#[derive(Deserialize, Default)]
+#[serde(default, rename_all = "camelCase")]
+struct CloseShift {
+    closing_cash: f64,
+    note: String,
+    approval: Option<Approval>,
+}
+
+async fn close_shift(
+    State(st): State<AppState>,
+    h: HeaderMap,
+    Path((org, id)): Path<(String, String)>,
+    Json(c): Json<CloseShift>,
+) -> Answer {
+    let d = who(&st, &h, &org).await?.at(&st, &org);
+    let s = shifts::close(&d, &id, c.closing_cash, &c.note, c.approval.as_ref()).await?;
+    Ok(Json(shifts::shown(&d, &s).await?))
+}
+
+async fn sell(
+    State(st): State<AppState>,
+    h: HeaderMap,
+    Path(org): Path<String>,
+    Json(n): Json<NewSale>,
+) -> Answer {
+    let d = who(&st, &h, &org).await?.at(&st, &org);
+    Ok(Json(sales::sell(&d, &n).await?))
+}
+
+async fn sale(
+    State(st): State<AppState>,
+    h: HeaderMap,
+    Path((org, id)): Path<(String, String)>,
+) -> Answer {
+    let d = who(&st, &h, &org).await?.at(&st, &org);
+    let rec = d.get(sales::MODULE, &id).await?;
+    let mut out = sales::shown(&d, &rec).await?;
+    out["rules"] = Rules::load(&d).await?.json();
+    let given = d
+        .find("refunds", mongodb::bson::doc! { "values.sale": &id })
+        .await?;
+    out["refunds"] = json!(
+        given
+            .iter()
+            .map(|r| json!({ "id": r.id, "values": r.values }))
+            .collect::<Vec<_>>()
+    );
+    Ok(Json(out))
+}
+
+#[derive(Deserialize, Default)]
+#[serde(default, rename_all = "camelCase")]
+struct Undo {
+    reason: String,
+    note: String,
+    amount: f64,
+    method: String,
+    approval: Option<Approval>,
+}
+
+async fn void(
+    State(st): State<AppState>,
+    h: HeaderMap,
+    Path((org, id)): Path<(String, String)>,
+    Json(u): Json<Undo>,
+) -> Answer {
+    let d = who(&st, &h, &org).await?.at(&st, &org);
+    Ok(Json(
+        after::void(&d, &id, &u.reason, &u.note, u.approval.as_ref()).await?,
+    ))
+}
+
+async fn refund(
+    State(st): State<AppState>,
+    h: HeaderMap,
+    Path((org, id)): Path<(String, String)>,
+    Json(u): Json<Undo>,
+) -> Answer {
+    let d = who(&st, &h, &org).await?.at(&st, &org);
+    Ok(Json(
+        after::refund(
+            &d,
+            &id,
+            u.amount,
+            &u.method,
+            &u.reason,
+            &u.note,
+            u.approval.as_ref(),
+        )
+        .await?,
+    ))
+}

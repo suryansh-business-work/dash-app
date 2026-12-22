@@ -404,6 +404,13 @@ services:
     ports:
       - "127.0.0.1:9129:8080"
 
+  portal-pos:
+    <<: *portal
+    image: suryanshbusiness/dashapp-portal-pos:${IMAGE_TAG:-latest}
+    env_file: platform/pos.env
+    ports:
+      - "127.0.0.1:9130:8080"
+
 networks:
   backend:
   frontend:

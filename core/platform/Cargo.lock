@@ -3293,6 +3293,22 @@ dependencies = [
 ]
 
 [[package]]
+name = "portal-pos"
+version = "0.1.0"
+dependencies = [
+ "axum",
+ "mongodb",
+ "portal-engine",
+ "schemars",
+ "serde",
+ "serde_json",
+ "tokio",
+ "tower",
+ "tracing",
+ "uuid",
+]
+
+[[package]]
 name = "portal-support"
 version = "0.1.0"
 dependencies = [
