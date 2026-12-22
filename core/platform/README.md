@@ -1118,11 +1118,13 @@ stores a file itself calls `files::save` (`engine/src/file_events.rs`).
 
 ### Record actions
 
-A workflow step creates or updates a record of any portal with `workflows.record-actions.created`. The portal named in
-it writes as `person`, with that person's access there: they must be able to open the portal, a plain member keeps to
+A workflow step creates, updates, deletes or restores a record of any portal, and an AI agent step reads one record
+(`get`) or ten (`find`, with `search` words and `values` as field filters), with `workflows.record-actions.created`. The
+portal named in it writes as `person`, with that person's access there: they must be able to open the portal, a plain member keeps to
 their own records of an `owner` module, and modules with `"writes": "extension"` stay closed. The extension's
 `before_write` sees it as `Via::Workflow`. `platformAdmin: true` is for the DashApp team, who are in no member list.
-The answer is `done` with the record `before` and `after` (without `private` fields), or `failed` with the reason; a
+The answer is `done` with the record `before` and `after` (without `private` fields; a delete has no `after`, a `find` has
+`{ items, total }` as `after`), or `failed` with the reason; a
 request delivered twice creates one record, and a chain of workflows stops at 4 hops (`engine/src/record_actions.rs`).
 
 ## Response cache (Redis)

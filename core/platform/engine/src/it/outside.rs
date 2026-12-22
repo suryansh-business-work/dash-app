@@ -248,13 +248,51 @@ async fn workflows_write_records_as_the_person_they_run_as() {
             "code: Three capitals",
         ),
         (step("update", json!("nope"), json!({})), "does not exist"),
-        (step("delete", id.clone(), json!({})), "creates or updates"),
+        (step("remove", id.clone(), json!({})), "creates, updates"),
+        (step("get", json!("nope"), json!({})), "does not exist"),
+        (step("delete", json!("nope"), json!({})), "does not exist"),
     ];
     for (values, why) in refused {
         let v = answer(&h, &action(values)).await;
         assert_eq!(v["status"], json!("failed"));
         assert!(v["error"].as_str().unwrap().contains(why), "{v}");
     }
+    // Reading, deleting and bringing back.
+    let got = answer(&h, &action(step("get", id.clone(), json!({})))).await;
+    assert_eq!(got["after"]["name"], json!("Cafe Blue"), "{got}");
+    assert_eq!(got["before"], Value::Null);
+    let mut search = step("find", Value::Null, json!({ "stage": "won" }));
+    search["search"] = json!("cafe");
+    let found = answer(&h, &action(search.clone())).await;
+    assert_eq!(found["after"]["total"], json!(1), "{found}");
+    assert_eq!(found["after"]["items"][0]["id"], id);
+    search["search"] = json!("zzz");
+    let none = answer(&h, &action(search)).await;
+    assert_eq!(none["after"]["items"], json!([]));
+    let bad = answer(
+        &h,
+        &action(step("find", Value::Null, json!({ "nope": "x" }))),
+    )
+    .await;
+    assert!(
+        bad["error"].as_str().unwrap().contains("Cannot filter"),
+        "{bad}"
+    );
+    let gone = answer(&h, &action(step("delete", id.clone(), json!({})))).await;
+    assert_eq!(gone["status"], json!("done"), "{gone}");
+    assert_eq!(gone["before"]["name"], json!("Cafe Blue"));
+    assert_eq!(gone["after"], Value::Null);
+    for read in ["get", "delete"] {
+        let v = answer(&h, &action(step(read, id.clone(), json!({})))).await;
+        assert!(
+            v["error"].as_str().unwrap().contains("does not exist"),
+            "{v}"
+        );
+    }
+    let back = answer(&h, &action(step("restore", id.clone(), json!({})))).await;
+    assert_eq!(back["after"]["name"], json!("Cafe Blue"), "{back}");
+    let again = answer(&h, &action(step("restore", id.clone(), json!({})))).await;
+    assert_eq!(again["status"], json!("failed"));
     let mut unknown = step("create", Value::Null, json!({ "name": "X" }));
     unknown["module"] = json!("nope");
     let mut outsider = step("create", Value::Null, json!({ "name": "X" }));
