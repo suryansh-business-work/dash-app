@@ -53,12 +53,12 @@ describe('Partners', () => {
 describe('Subscribers', () => {
   const INTEREST = `GET ${ADMIN}/plan-interest`;
   const asha = record({ email: 'asha@home.in', status: 'subscribed' });
-  const none = { plan: null, subscribed: 0, members: 0, unsubscribed: 0 };
+  const none = { plan: null, subscribed: 0, members: 0, unsubscribed: 0, id: '', told: 0, notReached: 0, toTell: 0 };
 
   it('shows owners how many wait for each plan', async () => {
     const api = mockApi({
       [`GET ${M}/membership-subscribers`]: pageOf([asha]),
-      [INTEREST]: { total: { plan: null, subscribed: 14, members: 3, unsubscribed: 1 }, plans: [{ plan: 'Gold', subscribed: 12, members: 3, unsubscribed: 1 }, { ...none, plan: 'Free' }, { ...none, subscribed: 2 }] },
+      [INTEREST]: { total: { plan: null, subscribed: 14, members: 3, unsubscribed: 1 }, plans: [{ ...none, id: 'p1', plan: 'Gold', subscribed: 12, members: 3, unsubscribed: 1, told: 5, toTell: 7 }, { ...none, plan: 'Free', id: 'p2' }, { ...none, subscribed: 2 }] },
     });
     const { unmount } = show(Subscribers);
     const table = within(await screen.findByRole('table', { name: 'Interest by plan' }));
@@ -71,6 +71,34 @@ describe('Subscribers', () => {
     show(Subscribers);
     expect(await screen.findByText('Waiting to hear')).toBeInTheDocument();
     expect(screen.queryByText('Interest by plan')).not.toBeInTheDocument();
+  });
+
+  it('tells those who wait for a plan that it is open', async () => {
+    const tell = `POST ${ADMIN}/plan-interest/tell`;
+    const api = mockApi({
+      [`GET ${M}/membership-subscribers`]: pageOf([asha]), [tell]: { sent: 5, left: 2 },
+      [INTEREST]: { total: { ...none, subscribed: 7 }, plans: [{ ...none, id: 'p1', plan: 'Gold', subscribed: 7, toTell: 7 }, { ...none, id: 'p2', plan: 'Silver', subscribed: 1, told: 1 }, { ...none, subscribed: 2 }] },
+    });
+    show(Subscribers);
+    expect(await screen.findByRole('button', { name: 'Tell them: Silver' })).toBeDisabled();
+    expect(within(screen.getByRole('table', { name: 'Interest by plan' })).getAllByText('—').length).toBeGreaterThan(0);
+    await userEvent.click(screen.getByRole('button', { name: 'Tell them: Gold' }));
+    const d = within(await screen.findByRole('dialog'));
+    expect(d.getByText(/7 people get one email each/)).toBeInTheDocument();
+    await userEvent.clear(d.getByLabelText(/Subject/));
+    await userEvent.click(d.getByRole('button', { name: 'Send the emails' }));
+    expect(await d.findByText('Use from 1 to 150 characters.')).toBeInTheDocument();
+    await userEvent.click(d.getByRole('button', { name: 'Cancel' }));
+    await userEvent.click(await screen.findByRole('button', { name: 'Tell them: Gold' }));
+    await userEvent.clear(within(await screen.findByRole('dialog')).getByLabelText(/Subject/));
+    await userEvent.type(within(screen.getByRole('dialog')).getByLabelText(/Subject/), 'Gold!');
+    await userEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Send the emails' }));
+    expect(await screen.findByText('5 emails are on their way. 2 people still wait: send again for the rest.')).toBeInTheDocument();
+    expect(api.to(tell)[0]!.body).toMatchObject({ plan: 'p1', subject: 'Gold!' });
+    api.set(tell, { sent: 2, left: 0 });
+    await userEvent.click(await screen.findByRole('button', { name: 'Tell them: Gold' }));
+    await userEvent.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Send the emails' }));
+    expect(await screen.findByText('2 emails are on their way.')).toBeInTheDocument();
   });
 
   it('shows a failed count, and no counts to a plain member', async () => {

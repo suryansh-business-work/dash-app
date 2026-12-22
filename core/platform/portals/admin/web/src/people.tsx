@@ -31,7 +31,7 @@ export function PersonChip({ status }: Readonly<{ status: PersonStatus }>) {
 }
 
 export const ACTION: Record<string, string> = {
-  profile: 'Details', roles: 'Custom roles', invite: 'Invite', access: 'Access', remove: 'Remove', suspend: 'Suspend', restore: 'Restore',
+  profile: 'Details', roles: 'Custom roles', places: 'Places', invite: 'Invite', access: 'Access', remove: 'Remove', suspend: 'Suspend', restore: 'Restore',
 };
 /** How far a change of access is, for the changes and the history alike. */
 const STEP: Record<string, Look> = {

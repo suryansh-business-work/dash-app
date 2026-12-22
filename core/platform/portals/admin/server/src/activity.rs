@@ -165,6 +165,30 @@ fn cities<'a>(profiles: impl Iterator<Item = &'a RecordView>) -> Vec<(String, i6
     rows
 }
 
+/// Where the cities are: the cities people gave, each with the place of the organization that is in it and has a
+/// latitude and a longitude (the city of a location, or its name). A city with no such place has no point.
+fn on_map(cities: &[(String, i64)], places: &[RecordView]) -> Vec<Value> {
+    let point = |l: &RecordView| {
+        let get = |k: &str| l.values.get(k).and_then(Value::as_f64);
+        Some((get("latitude")?, get("longitude")?))
+            .filter(|(a, o)| a.abs() <= 90.0 && o.abs() <= 180.0)
+    };
+    let at = |city: &str| {
+        let same = |t: &str| t.trim().eq_ignore_ascii_case(city.trim());
+        places
+            .iter()
+            .filter(|l| same(str_of(&l.values, "city")) || same(str_of(&l.values, "name")))
+            .find_map(point)
+    };
+    cities
+        .iter()
+        .map(|(label, count)| {
+            let (lat, lon) = at(label).unzip();
+            json!({ "label": label, "count": count, "lat": lat, "lon": lon })
+        })
+        .collect()
+}
+
 /// What the live board shows of the days up to one.
 pub struct Recent {
     pub members: i64,
@@ -234,6 +258,7 @@ pub async fn stats(
     days: Option<i64>,
 ) -> ApiResult<Value> {
     who.must_manage()?;
+    who.must_see_all()?;
     let days = days.unwrap_or(30).clamp(7, YEAR);
     let to = today();
     let end = number(&to).unwrap_or_default();
@@ -271,6 +296,9 @@ pub async fn stats(
         );
     }
     let cities = cities(profiles.iter().filter(current));
+    let places = records
+        .all(org, crate::locations::MODULE, &Map::new())
+        .await?;
     let active = per_day(records, org, (&from, &to), None).await?;
     let (joined, joined_before) = counted(&joined, &keys, &before);
     let (left, left_before) = counted(&left, &keys, &before);
@@ -292,6 +320,7 @@ pub async fn stats(
             "active": keys.iter().map(|d| active.get(d).copied().unwrap_or_default()).collect::<Vec<_>>(),
         },
         "cities": cities.iter().map(|(label, count)| json!({ "label": label, "count": count })).collect::<Vec<_>>(),
+        "map": on_map(&cities, &places),
         "targets": { "members": target("targetMembers"), "active": target("targetActive") },
     }))
 }
@@ -321,6 +350,7 @@ pub async fn year(records: &Records, org: &str, who: &Caller, email: &str) -> Ap
             "This person is not in the organization.",
         ));
     }
+    who.must_see(records, org, &email).await?;
     let to = today();
     let from = civil_from_days(number(&to).unwrap_or_default() - YEAR + 1);
     let matching = doc! { "orgId": org, "email": &email, "day": { "$gte": &from, "$lte": &to } };

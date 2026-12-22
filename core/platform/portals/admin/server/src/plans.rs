@@ -3,6 +3,7 @@
 //! after each change and when it starts.
 
 use crate::people::{self, Caller};
+use crate::plan_letters;
 use crate::routes::{one, str_of};
 use axum::extract::{Path, State};
 use axum::http::{HeaderMap, StatusCode};
@@ -44,7 +45,9 @@ const SHOWN: [&str; 10] = [
 ];
 
 pub fn router() -> Router<AppState> {
-    Router::new().route("/o/{org}/admin/plan-interest", get(interest_route))
+    Router::new()
+        .route("/o/{org}/admin/plan-interest", get(interest_route))
+        .route("/o/{org}/admin/plan-interest/tell", post(tell_route))
 }
 
 pub fn public_router() -> Router<AppState> {
@@ -242,7 +245,8 @@ async fn subscribe_route(
 }
 
 /// How many people wait to hear about each plan, and what became of them. The line without a plan counts those who
-/// chose none. For owners and admins.
+/// chose none. A plan's line also has its `id`, how many were `told` that it is open and how many are `toTell`. For
+/// owners and admins.
 pub async fn interest(records: &Records, org: &str, who: &Caller) -> ApiResult<Value> {
     who.must_manage()?;
     let rows = records.all(org, SUBSCRIBERS, &Map::new()).await?;
@@ -257,12 +261,31 @@ pub async fn interest(records: &Records, org: &str, who: &Caller) -> ApiResult<V
         json!({ "plan": name, "subscribed": count("subscribed"), "members": count("member"),
             "unsubscribed": count("unsubscribed") })
     };
-    let mut by_plan: Vec<Value> = plans
-        .iter()
-        .map(|p| line(Some(&p.id), json!(str_of(&p.values, "name"))))
-        .collect();
+    let told = plan_letters::told(records, org).await?;
+    let mut by_plan = Vec::new();
+    for p in &plans {
+        let mut one = line(Some(&p.id), json!(str_of(&p.values, "name")));
+        let (sent, missed) = told.get(&p.id).copied().unwrap_or_default();
+        one["id"] = json!(p.id);
+        one["told"] = json!(sent);
+        one["notReached"] = json!(missed);
+        one["toTell"] = json!(plan_letters::to_tell(records, org, &p.id).await?);
+        by_plan.push(one);
+    }
     by_plan.push(line(Some(""), Value::Null));
     Ok(json!({ "total": line(None, Value::Null), "plans": by_plan }))
+}
+
+async fn tell_route(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Path(org): Path<String>,
+    Json(input): Json<plan_letters::Tell>,
+) -> ApiResult<Json<Value>> {
+    let who = Caller::signed_in(&state, &headers, &org).await?;
+    Ok(Json(
+        plan_letters::tell(&state.records, &org, &who, &input).await?,
+    ))
 }
 
 async fn interest_route(

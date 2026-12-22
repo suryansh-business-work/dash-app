@@ -174,6 +174,7 @@ pub async fn progress(records: &Records, org: &str, who: &Caller, email: &str) -
     };
     if email != own {
         who.must_manage()?;
+        who.must_see(records, org, &email).await?;
     }
     let book = Book::load(records, org).await?;
     let on = today();

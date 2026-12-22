@@ -25,6 +25,8 @@ mod onboarding;
 mod partners;
 mod people;
 mod people_routes;
+mod place;
+mod plan_letters;
 mod plans;
 mod rbac;
 mod roles;
@@ -61,6 +63,7 @@ impl Extension for Admin {
             live::ensure(records).await.map_err(|e| e.to_string())?;
             health::ensure(records).await.map_err(|e| e.to_string())?;
             waitlist::ensure(records).await.map_err(|e| e.message)?;
+            plan_letters::ensure(records).await.map_err(|e| e.message)?;
             identity::ensure(records).await.map_err(|e| e.message)?;
             onboarding::ensure(records).await.map_err(|e| e.message)
         })
@@ -128,6 +131,11 @@ impl Extension for Admin {
                     .await
                     .map_err(|e| e.message)?
             {
+                if ev.kind.starts_with("communications.messages.") {
+                    plan_letters::on_event(records, ev)
+                        .await
+                        .map_err(|e| e.message)?;
+                }
                 return Ok(());
             }
             if ev.kind == setup::SNAPSHOT_REQUEST {

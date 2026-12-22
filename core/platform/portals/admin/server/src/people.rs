@@ -3,6 +3,7 @@
 //! waits until the super-admin's own event says it happened; only then is it done. The rules are in [`crate::access`].
 
 use crate::access::{self, Action, Pending, Rank};
+use crate::place::Place;
 use crate::rbac;
 use crate::routes::{invalid, live, manager_only, one, save, str_of, today};
 use crate::settings;
@@ -52,18 +53,23 @@ pub fn address(email: &str) -> String {
 pub struct Caller {
     pub email: String,
     pub rank: Rank,
+    /// The places an admin is limited to ([`crate::place`]); none: not limited.
+    pub place: Option<Place>,
 }
 
 impl Caller {
     pub async fn signed_in(state: &AppState, headers: &HeaderMap, org: &str) -> ApiResult<Self> {
         let (user, access) = state.org(headers, org).await?;
+        let rank = if user.admin {
+            Rank::Platform
+        } else {
+            Rank::of_role(&access.role)
+        };
+        let place = Self::limit(&state.records, org, &user.email, rank).await?;
         Ok(Self {
-            rank: if user.admin {
-                Rank::Platform
-            } else {
-                Rank::of_role(&access.role)
-            },
+            rank,
             email: user.email,
+            place,
         })
     }
 
@@ -76,7 +82,21 @@ impl Caller {
             .iter()
             .find(|m| m.email == email)
             .map_or(Rank::Admin, |m| Rank::of_role(&m.role));
-        Ok(Self { email, rank })
+        let place = Self::limit(&call.state.records, &call.org, &email, rank).await?;
+        Ok(Self { email, rank, place })
+    }
+
+    /// The places an admin is limited to; owners and the DashApp team never are.
+    pub async fn limit(
+        records: &Records,
+        org: &str,
+        email: &str,
+        rank: Rank,
+    ) -> ApiResult<Option<Place>> {
+        match rank {
+            Rank::Admin => Place::of(records, org, email).await,
+            _ => Ok(None),
+        }
     }
 
     /// Owners, admins and the DashApp team go on; plain members do not.
@@ -369,6 +389,7 @@ pub async fn list(records: &Records, org: &str, who: &Caller) -> ApiResult<Value
         .emails()
         .iter()
         .filter(|e| manages || people.member(e).is_some())
+        .filter(|e| who.sees(people.profiles.get(*e), e))
         .map(|e| people.row(e, &phones, manages))
         .collect();
     Ok(json!({ "items": items, "manager": who.rank.manages() }))
@@ -387,7 +408,7 @@ pub async fn detail(records: &Records, org: &str, who: &Caller, email: &str) -> 
     let people = People::load(records, org).await?;
     let known = people.emails().contains(&email);
     let visible = who.rank.manages() || people.member(&email).is_some();
-    if !known || !visible {
+    if !known || !visible || !who.sees(people.profiles.get(&email), &email) {
         return Err(ApiError::not_found(
             "This person is not in the organization.",
         ));
@@ -528,6 +549,7 @@ pub async fn history(records: &Records, org: &str, who: &Caller, email: &str) ->
     let email = email.trim().to_lowercase();
     if email != who.email {
         who.must_manage()?;
+        who.must_see(records, org, &email).await?;
     }
     let matching = Map::from_iter([("email".to_owned(), json!(email))]);
     let mut rows = records.all(org, HISTORY, &matching).await?;
@@ -646,6 +668,7 @@ pub async fn save_profile(
     let own = email == who.email;
     if !own {
         may_edit(who, &email, role)?;
+        who.must_change(records, org, &email).await?;
     }
     if member.is_none() && current.is_none() {
         return Err(ApiError::not_found(
@@ -741,6 +764,7 @@ pub async fn save_roles(
         Some(&member.role),
         Some(&member.role),
     )?;
+    who.must_change(records, org, &email).await?;
     let reason = access::reason(reason).map_err(invalid)?;
     let keys = known_roles(records, org, roles).await?;
     let current = profile_of(records, org, &email).await?;
@@ -839,6 +863,7 @@ async fn allowed(records: &Records, org: &str, who: &Caller, input: &Ask) -> Api
             "Enter an email address like name@example.com.",
         ));
     }
+    who.must_change(records, org, &email).await?;
     let members = tenancy::members(&records.db, org).await?;
     let member = members.iter().find(|m| m.email == email);
     let profile = profile_of(records, org, &email).await?;
@@ -1045,6 +1070,8 @@ pub async fn cancel(
 ) -> ApiResult<RecordView> {
     who.must_manage()?;
     let change = live(records, org, CHANGES, id).await?;
+    who.must_change(records, org, str_of(&change.values, "email"))
+        .await?;
     let v = &change.values;
     let text = |k: &str| Some(str_of(v, k)).filter(|s| !s.is_empty());
     access::may_change(

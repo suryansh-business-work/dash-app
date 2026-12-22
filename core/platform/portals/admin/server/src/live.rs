@@ -297,6 +297,16 @@ pub async fn look(records: &Records, org: &str, who: &Caller, at: &Look) -> ApiR
         }
     }
     let city = at.city.trim();
+    match (&who.place, city) {
+        (None, _) => {}
+        (Some(_), "") => who.must_see_all()?,
+        (Some(place), city) if !place.has_city(city) => {
+            return Err(ApiError::forbidden(
+                "You can only look at the cities of your own places.",
+            ));
+        }
+        _ => {}
+    }
     let only = match city {
         "" => None,
         city => Some(activity::people_in(records, org, city).await?),

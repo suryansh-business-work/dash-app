@@ -54,6 +54,30 @@ describe('Members list', () => {
     expect(await screen.findByRole('row', { name: 'Open Asha Rao' })).toBeInTheDocument();
   });
 
+  it('shows what the latest email check says, and checks an address that nobody checked', async () => {
+    const STATUSES = `GET ${ADMIN}/email-validations/statuses`;
+    const CHECK = `POST ${ADMIN}/email-validations`;
+    const api = mockApi({
+      [LIST]: { items: [asha, ravi] }, [STATUSES]: { statuses: { 'asha@acme.com': { status: 'risky' }, 'ravi@acme.com': { status: 'odd' } } },
+      [CHECK]: { status: 201, body: { record: { values: { status: 'verified' } }, checks: [] } },
+    });
+    page();
+    const line = await screen.findByRole('row', { name: 'Open Asha Rao' });
+    expect(await within(line).findByLabelText('Email Risky')).toBeInTheDocument();
+    expect(api.to(STATUSES)[0].query.get('emails')).toBe('asha@acme.com,ravi@acme.com');
+    expect(await screen.findByLabelText('Email Unknown')).toBeInTheDocument();
+  });
+
+  it('checks one address from its person page', async () => {
+    const STATUSES = `GET ${ADMIN}/email-validations/statuses`;
+    const CHECK = `POST ${ADMIN}/email-validations`;
+    const api = mockApi({ [`GET ${ONE}`]: detail(), [STATUSES]: { statuses: {} }, [CHECK]: { status: 201, body: { record: { values: { status: 'verified' } }, checks: [] } } });
+    open();
+    await userEvent.click(await screen.findByRole('button', { name: 'Check asha@acme.com' }));
+    expect(await screen.findByLabelText('Email Verified')).toBeInTheDocument();
+    expect(api.to(CHECK)[0].body).toEqual({ email: 'asha@acme.com' });
+  });
+
   it('invites someone: checks the form, sends it and reads the list again', async () => {
     const api = mockApi({ [LIST]: { items: [asha] }, [CHANGES]: { status: 422, body: { error: 'Some fields need attention', fields: { email: 'This person is already a member.' } } } });
     page();
@@ -207,6 +231,38 @@ describe('One member', () => {
     await press('Save');
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
     expect(api.to(`PUT ${ONE}/roles`)[1]?.body).toEqual({ roles: ['seller', 'buyer'], reason: 'Buys too' });
+  });
+
+  it('limits an admin to places, and lifts the limit', async () => {
+    const adminProfile = { ...profile, values: { ...profile.values, placeScope: ['l1', 'gone'] } };
+    const api = mockApi({
+      [`GET ${ONE}`]: detail({ role: 'admin', profile: adminProfile }),
+      [`GET ${M}/locations`]: { items: [record({ name: 'Pune store' }, { id: 'l1' }), record({ name: 'Goa store' }, { id: 'l2' })] },
+      [`PUT ${ONE}/places`]: record({}),
+    });
+    open(undefined, '?selectedtab=access');
+    expect(await screen.findByText(/^Limited to Pune store, A place that is gone/)).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: 'Change places' }));
+    expect(await dialog().findByText('Pune store')).toBeInTheDocument();
+    await userEvent.click(dialog().getByRole('combobox', { name: 'Places' }));
+    await userEvent.click(await screen.findByRole('option', { name: 'Goa store' }));
+    await userEvent.type(dialog().getByLabelText('Reason'), 'Moves to Goa');
+    await press('Save');
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+    expect(api.to(`PUT ${ONE}/places`)[0]?.body).toEqual({ places: ['l1', 'gone', 'l2'], reason: 'Moves to Goa' });
+  });
+
+  it('shows that an admin is not limited, and gives only owners the button', async () => {
+    mockApi({ [`GET ${ONE}`]: detail({ role: 'admin' }), [`GET ${M}/locations`]: { status: 500, body: { error: 'Places are down' } } });
+    const { unmount } = open(undefined, '?selectedtab=access');
+    expect(await screen.findByText(/^Not limited/)).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: 'Change places' }));
+    expect(await dialog().findByText('Places are down')).toBeInTheDocument();
+    await userEvent.click(dialog().getByRole('button', { name: 'Cancel' }));
+    unmount();
+    open(sessionAs('admin', 'admin', 'boss@acme.com'), '?selectedtab=access');
+    expect(await screen.findByText(/^Not limited/)).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Change places' })).not.toBeInTheDocument();
   });
 
   it('says when the custom roles cannot be read', async () => {

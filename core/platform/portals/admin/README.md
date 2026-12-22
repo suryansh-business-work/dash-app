@@ -11,7 +11,7 @@ the super-admin's event says it is applied. The person's details and custom role
 | People | Members | custom (`member-profiles`) | Everyone with role, portals, details, what is missing and what waits; `/members/<email>` is the person's page (details, access, the days they were here in the last year, the health of the account, badges, history). Plain members see a short list and can ask for portals. |
 | People | Access changes | custom (`member-changes`) | Invites, access changes, suspensions, removals; waiting ones can be taken back. |
 | People | Member history | custom (`member-history`) | What changed, who did it and why. Private values only say that they changed. |
-| People | Members dashboard | custom | Counts by role, portal and department, and who needs attention. For owners and admins also who joined, left and was active in 7, 30, 90 or 365 days next to the period before, against the targets of the app settings, and the cities. |
+| People | Members dashboard | custom | A dot map of the cities (places of Locations with a latitude and a longitude), counts by role, portal and department, and who needs attention. For owners and admins also who joined, left and was active in 7, 30, 90 or 365 days next to the period before, against the targets of the app settings, and the cities. |
 | People | Live board | custom | How many people are on now, today and in the last hours and days, by portal and by city; numbers only, never who. For owners and admins, with a TV view and links (`core/platform/README.md`, "Boards"). They can also look at one city or at an earlier day. |
 | People | Roles and permissions | custom (`roles`) | Roles with a level per portal (none, view, edit, manage), copies of a role, who has it and what changed about it. |
 | People | Role history | custom (`role-history`) | Every role that was made, changed or deleted: who, when, why, and what it was before. |
@@ -64,7 +64,10 @@ module API refuses to write them, so their rules cannot be skipped. For the othe
 | `PUT locations/{id}/zones` | `{ zones: [{ name, pins }], version }`: a PIN code is in one zone of a location. |
 | `POST suggest-zones` | `{ city, state?, country? }`: zones from the AI; saves nothing. |
 | `GET service-area?pin=` (any member) | Whether a PIN code is served, and by which location and zone. |
-| `GET plan-interest` | Subscribers per plan. |
+| `GET plan-interest` | Subscribers per plan; each plan's line also has its `id`, how many were `told`, `notReached` and `toTell`. |
+| `POST plan-interest/tell` | Owners and admins: `{ plan, subject, text }`: one marketing email to each who waits to hear about the plan and was not told yet (`{{name}}`, `{{plan}}`); once per person and plan, never after an unsubscribe. |
+| `GET email-validations/statuses?emails=a,b` | Owners and admins: the status of the latest check of each address (up to 200), for the chip in tables. |
+| `PUT members/{email}/places` | `{ places, reason }`: an owner limits an admin to some locations, or lifts the limit with an empty list. |
 | `POST badge-awards`, `POST badge-awards/{id}/revoke`, `POST badge-awards/check` | `{ badge, email, reason }` gives one, `{ reason }` takes one back, the last gives what the rules say. |
 | `GET badge-awards/progress?email=` | Each badge with whether the person holds it and how far they are; others only for owners and admins. |
 | `POST email-validations`, `POST email-validations/{id}/revalidate` | Runs the checks (syntax, MX, SMTP RCPT, catch-all probe, throwaway and role addresses) and logs a record. |
@@ -100,6 +103,15 @@ every change needs a reason of 3 to 500 characters.
 An admin cannot raise a role they hold (an owner has everything already). Every change of a role writes a line
 in Role history, which nobody can edit.
 
+## Admins limited to places (`place.rs`)
+
+An owner may limit an admin to some locations (member page, Access tab, or `set_member_places`). The limit is kept on the profile
+(`placeScope`). A limited admin sees and changes only people whose profile names one of those places or a city one is in (members
+list and page, history, activity, health, roles, details, changes of access, identity documents and asking for them), reads the
+waiting lists of those places and cities, and may look at the live board only for those cities. Whole-organization figures (members
+dashboard) are refused to them. Owners and the DashApp team are never limited; nobody lifts their own limit. The limit is told as
+`admin.member-places.snapshot` (`{ email, places, cities }`) for other portals; they do not enforce it yet.
+
 ## Identity documents (`identity.rs`, `identity/`)
 
 Numbers and files are sealed with `ADMIN_SEAL_KEY` (32 random bytes in base64) in this portal's own collections, and are in no
@@ -114,6 +126,7 @@ person compares them by hand. Nobody decides about their own, unless nobody else
 | `admin.identity-documents.updated` (sent) | `{ person, kind, status }` of a document: never its number or files. |
 | `bookings.bookings.*` (read) | When and what a booking is, for today's meetings. Kept until two days after it. |
 | `admin.brand.snapshot` (sent) | The brand of one organization with its pictures, after a save and to a portal that starts. Every portal and the emails show it (`core/platform/README.md`, "An organization's brand"). |
+| `admin.member-places.snapshot` (sent) | `{ email, places, cities }`: the places an admin is limited to (empty: not limited). |
 | `admin.member-changes.created` / `.updated` (sent) | A change of access that waits, or was taken back. |
 | `admin.partner-forms.snapshot`, `admin.partner-accounts.snapshot` (sent) | `{ org, values }`, without an organization on the event, so that they stay out of audit logs: how joining works, and a partner with its people. After a change, and when the Client portal or the sign-in portal (`superadmin.partners.requested`) starts. |
 | `admin.partner-answers.created` (sent) | `{ case, status, text, partner, by }`: a question, an answer or the decision, for the Client portal. |
@@ -154,7 +167,7 @@ interrupted; each is made once.
 
 Members, their history, details and custom roles, the figures of the members dashboard and the days someone was here; the health of an account with giving, correcting and taking back points; the people of a partner; identity documents (one's own; for owners and admins the list, asking, the decision, the log and the settings, never a number or file); the launch waitlist and its email; requests of partners (list, read, answer, decide, figures) and the settings of joining, without phone numbers and files; access changes, and taking back one that is approved for a later day (need a confirmation); the live board for a city or a day; roles, permissions and their history;
 asking for, taking back and deciding approvals; organization settings; categories and their lock; service areas and zones;
-interest in plans; badges (progress, give, revoke); checking an address, the counts and the log. Every tool checks the
+interest in plans and telling those who wait for a plan (`tell_plan_subscribers`, needs a confirmation); limiting an admin to places (`set_member_places`, owners); badges (progress, give, revoke); checking an address, the counts and the log. Every tool checks the
 caller's role on the server; members only get `list_approvals`, `raise_approval`, `withdraw_approval`, `check_service_area`,
 `get_member_activity`, `get_member_health` and `get_badge_progress` of these new ones, with their own data.
 

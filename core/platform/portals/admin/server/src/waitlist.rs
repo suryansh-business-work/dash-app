@@ -69,7 +69,7 @@ pub async fn on_event(records: &Records, ev: &Envelope) -> ApiResult<bool> {
 }
 
 /// A city as it is compared: small letters, single spaces.
-fn key(city: &str) -> String {
+pub(crate) fn key(city: &str) -> String {
     let words: Vec<String> = city.split_whitespace().map(str::to_lowercase).collect();
     words.join(" ")
 }
@@ -147,12 +147,12 @@ async fn post_join(
 
 /// What somebody typed as it is kept, with a space after each dot. The launch email repeats it, also to an address
 /// somebody else typed, so an email app never finds a link in it.
-fn typed(text: &str) -> String {
+pub(crate) fn typed(text: &str) -> String {
     let apart = text.replace('.', ". ");
     apart.split_whitespace().collect::<Vec<_>>().join(" ")
 }
 
-fn links(text: &str) -> bool {
+pub(crate) fn links(text: &str) -> bool {
     text.contains(['/', '@', ':'])
 }
 
@@ -241,14 +241,16 @@ pub async fn counts(records: &Records, org: &str, who: &Caller) -> ApiResult<Val
     let mut places = Vec::new();
     for l in &all {
         let n = by.get(&(l.id.clone(), String::new()));
-        if n.is_none() && !opens(l) {
+        if (n.is_none() && !opens(l)) || within(who, &l.id, "").is_err() {
             continue;
         }
         let v = &l.values;
         places.push(json!({ "id": l.id, "name": str_of(v, "name"), "city": city_of(l), "status": str_of(v, "launchStatus"),
             "date": v.get("launchDate"), "target": v.get("launchTarget"), "people": shown(n) }));
     }
-    let free = by.iter().filter(|((place, _), _)| place.is_empty());
+    let free = by
+        .iter()
+        .filter(|((place, key), _)| place.is_empty() && within(who, "", key).is_ok());
     let mut cities: Vec<Value> = free
         .map(|((_, key), n)| json!({ "key": key, "city": n.0, "people": shown(Some(n)) }))
         .collect();
@@ -266,6 +268,16 @@ struct Which {
     page: i64,
 }
 
+/// A limited admin reads and writes the lists of their own places and cities only.
+fn within(who: &Caller, place: &str, city: &str) -> ApiResult<()> {
+    match &who.place {
+        Some(own) if !own.holds_target(place, city) => {
+            Err(ApiError::forbidden("This place is not one of yours."))
+        }
+        _ => Ok(()),
+    }
+}
+
 /// Everybody who waits for a place, or for a city without one.
 fn target(org: &str, place: &str, city: &str) -> ApiResult<Document> {
     match (place.trim(), key(city)) {
@@ -277,6 +289,7 @@ fn target(org: &str, place: &str, city: &str) -> ApiResult<Document> {
 
 async fn people(records: &Records, org: &str, who: &Caller, q: &Which) -> ApiResult<Value> {
     who.must_manage()?;
+    within(who, &q.place, &q.city)?;
     let mut filter = target(org, &q.place, &q.city)?;
     let words: String = q.q.trim().chars().take(100).collect();
     if !words.is_empty() {
@@ -323,6 +336,7 @@ pub async fn launch(
     input: &Launch,
 ) -> ApiResult<Value> {
     who.must_manage()?;
+    within(who, &input.place, &input.city)?;
     let mut filter = target(org, &input.place, &input.city)?;
     let (subject, text) = (input.subject.trim(), input.text.trim());
     let mut wrong = FieldErrors::new();
@@ -396,6 +410,7 @@ struct Remove {
 /// Takes somebody off the list who asked for it: nothing about them is kept.
 async fn remove(records: &Records, org: &str, who: &Caller, r: &Remove) -> ApiResult<()> {
     who.must_manage()?;
+    within(who, &r.place, &r.city)?;
     let mut mine = target(org, &r.place, &r.city)?;
     mine.insert("email", r.email.trim().to_lowercase());
     if rows(records).delete_one(mine).await?.deleted_count == 0 {

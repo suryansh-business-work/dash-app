@@ -82,6 +82,7 @@ export const accessSchema = y.object({
 });
 export const askPortalsSchema = y.object({ portals: onePortal(), reason: reason() });
 export const memberRolesSchema = y.object({ roles: list(), reason: reason() });
+export const memberPlacesSchema = y.object({ places: list(), reason: reason() });
 
 // ---- Categories ----
 

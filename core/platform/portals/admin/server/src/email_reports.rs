@@ -1,10 +1,11 @@
 //! What the kept email checks say: figures for a period next to the period before it, and the log with its filters.
 
 use crate::email;
-use crate::routes::{member, str_of, today};
+use crate::routes::{manager, member, str_of, today};
 use axum::extract::{Path, Query, State};
 use axum::http::HeaderMap;
 use axum::{Json, Router, routing::get};
+use mongodb::bson::{Bson, Document, doc};
 use portal_engine::error::{ApiError, ApiResult};
 use portal_engine::http::AppState;
 use portal_engine::records::{RecordView, Records};
@@ -20,6 +21,66 @@ pub fn router() -> Router<AppState> {
     Router::new()
         .route("/o/{org}/admin/email-validations/stats", get(stats_route))
         .route("/o/{org}/admin/email-validations/log", get(log_route))
+        .route(
+            "/o/{org}/admin/email-validations/statuses",
+            get(statuses_route),
+        )
+}
+
+/// Most addresses one question may ask about (a page of a table).
+const MOST_ASKED: usize = 200;
+
+/// What the latest check of each address says, `verified`, `risky`, `invalid` or `unknown`; an address nobody checked is
+/// left out. `wanted` are the addresses, in any letters.
+pub async fn statuses(records: &Records, org: &str, wanted: &[String]) -> ApiResult<Value> {
+    if wanted.len() > MOST_ASKED {
+        return Err(ApiError::bad_request(format!(
+            "Ask about at most {MOST_ASKED} addresses at a time."
+        )));
+    }
+    let emails: Vec<Bson> = wanted
+        .iter()
+        .map(|e| Bson::String(e.trim().to_lowercase()))
+        .collect();
+    let found = doc! { "orgId": org, "deletedAt": Bson::Null, "values.email": { "$in": emails } };
+    let mut checks = records
+        .coll(MODULE)
+        .find(found)
+        .sort(doc! { "createdAt": 1, "_id": 1 })
+        .await?;
+    let mut out = Map::new();
+    while checks.advance().await? {
+        let d: Document = checks.deserialize_current()?;
+        let values = d.get_document("values").cloned().unwrap_or_default();
+        let (Ok(email), Ok(status)) = (values.get_str("email"), values.get_str("status")) else {
+            continue;
+        };
+        // The newest check is the last one read.
+        out.insert(email.to_lowercase(), json!({ "status": status }));
+    }
+    Ok(json!({ "statuses": out }))
+}
+
+#[derive(Deserialize)]
+struct Asked {
+    #[serde(default)]
+    emails: String,
+}
+
+async fn statuses_route(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Path(org): Path<String>,
+    Query(q): Query<Asked>,
+) -> ApiResult<Json<Value>> {
+    manager(&state, &headers, &org).await?;
+    let wanted: Vec<String> = q
+        .emails
+        .split(',')
+        .filter(|e| !e.trim().is_empty())
+        .map(str::to_owned)
+        .collect();
+    Ok(Json(statuses(&state.records, &org, &wanted).await?))
 }
 
 /// The portal a check was asked in; one without is the CRM's (where checks ran first).
