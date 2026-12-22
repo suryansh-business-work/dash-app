@@ -165,7 +165,8 @@ record with status `queued`; Integrations sends it, and the source portal's own 
 | `analytics.alert-messages` (channel slack) | `slack-messages` |
 | `logs.alert-messages` | email, SMS, WhatsApp: `messages` (category internal); Slack: `slack-messages` |
 | `ai.limit-alerts` | an email in `messages` |
-| `crm.broadcast-messages` | `messages` on the broadcast's channel (category marketing, origin campaign) |
+| `crm.broadcast-messages` | `messages` on the broadcast's channel (category marketing, origin campaign); a WhatsApp template keeps its `template`, `templateLanguage`, `variables` and `mediaUrl` |
+| `ai.flow-messages` (status queued) | a WhatsApp `messages` record (category service, origin automation) with the flow's `body`, or its `template`, `templateLanguage` and `mediaUrl`; the result goes back to the flow through `communications.messages.updated` |
 | `marketing.tasks` (kind email or whatsapp, status queued: sequence steps) | `messages` to `toEmail` / `toPhone` (category marketing, origin automation); the result sets the task's status, `doneAt` and `note` |
 
 An event can arrive twice. The second one finds its message, and one that is no longer `queued` stays as it is, so nothing

@@ -674,3 +674,70 @@ async fn slack_summary_counts_the_log() {
     assert_eq!(r["by_origin"][0], json!({ "key": "support", "count": 2 }));
     w.h.drop().await;
 }
+
+/// A WhatsApp template of a CRM broadcast or of an AI flow reaches the outbox with its language, values and picture.
+#[tokio::test]
+async fn whatsapp_templates_of_other_portals_keep_their_parts() {
+    let (w, _, _) = world().await;
+    let send = async |source: &str, module: &str, id: &str, values: Value| {
+        w.h.send(portal_engine::events::Envelope::new(
+            &format!("{source}.{module}.created"),
+            source,
+            ORG,
+            "asha@acme.com",
+            0,
+            json!({ "id": id, "title": "x", "values": values }),
+        ))
+        .await;
+        w.messages()
+            .await
+            .into_iter()
+            .find(|m| m["source"] == format!("{source}.{module}:{id}"))
+            .expect("the message is logged")
+    };
+    let b = send("crm", "broadcast-messages", "b2", json!({ "recipient": "919876500000", "channel": "whatsapp", "body": "Hi Asha", "template": "diwali", "templateLanguage": "en", "variables": "[\"Asha\"]", "mediaUrl": "https://acme.com/a.png", "status": "queued" })).await;
+    let v = &b["values"];
+    assert_eq!(v["template"], "diwali");
+    assert_eq!(v["templateLanguage"], "en");
+    assert_eq!(v["variables"], "[\"Asha\"]");
+    assert_eq!(v["mediaUrl"], "https://acme.com/a.png");
+    assert_eq!(v["origin"], "campaign");
+    let f = send("ai", "flow-messages", "f1", json!({ "recipient": "919876500000", "body": "Asha\n1042", "template": "order_update", "templateLanguage": "en_US", "mediaUrl": "https://acme.com/b.pdf", "status": "queued", "run": "r1", "flow": "fl" })).await;
+    let v = &f["values"];
+    assert_eq!(
+        (
+            v["channel"].as_str(),
+            v["category"].as_str(),
+            v["origin"].as_str()
+        ),
+        (Some("whatsapp"), Some("service"), Some("automation"))
+    );
+    assert_eq!(v["template"], "order_update");
+    assert_eq!(v["templateLanguage"], "en_US");
+    assert_eq!(v["mediaUrl"], "https://acme.com/b.pdf");
+    // Free text and a message that was already handled are taken as they are.
+    let t = send(
+        "ai",
+        "flow-messages",
+        "f2",
+        json!({ "recipient": "919876500000", "body": "Thanks!", "status": "queued" }),
+    )
+    .await;
+    assert!(t["values"]["template"].is_null() && t["values"]["body"] == "Thanks!");
+    w.h.send(portal_engine::events::Envelope::new(
+        "ai.flow-messages.created",
+        "ai",
+        ORG,
+        "asha@acme.com",
+        0,
+        json!({ "id": "f3", "title": "x", "values": { "recipient": "919876500000", "body": "No", "status": "failed" } }),
+    ))
+    .await;
+    assert!(
+        w.messages()
+            .await
+            .iter()
+            .all(|m| m["source"] != "ai.flow-messages:f3")
+    );
+    w.h.drop().await;
+}
