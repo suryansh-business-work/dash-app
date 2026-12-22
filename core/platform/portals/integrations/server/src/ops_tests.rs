@@ -40,18 +40,7 @@ pub fn please(
 
 /// The answer to a request, as soon as it is there.
 pub async fn answered(h: &Harness, portal: &str, org: &str, id: &str) -> Value {
-    let source = json!(format!("{portal}.connection-requests:{id}"));
-    for _ in 0..600 {
-        let all = sent(h, ANSWERS).await;
-        if let Some(a) = all
-            .iter()
-            .find(|a| a["orgId"] == org && a["data"]["source"] == source)
-        {
-            return a["data"]["values"].clone();
-        }
-        tokio::time::sleep(Duration::from_millis(25)).await;
-    }
-    panic!("no answer to {id}");
+    crate::asks_tests::answer_to(h, org, &format!("{portal}.connection-requests:{id}")).await
 }
 
 struct Desk {

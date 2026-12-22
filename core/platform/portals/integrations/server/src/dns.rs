@@ -16,18 +16,7 @@ pub const TYPES: [&str; 6] = ["A", "AAAA", "CNAME", "MX", "TXT", "NS"];
 const CLOUDFLARE: &str = "https://api.cloudflare.com/client/v4";
 const DIGITALOCEAN: &str = "https://api.digitalocean.com/v2";
 
-/// A name of a domain as people write it: lower case, labels of letters, digits and hyphens.
-pub fn domain_ok(d: &str) -> bool {
-    d.len() <= 253
-        && d.contains('.')
-        && d.split('.').all(|l| {
-            (1..=63).contains(&l.len())
-                && !l.starts_with('-')
-                && !l.ends_with('-')
-                && l.chars()
-                    .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-')
-        })
-}
+pub use portal_engine::net::domain_ok;
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct Rec {

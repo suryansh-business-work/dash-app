@@ -86,19 +86,6 @@ impl Zone {
     }
 }
 
-/// A domain name as people write it: lower case, labels of letters, digits and hyphens.
-fn host_ok(d: &str) -> bool {
-    d.len() <= 253
-        && d.contains('.')
-        && d.split('.').all(|l| {
-            (1..=63).contains(&l.len())
-                && !l.starts_with('-')
-                && !l.ends_with('-')
-                && l.chars()
-                    .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-')
-        })
-}
-
 /// Whether a name may be written in the zone of `host`: a label or labels of letters, digits, `_`, `*` and `-`.
 fn name_ok(name: &str) -> bool {
     let n = name.trim().trim_end_matches('.');
@@ -123,7 +110,7 @@ async fn listed(records: &Records, org: &str, id: &str) -> ApiResult<(String, i6
     .await?;
     let host = text(&r.values, "domain").unwrap_or_default().to_lowercase();
     let host = host.trim_start_matches("*.").to_owned();
-    if !host_ok(&host) {
+    if !portal_engine::net::domain_ok(&host) {
         return Err(field_error("domain", "Write the domain like example.com."));
     }
     let mine = parse(&r.created_at).unwrap_or_else(now_ms);
@@ -146,7 +133,9 @@ pub async fn zone(
     by: &str,
 ) -> ApiResult<Zone> {
     let (host, _) = listed(records, org, id).await?;
-    let found = connect::ask(records, org, "dns.domains", connection, json!({}), by).await?;
+    let found = connect::LINE
+        .ask(records, org, "dns.domains", connection, json!({}), by)
+        .await?;
     let all = found["domains"].as_array().cloned().unwrap_or_default();
     let Some(one) = all.iter().find(|d| {
         d["name"]
@@ -175,7 +164,9 @@ pub async fn zone(
 /// What the organization may manage and what the connection reaches: `{ connected, message, domains }`.
 pub async fn overview(records: &Records, org: &str, by: &str) -> ApiResult<Value> {
     let mine = crate::routes::every(records, org, DOMAINS).await?;
-    let asked = connect::ask(records, org, "dns.domains", "", json!({}), by).await;
+    let asked = connect::LINE
+        .ask(records, org, "dns.domains", "", json!({}), by)
+        .await;
     let reach: Vec<String> = match &asked {
         Ok(v) => v["domains"]
             .as_array()
@@ -354,7 +345,9 @@ pub async fn preview(
     let connection = c.connection.as_deref().unwrap_or_default();
     let zone = zone(records, org, id, connection, by).await?;
     let (kind, args) = request(&zone, c, true)?;
-    let said = connect::ask(records, org, kind, connection, args, by).await?;
+    let said = connect::LINE
+        .ask(records, org, kind, connection, args, by)
+        .await?;
     let (before, after) = (said["before"].clone(), said["after"].clone());
     let action = said["action"].as_str().unwrap_or(&c.action).to_owned();
     let warn = warnings(&c.action, &before, &after);
@@ -516,7 +509,9 @@ pub async fn apply(
     let connection = c.connection.as_deref().unwrap_or_default();
     let zone = zone(records, org, id, connection, by).await?;
     let (kind, args) = request(&zone, c, false)?;
-    let done = connect::ask(records, org, kind, connection, args, by).await;
+    let done = connect::LINE
+        .ask(records, org, kind, connection, args, by)
+        .await;
     let (before, mut after) = (seen["before"].clone(), seen["after"].clone());
     let action = seen["action"].as_str().unwrap_or("update").to_owned();
     if let Ok(v) = &done
@@ -555,15 +550,16 @@ pub async fn provider_records(
     by: &str,
 ) -> ApiResult<Value> {
     let zone = zone(records, org, id, connection, by).await?;
-    let said = connect::ask(
-        records,
-        org,
-        "dns.records",
-        connection,
-        json!({ "domain": zone.host }),
-        by,
-    )
-    .await;
+    let said = connect::LINE
+        .ask(
+            records,
+            org,
+            "dns.records",
+            connection,
+            json!({ "domain": zone.host }),
+            by,
+        )
+        .await;
     let said = said?;
     let mut at = Map::new();
     at.insert("domain".into(), json!(id));
@@ -667,24 +663,26 @@ pub async fn plan_move(
             e
         }
     })?;
-    let there = connect::ask(
-        records,
-        org,
-        "dns.records",
-        from,
-        json!({ "domain": old.host }),
-        by,
-    )
-    .await?;
-    let here = connect::ask(
-        records,
-        org,
-        "dns.records",
-        to,
-        json!({ "domain": old.host }),
-        by,
-    )
-    .await?;
+    let there = connect::LINE
+        .ask(
+            records,
+            org,
+            "dns.records",
+            from,
+            json!({ "domain": old.host }),
+            by,
+        )
+        .await?;
+    let here = connect::LINE
+        .ask(
+            records,
+            org,
+            "dns.records",
+            to,
+            json!({ "domain": old.host }),
+            by,
+        )
+        .await?;
     let present: Vec<Value> = here["records"].as_array().cloned().unwrap_or_default();
     let (mut copy, mut left) = (Vec::new(), Vec::new());
     for r in there["records"].as_array().into_iter().flatten() {
@@ -749,7 +747,10 @@ pub async fn do_move(
     for r in plan["copy"].as_array().into_iter().flatten() {
         let record = json!({ "type": r["type"], "name": r["name"], "content": r["content"], "ttl": r["ttl"], "priority": r["priority"], "proxied": r["proxied"] });
         let args = json!({ "domain": new.host, "record": record, "dryRun": false });
-        match connect::ask(records, org, "dns.save", m.to.trim(), args, by).await {
+        match connect::LINE
+            .ask(records, org, "dns.save", m.to.trim(), args, by)
+            .await
+        {
             Ok(_) => copied += 1,
             Err(e) => {
                 failed.push(json!({ "type": r["type"], "name": r["relative"], "error": e.0 }))

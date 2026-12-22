@@ -34,7 +34,12 @@ pub fn please(id: &str, org: &str, kind: &str, args: &Value) -> Envelope {
 
 /// The answer to a request, as soon as it is there.
 pub async fn answered(h: &Harness, org: &str, id: &str) -> Value {
-    let source = json!(format!("communications.provider-requests:{id}"));
+    answer_to(h, org, &format!("communications.provider-requests:{id}")).await
+}
+
+/// The answer to what the request `source` names, as soon as it is there.
+pub async fn answer_to(h: &Harness, org: &str, source: &str) -> Value {
+    let source = json!(source);
     for _ in 0..600 {
         let all = sent(h, ANSWERS).await;
         if let Some(a) = all
@@ -45,7 +50,7 @@ pub async fn answered(h: &Harness, org: &str, id: &str) -> Value {
         }
         tokio::time::sleep(Duration::from_millis(25)).await;
     }
-    panic!("no answer to {id}");
+    panic!("no answer to {source}");
 }
 
 impl Desk {
