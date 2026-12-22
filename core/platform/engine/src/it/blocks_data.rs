@@ -251,7 +251,8 @@ async fn ai_calls_go_through_integrations_with_limits() {
             Some(&cookie(ASHA)),
         )
         .await;
-    assert_eq!(list["items"].as_array().unwrap().len(), 2);
+    // The portal's two and the two of the global search, which every portal has.
+    assert_eq!(list["items"].as_array().unwrap().len(), 4);
     assert_eq!(list["items"][1]["placeholders"], json!(["lead", "city"]));
     let path = "/api/o/acme/ai/prompts/score.user";
     let edit = |content: &str, version: i64| json!({ "content": content, "version": version });

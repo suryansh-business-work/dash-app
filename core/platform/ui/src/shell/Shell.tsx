@@ -31,6 +31,7 @@ import { canManage, sectionPath } from '../context.ts';
 import { useScrollStop } from '../kit/ScrollBox.tsx';
 import { HeaderJobs } from '../jobs/HeaderJobs.tsx';
 import { TOUCH, tokens } from '../theme.ts';
+import { GlobalSearch } from '../search/GlobalSearch.tsx';
 import { Tours } from '../tours/Tours.tsx';
 import { toursOf } from '../tours/tours.ts';
 import type { PortalDefinition, Section, Session, SessionOrg, Tour } from '../types.ts';
@@ -69,10 +70,12 @@ type HeaderProps = Readonly<{
   extra?: ReactNode;
   /** The tours the account menu plays again. */
   tours?: readonly Tour[];
+  /** The pages this person opens here: what the search box offers before anything is typed. */
+  sections?: readonly Section[];
 }>;
 
 /** The header: organization (switcher), portal name, the portal's own part, app launcher and account menu. */
-export function Header({ session, org, portalName, section, onMenu, extra, tours }: HeaderProps) {
+export function Header({ session, org, portalName, section, onMenu, extra, tours, sections }: HeaderProps) {
   return (
     <Box
       component="header"
@@ -80,7 +83,7 @@ export function Header({ session, org, portalName, section, onMenu, extra, tours
     >
       {onMenu && <IconButton aria-label={t('Open navigation')} data-tour="menu" onClick={onMenu}><Menu fontSize="small" /></IconButton>}
       {org && <Box sx={{ display: { xs: 'none', sm: 'block' }, mr: 0.5 }}><BrandLogo org={org} /></Box>}
-      <Box data-tour="organization" sx={{ display: 'flex', alignItems: 'center', minWidth: 0, flexGrow: 1 }}>
+      <Box data-tour="organization" sx={{ display: 'flex', alignItems: 'center', minWidth: 0, flexGrow: { xs: 1, md: 0 } }}>
         <OrgSwitcher orgs={session.orgs} current={org} section={section}>
           <Box component="span" sx={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', maxWidth: { xs: 110, sm: 240 } }}>{org ? brandName(org) : t('Organizations')}</Box>
         </OrgSwitcher>
@@ -88,6 +91,7 @@ export function Header({ session, org, portalName, section, onMenu, extra, tours
           <Box component="span" sx={{ color: tokens.borderStrong, mr: 0.75 }} aria-hidden>·</Box>{portalName}
         </Typography>
       </Box>
+      {org && <GlobalSearch session={session} org={org} sections={sections} />}
       {org?.limits?.readOnly && <Chip size="small" label={t('Read only')} sx={{ display: { xs: 'none', sm: 'inline-flex' } }} />}
       {org && <HeaderJobs key={org.slug} />}
       {extra}
@@ -272,7 +276,7 @@ export function Shell({ definition, session, org, section, header, children }: S
   return (
     <Box sx={FRAME}>
       <SkipLink />
-      <Header session={session} org={org} portalName={definition.name} section={section} onMenu={wide ? undefined : () => setOpen(true)} extra={header} tours={tours} />
+      <Header session={session} org={org} portalName={definition.name} section={section} onMenu={wide ? undefined : () => setOpen(true)} extra={header} tours={tours} sections={sections} />
       <ClosedBanner session={session} portal={definition.name} />
       <Tours tours={tours} section={section} />
       <Box sx={{ display: 'flex', flexGrow: 1, minWidth: 0, minHeight: 0 }}>

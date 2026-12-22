@@ -194,13 +194,19 @@ pub fn router(state: AppState) -> Router {
         .merge(crate::media::routes())
         .merge(crate::setup::routes())
         .merge(crate::screen_errors::routes())
+        .merge(crate::search::routes(state.clone()))
         .merge(crate::i18n::routes());
-    let csp = state
-        .records
-        .ext
-        .as_ref()
-        .and_then(|e| e.csp())
-        .unwrap_or(CSP);
+    // The page may also call the other portals (the header searches them with the person's sign-in).
+    let csp = crate::search::with_origins(
+        state
+            .records
+            .ext
+            .as_ref()
+            .and_then(|e| e.csp())
+            .unwrap_or(CSP),
+        &state.cfg,
+    );
+    let csp = HeaderValue::from_str(&csp).unwrap_or(HeaderValue::from_static(CSP));
     let (api, public, at_root) = match state.records.ext.clone() {
         Some(ext) => (
             api.merge(ext.clone().routes()),
@@ -244,7 +250,7 @@ pub fn router(state: AppState) -> Router {
         .layer(errors)
         .layer(SetResponseHeaderLayer::if_not_present(
             header::CONTENT_SECURITY_POLICY,
-            HeaderValue::from_static(csp),
+            csp,
         ))
         .layer(SetResponseHeaderLayer::overriding(
             header::X_CONTENT_TYPE_OPTIONS,

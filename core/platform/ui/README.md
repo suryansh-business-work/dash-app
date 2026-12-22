@@ -36,6 +36,9 @@ filters it opens with, also for `ModuleDataTable`), and "Arrange" lets each pers
 themselves. "TV view" and "Share" show it on a TV or behind a link (`core/platform/README.md`, "Boards"); `/tv/:org/:board`
 and `/shared/:token` are pages of `PortalApp`.
 
+The header's global search (`src/search`: `GlobalSearch`, `SearchPage`, `RecordOpener`) searches every portal of the organization and answers
+questions with the AI; see `core/platform/README.md`, "Global search". `Header` takes the `sections` it offers before anything is typed.
+
 ## Building blocks
 
 Every block is generic (no CRM words in it) and is used by passing data and callbacks. Blocks that talk to the engine

@@ -48,6 +48,7 @@ pub mod revoked;
 pub mod schedule;
 pub mod screen_errors;
 pub mod seal;
+pub mod search;
 pub mod sender;
 pub mod setup;
 pub mod sheets;

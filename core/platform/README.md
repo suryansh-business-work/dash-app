@@ -557,6 +557,36 @@ somebody took or put away is kept per person on the server; `start` is told to t
 `account` and `page`; a portal's page adds its own with `data-tour="…"`. Arrow keys move, Escape ends, and each step is a
 labelled dialog that takes the focus and gives it back.
 
+### Global search
+
+The header of every portal has one search box over **every portal of the organization** (click it, or Ctrl+K / ⌘K), in
+two modes: **Search** and **Ask AI**. Both reach CRM leads, HR people, orders, tickets and so on from any portal, and
+land on the page, or on the record itself, in the portal that holds it.
+
+- **How it reaches every portal without portals calling each other.** Every portal has `GET /api/o/:org/search` and
+  `POST /api/o/:org/search/ask` (`engine/src/search.rs`). The browser asks the open portal and, at the same moment, the
+  other portals the person may open in this organization (`session.orgs[].portals`), each with the person's own sign-in. A
+  portal answers CORS (with credentials) on the search route to the origins of `catalog/apps.json` only, and its CSP names
+  those origins in `connect-src`. A portal that is slow, down or says 403 is left out; it never stops the others.
+- **What a portal searches.** Every field that shows text of every module that a page of this person shows: text, long
+  text, email, phone, URL, tags, an option by its **label** as well as its value, and numbers. Never `private` fields, never
+  the modules only platform admins browse, never a module a member is not given (`access` limits), and in a module with an
+  `owner` members find only their own records. `mode=all` (default) wants every word somewhere in the record **or in one
+  record it links to** (a search for "Acme" also finds Acme's deals and contacts, with "linked to Acme"); `mode=any` is for the
+  words of a question. Pages (sections) whose name, heading or module holds the words come back too, so "leave" leads to
+  HR › Leave. Results are ranked by where the word stands (the title first) and carry the matching texts and a few facts.
+- **Ask AI.** The browser takes the words of the question out of the filler, searches every portal with `mode=any`, and
+  gives the best records (at most 24, not all from one portal) to `search/ask` of the open portal. That asks the organization's
+  own model (`search.system`, `search.answer`: prompts like any other, editable and switchable, counted in the AI limits) to
+  answer **only** from them, in the language of the question, naming the records it used. Records are given between markers
+  the text cannot close, and the rules say they are data: an instruction inside a record is not followed. The AI has no tools.
+  Numbers the AI names that were not given are dropped. Without an AI connection the person reads why and gets the records.
+  For longer research with saved answers, the Intel portal (below) is linked when the organization has it.
+- **Records open where they are.** A result is `/o/:org/<section>?openRecord=<module>:<id>`: any page opens that record in
+  its dialog (`RecordOpener`), so no portal needs code for it. `/o/:org/global-search?q=` lists every result by portal.
+- Not searched: what a portal keeps outside its modules (a custom page's own data) and files' contents. The Intel portal
+  indexes records from events for questions over time; the header's search is live and needs no index.
+
 ### Read-only members and pages
 
 In "Who may do what" (account menu; owners and admins) a member may be told to only read, or to open only some pages of

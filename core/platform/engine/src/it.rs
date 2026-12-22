@@ -18,6 +18,7 @@ mod modes;
 mod outside;
 mod portals;
 mod revoked;
+mod search;
 mod setup;
 
 use crate::auth::Auth;
