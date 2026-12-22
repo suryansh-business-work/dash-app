@@ -2531,6 +2531,18 @@
         "error": "$values.error",
         "sentAt": "$values.sentAt"
       }
+    },
+    {
+      "on": "laundry.customers.created",
+      "action": "create",
+      "module": "contacts",
+      "set": {
+        "name": "$title",
+        "email": "$values.email",
+        "phone": "$values.phone",
+        "type": "customer",
+        "notes": "Laundry customer"
+      }
     }
   ]
 }

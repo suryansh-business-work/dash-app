@@ -1,0 +1,22 @@
+# Builds on detekt's default rules (buildUponDefaultConfig = true); only Compose conventions are relaxed.
+naming:
+  FunctionNaming:
+    # Composable functions are named like types.
+    ignoreAnnotated: ['Composable']
+  TopLevelPropertyNaming:
+    constantPattern: '[A-Z][A-Za-z0-9_]*'
+style:
+  MaxLineLength:
+    # Same limit as ktlint (.editorconfig).
+    maxLineLength: 140
+  MagicNumber:
+    # Colours and sizes in the theme are design tokens.
+    ignorePropertyDeclaration: true
+    ignoreCompanionObjectPropertyDeclaration: true
+  UnusedPrivateMember:
+    # Previews and Compose tests call these through annotations.
+    ignoreAnnotated: ['Composable']
+complexity:
+  LongParameterList:
+    functionThreshold: 8
+    ignoreDefaultParameters: true

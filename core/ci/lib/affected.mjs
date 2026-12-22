@@ -35,6 +35,7 @@ export function affected(changed, portals) {
   const sso = all || catalog || under('core/portal/', files);
   const deploy = all || under('core/dashapp/deploy/', files);
   const client = all || own.includes('client') || any([/^core\/platform\/sdui\//], files);
+  const laundry = all || under('core/platform/portals/laundry/app/', files) || any([/^core\/platform\/sdui\//], files);
 
   const images = servers || webs || any(ALL_IMAGES, files) ? [...portals] : own;
 
@@ -44,6 +45,7 @@ export function affected(changed, portals) {
       website: ci || website,
       sso: ci || sso,
       client_app: ci || client,
+      laundry_app: ci || laundry,
       infra: ci || deploy || catalog || under('core/infra/', files),
       rust: ci || servers ? ['engine', ...portals] : own,
       web: ci || webs ? ['ui', ...portals] : own,

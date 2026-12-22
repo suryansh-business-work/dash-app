@@ -3185,6 +3185,25 @@ dependencies = [
 ]
 
 [[package]]
+name = "portal-laundry"
+version = "0.1.0"
+dependencies = [
+ "axum",
+ "dashapp-sdui",
+ "futures",
+ "mongodb",
+ "portal-engine",
+ "schemars",
+ "serde",
+ "serde_json",
+ "sha2 0.11.3",
+ "tokio",
+ "tower",
+ "tracing",
+ "uuid",
+]
+
+[[package]]
 name = "portal-legal"
 version = "0.1.0"
 dependencies = [

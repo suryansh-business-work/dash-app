@@ -34,7 +34,8 @@ const { tests, images } = plan;
 
 const out = {
   base: base ?? '',
-  api: tests.api, website: tests.website, sso: tests.sso, client_app: tests.client_app, infra: tests.infra,
+  api: tests.api, website: tests.website, sso: tests.sso, client_app: tests.client_app, laundry_app: tests.laundry_app,
+  infra: tests.infra,
   has_rust: tests.rust.length > 0,
   rust: tests.rust.map((u) => (u === 'engine' ? 'portal-engine' : `portal-${u}`)).join(' '),
   rust_shards: JSON.stringify({ include: shards(tests.rust, 4, (u) => (u === 'engine' || u === 'crm' ? 4 : 1), 4) }),

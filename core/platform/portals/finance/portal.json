@@ -651,6 +651,91 @@
         "employer": "$values.employer",
         "approvedBy": "$values.approvedBy"
       }
+    },
+    {
+      "on": "laundry.orders.created",
+      "when": [
+        {
+          "field": "status",
+          "op": "eq",
+          "value": "received"
+        },
+        {
+          "field": "payment",
+          "op": "ne",
+          "value": "package"
+        }
+      ],
+      "action": "create",
+      "module": "invoices",
+      "set": {
+        "customer": "$values.customerName",
+        "customerEmail": "$values.email",
+        "customerPhone": "$values.phone",
+        "amount": "$values.total",
+        "status": "draft",
+        "reference": "$title",
+        "notes": "Laundry order"
+      }
+    },
+    {
+      "on": "laundry.orders.updated",
+      "when": [
+        {
+          "field": "status",
+          "op": "changed"
+        },
+        {
+          "field": "status",
+          "op": "eq",
+          "value": "received"
+        },
+        {
+          "field": "payment",
+          "op": "ne",
+          "value": "package"
+        }
+      ],
+      "action": "create",
+      "module": "invoices",
+      "set": {
+        "customer": "$values.customerName",
+        "customerEmail": "$values.email",
+        "customerPhone": "$values.phone",
+        "amount": "$values.total",
+        "status": "draft",
+        "reference": "$title",
+        "notes": "Laundry order"
+      }
+    },
+    {
+      "on": "laundry.wages.updated",
+      "when": [
+        {
+          "field": "status",
+          "op": "changed"
+        },
+        {
+          "field": "status",
+          "op": "eq",
+          "value": "approved"
+        }
+      ],
+      "action": "create",
+      "module": "payouts",
+      "set": {
+        "payee": "$values.name",
+        "payeeEmail": "$values.person",
+        "kind": "contractor",
+        "description": "$title",
+        "periodStart": "$values.from",
+        "periodEnd": "$values.until",
+        "amountRequested": "$values.net",
+        "gross": "$values.amount",
+        "net": "$values.net",
+        "breakdown": "$values.breakdown",
+        "status": "pending"
+      }
     }
   ]
 }

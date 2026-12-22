@@ -51,6 +51,7 @@ jobs:
       website: ${{ steps.plan.outputs.website }}
       sso: ${{ steps.plan.outputs.sso }}
       client_app: ${{ steps.plan.outputs.client_app }}
+      laundry_app: ${{ steps.plan.outputs.laundry_app }}
       infra: ${{ steps.plan.outputs.infra }}
       has_rust: ${{ steps.plan.outputs.has_rust }}
       rust: ${{ steps.plan.outputs.rust }}
@@ -320,6 +321,27 @@ jobs:
           ./gradlew --no-daemon
           :sdui-core:jvmTest :sdui-compose:jvmTest :composeApp:jvmTest :composeApp:testDebugUnitTest
           :sdui-core:koverVerifyJvm :sdui-compose:koverVerifyJvm :composeApp:koverVerifyJvm
+          :composeApp:assembleDebug
+
+  laundry-app:
+    name: Laundry apps in Kotlin (tests, coverage gate, Android builds of the three apps)
+    needs: plan
+    if: needs.plan.outputs.laundry_app == 'true'
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: core/platform/portals/laundry/app
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+      - uses: gradle/actions/setup-gradle@v4
+      - run: chmod +x gradlew
+      - run: >-
+          ./gradlew --no-daemon
+          :composeApp:jvmTest :composeApp:koverVerifyJvm
           :composeApp:assembleDebug
 
   infra:
@@ -598,7 +620,7 @@ jobs:
   # The one check a merge needs: green only when everything that had to run passed.
   result:
     name: DashApp result
-    needs: [plan, gates, server, website, portal, lint, rust, web, client-app, infra, images, e2e, portal-e2e]
+    needs: [plan, gates, server, website, portal, lint, rust, web, client-app, laundry-app, infra, images, e2e, portal-e2e]
     if: ${{ always() && needs.plan.result != 'skipped' }}
     runs-on: ubuntu-latest
     steps:

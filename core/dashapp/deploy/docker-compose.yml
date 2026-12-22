@@ -397,6 +397,13 @@ services:
     ports:
       - "127.0.0.1:9128:8080"
 
+  portal-laundry:
+    <<: *portal
+    image: suryanshbusiness/dashapp-portal-laundry:${IMAGE_TAG:-latest}
+    env_file: platform/laundry.env
+    ports:
+      - "127.0.0.1:9129:8080"
+
 networks:
   backend:
   frontend:

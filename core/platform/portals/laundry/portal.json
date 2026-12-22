@@ -1,0 +1,3288 @@
+{
+  "id": "laundry",
+  "name": "Laundry",
+  "description": "Laundry, ironing and dry cleaning: counter orders with per-piece, per-kg and fabric pricing, tagged garments through every production stage, quality and claims, machines and consumables, piece wages, pickups and deliveries with routes, monthly packages and branch transfers.",
+  "modules": [
+    {
+      "id": "branches",
+      "name": "Branches",
+      "singular": "Branch",
+      "description": "Stores and plants: where garments are taken in, processed and handed back.",
+      "titleField": "name",
+      "defaultSort": {
+        "field": "name",
+        "dir": "asc"
+      },
+      "unique": [
+        [
+          "code"
+        ]
+      ],
+      "fields": [
+        {
+          "key": "name",
+          "label": "Name",
+          "type": "text",
+          "required": true,
+          "list": true,
+          "search": true
+        },
+        {
+          "key": "code",
+          "label": "Code",
+          "type": "text",
+          "required": true,
+          "list": true,
+          "search": true,
+          "pattern": "^[A-Z0-9]{2,6}$",
+          "patternMessage": "Use 2 to 6 capital letters or digits.",
+          "help": "Printed on every tag, such as AND for Andheri."
+        },
+        {
+          "key": "kind",
+          "label": "Kind",
+          "type": "select",
+          "required": true,
+          "list": true,
+          "filter": true,
+          "defaultValue": "store",
+          "options": [
+            {
+              "value": "store",
+              "label": "Store (takes in and hands back)"
+            },
+            {
+              "value": "plant",
+              "label": "Plant (processes)"
+            },
+            {
+              "value": "both",
+              "label": "Store and plant"
+            }
+          ]
+        },
+        {
+          "key": "phone",
+          "label": "Phone",
+          "type": "phone",
+          "list": true
+        },
+        {
+          "key": "address",
+          "label": "Address",
+          "type": "longtext",
+          "search": true
+        },
+        {
+          "key": "lat",
+          "label": "Latitude",
+          "type": "number"
+        },
+        {
+          "key": "lng",
+          "label": "Longitude",
+          "type": "number"
+        },
+        {
+          "key": "dailyCapacity",
+          "label": "Pieces a day",
+          "type": "number",
+          "help": "How many pieces the plant can finish in a day."
+        },
+        {
+          "key": "active",
+          "label": "Open",
+          "type": "boolean",
+          "list": true,
+          "filter": true,
+          "defaultValue": true
+        }
+      ]
+    },
+    {
+      "id": "fabrics",
+      "name": "Fabrics",
+      "singular": "Fabric",
+      "description": "Fabrics with their care rules and how much they add to the price.",
+      "titleField": "name",
+      "defaultSort": {
+        "field": "name",
+        "dir": "asc"
+      },
+      "unique": [
+        [
+          "name"
+        ]
+      ],
+      "fields": [
+        {
+          "key": "name",
+          "label": "Name",
+          "type": "text",
+          "required": true,
+          "list": true,
+          "search": true
+        },
+        {
+          "key": "care",
+          "label": "Care",
+          "type": "multiselect",
+          "list": true,
+          "options": [
+            {
+              "value": "wash",
+              "label": "Can be washed"
+            },
+            {
+              "value": "dry-clean",
+              "label": "Dry clean only"
+            },
+            {
+              "value": "hand-wash",
+              "label": "Hand wash"
+            },
+            {
+              "value": "low-heat",
+              "label": "Low heat iron"
+            },
+            {
+              "value": "no-iron",
+              "label": "Do not iron"
+            },
+            {
+              "value": "steam",
+              "label": "Steam only"
+            },
+            {
+              "value": "no-bleach",
+              "label": "No bleach"
+            }
+          ]
+        },
+        {
+          "key": "maxTemp",
+          "label": "Highest wash temperature (°C)",
+          "type": "number",
+          "list": true
+        },
+        {
+          "key": "multiplier",
+          "label": "Price factor",
+          "type": "number",
+          "required": true,
+          "list": true,
+          "defaultValue": 1,
+          "help": "1 keeps the rate; 1.5 is half as much again (silk, wool)."
+        },
+        {
+          "key": "notes",
+          "label": "Notes",
+          "type": "longtext"
+        }
+      ]
+    },
+    {
+      "id": "garments",
+      "name": "Garment catalogue",
+      "singular": "Garment",
+      "description": "Every kind of piece taken in, with its default fabric and how long it takes.",
+      "titleField": "name",
+      "defaultSort": {
+        "field": "name",
+        "dir": "asc"
+      },
+      "unique": [
+        [
+          "name"
+        ]
+      ],
+      "fields": [
+        {
+          "key": "name",
+          "label": "Name",
+          "type": "text",
+          "required": true,
+          "list": true,
+          "search": true
+        },
+        {
+          "key": "category",
+          "label": "Category",
+          "type": "select",
+          "list": true,
+          "filter": true,
+          "optionList": "garment-categories"
+        },
+        {
+          "key": "fabric",
+          "label": "Usual fabric",
+          "type": "ref",
+          "module": "fabrics",
+          "filter": true,
+          "list": true
+        },
+        {
+          "key": "weightKg",
+          "label": "Usual weight (kg)",
+          "type": "number",
+          "help": "Used to estimate machine loads."
+        },
+        {
+          "key": "minutes",
+          "label": "Ironing minutes",
+          "type": "number"
+        },
+        {
+          "key": "image",
+          "label": "Picture",
+          "type": "file",
+          "accept": [
+            "image/png",
+            "image/jpeg",
+            "image/webp"
+          ],
+          "maxSizeMb": 5
+        },
+        {
+          "key": "active",
+          "label": "Offered",
+          "type": "boolean",
+          "list": true,
+          "filter": true,
+          "defaultValue": true
+        }
+      ]
+    },
+    {
+      "id": "services",
+      "name": "Services",
+      "singular": "Service",
+      "description": "Ironing, washing, dry cleaning and the rest: how each is priced and the stages a piece goes through.",
+      "titleField": "name",
+      "defaultSort": {
+        "field": "name",
+        "dir": "asc"
+      },
+      "unique": [
+        [
+          "code"
+        ]
+      ],
+      "fields": [
+        {
+          "key": "name",
+          "label": "Name",
+          "type": "text",
+          "required": true,
+          "list": true,
+          "search": true
+        },
+        {
+          "key": "code",
+          "label": "Code",
+          "type": "select",
+          "required": true,
+          "list": true,
+          "filter": true,
+          "optionList": "service-codes",
+          "help": "Printed on tags in capitals, such as WI for wash and iron."
+        },
+        {
+          "key": "pricing",
+          "label": "Priced by",
+          "type": "select",
+          "required": true,
+          "list": true,
+          "filter": true,
+          "defaultValue": "piece",
+          "options": [
+            {
+              "value": "piece",
+              "label": "Per piece"
+            },
+            {
+              "value": "kg",
+              "label": "Per kg"
+            },
+            {
+              "value": "fabric",
+              "label": "Per piece and fabric"
+            }
+          ]
+        },
+        {
+          "key": "basePrice",
+          "label": "Base price",
+          "type": "currency",
+          "currency": "INR",
+          "required": true,
+          "list": true,
+          "help": "Per piece, or per kg when priced by kg. A rate for one garment overrides it."
+        },
+        {
+          "key": "minKg",
+          "label": "Least kg billed",
+          "type": "number",
+          "help": "Per kg only."
+        },
+        {
+          "key": "stages",
+          "label": "Stages",
+          "type": "multiselect",
+          "required": true,
+          "options": [
+            {
+              "value": "received",
+              "label": "Received"
+            },
+            {
+              "value": "sorting",
+              "label": "Sorting"
+            },
+            {
+              "value": "stain",
+              "label": "Stain treatment"
+            },
+            {
+              "value": "washing",
+              "label": "Washing"
+            },
+            {
+              "value": "dry-cleaning",
+              "label": "Dry cleaning"
+            },
+            {
+              "value": "drying",
+              "label": "Drying"
+            },
+            {
+              "value": "ironing",
+              "label": "Ironing"
+            },
+            {
+              "value": "quality",
+              "label": "Quality check"
+            },
+            {
+              "value": "packing",
+              "label": "Packing"
+            }
+          ],
+          "help": "In the order the piece goes through them."
+        },
+        {
+          "key": "hours",
+          "label": "Ready in (hours)",
+          "type": "number",
+          "required": true,
+          "list": true,
+          "defaultValue": 48
+        },
+        {
+          "key": "expressPercent",
+          "label": "Express extra (%)",
+          "type": "number",
+          "defaultValue": 50
+        },
+        {
+          "key": "expressHours",
+          "label": "Express ready in (hours)",
+          "type": "number",
+          "defaultValue": 24
+        },
+        {
+          "key": "active",
+          "label": "Offered",
+          "type": "boolean",
+          "list": true,
+          "filter": true,
+          "defaultValue": true
+        }
+      ]
+    },
+    {
+      "id": "rates",
+      "name": "Rates",
+      "singular": "Rate",
+      "description": "The price of one garment for one service, when it is not the service's base price.",
+      "titleField": "label",
+      "defaultSort": {
+        "field": "createdAt",
+        "dir": "desc"
+      },
+      "unique": [
+        [
+          "service",
+          "garment",
+          "branch"
+        ]
+      ],
+      "fields": [
+        {
+          "key": "label",
+          "label": "Label",
+          "type": "text",
+          "required": true,
+          "list": true,
+          "search": true
+        },
+        {
+          "key": "service",
+          "label": "Service",
+          "type": "ref",
+          "module": "services",
+          "filter": true,
+          "required": true,
+          "list": true
+        },
+        {
+          "key": "garment",
+          "label": "Garment",
+          "type": "ref",
+          "module": "garments",
+          "filter": true,
+          "required": true,
+          "list": true
+        },
+        {
+          "key": "price",
+          "label": "Price",
+          "type": "currency",
+          "currency": "INR",
+          "required": true,
+          "list": true
+        },
+        {
+          "key": "branch",
+          "label": "Only at branch",
+          "type": "ref",
+          "module": "branches",
+          "filter": true,
+          "list": true,
+          "help": "Leave empty for every branch."
+        }
+      ]
+    },
+    {
+      "id": "customers",
+      "name": "Customers",
+      "singular": "Customer",
+      "description": "People and businesses who send their laundry, with where to pick up and deliver.",
+      "titleField": "name",
+      "defaultSort": {
+        "field": "createdAt",
+        "dir": "desc"
+      },
+      "unique": [
+        [
+          "phone"
+        ]
+      ],
+      "fields": [
+        {
+          "key": "name",
+          "label": "Name",
+          "type": "text",
+          "required": true,
+          "list": true,
+          "search": true
+        },
+        {
+          "key": "phone",
+          "label": "Phone",
+          "type": "phone",
+          "required": true,
+          "list": true,
+          "search": true
+        },
+        {
+          "key": "email",
+          "label": "Email",
+          "type": "email",
+          "list": true,
+          "search": true
+        },
+        {
+          "key": "kind",
+          "label": "Kind",
+          "type": "select",
+          "list": true,
+          "filter": true,
+          "defaultValue": "person",
+          "options": [
+            {
+              "value": "person",
+              "label": "Person"
+            },
+            {
+              "value": "business",
+              "label": "Business (hotel, salon, clinic)"
+            }
+          ]
+        },
+        {
+          "key": "branch",
+          "label": "Home branch",
+          "type": "ref",
+          "module": "branches",
+          "filter": true,
+          "list": true
+        },
+        {
+          "key": "address",
+          "label": "Address",
+          "type": "longtext",
+          "search": true
+        },
+        {
+          "key": "landmark",
+          "label": "Landmark",
+          "type": "text"
+        },
+        {
+          "key": "lat",
+          "label": "Latitude",
+          "type": "number"
+        },
+        {
+          "key": "lng",
+          "label": "Longitude",
+          "type": "number"
+        },
+        {
+          "key": "preferences",
+          "label": "Preferences",
+          "type": "multiselect",
+          "options": [
+            {
+              "value": "fold",
+              "label": "Fold, no hanger"
+            },
+            {
+              "value": "hanger",
+              "label": "On hangers"
+            },
+            {
+              "value": "no-starch",
+              "label": "No starch"
+            },
+            {
+              "value": "starch",
+              "label": "Light starch"
+            },
+            {
+              "value": "fragrance-free",
+              "label": "No fragrance"
+            },
+            {
+              "value": "eco",
+              "label": "Eco detergent"
+            }
+          ]
+        },
+        {
+          "key": "whatsapp",
+          "label": "Updates on WhatsApp",
+          "type": "boolean",
+          "defaultValue": true
+        },
+        {
+          "key": "notes",
+          "label": "Notes",
+          "type": "longtext"
+        },
+        {
+          "key": "orders",
+          "label": "Orders",
+          "type": "number",
+          "list": true
+        },
+        {
+          "key": "spent",
+          "label": "Spent",
+          "type": "currency",
+          "currency": "INR",
+          "list": true
+        },
+        {
+          "key": "points",
+          "label": "Loyalty points",
+          "type": "number",
+          "list": true
+        }
+      ]
+    },
+    {
+      "id": "plans",
+      "name": "Subscription packages",
+      "singular": "Package",
+      "description": "Monthly packages: a price for a number of pieces or kilos of chosen services.",
+      "titleField": "name",
+      "defaultSort": {
+        "field": "name",
+        "dir": "asc"
+      },
+      "unique": [
+        [
+          "name"
+        ]
+      ],
+      "fields": [
+        {
+          "key": "name",
+          "label": "Name",
+          "type": "text",
+          "required": true,
+          "list": true,
+          "search": true
+        },
+        {
+          "key": "price",
+          "label": "Price a month",
+          "type": "currency",
+          "currency": "INR",
+          "required": true,
+          "list": true
+        },
+        {
+          "key": "pieces",
+          "label": "Pieces a month",
+          "type": "number",
+          "list": true,
+          "help": "Leave empty when the package counts kilos."
+        },
+        {
+          "key": "kg",
+          "label": "Kilos a month",
+          "type": "number",
+          "list": true
+        },
+        {
+          "key": "services",
+          "label": "Services included",
+          "type": "multiselect",
+          "optionList": "service-codes",
+          "help": "Codes of the services the quota pays for."
+        },
+        {
+          "key": "pickups",
+          "label": "Free pickups a month",
+          "type": "number"
+        },
+        {
+          "key": "carryOver",
+          "label": "Unused pieces carry over",
+          "type": "boolean"
+        },
+        {
+          "key": "extraPiece",
+          "label": "Price of a piece over the quota",
+          "type": "currency",
+          "currency": "INR"
+        },
+        {
+          "key": "active",
+          "label": "Sold",
+          "type": "boolean",
+          "list": true,
+          "filter": true,
+          "defaultValue": true
+        }
+      ]
+    },
+    {
+      "id": "subscriptions",
+      "name": "Subscriptions",
+      "singular": "Subscription",
+      "description": "Who has which package this month and how much of the quota is used.",
+      "titleField": "label",
+      "defaultSort": {
+        "field": "createdAt",
+        "dir": "desc"
+      },
+      "writes": "extension",
+      "fields": [
+        {
+          "key": "label",
+          "label": "Label",
+          "type": "text",
+          "required": true,
+          "list": true,
+          "search": true
+        },
+        {
+          "key": "customer",
+          "label": "Customer",
+          "type": "ref",
+          "module": "customers",
+          "filter": true,
+          "required": true,
+          "list": true
+        },
+        {
+          "key": "plan",
+          "label": "Package",
+          "type": "ref",
+          "module": "plans",
+          "filter": true,
+          "required": true,
+          "list": true
+        },
+        {
+          "key": "start",
+          "label": "From",
+          "type": "date",
+          "required": true,
+          "list": true
+        },
+        {
+          "key": "end",
+          "label": "Until",
+          "type": "date",
+          "required": true,
+          "list": true
+        },
+        {
+          "key": "piecesUsed",
+          "label": "Pieces used",
+          "type": "number",
+          "list": true
+        },
+        {
+          "key": "kgUsed",
+          "label": "Kilos used",
+          "type": "number",
+          "list": true
+        },
+        {
+          "key": "piecesLeft",
+          "label": "Pieces left",
+          "type": "number",
+          "list": true
+        },
+        {
+          "key": "kgLeft",
+          "label": "Kilos left",
+          "type": "number"
+        },
+        {
+          "key": "pickupsUsed",
+          "label": "Pickups used",
+          "type": "number"
+        },
+        {
+          "key": "autoRenew",
+          "label": "Renews by itself",
+          "type": "boolean",
+          "defaultValue": true
+        },
+        {
+          "key": "status",
+          "label": "Status",
+          "type": "select",
+          "required": true,
+          "list": true,
+          "filter": true,
+          "defaultValue": "active",
+          "options": [
+            {
+              "value": "active",
+              "label": "Active"
+            },
+            {
+              "value": "used-up",
+              "label": "Quota used up"
+            },
+            {
+              "value": "ended",
+              "label": "Ended"
+            },
+            {
+              "value": "cancelled",
+              "label": "Cancelled"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "orders",
+      "name": "Orders",
+      "singular": "Order",
+      "description": "Everything a customer sent at once: its pieces, price, payment, pickup and delivery.",
+      "titleField": "number",
+      "defaultSort": {
+        "field": "createdAt",
+        "dir": "desc"
+      },
+      "writes": "extension",
+      "boardField": "status",
+      "unique": [
+        [
+          "number"
+        ]
+      ],
+      "fields": [
+        {
+          "key": "number",
+          "label": "Number",
+          "type": "text",
+          "required": true,
+          "list": true,
+          "search": true
+        },
+        {
+          "key": "customer",
+          "label": "Customer",
+          "type": "ref",
+          "module": "customers",
+          "filter": true,
+          "required": true,
+          "list": true
+        },
+        {
+          "key": "customerName",
+          "label": "Customer name",
+          "type": "text",
+          "search": true
+        },
+        {
+          "key": "phone",
+          "label": "Phone",
+          "type": "phone",
+          "search": true
+        },
+        {
+          "key": "email",
+          "label": "Email",
+          "type": "email"
+        },
+        {
+          "key": "branch",
+          "label": "Branch",
+          "type": "ref",
+          "module": "branches",
+          "filter": true,
+          "required": true,
+          "list": true
+        },
+        {
+          "key": "status",
+          "label": "Status",
+          "type": "select",
+          "required": true,
+          "list": true,
+          "filter": true,
+          "defaultValue": "received",
+          "options": [
+            {
+              "value": "booked",
+              "label": "Pickup booked"
+            },
+            {
+              "value": "picked-up",
+              "label": "Picked up"
+            },
+            {
+              "value": "received",
+              "label": "Received"
+            },
+            {
+              "value": "processing",
+              "label": "Processing"
+            },
+            {
+              "value": "ready",
+              "label": "Ready"
+            },
+            {
+              "value": "out",
+              "label": "Out for delivery"
+            },
+            {
+              "value": "delivered",
+              "label": "Delivered"
+            },
+            {
+              "value": "cancelled",
+              "label": "Cancelled"
+            }
+          ]
+        },
+        {
+          "key": "express",
+          "label": "Express",
+          "type": "boolean",
+          "list": true,
+          "filter": true
+        },
+        {
+          "key": "pieces",
+          "label": "Pieces",
+          "type": "number",
+          "list": true
+        },
+        {
+          "key": "weightKg",
+          "label": "Weight (kg)",
+          "type": "number"
+        },
+        {
+          "key": "dueAt",
+          "label": "Ready by",
+          "type": "datetime",
+          "list": true
+        },
+        {
+          "key": "subtotal",
+          "label": "Before discount",
+          "type": "currency",
+          "currency": "INR"
+        },
+        {
+          "key": "discount",
+          "label": "Discount",
+          "type": "currency",
+          "currency": "INR"
+        },
+        {
+          "key": "quotaValue",
+          "label": "Paid by package",
+          "type": "currency",
+          "currency": "INR"
+        },
+        {
+          "key": "total",
+          "label": "Total",
+          "type": "currency",
+          "currency": "INR",
+          "list": true
+        },
+        {
+          "key": "paid",
+          "label": "Paid",
+          "type": "currency",
+          "currency": "INR",
+          "list": true
+        },
+        {
+          "key": "due",
+          "label": "Still due",
+          "type": "currency",
+          "currency": "INR",
+          "list": true
+        },
+        {
+          "key": "payment",
+          "label": "Payment",
+          "type": "select",
+          "list": true,
+          "filter": true,
+          "defaultValue": "unpaid",
+          "options": [
+            {
+              "value": "unpaid",
+              "label": "Unpaid"
+            },
+            {
+              "value": "partly",
+              "label": "Partly paid"
+            },
+            {
+              "value": "paid",
+              "label": "Paid"
+            },
+            {
+              "value": "package",
+              "label": "Package"
+            }
+          ]
+        },
+        {
+          "key": "subscription",
+          "label": "Package used",
+          "type": "ref",
+          "module": "subscriptions",
+          "filter": true
+        },
+        {
+          "key": "pickupAt",
+          "label": "Pickup",
+          "type": "datetime"
+        },
+        {
+          "key": "deliveryAt",
+          "label": "Delivery",
+          "type": "datetime"
+        },
+        {
+          "key": "address",
+          "label": "Address",
+          "type": "longtext"
+        },
+        {
+          "key": "lat",
+          "label": "Latitude",
+          "type": "number"
+        },
+        {
+          "key": "lng",
+          "label": "Longitude",
+          "type": "number"
+        },
+        {
+          "key": "points",
+          "label": "Loyalty points earned",
+          "type": "number"
+        },
+        {
+          "key": "trackCode",
+          "label": "Tracking code",
+          "type": "text",
+          "help": "The customer opens the order with it, without an account."
+        },
+        {
+          "key": "notes",
+          "label": "Notes",
+          "type": "longtext"
+        }
+      ]
+    },
+    {
+      "id": "items",
+      "name": "Garments",
+      "singular": "Garment",
+      "description": "Every piece taken in, with its tag, where it is, who worked on it and what was found.",
+      "titleField": "tag",
+      "defaultSort": {
+        "field": "createdAt",
+        "dir": "desc"
+      },
+      "writes": "extension",
+      "boardField": "stage",
+      "unique": [
+        [
+          "tag"
+        ]
+      ],
+      "fields": [
+        {
+          "key": "tag",
+          "label": "Tag",
+          "type": "text",
+          "required": true,
+          "list": true,
+          "search": true
+        },
+        {
+          "key": "order",
+          "label": "Order",
+          "type": "ref",
+          "module": "orders",
+          "filter": true,
+          "required": true,
+          "list": true
+        },
+        {
+          "key": "garment",
+          "label": "Garment",
+          "type": "ref",
+          "module": "garments",
+          "filter": true,
+          "required": true,
+          "list": true
+        },
+        {
+          "key": "fabric",
+          "label": "Fabric",
+          "type": "ref",
+          "module": "fabrics",
+          "filter": true
+        },
+        {
+          "key": "service",
+          "label": "Service",
+          "type": "ref",
+          "module": "services",
+          "filter": true,
+          "required": true,
+          "list": true
+        },
+        {
+          "key": "color",
+          "label": "Colour",
+          "type": "text",
+          "search": true
+        },
+        {
+          "key": "brand",
+          "label": "Brand",
+          "type": "text",
+          "search": true
+        },
+        {
+          "key": "stage",
+          "label": "Stage",
+          "type": "select",
+          "required": true,
+          "list": true,
+          "filter": true,
+          "defaultValue": "received",
+          "options": [
+            {
+              "value": "received",
+              "label": "Received"
+            },
+            {
+              "value": "sorting",
+              "label": "Sorting"
+            },
+            {
+              "value": "stain",
+              "label": "Stain treatment"
+            },
+            {
+              "value": "washing",
+              "label": "Washing"
+            },
+            {
+              "value": "dry-cleaning",
+              "label": "Dry cleaning"
+            },
+            {
+              "value": "drying",
+              "label": "Drying"
+            },
+            {
+              "value": "ironing",
+              "label": "Ironing"
+            },
+            {
+              "value": "quality",
+              "label": "Quality check"
+            },
+            {
+              "value": "packing",
+              "label": "Packing"
+            },
+            {
+              "value": "ready",
+              "label": "Ready"
+            },
+            {
+              "value": "transfer",
+              "label": "In transfer"
+            },
+            {
+              "value": "out",
+              "label": "Out for delivery"
+            },
+            {
+              "value": "delivered",
+              "label": "Delivered"
+            },
+            {
+              "value": "rework",
+              "label": "Re-work"
+            },
+            {
+              "value": "hold",
+              "label": "On hold"
+            },
+            {
+              "value": "missing",
+              "label": "Missing"
+            }
+          ]
+        },
+        {
+          "key": "branch",
+          "label": "At branch",
+          "type": "ref",
+          "module": "branches",
+          "filter": true,
+          "list": true
+        },
+        {
+          "key": "batch",
+          "label": "Batch",
+          "type": "ref",
+          "module": "batches",
+          "filter": true
+        },
+        {
+          "key": "worker",
+          "label": "Last worked on by",
+          "type": "email",
+          "search": true
+        },
+        {
+          "key": "price",
+          "label": "Price",
+          "type": "currency",
+          "currency": "INR",
+          "list": true
+        },
+        {
+          "key": "weightKg",
+          "label": "Weight (kg)",
+          "type": "number"
+        },
+        {
+          "key": "remarks",
+          "label": "Taken in with",
+          "type": "multiselect",
+          "options": [
+            {
+              "value": "stain",
+              "label": "Stain"
+            },
+            {
+              "value": "tear",
+              "label": "Tear"
+            },
+            {
+              "value": "missing-button",
+              "label": "Button missing"
+            },
+            {
+              "value": "faded",
+              "label": "Faded"
+            },
+            {
+              "value": "shrunk",
+              "label": "Shrunk"
+            },
+            {
+              "value": "zip",
+              "label": "Zip broken"
+            },
+            {
+              "value": "pocket-item",
+              "label": "Something in a pocket"
+            }
+          ]
+        },
+        {
+          "key": "photo",
+          "label": "Photo",
+          "type": "file",
+          "accept": [
+            "image/png",
+            "image/jpeg",
+            "image/webp"
+          ],
+          "maxSizeMb": 8,
+          "multiple": true
+        },
+        {
+          "key": "express",
+          "label": "Express",
+          "type": "boolean",
+          "filter": true
+        }
+      ]
+    },
+    {
+      "id": "batches",
+      "name": "Batches",
+      "singular": "Batch",
+      "description": "Loads put through a machine together, and the packs made from them.",
+      "titleField": "number",
+      "defaultSort": {
+        "field": "createdAt",
+        "dir": "desc"
+      },
+      "writes": "extension",
+      "boardField": "status",
+      "unique": [
+        [
+          "number"
+        ]
+      ],
+      "fields": [
+        {
+          "key": "number",
+          "label": "Number",
+          "type": "text",
+          "required": true,
+          "list": true,
+          "search": true
+        },
+        {
+          "key": "kind",
+          "label": "Kind",
+          "type": "select",
+          "required": true,
+          "list": true,
+          "filter": true,
+          "defaultValue": "load",
+          "options": [
+            {
+              "value": "load",
+              "label": "Machine load"
+            },
+            {
+              "value": "pack",
+              "label": "Packing"
+            }
+          ]
+        },
+        {
+          "key": "machine",
+          "label": "Machine",
+          "type": "ref",
+          "module": "machines",
+          "filter": true,
+          "list": true
+        },
+        {
+          "key": "service",
+          "label": "Service",
+          "type": "ref",
+          "module": "services",
+          "filter": true,
+          "list": true
+        },
+        {
+          "key": "branch",
+          "label": "Branch",
+          "type": "ref",
+          "module": "branches",
+          "filter": true,
+          "list": true
+        },
+        {
+          "key": "stage",
+          "label": "Stage",
+          "type": "select",
+          "list": true,
+          "options": [
+            {
+              "value": "received",
+              "label": "Received"
+            },
+            {
+              "value": "sorting",
+              "label": "Sorting"
+            },
+            {
+              "value": "stain",
+              "label": "Stain treatment"
+            },
+            {
+              "value": "washing",
+              "label": "Washing"
+            },
+            {
+              "value": "dry-cleaning",
+              "label": "Dry cleaning"
+            },
+            {
+              "value": "drying",
+              "label": "Drying"
+            },
+            {
+              "value": "ironing",
+              "label": "Ironing"
+            },
+            {
+              "value": "quality",
+              "label": "Quality check"
+            },
+            {
+              "value": "packing",
+              "label": "Packing"
+            },
+            {
+              "value": "ready",
+              "label": "Ready"
+            },
+            {
+              "value": "transfer",
+              "label": "In transfer"
+            },
+            {
+              "value": "out",
+              "label": "Out for delivery"
+            },
+            {
+              "value": "delivered",
+              "label": "Delivered"
+            },
+            {
+              "value": "rework",
+              "label": "Re-work"
+            },
+            {
+              "value": "hold",
+              "label": "On hold"
+            },
+            {
+              "value": "missing",
+              "label": "Missing"
+            }
+          ]
+        },
+        {
+          "key": "pieces",
+          "label": "Pieces",
+          "type": "number",
+          "list": true
+        },
+        {
+          "key": "weightKg",
+          "label": "Weight (kg)",
+          "type": "number",
+          "list": true
+        },
+        {
+          "key": "status",
+          "label": "Status",
+          "type": "select",
+          "required": true,
+          "list": true,
+          "filter": true,
+          "defaultValue": "open",
+          "options": [
+            {
+              "value": "open",
+              "label": "Filling"
+            },
+            {
+              "value": "running",
+              "label": "Running"
+            },
+            {
+              "value": "done",
+              "label": "Done"
+            },
+            {
+              "value": "cancelled",
+              "label": "Cancelled"
+            }
+          ]
+        },
+        {
+          "key": "startedAt",
+          "label": "Started",
+          "type": "datetime",
+          "list": true
+        },
+        {
+          "key": "endedAt",
+          "label": "Ended",
+          "type": "datetime"
+        },
+        {
+          "key": "worker",
+          "label": "Run by",
+          "type": "email"
+        },
+        {
+          "key": "program",
+          "label": "Programme",
+          "type": "text"
+        }
+      ]
+    },
+    {
+      "id": "machines",
+      "name": "Machines",
+      "singular": "Machine",
+      "description": "Washers, dryers, presses and dry-cleaning machines with their capacity and service plan.",
+      "titleField": "name",
+      "defaultSort": {
+        "field": "name",
+        "dir": "asc"
+      },
+      "fields": [
+        {
+          "key": "name",
+          "label": "Name",
+          "type": "text",
+          "required": true,
+          "list": true,
+          "search": true
+        },
+        {
+          "key": "kind",
+          "label": "Kind",
+          "type": "select",
+          "required": true,
+          "list": true,
+          "filter": true,
+          "options": [
+            {
+              "value": "washer",
+              "label": "Washer"
+            },
+            {
+              "value": "dryer",
+              "label": "Dryer"
+            },
+            {
+              "value": "dry-clean",
+              "label": "Dry-cleaning machine"
+            },
+            {
+              "value": "press",
+              "label": "Press / iron table"
+            },
+            {
+              "value": "steamer",
+              "label": "Steamer"
+            },
+            {
+              "value": "folder",
+              "label": "Folder"
+            }
+          ]
+        },
+        {
+          "key": "branch",
+          "label": "Branch",
+          "type": "ref",
+          "module": "branches",
+          "filter": true,
+          "required": true,
+          "list": true
+        },
+        {
+          "key": "capacityKg",
+          "label": "Capacity (kg)",
+          "type": "number",
+          "list": true,
+          "help": "For washers, dryers and dry-cleaning machines."
+        },
+        {
+          "key": "piecesPerHour",
+          "label": "Pieces an hour",
+          "type": "number",
+          "help": "For presses and steamers."
+        },
+        {
+          "key": "cycleMinutes",
+          "label": "Cycle (minutes)",
+          "type": "number"
+        },
+        {
+          "key": "status",
+          "label": "Status",
+          "type": "select",
+          "required": true,
+          "list": true,
+          "filter": true,
+          "defaultValue": "ready",
+          "options": [
+            {
+              "value": "ready",
+              "label": "Ready"
+            },
+            {
+              "value": "running",
+              "label": "Running"
+            },
+            {
+              "value": "down",
+              "label": "Broken down"
+            },
+            {
+              "value": "service",
+              "label": "In service"
+            }
+          ]
+        },
+        {
+          "key": "cycles",
+          "label": "Cycles run",
+          "type": "number",
+          "list": true
+        },
+        {
+          "key": "serviceEvery",
+          "label": "Service every (cycles)",
+          "type": "number",
+          "defaultValue": 500
+        },
+        {
+          "key": "lastService",
+          "label": "Last service",
+          "type": "date"
+        },
+        {
+          "key": "nextService",
+          "label": "Next service",
+          "type": "date",
+          "list": true
+        },
+        {
+          "key": "serial",
+          "label": "Serial number",
+          "type": "text",
+          "search": true
+        }
+      ]
+    },
+    {
+      "id": "maintenance",
+      "name": "Maintenance",
+      "singular": "Job",
+      "description": "Planned services and repairs of machines, with their cost.",
+      "titleField": "title",
+      "defaultSort": {
+        "field": "createdAt",
+        "dir": "desc"
+      },
+      "boardField": "status",
+      "fields": [
+        {
+          "key": "title",
+          "label": "Title",
+          "type": "text",
+          "required": true,
+          "list": true,
+          "search": true
+        },
+        {
+          "key": "machine",
+          "label": "Machine",
+          "type": "ref",
+          "module": "machines",
+          "filter": true,
+          "required": true,
+          "list": true
+        },
+        {
+          "key": "kind",
+          "label": "Kind",
+          "type": "select",
+          "required": true,
+          "list": true,
+          "filter": true,
+          "defaultValue": "service",
+          "options": [
+            {
+              "value": "service",
+              "label": "Planned service"
+            },
+            {
+              "value": "repair",
+              "label": "Repair"
+            },
+            {
+              "value": "inspection",
+              "label": "Inspection"
+            }
+          ]
+        },
+        {
+          "key": "status",
+          "label": "Status",
+          "type": "select",
+          "required": true,
+          "list": true,
+          "filter": true,
+          "defaultValue": "planned",
+          "options": [
+            {
+              "value": "planned",
+              "label": "Planned"
+            },
+            {
+              "value": "in-progress",
+              "label": "In progress"
+            },
+            {
+              "value": "done",
+              "label": "Done"
+            }
+          ]
+        },
+        {
+          "key": "due",
+          "label": "Due",
+          "type": "date",
+          "list": true
+        },
+        {
+          "key": "doneOn",
+          "label": "Done on",
+          "type": "date"
+        },
+        {
+          "key": "cost",
+          "label": "Cost",
+          "type": "currency",
+          "currency": "INR",
+          "list": true
+        },
+        {
+          "key": "vendor",
+          "label": "Done by",
+          "type": "text"
+        },
+        {
+          "key": "notes",
+          "label": "Notes",
+          "type": "longtext"
+        }
+      ]
+    },
+    {
+      "id": "consumables",
+      "name": "Consumables",
+      "singular": "Consumable",
+      "description": "Detergent, softener, solvent, hangers, covers and tags, with stock and how much each load uses.",
+      "titleField": "name",
+      "defaultSort": {
+        "field": "name",
+        "dir": "asc"
+      },
+      "unique": [
+        [
+          "name",
+          "branch"
+        ]
+      ],
+      "fields": [
+        {
+          "key": "name",
+          "label": "Name",
+          "type": "text",
+          "required": true,
+          "list": true,
+          "search": true
+        },
+        {
+          "key": "kind",
+          "label": "Kind",
+          "type": "select",
+          "list": true,
+          "filter": true,
+          "options": [
+            {
+              "value": "chemical",
+              "label": "Chemical"
+            },
+            {
+              "value": "packing",
+              "label": "Packing"
+            },
+            {
+              "value": "tag",
+              "label": "Tags and labels"
+            },
+            {
+              "value": "other",
+              "label": "Other"
+            }
+          ]
+        },
+        {
+          "key": "unit",
+          "label": "Unit",
+          "type": "select",
+          "required": true,
+          "list": true,
+          "options": [
+            {
+              "value": "l",
+              "label": "Litres"
+            },
+            {
+              "value": "ml",
+              "label": "Millilitres"
+            },
+            {
+              "value": "kg",
+              "label": "Kilos"
+            },
+            {
+              "value": "g",
+              "label": "Grams"
+            },
+            {
+              "value": "pcs",
+              "label": "Pieces"
+            }
+          ]
+        },
+        {
+          "key": "branch",
+          "label": "Branch",
+          "type": "ref",
+          "module": "branches",
+          "filter": true,
+          "required": true,
+          "list": true
+        },
+        {
+          "key": "stock",
+          "label": "In stock",
+          "type": "number",
+          "list": true
+        },
+        {
+          "key": "reorderAt",
+          "label": "Reorder at",
+          "type": "number",
+          "list": true
+        },
+        {
+          "key": "perKg",
+          "label": "Used per kg washed",
+          "type": "number",
+          "help": "Taken from stock when a machine load ends."
+        },
+        {
+          "key": "perPiece",
+          "label": "Used per piece packed",
+          "type": "number",
+          "help": "Taken from stock when a pack is closed."
+        },
+        {
+          "key": "forService",
+          "label": "Only for service",
+          "type": "select",
+          "optionList": "service-codes"
+        },
+        {
+          "key": "unitCost",
+          "label": "Cost per unit",
+          "type": "currency",
+          "currency": "INR"
+        },
+        {
+          "key": "supplier",
+          "label": "Supplier",
+          "type": "text"
+        }
+      ]
+    },
+    {
+      "id": "staff",
+      "name": "Workers and riders",
+      "singular": "Person",
+      "description": "The people who process garments and the riders who pick up and deliver, with their piece rates.",
+      "titleField": "name",
+      "defaultSort": {
+        "field": "name",
+        "dir": "asc"
+      },
+      "unique": [
+        [
+          "email"
+        ]
+      ],
+      "fields": [
+        {
+          "key": "name",
+          "label": "Name",
+          "type": "text",
+          "required": true,
+          "list": true,
+          "search": true
+        },
+        {
+          "key": "email",
+          "label": "Email",
+          "type": "email",
+          "required": true,
+          "list": true,
+          "search": true,
+          "help": "Their DashApp sign-in, used by the worker and rider apps."
+        },
+        {
+          "key": "phone",
+          "label": "Phone",
+          "type": "phone",
+          "list": true
+        },
+        {
+          "key": "role",
+          "label": "Role",
+          "type": "select",
+          "required": true,
+          "list": true,
+          "filter": true,
+          "defaultValue": "worker",
+          "options": [
+            {
+              "value": "worker",
+              "label": "Worker"
+            },
+            {
+              "value": "rider",
+              "label": "Rider"
+            },
+            {
+              "value": "supervisor",
+              "label": "Supervisor"
+            },
+            {
+              "value": "counter",
+              "label": "Counter staff"
+            }
+          ]
+        },
+        {
+          "key": "branch",
+          "label": "Branch",
+          "type": "ref",
+          "module": "branches",
+          "filter": true,
+          "list": true
+        },
+        {
+          "key": "skills",
+          "label": "Stages they do",
+          "type": "multiselect",
+          "options": [
+            {
+              "value": "sorting",
+              "label": "Sorting"
+            },
+            {
+              "value": "stain",
+              "label": "Stain treatment"
+            },
+            {
+              "value": "washing",
+              "label": "Washing"
+            },
+            {
+              "value": "dry-cleaning",
+              "label": "Dry cleaning"
+            },
+            {
+              "value": "drying",
+              "label": "Drying"
+            },
+            {
+              "value": "ironing",
+              "label": "Ironing"
+            },
+            {
+              "value": "quality",
+              "label": "Quality check"
+            },
+            {
+              "value": "packing",
+              "label": "Packing"
+            }
+          ]
+        },
+        {
+          "key": "vehicle",
+          "label": "Vehicle",
+          "type": "select",
+          "options": [
+            {
+              "value": "bike",
+              "label": "Bike"
+            },
+            {
+              "value": "scooter",
+              "label": "Scooter"
+            },
+            {
+              "value": "cycle",
+              "label": "Cycle"
+            },
+            {
+              "value": "van",
+              "label": "Van"
+            }
+          ]
+        },
+        {
+          "key": "active",
+          "label": "Working",
+          "type": "boolean",
+          "list": true,
+          "filter": true,
+          "defaultValue": true
+        },
+        {
+          "key": "onDuty",
+          "label": "On duty now",
+          "type": "boolean",
+          "filter": true
+        },
+        {
+          "key": "lat",
+          "label": "Last latitude",
+          "type": "number"
+        },
+        {
+          "key": "lng",
+          "label": "Last longitude",
+          "type": "number"
+        }
+      ]
+    },
+    {
+      "id": "wages",
+      "name": "Piece wages",
+      "singular": "Wage sheet",
+      "description": "Pieces each person finished in a period and what they earned for them.",
+      "titleField": "label",
+      "defaultSort": {
+        "field": "createdAt",
+        "dir": "desc"
+      },
+      "writes": "extension",
+      "fields": [
+        {
+          "key": "label",
+          "label": "Label",
+          "type": "text",
+          "required": true,
+          "list": true,
+          "search": true
+        },
+        {
+          "key": "person",
+          "label": "Person",
+          "type": "email",
+          "required": true,
+          "list": true,
+          "search": true
+        },
+        {
+          "key": "name",
+          "label": "Name",
+          "type": "text",
+          "search": true
+        },
+        {
+          "key": "from",
+          "label": "From",
+          "type": "date",
+          "required": true,
+          "list": true
+        },
+        {
+          "key": "until",
+          "label": "Until",
+          "type": "date",
+          "required": true,
+          "list": true
+        },
+        {
+          "key": "pieces",
+          "label": "Pieces",
+          "type": "number",
+          "list": true
+        },
+        {
+          "key": "reworks",
+          "label": "Sent back",
+          "type": "number",
+          "list": true
+        },
+        {
+          "key": "stops",
+          "label": "Pickups and deliveries",
+          "type": "number"
+        },
+        {
+          "key": "amount",
+          "label": "Earned",
+          "type": "currency",
+          "currency": "INR",
+          "list": true
+        },
+        {
+          "key": "deductions",
+          "label": "Deducted for damage",
+          "type": "currency",
+          "currency": "INR"
+        },
+        {
+          "key": "net",
+          "label": "To pay",
+          "type": "currency",
+          "currency": "INR",
+          "list": true
+        },
+        {
+          "key": "breakdown",
+          "label": "Breakdown",
+          "type": "longtext"
+        },
+        {
+          "key": "status",
+          "label": "Status",
+          "type": "select",
+          "required": true,
+          "list": true,
+          "filter": true,
+          "defaultValue": "draft",
+          "options": [
+            {
+              "value": "draft",
+              "label": "Draft"
+            },
+            {
+              "value": "approved",
+              "label": "Approved"
+            },
+            {
+              "value": "paid",
+              "label": "Paid"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "issues",
+      "name": "Quality and claims",
+      "singular": "Issue",
+      "description": "Damaged, missing or badly finished pieces: what happened, who answers for it and what the customer gets.",
+      "titleField": "title",
+      "defaultSort": {
+        "field": "createdAt",
+        "dir": "desc"
+      },
+      "writes": "extension",
+      "boardField": "status",
+      "fields": [
+        {
+          "key": "title",
+          "label": "Title",
+          "type": "text",
+          "required": true,
+          "list": true,
+          "search": true
+        },
+        {
+          "key": "item",
+          "label": "Garment",
+          "type": "ref",
+          "module": "items",
+          "filter": true,
+          "required": true,
+          "list": true
+        },
+        {
+          "key": "order",
+          "label": "Order",
+          "type": "ref",
+          "module": "orders",
+          "filter": true,
+          "list": true
+        },
+        {
+          "key": "kind",
+          "label": "Kind",
+          "type": "select",
+          "required": true,
+          "list": true,
+          "filter": true,
+          "options": [
+            {
+              "value": "damaged",
+              "label": "Damaged"
+            },
+            {
+              "value": "missing",
+              "label": "Missing"
+            },
+            {
+              "value": "stain-left",
+              "label": "Stain not removed"
+            },
+            {
+              "value": "shrunk",
+              "label": "Shrunk"
+            },
+            {
+              "value": "colour-run",
+              "label": "Colour ran"
+            },
+            {
+              "value": "poor-finish",
+              "label": "Poor finish"
+            },
+            {
+              "value": "wrong-item",
+              "label": "Wrong piece returned"
+            }
+          ]
+        },
+        {
+          "key": "stage",
+          "label": "Found at",
+          "type": "select",
+          "list": true,
+          "options": [
+            {
+              "value": "received",
+              "label": "Received"
+            },
+            {
+              "value": "sorting",
+              "label": "Sorting"
+            },
+            {
+              "value": "stain",
+              "label": "Stain treatment"
+            },
+            {
+              "value": "washing",
+              "label": "Washing"
+            },
+            {
+              "value": "dry-cleaning",
+              "label": "Dry cleaning"
+            },
+            {
+              "value": "drying",
+              "label": "Drying"
+            },
+            {
+              "value": "ironing",
+              "label": "Ironing"
+            },
+            {
+              "value": "quality",
+              "label": "Quality check"
+            },
+            {
+              "value": "packing",
+              "label": "Packing"
+            },
+            {
+              "value": "ready",
+              "label": "Ready"
+            },
+            {
+              "value": "transfer",
+              "label": "In transfer"
+            },
+            {
+              "value": "out",
+              "label": "Out for delivery"
+            },
+            {
+              "value": "delivered",
+              "label": "Delivered"
+            },
+            {
+              "value": "rework",
+              "label": "Re-work"
+            },
+            {
+              "value": "hold",
+              "label": "On hold"
+            },
+            {
+              "value": "missing",
+              "label": "Missing"
+            }
+          ]
+        },
+        {
+          "key": "severity",
+          "label": "Severity",
+          "type": "select",
+          "list": true,
+          "filter": true,
+          "defaultValue": "minor",
+          "options": [
+            {
+              "value": "minor",
+              "label": "Minor"
+            },
+            {
+              "value": "major",
+              "label": "Major"
+            },
+            {
+              "value": "total",
+              "label": "Lost or ruined"
+            }
+          ]
+        },
+        {
+          "key": "status",
+          "label": "Status",
+          "type": "select",
+          "required": true,
+          "list": true,
+          "filter": true,
+          "defaultValue": "open",
+          "options": [
+            {
+              "value": "open",
+              "label": "Open"
+            },
+            {
+              "value": "rework",
+              "label": "Sent back for re-work"
+            },
+            {
+              "value": "claim",
+              "label": "Customer claim"
+            },
+            {
+              "value": "settled",
+              "label": "Settled"
+            },
+            {
+              "value": "found",
+              "label": "Found"
+            },
+            {
+              "value": "closed",
+              "label": "Closed"
+            }
+          ]
+        },
+        {
+          "key": "worker",
+          "label": "Responsible",
+          "type": "email",
+          "search": true
+        },
+        {
+          "key": "compensation",
+          "label": "Paid to customer",
+          "type": "currency",
+          "currency": "INR"
+        },
+        {
+          "key": "deduction",
+          "label": "Deducted from wages",
+          "type": "currency",
+          "currency": "INR"
+        },
+        {
+          "key": "photo",
+          "label": "Photos",
+          "type": "file",
+          "accept": [
+            "image/png",
+            "image/jpeg",
+            "image/webp"
+          ],
+          "maxSizeMb": 8,
+          "multiple": true
+        },
+        {
+          "key": "notes",
+          "label": "Notes",
+          "type": "longtext"
+        }
+      ]
+    },
+    {
+      "id": "trips",
+      "name": "Pickups and deliveries",
+      "singular": "Trip",
+      "description": "Rider runs: the stops in the best order, distance and what happened at each.",
+      "titleField": "label",
+      "defaultSort": {
+        "field": "createdAt",
+        "dir": "desc"
+      },
+      "writes": "extension",
+      "boardField": "status",
+      "fields": [
+        {
+          "key": "label",
+          "label": "Label",
+          "type": "text",
+          "required": true,
+          "list": true,
+          "search": true
+        },
+        {
+          "key": "rider",
+          "label": "Rider",
+          "type": "email",
+          "list": true,
+          "search": true
+        },
+        {
+          "key": "branch",
+          "label": "From branch",
+          "type": "ref",
+          "module": "branches",
+          "filter": true,
+          "required": true,
+          "list": true
+        },
+        {
+          "key": "date",
+          "label": "Date",
+          "type": "date",
+          "required": true,
+          "list": true
+        },
+        {
+          "key": "status",
+          "label": "Status",
+          "type": "select",
+          "required": true,
+          "list": true,
+          "filter": true,
+          "defaultValue": "planned",
+          "options": [
+            {
+              "value": "planned",
+              "label": "Planned"
+            },
+            {
+              "value": "started",
+              "label": "On the road"
+            },
+            {
+              "value": "done",
+              "label": "Done"
+            },
+            {
+              "value": "cancelled",
+              "label": "Cancelled"
+            }
+          ]
+        },
+        {
+          "key": "stops",
+          "label": "Stops",
+          "type": "number",
+          "list": true
+        },
+        {
+          "key": "doneStops",
+          "label": "Stops done",
+          "type": "number",
+          "list": true
+        },
+        {
+          "key": "km",
+          "label": "Distance (km)",
+          "type": "number",
+          "list": true
+        },
+        {
+          "key": "minutes",
+          "label": "Driving minutes",
+          "type": "number"
+        },
+        {
+          "key": "route",
+          "label": "Route",
+          "type": "longtext"
+        }
+      ]
+    },
+    {
+      "id": "transfers",
+      "name": "Branch transfers",
+      "singular": "Transfer",
+      "description": "Garments sent between stores and plants, counted out and counted in.",
+      "titleField": "number",
+      "defaultSort": {
+        "field": "createdAt",
+        "dir": "desc"
+      },
+      "writes": "extension",
+      "boardField": "status",
+      "unique": [
+        [
+          "number"
+        ]
+      ],
+      "fields": [
+        {
+          "key": "number",
+          "label": "Number",
+          "type": "text",
+          "required": true,
+          "list": true,
+          "search": true
+        },
+        {
+          "key": "from",
+          "label": "From",
+          "type": "ref",
+          "module": "branches",
+          "filter": true,
+          "required": true,
+          "list": true
+        },
+        {
+          "key": "to",
+          "label": "To",
+          "type": "ref",
+          "module": "branches",
+          "filter": true,
+          "required": true,
+          "list": true
+        },
+        {
+          "key": "status",
+          "label": "Status",
+          "type": "select",
+          "required": true,
+          "list": true,
+          "filter": true,
+          "defaultValue": "packing",
+          "options": [
+            {
+              "value": "packing",
+              "label": "Packing"
+            },
+            {
+              "value": "sent",
+              "label": "On the way"
+            },
+            {
+              "value": "received",
+              "label": "Received"
+            },
+            {
+              "value": "short",
+              "label": "Received with pieces short"
+            }
+          ]
+        },
+        {
+          "key": "pieces",
+          "label": "Pieces sent",
+          "type": "number",
+          "list": true
+        },
+        {
+          "key": "received",
+          "label": "Pieces received",
+          "type": "number",
+          "list": true
+        },
+        {
+          "key": "missing",
+          "label": "Missing tags",
+          "type": "longtext"
+        },
+        {
+          "key": "sentAt",
+          "label": "Sent",
+          "type": "datetime",
+          "list": true
+        },
+        {
+          "key": "receivedAt",
+          "label": "Received",
+          "type": "datetime"
+        },
+        {
+          "key": "driver",
+          "label": "Taken by",
+          "type": "email"
+        }
+      ]
+    },
+    {
+      "id": "notices",
+      "name": "Messages",
+      "singular": "Message",
+      "description": "WhatsApp, SMS and email updates this portal asks Communications to send.",
+      "titleField": "subject",
+      "defaultSort": {
+        "field": "createdAt",
+        "dir": "desc"
+      },
+      "writes": "extension",
+      "fields": [
+        {
+          "key": "subject",
+          "label": "Subject",
+          "type": "text",
+          "required": true,
+          "list": true,
+          "search": true
+        },
+        {
+          "key": "email",
+          "label": "Email",
+          "type": "email",
+          "list": true,
+          "search": true
+        },
+        {
+          "key": "phone",
+          "label": "Phone",
+          "type": "phone",
+          "list": true,
+          "search": true
+        },
+        {
+          "key": "channel",
+          "label": "Channel",
+          "type": "select",
+          "required": true,
+          "list": true,
+          "filter": true,
+          "defaultValue": "whatsapp",
+          "options": [
+            {
+              "value": "whatsapp",
+              "label": "WhatsApp"
+            },
+            {
+              "value": "sms",
+              "label": "SMS"
+            },
+            {
+              "value": "email",
+              "label": "Email"
+            }
+          ]
+        },
+        {
+          "key": "kind",
+          "label": "About",
+          "type": "select",
+          "list": true,
+          "filter": true,
+          "options": [
+            {
+              "value": "code",
+              "label": "Sign-in code"
+            },
+            {
+              "value": "booked",
+              "label": "Pickup booked"
+            },
+            {
+              "value": "received",
+              "label": "Received"
+            },
+            {
+              "value": "ready",
+              "label": "Ready"
+            },
+            {
+              "value": "out",
+              "label": "Out for delivery"
+            },
+            {
+              "value": "delivered",
+              "label": "Delivered"
+            },
+            {
+              "value": "issue",
+              "label": "Problem with a piece"
+            },
+            {
+              "value": "quota",
+              "label": "Package"
+            },
+            {
+              "value": "rider",
+              "label": "For a rider"
+            },
+            {
+              "value": "team",
+              "label": "For the team"
+            }
+          ]
+        },
+        {
+          "key": "order",
+          "label": "Order",
+          "type": "ref",
+          "module": "orders",
+          "filter": true
+        },
+        {
+          "key": "body",
+          "label": "Message",
+          "type": "longtext",
+          "maxLength": 20000,
+          "private": true
+        },
+        {
+          "key": "status",
+          "label": "Status",
+          "type": "select",
+          "required": true,
+          "list": true,
+          "filter": true,
+          "defaultValue": "queued",
+          "options": [
+            {
+              "value": "queued",
+              "label": "Queued"
+            },
+            {
+              "value": "sent",
+              "label": "Sent"
+            },
+            {
+              "value": "failed",
+              "label": "Failed"
+            }
+          ]
+        },
+        {
+          "key": "sentAt",
+          "label": "Sent at",
+          "type": "datetime",
+          "list": true
+        },
+        {
+          "key": "error",
+          "label": "Error",
+          "type": "text"
+        }
+      ]
+    }
+  ],
+  "optionLists": [
+    {
+      "id": "garment-categories",
+      "name": "Garment categories",
+      "description": "How the garment catalogue is grouped at the counter.",
+      "options": [
+        {
+          "value": "men",
+          "label": "Men"
+        },
+        {
+          "value": "women",
+          "label": "Women"
+        },
+        {
+          "value": "kids",
+          "label": "Kids"
+        },
+        {
+          "value": "household",
+          "label": "Household"
+        },
+        {
+          "value": "ethnic",
+          "label": "Ethnic wear"
+        },
+        {
+          "value": "woollens",
+          "label": "Woollens"
+        },
+        {
+          "value": "footwear",
+          "label": "Shoes and bags"
+        },
+        {
+          "value": "business",
+          "label": "Business linen"
+        }
+      ]
+    },
+    {
+      "id": "service-codes",
+      "name": "Service codes",
+      "description": "The services packages and consumables can name. Keep them equal to the codes of your services.",
+      "options": [
+        {
+          "value": "w",
+          "label": "Wash"
+        },
+        {
+          "value": "i",
+          "label": "Iron"
+        },
+        {
+          "value": "wi",
+          "label": "Wash and iron"
+        },
+        {
+          "value": "dc",
+          "label": "Dry clean"
+        },
+        {
+          "value": "sp",
+          "label": "Steam press"
+        },
+        {
+          "value": "wf",
+          "label": "Wash and fold"
+        }
+      ]
+    }
+  ],
+  "kpis": [
+    {
+      "id": "in-process",
+      "label": "Pieces in process",
+      "module": "items",
+      "kind": "count",
+      "where": [
+        {
+          "field": "stage",
+          "op": "nin",
+          "value": [
+            "ready",
+            "delivered",
+            "missing"
+          ]
+        }
+      ],
+      "format": "number",
+      "hint": "Taken in and not ready yet",
+      "featured": true
+    },
+    {
+      "id": "ready",
+      "label": "Ready to hand back",
+      "module": "items",
+      "kind": "count",
+      "where": [
+        {
+          "field": "stage",
+          "op": "eq",
+          "value": "ready"
+        }
+      ],
+      "format": "number",
+      "hint": "Waiting at the store or for a rider",
+      "featured": true
+    },
+    {
+      "id": "open-orders",
+      "label": "Open orders",
+      "module": "orders",
+      "kind": "count",
+      "where": [
+        {
+          "field": "status",
+          "op": "nin",
+          "value": [
+            "delivered",
+            "cancelled"
+          ]
+        }
+      ],
+      "format": "number",
+      "hint": "Not delivered yet",
+      "featured": true
+    },
+    {
+      "id": "due",
+      "label": "Money still due",
+      "module": "orders",
+      "kind": "sum",
+      "field": "due",
+      "format": "currency",
+      "hint": "On orders not cancelled",
+      "where": [
+        {
+          "field": "status",
+          "op": "ne",
+          "value": "cancelled"
+        }
+      ],
+      "featured": true
+    },
+    {
+      "id": "issues-open",
+      "label": "Open quality issues",
+      "module": "issues",
+      "kind": "count",
+      "where": [
+        {
+          "field": "status",
+          "op": "in",
+          "value": [
+            "open",
+            "rework",
+            "claim"
+          ]
+        }
+      ],
+      "format": "number",
+      "hint": "Damaged, missing or to re-do"
+    },
+    {
+      "id": "machines-down",
+      "label": "Machines down",
+      "module": "machines",
+      "kind": "count",
+      "where": [
+        {
+          "field": "status",
+          "op": "in",
+          "value": [
+            "down",
+            "service"
+          ]
+        }
+      ],
+      "format": "number",
+      "hint": "Broken down or in service"
+    },
+    {
+      "id": "subscribers",
+      "label": "Active packages",
+      "module": "subscriptions",
+      "kind": "count",
+      "where": [
+        {
+          "field": "status",
+          "op": "eq",
+          "value": "active"
+        }
+      ],
+      "format": "number",
+      "hint": "Customers on a monthly package"
+    },
+    {
+      "id": "rework-rate",
+      "label": "Re-work rate",
+      "module": "items",
+      "kind": "ratio",
+      "where": [
+        {
+          "field": "stage",
+          "op": "eq",
+          "value": "rework"
+        }
+      ],
+      "of": [],
+      "format": "percent",
+      "hint": "Pieces sent back by quality check"
+    }
+  ],
+  "widgets": [
+    {
+      "id": "orders-per-day",
+      "title": "Orders per day",
+      "module": "orders",
+      "kind": "trend",
+      "field": "createdAt",
+      "chart": "line",
+      "description": "New orders of the last 30 days.",
+      "featured": true
+    },
+    {
+      "id": "items-by-stage",
+      "title": "Pieces by stage",
+      "module": "items",
+      "kind": "group",
+      "field": "stage",
+      "chart": "bar",
+      "description": "Where every piece is now.",
+      "featured": true
+    },
+    {
+      "id": "revenue-by-branch",
+      "title": "Sales by branch",
+      "module": "orders",
+      "kind": "group",
+      "field": "branch",
+      "sumField": "total",
+      "chart": "bar",
+      "description": "Order totals per branch."
+    },
+    {
+      "id": "issues-by-kind",
+      "title": "Issues by kind",
+      "module": "issues",
+      "kind": "group",
+      "field": "kind",
+      "chart": "doughnut",
+      "description": "What goes wrong most."
+    }
+  ],
+  "sections": [
+    {
+      "id": "overview",
+      "label": "Overview",
+      "kind": "overview"
+    },
+    {
+      "id": "counter",
+      "label": "Counter",
+      "kind": "custom",
+      "group": "Orders",
+      "module": "orders",
+      "paths": [
+        "laundry"
+      ]
+    },
+    {
+      "id": "orders",
+      "label": "Orders",
+      "kind": "custom",
+      "group": "Orders",
+      "module": "orders",
+      "paths": [
+        "laundry"
+      ]
+    },
+    {
+      "id": "production",
+      "label": "Production",
+      "kind": "custom",
+      "group": "Plant",
+      "module": "items",
+      "paths": [
+        "laundry"
+      ]
+    },
+    {
+      "id": "scan",
+      "label": "Scan station",
+      "kind": "custom",
+      "group": "Plant",
+      "module": "items",
+      "paths": [
+        "laundry"
+      ]
+    },
+    {
+      "id": "batches",
+      "label": "Batches",
+      "kind": "custom",
+      "group": "Plant",
+      "module": "batches",
+      "paths": [
+        "laundry"
+      ]
+    },
+    {
+      "id": "quality",
+      "label": "Quality and claims",
+      "kind": "custom",
+      "group": "Plant",
+      "module": "issues",
+      "paths": [
+        "laundry"
+      ]
+    },
+    {
+      "id": "machines",
+      "label": "Machines and load",
+      "kind": "custom",
+      "group": "Plant",
+      "module": "machines",
+      "paths": [
+        "laundry"
+      ]
+    },
+    {
+      "id": "maintenance",
+      "label": "Maintenance",
+      "kind": "module",
+      "module": "maintenance",
+      "group": "Plant"
+    },
+    {
+      "id": "stock",
+      "label": "Consumables",
+      "kind": "custom",
+      "group": "Plant",
+      "module": "consumables",
+      "paths": [
+        "laundry"
+      ]
+    },
+    {
+      "id": "dispatch",
+      "label": "Pickups and deliveries",
+      "kind": "custom",
+      "group": "Delivery",
+      "module": "trips",
+      "paths": [
+        "laundry"
+      ]
+    },
+    {
+      "id": "transfers",
+      "label": "Branch transfers",
+      "kind": "custom",
+      "group": "Delivery",
+      "module": "transfers",
+      "paths": [
+        "laundry"
+      ]
+    },
+    {
+      "id": "customers",
+      "label": "Customers",
+      "kind": "module",
+      "module": "customers",
+      "group": "Customers"
+    },
+    {
+      "id": "subscriptions",
+      "label": "Packages",
+      "kind": "custom",
+      "group": "Customers",
+      "module": "subscriptions",
+      "paths": [
+        "laundry"
+      ]
+    },
+    {
+      "id": "plans",
+      "label": "Package plans",
+      "kind": "module",
+      "module": "plans",
+      "group": "Customers"
+    },
+    {
+      "id": "notices",
+      "label": "Messages",
+      "kind": "module",
+      "module": "notices",
+      "group": "Customers"
+    },
+    {
+      "id": "wages",
+      "label": "Piece wages",
+      "kind": "custom",
+      "group": "People",
+      "module": "wages",
+      "paths": [
+        "laundry"
+      ]
+    },
+    {
+      "id": "staff",
+      "label": "Workers and riders",
+      "kind": "module",
+      "module": "staff",
+      "group": "People"
+    },
+    {
+      "id": "garments",
+      "label": "Garment catalogue",
+      "kind": "module",
+      "module": "garments",
+      "group": "Setup"
+    },
+    {
+      "id": "fabrics",
+      "label": "Fabrics",
+      "kind": "module",
+      "module": "fabrics",
+      "group": "Setup"
+    },
+    {
+      "id": "services",
+      "label": "Services",
+      "kind": "module",
+      "module": "services",
+      "group": "Setup"
+    },
+    {
+      "id": "rates",
+      "label": "Rates",
+      "kind": "module",
+      "module": "rates",
+      "group": "Setup"
+    },
+    {
+      "id": "branches",
+      "label": "Branches",
+      "kind": "module",
+      "module": "branches",
+      "group": "Setup"
+    },
+    {
+      "id": "settings",
+      "label": "Rules and wages",
+      "kind": "custom",
+      "group": "Setup",
+      "paths": [
+        "laundry"
+      ]
+    },
+    {
+      "id": "lists",
+      "label": "Lists",
+      "kind": "lists",
+      "group": "Setup"
+    }
+  ],
+  "reactions": [
+    {
+      "on": "hr.employees.created",
+      "when": [
+        {
+          "field": "status",
+          "op": "in",
+          "value": [
+            "onboarding",
+            "active"
+          ]
+        }
+      ],
+      "action": "create",
+      "module": "staff",
+      "set": {
+        "name": "$title",
+        "email": "$values.email",
+        "phone": "$values.phone",
+        "role": "worker",
+        "active": true
+      }
+    },
+    {
+      "on": "hr.employees.updated",
+      "when": [
+        {
+          "field": "status",
+          "op": "eq",
+          "value": "exited"
+        }
+      ],
+      "action": "update",
+      "module": "staff",
+      "set": {
+        "active": false,
+        "onDuty": false
+      }
+    },
+    {
+      "on": "communications.messages.updated",
+      "when": [
+        {
+          "field": "status",
+          "op": "in",
+          "value": [
+            "sent",
+            "failed"
+          ]
+        }
+      ],
+      "action": "update",
+      "module": "notices",
+      "set": {
+        "status": "$values.status",
+        "sentAt": "$values.sentAt",
+        "error": "$values.error"
+      }
+    },
+    {
+      "on": "finance.payouts.updated",
+      "when": [
+        {
+          "field": "status",
+          "op": "eq",
+          "value": "paid"
+        }
+      ],
+      "action": "update",
+      "module": "wages",
+      "set": {
+        "status": "paid"
+      }
+    }
+  ]
+}
