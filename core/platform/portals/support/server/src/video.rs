@@ -14,10 +14,9 @@ use axum::http::{HeaderMap, HeaderValue, StatusCode, header};
 use axum::response::Response;
 use axum::routing::{get, post};
 use axum::{Json, Router};
+use mongodb::Collection;
 use mongodb::bson::spec::BinarySubtype;
 use mongodb::bson::{Binary, DateTime, Document, doc};
-use mongodb::options::IndexOptions;
-use mongodb::{Collection, IndexModel};
 use portal_engine::error::{ApiError, ApiResult};
 use portal_engine::http::AppState;
 use portal_engine::records::Records;
@@ -25,7 +24,6 @@ use portal_engine::seal;
 use portal_engine::values::FieldErrors;
 use serde::Deserialize;
 use serde_json::{Value, json};
-use std::time::Duration;
 
 const FILES: &str = "_learning_videos";
 const PARTS: &str = "_learning_video_parts";
@@ -50,25 +48,15 @@ fn parts(records: &Records) -> Collection<Document> {
 }
 
 pub async fn init(records: &Records) -> Result<(), String> {
-    let gone = || {
-        let at_once = IndexOptions::builder().expire_after(Duration::ZERO).build();
-        IndexModel::builder()
-            .keys(doc! { "expireAt": 1 })
-            .options(at_once)
-            .build()
-    };
-    let by = |keys: Document| IndexModel::builder().keys(keys).build();
-    let made = async {
-        files(records)
-            .create_indexes([gone(), by(doc! { "orgId": 1, "learning": 1 })])
-            .await?;
-        parts(records)
-            .create_indexes([gone(), by(doc! { "file": 1, "n": 1 })])
-            .await
-    };
-    made.await
-        .map(|_| ())
-        .map_err(|e: mongodb::error::Error| e.to_string())
+    let by_learning = doc! { "orgId": 1, "learning": 1 };
+    crate::uploads::init_stored(
+        records,
+        FILES,
+        by_learning,
+        PARTS,
+        doc! { "file": 1, "n": 1 },
+    )
+    .await
 }
 
 fn in_ms(ms: i64) -> DateTime {

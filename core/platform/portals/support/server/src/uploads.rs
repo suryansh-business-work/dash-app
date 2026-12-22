@@ -113,6 +113,24 @@ fn parts(records: &Records) -> Collection<Document> {
 }
 
 pub async fn init(records: &Records) -> Result<(), String> {
+    init_stored(
+        records,
+        UPLOADS,
+        doc! { "orgId": 1, "who": 1 },
+        PARTS,
+        doc! { "upload": 1 },
+    )
+    .await
+}
+
+/// The indexes of a stored file and of its pieces: both go at their `expireAt`; each is also found by its own keys.
+pub async fn init_stored(
+    records: &Records,
+    file: &str,
+    file_keys: Document,
+    piece: &str,
+    piece_keys: Document,
+) -> Result<(), String> {
     let gone = || {
         let at_once = IndexOptions::builder().expire_after(Duration::ZERO).build();
         IndexModel::builder()
@@ -122,11 +140,15 @@ pub async fn init(records: &Records) -> Result<(), String> {
     };
     let by = |keys: Document| IndexModel::builder().keys(keys).build();
     let made = async {
-        uploads(records)
-            .create_indexes([gone(), by(doc! { "orgId": 1, "who": 1 })])
+        records
+            .db
+            .collection::<Document>(file)
+            .create_indexes([gone(), by(file_keys)])
             .await?;
-        parts(records)
-            .create_indexes([gone(), by(doc! { "upload": 1 })])
+        records
+            .db
+            .collection::<Document>(piece)
+            .create_indexes([gone(), by(piece_keys)])
             .await
     };
     made.await
