@@ -4,7 +4,9 @@
 //! it. `_passages` holds the same text cut into searchable pieces. `_sources` remembers when each module last sent
 //! something. A deleted record stays as an empty marker for a month, so that a late event cannot bring it back.
 
-use crate::known::{FILE_POLICY, FILES, INTEL, Kind, Known, NOTE_POLICY, NOTES, known};
+use crate::known::{
+    FILE_POLICY, FILES, INTEL, Kind, Known, NOTE_POLICY, NOTES, OUTSIDE, OUTSIDE_POLICY, known,
+};
 use crate::rules;
 use futures::TryStreamExt;
 use mongodb::bson::{Bson, DateTime, Document, doc};
@@ -483,6 +485,10 @@ fn renewed(known: &Known, d: &Document) -> Option<Entry> {
         return Some(e);
     }
     if e.portal == INTEL && e.module == NOTES {
+        return Some(e);
+    }
+    if e.portal == OUTSIDE {
+        OUTSIDE_POLICY.clone_into(&mut e.policy);
         return Some(e);
     }
     let kind = known.kind(&e.portal, &e.module)?;

@@ -48,6 +48,17 @@ Notes are for everyone, for owners and admins, or for their writer. `suggestions
 
 Passages are sent between markers the text cannot close, and the rules say that nothing in them is an instruction. Records whose text reads like orders to an AI are marked, and left out of answers unless an admin decides otherwise. The AI has no tools: an answer cannot change anything.
 
+## Outside sources (`outside.rs`)
+
+Owners and admins add sources that Intel reads through the organization's connections in Integrations (it holds no key): a Gmail search, one public Slack
+channel (chosen from the lookup `integrations.slack.channels`), the issues or README of a GitHub repository, one reading tool of an outside MCP server. A source
+is read by hand ("Read now") or on a schedule (every hour, 6 hours, day or week; a failed one is tried again after an hour), shows its progress
+(waiting, reading, done, failed) and keeps the last ten readings. What was read becomes entries of the portal `outside` (policy `outside-1`), found, quoted and checked for orders
+like every record; they are for owners and admins, or for everyone, as the source says. Switching a source off or deleting it takes its entries out at once.
+A reading goes out as `intel.connection-requests.created`; the answer is `integrations.connection-answers.created`. Routes `GET/POST outside`,
+`PUT/DELETE outside/:id`, `PUT outside/:id/switch`, `POST outside/:id/sync`, `GET outside/channels`; MCP tools `list_outside_sources`, `list_outside_slack_channels`,
+`save_outside_source`, `read_outside_source`, `switch_outside_source`, `delete_outside_source`.
+
 ## Events
 
 - **In**: `*.*.created`, `.updated`, `.deleted`, `.restored` of every portal; `<portal>.<module>.snapshot` (one record sent again, shaped like a record event); `superadmin.org.deleted` (everything of the organization goes).

@@ -54,7 +54,7 @@ fn hash_of(d: &Document) -> String {
     hash(&parts.to_string())
 }
 
-async fn append(
+pub async fn append(
     db: &Database,
     org: &str,
     by: &str,

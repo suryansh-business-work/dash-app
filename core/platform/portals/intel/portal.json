@@ -95,6 +95,7 @@
     { "id": "suggestions", "label": "Suggestions", "kind": "custom" },
     { "id": "records", "label": "What Intel knows", "kind": "custom" },
     { "id": "sources", "label": "Sources", "kind": "custom" },
+    { "id": "outside", "label": "Outside sources", "kind": "custom" },
     { "id": "usage", "label": "Usage", "kind": "custom", "module": "questions" },
     { "id": "audit", "label": "Audit", "kind": "custom" },
     { "id": "settings", "label": "Settings", "kind": "custom" }

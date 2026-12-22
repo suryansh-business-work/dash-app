@@ -9,7 +9,7 @@
 //!   has been written again, and nothing of a portal that did not say what it is made of.
 
 use crate::index::docs;
-use crate::known::{FILE_POLICY, INTEL, Known, NOTE_POLICY, known};
+use crate::known::{FILE_POLICY, INTEL, Known, NOTE_POLICY, OUTSIDE, OUTSIDE_POLICY, known};
 use crate::settings::{Settings, load};
 use axum::extract::{FromRequestParts, RawPathParams};
 use axum::http::HeaderMap;
@@ -59,6 +59,8 @@ impl Reach {
         if allowed(INTEL) {
             portals.push(INTEL.into());
         }
+        // Each outside source says itself who finds what it read (owners and admins, or everyone).
+        portals.push(OUTSIDE.into());
         Self {
             org: access.slug.clone(),
             org_name: access.name.clone(),
@@ -91,6 +93,9 @@ impl Reach {
             .collect();
         if self.portals.iter().any(|p| p == INTEL) {
             policies.push(NOTE_POLICY.into());
+        }
+        if self.portals.iter().any(|p| p == OUTSIDE) {
+            policies.push(OUTSIDE_POLICY.into());
         }
         let mut f = doc! {
             "org": &self.org,
@@ -241,14 +246,14 @@ mod tests {
             &access("member", &["intel", "crm", "logs"]),
             Settings::default(),
         );
-        assert_eq!(r.portals, ["crm", "intel"]); // Logs is never a source
+        assert_eq!(r.portals, ["crm", "intel", "outside"]); // Logs is never a source
         let f = r.filter();
         assert_eq!(f.get_bool("adminsOnly"), Ok(false));
         assert!(f.to_string().contains("sam@acme.com"));
         assert!(f.contains_key("owner"));
         assert_eq!(r.only(&["hr".into()]).portals, Vec::<String>::new());
         assert_eq!(r.only(&["crm".into(), "hr".into()]).portals, ["crm"]);
-        assert_eq!(r.only(&[]).portals.len(), 2);
+        assert_eq!(r.only(&[]).portals.len(), 3);
         // Nobody said yet what the portals are made of: only the library is there.
         let r = Reach::new(
             Arc::default(),
@@ -256,7 +261,7 @@ mod tests {
             &access("owner", &["intel", "crm", "hr"]),
             Settings::default(),
         );
-        assert_eq!(r.portals, ["intel"]);
+        assert_eq!(r.portals, ["intel", "outside"]);
         assert!(r.filter().to_string().contains(NOTE_POLICY));
     }
 
@@ -272,9 +277,9 @@ mod tests {
             Reach::new(all(), user, &access(role, &these), settings.clone())
         };
         let m = new(&user(false), "member");
-        assert_eq!(m.portals, ["crm"]);
+        assert_eq!(m.portals, ["crm", "outside"]);
         let o = new(&user(false), "owner");
-        assert_eq!(o.portals, ["crm", "support", "intel"]);
+        assert_eq!(o.portals, ["crm", "support", "intel", "outside"]);
         assert!(!o.filter().contains_key("owner"));
         assert!(o.filter().contains_key("only")); // a private note stays its writer's
         let p = new(&user(true), "owner");

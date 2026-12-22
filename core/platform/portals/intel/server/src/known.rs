@@ -18,6 +18,9 @@ pub const NOTE_POLICY: &str = "notes-1";
 /// The files people gave with a question, and their policy.
 pub const FILES: &str = "files";
 pub const FILE_POLICY: &str = "files-1";
+/// What Intel read from outside sources (mail, chat, code, tools), and its policy.
+pub const OUTSIDE: &str = "outside";
+pub const OUTSIDE_POLICY: &str = "outside-1";
 /// Raise it when `rules::scrub` or `rules::sensitive` learns something: the index is then written again.
 const RULES: u32 = 1;
 
@@ -242,7 +245,11 @@ impl Known {
             .iter()
             .flat_map(|s| &s.kinds)
             .map(|k| k.policy.clone())
-            .chain([NOTE_POLICY.to_owned(), FILE_POLICY.to_owned()])
+            .chain([
+                NOTE_POLICY.to_owned(),
+                FILE_POLICY.to_owned(),
+                OUTSIDE_POLICY.to_owned(),
+            ])
             .collect()
     }
 
@@ -250,6 +257,15 @@ impl Known {
     pub fn singular(&self, portal: &str, module: &str) -> String {
         if portal == INTEL {
             return if module == FILES { "File" } else { "Note" }.into();
+        }
+        if portal == OUTSIDE {
+            return match module {
+                "gmail" => "Mail",
+                "slack" => "Chat message",
+                "github" => "Code page",
+                _ => "Tool answer",
+            }
+            .into();
         }
         self.kind(portal, module)
             .map_or_else(|| module.to_owned(), |k| k.singular.clone())
@@ -286,6 +302,9 @@ pub fn portal_name(id: &str) -> String {
     if id == INTEL {
         return "Library".into();
     }
+    if id == OUTSIDE {
+        return "Outside sources".into();
+    }
     let app = catalog().app(id);
     app.map_or_else(|| id.to_owned(), |a| a.name.clone())
 }
@@ -294,6 +313,15 @@ pub fn portal_name(id: &str) -> String {
 pub fn place(portal: &str, module: &str) -> String {
     if portal == INTEL && module == FILES {
         return "this chat".into();
+    }
+    if portal == OUTSIDE {
+        return match module {
+            "gmail" => "Gmail",
+            "slack" => "Slack",
+            "github" => "GitHub",
+            _ => "an outside MCP server",
+        }
+        .into();
     }
     portal_name(portal)
 }
