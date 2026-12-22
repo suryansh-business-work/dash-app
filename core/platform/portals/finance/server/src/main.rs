@@ -35,6 +35,7 @@ mod report;
 mod routes;
 mod rules;
 mod salaries;
+mod slack;
 mod startup;
 mod steps;
 mod tax;
@@ -50,6 +51,8 @@ mod tests_gateway;
 mod tests_money;
 #[cfg(test)]
 mod tests_rentals;
+#[cfg(test)]
+mod tests_slack;
 #[cfg(test)]
 mod tests_wallets;
 mod time_invoices;
@@ -103,6 +106,9 @@ impl Extension for Finance {
             gateway::ensure_indexes(records)
                 .await
                 .map_err(|e| e.message)?;
+            slack::ensure_indexes(records)
+                .await
+                .map_err(|e| e.message)?;
             let old = invoices::migrate(records).await.map_err(|e| e.message)?;
             if old > 0 {
                 tracing::info!(old, "gave older invoices their lines and balances");
@@ -133,6 +139,7 @@ impl Extension for Finance {
                     time_invoices::EVENT,
                     wallets::REQUESTS,
                     wallets::SNAPSHOT,
+                    slack::HEARD,
                 ]
                 .map(str::to_owned),
             )
@@ -151,6 +158,9 @@ impl Extension for Finance {
             match draft.module.as_str() {
                 "invoices" => invoices::before_write(records, draft).await?,
                 "payments" => payments::before_write(records, draft).await?,
+                "alert-rules" if draft.kind != WriteKind::Delete => {
+                    alerts::check_rule(&draft.values)?
+                }
                 "expense-options" if draft.kind == WriteKind::Delete => {
                     let (kind, key) = (draft.was("kind"), draft.was("key"));
                     let used = ledger::used(records, &draft.org, kind, key).await?;
@@ -241,6 +251,7 @@ impl Extension for Finance {
                         .await
                         .map_err(|e| e.message);
                 }
+                slack::HEARD => return slack::heard(records, ev).await.map_err(|e| e.message),
                 _ => {}
             }
             if ev.source == "hr" {

@@ -19,7 +19,7 @@ use crate::routes::{self, Decision, Paid, Release, Scenario, Settle, one, view};
 use crate::rules::{LedgerInput, ReleaseReview, TransferInput, WithdrawalDecision, today};
 use crate::salaries::{self, RunPaid, SalaryStep};
 use crate::steps::{self, Outcome, Retry, Verified};
-use crate::{alerts, gateway_news, month};
+use crate::{alerts, gateway_news, month, slack};
 use portal_engine::error::ApiResult;
 use portal_engine::mcp::{McpTool, ToolCall};
 use portal_engine::seal::Sealer;
@@ -225,6 +225,13 @@ fn reads() -> Vec<McpTool> {
             "The organization's document settings: numbering, tax rates (their ids go on invoice lines), terms, reminders.",
             |c: ToolCall, _: Nothing| async move {
                 crate::api::settings_answer(&c.state.records, &c.org).await
+            },
+        ),
+        McpTool::read(
+            "list_slack_channels",
+            "The channels of the Slack workspace, to point an alert rule at one: `id` goes in the rule's destination. Needs Slack connected in Integrations.",
+            |c: ToolCall, _: Nothing| async move {
+                slack::channels(&c.state.records, &c.org, &c.actor.email).await
             },
         ),
         McpTool::read(

@@ -239,6 +239,16 @@ alert rule for that event whose minimum it reaches, once per record and rule. A 
 here on `communications.messages.updated` and `communications.slack-messages.updated` copy the result back.
 `order-failed` comes from a shop order that was cancelled after it was paid, once per cancellation.
 
+### Choosing the Slack channel
+
+A rule on the Slack channel is pointed at a channel by choosing it, not by typing a name. `server/src/slack.rs` holds no key: it asks
+Integrations for the channels of the connected workspace (`finance.connection-requests.created`, kind `slack.channels`) and hears the
+answer on `integrations.connection-answers.created`. `GET /o/{org}/finance/slack/channels` (managers) gives the list and the MCP read
+`list_slack_channels` the same. The rule keeps the channel id in `destination` and its name in `destinationName`. Before a rule is
+saved its destination is checked against its channel: an email address, a Slack channel (older `#name` values still pass) or a WhatsApp
+number with its country code. Without a Slack connection the picker says so and the rest of the rule can still be saved for email and
+WhatsApp.
+
 ## Web (`web/src`)
 
 One file per page with a `*.test.tsx` next to it. Forms use React Hook Form with Yup schemas (`schemas.ts`, on the shared kit in

@@ -332,3 +332,17 @@ export const figureSchema = y.object({
 
 const spare = () => rules.money().typeError('Enter an amount of 0 or more.').default(0);
 export const startupSettingsSchema = y.object({ cashInBank: spare(), fixedExpensesMonthly: spare(), adSpend: spare() });
+
+/** An alert rule: where it goes must suit its channel (the server checks the same). */
+export const alertRuleSchema = y.object({
+  name: words('Name this alert.', 120),
+  event: y.string().required('Choose when it goes out.'),
+  channel: choice('email', 'slack', 'whatsapp'),
+  destination: y.string().trim().max(200).default('').when('channel', ([channel], s) => {
+    if (channel === 'slack') return s.required('Choose a Slack channel.');
+    if (channel === 'whatsapp') return s.matches(/^\+?\d{8,15}$/, 'Enter a WhatsApp number with its country code.');
+    return s.matches(/^\S+@\S+$/, 'Enter an email address.');
+  }),
+  minAmount: y.number().typeError('Enter an amount.').min(0, 'Enter 0 or more.').nullable().transform((value, raw) => (raw === '' || raw == null ? null : value)).default(null),
+  enabled: y.boolean().required(),
+});

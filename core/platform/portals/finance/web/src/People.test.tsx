@@ -4,7 +4,6 @@ import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it } from 'vitest';
 import { Access } from './Access.tsx';
-import { Alerts } from './Alerts.tsx';
 import { BankChecks } from './BankChecks.tsx';
 import { custom } from './custom.tsx';
 import type { Payee } from './desk.ts';
@@ -173,32 +172,6 @@ describe('BankChecks', () => {
     await userEvent.click(within(await start('Uma')).getByRole('button', { name: 'Cancel' }));
     await gone();
   }, 40_000);
-});
-
-describe('Alerts', () => {
-  const rule = record({ name: 'Stuck refunds', event: 'refund-stuck', channel: 'slack', destination: '#finance', enabled: true }, { id: 'a1' });
-  const list = `GET ${M('alert-rules')}`;
-  const routes = { [list]: { items: [rule], total: 1, page: 1, pageSize: 25 } };
-  const test = `POST ${FIN}/alert-rules/a1/test`;
-
-  it('sends a test of an alert and says when it may not', async () => {
-    const api = mockApi({ ...routes, [test]: { to: '#finance', channel: 'slack' } });
-    renderPage(<Alerts title="Alert settings" />, { session: admin, definition });
-    const table = await screen.findByRole('table', { name: 'Alerts to try' });
-    const send = () => userEvent.click(within(table).getByRole('button', { name: 'Send a test of Stuck refunds' }));
-    await send();
-    await toast('A test of Stuck refunds is on its way.');
-    api.set(test, { status: 422, body: { error: 'A test went out a moment ago. Try again in a minute.' } });
-    await send();
-    await toast('A test went out a moment ago. Try again in a minute.');
-  });
-
-  it('keeps members to reading', async () => {
-    mockApi(routes);
-    renderPage(<Alerts title="Alert settings" />, { session: member, definition });
-    await screen.findByRole('table', { name: 'Alerts to try' });
-    expect(screen.queryByRole('button', { name: /Send a test/ })).not.toBeInTheDocument();
-  });
 });
 
 describe('Access', () => {

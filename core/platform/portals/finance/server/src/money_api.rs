@@ -15,7 +15,7 @@ use crate::report::{self, MailReport};
 use crate::routes::{Scenario, manager, member, writer};
 use crate::rules::{is_day, today};
 use crate::steps::{self, Outcome, Verified};
-use crate::{alerts, gateway_news, month, pdf};
+use crate::{alerts, gateway_news, month, pdf, slack};
 use axum::extract::{Path, Query, State};
 use axum::http::HeaderMap;
 use axum::response::Response;
@@ -293,6 +293,7 @@ fn figures() -> Router<AppState> {
             does_to!(manager, MailReport, report::mail),
         )
         .route("/o/{org}/finance/alert-rules/{id}/test", post(alert_test))
+        .route("/o/{org}/finance/slack/channels", get(slack_channels))
         .route(
             "/o/{org}/finance/access",
             get(access_list).merge(does!(put, manager, Access, access::set)),
@@ -378,6 +379,11 @@ async fn profit_pdf(
     member(&s, &h, &org).await?;
     let bytes = report::profit_pdf(&s.records, &org, &scenario).await?;
     Ok(pdf::download(&format!("profit-report-{}", today()), bytes))
+}
+
+async fn slack_channels(State(s): State<AppState>, h: HeaderMap, Path(org): Org) -> Answer {
+    let by = manager(&s, &h, &org).await?;
+    slack::channels(&s.records, &org, &by).await.map(Json)
 }
 
 async fn alert_test(State(s): State<AppState>, h: HeaderMap, Path((org, id)): OrgId) -> Answer {
