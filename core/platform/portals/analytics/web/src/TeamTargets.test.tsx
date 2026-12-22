@@ -243,6 +243,16 @@ describe('TeamTargets for members', () => {
     expect(await screen.findByText('You have no targets yet.')).toBeInTheDocument();
   });
 
+  it('sorts the targets by the text of a column', async () => {
+    mockApi(answers([reported]));
+    show(<TeamTargets title="Team targets" />);
+    await screen.findByText(`Targets for ${monthName('2026-12')}`);
+    for (const header of ['Goals', 'Status']) {
+      await userEvent.click(screen.getByRole('button', { name: header }));
+      expect(screen.getByRole('columnheader', { name: new RegExp(header) })).toHaveAttribute('aria-sort');
+    }
+  });
+
   it('shows a target nobody reported on', async () => {
     const plain = target({ name: 'max@acme.com', mayReport: true, mayChange: false, mayDelete: false });
     mockApi(answers([plain], { month: '2026-12', owed: [], team: null }));
