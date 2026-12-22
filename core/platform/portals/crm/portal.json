@@ -1308,7 +1308,7 @@
           "maxSizeMb": 25
         },
         { "key": "template", "label": "WhatsApp template", "type": "text", "help": "The approved template a WhatsApp chat message uses." },
-        { "key": "templateLanguage", "label": "Template language", "type": "text" },
+        { "key": "templateLanguage", "label": "Template language", "type": "text", "pattern": "^[a-z]{2,3}([_-][A-Za-z]{2,4})?$", "patternMessage": "A language code, for example en or en_US." },
         { "key": "variables", "label": "Template values", "type": "longtext", "help": "The values of the template's placeholders, as a JSON list." },
         { "key": "mediaUrl", "label": "Media", "type": "url", "help": "A picture, video or document sent with the message." }
       ]

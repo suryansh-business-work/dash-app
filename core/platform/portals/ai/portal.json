@@ -307,7 +307,9 @@
         {
           "key": "templateLanguage",
           "label": "Template language",
-          "type": "text"
+          "type": "text",
+          "pattern": "^[a-z]{2,3}([_-][A-Za-z]{2,4})?$",
+          "patternMessage": "A language code, for example en or en_US."
         },
         {
           "key": "mediaUrl",

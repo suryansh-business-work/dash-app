@@ -146,6 +146,7 @@ impl Extension for Communications {
                     Ok(())
                 }
                 ("messages", WriteKind::Create | WriteKind::Update) => {
+                    outbox::leave_out_foreign_parts(draft);
                     let was = draft.current.as_ref().map(|c| &c.values);
                     outbox::prepare(records, &draft.org, was, &mut draft.values).await
                 }

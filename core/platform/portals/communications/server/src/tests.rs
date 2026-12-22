@@ -724,6 +724,10 @@ async fn whatsapp_templates_of_other_portals_keep_their_parts() {
     )
     .await;
     assert!(t["values"]["template"].is_null() && t["values"]["body"] == "Thanks!");
+    // A broadcast of one shape for every channel: the WhatsApp parts are left out of an email.
+    let e = send("crm", "broadcast-messages", "b3", json!({ "recipient": "asha@acme.com", "channel": "email", "subject": "Hi", "body": "Hi Asha", "templateLanguage": "en", "mediaUrl": "https://acme.com/a.png", "status": "queued" })).await;
+    assert!(e["values"]["templateLanguage"].is_null() && e["values"]["mediaUrl"].is_null());
+    assert_eq!(e["values"]["channel"], "email");
     w.h.send(portal_engine::events::Envelope::new(
         "ai.flow-messages.created",
         "ai",
