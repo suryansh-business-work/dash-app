@@ -42,10 +42,12 @@ mod settings;
 mod stock;
 mod store;
 mod subscriptions;
+mod team;
 #[cfg(test)]
 mod tests;
 mod tx;
 mod util;
+mod vendors;
 mod warehouses;
 
 use mongodb::IndexModel;
@@ -150,6 +152,40 @@ async fn indexes(records: &Records) -> Result<(), mongodb::error::Error> {
             false,
         ),
         (warehouses::COLL, doc! { "orgId": 1, "key": 1 }, true),
+        (vendors::COLL, doc! { "orgId": 1, "key": 1 }, true),
+        (vendors::COLL, doc! { "orgId": 1, "status": 1 }, false),
+        (vendors::OWNS, doc! { "orgId": 1, "product": 1 }, true),
+        (vendors::OWNS, doc! { "orgId": 1, "vendor": 1 }, false),
+        (
+            vendors::listings::COLL,
+            doc! { "orgId": 1, "status": 1, "createdAt": 1 },
+            false,
+        ),
+        (
+            vendors::listings::COLL,
+            doc! { "orgId": 1, "vendor": 1 },
+            false,
+        ),
+        (
+            vendors::places::COLL,
+            doc! { "orgId": 1, "vendor": 1 },
+            false,
+        ),
+        (
+            vendors::places::COLL,
+            doc! { "orgId": 1, "status": 1 },
+            false,
+        ),
+        (
+            vendors::removal::COLL,
+            doc! { "orgId": 1, "status": 1, "dueAt": 1 },
+            false,
+        ),
+        (
+            vendors::orders::FULFIL,
+            doc! { "orgId": 1, "vendor": 1, "status": 1 },
+            false,
+        ),
         (parcels::COLL, doc! { "orgId": 1, "orderId": 1 }, false),
         (parcels::COLL, doc! { "orgId": 1, "number": 1 }, true),
         (parcels::COLL, doc! { "orgId": 1, "status": 1 }, false),
@@ -174,6 +210,7 @@ async fn indexes(records: &Records) -> Result<(), mongodb::error::Error> {
         (carts::COLL, "token"),
         (subscriptions::COLL, "live"),
         (warehouses::COLL, "mainOf"),
+        (vendors::COLL, "users"),
     ] {
         let index = unique(key, doc! { key: { "$type": "string" } });
         records
@@ -249,6 +286,8 @@ impl Extension for Ecomm {
 
     fn routes(self: Arc<Self>) -> axum::Router<portal_engine::http::AppState> {
         routes::router()
+            .merge(vendors::routes::router())
+            .merge(team::router())
     }
 
     fn public_routes(self: Arc<Self>) -> axum::Router<portal_engine::http::AppState> {
@@ -287,6 +326,11 @@ impl Extension for Ecomm {
                 giftcards::sweep,
             ),
             Schedule::every("ecomm.carts", Duration::from_secs(900), carts::sweep),
+            Schedule::every(
+                "ecomm.removals",
+                Duration::from_secs(900),
+                vendors::removal::sweep,
+            ),
             Schedule::every(
                 "ecomm.subscriptions",
                 Duration::from_secs(900),

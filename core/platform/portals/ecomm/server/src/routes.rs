@@ -33,6 +33,7 @@ use crate::subscriptions;
 use crate::tx;
 use crate::util::managers_only;
 use crate::warehouses;
+use crate::{team, vendors};
 use axum::extract::{Path, Query, State};
 use axum::http::{HeaderMap, header};
 use axum::response::{IntoResponse, Response};
@@ -174,24 +175,47 @@ pub fn router() -> Router<AppState> {
 }
 
 /// Who asks, in which organization.
-struct Staff {
-    records: Records,
-    actor: Actor,
+pub(crate) struct Staff {
+    pub(crate) records: Records,
+    pub(crate) actor: Actor,
+    /// An owner or admin of the organization (or of the platform), or a store manager.
+    pub(crate) manager: bool,
     /// Owner or admin of the organization (or of the platform).
-    manager: bool,
+    pub(crate) admin: bool,
 }
 
 impl Staff {
-    async fn of(st: &AppState, headers: &HeaderMap, org: &str) -> ApiResult<Self> {
+    pub(crate) async fn of(st: &AppState, headers: &HeaderMap, org: &str) -> ApiResult<Self> {
         let (user, access) = st.org(headers, org).await?;
+        let admin = !limited(&user, &access);
+        let mut manager = admin;
+        if !admin {
+            if vendors::of_login(&st.records, org, &user.email)
+                .await?
+                .is_some()
+            {
+                return Err(ApiError::forbidden(
+                    "This account belongs to a seller. Open the seller pages.",
+                ));
+            }
+            manager = team::is_manager(&st.records, org, &user.email).await?;
+        }
         Ok(Self {
             records: st.records.clone(),
-            manager: !limited(&user, &access),
+            manager,
+            admin,
             actor: Actor::person(&user.email),
         })
     }
-    fn must_manage(&self, what: &str) -> ApiResult<()> {
+    pub(crate) fn must_manage(&self, what: &str) -> ApiResult<()> {
         if self.manager {
+            Ok(())
+        } else {
+            Err(managers_only(what))
+        }
+    }
+    pub(crate) fn must_admin(&self, what: &str) -> ApiResult<()> {
+        if self.admin {
             Ok(())
         } else {
             Err(managers_only(what))

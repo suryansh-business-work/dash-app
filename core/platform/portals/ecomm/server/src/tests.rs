@@ -17,6 +17,7 @@ mod shelves;
 mod store;
 mod subscriptions;
 mod tools;
+mod vendors;
 mod warehouses;
 
 use crate::Ecomm;

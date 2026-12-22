@@ -4,6 +4,7 @@
 mod back;
 mod online;
 mod page;
+mod vendors;
 
 use crate::orders::steps::{self, Cancel, Pay, Refund, Step};
 use crate::own::Find;
@@ -407,11 +408,12 @@ pub fn tools() -> Vec<McpTool> {
     all.extend(program_tools());
     all.extend(postcode_tools());
     all.extend(warehouse_tools());
+    all.extend(vendors::tools());
     all.into_iter()
         .map(|t| {
             let name = t.name.as_str();
             let staff = STAFF.iter().chain(&back::STAFF).chain(&page::STAFF);
-            let staff = staff.chain(&online::STAFF);
+            let staff = staff.chain(&online::STAFF).chain(&vendors::STAFF);
             if { staff }.any(|s| *s == name) {
                 t.for_members()
             } else {

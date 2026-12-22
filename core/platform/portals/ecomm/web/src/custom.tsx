@@ -23,6 +23,9 @@ import { CodPage } from './shipping/CodPage.tsx';
 import { ShippingPage } from './shipping/ShippingPage.tsx';
 import { StockAlertsPage } from './StockAlertsPage.tsx';
 import { StockPage } from './StockPage.tsx';
+import { SellerPage } from './vendors/SellerPage.tsx';
+import { SellersPage } from './vendors/SellersPage.tsx';
+import { TeamPage } from './vendors/TeamPage.tsx';
 
 /** The shop's own pages, by section id of portal.json. Payments, categories, brands, filters, occasions, gift card designs, emails and the rates use the engine's record pages. */
 export const custom: CustomSections = {
@@ -49,5 +52,8 @@ export const custom: CustomSections = {
   collections: CollectionsPage,
   reviews: ReviewsPage,
   'stock-alerts': StockAlertsPage,
+  sellers: SellersPage,
+  seller: SellerPage,
+  team: TeamPage,
   settings: SettingsPage,
 };

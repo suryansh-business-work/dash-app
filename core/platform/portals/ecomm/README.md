@@ -2,7 +2,7 @@
 
 `ecomm.dashapp.cloud`: the shop of an organization. Staff keep products with variants and stock, collections, orders from
 payment to delivery, returns and refunds, customers, reviews, loyalty points, store credit, gift cards, friends who were
-sent, carts left behind, subscriptions, warehouses, the postal codes the shop delivers to and occasions that dress the shop up. Shoppers browse and
+sent, carts left behind, subscriptions, warehouses, the postal codes the shop delivers to, occasions that dress the shop up and, if the shop wants them, other sellers (the marketplace side). Shoppers browse and
 order on the shop page at `/p/:org`, as a guest or with an account, once the organization opened it in the shop settings.
 
 - `portal.json`: the records. Products, stock movements, orders, payments, returns, customers, reviews and loyalty
@@ -17,10 +17,10 @@ order on the shop page at `/p/:org`, as a guest or with an account, once the org
   stock, `accounts.rs` shoppers who sign in, `credit.rs` store credit, `giftcards.rs`, `referrals.rs`, `carts.rs` carts left
   behind, `bags.rs` the cart and saved products of an account, `subscriptions.rs`, `postcodes.rs`, `own.rs` the collections these keep beside the records, `notices.rs` the emails, `store.rs` the public API (`store/catalogue.rs` lists and product pages,
   `store/checkout.rs` cart and checkout, `store/pay.rs` the payment of an order, `store/mine.rs` a shopper's own order, `store/account.rs` the account, `store/head.rs` what search engines read), `settings.rs`, `dashboard.rs`, `ai.rs` the texts of products and shop pages, `guard.rs` the rules of the plain lists,
-  `money.rs` whole minor units, `tx.rs` transactions.
+  `money.rs` whole minor units, `tx.rs` transactions, `team.rs` store managers, `vendors.rs` sellers (`vendors/` listings, places, orders, removals, offers and `routes.rs`).
 - `web/`: the pages in `web/src/` (`custom.tsx` lists them): dashboard, `orders/`, `online/` (payments at the gateway), `shipping/` (parcels that need somebody, money at the door, warehouses), `returns/`, `products/`, stock,
   customers, loyalty, reviews, collections, coupons, back in stock and settings; `page/` arranges the first page, the deals page, the menu and the footer; `print/` has labels with barcodes, gift cards on paper and the print window; `programs/` has store credit, gift cards, friends,
-  subscriptions, carts and postal codes. Payments, categories, brands, filters,
+  subscriptions, carts and postal codes; `vendors/` has the Sellers section (staff), My seller pages (a seller) and `TeamPage.tsx` the store managers. Payments, categories, brands, filters,
   emails and rates are the standard lists; shop pages are one too, with a button for the AI. `web/src/store/` is the shop page; `main.tsx` opens it for `/p/:org`.
 
 ## How it works
@@ -143,6 +143,7 @@ order on the shop page at `/p/:org`, as a guest or with an account, once the org
   suggested by the AI for a place and picked by a person.
 - **Test mode**: orders of the shop page are marked as tests and are paid with a pretended payment. They move no stock, points or credit, use
   no coupon, are left out of the dashboard and can be deleted together.
+- **Sellers** (the marketplace side; off until the first seller is added, the shop works the same without it). A seller is a plain member of the organization with the Ecomm portal plus a seller record; the portal limits that login to the page `seller` (a "who may do what" limit), so the engine's record pages stay closed to them and every seller route finds their own seller from their login. The application is four steps (business, address, papers, the terms with a consent that names the version); it can be kept for later. Staff approve, ask for changes, turn down, pause and bring back (a pause hides the seller's products; the products come back with the seller). A new product or a change to one is a *request* that staff approve; nothing in the shop changes before. A seller's *place* (where parcels leave from, with the postal codes it delivers to) becomes a warehouse of the shop when approved, so parcels split by seller; a cart with a seller's product is refused at the checkout when the code is not on its list. The seller sees only their own lines of an order (not the buyer's email), says packed or shipped (forward only, only while paid or paid at the door), and the order gets a note. The commission is worked out per line when the seller's figures are read: the product's own, else the seller's, lowered by the *commission offers* that held on the day of the order (an offer never raises it). A removal (a product or the whole seller) is asked for, answered, waits out the notice days and any open order, then the clock deletes or archives it. A seller can name an own courier or gateway (settings only: a name, a tracking address, a note; keys stay in Integrations) that staff answer. Staff see and decide all of it under Sellers; a *store manager* (members chosen by owners and admins under Store managers) can do in the shop what admins do, nothing else.
 - **Occasions** are a plain list with a first and last day: a greeting, announcement, colour, picture, logo and an effect over the page.
 
 ## API (`/api/o/:org/shop/...`)
@@ -199,6 +200,17 @@ Any member of the organization with this portal is shop staff. (M) is for owners
 | `GET carts`, `POST carts/:id/remind` | Carts left behind; one more reminder. |
 | `GET postcodes`, `POST postcodes` (M), `POST postcodes/delete` (M) | The list; `{ list }` adds and changes, `{ codes }` deletes. |
 | `POST postcodes/import` (M), `POST postcodes/suggest` (M) | `{ csv }`, with a reason for each row left out; `{ place }` asks the AI (saves nothing). |
+| `GET seller`, `GET seller/dashboard`, `PUT seller/application`, `POST seller/application/submit` | A seller: their record with the terms; the figures; keep the application; send it (`{ accept, version }`). |
+| `GET seller/orders`, `GET seller/orders/:id`, `POST seller/orders/:id/ship` | The seller's own lines and share; `{ status: packed or shipped, courier, tracking, note }`. |
+| `GET seller/products`, `GET seller/products/:id`, `GET seller/lookups` | The seller's products, one as the form needs it, categories, brands and approved places. |
+| `GET/POST seller/listings`, `GET/PUT seller/listings/:id`, `POST seller/listings/:id/withdraw` | Product requests (`{ product?, input }`); send one again after changes were asked for; take it back. |
+| `GET/POST seller/places`, `PUT/DELETE seller/places/:id`, `PUT seller/connect/:which`, `GET/POST seller/removals`, `POST seller/removals/:id/cancel` | Places with postal codes; own courier or gateway (`courier` or `gateway`); removals. |
+| `GET vendors`, `POST vendors` (M), `GET/PUT vendors/:id`, `POST vendors/:id/review`, `POST vendors/:id/logins` (M) | Sellers; add one; the seller; `{ decision: approve, changes, reject, suspend, reinstate, note, commission }`; `{ email, add }`. |
+| `GET/PUT vendors/rules`, `PUT vendors/:id/connect/:which`, `GET vendors/:id/orders` | The terms and what is asked of a seller; answer an own courier or gateway; a seller's orders with the buyer's email. |
+| `GET listings`, `GET listings/:id`, `POST listings/:id/review` | Product requests; with the product as it is now; `{ decision, note, commission, publish }`. |
+| `GET seller-places`, `POST seller-places/:id/review`, `GET/POST removals`, `POST removals/:id/review`, `POST removals/:id/cancel` | Places and removals waiting for staff; decisions; staff start a removal (`{ vendor, product?, reason }`). |
+| `GET/POST offers`, `PUT/DELETE offers/:id` | Commission offers (M to change). |
+| `GET team`, `PUT team/:email` (admin) | Members and whether they are store managers; `{ manager }`. |
 | `POST test-orders/delete` (M) | Every test order with its returns and payments. |
 
 The lists take `q`, `status`, `customer`, `page` and `pageSize`.
@@ -261,6 +273,8 @@ marks a notice as sent or failed and drops the text of a sent one.
 On a schedule: open online payments every minute; back-in-stock emails, gift cards whose day has come and reminders of carts and subscriptions every 15 minutes; orders of the shop
 page that nobody paid and store credit that ended every hour.
 
+Removals whose notice is over are done every 15 minutes (`ecomm.removals`). Sellers get emails (notice kind `seller`) when their application or a request is decided, and the shop's desk gets one when something waits for it.
+
 Sign-in codes, gift cards and reminders are notices too. They are sent even when the shop does not email about orders.
 
 ## MCP tools
@@ -283,16 +297,19 @@ Owners and admins: `delete_product`, `save_shop_settings`, `refund_order`, `refu
 `suggest_postcodes`, `save_warehouse`, `delete_warehouse` (confirm), `register_warehouse`,
 `save_page_sections` (confirm), `save_shop_menus` (confirm); and a refund with `cancel_order` or a `late` return.
 
+Sellers (staff may read; the writes need an owner, an admin or a store manager and are all confirmed): `list_sellers`, `get_seller`, `list_seller_orders`, `list_product_requests`, `get_product_request`, `list_seller_places`, `list_seller_removals`, `get_seller_removal`, `list_commission_offers`, `get_seller_rules`; `add_seller`, `review_seller`, `change_seller`, `answer_seller_connection`, `set_seller_rules`, `review_product_request`, `review_seller_place`, `start_seller_removal` (the reason is `why`), `review_seller_removal`, `cancel_seller_removal`, `save_commission_offer`, `delete_commission_offer`, `set_store_manager`; owners and admins read `list_store_managers`.
+
 The engine's record tools read every list and write categories, brands, filters, shop pages, gift card designs, occasions and rates.
 
 ## Not here yet
 
 Cards that are charged by themselves for a subscription, stock per warehouse (a product lies in one), signing in with a password, phone or Google, an own domain, the shop page in other languages, invoices
-made on the server (they print from the browser), paying for a gift card online, gift cards sent by courier and other sellers. Marketing
+made on the server (they print from the browser), paying for a gift card online and gift cards sent by courier. Sellers: no photos or papers as files (a paper is named and numbered, the shop looks at it elsewhere), a seller cannot book the shop's couriers or get emails about orders, a removal never cancels or refunds orders (it waits for them), a seller's own courier is only a name and a tracking address, the bank of a seller is not checked, nothing is paid out to sellers, stock of a requested change is not changed (stock moves under Stock), and a product has one seller. Marketing
 does not hear how often a coupon was used here.
 
 ## Tests
 
 - Rust (`server/src/tests/`, with `TEST_MONGODB_URI`): every route and rule, two orders for the last piece or the last use
   of a coupon, one subscription on two servers, one parcel booked twice, two carts that join at once, two checkouts with the same store credit, online payments that are forged, repeated, late or of the wrong amount, refunds that fail, wrong codes, photos and returns of somebody else, what strangers may see and do on the shop page, other organizations, members and owners, the MCP tools.
+- Sellers: a plain member becomes a seller and sees only the seller pages; the application and its terms; requests; pause and bring back; places and postal codes at the checkout; orders, shipping and the dashboard; offers; removals with notice and open orders; an own courier; store managers; the MCP tools.
 - Web: every page and dialog and the whole shop page, 100% covered.

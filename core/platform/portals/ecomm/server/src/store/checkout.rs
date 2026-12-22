@@ -252,6 +252,11 @@ async fn work_out(
             Some((k, _)) if k == "shippingRate" && !cart.shipping_rate.is_empty() => {
                 cart.shipping_rate.clear();
             }
+            Some((k, m)) if k == "delivery.postalCode" => {
+                out["problem"] = json!(m);
+                out["delivers"] = json!(false);
+                return Ok(out);
+            }
             _ => return Err(e),
         }
     };

@@ -17,7 +17,7 @@ use crate::stock::{self, Change, Why};
 use crate::subscriptions::{self, Cycle};
 use crate::tx::{self, Save, Stored, Tx, checked, next_number, same_version};
 use crate::util::{Values, bad_field, clean, conflict, int, now_iso, opt, s, yes};
-use crate::{carts, in_tx, online, parcels, returns, warehouses};
+use crate::{carts, in_tx, online, parcels, returns, vendors, warehouses};
 use futures::TryStreamExt;
 use mongodb::bson::{Bson, Document, doc};
 use portal_engine::error::{ApiError, ApiResult};
@@ -464,6 +464,15 @@ pub async fn quote(
     // Read in one transaction that is never committed.
     let mut tx = Tx::begin(records, org, &nobody).await?;
     let d = work_out(&mut tx, input, old.as_ref(), &settings).await?;
+    let postal = input.delivery.postal_code.trim();
+    if old.is_none() && !postal.is_empty() {
+        let products: Vec<String> = d.detail.lines.iter().map(|l| l.product.clone()).collect();
+        if let Some(seller) = vendors::places::out_of_reach(records, org, &products, postal).await?
+        {
+            let why = format!("{seller} does not deliver to this address.");
+            return Err(bad_field("delivery.postalCode", why));
+        }
+    }
     let mut out = d.detail.json();
     for (l, (left, free)) in out["lines"]
         .as_array_mut()
