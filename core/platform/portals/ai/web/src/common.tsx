@@ -163,9 +163,9 @@ export function StateChip({ state }: Readonly<{ state: AllowanceState }>) {
   return <StatusChip label={s.label} tone={s.tone} />;
 }
 
-const RUN_TONE: Record<string, Tone> = { completed: 'good', failed: 'bad', 'waiting-reply': 'warn', 'waiting-delay': 'warn', running: 'info', cancelled: 'neutral' };
+const RUN_TONE: Record<string, Tone> = { completed: 'good', failed: 'bad', 'waiting-reply': 'warn', 'waiting-delay': 'warn', 'handed-over': 'warn', running: 'info', cancelled: 'neutral' };
 export const RUN_LABEL: Record<string, string> = {
-  completed: 'Completed', failed: 'Failed', 'waiting-reply': 'Waiting for a reply', 'waiting-delay': 'Waiting', running: 'Running', cancelled: 'Cancelled',
+  completed: 'Completed', failed: 'Failed', 'waiting-reply': 'Waiting for a reply', 'waiting-delay': 'Waiting', running: 'Running', cancelled: 'Cancelled', 'handed-over': 'Handed to a person',
 };
 export function RunChip({ status }: Readonly<{ status: string }>) {
   return <StatusChip label={RUN_LABEL[status] ?? status} tone={RUN_TONE[status] ?? 'neutral'} />;

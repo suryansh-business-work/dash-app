@@ -10,7 +10,7 @@ import Stack from '@mui/material/Stack';
 import TextField from '@mui/material/TextField';
 import Typography from '@mui/material/Typography';
 import { useEffect, useState } from 'react';
-import { deleteRecord, listPath, num, saveGraph, saveRecord, setFlowStatus, str, testFlow, type TestRun } from './api.ts';
+import { deleteRecord, type FlowOptions, flowOptionsPath, listPath, num, saveGraph, saveRecord, setFlowStatus, str, testFlow, type TestRun } from './api.ts';
 import { AdminsOnly, Loading, OpenName, Problem, RunChip, useAct, useIsAdmin } from './common.tsx';
 import { exitsOf, Inspector, kindsFor, parseGraph, starter, summaryOf, TRIGGERS, type Channel } from './flowKinds.tsx';
 import { RunDialog, Runs, Steps, TestModeDialog } from './flowRuns.tsx';
@@ -105,6 +105,7 @@ export function FlowBuilder({ flow: initial, onBack }: Readonly<{ flow: PortalRe
   const [run, setRun] = useState<TestRun | null>(null);
   const [started, setStarted] = useState(0);
   const confirm = useConfirm();
+  const { data: options } = useApi<FlowOptions>(flowOptionsPath(org.slug));
   useLeaveGuard(dirty);
 
   const change = (g: FlowGraph) => { setGraph(g); setDirty(true); };
@@ -161,7 +162,7 @@ export function FlowBuilder({ flow: initial, onBack }: Readonly<{ flow: PortalRe
         <Button size="small" variant="contained" disabled={busy || !dirty} onClick={() => void onSave()}>{dirty ? 'Save' : 'Saved'}</Button>
         <Button size="small" variant="outlined" color="inherit" disabled={busy} onClick={() => setDialog('test')}>Test</Button>
         <Button size="small" variant="outlined" color="inherit" disabled={busy} onClick={() => setDialog('mode')}>{`Test mode: ${testMode ? 'on' : 'off'}`}</Button>
-        {on && channel === 'email' && <Button size="small" variant="outlined" color="inherit" disabled={busy || dirty} onClick={() => setDialog('run')}>Run now</Button>}
+        {on && <Button size="small" variant="outlined" color="inherit" disabled={busy || dirty} onClick={() => setDialog('run')}>Run now</Button>}
         <Button size="small" variant="outlined" color={on ? 'warning' : 'inherit'} disabled={busy} onClick={() => void onStatus(on ? 'paused' : 'active')}>{on ? 'Pause' : 'Switch on'}</Button>
       </Stack>
       {message && <Alert severity={message.ok ? 'success' : 'error'} onClose={() => setMessage(null)}>{message.text}</Alert>}
@@ -169,7 +170,7 @@ export function FlowBuilder({ flow: initial, onBack }: Readonly<{ flow: PortalRe
         <Alert severity="info">
           {channel === 'email'
             ? 'While the flow is on, every email a person writes to the mailbox of its trigger starts it for the sender, at most 5 times a day. The mailbox has to be connected in the Integrations portal. Its AI steps count against the allowance of whoever switched it on.'
-            : 'Incoming WhatsApp messages do not start flows yet. Draw the flow and test it until then.'}
+            : 'While the flow is on, every WhatsApp message a person sends to the number of its trigger starts it for the sender, at most 5 times a day. A flow that waits for a reply goes on when the person answers. STOP ends the run, and a handover pauses the flow for that person for a day. The number has to be connected in the Integrations portal.'}
         </Alert>
       )}
       <FlowEditor
@@ -181,7 +182,7 @@ export function FlowBuilder({ flow: initial, onBack }: Readonly<{ flow: PortalRe
         onSelect={setSelected}
         onChange={change}
         issues={issues}
-        inspector={(node, update) => <Inspector node={node} trigger={trigger} update={update} />}
+        inspector={(node, update) => <Inspector node={node} trigger={trigger} options={options ?? null} update={update} />}
       />
       {run && (
         <Card title="Test run" action={<RunChip status={run.status} />}>
@@ -206,7 +207,7 @@ export function FlowBuilder({ flow: initial, onBack }: Readonly<{ flow: PortalRe
   );
 }
 
-const NO_FLOWS = 'No flows yet. Create one to have emails written and sent step by step.';
+const NO_FLOWS = 'No flows yet. Create one to have emails and WhatsApp messages written and sent step by step.';
 
 /** Open, copy, rename or delete a flow. */
 function FlowActions({ flow, onChanged, onRename }: Readonly<{ flow: PortalRecord; onChanged: () => void; onRename: () => void }>) {
@@ -259,7 +260,7 @@ export function Flows({ title }: Readonly<{ title: string }>) {
     <Stack spacing={2}>
       <SectionHeader
         title={title}
-        description="Draw what happens step by step, test it on a sample message, then switch the flow on. Email flows run for real, by hand or when an email comes in."
+        description="Draw what happens step by step, test it on a sample message, then switch the flow on. Flows run for real, by hand or when an email or a WhatsApp message comes in."
         actions={admin && <Button variant="contained" onClick={() => setNaming({})}>New flow</Button>}
       />
       {!admin ? <AdminsOnly what="automation flows" /> : error ? <Problem error={error} retry={reload} /> : !data ? <Loading /> : (

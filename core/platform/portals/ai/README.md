@@ -13,6 +13,7 @@ built on it.
 | `usage` | Model calls: task, feature, model, provider, person, channel, app, device, tokens, cost (USD to a millionth), duration and result. Skipped calls are calls a switch or a limit stopped. |
 | `rate-cards` | USD per million input and output tokens per model; calls are priced on it when recorded. `priceSource` says whether the provider or a person set it. See [Model prices](#model-prices-serversrcpricesrs). |
 | `flows`, `flow-runs` | Email and WhatsApp automation flows (the graph is JSON in `graph`) and their runs, test runs included. |
+| `flow-messages` | The WhatsApp messages a live flow wants sent (`recipient`, `body` or `template` with its `templateLanguage`, `mediaUrl`). Communications picks them up on `ai.flow-messages.created` (its reaction creates the message) and says how they went (`communications.messages.updated`): queued, sent, delivered, read, skipped or failed. |
 | `limits`, `limit-requests`, `limit-settings` | Allowances per person, channel and app; requests for more; the defaults, period and time zone. |
 | `limit-alerts` | Emails saying an allowance is used up: to the person (`emailPeople`) and to `alertEmails` (`emailAdmins`), once per recipient, allowance and period. Admins' answers to handed-over questions (`handover`) and emails of flows (`flow`) go the same way. Communications sends them (`ai.limit-alerts.created`) and the reaction on `communications.messages.updated` copies the result back. |
 | `assistant-questions` | Every question to the assistant as figures (who, how it ended, tokens, time), never its words. |
@@ -34,7 +35,8 @@ Owners and admins only unless marked.
 - `GET limits/history?days=&person=&channel=&app=`, `GET limits/subscriptions?days=` (people's own AI apps and the tools they used), `GET models?days=`, `POST rates/{id}/provider` (a typed price follows the provider again).
 - Prompts, any member unless marked: `GET prompts?tab=&category=&role=&q=&sort=&page=`, `GET prompts/{id}?days=` (costs for admins), `GET prompts/{id}/versions`, `GET prompts/{id}/analytics?days=`, `POST prompts/{id}/preview {vars}`, `POST prompts/{id}/duplicate`, `POST prompts/{id}/events {action, target}`; who may change the prompt: `POST prompts/{id}/restore {version}`, `archive {archived}`, `review {again}`; admins: `GET prompts/dashboard?days=`, `POST prompts/{id}/reset`, `POST prompts/{id}/share {days}`.
 - `POST flows/{id}/validate`, `POST flows/{id}/graph {graph, trigger}`, `POST flows/{id}/status {status}` (refused while the flow has problems), `POST flows/{id}/test {text, contactName, …, replies}`.
-- `POST flows/{id}/run {contactEmail, contactName, text}` starts an email flow for real, `POST runs/{id}/cancel` ends a run before its next step. See [Flow runs](#flow-runs-serversrcrunsrs).
+- `GET flows/options` lists what the builder offers: approved templates and numbers kept from Integrations, mailboxes seen, approved library prompts.
+- `POST flows/{id}/run {contactEmail | contactPhone, contactName, text}` starts a flow for real, `POST runs/{id}/cancel` ends a run before its next step. See [Flow runs](#flow-runs-serversrcrunsrs).
 - `GET monitoring/notice` (any member: what people read where they upload pictures AI checks), `GET|PUT monitoring/settings`, `POST checks/{id}/verdict {content | failed, error, model, durationMs}`,
   `POST checks/{id}/look` (the AI looks at the picture again), `POST checks/{id}/settle {allow}` (a person decides).
 
@@ -102,11 +104,15 @@ A test run walks the graph without sending anything: AI steps write a marked pla
 only described. A live run does the steps for one contact: AI steps ask the model under the limits of the person who started
 the run, with what came from the contact as data; an email is a `limit-alerts` record that Communications sends.
 
-- Only email flows that are on, started by hand or by an email. In test mode only for the test contacts, and one run at a time per contact.
+- Only flows that are on, started by hand, by an email or by a WhatsApp message. In test mode only for the test contacts (WhatsApp numbers are compared by their last 10 digits), and one run at a time per contact.
+- An incoming WhatsApp message (`integrations.inbound-messages.created`) starts every active flow whose trigger is `inbound-message` (for that number, when the trigger names one) for the sender, with the same limits as email. Flows with keywords outrank flows without. A message while a run waits for a reply goes on with that run instead of starting a new one. STOP, UNSUBSCRIBE and similar words end the runs of that contact; a `handover` step pauses automation for the contact for 24 hours (`_flow_takeovers`).
 - An incoming email (`integrations.inbound-emails.created`) starts every active flow whose trigger is `inbound-email` for that mailbox, for the sender: once per email, at most 5 times a day per contact, never for automated mail. It runs under the allowance of who switched the flow on (`runsAs`).
-- A template, or a web address to call, cannot run for real yet: the server answers with the steps to change (`issues`).
+- WhatsApp: free text only within 24 hours of the contact's last message, otherwise an approved template (kept from `integrations.templates.*`, stored in `_ai_wa_templates`; numbers in `_ai_wa_numbers`, from `integrations.numbers.*`). Template values are one per line. The message is a `flow-messages` record; it is sent only when Communications has its reaction on it.
+- The web call step (`server/src/webcall.rs`) calls an https address for real: no port, no login in the address, a domain name that resolves only to public addresses, no redirects, 20 seconds, 256 KB. The answer is kept as `{{ name }}`, its status as `{{ name.status }}` and each plain JSON value as `{{ name.key }}`. A run calls 10 times at most.
+- An AI step may start from an approved library prompt (`promptId`). The trigger accepts `keywords` and, for WhatsApp, a `connection`.
+- An email template cannot run for real yet (Communications renders templates only through its own API): the server answers with the steps to change (`issues`).
 - The place of a run is kept in `_flow_state` after every step. The schedule `ai.flow-runs` goes on every minute with runs whose wait is over and with those a restart left behind; the step a restart interrupted is done again, so its email can go out twice.
-- Pausing or deleting a flow cancels its waiting runs at their next step. A run takes 100 steps and sends 10 emails at most.
+- Pausing or deleting a flow cancels its waiting runs at their next step. A run takes 100 steps and sends 10 messages at most.
 
 ## Upload checks (`server/src/scan.rs`)
 
@@ -127,6 +133,8 @@ Nobody has to report calls by hand. The portal listens to:
 | `platform.snapshot.requested` from Integrations | That portal started: the switches, allowances and limit settings of every organization are said again (`ai.rules.snapshot`), so that it knows rules made before it existed. |
 | `integrations.ai-models.created`, `integrations.ai-models.updated` | Model prices of the providers. |
 | `integrations.inbound-emails.created` | Starts email flows. |
+| `integrations.inbound-messages.created` | Starts WhatsApp flows, goes on with a run that waits for a reply, and ends runs on STOP words. |
+| `integrations.templates.*`, `integrations.numbers.*` | The approved WhatsApp templates and the numbers of each organization, for the builder lists and the template check. |
 | `*.definition.snapshot` | What each portal is made of, for finding a page. |
 | `*.mcp-calls.created` | Tool calls of the AI apps people bring themselves: counted, never limited, no cost here. |
 
@@ -150,7 +158,7 @@ On top of the record tools every module has. Writes need a reason; those marked 
 | Limits | `get_ai_limits`, `get_ai_person_usage`, `set_ai_limit`, `give_extra_ai_usage`, `block_ai_usage`*, `reset_ai_limit`*, `decide_ai_request`* (admins); `get_my_ai_usage`, `request_more_ai_usage` (any member) |
 | Prompts | `list_ai_prompts`, `get_ai_prompt`, `get_ai_prompt_versions`, `get_ai_prompt_analytics`, `preview_ai_prompt`, `review_ai_prompt`, `restore_ai_prompt`*, `archive_ai_prompt`* (any member, within their rights); `reset_ai_prompt`* (admins) |
 | Upload checks (admins) | `check_upload_again`, `settle_upload_check`* |
-| Flows (admins) | `check_ai_flow`, `set_ai_flow_status`*, `test_ai_flow`, `run_ai_flow`*, `cancel_ai_flow_run`* |
+| Flows (admins) | `list_ai_flow_options`, `check_ai_flow`, `set_ai_flow_status`*, `test_ai_flow`, `run_ai_flow`*, `cancel_ai_flow_run`* |
 | Assistant (any member, about their own) | `ask_ai_assistant`, `list_my_assistant_chats`, `get_my_assistant_chat`, `delete_my_assistant_chat`*, `rate_assistant_answer`, `list_my_assistant_memory`, `remember_for_assistant`, `forget_assistant_memory`, `hand_assistant_chat_over`, `list_my_ai_alerts`, `search_ai_articles`, `find_dashapp_page` |
 | Assistant (admins) | `list_ai_articles`, `get_ai_article`, `save_ai_article`, `restore_ai_article`, `delete_ai_article`*, `list_assistant_notes`, `save_assistant_note`*, `delete_assistant_note`*, `preview_assistant_prompt`, `get_assistant_settings`, `save_assistant_settings`*, `save_assistant_models`*, `stop_assistant`*, `test_assistant_guard`, `list_assistant_tools`, `list_assistant_people`, `set_assistant_access`*, `lift_assistant_suspension`*, `get_assistant_report`, `get_assistant_cost`, `list_assistant_questions`, `list_assistant_audit`, `verify_assistant_audit`, `list_assistant_feedback`, `review_assistant_feedback`, `answer_assistant_handover`* |
 

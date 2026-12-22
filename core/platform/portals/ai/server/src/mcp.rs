@@ -195,8 +195,12 @@ args!(FlowTestArgs {
 args!(FlowRunArgs {
     /// The id of the flow, from the flows records.
     id: String,
-    /// Who the emails go to.
+    /// Who the emails go to (email flows).
+    #[serde(default)]
     contact_email: String,
+    /// Who the WhatsApp messages go to, with the country code (WhatsApp flows).
+    #[serde(default)]
+    contact_phone: String,
     #[serde(default)]
     contact_name: String,
     /// What the flow starts from, as {{ message }}.
@@ -494,6 +498,11 @@ fn flow_tools() -> Vec<McpTool> {
             "What is wrong with an automation flow before it can be switched on.",
             |c: ToolCall, a: IdArgs| async move { Desk::of(&c).with_id(a.id).check_flow().await },
         ),
+        McpTool::read(
+            "list_ai_flow_options",
+            "What a flow step can pick from: the provider's WhatsApp templates, the WhatsApp numbers, the mailboxes mail came to and the approved library prompts.",
+            |c: ToolCall, _: None_| async move { Desk::of(&c).flow_options().await },
+        ),
         McpTool::write(
             "set_ai_flow_status",
             "Makes an automation flow a draft, active or paused. One with problems cannot be active.",
@@ -503,7 +512,7 @@ fn flow_tools() -> Vec<McpTool> {
             },
         )
         .confirmed(),
-        McpTool::write("run_ai_flow", "Runs an active email flow for one contact for real: AI steps call the model and emails go out.", run_flow).confirmed(),
+        McpTool::write("run_ai_flow", "Runs an active flow for one contact for real: AI steps call the model, and emails and WhatsApp messages go out.", run_flow).confirmed(),
         McpTool::write(
             "cancel_ai_flow_run",
             "Ends a live run of a flow before its next step. Take the id from the flow-runs records.",
@@ -517,6 +526,7 @@ fn flow_tools() -> Vec<McpTool> {
 async fn run_flow(c: ToolCall, a: FlowRunArgs) -> ApiResult<Value> {
     let input = TestInput {
         contact_email: a.contact_email,
+        contact_phone: a.contact_phone,
         contact_name: a.contact_name,
         text: a.text,
         ..TestInput::default()

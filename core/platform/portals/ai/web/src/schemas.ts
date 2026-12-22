@@ -115,6 +115,8 @@ export const testSchema = y.object({
   replies: list(/\n/),
 });
 
+export const runChatSchema = y.object({ contactName: rules.text(120), contactPhone: y.string().trim().required("Enter the contact's WhatsApp number."), text: rules.text(4000) });
+
 export const runSchema = y.object({ contactName: rules.text(120), contactEmail: rules.email().required('Enter an email address.'), text: rules.text(4000) });
 
 export const testModeSchema = y.object({ testMode: y.boolean().defined(), testContacts: list(/\n/).max(50, 'List 50 contacts at most.') });

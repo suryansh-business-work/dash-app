@@ -10,6 +10,7 @@ mod automation;
 mod calls;
 mod desk;
 mod flows;
+mod inbound;
 mod intake;
 mod library;
 mod limits;
@@ -28,6 +29,7 @@ mod tests;
 mod uploads;
 mod util;
 mod versions;
+mod webcall;
 
 use portal_engine::ai::PromptDef;
 use portal_engine::error::ApiResult;
@@ -53,6 +55,7 @@ impl Extension for Ai {
             library::ensure_indexes(records).await.map_err(fail)?;
             versions::ensure_indexes(records).await.map_err(fail)?;
             assistant::ensure_indexes(records).await.map_err(fail)?;
+            inbound::ensure_indexes(records).await.map_err(fail)?;
             runs::ensure_indexes(records).await.map_err(fail)
         })
     }

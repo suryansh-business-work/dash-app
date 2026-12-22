@@ -233,9 +233,8 @@ fn own_text(node: &Node) -> bool {
 pub fn live_issues(graph: &Graph) -> Vec<Issue> {
     let why = |node: &Node| match node.kind.as_str() {
         "send_email" if !own_text(node) => {
-            Some("Write a subject and a text: templates cannot be sent from a flow yet")
+            Some("Write a subject and a text: email templates cannot be sent from a flow yet")
         }
-        "http_request" => Some("Calling a web address cannot run for real yet"),
         _ => None,
     };
     let found = graph.nodes.iter().filter_map(|n| Some((n, why(n)?)));
@@ -980,7 +979,7 @@ mod tests {
             "edges": [{ "from": "t", "exit": "next", "to": "own" }]
         }));
         let stuck: Vec<_> = live_issues(&g).into_iter().filter_map(|i| i.node).collect();
-        assert_eq!(stuck, ["tpl", "web"]);
+        assert_eq!(stuck, ["tpl"]);
         let input = TestInput {
             contact_name: "Ravi".into(),
             ..TestInput::default()
