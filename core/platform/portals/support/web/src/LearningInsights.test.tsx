@@ -8,7 +8,7 @@ import { agent, API, M, page, settings } from './fixtures.ts';
 import { LearningInsights } from './LearningInsights.tsx';
 import { windowSchema } from './schemas.ts';
 
-const zero = { views: 0, plays: 0, likes: 0, comments: 0, saves: 0, shares: 0, downloads: 0, helpful: 0, notHelpful: 0 };
+const zero = { views: 0, plays: 0, likes: 0, comments: 0, saves: 0, shares: 0, downloads: 0, helpful: 0, notHelpful: 0, linkClicks: 0 };
 const insights: Insights = {
   ...zero, views: 12, plays: 9, likes: 3, helpful: 3, notHelpful: 1,
   from: '2026-12-01', to: '2026-12-02', published: 1, total: 2, uniqueViewers: 4, completedViews: 6, completionRate: 50, helpfulRate: 75,

@@ -219,7 +219,12 @@
         { "key": "description", "label": "Description", "type": "longtext", "search": true },
         { "key": "topic", "label": "Topic", "type": "ref", "module": "learning-topics", "required": true, "list": true, "filter": true },
         { "key": "language", "label": "Language", "type": "select", "required": true, "defaultValue": "en", "list": true, "filter": true, "options": [{ "value": "en", "label": "English" }, { "value": "hi", "label": "Hindi" }, { "value": "other", "label": "Other" }] },
-        { "key": "videoUrl", "label": "Video link", "type": "url", "required": true },
+        { "key": "videoUrl", "label": "Video link", "type": "url", "help": "A link to the video, or send a video from a device instead." },
+        { "key": "videoFile", "label": "Sent video", "type": "text", "help": "Kept by the Learnings page." },
+        { "key": "videoMime", "label": "Video type", "type": "text" },
+        { "key": "videoWidth", "label": "Video width", "type": "number" },
+        { "key": "videoHeight", "label": "Video height", "type": "number" },
+        { "key": "videoBytes", "label": "Video size (bytes)", "type": "number" },
         { "key": "thumbnail", "label": "Thumbnail", "type": "file", "accept": ["image/*"], "maxSizeMb": 5 },
         { "key": "durationSec", "label": "Length (seconds)", "type": "number" },
         { "key": "status", "label": "Status", "type": "select", "required": true, "defaultValue": "draft", "list": true, "filter": true, "options": [{ "value": "draft", "label": "Draft" }, { "value": "published", "label": "Published" }] },
@@ -232,7 +237,8 @@
         { "key": "shares", "label": "Shares", "type": "number" },
         { "key": "downloads", "label": "Downloads", "type": "number" },
         { "key": "helpful", "label": "Helpful", "type": "number", "list": true },
-        { "key": "notHelpful", "label": "Not helpful", "type": "number" }
+        { "key": "notHelpful", "label": "Not helpful", "type": "number" },
+        { "key": "linkClicks", "label": "Opened from a shared link", "type": "number" }
       ]
     },
     {
@@ -281,10 +287,11 @@
       "fields": [
         { "key": "viewer", "label": "Viewer", "type": "email", "required": true, "list": true, "search": true },
         { "key": "learning", "label": "Learning", "type": "ref", "module": "learnings", "required": true, "list": true, "filter": true },
-        { "key": "kind", "label": "Activity", "type": "select", "required": true, "list": true, "filter": true, "options": [{ "value": "view", "label": "View" }, { "value": "play", "label": "Play" }, { "value": "like", "label": "Like" }, { "value": "comment", "label": "Comment" }, { "value": "save", "label": "Save" }, { "value": "share", "label": "Share" }, { "value": "download", "label": "Download" }, { "value": "helpful", "label": "Helpful" }, { "value": "not-helpful", "label": "Not helpful" }] },
+        { "key": "kind", "label": "Activity", "type": "select", "required": true, "list": true, "filter": true, "options": [{ "value": "view", "label": "View" }, { "value": "play", "label": "Play" }, { "value": "like", "label": "Like" }, { "value": "comment", "label": "Comment" }, { "value": "save", "label": "Save" }, { "value": "share", "label": "Share" }, { "value": "download", "label": "Download" }, { "value": "helpful", "label": "Helpful" }, { "value": "not-helpful", "label": "Not helpful" }, { "value": "link", "label": "Opened from a shared link" }] },
         { "key": "day", "label": "Day", "type": "date", "required": true, "list": true },
         { "key": "completed", "label": "Watched to the end", "type": "boolean" },
-        { "key": "comment", "label": "Comment", "type": "longtext", "search": true }
+        { "key": "comment", "label": "Comment", "type": "longtext", "search": true },
+        { "key": "author", "label": "Shown as", "type": "text", "help": "The name next to a comment from the help page." }
       ]
     },
     {
@@ -470,7 +477,7 @@
         { "key": "customerWhatsapp", "label": "WhatsApp updates to customers", "type": "boolean", "defaultValue": false },
         { "key": "callbackAiCheck", "label": "AI checks callback reasons", "type": "boolean", "defaultValue": false },
         { "key": "publicHelp", "label": "Public help page", "type": "boolean", "defaultValue": false },
-        { "key": "helpExtras", "label": "The help page also offers", "type": "multiselect", "defaultValue": [], "options": [{ "value": "chat", "label": "Live chat" }, { "value": "tickets", "label": "My tickets" }, { "value": "sos", "label": "Urgent help" }] },
+        { "key": "helpExtras", "label": "The help page also offers", "type": "multiselect", "defaultValue": [], "options": [{ "value": "chat", "label": "Live chat" }, { "value": "tickets", "label": "My tickets" }, { "value": "sos", "label": "Urgent help" }, { "value": "learnings", "label": "Learning videos" }] },
         { "key": "chatAi", "label": "AI answers chats first", "type": "boolean", "defaultValue": false },
         { "key": "chatWelcome", "label": "Chat welcome", "type": "text", "defaultValue": "Hi! How can we help?" },
         { "key": "problemCategories", "label": "Problem categories", "type": "longtext", "help": "Kept by the Settings page." },

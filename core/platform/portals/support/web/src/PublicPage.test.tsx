@@ -201,6 +201,17 @@ describe('The help page', () => {
     expect(screen.getByRole('tab', { name: 'FAQs' })).toHaveAttribute('aria-selected', 'true');
   });
 
+  it('opens the learning videos from the address when Settings offers them', async () => {
+    window.history.replaceState(null, '', '/help/acme?tab=learnings');
+    mockApi({
+      [`GET ${BASE}`]: { ...info, extras: ['learnings'] }, [`GET ${BASE}/faqs`]: faqs,
+      [`GET ${BASE}/learnings`]: { items: [], total: 0, hasMore: false, topics: [], rules: { comments: true, share: true, save: true, rating: true } },
+    });
+    show();
+    expect(await screen.findByRole('tab', { name: 'Learning videos' })).toHaveAttribute('aria-selected', 'true');
+    expect(await screen.findByText('No videos match.')).toBeInTheDocument();
+  });
+
   it('emails a customer the link to their tickets', async () => {
     const POST = `POST ${BASE}/tickets/link`;
     const api = mockApi({ [`GET ${BASE}`]: { ...info, extras: ['tickets'] }, [`GET ${BASE}/faqs`]: faqs, [POST]: { message: 'If we know this address, the link is on its way.' } });

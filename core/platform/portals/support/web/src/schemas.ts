@@ -60,6 +60,9 @@ export const paymentSchema = y.object({ reference: text(120) });
 /** 1 to 5 and a comment. */
 export const feedbackSchema = (unrated: string) => y.object({ rating: rules.whole(1, 5, unrated), comment: text(1000) });
 
+/** A comment a visitor writes under a learning video. */
+export const commentSchema = y.object({ name: text(60), text: text(500).required('Write a comment') });
+
 /** Who a chat's visitor is. */
 export const visitorSchema = y.object({ visitor: text(120).required("Enter the visitor's name"), email: email(), phone: text(40) });
 
@@ -164,7 +167,11 @@ export const learningSchema = y.object({
   description: text(2000),
   topic: text().required('Pick a topic'),
   language: text(),
-  videoUrl: text(2000).required('Add the video link').matches(/^https:\/\/[^\s]+$/i, 'The video must be an https link'),
+  videoFile: y.string().default(''),
+  videoUrl: text(2000).when('videoFile', {
+    is: (file: string) => !file,
+    then: (s) => s.required('Add the video link or send a video').matches(/^https:\/\/[^\s]+$/i, 'The video must be an https link'),
+  }),
   durationSec: rules.whole(0, MAX_LEARNING_SECONDS, `Use a whole number of seconds from 0 to ${MAX_LEARNING_SECONDS}`).default(0),
   status: y.string().oneOf(['draft', 'published']).default('draft'),
   sortOrder: rules.whole(0, 9999, 'Use a whole number from 0 to 9999').default(0),

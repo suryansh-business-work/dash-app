@@ -15,6 +15,9 @@ mod dashboard;
 #[cfg(test)]
 mod dashboard_tests;
 mod docx;
+mod feed;
+#[cfg(test)]
+mod feed_tests;
 #[cfg(test)]
 mod file_tests;
 mod help;
@@ -31,6 +34,7 @@ mod my_tickets;
 mod new_tests;
 mod payments;
 mod playbook;
+mod probe;
 mod rating;
 mod rich;
 mod routes;
@@ -44,6 +48,9 @@ mod table;
 mod tests;
 mod transcripts;
 mod uploads;
+mod video;
+#[cfg(test)]
+mod video_tests;
 mod visitor_chat;
 
 use portal_engine::ai::PromptDef;
@@ -172,6 +179,8 @@ impl Extension for Support {
         Box::pin(async move {
             visitor_chat::init(records).await?;
             uploads::init(records).await?;
+            video::init(records).await?;
+            feed::init(records).await?;
             subtitles::init(records).await?;
             inbox::init(records).await
         })
@@ -282,6 +291,7 @@ impl Extension for Support {
             .merge(sos::router())
             .merge(alerts::router())
             .merge(visitor_chat::router())
+            .merge(video::router())
     }
 
     fn public_routes(self: Arc<Self>) -> axum::Router<portal_engine::http::AppState> {
@@ -290,6 +300,7 @@ impl Extension for Support {
             .merge(my_tickets::public_router())
             .merge(sos::public_router())
             .merge(uploads::public_router())
+            .merge(feed::public_router())
             .merge(visitor_chat::public_router())
     }
 

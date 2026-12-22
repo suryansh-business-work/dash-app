@@ -71,7 +71,7 @@ describe('Learnings', () => {
     await userEvent.click(within(dialog).getByRole('button', { name: 'Add learning' }));
     expect(await within(dialog).findByText('Video format not allowed (allowed: mp4)')).toBeInTheDocument();
     expect(api.to(`POST ${API}/learnings`)[0]?.body).toEqual({
-      title: 'Getting started', description: '', topic: 'tp1', language: 'en', videoUrl: 'https://cdn.example.com/start.avi', durationSec: 120, status: 'draft', sortOrder: 0, thumbnail: null,
+      title: 'Getting started', description: '', topic: 'tp1', language: 'en', videoUrl: 'https://cdn.example.com/start.avi', videoFile: '', durationSec: 120, status: 'draft', sortOrder: 0, thumbnail: null,
     });
   }, 20000);
 
@@ -107,7 +107,7 @@ describe('Learnings', () => {
     expect(within(dialog).getByLabelText('Length (seconds)')).toHaveValue(null);
     expect(within(dialog).getByRole('button', { name: 'Upload' })).toBeInTheDocument();
     await userEvent.click(within(dialog).getByRole('button', { name: 'Save' }));
-    expect(await within(dialog).findByText('Add the video link')).toBeInTheDocument();
+    expect(await within(dialog).findByText('Add the video link or send a video')).toBeInTheDocument();
     await userEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }));
     expect(screen.queryByRole('dialog', { name: 'Edit learning' })).not.toBeInTheDocument();
     expect(api.to(`PUT ${API}/learnings/l2`)).toHaveLength(0);

@@ -194,6 +194,8 @@ export type LearningInput = {
   topic: string;
   language: string;
   videoUrl: string;
+  /** A video sent from a device (`sendVideo`): it takes the place of the link. */
+  videoFile?: string;
   thumbnail: unknown;
   durationSec: number;
   status: string;
@@ -207,6 +209,25 @@ const learningPath = (org: string, learning: string) => `${supportApi(org)}/lear
 export const publishLearning = (org: string, learning: string, status: 'draft' | 'published') =>
   request<{ learning: PortalRecord }>(`${learningPath(org, learning)}/status`, { method: 'POST', body: { status } });
 export const deleteLearning = (org: string, learning: string) => request<null>(learningPath(org, learning), { method: 'DELETE' });
+
+/** What the server read from a video that was sent. */
+export type SentVideo = { video: { id: string; name: string; mime: string; size: number }; durationSec: number | null; width: number | null; height: number | null; vertical: boolean | null };
+
+/** Sends a video in pieces (the most a request holds), then has the server look at it. `progress` is the part sent, 0 to 1. */
+export async function sendVideo(org: string, file: File, progress: (done: number) => void): Promise<SentVideo> {
+  const at = `${supportApi(org)}/learnings/video`;
+  const { upload, partBytes } = await request<{ upload: string; partBytes: number }>(at, { method: 'POST', body: { name: file.name, size: file.size } });
+  for (let from = 0, n = 0; from < file.size; from += partBytes, n += 1) {
+    const sent = await fetch(`${at}/${id(upload)}/${n}`, {
+      method: 'POST', headers: { 'content-type': 'application/octet-stream', 'x-portal-request': '1' }, credentials: 'same-origin', body: file.slice(from, from + partBytes),
+    });
+    if (!sent.ok) throw new Error('The video could not be sent. Try again.');
+    progress(Math.min(1, (from + partBytes) / file.size));
+  }
+  return request<SentVideo>(`${at}/${id(upload)}/done`, { method: 'POST' });
+}
+/** Where a learning's sent video plays for members. */
+export const videoSrc = (org: string, learning: string) => `${learningPath(org, learning)}/video`;
 
 /** One line of a track, in milliseconds. */
 export type SubtitleCue = { start: number; end: number; text: string };
@@ -233,7 +254,7 @@ export const translateSubtitles = (org: string, learning: string, language: stri
   request<{ items: SubtitleTrack[] }>(`${trackPath(org, learning, language)}/translate`, { method: 'POST', body: { to } });
 export const listenForSubtitles = (org: string, learning: string) => request<{ items: SubtitleTrack[] }>(`${subtitlesPath(org, learning)}/listen`, { method: 'POST', body: {} });
 
-export type Metrics = { views: number; plays: number; likes: number; comments: number; saves: number; shares: number; downloads: number; helpful: number; notHelpful: number };
+export type Metrics = { views: number; plays: number; likes: number; comments: number; saves: number; shares: number; downloads: number; helpful: number; notHelpful: number; linkClicks: number };
 export type Insights = Metrics & {
   from: string;
   to: string;

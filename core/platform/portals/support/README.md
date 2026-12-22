@@ -66,6 +66,7 @@ page, once it is turned on in Settings; with live chat, My tickets and urgent he
 | `POST faq-submissions`, `/:id/convert`, `/:id/ignore` | Ask, publish as an FAQ, set aside. |
 | `POST problems` | Report a problem with the Settings categories and minimum length. |
 | `POST learnings`, `PUT learnings/:id`, `POST learnings/:id/activity`, `GET insights?from&to&learning` | Learnings checked against the Settings rules; activity counted; insights over at most 366 days. |
+| `POST learnings/video`, `POST learnings/video/:key/:n`, `POST learnings/video/:key/done`, `GET learnings/:id/video` | Sends a video from a device in 200 KB pieces (a request holds 256 KB). `done` reads the file itself (MP4/MOV `moov`, WebM EBML) for its length, size and whether it is vertical, and checks them against the Settings rules (formats, size, length, orientation). The learning takes the kept video with `videoFile`; `GET` streams it with byte ranges. Unused uploads expire after a day. |
 | `POST learnings/:id/status`, `DELETE learnings/:id` | Publishes a learning or takes it back to draft, with the same checks; deletes it. |
 | `GET learnings/:id/subtitles`, `PUT/DELETE .../:language` | The tracks of a learning; saves one from a WebVTT or SubRip file (200 KB) or from typed lines, or deletes it. `GET .../:language/file` is the track as WebVTT for the player. |
 | `POST learnings/:id/subtitles/:language/translate`, `.../listen` | AI translates a track line by line; a speech service of Integrations writes the first one. Both stay unchecked until a person saves them, and neither writes over a checked track. |
@@ -100,6 +101,15 @@ that runs is ever stored; emails, transcripts and tools use the same text withou
 
 Personal links, chat keys and incoming addresses open something to whoever has them, so only their SHA-256 is kept, and
 no record, event or screen of a member shows one. An incoming address is shown once, to the manager who makes it.
+
+### Learning videos on the help page
+
+When Settings adds `learnings` to what the help page offers, a `Learning videos` tab lists the published videos (search, topic,
+saved) under `/api/public/o/:org/support/learnings`: `GET` the list and the video, thumbnail and subtitles; `POST :id/like|save` toggle,
+`POST :id/rate` (helpful or not), `POST :id/play`, `POST :id/share`, and `GET/POST :id/comments` with `DELETE :id/comments/:line`. A visitor is a
+random key the browser keeps; only its hash is stored. Comments, saving, sharing and rating follow the learning rules in Settings, and a
+shared link (`?learning=<id>&ref=share`) puts that video first and counts one link open per visitor and day (`linkClicks` in insights).
+MCP cannot send video bytes, so a video is added on the Learnings page; `support_publish_learning` and `support_delete_learning` work on it.
 
 ### The chat button
 

@@ -17,11 +17,12 @@ import DialogTitle from '@mui/material/DialogTitle';
 import Stack from '@mui/material/Stack';
 import Typography from '@mui/material/Typography';
 import { useMemo, useRef, useState } from 'react';
-import { createLearning, deleteLearning, listPath, num, publishLearning, str, subtitlesFile, subtitlesPath, updateLearning, type LearningInput, type SubtitleTracks } from './api.ts';
+import { createLearning, deleteLearning, listPath, num, publishLearning, str, subtitlesFile, subtitlesPath, updateLearning, videoSrc, type LearningInput, type SubtitleTracks } from './api.ts';
 import { Chip, filesOf, Loading, Problem, SelectField, useParam, type Option } from './common.tsx';
 import { QueueTable, type Cells } from './QueueTable.tsx';
 import { learningSchema } from './schemas.ts';
 import { languageName, Subtitles } from './Subtitles.tsx';
+import { VideoSection } from './VideoSection.tsx';
 
 export const LANGUAGES = [
   { value: 'en', label: 'English' },
@@ -124,6 +125,7 @@ function Preview({ id, topics, onClose, onEdit, onChanged }: Readonly<{ id: stri
   const v = learning.values;
   const published = v.status === 'published';
   const cover = filesOf([v.thumbnail])[0];
+  const sent = Boolean(str(v.videoFile));
   const remove = async () => {
     if (!await confirm({ title: `Delete “${str(v.title)}”?`, message: 'Nobody can watch it any more. What people watched stays in the insights.', destructive: true })) return;
     await act(async () => {
@@ -132,7 +134,7 @@ function Preview({ id, topics, onClose, onEdit, onChanged }: Readonly<{ id: stri
     });
   };
   const copy = async () => {
-    await navigator.clipboard.writeText(str(v.videoUrl));
+    await navigator.clipboard.writeText(sent ? new URL(videoSrc(org.slug, id), window.location.origin).href : str(v.videoUrl));
     notifySuccess('The video link is copied.');
   };
   return (
@@ -146,7 +148,7 @@ function Preview({ id, topics, onClose, onEdit, onChanged }: Readonly<{ id: stri
               controls
               playsInline
               preload="metadata"
-              src={str(v.videoUrl)}
+              src={sent ? videoSrc(org.slug, id) : str(v.videoUrl)}
               poster={cover ? fileUrl(org.slug, cover.id) : undefined}
               onError={() => setBroken(true)}
               aria-label={`Video: ${str(v.title)}`}
@@ -198,6 +200,7 @@ export function LearningDialog({ learning, topics, onClose, onDone }: Readonly<{
       topic: str(v.topic) || str(topics[0]?.value),
       language: str(v.language) || 'en',
       videoUrl: str(v.videoUrl),
+      videoFile: str(v.videoFile),
       durationSec: String(num(v.durationSec) ?? ''),
       status: str(v.status) === 'published' ? 'published' : 'draft',
       sortOrder: String(num(v.sortOrder) ?? 0),
@@ -218,9 +221,8 @@ export function LearningDialog({ learning, topics, onClose, onDone }: Readonly<{
         <FormSelect name="topic" label="Topic" size="small" options={topics} />
         <FormSelect name="language" label="Language" size="small" options={LANGUAGES} />
       </Stack>
-      <FormText name="videoUrl" label="Video link" size="small" hint="An https link to the video file." />
+      <VideoSection held={str(v.videoFile) ? { bytes: num(v.videoBytes), width: num(v.videoWidth), height: num(v.videoHeight) } : null} />
       <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1.5}>
-        <FormNumber name="durationSec" label="Length (seconds)" size="small" />
         <FormNumber name="sortOrder" label="Order" size="small" />
         <FormSelect name="status" label="Status" size="small" options={STATUSES} />
       </Stack>

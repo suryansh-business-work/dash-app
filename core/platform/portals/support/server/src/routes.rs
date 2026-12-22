@@ -5,11 +5,13 @@
 use crate::Support;
 use crate::mail_in::{InboundInput, receive_mail};
 use crate::mail_rules;
+use crate::probe;
 use crate::rich::Words;
 use crate::rules::{
     self, Activity, LearningFacts, LearningInput, Settings, SettingsInput, TicketInput,
     TranscriptLine, flag, iso, now_ms, number, parse_ms, text,
 };
+use crate::video;
 use axum::extract::{Path, Query, State};
 use axum::http::{HeaderMap, StatusCode};
 use axum::routing::{get, post, put};
@@ -2116,13 +2118,73 @@ async fn report_problem(
 
 // ---------- learnings ----------
 
-fn learning_values(input: &LearningInput) -> Values {
+/// The video a learning is saved with: one sent from a device, looked at again against the Settings rules as they are
+/// now, or None for a link. A sent video fills in the length.
+async fn video_of(
+    records: &Records,
+    org: &str,
+    input: &mut LearningInput,
+    rules: &rules::LearningRules,
+    learning: Option<&str>,
+) -> ApiResult<Option<Document>> {
+    let Some(key) = input
+        .video_file
+        .as_deref()
+        .map(str::trim)
+        .filter(|k| !k.is_empty())
+    else {
+        return Ok(None);
+    };
+    let gone = || field_error("videoFile", "The video is no longer there. Send it again.");
+    let meta = video::meta(records, org, key).await?.ok_or_else(gone)?;
+    if meta.get_str("learning").is_ok_and(|l| Some(l) != learning) {
+        return Err(field_error(
+            "videoFile",
+            "This video belongs to another learning.",
+        ));
+    }
+    let kind = probe::Kind::of_mime(meta.get_str("mime").unwrap_or_default()).ok_or_else(gone)?;
+    let seconds = meta.get_i64("seconds").ok();
+    #[allow(clippy::cast_precision_loss)]
+    let facts = probe::Facts {
+        seconds: seconds.map(|s| s as f64),
+        size: meta
+            .get_i64("width")
+            .ok()
+            .zip(meta.get_i64("height").ok())
+            .and_then(|(w, h)| Some((u32::try_from(w).ok()?, u32::try_from(h).ok()?))),
+    };
+    let wrong = video::judge(
+        meta.get_str("name").unwrap_or_default(),
+        kind,
+        &facts,
+        meta.get_i64("size").unwrap_or(0),
+        rules,
+    );
+    if let Some(why) = wrong.get("video") {
+        return Err(field_error("videoFile", why.clone()));
+    }
+    if let Some(s) = seconds {
+        #[allow(clippy::cast_precision_loss)]
+        let s = s as f64;
+        input.duration_sec = Some(s);
+    }
+    input.video_url = String::new();
+    Ok(Some(meta))
+}
+
+fn learning_values(input: &LearningInput, video: Option<&Document>) -> Values {
     let mut v = obj(json!({
         "title": input.title.trim(), "description": input.description.trim(), "topic": input.topic.trim(),
         "language": input.language.clone().unwrap_or_else(|| "en".into()), "videoUrl": input.video_url.trim(),
         "durationSec": input.duration_sec.unwrap_or(0.0), "status": input.status.clone().unwrap_or_else(|| "draft".into()),
         "sortOrder": input.sort_order.unwrap_or(0.0),
     }));
+    let held = video.map_or_else(
+        || json!({ "videoFile": null, "videoMime": null, "videoWidth": null, "videoHeight": null, "videoBytes": null }),
+        video::values,
+    );
+    v.extend(obj(held));
     v.insert(
         "thumbnail".into(),
         match &input.thumbnail {
@@ -2138,17 +2200,21 @@ async fn create_learning(
     State(state): State<AppState>,
     headers: HeaderMap,
     Path(org): Path<String>,
-    Json(input): Json<LearningInput>,
+    Json(mut input): Json<LearningInput>,
 ) -> ApiResult<(StatusCode, Json<Value>)> {
     let (email, _) = person(&state, &headers, &org).await?;
     let records = &state.records;
     let s = settings(records, &org).await?;
+    let video = video_of(records, &org, &mut input, &s.learning, None).await?;
     check(rules::check_learning(&input, &s.learning, None))?;
-    let mut v = learning_values(&input);
+    let mut v = learning_values(&input, video.as_ref());
     for m in rules::METRICS {
         v.insert(m.into(), json!(0));
     }
     let made = create(records, &org, "learnings", v, &email).await?;
+    if let Some(m) = &video {
+        video::attach(records, m.get_str("_id").unwrap_or_default(), &made.id).await?;
+    }
     Ok((
         StatusCode::CREATED,
         Json(json!({ "learning": view(&made) })),
@@ -2166,7 +2232,7 @@ async fn update_learning(
     State(state): State<AppState>,
     headers: HeaderMap,
     Path((org, id)): Path<(String, String)>,
-    Json(body): Json<LearningUpdate>,
+    Json(mut body): Json<LearningUpdate>,
 ) -> ApiResult<Json<Value>> {
     let (email, _) = person(&state, &headers, &org).await?;
     let records = &state.records;
@@ -2176,6 +2242,7 @@ async fn update_learning(
     }
     let s = settings(records, &org).await?;
     let previous = text(&current.values, "videoUrl");
+    let video = video_of(records, &org, &mut body.input, &s.learning, Some(&id)).await?;
     check(rules::check_learning(
         &body.input,
         &s.learning,
@@ -2186,10 +2253,18 @@ async fn update_learning(
         &org,
         "learnings",
         &current,
-        learning_values(&body.input),
+        learning_values(&body.input, video.as_ref()),
         &email,
     )
     .await?;
+    let kept = video.as_ref().and_then(|m| m.get_str("_id").ok());
+    if let Some(key) = kept {
+        video::attach(records, key, &id).await?;
+    }
+    match text(&current.values, "videoFile") {
+        Some(old) if Some(old.as_str()) != kept => video::discard(records, &old).await,
+        _ => {}
+    }
     Ok(Json(json!({ "learning": view(&saved) })))
 }
 
@@ -2251,7 +2326,11 @@ pub async fn remove(
 }
 
 pub async fn remove_learning(records: &Records, org: &str, id: &str, email: &str) -> ApiResult<()> {
+    let held = live(records, org, "learnings", id).await?;
     remove(records, org, "learnings", id, email).await?;
+    if let Some(key) = text(&held.values, "videoFile") {
+        video::discard(records, &key).await;
+    }
     crate::subtitles::delete_all(records, org, id, email).await
 }
 
@@ -2293,7 +2372,7 @@ async fn learning_activity(
     if !is_email(&viewer) {
         return Err(field_error("viewer", "Enter a valid email"));
     }
-    let learning = live(records, &org, "learnings", &id).await?;
+    live(records, &org, "learnings", &id).await?;
     let mut v = obj(
         json!({ "viewer": viewer, "learning": id, "kind": input.kind, "day": rules::day_at(now_ms(), s.utc_offset_minutes) }),
     );
@@ -2304,21 +2383,46 @@ async fn learning_activity(
         v.insert("comment".into(), json!(input.comment.trim()));
     }
     let made = create(records, &org, "learning-activity", v, &email).await?;
-    // The counter on the learning; another write in between is read again, up to three times.
-    let metric = rules::metric_of(&input.kind).unwrap_or("views");
-    let mut current = learning;
+    bump(
+        records,
+        &org,
+        &id,
+        rules::metric_of(&input.kind).unwrap_or("views"),
+        1,
+        &email,
+    )
+    .await?;
+    Ok((
+        StatusCode::CREATED,
+        Json(json!({ "activity": view(&made) })),
+    ))
+}
+
+/// Adds `delta` to a counter of a learning (never below zero); another write in between is read again, up to three times.
+pub async fn bump(
+    records: &Records,
+    org: &str,
+    id: &str,
+    metric: &str,
+    delta: i64,
+    email: &str,
+) -> ApiResult<()> {
+    let Some(mut current) = records.get(org, "learnings", id).await? else {
+        return Ok(());
+    };
     for _ in 0..3 {
-        let n = number(&current.values, metric).unwrap_or(0.0) + 1.0;
+        #[allow(clippy::cast_precision_loss)]
+        let n = (number(&current.values, metric).unwrap_or(0.0) + delta as f64).max(0.0);
         let mut values = current.values.clone();
         values.insert(metric.into(), json!(n));
         match records
             .update(
-                &org,
+                org,
                 "learnings",
-                &id,
+                id,
                 &values,
                 current.version,
-                &Actor::person(&email),
+                &Actor::person(email),
             )
             .await?
         {
@@ -2326,10 +2430,7 @@ async fn learning_activity(
             Outcome::Done(_) | Outcome::NotFound => break,
         }
     }
-    Ok((
-        StatusCode::CREATED,
-        Json(json!({ "activity": view(&made) })),
-    ))
+    Ok(())
 }
 
 async fn learning_insights(

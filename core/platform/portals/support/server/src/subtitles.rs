@@ -674,6 +674,18 @@ async fn file_route(
     Ok((kind, to_vtt(&cues_of(&found))).into_response())
 }
 
+/// A track as WebVTT, for the help page's player.
+pub async fn vtt_of(
+    records: &Records,
+    org: &str,
+    learning: &str,
+    language: &str,
+) -> ApiResult<Option<String>> {
+    Ok(track(records, org, learning, language)
+        .await?
+        .map(|t| to_vtt(&cues_of(&t))))
+}
+
 pub fn router() -> Router<AppState> {
     let at = |rest: &str| format!("/o/{{org}}/support/learnings/{{id}}/subtitles{rest}");
     Router::new()
