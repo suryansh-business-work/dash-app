@@ -203,6 +203,7 @@ const TONES: Record<string, { label: string; tone: Tone }> = {
   missing: { label: 'Not there', tone: 'bad' },
   queued: { label: 'On its way', tone: 'info' },
   sent: { label: 'Sent', tone: 'good' },
+  retrying: { label: 'Trying again', tone: 'warn' },
   submitted: { label: 'At the store', tone: 'info' },
   'rolling-out': { label: 'Rolling out', tone: 'warn' },
   live: { label: 'Live', tone: 'good' },

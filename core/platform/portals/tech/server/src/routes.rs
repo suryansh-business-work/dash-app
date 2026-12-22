@@ -5,6 +5,7 @@
 use crate::clock::{flag, format, now_ms, parse, text, today};
 use crate::dns::{self, CERTIFICATE, DOMAIN, Pair, PairState, Rec};
 use crate::domains;
+use crate::envkeys;
 use crate::flags::{self, Flag, FlagInput, Subject};
 use crate::limits::{self, Live, RULES};
 use crate::packages;
@@ -937,6 +938,12 @@ async fn put_settings(
             "Only dashapp's platform team changes these settings.",
         ));
     }
+    if section == "builds" {
+        crate::builds::save(&state.records, &org, &user.email, &input).await?;
+        return Ok(Json(
+            json!({ "settings": shown_settings(&state, &org, &user).await? }),
+        ));
+    }
     let value = settings::check(&section, &input).map_err(ApiError::invalid)?;
     store::save_section(&state.records.db, &org, &section, &value, &user.email).await?;
     limits::changed(&state.records, &live, &org).await;
@@ -1163,13 +1170,18 @@ pub fn environment_matrix(keys: &[RecordView]) -> Value {
             continue;
         };
         let service = text(&k.values, "service").unwrap_or_default();
-        let (present, required) = (flag(&k.values, "present"), flag(&k.values, "required"));
+        // The keys of outside services are managed in Integrations: they never count as missing.
+        let outside = envkeys::managed(&name);
+        let (present, required) = (
+            flag(&k.values, "present"),
+            flag(&k.values, "required") && !outside,
+        );
         if required && !present {
             missing += 1;
         }
         rows.entry((service, name)).or_default().insert(
             env,
-            json!({ "id": k.id, "present": present, "required": required, "secret": flag(&k.values, "secret"), "rotatedOn": text(&k.values, "rotatedOn") }),
+            json!({ "id": k.id, "present": present, "required": required, "managed": outside, "secret": flag(&k.values, "secret"), "rotatedOn": text(&k.values, "rotatedOn") }),
         );
     }
     let services: Vec<String> = {

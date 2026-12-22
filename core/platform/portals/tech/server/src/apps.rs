@@ -174,7 +174,9 @@ impl App {
         v["app"] = json!(self.name);
         v["platform"] = json!(self.platform);
         let title = format!("{} {what}", self.name);
-        monitors::publish(records, org, kind, &title, v, by).await
+        monitors::publish(records, org, kind, &title, v.clone(), by).await?;
+        crate::builds::about_app(records, org, kind, &title, &v, by).await;
+        Ok(())
     }
 }
 

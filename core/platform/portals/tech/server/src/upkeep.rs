@@ -4,6 +4,7 @@
 
 use crate::clock::{day_of, flag, format, now_ms, text};
 use crate::dns::host_of;
+use crate::envkeys;
 use crate::manifest::{self, Declared};
 use crate::packages::{is_registry_range, update_type};
 use crate::probe::{Certificate, Net};
@@ -456,6 +457,9 @@ async fn import_names(
             "Give 1 to 500 names such as DATABASE_URL.",
         ));
     }
+    // Keys of outside services are kept in Integrations, not here.
+    let (outside, names): (Vec<&str>, Vec<&str>) =
+        names.into_iter().partition(|n| envkeys::managed(n));
     let kept = keys_of(&s.records, &org, &input.environment).await?;
     let by = Actor::person(&user.email);
     let mut added = 0;
@@ -469,7 +473,7 @@ async fn import_names(
         added += 1;
     }
     Ok(Json(
-        json!({ "added": added, "already": names.len() - added }),
+        json!({ "added": added, "already": names.len() - added, "managed": outside.len() }),
     ))
 }
 
@@ -493,7 +497,7 @@ async fn compare_names(
     };
     let held: BTreeSet<(String, String)> = held
         .into_iter()
-        .filter(|(_, name, _)| is_key(name))
+        .filter(|(_, name, _)| is_key(name) && !envkeys::managed(name))
         .filter(|(_, _, set)| *set)
         .map(|(service, name, _)| (service, name))
         .collect();
@@ -768,16 +772,20 @@ mod tests {
     #[tokio::test]
     async fn key_names_come_from_a_file_and_from_the_server() {
         let file = std::env::temp_dir().join(format!("tech-names-{}.list", std::process::id()));
-        std::fs::write(&file, "platform/hr.env:HR_KEY=hush-hush\nplatform/hr.env:EMPTY=\nsso/private.pem:lower=1\nrabbitmq.env:RABBIT=x\n").unwrap();
+        std::fs::write(&file, "platform/hr.env:HR_KEY=hush-hush\nplatform/hr.env:EMPTY=\nplatform/hr.env:SLACK_BOT_TOKEN=xoxb-1\nsso/private.pem:lower=1\nrabbitmq.env:RABBIT=x\n").unwrap();
         let w = world_of(Tech {
             secrets: SecretsFile(Some(file.clone())),
             ..Tech::default()
         })
         .await;
         let names = |body: Value| w.call(&w.root, Method::POST, "/environments/names", Some(body));
-        let body = json!({ "service": "HR portal", "environment": "production", "names": ["HR_KEY", "OLD_KEY", "HR_KEY"], "present": false });
+        let body = json!({ "service": "HR portal", "environment": "production", "names": ["HR_KEY", "OLD_KEY", "HR_KEY", "SMTP_PASSWORD"], "present": false });
         let (s, r) = names(body.clone()).await;
         assert_eq!((s, &r["added"]), (StatusCode::OK, &json!(2)), "{r}");
+        assert_eq!(
+            r["managed"], 1,
+            "a key of an outside service is left to Integrations"
+        );
         assert_eq!(names(body).await.1["already"], 2);
         w.seed(KEYS, json!({ "name": "WAS_SET", "environment": "production", "service": "HR portal", "present": true })).await;
         w.seed(KEYS, json!({ "name": "ELSEWHERE", "environment": "production", "service": "Other", "present": true })).await;
@@ -806,6 +814,10 @@ mod tests {
         );
         let stored = serde_json::to_string(&list(&w, KEYS).await).unwrap();
         assert!(!stored.contains("hush-hush"), "names only");
+        assert!(
+            !stored.contains("SLACK_BOT_TOKEN") && !stored.contains("SMTP_PASSWORD"),
+            "{stored}"
+        );
         std::fs::remove_file(file).unwrap();
         w.h.drop().await;
     }

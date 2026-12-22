@@ -145,6 +145,13 @@ export const releaseSettingsSchema = y.object({
   auto: flag,
 });
 
+export const buildSettingsSchema = y.object({
+  enabled: flag,
+  channelId: text(40).test('channel', 'Pick the channel first.', (id, { parent }) => id !== '' || !parent.enabled),
+  problemChannelId: text(40),
+  events: list.test('events', 'Pick at least one thing to tell.', (events, { parent }) => events.length > 0 || !parent.enabled),
+});
+
 export const signInSettingsSchema = y.object({ keepDays: days(7, 730), logDays: days(30, 1825), exceptionHours: days(1, 720, 'hours') });
 
 export const backupSettingsSchema = y.object({
@@ -294,4 +301,29 @@ export const notesSchema = y.object({
   notes: said(4000, 'Write what is new, in at most 4000 characters.'),
   /** Typed one to a line. */
   to: people().test('someone', 'Choose who gets it.', (typed) => typed.trim() !== ''),
+});
+
+// ---- DNS records at the provider ----
+
+export const DNS_TYPES = ['A', 'AAAA', 'CNAME', 'MX', 'TXT', 'NS'] as const;
+const TTL = 'Use 1 (automatic) or 30 to 86400 seconds.';
+const PRIORITY = 'Use a whole number from 0 to 65535.';
+
+export const dnsRecordSchema = y.object({
+  type: y.string().required('Choose a type.').oneOf([...DNS_TYPES], 'Choose a type.'),
+  name: y.string().trim().required('Write a name such as @, www or api.').max(253, 'Use at most 253 characters.'),
+  content: y.string().trim().required('Write the value.').max(2000, 'Use at most 2000 characters.'),
+  ttl: y.number().typeError(TTL).integer(TTL).test('ttl', TTL, (t) => t === undefined || t === 1 || (t >= 30 && t <= 86_400)),
+  priority: y.number().typeError(PRIORITY).integer(PRIORITY).min(0, PRIORITY).max(65_535, PRIORITY)
+    .test('mail', 'A mail record needs a priority.', (p, { parent }) => parent.type !== 'MX' || p !== undefined),
+});
+
+export const dnsConfirmSchema = y.object({
+  reason: y.string().trim().required('Say why, in a few words.').min(3, 'Say why, in a few words.').max(500, tooLong(500)),
+  confirm: y.boolean().default(false).oneOf([true], 'Tick the box to go on.'),
+});
+
+export const dnsMoveSchema = y.object({
+  from: y.string().trim().required('Write the id of the connection the records are in now.').max(80, tooLong(80)),
+  to: y.string().trim().required('Write the id of the connection they go to.').max(80, tooLong(80)),
 });

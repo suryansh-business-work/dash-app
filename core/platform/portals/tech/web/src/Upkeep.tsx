@@ -38,13 +38,13 @@ export function ImportKeys({ onClose, onDone }: Props) {
     defaultValues: { service: '', environment: 'production', text: '', present: false },
     onSubmit: async ({ text, ...v }) => {
       const r = await importKeys(org.slug, { ...v, names: keyNamesIn(text) });
-      onDone(`${r.added} keys added, ${r.already} were listed already.`);
+      onDone(`${r.added} keys added, ${r.already} were listed already${r.managed ? `, ${r.managed} left out because Integrations keeps them` : ''}.`);
     },
   });
   const text = useWatch({ control: form.control, name: 'text' });
   return (
     <FormDialog title="Add keys from a file" submitLabel="Add keys" maxWidth="md" onClose={onClose} form={form}>
-      <FormText name="service" label="Service" required autoFocus hint="The program that reads these keys." />
+      <FormText name="service" label="Service" required autoFocus hint="The program that reads these keys. Keys of outside services (Slack, mail, payments, AI, storage) are kept in Integrations and are left out." />
       <FormSelect name="environment" label="Environment" options={ENVIRONMENTS} />
       <FormText name="text" label="Example file (.env)" required {...paste} />
       <Found text={text} />

@@ -1847,7 +1847,7 @@
       "id": "env-keys",
       "name": "Environment keys",
       "singular": "Environment key",
-      "description": "The configuration keys each service reads, by name. Secret values are never stored here.",
+      "description": "The important keys a platform needs to run, by name: database, cache, queue, secrets file, public address, session and signing secrets, ports. Keys of outside services (Slack, mail, payments, AI, storage, calling, social networks, DNS, GitHub) are managed in the Integrations portal. Secret values are never stored here.",
       "titleField": "name",
       "unique": [
         [
@@ -1908,7 +1908,8 @@
           "type": "boolean",
           "defaultValue": true,
           "list": true,
-          "filter": true
+          "filter": true,
+          "help": "A required key with no value counts as missing. Keys of outside services are never required: Integrations manages them."
         },
         {
           "key": "present",

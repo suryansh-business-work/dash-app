@@ -11,6 +11,7 @@ const settings: All = {
   authentication: { jwtExpiresIn: '12h', jwtNoExpiry: false },
   deletions: { retentionDays: 30, places: ['Shop'], autoComplete: false, pageTitle: 'Delete your account', pageIntro: '' },
   releases: { recipients: ['ana@example.com'], auto: false },
+  builds: { enabled: false, channelId: '', channelName: '', problemChannelId: '', problemChannelName: '', events: ['build-failed'] },
   'sign-ins': { keepDays: 180, logDays: 365, exceptionHours: 24 },
   'status-page': { title: 'Service status', intro: '', acceptReports: true, acceptSubscribers: true },
   backups: { enabled: false, frequency: 'daily', timeOfDay: '03:00', weekday: 0, keepLast: 7, utcOffset: '+00:00' },
@@ -251,5 +252,15 @@ describe('Table API', () => {
     mockApi({ [`GET ${TECH}/table-token`]: { hasToken: false, createdAt: null, lastUsedAt: null } });
     renderPage(<TableApi />, { ...options(), definition: { ...definition, modules: [] } });
     expect(await screen.findByText(/\/api\/tech\/table\/acme\/issues\?token=<your token>/)).toBeInTheDocument();
+  });
+});
+
+describe('Settings, build messages', () => {
+  it('has a tab for the Slack channel, read only for members', async () => {
+    mockApi({ [`GET ${TECH}/settings`]: { settings, canManage: false }, [`GET ${TECH}/builds/channels`]: { team: 'Acme', channels: [] }, [`GET ${TECH}/builds`]: { settings: settings.builds, events: [], posts: [] } });
+    renderPage(<Settings title="Settings" />, options(member));
+    await userEvent.click(await screen.findByRole('tab', { name: 'Build messages' }));
+    expect(await screen.findByText('Build and release messages')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Save' })).toBeDisabled();
   });
 });

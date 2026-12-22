@@ -15,7 +15,7 @@ Engineering issues, releases and incidents, plus the technical records an organi
 | `runtime-errors` | Errors, crashes and warnings the apps report. |
 | `feature-flags` | Flags with a group (one level deep), rollout share, environments and email/domain targeting. |
 | `package-updates` | Declared dependency ranges (npm or crates.io) against the newest published version. |
-| `env-keys` | Configuration keys per service and environment, by name only. Values are never stored. |
+| `env-keys` | The important keys a platform needs to run (database, cache, queue, secrets file, public address, signing secrets, ports), per service and environment, by name only. Values are never stored. Keys of outside services (Slack, mail, payments, AI, storage, calling, social, DNS, GitHub...) are kept in Integrations: they are left out of the lists, imports and "missing" counts (`envkeys.rs`). |
 | `domains`, `dns-records`, `ssl-certificates` | Registrations, records (staging twins are named `staging.<host>`; a proxy target maps a host to a port), certificates. |
 | `rate-limit-rules`, `blocked-clients` | Limits per surface, app, operation or path; callers a rule blocked. |
 | `login-verifications` | Sign-ins the organization's apps report, with shortened addresses, and the exceptions people ask for when a check fails. Written by the extension; members see their own. |
@@ -127,6 +127,37 @@ registry service `rdap.org` for the end of its registration. Only the domain nam
 With the same schedule every DNS record is looked up at `dns.google` (DNS over HTTPS; only the host name is sent).
 `tech_dns_checks` keeps the answer next to the record: as written, different, not there, behind a proxy or no answer.
 The usual names of a domain can be looked up to write down the records nobody did. Nothing is changed at the provider.
+
+## Slack messages about builds and releases
+
+Settings, tab "Build messages" (owners and admins): the Slack channel is **picked from the organization's workspace**, which Integrations reads
+(`slack.channels`); Tech holds no Slack key. Switches choose what is told: a build ready or failed, a release sent, rolling out,
+live or stopped in a store, a version deployed or rolled back. A second channel can take only the problems. Each message goes out
+as `tech.slack-messages.created` (Integrations sends it, retries, and writes its delivery row); what became of it is heard as
+`integrations.deliveries.*` and listed under "Messages sent" (`tech_build_posts`, 90 days). A test message can be sent at any time.
+Routes: `GET builds`, `GET builds/channels`, `POST builds/test`; MCP: `slack_channels`, `build_notifications`,
+`set_build_notifications`, `test_build_notification`.
+
+## Work through a connection
+
+`connect.rs` asks Integrations for work done with the organization's own connection: it publishes
+`tech.connection-requests.created` and hears `integrations.connection-answers.created` (`source` is
+`tech.connection-requests:<id>`; kept a day in `tech_connection_requests`). The engine tells the asker what was answered even when
+the answer is marked secret.
+
+## DNS records at the provider
+
+The page "DNS records" can add, change and delete records **at the provider** (Cloudflare, GoDaddy, DigitalOcean) through the DNS
+connection of Integrations (`dnsmanage.rs`; `dns.domains`, `dns.records`, `dns.save`, `dns.delete`). A change is previewed (a dry run at
+the provider), then needs a confirmation and a reason of 3 to 500 characters; it is written to `tech_dns_changes` (who, when, why, before,
+after, how it went), to the domain's trail and as `tech.dns-changes.created`, and the organization's `dns-records` list follows. A domain
+can only be changed when it is on the organization's own list, the organization's connection reaches it and no other organization listed
+it first. "Move to another provider" reads the records at one connection, shows what would be copied to another (the Cloudflare one, say),
+copies them after a confirmation and tells the person to change the name servers at the registrar; name servers are shown when the
+provider tells them. Routes: `GET dns/manage`, `GET dns/manage/{id}/records`, `POST dns/manage/{id}/preview`, `POST dns/manage/{id}/apply`,
+`GET dns/manage/{id}/history`, `POST dns/move/{id}/plan`, `POST dns/move/{id}/apply` (owners and admins); MCP: `dns_connection_domains`,
+`dns_provider_records`, `preview_dns_change`, `save_dns_record`, `delete_dns_record` (confirmed), `plan_dns_move`, `move_dns_records` (confirmed).
+The daily look-up of every record stays as it was.
 
 ## Rate limits at work
 

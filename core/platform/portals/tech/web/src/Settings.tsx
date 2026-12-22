@@ -18,10 +18,11 @@ import {
   revokeToken, rotateToken, saveSettings, settingsPath, tableUrl, tokenPath,
   type AuthSettings, type BackupSettings, type DeletionSettings, type RateLimitSettings, type ReleaseSettings, type Settings as All, type SettingsAnswer, type SignInSettings, type StatusPageSettings, type TokenInfo,
 } from './api.ts';
+import { BuildForm } from './Builds.tsx';
 import { Loading, message, Problem } from './common.tsx';
 import { authSettingsSchema, backupSettingsSchema, deletionSettingsSchema, rateLimitSettingsSchema, releaseSettingsSchema, signInSettingsSchema, statusPageSettingsSchema } from './schemas.ts';
 
-const TABS = [['rate-limits', 'Rate limiting'], ['authentication', 'Authentication'], ['status-page', 'Status page'], ['deletions', 'Account deletions'], ['releases', 'Release notes'], ['sign-ins', 'Sign-ins'], ['backups', 'Backups'], ['table-api', 'Table API']] as const;
+const TABS = [['rate-limits', 'Rate limiting'], ['authentication', 'Authentication'], ['status-page', 'Status page'], ['deletions', 'Account deletions'], ['releases', 'Release notes'], ['builds', 'Build messages'], ['sign-ins', 'Sign-ins'], ['backups', 'Backups'], ['table-api', 'Table API']] as const;
 type TabId = (typeof TABS)[number][0];
 
 export function Settings({ title }: Readonly<{ title: string }>) {
@@ -45,6 +46,7 @@ export function Settings({ title }: Readonly<{ title: string }>) {
       {tab === 'status-page' && <StatusPageForm initial={settings['status-page']!} disabled={!manage} onSaved={data.reload} />}
       {tab === 'deletions' && <DeletionForm initial={settings.deletions!} disabled={!manage} onSaved={data.reload} />}
       {tab === 'releases' && <ReleaseForm initial={settings.releases!} disabled={!manage} onSaved={data.reload} />}
+      {tab === 'builds' && <BuildForm initial={settings.builds!} disabled={!manage} onSaved={data.reload} />}
       {tab === 'sign-ins' && <SignInForm initial={settings['sign-ins']!} disabled={!manage} onSaved={data.reload} />}
       {tab === 'backups' && <BackupForm initial={settings.backups!} disabled={!manage} onSaved={data.reload} />}
       {tab === 'table-api' && <TableApi />}

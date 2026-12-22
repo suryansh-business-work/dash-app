@@ -85,7 +85,11 @@ async fn tell_keys(records: &Records, at: i64) -> ApiResult<()> {
         let (mut all, mut set, mut missing) = (0, 0, 0);
         let mut places: BTreeMap<String, (i64, i64, i64)> = BTreeMap::new();
         for k in &keys {
-            let (present, required) = (flag(&k.values, "present"), flag(&k.values, "required"));
+            let name = text(&k.values, "name").unwrap_or_default();
+            let (present, required) = (
+                flag(&k.values, "present"),
+                flag(&k.values, "required") && !crate::envkeys::managed(&name),
+            );
             let word = |key| text(&k.values, key).unwrap_or_default();
             let place = format!("{} / {}", word("service"), word("environment"));
             let one = places.entry(place).or_default();
@@ -161,8 +165,9 @@ mod tests {
         let w = world_with(Tech::default(), true).await;
         for (name, environment, present) in [
             ("DATABASE_URL", "production", true),
-            ("SMTP_HOST", "production", false),
-            ("SMTP_HOST", "staging", true),
+            ("REDIS_URL", "production", false),
+            ("REDIS_URL", "staging", true),
+            ("SLACK_BOT_TOKEN", "production", false),
         ] {
             w.seed(KEYS, json!({ "name": name, "environment": environment, "service": "api", "required": true, "present": present })).await;
         }
@@ -175,12 +180,13 @@ mod tests {
         let keys = told(&w.h.records, KEYS).await;
         assert_eq!(keys[0]["orgId"], ORG);
         let row = &keys[0]["data"]["rows"][0];
-        assert_eq!(row["v"], json!({ "keys": 3, "set": 2, "missing": 1 }));
+        // The key of an outside service is counted as a key but never as missing.
+        assert_eq!(row["v"], json!({ "keys": 4, "set": 2, "missing": 1 }));
         assert_eq!(
             row["parts"][0],
-            json!({ "name": "api / production", "v": { "keys": 2, "set": 1, "missing": 1 } })
+            json!({ "name": "api / production", "v": { "keys": 3, "set": 1, "missing": 1 } })
         );
-        assert!(!keys[0].to_string().contains("SMTP_HOST"));
+        assert!(!keys[0].to_string().contains("REDIS_URL"));
         w.h.drop().await;
     }
 

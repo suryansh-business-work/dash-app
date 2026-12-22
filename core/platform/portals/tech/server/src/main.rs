@@ -10,13 +10,17 @@ mod accounts;
 #[cfg(test)]
 mod app_tests;
 mod apps;
+mod builds;
 mod changelog;
 mod clock;
 mod codes;
+mod connect;
 mod deletions;
 mod desk;
 mod dns;
+mod dnsmanage;
 mod domains;
+mod envkeys;
 mod errors;
 mod flags;
 mod holdings;
@@ -32,6 +36,8 @@ mod manifest;
 mod mcp;
 mod modes;
 mod monitors;
+#[cfg(test)]
+mod ops_tests;
 mod own_errors;
 mod packages;
 #[cfg(test)]
@@ -114,6 +120,9 @@ impl Extension for Tech {
             apps::ensure_indexes(db).await.map_err(said)?;
             installs::ensure_indexes(db).await.map_err(said)?;
             own_errors::ensure_indexes(db).await.map_err(said)?;
+            builds::ensure_indexes(db).await.map_err(said)?;
+            dnsmanage::ensure_indexes(db).await.map_err(said)?;
+            connect::ensure_indexes(db).await.map_err(said)?;
             signins::ensure_indexes(db).await.map_err(said)
         })
     }
@@ -128,6 +137,9 @@ impl Extension for Tech {
             any(portal_engine::limits::COUNTS),
         ]);
         all.extend(mails::HEARD.map(str::to_owned));
+        all.extend(builds::HEARD.map(str::to_owned));
+        all.extend(builds::RELEASES.map(str::to_owned));
+        all.push(connect::HEARD.to_owned());
         all.extend(own_errors::BINDINGS.map(str::to_owned));
         all
     }
@@ -152,6 +164,13 @@ impl Extension for Tech {
             if mails::HEARD.contains(&ev.kind.as_str()) {
                 mails::heard(records, ev).await.map_err(|e| e.message)?;
             }
+            if builds::HEARD.contains(&ev.kind.as_str()) {
+                builds::heard(records, ev).await.map_err(|e| e.message)?;
+            }
+            if builds::RELEASES.contains(&ev.kind.as_str()) && ev.source == "tech" {
+                builds::about_release(records, ev).await;
+            }
+            connect::heard(records, ev).await?;
             holdings::heard(records, ev).await.map_err(|e| e.message)?;
             own_errors::heard(records, ev)
                 .await
@@ -177,6 +196,7 @@ impl Extension for Tech {
                     incidents::before_write(records, draft).await
                 }
                 reports::REPORTS => reports::before_write(draft),
+                envkeys::MODULE => envkeys::before_write(draft),
                 _ => Ok(()),
             }
         })
@@ -277,6 +297,8 @@ impl Extension for Tech {
             .merge(desk::router(net))
             .merge(accounts::router())
             .merge(subscribers::router())
+            .merge(builds::router())
+            .merge(dnsmanage::router())
             .merge(apps::router())
             .merge(changelog::router())
             .merge(modes::router())

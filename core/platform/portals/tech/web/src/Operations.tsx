@@ -300,7 +300,7 @@ export function Environments({ title }: Readonly<{ title: string }>) {
   return (
     <Stack spacing={2}>
       <SectionHeader
-        title={title} description="Which configuration keys each service reads, listed by name. Secret values stay on the servers and never appear here."
+        title={title} description="The important keys each service needs to run: database, cache, queue, secrets file, public address, signing secrets and ports, listed by name. Keys of outside services (Slack, mail, payments, AI, storage) are kept in Integrations, not here. Secret values stay on the servers and never appear here."
         actions={(
           <>
             <Button variant="outlined" color="inherit" onClick={() => setOpen('server')}>Compare with this server</Button>
