@@ -118,7 +118,7 @@ describe('Employee profile', () => {
     expect(within(dialog()).getByText('Say why this changes')).toBeInTheDocument();
     await userEvent.type(within(dialog()).getByLabelText('Account holder name'), 'Asha Rao');
     await userEvent.type(within(dialog()).getByLabelText('Account number'), '123456789012');
-    await userEvent.type(within(dialog()).getByLabelText('IFSC'), 'hdfc0001234');
+    await userEvent.type(within(dialog()).getByLabelText('Bank code'), 'hdfc0001234');
     await userEvent.type(within(dialog()).getByLabelText('Reason'), 'New salary account');
     await save();
     await vi.waitFor(() => expect(api.to(`POST ${HR}/employees/e1/bank`)).toHaveLength(1));

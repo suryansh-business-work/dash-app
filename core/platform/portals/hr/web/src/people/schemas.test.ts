@@ -99,9 +99,15 @@ describe('bank and IDs', () => {
       .toEqual({ accountName: 'Enter the name on the account', accountNumber: MSG.accountNumberInvalid, ifsc: MSG.ifscInvalid, reason: MSG.reasonRequired });
   });
 
-  it('checks the account number, IFSC, PAN and UAN', () => {
-    expect(check({ accountName: 'A', accountNumber: '12345', ifsc: 'HDFC1001234', pan: 'ABCDE12345', uan: '123' }).errors)
+  it('checks the account number and the bank code, tax ID and social security number of any country', () => {
+    expect(check({ accountName: 'A', accountNumber: '12345', ifsc: 'bad', pan: '12_3', uan: '123' }).errors)
       .toEqual({ accountNumber: MSG.accountNumberInvalid, ifsc: MSG.ifscInvalid, pan: MSG.panInvalid, uan: MSG.uanInvalid });
+  });
+
+  it('takes the IDs of other countries', () => {
+    const abroad = { accountName: 'Jo Smith', accountNumber: '12345678', ifsc: '12-34-56', pan: 'qq 12 34 56 c', uan: '123-45-6789' };
+    expect(check(abroad).errors).toEqual({});
+    expect(check(abroad).value).toMatchObject({ ifsc: '12-34-56', pan: 'QQ 12 34 56 C', uan: '123-45-6789' });
   });
 
   it('sends the codes in capitals and the rest when given', () => {

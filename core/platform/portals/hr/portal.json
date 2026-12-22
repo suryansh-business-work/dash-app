@@ -204,11 +204,11 @@
         { "key": "permanentAddress", "label": "Permanent address", "type": "longtext", "private": true },
         { "key": "emergencyContact", "label": "Emergency contact", "type": "text", "help": "Name and phone number.", "private": true },
         { "key": "bankAccountName", "label": "Account holder", "type": "text", "private": true },
-        { "key": "ifsc", "label": "IFSC", "type": "text", "pattern": "^[A-Z]{4}0[A-Z0-9]{6}$", "patternMessage": "Enter a valid IFSC (e.g. HDFC0001234)", "private": true },
+        { "key": "ifsc", "label": "Bank code", "type": "text", "help": "IFSC, sort code, routing number, SWIFT/BIC or IBAN: whatever pays into the account in this person's country.", "pattern": "^[A-Za-z0-9][A-Za-z0-9 ./-]{3,33}$", "patternMessage": "Enter a valid bank code (IFSC, sort code, routing number, SWIFT or IBAN)", "private": true },
         { "key": "bankName", "label": "Bank", "type": "text", "private": true },
         { "key": "bankAccountMasked", "label": "Account (masked)", "type": "text", "help": "The last four digits. The full number is sealed (AES-256-GCM) and only owners and admins can reveal it.", "private": true },
-        { "key": "pan", "label": "PAN", "type": "text", "pattern": "^[A-Z]{5}[0-9]{4}[A-Z]$", "patternMessage": "Enter a valid PAN (e.g. ABCDE1234F)", "private": true },
-        { "key": "uan", "label": "UAN", "type": "text", "pattern": "^\\d{12}$", "patternMessage": "UAN is 12 digits", "private": true },
+        { "key": "pan", "label": "Tax ID", "type": "text", "help": "PAN, SSN, TIN, VAT or any other number the tax office knows this person by.", "pattern": "^[A-Za-z0-9][A-Za-z0-9 ./-]{3,29}$", "patternMessage": "Enter a valid tax ID (4 to 30 letters or digits)", "private": true },
+        { "key": "uan", "label": "Social security number", "type": "text", "help": "UAN, National Insurance number or the pension or social security number of the country.", "pattern": "^[A-Za-z0-9][A-Za-z0-9 ./-]{3,29}$", "patternMessage": "Enter a valid social security or pension number (4 to 30 letters or digits)", "private": true },
         { "key": "leaveBalances", "label": "Leave balances", "type": "longtext", "help": "Worked out by the HR desk from leave types, leave taken and adjustments." }
       ]
     },

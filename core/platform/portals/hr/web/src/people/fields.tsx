@@ -103,12 +103,12 @@ export const BankFields = ({ at = '' }: Readonly<{ at?: string }>) => (
     <FormText name={`${at}accountName`} label="Account holder name" />
     <Row>
       <FormText name={`${at}accountNumber`} label="Account number" />
-      <FormText name={`${at}ifsc`} label="IFSC" />
+      <FormText name={`${at}ifsc`} label="Bank code" hint="IFSC, sort code, routing number, SWIFT or IBAN." />
     </Row>
     <FormText name={`${at}bankName`} label="Bank name" />
     <Row>
-      <FormText name={`${at}pan`} label="PAN" />
-      <FormText name={`${at}uan`} label="UAN (PF)" />
+      <FormText name={`${at}pan`} label="Tax ID" hint="PAN, SSN, TIN or VAT number." />
+      <FormText name={`${at}uan`} label="Social security number" hint="UAN, National Insurance or pension number." />
     </Row>
   </>
 );

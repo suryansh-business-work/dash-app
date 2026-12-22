@@ -282,7 +282,7 @@ function BankTab({ employee: e }: Readonly<{ employee: Rec }>) {
     <Card title="Bank & IDs">
       <KeyValues items={[
         ['Account holder name', text(e, 'bankAccountName')], ['Account number', <RevealNumber masked={text(e, 'bankAccountMasked')} path={`employees/${encodeURIComponent(e.id)}/bank/reveal`} />],
-        ['IFSC', text(e, 'ifsc')], ['Bank name', text(e, 'bankName')], ['PAN', text(e, 'pan')], ['UAN (PF)', text(e, 'uan')],
+        ['Bank code', text(e, 'ifsc')], ['Bank name', text(e, 'bankName')], ['Tax ID', text(e, 'pan')], ['Social security number', text(e, 'uan')],
       ]} />
     </Card>
   );

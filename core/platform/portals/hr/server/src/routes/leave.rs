@@ -433,7 +433,7 @@ pub async fn bank_decision(
         let labels = [
             ("bankAccountName", "Account holder"),
             ("bankAccountMasked", "Account"),
-            ("ifsc", "IFSC"),
+            ("ifsc", "Bank code"),
             ("bankName", "Bank"),
         ];
         let details: Vec<Change> = store::changes(&emp.values, &patch, &labels);

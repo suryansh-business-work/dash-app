@@ -63,7 +63,7 @@ describe('Hiring with settings left at their defaults', () => {
 
     await userEvent.type(await screen.findByLabelText('Account holder name'), 'Asha Rao');
     await userEvent.type(screen.getByLabelText('Account number'), '123456789012');
-    await userEvent.type(screen.getByLabelText('IFSC'), 'hdfc0001234');
+    await userEvent.type(screen.getByLabelText('Bank code'), 'hdfc0001234');
     await userEvent.click(screen.getByRole('button', { name: 'Next' }));
 
     expect(await screen.findByText('Asha Rao · HDFC0001234')).toBeInTheDocument();
@@ -197,7 +197,7 @@ describe('Profile dialogs', () => {
     await action('Edit bank details');
     await userEvent.type(within(dialog()).getByLabelText('Account holder name'), 'Asha Rao');
     await userEvent.type(within(dialog()).getByLabelText('Account number'), '123456789012');
-    await userEvent.type(within(dialog()).getByLabelText('IFSC'), 'HDFC0001234');
+    await userEvent.type(within(dialog()).getByLabelText('Bank code'), 'HDFC0001234');
     await userEvent.type(within(dialog()).getByLabelText('Reason'), 'New salary account');
     await save();
     expect(await within(dialog()).findByText('No such branch')).toBeInTheDocument();
