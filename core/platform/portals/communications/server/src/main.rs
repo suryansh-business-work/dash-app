@@ -41,6 +41,9 @@ mod preferences;
 mod roster;
 mod routes;
 mod rules;
+mod safety;
+#[cfg(test)]
+mod safety_tests;
 mod scenarios;
 mod secrets;
 #[cfg(test)]
@@ -108,6 +111,7 @@ impl Extension for Communications {
             .chain(&scenarios::EVENTS)
             .chain(&mailboxes::EVENTS)
             .chain(&otp::EVENTS)
+            .chain(&safety::EVENTS)
             .chain(&OWN_MESSAGES)
             .map(|e| (*e).to_owned())
             .collect()
@@ -207,6 +211,8 @@ impl Extension for Communications {
                 }
             } else if mailboxes::EVENTS.contains(&ev.kind.as_str()) {
                 mailboxes::heard(records, ev).await
+            } else if safety::is_safety(ev) {
+                safety::heard(records, ev).await
             } else if asks::is_answer(ev) {
                 asks::heard(records, ev).await
             } else if otp::is_mine(ev) {
