@@ -1,9 +1,9 @@
 //! Choosing the Slack channel of an alert: the workspace's channels come from Integrations (played by `slack::serve`),
 //! and a rule is saved only with a destination that suits its channel.
 
-use crate::slack::serve;
 use crate::tests::{ORG, World, world_of};
 use axum::http::{Method, StatusCode};
+use portal_engine::asks::serve;
 use serde_json::{Value, json};
 
 fn workspace() -> Value {
@@ -25,6 +25,7 @@ async fn channels(
     brain: impl Fn(&Value) -> Result<Value, String>,
 ) -> (StatusCode, Value, Vec<Value>) {
     let ((s, v), asked) = serve(
+        &crate::slack::LINE,
         &w.h,
         ORG,
         w.call(who, Method::GET, "/finance/slack/channels", None),
@@ -81,14 +82,14 @@ async fn an_answer_for_someone_else_changes_nothing() {
     ] {
         let data = json!({ "id": "e1", "title": "Answer", "values": { "status": "completed", "data": {} }, "changed": [], "source": source });
         let ev = portal_engine::events::Envelope::new(
-            crate::slack::HEARD,
+            portal_engine::asks::HEARD,
             "integrations",
             ORG,
             "i@events",
             1,
             data,
         );
-        crate::slack::heard(&w.h.records, &ev).await.unwrap();
+        crate::slack::LINE.heard(&w.h.records, &ev).await.unwrap();
     }
     w.h.drop().await;
 }
@@ -167,7 +168,14 @@ async fn an_assistant_lists_the_channels_too() {
     let w = world_of(true).await;
     let mut mcp = w.h.mcp_as(ORG, "priya@acme.com", true).await;
     let asked = json!({ "org": ORG });
-    let (found, seen) = serve(&w.h, ORG, mcp.call("list_slack_channels", asked), slack).await;
+    let (found, seen) = serve(
+        &crate::slack::LINE,
+        &w.h,
+        ORG,
+        mcp.call("list_slack_channels", asked),
+        slack,
+    )
+    .await;
     assert_eq!(found.unwrap()["channels"][0]["id"], "C01BUILDS");
     assert_eq!(seen.len(), 1);
     w.h.drop().await;

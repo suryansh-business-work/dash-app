@@ -20,8 +20,8 @@ use axum::{Json, Router};
 use futures::TryStreamExt;
 use mongodb::bson::{Bson, DateTime, Document, doc};
 use mongodb::{Collection, Database, IndexModel};
+use portal_engine::asks::Line;
 use portal_engine::error::{ApiError, ApiResult};
-use portal_engine::events::{Envelope, OUTBOX};
 use portal_engine::http::AppState;
 use portal_engine::records::Records;
 use portal_engine::schedule::Schedule;
@@ -33,11 +33,13 @@ use std::time::Duration;
 
 pub const SOURCES: &str = "_outside";
 pub const ASKS: &str = "_outside_asks";
-/// What Integrations says about a request.
-pub const HEARD: &str = "integrations.connection-answers.created";
-/// Integrations does not do a request older than 35 seconds, so nobody waits longer.
-const WAIT: Duration = Duration::from_secs(32);
-const POLL: Duration = Duration::from_millis(100);
+pub use portal_engine::asks::HEARD;
+/// How Intel asks Integrations.
+pub const LINE: Line = Line {
+    portal: "intel",
+    table: ASKS,
+    fallback: "The connection could not do this.",
+};
 /// A reading that took longer than this is given up; another may start.
 const STUCK_MS: i64 = 3 * 60_000;
 /// Until a source may be read again by hand.
@@ -111,18 +113,7 @@ pub async fn ensure_indexes(db: &Database) -> mongodb::error::Result<()> {
                 .build(),
         )
         .await?;
-    let keep = mongodb::options::IndexOptions::builder()
-        .expire_after(Duration::from_secs(86_400))
-        .build();
-    db.collection::<Document>(ASKS)
-        .create_index(
-            IndexModel::builder()
-                .keys(doc! { "at": 1 })
-                .options(keep)
-                .build(),
-        )
-        .await?;
-    Ok(())
+    LINE.ensure_indexes(db).await
 }
 
 pub fn now() -> i64 {
@@ -137,125 +128,6 @@ fn number(d: &Document, key: &str) -> i64 {
     d.get_i64(key)
         .or_else(|_| d.get_i32(key).map(i64::from))
         .unwrap_or(0)
-}
-
-/* -------------------------------- asking -------------------------------- */
-
-/// Why a request has no answer: what Integrations or the provider said.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Refused(pub String);
-
-impl From<Refused> for ApiError {
-    fn from(Refused(why): Refused) -> Self {
-        Self::new(StatusCode::BAD_GATEWAY, why)
-    }
-}
-
-/// Asks one kind of work (`slack.channels`, `gmail.search` ...) and waits for the answer's `data`. `connection` names
-/// one connection of Integrations; without it the default of the kind's slot answers.
-pub async fn ask(
-    records: &Records,
-    org: &str,
-    kind: &str,
-    connection: &str,
-    args: Value,
-    by: &str,
-) -> Result<Value, Refused> {
-    if !records.events {
-        return Err(Refused(
-            "Integrations is not reachable here: this portal runs without events.".into(),
-        ));
-    }
-    let trouble = |e: mongodb::error::Error| {
-        tracing::error!(error = %e, "a connection request could not be stored");
-        Refused("Something went wrong. Try again.".into())
-    };
-    let asks = records.db.collection::<Document>(ASKS);
-    let id = token(12);
-    let values =
-        json!({ "status": "queued", "kind": kind, "connection": connection, "args": args });
-    asks.insert_one(
-        doc! { "_id": &id, "orgId": org, "kind": kind, "request": values.to_string(),
-        "status": "queued", "at": DateTime::now() },
-    )
-    .await
-    .map_err(trouble)?;
-    let data = json!({ "id": id, "title": kind, "values": values, "changed": [], "source": null });
-    let ev = Envelope::new(
-        "intel.connection-requests.created",
-        "intel",
-        org,
-        by,
-        0,
-        data,
-    );
-    records
-        .db
-        .collection::<Document>(OUTBOX)
-        .insert_one(ev.outbox_doc())
-        .await
-        .map_err(trouble)?;
-    records.outbox_ready.notify_one();
-    let end = tokio::time::Instant::now() + WAIT;
-    loop {
-        let row = asks
-            .find_one(doc! { "_id": &id })
-            .await
-            .map_err(trouble)?
-            .unwrap_or_default();
-        match row.get_str("status").unwrap_or_default() {
-            "answered" => {
-                return serde_json::from_str(row.get_str("answer").unwrap_or("null"))
-                    .map_err(|_| Refused("The answer was unreadable. Try again.".into()));
-            }
-            "failed" => {
-                let why = row.get_str("error").unwrap_or_default();
-                return Err(Refused(if why.is_empty() {
-                    "The connection could not do this.".into()
-                } else {
-                    why.to_owned()
-                }));
-            }
-            _ => {}
-        }
-        if tokio::time::Instant::now() >= end {
-            return Err(Refused(
-                "Integrations did not answer in time. Check the connection there and try again."
-                    .into(),
-            ));
-        }
-        tokio::time::sleep(POLL).await;
-    }
-}
-
-/// Keeps Integrations' answer to one of this portal's requests.
-pub async fn heard(records: &Records, ev: &Envelope) -> Result<(), String> {
-    if ev.kind != HEARD {
-        return Ok(());
-    }
-    let Some(id) = ev.data["source"]
-        .as_str()
-        .and_then(|s| s.strip_prefix("intel.connection-requests:"))
-    else {
-        return Ok(());
-    };
-    let v = &ev.data["values"];
-    let set = if v["status"] == "completed" {
-        doc! { "status": "answered", "answer": v["data"].to_string() }
-    } else {
-        let why = v["error"]
-            .as_str()
-            .unwrap_or("The connection could not do this.");
-        doc! { "status": "failed", "error": why }
-    };
-    let which = doc! { "_id": id, "orgId": &ev.org_id, "status": "queued" };
-    records
-        .db
-        .collection::<Document>(ASKS)
-        .update_one(which, doc! { "$set": set })
-        .await
-        .map_err(|e| e.to_string())?;
-    Ok(())
 }
 
 /* ------------------------------- the sources ------------------------------ */
@@ -711,16 +583,17 @@ pub async fn read(records: &Records, org: &str, id: &str, by: &str) -> Result<u6
         text(&claim, "target"),
     );
     let asked = match kind_info(&kind) {
-        Some((_, _, work, _)) => ask(
-            records,
-            org,
-            work,
-            &text(&claim, "connection"),
-            args_of(&claim),
-            by,
-        )
-        .await
-        .map_err(|r| r.0),
+        Some((_, _, work, _)) => LINE
+            .ask(
+                records,
+                org,
+                work,
+                &text(&claim, "connection"),
+                args_of(&claim),
+                by,
+            )
+            .await
+            .map_err(|r| r.0),
         None => Err("This kind of source is not read.".to_owned()),
     };
     let outcome = match asked {
@@ -935,15 +808,16 @@ struct ChannelQuery {
 /// The channels of the workspace, for choosing one (the lookup `integrations.slack.channels`).
 pub async fn channels(s: &AppState, reach: &Reach, connection: &str) -> ApiResult<Value> {
     managers_only(reach)?;
-    let data = ask(
-        &s.records,
-        &reach.org,
-        "slack.channels",
-        connection.trim(),
-        json!({}),
-        &reach.email,
-    )
-    .await?;
+    let data = LINE
+        .ask(
+            &s.records,
+            &reach.org,
+            "slack.channels",
+            connection.trim(),
+            json!({}),
+            &reach.email,
+        )
+        .await?;
     let items: Vec<Value> = data["channels"]
         .as_array()
         .into_iter()

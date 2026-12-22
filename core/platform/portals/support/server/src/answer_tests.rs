@@ -336,13 +336,27 @@ fn slack(asked: &Value) -> Result<Value, String> {
 
 #[tokio::test]
 async fn an_admin_chooses_the_slack_channel_of_a_rule() {
-    use crate::slack::serve;
+    use portal_engine::asks::serve;
     let w = world_with(true).await;
     let path = "/alert-rules/channels";
     // The workspace is for owners and admins; nothing is asked for anybody else.
-    let ((s, _), asked) = serve(&w.h, ORG, w.call(&w.agent, Method::GET, path, None), slack).await;
+    let ((s, _), asked) = serve(
+        &crate::slack::LINE,
+        &w.h,
+        ORG,
+        w.call(&w.agent, Method::GET, path, None),
+        slack,
+    )
+    .await;
     assert_eq!((s, asked.len()), (StatusCode::FORBIDDEN, 0));
-    let ((s, v), asked) = serve(&w.h, ORG, w.call(&w.owner, Method::GET, path, None), slack).await;
+    let ((s, v), asked) = serve(
+        &crate::slack::LINE,
+        &w.h,
+        ORG,
+        w.call(&w.owner, Method::GET, path, None),
+        slack,
+    )
+    .await;
     assert_eq!(s, StatusCode::OK, "{v}");
     assert_eq!(
         (v["team"].as_str(), v["channels"][1]["name"].as_str()),
@@ -365,7 +379,14 @@ async fn an_admin_chooses_the_slack_channel_of_a_rule() {
     assert!(s.is_success(), "{v}");
     // What Integrations or Slack says is passed on.
     let gone = |_: &Value| Err("Slack is not connected.".to_owned());
-    let ((s, v), _) = serve(&w.h, ORG, w.call(&w.owner, Method::GET, path, None), gone).await;
+    let ((s, v), _) = serve(
+        &crate::slack::LINE,
+        &w.h,
+        ORG,
+        w.call(&w.owner, Method::GET, path, None),
+        gone,
+    )
+    .await;
     assert_eq!(
         (s, v["error"].as_str()),
         (StatusCode::BAD_GATEWAY, Some("Slack is not connected.")),
@@ -374,6 +395,7 @@ async fn an_admin_chooses_the_slack_channel_of_a_rule() {
     // The same for an AI client of an owner (the people who may use AI apps are owners and admins).
     let mut mcp = w.h.mcp_as(ORG, "owner@acme.com", true).await;
     let (said, _) = serve(
+        &crate::slack::LINE,
         &w.h,
         ORG,
         mcp.call("support_slack_channels", json!({ "org": ORG })),
@@ -399,14 +421,14 @@ async fn nothing_is_asked_without_events_and_a_stranger_answer_changes_nothing()
     ] {
         let data = json!({ "id": "e1", "title": "Answer", "values": { "status": "completed", "data": {} }, "changed": [], "source": source });
         let ev = Envelope::new(
-            crate::slack::HEARD,
+            portal_engine::asks::HEARD,
             "integrations",
             ORG,
             "i@events",
             1,
             data,
         );
-        crate::slack::heard(&w.h.records, &ev).await.unwrap();
+        crate::slack::LINE.heard(&w.h.records, &ev).await.unwrap();
     }
     w.h.drop().await;
 }

@@ -1,12 +1,12 @@
 //! Build and release messages to Slack, DNS managed through the connection and the list of environment keys, end to
-//! end. Integrations is played by `connect::serve`: it answers what Tech asks of a connection.
+//! end. Integrations is played by `asks::serve`: it answers what Tech asks of a connection.
 
 use crate::Tech;
-use crate::connect::serve;
 use crate::people_tests::why;
 use crate::status_tests::{GET, POST, PUT, REFUSED};
 use crate::tests::{ORG, World, world_with};
 use axum::http::StatusCode;
+use portal_engine::asks::serve;
 use portal_engine::events::Envelope;
 use portal_engine::testing::member_event;
 use portal_engine::testing::org_event;
@@ -36,6 +36,7 @@ fn slack(asked: &Value) -> Result<Value, String> {
 
 async fn save(w: &World, body: Value) -> (StatusCode, Value, Vec<Value>) {
     let ((s, v), asked) = serve(
+        &crate::connect::LINE,
         &w.h,
         ORG,
         w.call(&w.owner, PUT, "/settings/builds", Some(body)),
@@ -59,6 +60,7 @@ async fn the_channel_is_picked_from_the_workspace() {
         CLOSED
     );
     let ((s, v), asked) = serve(
+        &crate::connect::LINE,
         &w.h,
         ORG,
         w.call(&w.owner, GET, "/builds/channels", None),
@@ -72,6 +74,7 @@ async fn the_channel_is_picked_from_the_workspace() {
     );
     assert_eq!(asked[0]["kind"], "slack.channels");
     let ((s, v), _) = serve(
+        &crate::connect::LINE,
         &w.h,
         ORG,
         w.call(&w.owner, GET, "/builds/channels", None),
@@ -410,7 +413,14 @@ async fn managed(
     body: Option<Value>,
     p: &Provider,
 ) -> (StatusCode, Value, Vec<Value>) {
-    let ((s, v), asked) = serve(&w.h, ORG, w.call(who, method, path, body), |a| p.brain(a)).await;
+    let ((s, v), asked) = serve(
+        &crate::connect::LINE,
+        &w.h,
+        ORG,
+        w.call(who, method, path, body),
+        |a| p.brain(a),
+    )
+    .await;
     (s, v, asked)
 }
 
@@ -442,6 +452,7 @@ async fn a_record_is_previewed_confirmed_written_at_the_provider_and_kept_in_the
         "{v}"
     );
     let ((_, v), _) = serve(
+        &crate::connect::LINE,
         &w.h,
         ORG,
         w.call(&w.owner, GET, "/dns/manage", None),
@@ -729,6 +740,7 @@ async fn bad_records_and_other_organizations_domains_are_refused() {
             .unwrap()
             .id;
     let ((s, v), asked) = serve(
+        &crate::connect::LINE,
         &w.h,
         "other",
         w.h.call(
@@ -782,6 +794,7 @@ async fn records_are_copied_to_the_new_provider_and_the_nameservers_are_shown() 
         }
     };
     let ((s, v), asked) = serve(
+        &crate::connect::LINE,
         &w.h,
         ORG,
         w.call(
@@ -834,6 +847,7 @@ async fn records_are_copied_to_the_new_provider_and_the_nameservers_are_shown() 
         CLOSED
     );
     let ((s, v), _) = serve(
+        &crate::connect::LINE,
         &w.h,
         ORG,
         w.call(
@@ -847,6 +861,7 @@ async fn records_are_copied_to_the_new_provider_and_the_nameservers_are_shown() 
     .await;
     assert_eq!(s, REFUSED, "{v}");
     let ((s, v), _) = serve(
+        &crate::connect::LINE,
         &w.h,
         ORG,
         w.call(
@@ -860,6 +875,7 @@ async fn records_are_copied_to_the_new_provider_and_the_nameservers_are_shown() 
     .await;
     assert_eq!(s, REFUSED, "{v}");
     let ((s, v), _) = serve(
+        &crate::connect::LINE,
         &w.h,
         ORG,
         w.call(&w.owner, POST, &format!("/dns/move/{id}/apply"), Some(go)),
@@ -889,6 +905,7 @@ async fn assistants_use_the_same_rules() {
     let mut mcp = w.h.mcp_as(ORG, "olga@acme.com", true).await;
     let record = json!({ "type": "A", "name": "api", "content": "2.2.2.2" });
     let (found, _) = serve(
+        &crate::connect::LINE,
         &w.h,
         ORG,
         mcp.call("dns_provider_records", json!({ "org": ORG, "domain": id })),
@@ -897,6 +914,7 @@ async fn assistants_use_the_same_rules() {
     .await;
     assert_eq!(found.unwrap()["records"][0]["relative"], "www");
     let (seen, _) = serve(
+        &crate::connect::LINE,
         &w.h,
         ORG,
         mcp.call(
@@ -909,6 +927,7 @@ async fn assistants_use_the_same_rules() {
     assert_eq!(seen.unwrap()["action"], "create");
     assert_eq!(p.records.lock().unwrap().len(), 1);
     let (saved, _) = serve(
+        &crate::connect::LINE,
         &w.h,
         ORG,
         mcp.call(
@@ -922,6 +941,7 @@ async fn assistants_use_the_same_rules() {
     assert_eq!(p.records.lock().unwrap().len(), 2);
     let drop = why(json!({ "domain": id, "id": "old1" }));
     let (refused, asked) = serve(
+        &crate::connect::LINE,
         &w.h,
         ORG,
         mcp.call("delete_dns_record", drop.clone()),
@@ -934,12 +954,17 @@ async fn assistants_use_the_same_rules() {
     );
     let mut yes = drop;
     yes["confirm"] = json!(true);
-    let (done, _) = serve(&w.h, ORG, mcp.call("delete_dns_record", yes), |a| {
-        p.brain(a)
-    })
+    let (done, _) = serve(
+        &crate::connect::LINE,
+        &w.h,
+        ORG,
+        mcp.call("delete_dns_record", yes),
+        |a| p.brain(a),
+    )
     .await;
     assert_eq!(done.unwrap()["action"], "delete");
     let (past, _) = serve(
+        &crate::connect::LINE,
         &w.h,
         ORG,
         w.call(&w.owner, GET, &format!("/dns/manage/{id}/history"), None),
@@ -950,6 +975,7 @@ async fn assistants_use_the_same_rules() {
 
     // The notification tools.
     let (channels, _) = serve(
+        &crate::connect::LINE,
         &w.h,
         ORG,
         mcp.call("slack_channels", json!({ "org": ORG })),
@@ -958,6 +984,7 @@ async fn assistants_use_the_same_rules() {
     .await;
     assert_eq!(channels.unwrap()["channels"][0]["id"], "C01BUILDS");
     let (set, _) = serve(
+        &crate::connect::LINE,
         &w.h,
         ORG,
         mcp.call(

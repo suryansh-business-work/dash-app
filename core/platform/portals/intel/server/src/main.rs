@@ -95,7 +95,7 @@ impl Extension for Intel {
                 return Ok(());
             }
             if ev.kind == outside::HEARD {
-                return outside::heard(records, ev).await;
+                return outside::LINE.heard(records, ev).await;
             }
             index::on_event(records, ev).await
         })

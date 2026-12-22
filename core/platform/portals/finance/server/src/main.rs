@@ -106,9 +106,10 @@ impl Extension for Finance {
             gateway::ensure_indexes(records)
                 .await
                 .map_err(|e| e.message)?;
-            slack::ensure_indexes(records)
+            slack::LINE
+                .ensure_indexes(&records.db)
                 .await
-                .map_err(|e| e.message)?;
+                .map_err(|e| e.to_string())?;
             let old = invoices::migrate(records).await.map_err(|e| e.message)?;
             if old > 0 {
                 tracing::info!(old, "gave older invoices their lines and balances");
@@ -139,7 +140,7 @@ impl Extension for Finance {
                     time_invoices::EVENT,
                     wallets::REQUESTS,
                     wallets::SNAPSHOT,
-                    slack::HEARD,
+                    portal_engine::asks::HEARD,
                 ]
                 .map(str::to_owned),
             )
@@ -251,7 +252,7 @@ impl Extension for Finance {
                         .await
                         .map_err(|e| e.message);
                 }
-                slack::HEARD => return slack::heard(records, ev).await.map_err(|e| e.message),
+                portal_engine::asks::HEARD => return slack::LINE.heard(records, ev).await,
                 _ => {}
             }
             if ev.source == "hr" {

@@ -15,7 +15,7 @@ async fn sent(h: &Harness, id: &str) -> Value {
         .await
         .unwrap()
         .expect("the request");
-    serde_json::from_str(found.get_str("request").unwrap()).unwrap()
+    serde_json::from_str(found.get_str("asked").unwrap()).unwrap()
 }
 
 async fn queued(h: &Harness) -> String {
@@ -723,16 +723,17 @@ async fn answers_that_are_not_for_intel_change_nothing() {
         ),
         answer("someone", ORG, HEARD),
     ] {
-        outside::heard(&w.h.records, &ev).await.unwrap();
+        outside::LINE.heard(&w.h.records, &ev).await.unwrap();
     }
     let row = asks.find_one(doc! { "_id": "q1" }).await.unwrap().unwrap();
     assert_eq!(row.get_str("status").unwrap(), "queued");
-    outside::heard(
-        &w.h.records,
-        &answer("intel.connection-requests:q1", ORG, HEARD),
-    )
-    .await
-    .unwrap();
+    outside::LINE
+        .heard(
+            &w.h.records,
+            &answer("intel.connection-requests:q1", ORG, HEARD),
+        )
+        .await
+        .unwrap();
     let row = asks.find_one(doc! { "_id": "q1" }).await.unwrap().unwrap();
     assert_eq!(row.get_str("status").unwrap(), "answered");
     // The organization is deleted: its sources go too.

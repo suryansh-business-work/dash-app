@@ -122,7 +122,7 @@ impl Extension for Tech {
             own_errors::ensure_indexes(db).await.map_err(said)?;
             builds::ensure_indexes(db).await.map_err(said)?;
             dnsmanage::ensure_indexes(db).await.map_err(said)?;
-            connect::ensure_indexes(db).await.map_err(said)?;
+            connect::LINE.ensure_indexes(db).await.map_err(said)?;
             signins::ensure_indexes(db).await.map_err(said)
         })
     }
@@ -139,7 +139,7 @@ impl Extension for Tech {
         all.extend(mails::HEARD.map(str::to_owned));
         all.extend(builds::HEARD.map(str::to_owned));
         all.extend(builds::RELEASES.map(str::to_owned));
-        all.push(connect::HEARD.to_owned());
+        all.push(portal_engine::asks::HEARD.to_owned());
         all.extend(own_errors::BINDINGS.map(str::to_owned));
         all
     }
@@ -170,7 +170,7 @@ impl Extension for Tech {
             if builds::RELEASES.contains(&ev.kind.as_str()) && ev.source == "tech" {
                 builds::about_release(records, ev).await;
             }
-            connect::heard(records, ev).await?;
+            connect::LINE.heard(records, ev).await?;
             holdings::heard(records, ev).await.map_err(|e| e.message)?;
             own_errors::heard(records, ev)
                 .await

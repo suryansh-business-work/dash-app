@@ -89,7 +89,9 @@ pub fn event_ok(key: &str) -> bool {
 
 /// The channels of the workspace, as Integrations lists them: `{ team, channels: [{ id, name, private, member }] }`.
 pub async fn channels(records: &Records, org: &str, by: &str) -> Result<Value, ApiError> {
-    Ok(connect::ask(records, org, "slack.channels", "", json!({}), by).await?)
+    Ok(connect::LINE
+        .ask(records, org, "slack.channels", "", json!({}), by)
+        .await?)
 }
 
 /// The two channel fields of a checked section, against the workspace: each must be in the list, and gets the name

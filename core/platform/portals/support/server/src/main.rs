@@ -183,9 +183,10 @@ impl Extension for Support {
             video::init(records).await?;
             feed::init(records).await?;
             subtitles::init(records).await?;
-            slack::ensure_indexes(records)
+            slack::LINE
+                .ensure_indexes(&records.db)
                 .await
-                .map_err(|e| e.message)?;
+                .map_err(|e| e.to_string())?;
             inbox::init(records).await
         })
     }
@@ -198,7 +199,7 @@ impl Extension for Support {
             HANDOVER_ANSWERED,
             approvals::ANSWERED,
             alerts::SURVEY,
-            slack::HEARD,
+            portal_engine::asks::HEARD,
         ];
         all.extend(more.map(str::to_owned));
         all.extend(alerts::NEWS.map(str::to_owned));
@@ -260,7 +261,7 @@ impl Extension for Support {
                     .await
                     .map_err(|e| e.message),
                 alerts::SURVEY => alerts::survey(records, ev).await.map_err(|e| e.message),
-                slack::HEARD => slack::heard(records, ev).await.map_err(|e| e.message),
+                portal_engine::asks::HEARD => slack::LINE.heard(records, ev).await,
                 kind if kind.starts_with("bookings.")
                     || kind == alerts::PARTNER
                     || kind == alerts::APPLICATION =>
