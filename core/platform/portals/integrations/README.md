@@ -307,6 +307,50 @@ Plivo (SMS), Exotel and Resend, once after two hours and once after a day (`reco
 AiSensy is asked too (`aisensy.rs`): it knows only who of a campaign got or read a message, so one is found by campaign (the
 delivery's `template`), number and time. Meta, Gupshup, WATI and Interakt have no way to ask later; there only the webhook tells.
 
+## Work through a connection (DNS, Slack channels, storage, analytics, data, MCP servers, Vobiz)
+
+Other portals never see a key. They ask with a record of their own module `connection-requests` (fields `status`, `kind`,
+`connection`, `args`, written by the portal) and hear the answer. The same work is done by this portal's pages, the routes
+`POST /api/o/{org}/connections/{id}/run` (owners, admins and the members named for the group) and the MCP tools below.
+
+**Ask**: `<portal>.connection-requests.created` with `values: { status: "queued", kind, connection?, args }`. `connection` is the id of a
+connection; without it the default of the kind's slot that the portal may use (DNS: Domain control, `storage.*`: File storage,
+`analytics.*`: Analytics, `slack.*`: Team chat). `args` is an object or JSON text. A request older than 35 seconds is not done.
+
+**Answer**: `integrations.connection-answers.created`, `source` is `<portal>.connection-requests:<id>`, marked secret (only the asker hears it),
+values `{ kind, status: "completed" | "failed", data, error }`. Each request is done once, however often its event comes.
+
+| `kind` | `args` | `data` |
+| --- | --- | --- |
+| `slack.channels` (lookup `integrations.slack.channels`) | none | `{ team, defaultChannel, channels: [{ id, name, private, member }], more }`, kept 60 seconds per connection |
+| `dns.domains` | none | `{ domains: [{ id, name }] }`, the domains this connection reaches (Cloudflare, GoDaddy, DigitalOcean) |
+| `dns.records` | `{ domain }` | `{ domain, records: [{ id, type, name, content, ttl, proxied, priority }] }` |
+| `dns.save` | `{ domain, record: { id?, type, name, content, ttl?, proxied?, priority? }, dryRun? }` | `{ domain, record }`; with `dryRun: true` nothing is changed and `data` is `{ dryRun: true, action: "create" or "update", before, after }` |
+| `dns.delete` | `{ domain, id, dryRun? }` | `{ domain, deleted: true }`; with `dryRun` `{ dryRun: true, action: "delete", before }` |
+| `storage.upload` | `{ fileId, folder? }` (a file of the organization's files) | `{ url, path }` |
+| `analytics.track` | `{ name, params?, clientId? }` | `{ sent: true }` (Google Analytics, Mixpanel, PostHog, Amplitude) |
+| `mcp.tools`, `mcp.call` | `{}`; `{ tool, arguments }` | the tools with what each may do (`read`, `write`, `destructive`); a call's text, marked `untrusted` |
+| `data.databases`, `data.collections`, `data.find` | `{}`; `{ database }`; `{ database, collection, filter, limit }` | MongoDB reads only |
+| `vobiz.apps`, `vobiz.numbers`, `vobiz.app-save`, `vobiz.attach`, `vobiz.detach` | see `vobiz.rs` | Vobiz applications and numbers; changes need `confirm: true` |
+| `gmail.search`, `slack.history`, `github.repos`, `github.issues`, `github.readme` | see `sources.rs` | what Intel reads |
+
+**Who may ask what** (`requests_in::allowed`): Tech asks `dns.*` and `slack.channels`; Communications `slack.channels` and `vobiz.*`; Finance `slack.channels`;
+Intel `slack.channels`, `gmail.search`, `slack.history`, `github.*` and `mcp.*`; every portal `storage.upload` and `analytics.track`. Any other request is
+answered `failed` ("<portal> may not ask for this kind of work.") and nothing reaches the provider. The connection is looked up in the
+organization of the event only. An answer never holds a key: one that contains a secret of its connection is withheld and answered as a failure.
+
+DNS names are the provider's: Cloudflare writes the whole name (`www.example.com`), the others relative names with `@` for the domain.
+Types are A, AAAA, CNAME, MX, TXT and NS; `ttl` 1 is automatic. A `dns.save` or `dns.delete` that is not a dry run is written to the
+Deliveries as a "Setup change" (who, what, result). A record that is already gone is an error, never a silent success.
+
+**Posting to Slack** needs no new kind: a portal saves a record of its module `slack-messages` with `status: "queued"`,
+`channel` (an id from `slack.channels`), `text`, and optionally `title` and `link` (Communications and Tech may). It is sent through the
+Slack connection with retries, and a delivery row (`channel: slack`) says what came of it.
+
+**Status cards.** `integrations.slots.created` and `.updated` (all again on `platform.snapshot.requested`) carry one kind of connection each:
+`{ slot, name, state: working | attention | off | none, message, provider, connection, connections }`. Members can read the same with
+`GET /api/o/{org}/slots` and the MCP tool `get_connection_status`.
+
 ## Events for other portals
 
 | Event | When | Values |
@@ -372,6 +416,12 @@ Reading connections and `attention` is open to members; everything else asks for
 | `GET, PUT /portals` | Which connection each portal uses (members may read); `{"portal", "slot", "connection"}`, empty for the default |
 | `POST /connections/export`, `/import` | The connections as a file, and back; `{"preview": true}` says what an import would do |
 | `POST /connections/{id}/code` | `resend` or `check` a sign-in code (MSG91 OTP) |
+| `POST /connections/{id}/run` | `{kind, args}`: the work of the table above, done now (owners, admins and the members named for the group); `{ok, data}` |
+| `GET /slots` | The status of each kind of connection (members) |
+| `GET /managers` | Who manages which group of connections, the members, and whether keys ask for a code |
+| `PUT /managers/delegates/{group}` | `{emails}`: the members who may manage that group (an empty list: owners and admins only) |
+| `PUT /managers/step-up`, `POST /managers/code` | `{on, code}` turns on or off the rule that a key change needs a code from the owner's email; the second sends that code. Export, import and every key change then take `code` |
+| `GET /calling/agents`, `PUT /calling/agents/{email}`, `POST /calling/presence`, `GET /calling/me` | Who may make and take calls, from which number, and how their apps stand; a member's own app reports itself |
 
 ## MCP tools
 
@@ -382,7 +432,10 @@ Reading connections and `attention` is open to members; everything else asks for
 `check_whatsapp_message`, `estimate_whatsapp_cost`, `list_ai_models`, `set_ai_model`, `list_ai_catalogue`, `sync_ai_models`,
 `set_ai_model_price`, `set_ai_default`, `set_ai_cost_limits`, `get_shipping_rates`, `track_shipment`, `get_shipping_label`,
 `cancel_shipment`, `read_mailbox`, `read_social_account`, `subscribe_social_webhooks`, `remove_published_post`, `search_stock_media`, `transcribe_recording`, `check_tax_number`,
-`upload_file_to_storage`, `get_gateway_payment` (what a gateway says of one payment now), `read_gateway_settlements` and
+`upload_file_to_storage`, `get_connection_status`, `list_connection_managers`, `set_connection_managers`, `list_dns_domains`, `list_dns_records`,
+`save_dns_record` (`dry_run`), `delete_dns_record`, `list_slack_channels`, `list_mcp_server_tools`, `call_mcp_server_tool`, `list_database_collections`,
+`find_database_documents`, `track_analytics_event`, `list_vobiz_applications`, `list_vobiz_numbers`, `save_vobiz_application`, `attach_vobiz_number`,
+`detach_vobiz_number`, `search_gmail`, `get_gateway_payment` (what a gateway says of one payment now), `read_gateway_settlements` and
 `refresh_delivery_status`, for owners and admins. No tool takes or shows a key. Making another connection the default, switching one on or off, giving a portal another
 one, joining a channel, choosing a default channel or a model, cancelling a parcel, deleting a post and checking a tax number ask
 for a confirmation. Money moves only from Finance: its tools `send_to_gateway` and `refund_payment` do that.

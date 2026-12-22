@@ -19,7 +19,7 @@ use mongodb::bson::{self, Bson, Document, doc};
 use portal_engine::auth::User;
 use portal_engine::error::{ApiError, ApiResult};
 use portal_engine::http::AppState;
-use portal_engine::records::{Actor, RecordView};
+use portal_engine::records::{Actor, RecordView, Records};
 use portal_engine::tenancy::OrgAccess;
 use serde::Deserialize;
 use serde_json::{Map, Value, json};
@@ -77,6 +77,23 @@ pub async fn manager(
     Ok((user, access))
 }
 
+/// Who may change one connection: owners and admins, or a member named for its group (`access.rs`). Its record comes
+/// with the answer, so a missing one is a 404 only for somebody who may change connections of its slot.
+pub async fn manager_of(
+    state: &AppState,
+    headers: &HeaderMap,
+    org: &str,
+    id: &str,
+) -> ApiResult<(User, Document)> {
+    let found = store::coll(&state.records.db)
+        .find_one(doc! { "_id": id, "org": org })
+        .await?;
+    let slot = found.as_ref().map(slot_of).unwrap_or_default();
+    let (user, _) = crate::access::manager_of(state, headers, org, &slot).await?;
+    let d = found.ok_or_else(|| ApiError::not_found("No such connection."))?;
+    Ok((user, d))
+}
+
 pub fn invalid(fields: Map<String, Value>) -> ApiError {
     ApiError {
         status: StatusCode::UNPROCESSABLE_ENTITY,
@@ -118,7 +135,7 @@ pub async fn opened(
     Ok((d, conn))
 }
 
-fn slot_of(d: &Document) -> String {
+pub fn slot_of(d: &Document) -> String {
     d.get_str("slot").map_or_else(
         |_| {
             providers::provider(d.get_str("provider").unwrap_or_default())
@@ -191,8 +208,10 @@ async fn list(
     Path(org): Path<String>,
 ) -> ApiResult<Json<Value>> {
     let (user, access) = state.org(&headers, &org).await?;
+    let manages = crate::access::slots_of(&state, &org, &user, &access).await?;
     Ok(Json(
-        json!({ "connections": views(&state, &ext, &org).await?, "canManage": can_manage(&user, &access) }),
+        json!({ "connections": views(&state, &ext, &org).await?, "canManage": can_manage(&user, &access),
+            "manages": manages }),
     ))
 }
 
@@ -218,6 +237,9 @@ struct Body {
     active: Option<bool>,
     #[serde(default)]
     version: i64,
+    /// The code sent by email, when the organization asks for one before keys change (`access.rs`).
+    #[serde(default)]
+    code: String,
 }
 
 pub fn check_name(name: &str, portals: &[String], notes: &str) -> Result<(), Map<String, Value>> {
@@ -268,9 +290,10 @@ async fn create(
     Path(org): Path<String>,
     Json(body): Json<Body>,
 ) -> ApiResult<(StatusCode, Json<Value>)> {
-    let (user, _) = manager(&state, &headers, &org).await?;
-    let provider = providers::provider(&body.provider)
-        .ok_or_else(|| ApiError::bad_request("Unknown provider."))?;
+    let provider = providers::provider(&body.provider);
+    let slot = provider.map(|p| p.slot()).unwrap_or_default();
+    let (user, _) = crate::access::manager_of(&state, &headers, &org, slot).await?;
+    let provider = provider.ok_or_else(|| ApiError::bad_request("Unknown provider."))?;
     let mut errors = check_name(&body.name, &body.portals, &body.notes)
         .err()
         .unwrap_or_default();
@@ -308,8 +331,7 @@ async fn update(
     Path((org, id)): Path<(String, String)>,
     Json(body): Json<Body>,
 ) -> ApiResult<Json<Value>> {
-    manager(&state, &headers, &org).await?;
-    let current = find(&state, &org, &id).await?;
+    let (user, current) = manager_of(&state, &headers, &org, &id).await?;
     if current.get_i64("version").unwrap_or(1) != body.version {
         return Err(ApiError::conflict(store::view(&ext.vault, &current)));
     }
@@ -325,6 +347,16 @@ async fn update(
         return Err(invalid(errors));
     }
     let (config, secrets) = split.expect("checked");
+    let new_keys = previous.provider.fields.iter().any(|f| {
+        f.secret
+            && body
+                .values
+                .get(&f.key)
+                .is_some_and(|v| !oauth::value_str(v).trim().is_empty())
+    });
+    if new_keys {
+        crate::access::require_code(&ext, &state, &org, &user, &body.code).await?;
+    }
     // New app credentials invalidate the old authorization.
     let reauth = previous.provider.auth == AuthKind::Oauth
         && (config.get("client_id") != previous.config.get("client_id")
@@ -379,8 +411,7 @@ async fn remove(
     headers: HeaderMap,
     Path((org, id)): Path<(String, String)>,
 ) -> ApiResult<StatusCode> {
-    manager(&state, &headers, &org).await?;
-    let d = find(&state, &org, &id).await?;
+    let (_, d) = manager_of(&state, &headers, &org, &id).await?;
     store::coll(&state.records.db)
         .delete_one(doc! { "_id": &id, "org": &org })
         .await?;
@@ -406,7 +437,7 @@ async fn set_default(
     headers: HeaderMap,
     Path((org, id)): Path<(String, String)>,
 ) -> ApiResult<Json<Value>> {
-    manager(&state, &headers, &org).await?;
+    manager_of(&state, &headers, &org, &id).await?;
     choose_default(&state, &org, &id).await?;
     Ok(Json(
         json!({ "connections": views(&state, &ext, &org).await?, "canManage": true }),
@@ -449,7 +480,7 @@ async fn set_active(
     Path((org, id)): Path<(String, String)>,
     Json(body): Json<ActiveBody>,
 ) -> ApiResult<Json<Value>> {
-    manager(&state, &headers, &org).await?;
+    manager_of(&state, &headers, &org, &id).await?;
     activate(&state, &ext, &org, &id, body.active).await?;
     Ok(Json(
         json!({ "connections": views(&state, &ext, &org).await?, "canManage": true }),
@@ -462,9 +493,8 @@ async fn test(
     headers: HeaderMap,
     Path((org, id)): Path<(String, String)>,
 ) -> ApiResult<Json<Value>> {
-    let (user, _) = manager(&state, &headers, &org).await?;
+    let (user, d) = manager_of(&state, &headers, &org, &id).await?;
     health::testing(&state, &headers, &org, health::TESTING)?;
-    let d = find(&state, &org, &id).await?;
     let t = health::test(&ext, &state.records, &d, &user.email).await?;
     Ok(Json(
         json!({ "ok": t.result.is_ok(), "message": t.result.unwrap_or_else(|e| e), "durationMs": t.millis, "connection": store::view(&ext.vault, &t.after) }),
@@ -621,6 +651,7 @@ pub fn test_outbound(
         | Category::Code
         | Category::Domains
         | Category::Analytics
+        | Category::Data
         | Category::Search
         | Category::Verify
         | Category::Shipping
@@ -650,7 +681,7 @@ pub fn test_outbound(
 
 /// Writes a delivery for something sent from this portal (a test send, an upload).
 async fn log_delivery(
-    state: &AppState,
+    records: &Records,
     org: &str,
     by: &str,
     mut delivery: Map<String, Value>,
@@ -674,8 +705,7 @@ async fn log_delivery(
             delivery.insert("error".into(), json!(crate::http::truncate(e, 400)));
         }
     }
-    state
-        .records
+    records
         .create(org, dispatch::MODULE, &delivery, None, &Actor::person(by))
         .await?;
     Ok(())
@@ -689,9 +719,8 @@ async fn send_test(
     Path((org, id)): Path<(String, String)>,
     Json(b): Json<SendBody>,
 ) -> ApiResult<Json<Value>> {
-    let (user, _) = manager(&state, &headers, &org).await?;
+    let (user, d) = manager_of(&state, &headers, &org, &id).await?;
     health::testing(&state, &headers, &org, health::SENDING)?;
-    let d = find(&state, &org, &id).await?;
     let provider = providers::provider(d.get_str("provider").unwrap_or_default())
         .ok_or_else(|| ApiError::bad_request("Unknown provider."))?;
     let (channel, out, recipient) = test_outbound(provider, &b)?;
@@ -713,7 +742,7 @@ async fn send_test(
         json!(d.get_str("name").unwrap_or_default()),
     );
     delivery.insert("connectionId".into(), json!(id));
-    log_delivery(&state, &org, &user.email, delivery, &result).await?;
+    log_delivery(&state.records, &org, &user.email, delivery, &result).await?;
     if let Ok(sent) = &result
         && let Ok(conn) = store::open(&ext.vault, &d)
     {
@@ -745,9 +774,9 @@ async fn upload(
     Path((org, id)): Path<(String, String)>,
     Json(b): Json<UploadBody>,
 ) -> ApiResult<Json<Value>> {
-    let (user, _) = manager(&state, &headers, &org).await?;
+    let (user, _) = manager_of(&state, &headers, &org, &id).await?;
     let by = &user.email;
-    store_file(&ext, &state, &org, by, &id, &b.file_id, &b.folder)
+    store_file(&ext, &state.records, &org, by, &id, &b.file_id, &b.folder)
         .await
         .map(Json)
 }
@@ -755,20 +784,24 @@ async fn upload(
 /// Puts a file of the portal into a storage connection, and says where it is.
 pub async fn store_file(
     ext: &Integrations,
-    state: &AppState,
+    records: &Records,
     org: &str,
     by: &str,
     id: &str,
     file: &str,
     folder: &str,
 ) -> ApiResult<Value> {
-    let (_, mut conn) = opened(ext, state, org, id).await?;
+    let d = store::coll(&records.db)
+        .find_one(doc! { "_id": id, "org": org })
+        .await?
+        .ok_or_else(|| ApiError::not_found("No such connection."))?;
+    let mut conn = store::open(&ext.vault, &d).map_err(ApiError::bad_request)?;
     if conn.provider.category != Category::Storage {
         return Err(ApiError::bad_request(
             "Only storage connections take uploads.",
         ));
     }
-    let db = &state.records.db;
+    let db = &records.db;
     let meta = portal_engine::files::lookup(db, org, &[file.to_owned()])
         .await?
         .remove(file)
@@ -801,7 +834,7 @@ pub async fn store_file(
         link: Some(u.url.clone()),
         ..adapters::Sent::new(u.path, "uploaded")
     });
-    log_delivery(state, org, by, delivery, &sent).await?;
+    log_delivery(records, org, by, delivery, &sent).await?;
     Ok(match sent {
         Ok(s) => {
             json!({ "ok": true, "message": "Uploaded.", "url": s.link, "path": s.reference })
@@ -817,7 +850,7 @@ async fn authorize(
     headers: HeaderMap,
     Path((org, id)): Path<(String, String)>,
 ) -> ApiResult<Json<Value>> {
-    let (user, _) = manager(&state, &headers, &org).await?;
+    let (user, _) = manager_of(&state, &headers, &org, &id).await?;
     let (_, conn) = opened(&ext, &state, &org, &id).await?;
     let start = oauth::Start {
         by: &user.email,

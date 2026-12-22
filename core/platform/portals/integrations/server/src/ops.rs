@@ -1,0 +1,275 @@
+//! What a portal, a person or an AI client has done through a connection that is not a message: DNS records, a file
+//! put into storage, an event counted, tools of an MCP server, a database read, Vobiz applications and numbers, the
+//! mail, chat and code a source reads. One door for all: `run` takes the kind of work and its arguments.
+//!
+//! - Portals ask with `<portal>.connection-requests.created` (`requests_in.rs`); people use the pages of this portal
+//!   and the routes under `/connections/{id}/run`; AI clients use the MCP tools. All three come here.
+//! - The kind decides the connection when none is named: `dns.*` the default of Domain control, `storage.*` of File
+//!   storage, `analytics.*` of Analytics. Connections of data, MCP servers, calling, mail, chat and code are named.
+//! - A change (a DNS record, an application, a number) is written to the Deliveries as a "Setup change", so who did
+//!   what stays visible. Keys never leave: only what the provider says about its objects does.
+
+use crate::oauth::value_str;
+use crate::store::{self, Conn};
+use crate::{Integrations, calls, data, dispatch, dns, vobiz};
+use mongodb::bson::Document;
+use portal_engine::records::{Actor, Records};
+use serde_json::{Map, Value, json};
+
+/// The slot whose default connection a kind of work uses, when it names none.
+pub fn slot_for(kind: &str) -> Option<&'static str> {
+    let family = kind.split('.').next().unwrap_or_default();
+    Some(match family {
+        "dns" => "domains",
+        "storage" => "storage",
+        "analytics" => "analytics",
+        "mcp" => "mcp-server",
+        "data" => "database",
+        "vobiz" => "voice",
+        "gmail" => "email",
+        "slack" => "chat",
+        "github" => "code",
+        _ => return None,
+    })
+}
+
+/// Work that changes something at the provider, and so is written down.
+pub fn changes(kind: &str) -> bool {
+    matches!(
+        kind,
+        "dns.save" | "dns.delete" | "vobiz.app-save" | "vobiz.attach" | "vobiz.detach" | "mcp.call"
+    )
+}
+
+pub fn text(args: &Value, key: &str) -> String {
+    value_str(&args[key]).trim().to_owned()
+}
+
+/// The connection a piece of work goes through.
+pub async fn connect(
+    records: &Records,
+    org: &str,
+    portal: &str,
+    requester: &str,
+    id: &str,
+    kind: &str,
+) -> Result<Document, String> {
+    let slot =
+        slot_for(kind).ok_or_else(|| "Integrations does not know this kind of work.".to_owned())?;
+    if id.is_empty() {
+        return dispatch::pick(records, org, portal, requester, slot).await;
+    }
+    dispatch::pick_named(records, org, portal, requester, slot, id).await
+}
+
+/// Writes a change down; failing to is not worth failing the work for.
+async fn note(
+    records: &Records,
+    conn: &Conn,
+    by: &str,
+    kind: &str,
+    args: &Value,
+    said: &Result<Value, String>,
+) {
+    let what = match kind {
+        "dns.save" => format!(
+            "DNS: {} {}",
+            text(&args["record"], "type").to_uppercase(),
+            text(&args["record"], "name")
+        ),
+        "dns.delete" => format!("DNS: delete a record of {}", text(args, "domain")),
+        "mcp.call" => format!("Tool {}", text(args, "tool")),
+        other => other.replace('.', ": "),
+    };
+    let mut v = Map::new();
+    v.insert(
+        "summary".into(),
+        json!(crate::http::truncate(
+            &format!("{what} through {}", conn.name),
+            200
+        )),
+    );
+    v.insert("channel".into(), json!("change"));
+    v.insert("recipient".into(), json!(text(args, "domain")));
+    v.insert("provider".into(), json!(conn.provider.name));
+    v.insert("connection".into(), json!(conn.name));
+    v.insert("connectionId".into(), json!(conn.id));
+    v.insert("requestedBy".into(), json!(by));
+    v.insert("sentAt".into(), json!(dispatch::now_iso()));
+    match said {
+        Ok(_) => v.insert("status".into(), json!("completed")),
+        Err(e) => {
+            v.insert("error".into(), json!(crate::http::truncate(e, 400)));
+            v.insert("status".into(), json!("failed"))
+        }
+    };
+    if let Err(e) = records
+        .create(&conn.org, dispatch::MODULE, &v, None, &Actor::person(by))
+        .await
+    {
+        tracing::warn!(org = %conn.org, error = %e.message, "writing a setup change failed");
+    }
+}
+
+/// Does one piece of work. `portal` is the portal that asked ("integrations" for this portal's own pages); `by` the
+/// person, or the portal.
+#[allow(clippy::too_many_arguments)]
+pub async fn run(
+    ext: &Integrations,
+    records: &Records,
+    org: &str,
+    portal: &str,
+    by: &str,
+    id: &str,
+    kind: &str,
+    args: &Value,
+) -> Result<Value, String> {
+    let found = connect(records, org, portal, by, id, kind).await?;
+    run_on(ext, records, &found, by, kind, args).await
+}
+
+/// Does one piece of work through a connection that was already found (a person of this portal chose it).
+pub async fn run_on(
+    ext: &Integrations,
+    records: &Records,
+    found: &Document,
+    by: &str,
+    kind: &str,
+    args: &Value,
+) -> Result<Value, String> {
+    let slot = crate::routes::slot_of(found);
+    if slot_for(kind) != Some(slot.as_str()) {
+        return Err("This connection cannot do that kind of work.".into());
+    }
+    let mut conn = store::open(&ext.vault, found)?;
+    let before = conn.secrets.clone();
+    let seen = conn.clone();
+    let said = calls::logged(
+        records,
+        &seen,
+        kind,
+        work(ext, records, &mut conn, by, kind, args),
+    )
+    .await
+    .and_then(|v| withhold_keys(&conn, v));
+    if conn.secrets != before {
+        store::save_secrets(&records.db, &ext.vault, &conn)
+            .await
+            .map_err(|e| e.to_string())?;
+    }
+    if changes(kind) && args["dryRun"] != json!(true) {
+        note(records, &conn, by, kind, args, &said).await;
+    }
+    said
+}
+
+/// An answer goes to other portals and people: one that holds a key of the connection is never given.
+fn withhold_keys(conn: &Conn, said: Value) -> Result<Value, String> {
+    let text = said.to_string();
+    let leaks = conn
+        .secrets
+        .values()
+        .filter_map(Value::as_str)
+        .any(|k| k.len() >= 6 && text.contains(k));
+    if leaks {
+        Err("The answer held a key of the connection and was withheld.".into())
+    } else {
+        Ok(said)
+    }
+}
+
+fn domain(args: &Value) -> Result<String, String> {
+    let d = text(args, "domain").to_lowercase();
+    if dns::domain_ok(&d) {
+        Ok(d)
+    } else {
+        Err("Write the domain like example.com.".into())
+    }
+}
+
+fn fields(e: &Map<String, Value>) -> String {
+    e.values()
+        .filter_map(Value::as_str)
+        .collect::<Vec<_>>()
+        .join(" ")
+}
+
+async fn work(
+    ext: &Integrations,
+    records: &Records,
+    conn: &mut Conn,
+    by: &str,
+    kind: &str,
+    args: &Value,
+) -> Result<Value, String> {
+    let ctx = &ext.ctx;
+    match kind {
+        "dns.domains" => Ok(json!({ "domains": dns::domains(ctx, conn).await? })),
+        "dns.records" => {
+            let d = domain(args)?;
+            let all = dns::list(ctx, conn, &d).await?;
+            Ok(
+                json!({ "domain": d, "records": all.iter().map(dns::Rec::json).collect::<Vec<_>>() }),
+            )
+        }
+        "dns.save" => {
+            let d = domain(args)?;
+            let rec = dns::parse(&args["record"]).map_err(|e| fields(&e))?;
+            if args["dryRun"] == json!(true) {
+                let before = dns::list(ctx, conn, &d)
+                    .await?
+                    .into_iter()
+                    .find(|r| !rec.id.is_empty() && r.id == rec.id);
+                if !rec.id.is_empty() && before.is_none() {
+                    return Err("That record is gone. Read the records again.".into());
+                }
+                let action = if before.is_some() { "update" } else { "create" };
+                return Ok(
+                    json!({ "dryRun": true, "domain": d, "action": action, "before": before.map(|b| b.json()), "after": rec.json() }),
+                );
+            }
+            Ok(json!({ "domain": d, "record": dns::save(ctx, conn, &d, &rec).await?.json() }))
+        }
+        "dns.delete" => {
+            let d = domain(args)?;
+            if args["dryRun"] == json!(true) {
+                let id = text(args, "id");
+                let before = dns::list(ctx, conn, &d)
+                    .await?
+                    .into_iter()
+                    .find(|r| r.id == id);
+                let before =
+                    before.ok_or("That record is already gone. Read the records again.")?;
+                return Ok(
+                    json!({ "dryRun": true, "domain": d, "action": "delete", "before": before.json() }),
+                );
+            }
+            dns::remove(ctx, conn, &d, &text(args, "id")).await?;
+            Ok(json!({ "domain": d, "deleted": true }))
+        }
+        "storage.upload" => {
+            let sent = crate::routes::store_file(
+                ext,
+                records,
+                &conn.org,
+                by,
+                &conn.id,
+                &text(args, "fileId"),
+                &text(args, "folder"),
+            )
+            .await
+            .map_err(|e| e.message)?;
+            if sent["ok"] == json!(true) {
+                Ok(json!({ "url": sent["url"], "path": sent["path"] }))
+            } else {
+                Err(value_str(&sent["message"]))
+            }
+        }
+        "analytics.track" => crate::analytics::track(ctx, conn, args).await,
+        _ if kind.starts_with("mcp.") || kind.starts_with("data.") => {
+            data::work(ext, conn, kind, args).await
+        }
+        _ if kind.starts_with("vobiz.") => vobiz::work(ext, records, conn, kind, args).await,
+        _ => crate::sources::work(ext, conn, kind, args).await,
+    }
+}

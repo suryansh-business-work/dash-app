@@ -173,6 +173,8 @@ export function Connections({ title }: Readonly<{ title: string }>) {
   // A connection to a provider the registry no longer lists is not shown.
   const connections = list.data.connections.filter((c) => providers.has(c.provider));
   const canManage = list.data.canManage;
+  // Members named for a group change the connections of its slots, and nothing else.
+  const manages = list.data.manages ?? [];
   const inSlot = (id: string) => connections.filter((c) => c.slot === id);
   const offered = (id: string) => registry.data!.providers.filter((p) => slotOf(p) === id);
   const used = (g: Group) => g.slots.filter((s) => connections.some((c) => c.slot === s && c.inUse)).length;
@@ -281,7 +283,7 @@ export function Connections({ title }: Readonly<{ title: string }>) {
       providers={shown}
       known={providers}
       connections={inSlot(slot.id)}
-      canManage={canManage}
+      canManage={canManage || manages.includes(slot.id)}
       busy={busy}
       act={act}
       onConnect={(p) => setDialog({ kind: 'connect', provider: p })}

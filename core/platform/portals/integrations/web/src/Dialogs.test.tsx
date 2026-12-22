@@ -58,7 +58,7 @@ describe('Download', () => {
     expect(screen.getByText(/Without keys, each uploaded connection asks for them again/)).toBeInTheDocument();
     await userEvent.click(screen.getByRole('button', { name: 'Download' }));
     await vi.waitFor(() => expect(onClose).toHaveBeenCalledOnce());
-    expect(api.to('POST /api/o/acme/connections/export')[0]?.body).toEqual({ ids: [], passphrase: '' });
+    expect(api.to('POST /api/o/acme/connections/export')[0]?.body).toEqual({ ids: [], passphrase: '', code: '' });
     expect(saved[0]?.name).toBe(`integrations-acme-all-${day()}.json`);
     expect(await savedJson()).toEqual({ format: 'dashapp.integrations', connections: [] });
     expect(URL.revokeObjectURL).toHaveBeenCalledWith('blob:file');
@@ -88,7 +88,7 @@ describe('Download', () => {
     await userEvent.type(screen.getByLabelText(/Passphrase again/), 'short but long now');
     await userEvent.click(download);
     await vi.waitFor(() => expect(onClose).toHaveBeenCalledOnce());
-    expect(api.to('POST /api/o/acme/connections/export')[0]?.body).toEqual({ ids: ['c1'], passphrase: 'short but long now' });
+    expect(api.to('POST /api/o/acme/connections/export')[0]?.body).toEqual({ ids: ['c1'], passphrase: 'short but long now', code: '' });
     expect(saved[0]?.name).toBe(`integrations-acme-sales-files-${day()}.json`);
   });
 
@@ -148,7 +148,7 @@ describe('Upload connections', () => {
     expect(screen.queryByText('Will be added (1)')).not.toBeInTheDocument();
     expect(api.to(IMPORT).map((r) => r.body)).toEqual([
       { file: { format: 'dashapp.integrations' }, preview: true },
-      { file: { format: 'dashapp.integrations' }, passphrase: 'long passphrase' },
+      { file: { format: 'dashapp.integrations' }, passphrase: 'long passphrase', code: '' },
     ]);
     expect(onDone).toHaveBeenCalledOnce();
     await userEvent.click(screen.getByRole('button', { name: 'Done' }));
@@ -371,5 +371,46 @@ describe('Request an integration', () => {
     await userEvent.type(screen.getByLabelText(/^Integration/), 'x');
     await userEvent.click(screen.getByRole('button', { name: 'Send request' }));
     expect(await screen.findByText('Network down')).toBeInTheDocument();
+  });
+});
+
+describe('Codes before keys leave or arrive', () => {
+  const needed = { status: 403, body: { error: 'Ask for a code: it is sent to your email address.', stepUp: true } };
+  const CODE = 'POST /api/o/acme/managers/code';
+
+  it('asks for the emailed code when a download with keys needs one, and sends it', async () => {
+    const EXPORT = 'POST /api/o/acme/connections/export';
+    const api = mockApi({ [EXPORT]: ({ body }: { body: unknown }) => ((body as { code: string }).code === '123456' ? { format: 'x' } : needed), [CODE]: { sentTo: 'o•••@acme.example', minutes: 10 } });
+    const onClose = vi.fn();
+    renderPage(<ExportDialog org="acme" count={3} onClose={onClose} />);
+    await userEvent.click(screen.getByRole('switch', { name: 'Include keys and tokens' }));
+    await userEvent.type(screen.getByLabelText(/^Passphrase(?! again)/), 'long enough passphrase');
+    await userEvent.type(screen.getByLabelText(/^Passphrase again/), 'long enough passphrase');
+    await userEvent.click(screen.getByRole('button', { name: 'Download' }));
+    expect(await screen.findByText(/Your organization asks for a code/)).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: 'Email me a code' }));
+    expect(await screen.findByText(/A code was sent to o•••@acme.example/)).toBeInTheDocument();
+    await userEvent.type(screen.getByLabelText('Code from your email'), '123456');
+    await userEvent.click(screen.getByRole('button', { name: 'Download' }));
+    await vi.waitFor(() => expect(onClose).toHaveBeenCalledOnce());
+    expect(api.to(EXPORT)[1]?.body).toMatchObject({ code: '123456' });
+  });
+
+  it('asks for the emailed code when an upload with keys needs one', async () => {
+    const IMPORT = 'POST /api/o/acme/connections/import';
+    mockApi({
+      [IMPORT]: ({ body }: { body: { preview?: boolean; code?: string } }) =>
+        body.preview ? { planned: [], skipped: [], secrets: 'passphrase-needed' } : body.code === '654321' ? { created: 1, updated: 0, skipped: [], secrets: 'restored', connections: [] } : needed,
+      [CODE]: { status: 400, body: { error: 'Connect an email provider first: the code is sent by email.' } },
+    });
+    renderPage(<ImportDialog org="acme" onClose={() => undefined} onDone={() => undefined} />);
+    fireEvent.change(screen.getByLabelText('Integrations file'), { target: { files: [new File(['{}'], 'a.json')] } });
+    await screen.findByText('a.json');
+    await userEvent.click(screen.getByRole('button', { name: 'Upload' }));
+    await userEvent.click(await screen.findByRole('button', { name: 'Email me a code' }));
+    expect(await screen.findByText('Connect an email provider first: the code is sent by email.')).toBeInTheDocument();
+    await userEvent.type(screen.getByLabelText('Code from your email'), '654321');
+    await userEvent.click(screen.getByRole('button', { name: 'Upload' }));
+    expect(await screen.findByText(/1 added/)).toBeInTheDocument();
   });
 });

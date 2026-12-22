@@ -545,6 +545,9 @@ pub async fn on_snapshot(
     if ev.source == "marketing" {
         social_sync::retell(records).await?;
     }
+    if ev.source != "integrations" && records.events {
+        resend(records, crate::slot_status::MODULE).await?;
+    }
     if !NUMBER_PORTALS.contains(&ev.source.as_str()) {
         return Ok(());
     }

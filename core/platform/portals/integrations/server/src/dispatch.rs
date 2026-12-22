@@ -25,11 +25,12 @@ use serde_json::{Map, Value, json};
 pub const MODULE: &str = "deliveries";
 
 /// (portal, module) whose records request a send.
-pub const REQUESTS: [(&str, &str); 7] = [
+pub const REQUESTS: [(&str, &str); 8] = [
     ("communications", "messages"),
     ("workflows", "messages"),
     ("agents", "messages"),
     ("communications", "slack-messages"),
+    ("tech", "slack-messages"),
     ("communications", "otp-logs"),
     ("crm", "calls"),
     ("marketing", "posts"),
@@ -61,6 +62,7 @@ pub fn bindings() -> Vec<String> {
             crate::social::REMOVALS.to_owned(),
             crate::social_work::REQUESTS.to_owned(),
             crate::asks::REQUESTS.to_owned(),
+            crate::requests_in::REQUESTS.to_owned(),
             crate::inbound::SNAPSHOT.to_owned(),
         ])
         .collect()
@@ -310,7 +312,7 @@ pub fn plan(portal: &str, module: &str, values: &Map<String, Value>) -> Result<P
                 },
             })
         }
-        ("communications", "slack-messages") => {
+        ("communications" | "tech", "slack-messages") => {
             let body = s(values, "text");
             let channel = s(values, "channel");
             Ok(Plan {
@@ -1023,6 +1025,6 @@ mod tests {
         assert_eq!((otp.channel, otp.slot), ("otp", "otp"));
         assert_eq!(otp.recipient, "+91 98765 43210");
         assert!(plan("communications", "otp-logs", &v(json!({}))).is_err());
-        assert_eq!(bindings().len(), 29);
+        assert_eq!(bindings().len(), 33);
     }
 }

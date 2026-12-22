@@ -4,13 +4,14 @@
 use crate::Integrations;
 use crate::calls::{self, CallsQuery};
 use crate::carrier::{self, RecordsQuery};
+use crate::ops_tools;
 use crate::providers;
 use crate::routes::{SendBody, activate, choose_default, find, views};
 use crate::store::{self, Conn};
 use crate::webhooks::{self, LogQuery};
 use crate::{
-    ai_tools, health, mailbox, models, payments_tools, portals_map, reconcile, services_tools,
-    shipping_tools, slack, social, social_sync, templates, whatsapp,
+    access, ai_tools, health, mailbox, models, payments_tools, portals_map, reconcile,
+    services_tools, shipping_tools, slack, slot_status, social, social_sync, templates, whatsapp,
 };
 use portal_engine::error::{ApiError, ApiResult};
 use portal_engine::mcp::schemars::JsonSchema;
@@ -374,6 +375,9 @@ pub fn tools(ext: &Arc<Integrations>) -> Vec<McpTool> {
     all.extend(shipping_tools::tools(ext));
     all.extend(payments_tools::tools(ext));
     all.extend(services_tools::tools(ext));
+    all.extend(slot_status::tools());
+    all.extend(ops_tools::tools(ext));
+    all.extend(access::tools());
     all
 }
 

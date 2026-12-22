@@ -135,6 +135,15 @@
         "stock-media",
         "stock-music"
       ]
+    },
+    {
+      "id": "data",
+      "name": "Data and tools",
+      "summary": "Databases and MCP servers that portals and AI read from.",
+      "slots": [
+        "database",
+        "mcp-server"
+      ]
     }
   ],
   "slots": [
@@ -322,6 +331,16 @@
       "id": "stock-music",
       "name": "Stock music",
       "summary": "Songs under a Creative Commons licence."
+    },
+    {
+      "id": "database",
+      "name": "Database",
+      "summary": "A database that is only read: collections and documents."
+    },
+    {
+      "id": "mcp-server",
+      "name": "MCP server",
+      "summary": "An outside MCP server whose tools portals and AI can use."
     }
   ],
   "providers": [
@@ -4265,6 +4284,87 @@
         "Allow the address of your DashApp server under IP allowlist: RazorpayX refuses payouts from others.",
         "Each check of a bank account sends a small amount and costs a fee.",
         "Switch payouts on in Finance → Settings → Gateway. Until then money moves by hand."
+      ]
+    },
+    {
+      "id": "mongodb",
+      "name": "MongoDB",
+      "category": "data",
+      "slot": "database",
+      "color": "#47A248",
+      "icon": null,
+      "auth": "key",
+      "summary": "Read collections of a MongoDB database. Nothing is written.",
+      "docs": "https://www.mongodb.com/docs/manual/reference/connection-string/",
+      "fields": [
+        {
+          "key": "uri",
+          "label": "Connection string",
+          "secret": true,
+          "required": true,
+          "help": "Like mongodb://reader:password@host:27017. Make a user that may only read. mongodb+srv is not supported."
+        },
+        {
+          "key": "database",
+          "label": "Database",
+          "secret": false,
+          "required": false,
+          "help": "The database to read when none is named."
+        }
+      ],
+      "setup": [
+        "Use a database user with the read role only. Operators that run code ($where, $function, $out, $merge) are refused."
+      ]
+    },
+    {
+      "id": "mcp-server",
+      "name": "MCP server",
+      "category": "data",
+      "slot": "mcp-server",
+      "color": "#6D28D9",
+      "icon": null,
+      "auth": "key",
+      "summary": "Tools of an outside MCP server, over Streamable HTTP.",
+      "docs": "https://modelcontextprotocol.io/specification/2025-06-18/basic/transports",
+      "fields": [
+        {
+          "key": "url",
+          "label": "Server address",
+          "secret": false,
+          "required": true,
+          "type": "url",
+          "help": "The https address of the MCP endpoint."
+        },
+        {
+          "key": "auth_token",
+          "label": "Access token",
+          "secret": true,
+          "required": false,
+          "help": "Sent as a bearer token unless a header name is set."
+        },
+        {
+          "key": "header_name",
+          "label": "Header name",
+          "secret": false,
+          "required": false,
+          "help": "Send the token in this header instead of Authorization."
+        },
+        {
+          "key": "allow_writes",
+          "label": "Allow tools that change things",
+          "secret": false,
+          "required": false,
+          "type": "select",
+          "options": [
+            "no",
+            "yes"
+          ],
+          "default": "no",
+          "help": "Off: only tools that read run."
+        }
+      ],
+      "setup": [
+        "Tool descriptions are the server's own words. They are shown, never followed."
       ]
     }
   ]

@@ -274,6 +274,7 @@ pub async fn test(ctx: &Ctx, conn: &mut Conn) -> Result<String, String> {
         Category::Code => return code::test(ctx, conn).await,
         Category::Domains => return domains::test(ctx, conn).await,
         Category::Analytics => return analytics::test(ctx, conn).await,
+        Category::Data => return crate::data::test(ctx, conn).await,
         Category::Search | Category::Verify => return lookups::test(ctx, conn).await,
         Category::Login | Category::Speech | Category::Stock | Category::Kyc => {
             return services::test(ctx, conn).await;
@@ -660,6 +661,7 @@ pub async fn send(ctx: &Ctx, conn: &mut Conn, out: &Outbound) -> Result<Sent, St
         | Category::Code
         | Category::Domains
         | Category::Analytics
+        | Category::Data
         | Category::Shipping
         | Category::Payments => Err(format!(
             "{} connections are tested, not sent through.",
