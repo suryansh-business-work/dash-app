@@ -53,7 +53,7 @@ const val SESSION =
         "logout":"https://app.dashapp.cloud/signout"}"""
 
 /** A session key as the customer API hands it out (48 characters). */
-const val KEY = "k".repeat(48)
+val KEY = "k".repeat(48)
 
 /** A small SDUI screen: a title, and a link that opens [linkRoute]. */
 fun screen(
