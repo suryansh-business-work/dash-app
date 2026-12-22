@@ -17,6 +17,7 @@ import { Found } from './Found.tsx';
 import { Inbox } from './Inbox.tsx';
 import { Links } from './Links.tsx';
 import { Media } from './media/Media.tsx';
+import { Reels } from './reels/Reels.tsx';
 import { Notifications } from './Notifications.tsx';
 import { Posts } from './planner/Posts.tsx';
 import { Points } from './points/Points.tsx';
@@ -55,6 +56,7 @@ export const custom: CustomSections = {
   'push-devices': PushDevices,
   banners: Banners,
   media: Media,
+  reels: Reels,
   website: Website,
   contests: Contests,
   points: Points,

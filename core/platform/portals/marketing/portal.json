@@ -548,6 +548,28 @@
         { "key": "campaign", "label": "Campaign", "type": "ref", "module": "campaigns", "filter": true },
         { "key": "status", "label": "Status", "type": "select", "required": true, "defaultValue": "draft", "list": true, "filter": true, "options": [{ "value": "draft", "label": "Draft" }, { "value": "ready", "label": "Ready" }, { "value": "posted", "label": "Posted" }] }
       ]
+    },
+    {
+      "id": "reels",
+      "name": "Reels",
+      "singular": "Reel",
+      "description": "Short videos made in the reel studio: a timeline of clips, text and subtitles, with versions and variants.",
+      "titleField": "name",
+      "boardField": "status",
+      "defaultSort": { "field": "updatedAt", "dir": "desc" },
+      "fields": [
+        { "key": "name", "label": "Name", "type": "text", "required": true, "list": true, "search": true, "pattern": "^.{1,80}$", "patternMessage": "Keep the name under 80 characters." },
+        { "key": "status", "label": "Status", "type": "select", "required": true, "defaultValue": "draft", "list": true, "filter": true, "options": [{ "value": "draft", "label": "Draft" }, { "value": "ready", "label": "Ready" }, { "value": "exported", "label": "Exported" }, { "value": "archived", "label": "Archived" }] },
+        { "key": "aspect", "label": "Shape", "type": "text", "required": true, "defaultValue": "9:16", "list": true },
+        { "key": "platform", "label": "Network", "type": "select", "list": true, "filter": true, "options": [{ "value": "instagram", "label": "Instagram" }, { "value": "facebook", "label": "Facebook" }, { "value": "threads", "label": "Threads" }, { "value": "youtube", "label": "YouTube" }, { "value": "linkedin", "label": "LinkedIn" }, { "value": "x", "label": "X" }] },
+        { "key": "caption", "label": "Caption", "type": "longtext", "maxLength": 5000, "search": true },
+        { "key": "durationMs", "label": "Length (ms)", "type": "number", "list": true },
+        { "key": "revision", "label": "Version", "type": "number" },
+        { "key": "timeline", "label": "Timeline (JSON)", "type": "longtext", "maxLength": 200000, "help": "Written by the reel studio." },
+        { "key": "variantOf", "label": "Variant of", "type": "ref", "module": "reels", "filter": true },
+        { "key": "variantLabel", "label": "Variant label", "type": "text" },
+        { "key": "post", "label": "Posted as", "type": "ref", "module": "posts", "help": "The post this reel went out as; its figures are the reel results." }
+      ]
     }
   ],
   "kpis": [
@@ -604,6 +626,7 @@
     { "id": "points", "label": "Points and leaderboards", "kind": "custom", "group": "Engagement" },
     { "id": "banners", "label": "Banners", "kind": "custom", "module": "banners", "group": "Studio" },
     { "id": "media", "label": "Media library", "kind": "custom", "module": "media", "group": "Studio" },
+    { "id": "reels", "label": "Reel studio", "kind": "custom", "module": "reels", "group": "Studio" },
     { "id": "analytics", "label": "Analytics", "kind": "custom", "group": "Insights" },
     { "id": "competitors", "label": "Competitors", "kind": "custom", "group": "Insights" },
     { "id": "activity", "label": "Activity", "kind": "custom", "group": "Insights" },

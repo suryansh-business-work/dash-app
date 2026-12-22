@@ -3,7 +3,7 @@
 Campaigns, content, social publishing, audiences, outreach and marketing analytics (marketing.dashapp.cloud, port 9106
 in development).
 
-- `portal.json`: the records (19 modules), KPIs, overview widgets, sections and reactions.
+- `portal.json`: the records (20 modules), KPIs, overview widgets, sections and reactions.
 - `server/`: the `portal-marketing` crate. The engine plus an extension (`Marketing`) for what the generic pages cannot
   do: sending campaigns and tracking them, public link redirects, audience rules, sequences, coupons, the calendar, approvals, the inbox, mail preferences,
   app pop-ups, customers' notifications and push devices, analytics, the MCP tools and the background jobs.
@@ -28,6 +28,7 @@ in development).
 | `push-devices` | Phones and browsers customers allowed notifications on; written by the server. |
 | `inbox` | Comments on the posts of the social accounts (they arrive by themselves), with what AI read in them and how a reply went. |
 | `media`, `banners` | Studio: the media library (folders, pictures and PDFs in a `file` field, videos by their `address`) and banners made in the editor (PNG in a `file` field, layout as JSON). |
+| `reels` | Reel projects of the reel studio: name, shape, network, caption, status, length, the version number, the timeline as JSON, and the post it went out as (below). |
 
 ## Reactions
 
@@ -284,6 +285,38 @@ The engine stores no videos: one is kept by its https address and played from th
 An import opens an address a person typed, so it takes https only, without user name, password or port; every address of the host has to
 be public, the connection goes to exactly those, and no redirect is followed. At most 10 MB of PNG, JPEG, WebP, GIF or PDF, told by the
 bytes and not by what the site says. The address is kept in `cameFrom`.
+
+## Reel studio
+
+`server/src/reels/` and `web/src/reels/` (section "Reel studio"). A reel is a `reels` record whose `timeline` is JSON: tracks (video, audio, text), clips with
+start, length and trim (milliseconds), text overlays, subtitle cues and the voiceover script. Every save, AI plan, AI edit, voice change and restore
+keeps a version in `_reel_versions` (50 are kept); going back puts an old one on top as a new version, and a save from a stale `rev` is refused.
+A variant is a copy with its own versions, shape and network (`variantOf`). The modules limit is 20, so versions, export jobs and the
+mirror of the Uploads library (`_reel_library`) are collections of their own, not modules.
+
+- **Media.** The Uploads library comes in by events (`uploads.files.created|updated|deleted`, https files only); stock photos and videos
+  go through the `stock-photos` / `stock-videos` lookups of Integrations; a web address of a picture, video or sound can be added too.
+  Pictures made by AI are not there: Integrations has no image service yet.
+- **Editor.** Tracks and clips are moved and trimmed by dragging or with the arrow keys, cut at the playhead, and changed in an inspector form; the
+  preview plays the media with the browser's own video and audio and draws the words and subtitles over it. Undo and redo go between saves.
+- **Voice.** There is no speech service, so the script only makes subtitle cues timed to the words a minute (60 to 260); the voice itself is a
+  recording added to the audio track.
+- **AI.** `reel-create` plans scenes, words and narration from a prompt (a new reel, or a new version of one); `reel-edit` answers a chat
+  message with a list of operations (`add_clip`, `update_clip`, `remove_clip`, `set_aspect`, `set_script`) that is shown as a diff and applied only on
+  accept, against the version it was made for.
+- **Checks.** Length against the network (Instagram, Facebook and YouTube 180, 90 and 180 seconds in 9:16; Threads 300, LinkedIn 600, X 140), a network
+  without reels, empty reel, missing media, media shorter than the clip, overlaps, subtitles, and the caption against the network's limit. Errors stop an export.
+- **Results.** A reel linked to a `posts` record shows that post's views, likes, comments and shares (kept up to date by the social insight events), the
+  reaction rate, and the average of the other linked reels.
+- **Export.** Asking for a file (mp4 or webm, 720p or 1080p) stores a job with the timeline as it was (`_reel_exports`), tells `marketing.reel-exports.created`,
+  and answers again with the same job while one for that version waits. The server has no video encoder: a renderer reads the jobs and reports back with
+  `update_reel_export` (`PUT /reels/exports/{job}`, managers only: queued, rendering, done with an https file, failed, cancelled; `marketing.reel-exports.updated`).
+  Until one does, jobs stay queued.
+
+Tools: `list_reels`, `get_reel`, `list_reel_library`, `make_reel_source_from_url`, `check_reel`, `get_reel_results` and `list_reel_exports` read;
+`create_reel`, `search_reel_stock` (it can cost money), `update_reel`, `save_reel_timeline`, `duplicate_reel_as_variant`, `restore_reel_version`, `write_reel_voiceover`, `create_reel_with_ai`,
+`suggest_reel_edit` (AI, nothing saved), `apply_reel_edit`, `export_reel` and `update_reel_export` write.
+
 
 ## Who works on a social account
 

@@ -48,6 +48,7 @@ mod planner;
 mod popups;
 mod profiles;
 mod push;
+mod reels;
 mod rules;
 mod runs;
 mod sequences;
@@ -259,6 +260,7 @@ pub async fn ensure_indexes(db: &mongodb::Database) -> Result<(), mongodb::error
         .into_iter()
         .chain(social::indexes())
         .chain(contests::indexes())
+        .chain(reels::indexes())
     {
         db.collection::<Document>(coll)
             .create_indexes(keys.into_iter().map(index))
@@ -357,6 +359,7 @@ impl Extension for Marketing {
         bindings.extend(conversions::bindings());
         bindings.extend(social::bindings());
         bindings.extend(contests::bindings());
+        bindings.extend(reels::bindings());
         bindings
     }
 
@@ -371,6 +374,7 @@ impl Extension for Marketing {
             contacts::once(records, draft).await?;
             own_fields::on_write(records, draft).await?;
             media::check_write(draft)?;
+            reels::check_write(draft)?;
             social::team::check_write(records, draft).await?;
             api_planner::check_write(records, draft).await
         })
@@ -394,6 +398,7 @@ impl Extension for Marketing {
         prompts.extend(agent_work::prompts());
         prompts.extend(banners::prompts());
         prompts.extend(profiles::prompts());
+        prompts.extend(reels::prompts());
         prompts
     }
 
@@ -410,6 +415,7 @@ impl Extension for Marketing {
         tools.extend(series::tools());
         tools.extend(social::tools());
         tools.extend(media::tools());
+        tools.extend(reels::tools());
         tools.extend(banners::tools());
         tools.extend(profiles::tools());
         tools.extend(asks::tools());
@@ -509,6 +515,9 @@ impl Extension for Marketing {
                     .await
                     .map_err(|e| e.message);
             }
+            if reels::on_event(records, ev).await.map_err(|e| e.message)? {
+                return Ok(());
+            }
             spend::on_event(records, ev).await.map_err(|e| e.message)?;
             if social::on_event(records, ev).await.map_err(|e| e.message)? {
                 return Ok(());
@@ -555,6 +564,7 @@ impl Extension for Marketing {
             .merge(series::router())
             .merge(social::router())
             .merge(media::router())
+            .merge(reels::router())
             .merge(banners::router())
             .merge(profiles::router())
             .merge(asks::router())
