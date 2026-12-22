@@ -18,6 +18,8 @@ node ../scripts/coverage.mjs ui   # the CI gate: 100% lines, statements, functio
 own detail pages and tabs (`/o/acme/leads/l42?tab=notes`). The first Tab stop of every page is "Skip to content". It mounts a `ConfirmProvider` and a `ToastHost` once, so
 `useConfirm()` and `notify()` work on every page.
 
+A file field with several photos shows a "Photo gallery" button beside its chips (`FileChips`, `Gallery`): the photos large, one at a time, with arrows and a row of small ones; not while the files are being edited.
+
 The frame also brings, without any code in a portal: the portal's background jobs in the header (`HeaderJobs`: a ring with
 the progress while one runs, Cancel, Retry, and Undo after deleting many records); guided tours (below); and, for owners
 and admins, "Who may do what" in the account menu (`AccessDrawer`: a member only reads, or opens only some pages). With
