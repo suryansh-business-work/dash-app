@@ -9,6 +9,7 @@ export { countryName, dateText, dateTimeText, formatPattern, numberText, relativ
 export { offered, useChoices, withSetup, type Choices } from './setup.ts';
 export { useDebounced, useParam } from './hooks.ts';
 export { Card, Empty, formatMoney, KeyValues, Loading, Problem, Stat, StatusChip, type Tone } from './kit/display.tsx';
+export { act, Line, Lines, Loaded, Page, Side } from './kit/pieces.tsx';
 export { ChartGrid, SpecChart } from './charts/SpecChart.tsx';
 export { FormDialog, type SubmitResult } from './kit/FormDialog.tsx';
 export { RevealNumber } from './kit/RevealNumber.tsx';

@@ -652,16 +652,8 @@ pub async fn loans(cx: &Cx<'_>) -> ApiResult<Value> {
     let mut rows = Vec::new();
     for b in &list {
         let v = &b.values;
-        let buyer = cx
-            .opt("buyers", v.s("buyer"))
-            .await?
-            .map(|x| x.values.s("name").to_owned())
-            .unwrap_or_default();
-        let unit = cx
-            .opt("units", v.s("unit"))
-            .await?
-            .map(|x| x.values.s("number").to_owned())
-            .unwrap_or_default();
+        let buyer = cx.label("buyers", v.s("buyer"), "name").await?;
+        let unit = cx.label("units", v.s("unit"), "number").await?;
         rows.push(json!({
             "id": b.id, "version": b.version, "number": v.s("number"), "buyer": buyer, "unit": unit, "loanStatus": v.s("loanStatus"), "loanBank": v.s("loanBank"),
             "loanAmount": v.f("loanAmount"), "loanDisbursed": v.f("loanDisbursed"), "loanReference": v.s("loanReference"), "loanContact": v.s("loanContact"),
@@ -694,16 +686,8 @@ pub async fn handovers(cx: &Cx<'_>, project: &str) -> ApiResult<Value> {
         if v.s("status") != "possession" && v.s("status") != "handed-over" {
             blockers.push("possession not offered".to_owned());
         }
-        let buyer = cx
-            .opt("buyers", v.s("buyer"))
-            .await?
-            .map(|x| x.values.s("name").to_owned())
-            .unwrap_or_default();
-        let unit = cx
-            .opt("units", v.s("unit"))
-            .await?
-            .map(|x| x.values.s("number").to_owned())
-            .unwrap_or_default();
+        let buyer = cx.label("buyers", v.s("buyer"), "name").await?;
+        let unit = cx.label("units", v.s("unit"), "number").await?;
         rows.push(json!({
             "id": b.id, "number": v.s("number"), "status": v.s("status"), "buyer": buyer, "unit": unit, "left": rupees(left), "snags": snags.len(),
             "possessionOn": v.s("possessionOn"), "handedOverOn": v.s("handedOverOn"), "ready": blockers.is_empty() && v.s("status") == "possession", "blockers": blockers,

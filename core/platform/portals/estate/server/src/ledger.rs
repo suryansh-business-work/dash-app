@@ -591,11 +591,7 @@ pub async fn collections(cx: &Cx<'_>, project: &str) -> ApiResult<Value> {
     let mut defaulters = Vec::new();
     for (id, (bal, days)) in worst.into_iter().take(20) {
         if let Some(b) = cx.opt("bookings", &id).await? {
-            let buyer = cx
-                .opt("buyers", b.values.s("buyer"))
-                .await?
-                .map(|x| x.values.s("name").to_owned())
-                .unwrap_or_default();
+            let buyer = cx.label("buyers", b.values.s("buyer"), "name").await?;
             defaulters.push(json!({ "booking": id, "number": b.values.s("number"), "buyer": buyer, "overdue": rupees(bal), "days": days }));
         }
     }

@@ -166,6 +166,15 @@ impl Cx<'_> {
         Ok(found.filter(|r| r.deleted_at.is_none()))
     }
 
+    /// One field of the record a reference names, or nothing.
+    pub async fn label(&self, module: &str, id: &str, field: &str) -> ApiResult<String> {
+        Ok(self
+            .opt(module, id)
+            .await?
+            .map(|x| x.values.s(field).to_owned())
+            .unwrap_or_default())
+    }
+
     /// Live records of a module that match (keys as stored: `values.status`), at most 5000.
     pub async fn find(
         &self,
