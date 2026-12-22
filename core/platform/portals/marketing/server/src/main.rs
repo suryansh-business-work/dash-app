@@ -46,6 +46,7 @@ mod media;
 mod own_fields;
 mod planner;
 mod popups;
+mod profiles;
 mod push;
 mod rules;
 mod runs;
@@ -68,6 +69,8 @@ mod tests_engagement;
 mod tests_found;
 #[cfg(test)]
 mod tests_planner;
+#[cfg(test)]
+mod tests_profiles;
 #[cfg(test)]
 mod tests_reach;
 #[cfg(test)]
@@ -386,6 +389,8 @@ impl Extension for Marketing {
         prompts.extend(drafts::prompts());
         prompts.extend(social::prompts());
         prompts.extend(agent_work::prompts());
+        prompts.extend(banners::prompts());
+        prompts.extend(profiles::prompts());
         prompts
     }
 
@@ -403,6 +408,7 @@ impl Extension for Marketing {
         tools.extend(social::tools());
         tools.extend(media::tools());
         tools.extend(banners::tools());
+        tools.extend(profiles::tools());
         tools.extend(asks::tools());
         tools.extend(own_fields::tools());
         tools.extend(email_design::tools());
@@ -547,6 +553,7 @@ impl Extension for Marketing {
             .merge(social::router())
             .merge(media::router())
             .merge(banners::router())
+            .merge(profiles::router())
             .merge(asks::router())
             .merge(own_fields::router())
             .merge(email_design::router())

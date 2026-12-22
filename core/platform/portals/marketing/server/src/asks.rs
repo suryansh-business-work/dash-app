@@ -150,7 +150,8 @@ async fn withdraw(
         ));
     }
     let note = "Taken back";
-    crate::api_social::settle(records, org, origin, id, "rejected", note, &who.email).await
+    // Taking it back is not a decision of the reviewer: whoever asked, or an owner or admin, may.
+    crate::api_social::settled(records, org, origin, a, "rejected", note, &who.email).await
 }
 
 async fn keep(records: &Records, org: &str, r: &Rules, by: &str) -> ApiResult<Value> {

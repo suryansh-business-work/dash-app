@@ -1156,3 +1156,73 @@ async fn a_published_post_is_deleted_at_its_network() {
     assert_eq!(done["post"]["values"]["status"], "removing");
     w.h.drop().await;
 }
+
+#[tokio::test]
+async fn ai_plans_the_words_and_look_of_a_banner() {
+    let w = world_of(true).await;
+    let ask = async |body: Value, answer: Result<Value, &str>| {
+        let text = answer.map(|v| v.to_string());
+        let (r, _) = tokio::join!(
+            w.call(&w.member, Method::POST, "/banners/design", Some(body)),
+            w.h.ai_reply(ORG, text.as_deref().map_err(|e| *e), 10)
+        );
+        r
+    };
+    let said = json!({ "headline": "\"Evening classes start Friday, come and move with us this week\"", "button": "Book your place today", "look": "night", "text_at": "Bottom" });
+    let (s, d) = ask(
+        json!({ "brief": "Friday classes", "size": "story" }),
+        Ok(said),
+    )
+    .await;
+    assert_eq!(s, S::OK, "{d}");
+    assert_eq!(d["size"], "story");
+    assert_eq!(
+        (&d["style"], &d["textAt"], &d["ctaText"]),
+        (
+            &json!("night"),
+            &json!("bottom"),
+            &json!("Book your place to")
+        )
+    );
+    assert_eq!(d["headline"].as_str().unwrap().chars().count(), 60);
+    // A look or place that is not on offer becomes the first one.
+    let said = json!({ "headline": "Hi", "button": "", "look": "neon", "text_at": "left" });
+    let (s, d) = ask(json!({ "brief": "Hello" }), Ok(said)).await;
+    assert_eq!(s, S::OK, "{d}");
+    assert_eq!(
+        (&d["size"], &d["style"], &d["textAt"]),
+        (&json!("portrait"), &json!("bold"), &json!("top"))
+    );
+    let (s, _) = ask(json!({ "brief": "Hello" }), Err("busy")).await;
+    assert_eq!(s, S::BAD_GATEWAY);
+    for bad in [
+        json!({ "brief": " " }),
+        json!({ "brief": "x", "size": "huge" }),
+    ] {
+        let (s, e) = w
+            .call(&w.member, Method::POST, "/banners/design", Some(bad))
+            .await;
+        assert!(s.is_client_error(), "{e}");
+    }
+    // Somebody of another organization is not let in.
+    let eve = w.eve().await;
+    let (s, _) = w
+        .call(
+            &eve,
+            Method::POST,
+            "/banners/design",
+            Some(json!({ "brief": "x" })),
+        )
+        .await;
+    assert_eq!(s, S::FORBIDDEN);
+    let mut mcp = w.h.mcp().await;
+    let said = json!({ "headline": "Hi", "button": "Go", "look": "calm", "text_at": "middle" });
+    let args = json!({ "org": ORG, "brief": "Hello", "size": "square", "reason": "A first draft" });
+    let text = said.to_string();
+    let (r, _) = tokio::join!(
+        mcp.call("suggest_banner_design", args),
+        w.h.ai_reply(ORG, Ok(&text), 5)
+    );
+    assert_eq!(r.unwrap()["textAt"], "middle");
+    w.h.drop().await;
+}

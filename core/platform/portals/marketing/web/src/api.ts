@@ -211,4 +211,12 @@ export type Dashboard = { insights: Insight[]; pipeline: Array<{ status: string;
 export const insightsPath = (org: string) => `${orgApi(org)}/insights?tz=${tzOffset()}`;
 export type Run = { id: string; workflow: string; name: string; trigger: string; status: string; startedAt: string; finishedAt: string; seconds: number; steps: Array<{ label: string; ok: boolean; detail: string }> };
 export type Runs = { items: Run[]; total: number; page: number; pageSize: number; failedThisWeek: number };
+export type RunDetail = Run & {
+  by: string; error: string; retries: number; agentName: string; canCancel: boolean; cancelRequested: boolean; canRetry: boolean;
+  ai: { calls: number; failed: number; tokens: number; usd: number; unpriced: number };
+  calls: Array<{ service: string; what: string; at: string; ms: number; ok: boolean; error: string }>;
+};
+export const runPath = (org: string, id: string) => `${orgApi(org)}/runs/${enc(id)}`;
+export const cancelRun = (org: string, id: string) => request<RunDetail>(`${runPath(org, id)}/cancel`, { method: 'POST', body: {} });
+export const retryRun = (org: string, id: string) => request<unknown>(`${runPath(org, id)}/retry`, { method: 'POST', body: {} });
 export const runsPath = (org: string, status: string, page: number) => `${orgApi(org)}/runs?page=${page}${status ? `&status=${enc(status)}` : ''}`;

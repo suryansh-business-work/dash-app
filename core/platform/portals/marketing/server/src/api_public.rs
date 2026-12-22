@@ -253,10 +253,21 @@ pub fn visitor_key(v: Option<&str>) -> Option<String> {
 }
 
 /// The picture of a pop-up or in-app message, for apps that are not signed in.
+/// Pictures of pop-ups, per client address and per organization (a minute).
+const PICTURES: portal_engine::ratelimit::Limit =
+    portal_engine::ratelimit::Limit::per_minute(120, 12_000);
+
 async fn popup_image(
     State(state): State<AppState>,
+    headers: HeaderMap,
     Path((org, id)): Path<(String, String)>,
 ) -> ApiResult<Response> {
+    state.limiter.check(
+        "marketing-popup-image",
+        client_ip(&headers).as_deref(),
+        &org,
+        PICTURES,
+    )?;
     let missing = || ApiError::not_found("This picture does not exist.");
     let n = crate::common::live(&state.records, &org, "notifications", &id)
         .await

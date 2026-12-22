@@ -160,6 +160,15 @@ async fn app_key(records: &Records, org: &str) -> ApiResult<String> {
 
 /// A fresh app key; signatures made with the old one stop working.
 async fn new_key(records: &Records, org: &str) -> ApiResult<String> {
+    // Public calls name any organization: none that is not there gets a key.
+    let known = records
+        .db
+        .collection::<Document>(ORGS)
+        .count_documents(doc! { "_id": org })
+        .await?;
+    if known == 0 {
+        return Err(ApiError::not_found("This organization does not exist."));
+    }
     let key = format!(
         "{}{}",
         uuid::Uuid::new_v4().simple(),

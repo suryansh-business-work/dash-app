@@ -9,7 +9,7 @@ use axum::extract::{Path, Query, State};
 use axum::http::HeaderMap;
 use axum::{Json, Router, routing::get, routing::post};
 use mongodb::bson::{Document, doc};
-use portal_engine::error::ApiResult;
+use portal_engine::error::{ApiError, ApiResult};
 use portal_engine::http::AppState;
 use portal_engine::records::{RecordView, Records};
 use serde::Deserialize;
@@ -241,7 +241,8 @@ async fn decide(
 }
 
 /// Approves, rejects or asks for changes. A post it is about moves on (scheduled or queued) or back to draft; a
-/// campaign launches or can be edited again; an answer or website campaign does what `asks` says.
+/// campaign launches or can be edited again; an answer or website campaign does what `asks` says. When the request
+/// names a reviewer, only that person decides it.
 pub async fn settle(
     records: &Records,
     org: &str,
@@ -252,6 +253,28 @@ pub async fn settle(
     by: &str,
 ) -> ApiResult<Value> {
     let a = live(records, org, "approvals", id).await?;
+    if let Some(reviewer) = text(&a.values, "reviewer")
+        && !reviewer.eq_ignore_ascii_case(by.trim())
+    {
+        return Err(ApiError::forbidden(format!(
+            "Only {reviewer} decides this request."
+        )));
+    }
+    settled(records, org, origin, a, decision, note, by).await
+}
+
+/// The decision itself, for whoever may make it: the reviewer, or whoever asked and takes the request back.
+pub async fn settled(
+    records: &Records,
+    org: &str,
+    origin: &str,
+    a: RecordView,
+    decision: &str,
+    note: &str,
+    by: &str,
+) -> ApiResult<Value> {
+    let id = a.id.clone();
+    let id = id.as_str();
     let status = text(&a.values, "status").unwrap_or_default();
     let next = rules::decide(&status, decision, note).map_err(refuse)?;
     // The campaign first: if it cannot launch any more, the approval stays open and says why.

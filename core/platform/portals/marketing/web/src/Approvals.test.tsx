@@ -30,6 +30,19 @@ describe('Approvals', () => {
     expect(screen.queryByRole('button', { name: 'Decide' })).not.toBeInTheDocument();
   });
 
+  it('lets only the named reviewer decide', async () => {
+    const named = (reviewer: string) => record({ title: 'Post: Launch', kind: 'post', status: 'pending', requestedBy: 'sam@acme.com', reviewer }, { id: 'a2' });
+    mockApi({ [`GET ${API}/approvals/summary`]: summary, [`GET ${API}/m/approvals`]: list([named('Ada@acme.com')]) });
+    const first = renderPage(<Approvals title="Approvals" />, { definition, session: owner });
+    expect(await screen.findByText('Only Ada@acme.com decides this.')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Decide' })).not.toBeInTheDocument();
+    first.unmount();
+    mockApi({ [`GET ${API}/approvals/summary`]: summary, [`GET ${API}/m/approvals`]: list([named('Owner@acme.com')]) });
+    renderPage(<Approvals title="Approvals" />, { definition, session: owner });
+    expect(await screen.findByRole('button', { name: 'Decide' })).toBeInTheDocument();
+    expect(screen.queryByText(/decides this/)).not.toBeInTheDocument();
+  });
+
   it('needs a note to reject, then sends the decision', async () => {
     const api = mockApi({ [`GET ${API}/approvals/summary`]: summary, [`GET ${API}/m/approvals`]: list([waiting]), [`POST ${API}/approvals/a1/decide`]: { approval: waiting, post: null } });
     renderPage(<Approvals title="Approvals" />, { definition, session: owner });
@@ -92,11 +105,11 @@ describe('Approvals of answers and website campaigns', () => {
 
 describe('Approvals, more', () => {
   it('shows unknown kinds, due dates, no median and closes the dialog', async () => {
-    const odd = record({ title: 'Flyer', kind: 'flyer', status: 'pending', requestedBy: 'sam@acme.com', reviewer: 'boss@acme.com', dueDate: '2026-12-20' }, { id: 'a2' });
+    const odd = record({ title: 'Flyer', kind: 'flyer', status: 'pending', requestedBy: 'sam@acme.com', reviewer: 'owner@acme.com', dueDate: '2026-12-20' }, { id: 'a2' });
     mockApi({ [`GET ${API}/approvals/summary`]: { ...summary, medianDecisionHours: null }, [`GET ${API}/m/approvals`]: list([odd]) });
     renderPage(<Approvals title="Approvals" />, { definition, session: owner });
     expect(await screen.findByText('flyer')).toBeInTheDocument();
-    expect(screen.getByText('boss@acme.com')).toBeInTheDocument();
+    expect(screen.getByText('owner@acme.com')).toBeInTheDocument();
     expect(screen.getByText('—')).toBeInTheDocument();
     expect(screen.queryByText('For Monday')).toBeNull();
     await userEvent.click(screen.getByRole('button', { name: 'Decide' }));

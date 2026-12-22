@@ -79,6 +79,8 @@ portal's own origin. Public routes (`/r/...`, `/p/...`) need no session.
 | `GET media/library?folder&everywhere&kind&tag&q&page`, `GET media/:id/detail` | The folders with their number of files, and the files of one or of all; one file with its size in pixels and everything that uses it. |
 | `POST media/folders`, `media/folders/{move,remove}`, `media/{move,remove}` | Make, rename, move or take away a folder (its files go one level up); move up to 100 files or put them in the bin. |
 | `POST media/import` | A picture or PDF from a web address into the library, see "Media library". |
+| `POST banners/design` | AI: the words and the look of a banner from a short brief (headline, button, size and style from the lists the organization offers). Nothing is saved; the editor shows the suggestion. |
+| `POST profiles/lookup` | A public profile on a network (Instagram, Facebook, Threads, YouTube, LinkedIn, X) read from the public web pages that name it: profile, findings with the pages they come from, sources. Needs a web search in Integrations; cached for a day in `_profile_lookups`; "not found" is never cached. |
 | `GET banners/:id/detail` | One banner with the public address of its picture and the posts, links, campaigns and approvals that use it. |
 | `POST coupons/check`, `POST coupons/quote`, `POST coupons/redeem`, `GET coupons/:id/usage` | Check and price a code, redeem it once within its limits, usage. |
 | `GET calendar?from&to&tz`, `POST calendar/posts/:id/move` | The publishing calendar (posts, content, campaigns, app messages); move a post to a day or by an amount. |
@@ -92,7 +94,7 @@ portal's own origin. Public routes (`/r/...`, `/p/...`) need no session.
 | `GET/POST chats/reviews`, `DELETE chats/reviews/:id`, `GET chats/messages.csv?from&to&account` | AI's review of the messages of up to three months; the messages as a file. |
 | `GET mentions?kind&all&page`, `POST mentions/:id`, `GET/POST hashtags` | Where people name the brand; the top posts of a hashtag. |
 | `POST notifications/check` | Check an app message or pop-up before saving. |
-| `GET /p/:org/popups?platform&visitor`, `POST /p/:org/popups/:id/seen`, `GET /p/:org/popups/:id/image` | Pop-ups for an app or site, shown once per visitor. The first two are public routes (engine `Extension::public_routes`): any site's browser may call them (CORS, no `x-portal-request`); "seen" is limited to 60 a minute per address. |
+| `GET /p/:org/popups?platform&visitor`, `POST /p/:org/popups/:id/seen`, `GET /p/:org/popups/:id/image` | Pop-ups for an app or site, shown once per visitor. The first two are public routes (engine `Extension::public_routes`): any site's browser may call them (CORS, no `x-portal-request`); "seen" is limited to 60 a minute per address, the image to 120. "Seen" and clicks count only for a pop-up that is showing now for that platform and device; any other answers 404. |
 | `GET /p/:org/unsubscribe` | The signed preference page linked from every marketing message; changes only on confirm, with undo. |
 | `GET preferences/summary?days`, `POST preferences/set`, `GET preferences/link?email` | Opt-outs and returns by category and source; change one by hand (managers); a person's preference link. |
 | `GET/POST competitors`, `GET/PUT competitors/:id`, `POST competitors/:id/{remove,figures,refresh,analyse}`, `GET/PUT competitor-settings`, `competitor-candidates`, `competitor-suggestions` | Competitors: figures by day, pages a search found, AI's analysis, found businesses to add or dismiss, suggestions to accept, finish or dismiss. |
@@ -230,6 +232,8 @@ are counted here, AI only words them. A refresh runs by itself as often as the s
 
 ## Agents and found contacts
 
+Rules the server holds: an approval that names a reviewer is decided only by that person (the same name is compared without case); an agent works once at a time (a lock in `_agent_locks`, freed when the run ends or after 15 minutes); "changes requested" on an agent draft keeps it waiting with the note, and editing it opens a new approval; approving an idea picks the content format from the organization's list.
+
 Two pages of the web app, `web/src/Agents.tsx` and `web/src/Found.tsx`, sit on the routes of `server/src/agents.rs` and
 `server/src/found.rs` (their shapes and routes are in `web/src/agentApi.ts` and `web/src/foundApi.ts`). Every member
 reads both; the pages show no button somebody could not use.
@@ -336,7 +340,7 @@ Next to the generic tools of every module: `check_campaign_audience`, `preview_c
 `simulate_website_visit`, `list_website_issues`, `list_social_accounts`, `list_account_posts`, `get_comment_context`,
 `get_social_automation`, `list_auto_reply_rules`, `list_automatic_answers`, `get_chat_overview`, `list_chats`, `read_chat`, `list_saved_replies`, `list_mentions`, `list_hashtags`, `browse_media_library`, `get_media_file`, `get_banner`, `get_chat_person`, `list_chat_reviews`, `get_approval_rules`, `get_social_campaign`, `list_personal_fields`, `get_email_theme` and `preview_email_design` read; `write_captions`, `suggest_content_ideas`, `check_post_quality`, `analyse_post_results`,
 `ask_to_publish_by_hand`, `mark_post_published`, `get_media_address`, `remove_campaign_followup`, `set_campaign_people`, `submit_campaign_for_approval`, `submit_web_campaign_for_approval`, `withdraw_approval`, `duplicate_campaign`, `set_social_campaign_posts`, `plan_social_campaign`,
-`save_campaign_audience`, `save_competitor`, `record_competitor_figures`, `refresh_competitor`, `analyse_competitor`, `find_competitors`,
+`suggest_banner_design` (AI, nothing saved), `look_up_public_profile` (a web search that costs money, so it writes with a reason), `save_campaign_audience`, `save_competitor`, `record_competitor_figures`, `refresh_competitor`, `analyse_competitor`, `find_competitors`,
 `decide_found_competitor`, `update_competitor_suggestion`, `save_web_campaign`, `handle_web_lead`,
 `mark_marketing_alerts_seen`, `sync_social_account`, `read_comments_with_ai`, `update_chat`, `draft_chat_replies`, `save_saved_reply`, `mark_mention`, `look_up_hashtag`, `update_comments`, `judge_chat`, `review_chats`, `make_media_folder`, `move_media_folder`, `move_media_files`, `import_media`, `set_whatsapp_price`, `set_whatsapp_default_media` and `draft_sequence_step` write with a reason; `send_campaign_test`, `launch_campaign`, `change_campaign_run`,
 `update_campaign_settings`, `decide_approval`, `update_approval_rules`, `update_contact_fields`, `update_email_theme`, `send_customer_notification`, `compose_social_post`, `change_social_posts`, `delete_post_at_network`,
