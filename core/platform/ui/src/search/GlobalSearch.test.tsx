@@ -207,3 +207,195 @@ describe('RecordOpener', () => {
     await waitFor(() => expect(screen.getByTestId('where')).not.toHaveTextContent('openRecord'));
   });
 });
+
+/** A reply that is given when the test says so. */
+function later<T>() {
+  let settle!: (value: T) => void;
+  let fail!: (error: Error) => void;
+  const promise = new Promise<T>((resolve, reject) => { settle = resolve; fail = reject; });
+  return { promise, settle, fail };
+}
+
+const seven = Array.from({ length: 7 }, (_, i) => hit({ id: `b${i}`, title: `Blue ${i}`, score: 90 - i, via: i === 1 ? 'Acme' : null }));
+const searchBlue = async () => {
+  portals({
+    self: () => jsonResponse(answer('crm', 'CRM', seven)),
+    'hr.dashapp.cloud': () => jsonResponse(answer('hr', 'HR', [hit({ id: 'p1', title: 'Blue Meera', module: 'people', moduleName: 'People', section: 'people' })])),
+  });
+  renderPage(open(), { definition });
+  await userEvent.click(screen.getAllByRole('button', { name: 'Search everything' })[0]!);
+  const box = await screen.findByRole('combobox', { name: 'Search' });
+  await userEvent.type(box, 'blue');
+  const list = await screen.findByRole('listbox', { name: 'Results' });
+  await waitFor(() => expect(within(list).getAllByRole('option').length).toBe(6));
+  return { box, list };
+};
+
+describe('GlobalSearch results', () => {
+  it('opens from the small-screen button too', async () => {
+    portals({});
+    renderPage(open(), { definition });
+    fireEvent.click(document.querySelector('button.MuiIconButton-root[aria-label="Search everything"]')!);
+    expect(await screen.findByRole('dialog', { name: 'Search everything' })).toBeInTheDocument();
+  });
+
+  it('shows how many results were left out and which record a result links to, and the arrow keys wrap around', async () => {
+    const { box, list } = await searchBlue();
+    expect(screen.getByText('2 more in the full results')).toBeInTheDocument();
+    expect(within(list).getByText(/linked to Acme/)).toBeInTheDocument();
+    fireEvent.mouseMove(within(list).getByRole('option', { name: /Blue 3/ }));
+    expect(box).toHaveAttribute('aria-activedescendant', 'global-search-option-3');
+    fireEvent.keyDown(box, { key: 'ArrowUp' });
+    fireEvent.keyDown(box, { key: 'ArrowUp' });
+    fireEvent.keyDown(box, { key: 'ArrowUp' });
+    fireEvent.keyDown(box, { key: 'ArrowUp' });
+    expect(box).toHaveAttribute('aria-activedescendant', 'global-search-option-5');
+  });
+
+  it('leaves the page to the browser when a result is opened with Ctrl, or is of another portal', async () => {
+    const stop = (event: Event) => event.preventDefault();
+    document.addEventListener('click', stop);
+    try {
+      const { list } = await searchBlue();
+      fireEvent.click(within(list).getByRole('option', { name: /Blue 0/ }), { ctrlKey: true });
+      await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+      expect(screen.getByTestId('where')).not.toHaveTextContent('openRecord');
+    } finally {
+      document.removeEventListener('click', stop);
+    }
+  });
+
+  it('closes the search when a result of another portal is opened', async () => {
+    const stop = (event: Event) => event.preventDefault();
+    document.addEventListener('click', stop);
+    try {
+      const { list } = await searchBlue();
+      fireEvent.click(within(list).getByRole('option', { name: /Blue Meera/ }));
+      await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+    } finally {
+      document.removeEventListener('click', stop);
+    }
+  });
+
+  it('goes to the page with every result from its link', async () => {
+    await searchBlue();
+    await userEvent.click(screen.getByRole('link', { name: 'See all results' }));
+    await waitFor(() => expect(screen.getByTestId('where')).toHaveTextContent('/o/acme/global-search?q=blue'));
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+  });
+
+  it('names the open portal by its own name when it is not among the apps, and does nothing on Enter when there is nowhere to go', async () => {
+    portals({});
+    const alone = { ...session, apps: session.apps.filter((a) => a.id !== 'crm') };
+    const { unmount } = renderPage(<GlobalSearch session={alone} org={acme} sections={sections} />, { definition, session: alone });
+    await userEvent.click(screen.getAllByRole('button', { name: 'Search everything' })[0]!);
+    expect(await screen.findByRole('option', { name: /Deals/ })).toBeInTheDocument();
+    unmount();
+    const bare = { ...session, apps: [] as typeof session.apps };
+    renderPage(<GlobalSearch session={bare} org={{ ...acme, portals: ['crm'] }} />, { definition, session: bare });
+    await userEvent.click(screen.getAllByRole('button', { name: 'Search everything' })[0]!);
+    await userEvent.type(await screen.findByRole('combobox', { name: 'Search' }), '{Enter}');
+    expect(screen.getByRole('dialog')).toBeInTheDocument();
+  });
+});
+
+describe('GlobalSearch with the AI', () => {
+  const askAi = async (question: string, handlers: Record<string, Handler>) => {
+    const calls = portals({ 'hr.dashapp.cloud': () => jsonResponse(answer('hr', 'HR', [])), ...handlers });
+    renderPage(open(), { definition });
+    await userEvent.click(screen.getAllByRole('button', { name: 'Search everything' })[0]!);
+    await userEvent.click(await screen.findByRole('button', { name: 'Ask AI' }));
+    const box = screen.getByRole('combobox', { name: 'Question' });
+    await userEvent.type(box, `${question}{Enter}`);
+    return calls;
+  };
+
+  it('does not ask a question that is too short, and keeps the mode when the chosen one is chosen again', async () => {
+    const calls = await askAi('ab', {});
+    expect(screen.getByRole('button', { name: 'Ask' })).toBeDisabled();
+    await userEvent.click(screen.getByRole('button', { name: 'Ask AI' }));
+    expect(screen.getByRole('combobox', { name: 'Question' })).toBeInTheDocument();
+    expect(calls).toHaveLength(0);
+  });
+
+  it('searches with the whole question when it is nothing but filler words', async () => {
+    const calls = await askAi('what is the', { self: () => jsonResponse(answer('crm', 'CRM', [])) });
+    expect(await screen.findByText(/No record in any portal fits this question/)).toBeInTheDocument();
+    expect(calls.some((c) => c.host === 'self' && c.path.endsWith('/search'))).toBe(true);
+  });
+
+  it('shows that it is searching, then reading the records it found', async () => {
+    const found = later<Response>();
+    const reply = later<Response>();
+    await askAi('blue cafe deals', {
+      self: () => found.promise,
+      'self POST /api/o/acme/search/ask': () => reply.promise,
+    });
+    expect(await screen.findByText('Searching every portal…')).toBeInTheDocument();
+    found.settle(jsonResponse(answer('crm', 'CRM', [hit()])));
+    expect(await screen.findByText('Reading 1 record…')).toBeInTheDocument();
+    reply.settle(jsonResponse({ answer: 'One deal.', sources: [0], followUps: [] }));
+    expect(await screen.findByTestId('ai-answer')).toHaveTextContent('One deal.');
+  });
+
+  it('forgets a question that was still being searched when the mode was changed', async () => {
+    const found = later<Response>();
+    const calls = await askAi('blue cafe deals', { self: () => found.promise });
+    expect(await screen.findByText('Searching every portal…')).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: 'Search' }));
+    found.settle(jsonResponse(answer('crm', 'CRM', [hit()])));
+    await waitFor(() => expect(screen.queryByText('Searching every portal…')).not.toBeInTheDocument());
+    expect(calls.some((c) => c.path.endsWith('/search/ask'))).toBe(false);
+  });
+
+  const changedMidway = async (finish: (reply: ReturnType<typeof later<Response>>) => void) => {
+    const reply = later<Response>();
+    const calls = await askAi('blue cafe deals', {
+      self: () => jsonResponse(answer('crm', 'CRM', [hit()])),
+      'self POST /api/o/acme/search/ask': () => reply.promise,
+    });
+    expect(await screen.findByText('Reading 1 record…')).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: 'Search' }));
+    finish(reply);
+    await waitFor(() => expect(calls.some((c) => c.path.endsWith('/search/ask'))).toBe(true));
+    await userEvent.click(screen.getByRole('button', { name: 'Ask AI' }));
+    expect(screen.queryByTestId('ai-answer')).not.toBeInTheDocument();
+    expect(screen.queryByText(/The AI could not answer/)).not.toBeInTheDocument();
+  };
+
+  it('forgets an answer that came after the mode was changed', async () => {
+    await changedMidway((reply) => reply.settle(jsonResponse({ answer: 'Late.', sources: [0], followUps: [] })));
+  });
+
+  it('forgets an error that came after the mode was changed', async () => {
+    await changedMidway((reply) => reply.fail(new Error('late failure')));
+  });
+
+  it('opens a record the AI could not answer from', async () => {
+    await askAi('blue cafe deals', {
+      self: () => jsonResponse(answer('crm', 'CRM', [hit()])),
+      'self POST /api/o/acme/search/ask': () => jsonResponse({ error: 'No AI provider is set up.' }, 502),
+    });
+    await userEvent.click(await screen.findByRole('link', { name: /Blue Cafe deal/ }));
+    await waitFor(() => expect(screen.getByTestId('where')).toHaveTextContent('/o/acme/deals?openRecord=deals%3Ad1'));
+  });
+});
+
+describe('SearchPage results', () => {
+  it('lists pages with what they are for, says when there are more, and names the portal that did not answer', async () => {
+    portals({
+      self: () => jsonResponse({
+        ...answer('crm', 'CRM', [], [
+          { section: 'deals', label: 'Deals', group: 'Sales', module: 'deals', description: 'Every deal', score: 50 },
+          { section: 'leads', label: 'Leads', group: null, module: null, description: null, score: 40 },
+        ]),
+        truncated: true,
+      }),
+      'hr.dashapp.cloud': () => jsonResponse({ error: 'x' }, 500),
+    });
+    renderPage(<SearchPage />, { definition, path: '/o/acme/global-search?q=deals' });
+    expect(await screen.findByText('Every deal')).toBeInTheDocument();
+    expect(screen.getByText('There are more; use more words to narrow it.')).toBeInTheDocument();
+    expect(await screen.findByText('Did not answer in time: HR.')).toBeInTheDocument();
+  });
+});

@@ -58,6 +58,12 @@ describe('rowsOf', () => {
     expect(rows[1]!.href).toBe('https://hr.dashapp.cloud/o/acme/leads?openRecord=leads%3Al1');
     expect(rowsOf({ app: hr!, status: 'failed' }, acme, 'crm')).toEqual([]);
   });
+  it('shows what matched, else the record it links to, else its first fact, else nothing', () => {
+    const snippets = (records: RecordHit[]) => rowsOf({ app: crm!, status: 'done', answer: answer('crm', 'CRM', records) }, acme, 'crm').map((r) => r.snippet);
+    expect(snippets([
+      hit({ via: 'Platform' }), hit({ via: null }), hit({ via: null, matches: [] }), hit({ via: null, matches: [], facts: [] }),
+    ])).toEqual(['Lucknow', 'Lucknow', 'City: Lucknow', '']);
+  });
   it('gives the AI the facts of a record, and the record it links to', () => {
     expect(sourceOf(rowsOf(state, acme, 'crm')[1]!)).toEqual({ portal: 'HR', module: 'Leads', title: 'Meera', facts: ['Linked to: Platform', 'City: Lucknow', 'Status: Hot'] });
     expect(sourceOf(rowsOf(state, acme, 'crm')[0]!).facts).toEqual([]);
@@ -101,6 +107,19 @@ describe('groupsOf', () => {
     expect(groups[1]!.more).toBe(1);
     expect(groups[0]!.rows.map((r) => r.kind)).toEqual(['page', 'portal']);
   });
+
+  it('puts the open portal first whatever the order its answer came in, and the others by their best result', () => {
+    const page = [{ section: 'deals', label: 'Deals', group: null, module: null, description: null, score: 10 }];
+    const states: PortalState[] = [
+      { app: hr!, status: 'done', answer: answer('hr', 'HR', [hit({ id: 'h', score: 20 })], [{ ...page[0]!, score: 70 }]) },
+      { app: finance!, status: 'done', answer: answer('finance', 'Finance', [hit({ id: 'f', score: 30 })]) },
+      { app: crm!, status: 'done', answer: answer('crm', 'CRM', [hit({ id: 'c', score: 1 })], page) },
+      { app: hr!, status: 'done', answer: answer('hr', 'HR', [hit({ id: 'h2', score: 25 })]) },
+    ];
+    const groups = groupsOf(states, acme, session.apps, 'crm', 'deals');
+    expect(groups.map((g) => g.id)).toEqual(['places', 'crm', 'finance', 'hr', 'hr']);
+    expect(groups[0]!.rows.map((r) => r.title)).toEqual(['Deals', 'Deals']);
+  });
 });
 
 describe('marked', () => {
@@ -120,6 +139,8 @@ describe('recent searches', () => {
     forgetSearches();
     expect(recentSearches()).toEqual([]);
     window.localStorage.setItem('dashapp.search.recent', '{"nope":1}');
+    expect(recentSearches()).toEqual([]);
+    window.localStorage.setItem('dashapp.search.recent', 'not json');
     expect(recentSearches()).toEqual([]);
   });
 });
@@ -153,6 +174,18 @@ describe('searchAll', () => {
     const org = { ...acme, portals: ['crm', 'hr', 'finance'] };
     const states = await searchAll(session.apps, org, 'crm', 'blue', {}, new AbortController().signal, () => undefined);
     expect(states.map((s) => [s.app.id, s.status])).toEqual([['crm', 'done'], ['hr', 'skipped'], ['finance', 'failed']]);
+  });
+
+  it('stops asking the portals when it is stopped while they are still answering', async () => {
+    vi.stubGlobal('fetch', vi.fn((_: string, init: RequestInit = {}) => new Promise<Response>((_resolve, reject) => {
+      init.signal?.addEventListener('abort', () => reject(new Error('aborted')));
+    })));
+    const stop = new AbortController();
+    const heard = vi.fn();
+    const done = searchAll(session.apps, acme, 'crm', 'blue', {}, stop.signal, heard);
+    stop.abort();
+    expect((await done).map((s) => s.status)).toEqual(['failed', 'failed']);
+    expect(heard).not.toHaveBeenCalled();
   });
 
   it('says nothing once it was stopped', async () => {
