@@ -334,7 +334,7 @@ values `{ kind, status: "completed" | "failed", data, error }`. Each request is 
 | `vobiz.apps`, `vobiz.numbers`, `vobiz.app-save`, `vobiz.attach`, `vobiz.detach` | see `vobiz.rs` | Vobiz applications and numbers; changes need `confirm: true` |
 | `gmail.search`, `slack.history`, `github.repos`, `github.issues`, `github.readme` | see `sources.rs` | what Intel reads |
 
-**Who may ask what** (`requests_in::allowed`): Tech asks `dns.*` and `slack.channels`; Communications `slack.channels` and `vobiz.*`; Finance `slack.channels`;
+**Who may ask what** (`requests_in::allowed`): Tech asks `dns.*` and `slack.channels`; Communications `slack.channels` and `vobiz.*`; Finance and Support `slack.channels`;
 Intel `slack.channels`, `gmail.search`, `slack.history`, `github.*` and `mcp.*`; every portal `storage.upload` and `analytics.track`. Any other request is
 answered `failed` ("<portal> may not ask for this kind of work.") and nothing reaches the provider. The connection is looked up in the
 organization of the event only. An answer never holds a key: one that contains a secret of its connection is withheld and answered as a failure.
@@ -355,7 +355,9 @@ Slack connection with retries, and a delivery row (`channel: slack`) says what c
 
 | Event | When | Values |
 | --- | --- | --- |
-| `integrations.templates.created`, `.updated`, `.deleted` | The provider's WhatsApp templates changed; all again (as `.updated`) on `platform.snapshot.requested` from communications, marketing, workflows or agents | `name`, `templateId`, `language`, `category` (marketing, utility, authentication, other), `status` (approved, pending, rejected, paused, disabled, other), `reason`, `header` (none, text, image, video, document, location), `headerText`, `body`, `footer`, `buttons`, `variables` (how many), `variableNames`, `provider`, `connection`, `connectionName` |
+| `integrations.templates.created`, `.updated`, `.deleted` | The provider's WhatsApp templates changed; all again (as `.updated`) on `platform.snapshot.requested` from communications, marketing, workflows, agents, ai or crm | `name`, `templateId`, `language`, `category` (marketing, utility, authentication, other), `status` (approved, pending, rejected, paused, disabled, other), `reason`, `header` (none, text, image, video, document, location), `headerText`, `body`, `footer`, `buttons`, `variables` (how many), `variableNames`, `provider`, `connection`, `connectionName` |
+| `integrations.numbers.created`, `.updated`, `.deleted` | The organization's WhatsApp, SMS and calling numbers; all again (as `.updated`) on `platform.snapshot.requested` from agents or ai | `channel`, `number`, `label`, `connection`, `provider`, `active` |
+| `integrations.inbound-calls.created` | A call rings on the organization's number: Twilio, Plivo and Exotel post it to the connection's address ("Receive messages and reports"); the same carrier id is told once. Communications writes the call and routes it | `from` (the caller), `to` (the number called), `reference` (the carrier's call id), `provider`, `connection`, `contact` (the caller's name when the carrier knows it), `at` |
 | `integrations.alerts.created` (the module `alerts`, kept as a list) | A working connection stopped working or works again, its sign-in ends within days, or its credit is low | `kind`, `title`, `message`, `connection`, `connectionName`, `provider`, `slot`, `isDefault`, `link` |
 | `integrations.ai-models.created`, `.updated`, `.deleted` | The models the AI connections can use; all again for the AI portal on `platform.snapshot.requested` | The fields of the module `ai-models` |
 | `integrations.message-rates.*` | The organization's message prices; all again (as `.updated`) for marketing on `platform.snapshot.requested` | `name`, `category`, `countryCode`, `price` |

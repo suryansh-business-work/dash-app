@@ -31,7 +31,9 @@ pub async fn init(db: &mongodb::Database) -> mongodb::error::Result<()> {
 pub fn allowed(portal: &str, kind: &str) -> bool {
     match kind {
         "storage.upload" | "analytics.track" => true,
-        "slack.channels" => ["tech", "communications", "finance", "intel"].contains(&portal),
+        "slack.channels" => {
+            ["tech", "communications", "finance", "intel", "support"].contains(&portal)
+        }
         _ => match portal {
             "communications" => kind.starts_with("vobiz."),
             "tech" => matches!(

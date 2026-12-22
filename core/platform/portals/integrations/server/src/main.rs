@@ -89,6 +89,9 @@ mod receipts_tests;
 mod reconcile;
 mod requests;
 mod requests_in;
+mod rings;
+#[cfg(test)]
+mod rings_tests;
 mod routes;
 #[cfg(test)]
 mod routes_tests;

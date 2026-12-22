@@ -396,8 +396,8 @@ async fn a_message_reaches_the_portals_once() {
     assert_eq!(s, StatusCode::NOT_FOUND);
 
     // The Agents portal asks for every number when it starts; others do not get them.
-    let before = last.len();
-    for (portal, more) in [("hr", 0), ("agents", 1)] {
+    let mut before = last.len();
+    for (portal, more) in [("hr", 0), ("agents", 1), ("ai", 1)] {
         let ev = Envelope::new(
             "platform.snapshot.requested",
             portal,
@@ -409,6 +409,7 @@ async fn a_message_reaches_the_portals_once() {
         h.send(ev).await;
         let now = sent(&h, "integrations.numbers.updated").await.len();
         assert_eq!(now, before + more, "{portal}");
+        before = now;
     }
     let (s, _) = h
         .call(

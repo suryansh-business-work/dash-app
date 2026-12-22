@@ -727,6 +727,9 @@ fn a_portal_may_only_ask_for_the_work_that_is_its_own() {
     assert!(
         allowed("communications", "vobiz.numbers") && allowed("communications", "slack.channels")
     );
+    // Support lists the channels for its alert rules, and nothing else of the workspace.
+    assert!(allowed("support", "slack.channels") && !allowed("support", "slack.history"));
+    assert!(!allowed("support", "dns.records") && !allowed("support", "vobiz.numbers"));
     for kind in [
         "gmail.search",
         "slack.history",
