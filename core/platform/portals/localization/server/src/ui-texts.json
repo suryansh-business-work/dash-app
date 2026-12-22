@@ -706,7 +706,7 @@
     "↑ ↓ to choose · Enter to open · Esc to close"
   ],
   "message": [
-    "A record action creates or updates a record.",
+    "A record action creates, updates, deletes or restores a record, or reads one or a few.",
     "A running job cannot be dismissed. Cancel it first.",
     "AI is not available: this portal runs without events.",
     "AI is switched off for this organization.",
