@@ -7,6 +7,7 @@ use crate::leads::campaigns;
 use crate::leads::comms::{self, Filter};
 use crate::leads::detail::{self, SendEmail};
 use crate::leads::notes::{self, Author, NoteInput};
+use crate::leads::visits;
 use portal_engine::mcp::{McpTool, ToolCall};
 use schemars::JsonSchema;
 use serde::Deserialize;
@@ -160,6 +161,11 @@ pub fn tools() -> Vec<McpTool> {
                 let q = campaigns::CampaignQuery { channel: a.channel, page: a.page.unwrap_or(1), page_size: a.page_size.unwrap_or(10) };
                 campaigns::of_lead(&call.state.records, &call.org, &a.id, &q).await
             },
+        ),
+        McpTool::read(
+            "crm_lead_bookings",
+            "The meetings and appointments a lead booked in the Bookings portal (matched by email address), latest first: number, what, when, status, people, and the result written after the meeting when there is one. Also how many are still to come. Bookings made before the CRM began to copy them are not there.",
+            |call: ToolCall, a: LeadId| async move { visits::of_lead(&call.state.records, &call.org, &a.id).await },
         ),
         McpTool::read(
             "crm_list_lead_notes",

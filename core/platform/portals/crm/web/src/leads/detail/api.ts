@@ -48,6 +48,8 @@ export type CampaignSummary = {
 };
 export type Campaigns = { items: Campaign[]; total?: number; page?: number; pageSize?: number; summary: CampaignSummary };
 
+export type Visit = { id: string; number: string; what: string; kind: string; startsAt: string; status: string; guests: number; result: string; resultNote: string; decidedBy: string };
+
 export type Note = {
   id: string;
   summary: string;
@@ -138,6 +140,7 @@ export type StartCall = { lead: string; to: string; contactName?: string; agentP
 const lead = (org: string, id: string) => `${crmPath(org)}/leads/${enc(id)}`;
 
 export const viewPath = (org: string, id: string) => `${lead(org, id)}/view`;
+export const visitsPath = (org: string, id: string) => `${lead(org, id)}/visits`;
 export const campaignsPath = (org: string, id: string, q: { channel?: string; page?: number; pageSize?: number } = {}) => {
   const p = new URLSearchParams();
   if (q.channel) p.set('channel', q.channel);

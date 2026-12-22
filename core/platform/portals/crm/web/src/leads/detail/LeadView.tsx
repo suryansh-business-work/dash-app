@@ -32,6 +32,7 @@ import { DynamicValuesView } from '../DynamicFields.tsx';
 import { groupOn, valuesOf } from '../model.ts';
 import { StageDialog } from '../StageDialog.tsx';
 import { CampaignsTab, RemindersTab } from './ActivityTabs.tsx';
+import { BookingsTab } from './BookingsTab.tsx';
 import { AskAiPanel, NewConversation } from './AskAi.tsx';
 import { viewPath, waDigits, type LeadView as View } from './api.ts';
 import { useCall } from './CallWindow.tsx';
@@ -58,6 +59,7 @@ export function leadTabs(view: View): TabItem[] {
     { value: 'reminders', label: 'Reminders' },
     { value: 'manual-logs', label: 'Manual Logs', count: view.counts.notes },
     { value: 'campaigns', label: 'Campaigns' },
+    { value: 'bookings', label: 'Bookings' },
     { value: 'communications', label: 'Communications', count: view.counts.communications },
     { value: 'whatsapp', label: 'WhatsApp', count: view.counts.whatsapp },
     { value: 'chats', label: 'Social Chats', count: view.counts.chats },
@@ -228,6 +230,7 @@ export function LeadView({ id, sectionPath, onEdit }: Readonly<{ id: string; sec
       case 'website': return <WebsiteTab leadId={id} mapQuery={mapQuery(vals)} />;
       case 'manual-logs': return <ManualLogsTab leadId={id} onOpenUser={setUser} onChanged={data.reload} />;
       case 'campaigns': return <CampaignsTab leadId={id} />;
+      case 'bookings': return <BookingsTab leadId={id} />;
       case 'communications': return <CommsTab leadId={id} refreshKey={sent} />;
       case 'whatsapp': return <WhatsAppTab leadId={id} />;
       default: return <OverviewTab view={v} values={vals} onOpenUser={setUser} />;

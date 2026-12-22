@@ -105,7 +105,7 @@ describe('lead page helpers', () => {
     expect(networkOf('Shop', 'https://blue.in')).toBeNull();
     expect(mapQuery({ name: 'Blue', area: 'Baner', city: 'Pune', mapLink: '' })).toBe('Blue, Baner, Pune');
     expect(firstWith(view().contacts, 'phone')?.name).toBe('Asha');
-    expect(leadTabs(view()).map((t) => t.value)).toEqual(['overview', 'quality', 'contacts', 'social', 'services', 'custom-fields', 'media', 'reminders', 'manual-logs', 'campaigns', 'communications', 'whatsapp', 'chats', 'survey', 'external-surveys', 'website']);
+    expect(leadTabs(view()).map((t) => t.value)).toEqual(['overview', 'quality', 'contacts', 'social', 'services', 'custom-fields', 'media', 'reminders', 'manual-logs', 'campaigns', 'bookings', 'communications', 'whatsapp', 'chats', 'survey', 'external-surveys', 'website']);
     // A business that does not use services has no empty tab for them.
     const noServices = { ...usualGroups, services: { every: false, leadTypes: [] } };
     expect(leadTabs(view({ groups: noServices }, { profile: '{}' })).map((t) => t.value)).not.toContain('services');
@@ -170,6 +170,12 @@ describe('lead page', () => {
     expect(screen.getAllByText('Opened')).toHaveLength(2);
     await userEvent.click(screen.getByRole('tab', { name: 'Reminders' }));
     expect(await screen.findByText('Call back')).toBeInTheDocument();
+  });
+
+  it('shows the meetings booked with the lead', async () => {
+    base({ [`GET ${CRM}/leads/l1/visits`]: { total: 1, upcoming: 0, items: [{ id: 'b1', number: 'B-1', what: 'Intro call', kind: 'service', startsAt: '2020-01-01T10:00:00Z', status: 'completed', guests: 1, result: 'approved', resultNote: '', decidedBy: '' }] } });
+    open('bookings');
+    expect(await screen.findByRole('heading', { name: 'Intro call' })).toBeInTheDocument();
   });
 
   it('opens Ask AI beside the page and the new tabs', async () => {

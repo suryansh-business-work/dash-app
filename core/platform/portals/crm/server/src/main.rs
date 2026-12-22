@@ -131,7 +131,7 @@ impl Extension for Crm {
     }
 
     /// Marketing's social inbox and the forms of Website and Marketing, mirrored for a lead's Social chats and Form
-    /// responses; the people Marketing passes on from a chat; who became a partner in Admin; emails to the connected inboxes, for the communication log.
+    /// responses; the people Marketing passes on from a chat; who became a partner in Admin and what was decided after a meeting in Bookings; emails to the connected inboxes, for the communication log.
     fn bindings(&self) -> Vec<String> {
         vec![
             leads::social::INBOX_EVENTS.to_owned(),
@@ -142,6 +142,8 @@ impl Extension for Crm {
             leads::inbound::FORM_EVENTS.to_owned(),
             leads::chats::EVENT.to_owned(),
             leads::joined::EVENT.to_owned(),
+            leads::joined::VISITS.to_owned(),
+            leads::visits::EVENT.to_owned(),
             leads::whatsapp::EVENT.to_owned(),
             leads::whatsapp::TEMPLATE_EVENTS.to_owned(),
         ]
@@ -158,6 +160,7 @@ impl Extension for Crm {
             leads::comms::on_event(records, ev).await?;
             leads::chats::on_event(records, ev).await?;
             leads::joined::on_event(records, ev).await?;
+            leads::visits::on_event(records, ev).await?;
             leads::whatsapp::on_event(records, ev).await?;
             leads::inbound::on_event(records, ev).await
         })

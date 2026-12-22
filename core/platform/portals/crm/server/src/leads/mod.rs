@@ -56,6 +56,7 @@ pub mod table;
 mod tests;
 #[cfg(test)]
 mod transcript_tests;
+pub mod visits;
 pub mod web;
 pub mod website;
 pub mod whatsapp;

@@ -24,6 +24,7 @@ pub fn router() -> Router<AppState> {
     Router::new()
         .route("/o/{org}/crm/leads/{id}/view", get(view))
         .route("/o/{org}/crm/leads/{id}/campaigns", get(campaigns))
+        .route("/o/{org}/crm/leads/{id}/visits", get(visits))
         .route(
             "/o/{org}/crm/leads/{id}/notes",
             get(list_notes).post(add_note),
@@ -76,6 +77,17 @@ async fn campaigns(
 ) -> Res {
     author(&state, &headers, &org).await?;
     Ok(Json(of_lead(&state.records, &org, &id, &q).await?))
+}
+
+async fn visits(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Path((org, id)): Path<(String, String)>,
+) -> Res {
+    author(&state, &headers, &org).await?;
+    Ok(Json(
+        crate::leads::visits::of_lead(&state.records, &org, &id).await?,
+    ))
 }
 
 async fn list_notes(
