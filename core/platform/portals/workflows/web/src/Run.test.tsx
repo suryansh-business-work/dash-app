@@ -33,8 +33,11 @@ it('offers what fits the state of the run', () => {
   expect(of({ undo })).toEqual(['rerun', 'undo']);
   expect(of({ undo, undoneBy: 'r2', trigger: 'undo' })).toEqual([]);
   const ask = actionsOf(runDetail({ undo: { ...undo, created: [{ changed: 'crm.leads:2', title: 'New' }] } }))[1].ask;
-  expect(ask).toBe('Puts 1 changed records back as they were, with your rights. 1 records it created stay.');
+  expect(ask).toBe('Puts 1 changed or deleted records back as they were, with your rights. 1 records it created stay unless you choose next to delete them.');
   expect(actionsOf(runDetail({ undo }))[1].ask).not.toContain('stay');
+  expect(actionsOf(runDetail({ undo }))[1].askCreated).toBeUndefined();
+  // A run that only created records can still be undone.
+  expect(of({ undo: { updates: [], created: [{ changed: 'crm.leads:2', title: 'New' }] } })).toEqual(['rerun', 'undo']);
 });
 
 describe('a run', () => {
@@ -111,6 +114,35 @@ describe('a run', () => {
     api.set(`GET ${RUN}`, runDetail({ status: 'paused' }));
     await userEvent.click(button('Pause'));
     expect(await screen.findByRole('button', { name: 'Resume' })).toBeInTheDocument();
+  });
+
+  it('is undone, with or without deleting what it created', async () => {
+    const undo = { updates: [{ changed: 'crm.leads:1', title: 'Asha' }], created: [{ changed: 'crm.leads:2', title: 'New' }] };
+    const api = await show(runDetail({ undo }), { [`POST ${RUN}/undo`]: run('r2') });
+    const answers = async (...names: string[]) => {
+      for (const name of names) {
+        const dialog = await screen.findByRole('dialog');
+        await userEvent.click(within(dialog).getByRole('button', { name }));
+      }
+      await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+    };
+    await userEvent.click(button('Undo its changes'));
+    await answers('Cancel');
+    expect(api.to(`POST ${RUN}/undo`)).toHaveLength(0);
+    await userEvent.click(button('Undo its changes'));
+    await answers('Undo its changes', 'Keep them');
+    expect(await screen.findByText('/o/acme/runs/r2')).toBeInTheDocument();
+    expect(api.to(`POST ${RUN}/undo`)[0].body).toEqual({ deleteCreated: false });
+  });
+
+  it('deletes the records it created when asked', async () => {
+    const undo = { updates: [], created: [{ changed: 'crm.leads:2', title: 'New' }] };
+    const api = await show(runDetail({ undo }), { [`POST ${RUN}/undo`]: run('r2') });
+    await userEvent.click(button('Undo its changes'));
+    await userEvent.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Undo its changes' }));
+    await userEvent.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Delete them' }));
+    expect(await screen.findByText('/o/acme/runs/r2')).toBeInTheDocument();
+    expect(api.to(`POST ${RUN}/undo`)[0].body).toEqual({ deleteCreated: true });
   });
 
   it('is run again as a new run', async () => {

@@ -731,12 +731,17 @@ async fn send_message(c: &Ctx<'_>) -> Did {
     }
 }
 
-/// A change of a record in another portal; without `record` a new one.
+/// What a step asks of a record in another portal: `create`, `update`, `delete`, `restore`, or (for an agent that
+/// looks things up) `get` and `find`.
 #[derive(Debug, Clone)]
 pub struct Change {
     pub portal: String,
     pub module: String,
+    pub action: String,
+    /// The record an update, delete, restore or get is about.
     pub record: Option<String>,
+    /// A `find`: words to search for. The `values` are fields it must have.
+    pub search: String,
     pub values: Map<String, Value>,
 }
 
@@ -747,9 +752,12 @@ impl Change {
 
     /// What a person is asked to allow.
     pub fn question(&self) -> String {
-        match &self.record {
-            None => format!("Create a record in {}?", self.target()),
-            Some(id) => format!("Change {} {id}?", self.target()),
+        let id = self.record.as_deref().unwrap_or_default();
+        match self.action.as_str() {
+            "create" => format!("Create a record in {}?", self.target()),
+            "delete" => format!("Delete {} {id}?", self.target()),
+            "restore" => format!("Bring back {} {id}?", self.target()),
+            _ => format!("Change {} {id}?", self.target()),
         }
     }
 
@@ -775,11 +783,6 @@ pub fn allow_or_refuse() -> Vec<Answer> {
 /// Asks the portal for the change and waits for its answer. `id` names the change: the same one is done once.
 /// `event` names this try of it.
 pub fn send_change(c: &Ctx<'_>, change: &Change, title: &str, id: &str, event: &str) -> Did {
-    let action = if change.record.is_some() {
-        "update"
-    } else {
-        "create"
-    };
     let mut ev = Envelope::new(
         "workflows.record-actions.created",
         "workflows",
@@ -787,8 +790,8 @@ pub fn send_change(c: &Ctx<'_>, change: &Change, title: &str, id: &str, event: &
         &c.run.person,
         c.actor().hops,
         json!({ "id": id, "title": short(title, 200), "changed": [], "source": null, "values": {
-            "status": "queued", "portal": change.portal, "module": change.module, "action": action,
-            "record": change.record, "values": change.values, "person": c.run.person,
+            "status": "queued", "portal": change.portal, "module": change.module, "action": change.action,
+            "record": change.record, "search": change.search, "values": change.values, "person": c.run.person,
             "platformAdmin": c.run.platform_admin, "run": c.run.id } }),
     );
     event.clone_into(&mut ev.id);
@@ -803,12 +806,12 @@ pub fn send_change(c: &Ctx<'_>, change: &Change, title: &str, id: &str, event: &
 async fn change_record(c: &Ctx<'_>) -> Made {
     let (portal, module) = (c.text("portal"), c.text("module"));
     let record = c.text("record");
-    let update = c.text("action") == "update";
+    let action = c.text("action");
     if closed(&c.settings.blocked, &portal, &module) {
         let why = format!("Settings do not let workflows change {portal}.{module}.");
         return failed(why).into();
     }
-    if update && record.is_empty() {
+    if action != "create" && record.is_empty() {
         return failed("The record's id is empty.").into();
     }
     let values = c.input["values"]
@@ -820,11 +823,13 @@ async fn change_record(c: &Ctx<'_>) -> Made {
     let change = Change {
         portal,
         module,
-        record: update.then_some(record),
+        record: (action != "create").then_some(record),
+        action,
+        search: String::new(),
         values,
     };
     if c.run.test {
-        let output = json!({ "test": true, "record": change.record, "after": change.values });
+        let output = json!({ "test": true, "record": change.record, "action": change.action, "after": change.values });
         return next(output).into();
     }
     if c.settings.ask_first.contains(&change.portal) && !c.step.allowed && !trust::trusted(c).await

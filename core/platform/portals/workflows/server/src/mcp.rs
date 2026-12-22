@@ -111,8 +111,12 @@ struct RunIdArgs {
 #[serde(deny_unknown_fields)]
 struct ControlArgs {
     run: String,
-    /// pause, resume, stop, retry (from the failed step) or rerun (a new run with the same inputs).
+    /// pause, resume, stop, retry (from the failed step), rerun (a new run with the same inputs) or undo (puts back
+    /// what the run changed or deleted in other portals).
     action: String,
+    /// For undo: delete the records the run created too (they can be brought back from the portal's bin).
+    #[serde(default)]
+    delete_created: bool,
 }
 
 #[derive(Deserialize, JsonSchema)]
@@ -251,6 +255,11 @@ async fn control(c: ToolCall, a: ControlArgs) -> ApiResult<Value> {
             let again = flows::run(r, org, &who, &old.workflow, &old.inputs, old.test).await?;
             Ok(again.line())
         }
+        "undo" => Ok(
+            runs::undo(r, org, &a.run, &who.email, who.platform, a.delete_created)
+                .await?
+                .line(),
+        ),
         other => Err(ApiError::bad_request(format!(
             "\"{other}\" is not an action."
         ))),
@@ -414,7 +423,7 @@ fn running_tools() -> Vec<McpTool> {
         ),
         McpTool::write(
             "control_workflow_run",
-            "Pauses, resumes, stops, retries or repeats a run.",
+            "Pauses, resumes, stops, retries, repeats or undoes a run. An undo puts back what the run changed or deleted; delete_created also deletes what it created.",
             control,
         )
         .confirmed(),

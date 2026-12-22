@@ -140,6 +140,97 @@ async fn it_changes_records_turn_by_turn_and_can_be_undone() {
 }
 
 #[tokio::test]
+async fn it_looks_at_records_it_may_read_and_changes_nothing_by_it() {
+    let w = World::new().await;
+    let d = agent(json!({ "reads": ["crm.leads"], "records": ["crm.leads"] }));
+    let run = start(&w, &d).await;
+    let hr = json!({ "portal": "hr", "module": "employees", "search": "asha" });
+    let find = json!({ "portal": "crm", "module": "leads", "search": "cafe", "filters": { "stage": "new" } });
+    let run = turns(
+        &w,
+        &run,
+        &[turn("read_records", hr), turn("read_records", find)],
+    )
+    .await;
+    let id = text(&run["id"]);
+    let said = log(&run)[0]["result"]["error"].as_str().unwrap().to_owned();
+    assert!(said.contains("may not read hr.employees"), "{said}");
+    assert_eq!(step(&run, "a")["wait"], "record", "{run}");
+    let ask = w
+        .sent("workflows.record-actions.created")
+        .await
+        .pop()
+        .unwrap();
+    let v = &ask.data["values"];
+    assert_eq!(
+        (&v["action"], &v["search"]),
+        (&json!("find"), &json!("cafe"))
+    );
+    assert_eq!(v["values"], json!({ "stage": "new" }));
+    let items = json!({ "items": [{ "id": "l1", "name": "Cafe Blue" }], "total": 1 });
+    w.answer_action(json!({ "status": "done", "record": "", "before": null, "after": items }))
+        .await;
+    let run = turns(
+        &w,
+        &id,
+        &[turn(
+            "read_records",
+            json!({ "portal": "crm", "module": "leads", "record": "l1" }),
+        )],
+    )
+    .await;
+    assert_eq!(
+        log(&run)[1]["result"]["items"][0]["name"],
+        "Cafe Blue",
+        "{run}"
+    );
+    let ask = w
+        .sent("workflows.record-actions.created")
+        .await
+        .pop()
+        .unwrap();
+    assert_eq!(ask.data["values"]["action"], "get");
+    assert_eq!(ask.data["values"]["record"], "l1");
+    let refused = json!({ "status": "failed", "error": "This record does not exist." });
+    w.answer_action(refused).await;
+    let run = turns(
+        &w,
+        &id,
+        &[turn("finish", json!({ "answer": "Nothing to change" }))],
+    )
+    .await;
+    assert_eq!(run["status"], "succeeded", "{run}");
+    assert!(
+        log(&run)[2]["result"]["error"]
+            .as_str()
+            .unwrap()
+            .contains("does not exist")
+    );
+    // A look is no change: there is nothing to undo.
+    assert_eq!(run["changes"], 0);
+    assert_eq!(run["undo"]["updates"], json!([]));
+    // An agent that may not read has no such tool.
+    let none = agent(json!({ "records": ["crm.leads"] }));
+    let run = start(&w, &none).await;
+    let run = turns(
+        &w,
+        &run,
+        &[turn(
+            "read_records",
+            json!({ "portal": "crm", "module": "leads" }),
+        )],
+    )
+    .await;
+    assert!(
+        log(&run)[0]["result"]["error"]
+            .as_str()
+            .unwrap()
+            .contains("Use one of your tools")
+    );
+    w.h.drop().await;
+}
+
+#[tokio::test]
 async fn a_person_allows_what_it_changes_and_sends() {
     let w = World::new().await;
     ask_first(&w, json!(["crm"])).await;

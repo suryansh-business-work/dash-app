@@ -6,13 +6,13 @@
   ],
   "kinds": [
     {"kind":"start","group":"Start","label":"Start","description":"Where every run begins. The values it asks for are the run inputs.","exits":["next"],"single":true,"fields":[]},
-    {"kind":"change_record","group":"Portals","label":"Change a record","description":"Creates or updates a record in another portal, with the rights of the person the run acts for.","exits":["next"],"runs":true,"fields":[
+    {"kind":"change_record","group":"Portals","label":"Change a record","description":"Creates, updates or deletes a record in another portal, with the rights of the person the run acts for. A deleted record can be brought back from the portal's bin.","exits":["next"],"runs":true,"fields":[
       {"key":"portal","type":"portal","label":"Portal","required":true},
       {"key":"module","type":"module","label":"What","required":true},
-      {"key":"action","type":"select","label":"Do","options":[{"value":"create","label":"Create"},{"value":"update","label":"Update"}],"default":"create","required":true},
-      {"key":"record","type":"value","label":"Record id","template":true,"help":"For an update: usually {{event.id}} or an earlier step, such as {{steps.change_record_2.record}}."},
+      {"key":"action","type":"select","label":"Do","options":[{"value":"create","label":"Create"},{"value":"update","label":"Update"},{"value":"delete","label":"Delete"}],"default":"create","required":true},
+      {"key":"record","type":"value","label":"Record id","template":true,"help":"For an update or a delete: usually {{event.id}} or an earlier step, such as {{steps.change_record_2.record}}."},
       {"key":"title","type":"value","label":"Title","template":true,"help":"A line for the history."},
-      {"key":"values","type":"pairs","label":"Values","required":true,"template":true,"help":"The fields to set."}
+      {"key":"values","type":"pairs","label":"Values","template":true,"help":"The fields to set. Not used to delete."}
     ]},
     {"kind":"send_message","group":"Portals","label":"Send a message","description":"Sends an email, SMS or WhatsApp message to anyone, through the organization's connection in Integrations.","exits":["next"],"runs":true,"fields":[
       {"key":"channel","type":"select","label":"Channel","options":[{"value":"email","label":"Email"},{"value":"sms","label":"SMS"},{"value":"whatsapp","label":"WhatsApp"}],"default":"email","required":true},
@@ -45,9 +45,10 @@
     ]},
     {"kind":"agent","group":"AI","label":"AI agent","description":"Works towards a goal on its own, turn by turn, with only the tools you allow. Every turn is kept with its reason.","exits":["next"],"runs":true,"fields":[
       {"key":"goal","type":"longtext","label":"What it should achieve","required":true,"template":true},
-      {"key":"context","type":"longtext","label":"What it should know","template":true,"help":"It cannot look up records itself: give it the values it needs."},
+      {"key":"context","type":"longtext","label":"What it should know","template":true,"help":"Give it the values it needs, or let it look records up below."},
       {"key":"rules","type":"longtext","label":"Standing rules","template":true,"help":"What it must always or never do."},
-      {"key":"records","type":"list","label":"Records it may change","help":"As portal.module, such as crm.leads. Empty: none."},
+      {"key":"records","type":"list","label":"Records it may change","help":"As portal.module, such as crm.leads. It may create, update and delete these. Empty: none."},
+      {"key":"reads","type":"list","label":"Records it may look at","help":"As portal.module, such as crm.leads. It sees what the person the run acts for sees, ten records at a time. Empty: none."},
       {"key":"sites","type":"list","label":"Web addresses it may read","help":"Such as api.example.com. Empty: none."},
       {"key":"tell","type":"boolean","label":"May email colleagues","default":false},
       {"key":"message","type":"boolean","label":"May message people outside","default":false,"help":"An owner or admin reads every message first, unless the step is trusted."},

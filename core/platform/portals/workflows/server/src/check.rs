@@ -218,8 +218,14 @@ fn record_problems(config: &Map<String, Value>, blocked: &[String]) -> Vec<Strin
             "Settings do not let workflows change {portal} {module}."
         ));
     }
-    if of("action") == "update" && of("record").is_empty() {
-        out.push("An update needs the record's id.".to_owned());
+    let action = of("action");
+    if action != "create" && of("record").is_empty() {
+        out.push(format!(
+            "A step that does \"{action}\" needs the record's id."
+        ));
+    }
+    if action != "delete" && values::is_empty(config.get("values").unwrap_or(&Value::Null)) {
+        out.push("\"Values\" is missing.".to_owned());
     }
     out
 }
@@ -272,7 +278,10 @@ fn node_problems(d: &Drawing, n: &Node, blocked: &[String]) -> Vec<String> {
             out.push("Connect a step to \"each item\".".into());
         }
         "change_record" => out.extend(record_problems(&config, blocked)),
-        "agent" => out.extend(scope_problems(&config["records"], blocked)),
+        "agent" => {
+            out.extend(scope_problems(&config["records"], blocked));
+            out.extend(scope_problems(&config["reads"], blocked));
+        }
         "ai_decide" if config["onError"] == "continue" => {
             out.push("Without a choice there is no way on. Use the error exit instead.".into());
         }
@@ -485,6 +494,21 @@ mod tests {
                 "change_record",
                 record("crm", "leads", "update"),
                 "needs the record's id",
+            ),
+            (
+                "change_record",
+                json!({ "portal": "crm", "module": "leads", "action": "delete" }),
+                "\"delete\" needs the record's id",
+            ),
+            (
+                "change_record",
+                json!({ "portal": "crm", "module": "leads", "action": "create" }),
+                "\"Values\" is missing",
+            ),
+            (
+                "agent",
+                json!({ "goal": "g", "reads": ["workflows.runs"] }),
+                "cannot change the Workflows portal",
             ),
             (
                 "change_record",
