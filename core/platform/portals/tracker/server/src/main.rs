@@ -2,6 +2,7 @@
 //! that show it. Every organization decides what is recorded and for how long (`settings`), nothing is stored without
 //! the person's consent to exactly that (`consent`), and nobody sees more than they may (`people::Viewer`).
 
+mod arrangements;
 mod attend;
 mod billing;
 mod breaks;
@@ -73,7 +74,11 @@ impl Extension for Tracker {
     }
 
     fn bindings(&self) -> Vec<String> {
-        vec![invoices::BINDING.into(), policies::BINDING.into()]
+        vec![
+            invoices::BINDING.into(),
+            policies::BINDING.into(),
+            arrangements::BINDING.into(),
+        ]
     }
 
     fn on_event<'a>(
@@ -93,6 +98,9 @@ impl Extension for Tracker {
                 kind if kind.starts_with("finance.invoices.") => {
                     invoices::heard(records, ev).await.map_err(|e| e.message)
                 }
+                arrangements::BINDING => arrangements::heard(records, ev)
+                    .await
+                    .map_err(|e| e.message),
                 kind if kind.starts_with("legal.policies.") => {
                     policies::heard(records, ev).await.map_err(|e| e.message)
                 }

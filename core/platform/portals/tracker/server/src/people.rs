@@ -5,7 +5,7 @@ use crate::settings::{Settings, week_days};
 use crate::store::{
     ACCESS, DEVICES, SESSIONS, all, coll, flag, int, key, now, opt_int, text, texts,
 };
-use crate::{breaks, mail, zone};
+use crate::{arrangements, breaks, mail, zone};
 use axum::http::HeaderMap;
 use mongodb::bson::{Bson, Document, doc};
 use portal_engine::auth::User;
@@ -312,6 +312,13 @@ pub async fn give(s: &AppState, v: &Viewer, input: PersonInput) -> ApiResult<Gra
     let org_zone = zone::of_org(&records.db, &v.org).await?;
     let zone = zone::first_known(&records.db, &[&org_zone]).await?;
     let mut set = input.set();
+    // Nothing chosen here: what HR decided about their working time.
+    if input.target_minutes.is_none()
+        && input.days.is_none()
+        && let Some(said) = arrangements::of(records, &v.org, &input.email).await?
+    {
+        set.extend(said.set());
+    }
     set.extend(doc! {
         "org": &v.org, "email": &input.email, "name": name, "active": true, "zone": zone,
         "invitedAt": now(), "invitedBy": &v.email, "endedAt": Bson::Null,

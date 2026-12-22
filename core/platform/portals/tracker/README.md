@@ -87,6 +87,7 @@ It listens to `hr.holidays.*`, `hr.leave.*`, `communications.messages.updated`, 
   (`/o/<org>/invoices?invoice=<id>` in Finance). What is older than the last word is skipped. A cancelled or deleted invoice
   lets the same days be asked for again (`server/src/invoices.rs`).
 - `legal.policies.*`: the published ones are copied.
+- `hr.work-arrangements.updated`: HR decides each person's hours a day and own work days. The newest word is kept for everybody (`_arrangements`) and put on the person's access, so their expected hours follow it; whoever is given access later starts from it unless the manager chooses hours or days while giving it. A change a manager makes later stays until HR says something new about that person (`server/src/arrangements.rs`).
 
 ## AI apps (MCP)
 

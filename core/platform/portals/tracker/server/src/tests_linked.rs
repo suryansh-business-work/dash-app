@@ -446,3 +446,70 @@ async fn a_persons_own_tasks_come_first_and_unnamed_time_has_a_home() {
     assert_eq!(made["claim"]["project"], Value::Null);
     h.drop().await;
 }
+
+fn arrangement(who: &str, minutes: Value, days: Value) -> Value {
+    json!({ "id": "e1", "title": "Someone", "source": null, "changed": ["targetMinutes", "days"],
+        "values": { "employee": who, "targetMinutes": minutes, "days": days, "workFrom": "office" } })
+}
+
+#[tokio::test]
+async fn working_time_follows_what_hr_decides() {
+    let h = desk().await;
+    globex(&h).await;
+    let tell = async |after: i64, org: &str, who: &str, minutes: Value, days: Value| {
+        let ev = word(
+            "hr.work-arrangements.updated",
+            org,
+            after,
+            arrangement(who, minutes, days),
+        );
+        h.send(ev).await;
+    };
+    let ana = async || {
+        let (_, team) = ask(&h, OWNER, "GET", "/people", None).await;
+        let all = team["people"].as_array().unwrap().clone();
+        let me = all.into_iter().find(|p| p["email"] == ANA).unwrap();
+        (me["targetMinutes"].clone(), me["days"].clone())
+    };
+    // A person already here follows HR: hours a day and own work days.
+    tell(0, "acme", ANA, json!(240), json!(["mon", "tue", "wed"])).await;
+    assert_eq!(ana().await, (json!(240), json!(["mon", "tue", "wed"])));
+    // Nobody is hurt by an older word, a wrong one, another organization or somebody without access.
+    tell(-50_000, "acme", ANA, json!(60), json!(["sun"])).await;
+    tell(100_000, "globex", ANA, json!(30), json!(["sat"])).await;
+    tell(100_000, "acme", "nobody@x.test", json!(30), json!([])).await;
+    assert_eq!(ana().await, (json!(240), json!(["mon", "tue", "wed"])));
+    // Their own days are gone: the organization's week and hours again; hours out of range count as none.
+    tell(200_000, "acme", ANA, json!(5000), json!([])).await;
+    assert_eq!(ana().await, (Value::Null, Value::Null));
+    // Somebody given access later starts from what HR said about them.
+    tell(300_000, "acme", BOB, json!(360), json!(["mon", "fri"])).await;
+    let give = json!({ "email": BOB });
+    assert_eq!(ask(&h, OWNER, "POST", "/people", Some(give)).await.0, 200);
+    let (_, team) = ask(&h, OWNER, "GET", "/people", None).await;
+    let bob = team["people"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|p| p["email"] == BOB)
+        .unwrap()
+        .clone();
+    assert_eq!(
+        (&bob["targetMinutes"], &bob["days"]),
+        (&json!(360), &json!(["mon", "fri"]))
+    );
+    // What a manager chooses at the moment of giving access stays theirs.
+    let own = json!({ "email": LEE, "targetMinutes": 120 });
+    tell(400_000, "acme", LEE, json!(480), json!([])).await;
+    assert_eq!(ask(&h, OWNER, "POST", "/people", Some(own)).await.0, 200);
+    let (_, team) = ask(&h, OWNER, "GET", "/people", None).await;
+    let lee = team["people"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|p| p["email"] == LEE)
+        .unwrap()
+        .clone();
+    assert_eq!(lee["targetMinutes"], json!(120));
+    h.drop().await;
+}

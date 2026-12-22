@@ -41,6 +41,8 @@ pub const MARKS: &str = "_marks";
 pub const BREAKS: &str = "_breaks";
 /// Copies of the published policies of Legal.
 pub const POLICIES: &str = "_policies";
+/// What HR said about each person's working hours and days.
+pub const ARRANGEMENTS: &str = "_arrangements";
 pub const RATES: &str = "_rates";
 /// Versions of the desktop app, kept by the platform team for every organization.
 pub const RELEASES: &str = "_releases";
@@ -48,7 +50,7 @@ pub const RELEASES: &str = "_releases";
 pub const SENT: &str = "_sent";
 
 /// The collections with data of one organization, cleared when it is gone.
-const OF_ORGS: [&str; 23] = [
+const OF_ORGS: [&str; 24] = [
     ACCESS,
     DEVICES,
     PAIRS,
@@ -70,6 +72,7 @@ const OF_ORGS: [&str; 23] = [
     MARKS,
     BREAKS,
     POLICIES,
+    ARRANGEMENTS,
     SHOT_THUMBS,
     "_locks",
 ];
