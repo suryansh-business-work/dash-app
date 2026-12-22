@@ -13,10 +13,10 @@ const dialog = () => within(screen.getByRole('dialog'));
 
 describe('Announcements', () => {
   it('shows the news with its day and writer', async () => {
-    const items = [{ id: 'a1', title: 'New office', body: 'We move.\nBring boxes.', date: '2026-12-10', author: 'Meera Iyer', pinned: true, audience: 'everyone' }, { id: 'a2', title: 'Thank you', body: '', date: null, author: null, pinned: false, audience: 'employees' }];
+    const items = [{ id: 'a1', title: 'New office', body: 'We move.\nBring boxes.', date: '2026-12-10', author: 'Meera Iyer', pinned: true, audience: 'everyone', category: 'Event', until: '2026-12-20' }, { id: 'a2', title: 'Thank you', body: '', date: null, author: null, pinned: false, audience: 'employees' }];
     mockApi({ [`GET ${ME}/announcements`]: { items } });
     page(<Announcements title="Announcements" />);
-    expect(await screen.findByText(`${formatDate('2026-12-10')} · Meera Iyer`)).toBeInTheDocument();
+    expect(await screen.findByText(`Event · ${formatDate('2026-12-10')} · Meera Iyer · until ${formatDate('2026-12-20')}`)).toBeInTheDocument();
     expect(screen.getByText(/Bring boxes/)).toBeInTheDocument();
     expect(screen.getAllByText('Pinned')).toHaveLength(1);
   });

@@ -14,7 +14,7 @@ with status `queued`, Integrations sends it through the organization's connectio
 | Messaging | New message | custom (`compose`) | An email, SMS or WhatsApp message to up to 200 people, each with a message of their own: typed, from a template, or from a WhatsApp template the provider approved; copies, an answer address, files, a header picture, now or at a set time. The server checks it first: who gets it, who opted out, the cost and a preview. |
 | Messaging | Campaigns | custom (`campaigns`) | One message for a list of up to 10,000 people, pasted or read from a CSV whose columns fill its variables: checked first (who it reaches, who opted out, what is missing, the cost, how many days it takes), tested on one address, then sent now, at a set time or every few days; paused, resumed, cancelled, copied, and its failed messages sent again. More than 200 people needs an owner or admin. |
 | Messaging | Notices by email | custom (`notices`) | Which notices of the other portals are also emailed, a switch for each kind, with a preview. Admins change them. |
-| Messaging | Announcements, Outbox, All templates | module | Plain records; the Outbox is the `messages` module. |
+| Messaging | Announcements, Outbox, All templates | module | Plain records; the Outbox is the `messages` module. An announcement has a category (general, policy, event, reminder, urgent) and a "Shown until" day: the Employee portal lists it, and tells people of it, only until that day. |
 | Email | Email dashboard | custom (`email-dashboard`) | Attempts, recipients, sent, skipped and failed over 1, 7 or 30 days; why nothing went out; templates that did not deliver; addresses failing again and again; warnings about email that waits or fails. |
 | Email | Email templates | custom (`email-templates`) | Templates in HTML, or made of blocks (heading, text, button, picture, line, space, columns) that are dragged into place, with a header/footer fragment, footer note, variables with samples, live preview, save while typing, an AI writer, test send to one address, use counted from the log. Ready-made templates can be added and put back as they were. |
 | Email | Fragments | custom (`fragments`) | Reusable headers and footers, with a preview and the templates that use each (and a dialog to choose them). One in use cannot be deleted. |
@@ -163,11 +163,18 @@ record with status `queued`; Integrations sends it, and the source portal's own 
 | `marketing.mails` (status queued) | email: `messages`, always hidden (authentication for the code of somebody who enters a contest, transactional for a winner); written by `notices::letter` too |
 | `crm.survey-mails` (status queued) | email: `messages` (kind code: authentication, hidden; kind copy: transactional) |
 | `analytics.alert-messages` (channel slack) | `slack-messages` |
+| `tests.alerts` (status queued) | `slack-messages`: the failure alert of an end to end run, to the channel the platform team chose |
 | `logs.alert-messages` | email, SMS, WhatsApp: `messages` (category internal); Slack: `slack-messages` |
 | `ai.limit-alerts` | an email in `messages` |
 | `crm.broadcast-messages` | `messages` on the broadcast's channel (category marketing, origin campaign); a WhatsApp template keeps its `template`, `templateLanguage`, `variables` and `mediaUrl` |
 | `ai.flow-messages` (status queued) | a WhatsApp `messages` record (category service, origin automation) with the flow's `body`, or its `template`, `templateLanguage` and `mediaUrl`; the result goes back to the flow through `communications.messages.updated` |
 | `marketing.tasks` (kind email or whatsapp, status queued: sequence steps) | `messages` to `toEmail` / `toPhone` (category marketing, origin automation); the result sets the task's status, `doneAt` and `note` |
+
+**Safety mode of the Tests portal.** `tests.safety-mode.created` and `tests.safety-mode.updated` (from `tests` only; `safety.rs`):
+while an end to end run is on and the mode holds messages or codes, every channel that is not paused yet is paused, with the
+reason "Safety mode: an end to end run is on", so real people get nothing (authentication codes are skipped while a channel
+is paused, as always). When it ends, if `purgeTestData` is set, the held messages to the test domain or phone number are
+cancelled, and only the channels it paused itself are un-paused; a pause someone else made stays.
 
 An event can arrive twice. The second one finds its message, and one that is no longer `queued` stays as it is, so nothing
 goes out twice.

@@ -18,7 +18,9 @@
         { "key": "status", "label": "Status", "type": "select", "required": true, "defaultValue": "draft", "list": true, "filter": true, "options": [{ "value": "draft", "label": "Draft" }, { "value": "scheduled", "label": "Scheduled" }, { "value": "published", "label": "Published" }, { "value": "archived", "label": "Archived" }] },
         { "key": "publishDate", "label": "Publish date", "type": "date", "list": true },
         { "key": "author", "label": "Author", "type": "text", "list": true, "search": true },
-        { "key": "pinned", "label": "Pinned", "type": "boolean", "defaultValue": false, "filter": true }
+        { "key": "pinned", "label": "Pinned", "type": "boolean", "defaultValue": false, "filter": true },
+        { "key": "category", "label": "Category", "type": "select", "defaultValue": "general", "list": true, "filter": true, "options": [{ "value": "general", "label": "General" }, { "value": "policy", "label": "Policy" }, { "value": "event", "label": "Event" }, { "value": "reminder", "label": "Reminder" }, { "value": "urgent", "label": "Urgent" }] },
+        { "key": "expiresOn", "label": "Shown until", "type": "date", "list": true, "help": "The last day the team sees it. Empty: until it is archived." }
       ]
     },
     {

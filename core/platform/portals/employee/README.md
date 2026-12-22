@@ -75,7 +75,7 @@ creates it. The portal does not start without it; `PORTAL_DEV=1` uses a developm
 | `GET me/documents/{id}/file` | Opens the file in HR with a grant of five minutes |
 | `GET me/attendance`, `POST me/attendance` | A `month` of my days; mark today (409 when HR already did) |
 | `GET me/checklists`, `POST me/checklists/{id}/steps/{key}` | My checklists, what I do for my team, my last day and what to give back; tick a step |
-| `GET me/announcements` | The news for me, pinned ones first |
+| `GET me/announcements` | The news for me, pinned ones first, with its category and the last day it shows (`until`); news past its last day is gone from the page and tells nobody |
 | `POST me/requests/{id}/withdraw` | Take back a request that is not closed |
 | `GET`, `POST me/tickets` | My help tickets and those I handle; ask for help (`TKT-00001`, per organization) |
 | `GET me/tickets/{id}`, `GET me/tickets/{id}/files/{file}` | A ticket with its conversation; one of its files. The desk's notes are only for who handles it |
@@ -148,7 +148,7 @@ amount or an account number. An event that arrives twice tells once (`_notice_ke
 Notices about requests, help tickets, policies and papers, growth (goals, trainings, reviews), records on file, checklists and announcements show in the bell
 only: their `channel` is `none`, because Communications does not email those kinds yet.
 
-HR's own notices (`hr.notices.created`) come to the people they name, an approved exit tells the person, and a finished
+HR's own notices (`hr.notices.created`) come to the people they name, a workflow's "Tell the team" step with **In the app** on (`workflows.notices.created`, one per colleague) puts a notice on the bell, an approved exit tells the person, and a finished
 checklist tells the owners and admins. Each person chooses on the Notices page which kinds come, and how.
 
 Every other notice has `channel: email`, `status: queued`, `to`, `subject` and `body`, and Communications
