@@ -17,7 +17,6 @@ use crate::explorer;
 use crate::google;
 use crate::habits;
 use crate::health;
-use crate::heatmap;
 use crate::ingest::{self, PLATFORMS};
 use crate::insights;
 use crate::installs;
@@ -43,6 +42,7 @@ use crate::targets;
 use crate::team_targets;
 use crate::technical;
 use crate::traffic;
+use crate::{components, heatmap};
 use axum::extract::{Path, Query, State};
 use axum::http::{HeaderMap, StatusCode};
 use axum::response::{IntoResponse, Response};
@@ -121,6 +121,7 @@ pub fn router() -> Router<AppState> {
         .merge(paths::router())
         .merge(health::router())
         .merge(heatmap::router())
+        .merge(components::router())
         .merge(erase::router())
         .merge(targets::router())
         .merge(team_targets::router())

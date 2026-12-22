@@ -4,7 +4,7 @@
 use crate::period::PeriodQuery;
 use crate::routes::{self, ElementQuery, FunnelBody, RetentionQuery, SearchQuery, SessionQuery};
 use crate::settings::{self, Settings};
-use crate::{alerts, heatmap, live, store, traffic};
+use crate::{alerts, components, heatmap, live, store, traffic};
 use portal_engine::error::{ApiError, ApiResult};
 use portal_engine::mcp::schemars::{self, JsonSchema};
 use portal_engine::mcp::{McpTool, ToolCall};
@@ -207,6 +207,16 @@ struct HeatArgs {
     against: String,
 }
 
+#[derive(Default, Deserialize, JsonSchema)]
+#[serde(default, deny_unknown_fields)]
+struct ComponentArgs {
+    period: Span,
+    /// The screen's name, or a website's path like /shop. Without it: the screen whose parts were seen most.
+    screen: String,
+    /// Only this app version.
+    version: String,
+}
+
 #[derive(Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 struct AlertArgs {
@@ -329,7 +339,7 @@ fn reports() -> Vec<McpTool> {
         ),
         McpTool::read(
             "get_heatmap",
-            "Where people click on a screen (a grid of 10 columns and 20 rows over the page) and how far down they scroll, alone or beside the period before, another platform or another version. Without a screen: the one seen most.",
+            "Where people click on a screen (a grid of 10 columns and 20 rows over the page) and how far down they scroll, alone or beside the period before, another platform or another version. Without a screen: the one seen most. Also the picture kept for the screen (Screen pictures), when there is one.",
             |call: ToolCall, a: HeatArgs| async move {
                 let asked = heatmap::Asked {
                     screen: a.screen,
@@ -339,6 +349,16 @@ fn reports() -> Vec<McpTool> {
                 let mut q = a.period.query();
                 q.app_version = Some(a.version).filter(|v| !v.is_empty());
                 heatmap::heatmap_of(&call.state.records.db, &call.org, &q, &asked).await
+            },
+        ),
+        McpTool::read(
+            "get_component_heatmap",
+            "Which named parts of a screen (the tracking's data-track elements) people see, for how long, and use: views, clicks, click rate, average time at least half in view, where each lies on the page, and the ones seen often and never used. Also the picture kept for the screen.",
+            |call: ToolCall, a: ComponentArgs| async move {
+                let mut q = a.period.query();
+                q.app_version = Some(a.version).filter(|v| !v.is_empty());
+                let asked = components::Asked { screen: a.screen };
+                components::components_of(&call.state.records.db, &call.org, &q, &asked).await
             },
         ),
         McpTool::read(

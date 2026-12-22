@@ -39,14 +39,16 @@ pub async fn ensure_indexes(db: &Database) -> Result<(), mongodb::error::Error> 
         .map(|_| ())
 }
 
-/// The fields a module's records are counted by: its choices, yes or no, and whose record it is.
+/// The fields a module's records are counted by: its choices, yes or no, whether a file is attached, and whose record it is.
 pub fn countable(m: &ModuleInfo) -> Vec<&str> {
     m.fields
         .iter()
         .filter(|f| !f.private)
         .filter(|f| {
-            matches!(f.kind, FieldType::Select | FieldType::Boolean)
-                || m.owner.as_deref() == Some(f.key.as_str())
+            matches!(
+                f.kind,
+                FieldType::Select | FieldType::Boolean | FieldType::File
+            ) || m.owner.as_deref() == Some(f.key.as_str())
         })
         .map(|f| f.key.as_str())
         .take(MAX_FIELDS)
@@ -61,6 +63,17 @@ fn as_key(v: &Value) -> Option<String> {
         }
         _ => None,
     }
+}
+
+/// A file field counts as yes when a file is attached and as no when none is: what the file is stays unknown.
+fn file_key(v: Option<&Value>) -> String {
+    let filled = match v {
+        Some(Value::Array(a)) => !a.is_empty(),
+        Some(Value::Object(o)) => !o.is_empty(),
+        Some(Value::String(s)) => !s.trim().is_empty(),
+        _ => false,
+    };
+    if filled { "yes" } else { "no" }.to_owned()
 }
 
 /// What one record event adds: per (field, value), the counters to raise.
@@ -94,7 +107,16 @@ pub fn additions(
     }
     rows.push((String::new(), String::new(), own));
     for field in countable(m) {
-        let Some(value) = values.get(field).and_then(as_key) else {
+        let is_file = m
+            .fields
+            .iter()
+            .any(|f| f.key == field && f.kind == FieldType::File);
+        let value = if is_file {
+            Some(file_key(values.get(field)))
+        } else {
+            values.get(field).and_then(as_key)
+        };
+        let Some(value) = value else {
             continue;
         };
         if !created && !changed.contains(&field) {
@@ -371,6 +393,58 @@ mod tests {
         assert_eq!(rows[0].2.get_i64("entered.value"), Ok(1));
         assert!(!rows.iter().any(|r| format!("{:?}", r.2).contains("margin")));
         assert!(!format!("{rows:?}").contains("Big one"));
+    }
+
+    #[test]
+    fn a_file_counts_as_attached_or_not_and_nothing_more() {
+        let claims: ModuleInfo = serde_json::from_value(json!({
+            "id": "claims", "name": "Claims", "singular": "Claim", "titleField": "note", "adminOnly": false,
+            "fields": [
+                { "key": "note", "label": "Note", "type": "text", "private": false },
+                { "key": "bill", "label": "Bill", "type": "file", "private": false },
+                { "key": "proof", "label": "Proof", "type": "file", "private": true },
+            ],
+        }))
+        .unwrap();
+        let rows = |v: Value, what: &str, changed: &[&str]| {
+            let rows = additions(&claims, what, v.as_object().unwrap(), changed);
+            rows.iter()
+                .skip(1)
+                .map(|r| (r.0.clone(), r.1.clone()))
+                .collect::<Vec<_>>()
+        };
+        let bill = |v: &str| vec![("bill".to_owned(), v.to_owned())];
+        assert_eq!(
+            rows(
+                json!({ "bill": { "id": "f1", "name": "Taxi.pdf" }, "proof": { "id": "f2" } }),
+                "created",
+                &[]
+            ),
+            bill("yes")
+        );
+        assert_eq!(
+            rows(json!({ "bill": [{ "id": "f1" }] }), "created", &[]),
+            bill("yes")
+        );
+        assert_eq!(rows(json!({ "note": "Taxi" }), "created", &[]), bill("no"));
+        assert_eq!(rows(json!({ "bill": null }), "created", &[]), bill("no"));
+        // Later: counted when the file was attached or taken away, never when something else changed.
+        assert_eq!(
+            rows(json!({ "bill": { "id": "f1" } }), "updated", &["bill"]),
+            bill("yes")
+        );
+        assert!(rows(json!({ "bill": { "id": "f1" } }), "updated", &["note"]).is_empty());
+        assert!(
+            !format!(
+                "{:?}",
+                rows(
+                    json!({ "bill": { "id": "f1", "name": "Taxi.pdf" } }),
+                    "created",
+                    &[]
+                )
+            )
+            .contains("Taxi")
+        );
     }
 
     #[test]

@@ -12,7 +12,7 @@ fn click(id: &str, session: &str, (x, y): (f64, f64), more: Value) -> Value {
 }
 
 impl World {
-    async fn source(&self, values: Value) -> (String, String) {
+    pub(super) async fn source(&self, values: Value) -> (String, String) {
         let mut all = json!({ "name": "Shop", "kind": "website", "status": "active" });
         for (k, v) in values.as_object().unwrap() {
             all[k] = v.clone();

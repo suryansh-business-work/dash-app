@@ -20,6 +20,7 @@ import { ProductOverview } from './ProductOverview.tsx';
 import { Reports } from './Reports.tsx';
 import { Retention } from './Retention.tsx';
 import { Clickstream, Screens } from './Screens.tsx';
+import { ComponentHeatmap } from './ComponentHeatmap.tsx';
 import { Sessions } from './Sessions.tsx';
 import { StoredData } from './StoredData.tsx';
 import { TeamTargets } from './TeamTargets.tsx';
@@ -44,6 +45,7 @@ export const custom: CustomSections = {
   journeys: Journeys,
   clickstream: Clickstream,
   heatmaps: Heatmaps,
+  'component-heatmaps': ComponentHeatmap,
   funnels: Funnels,
   retention: Retention,
   'time-spent': TimeSpent,

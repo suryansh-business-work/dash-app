@@ -13,7 +13,8 @@
  *   dashapp.identify('customer-17', { name, email, phone })   the same, when your organization keeps names
  *   dashapp.consent(true)                       the visitor agreed; false forgets them and stops
  *
- * data-track="buy-button" names an element, data-private on an element keeps its clicks out. data-version="2.1.0" on the
+ * data-track="buy-button" names an element (its clicks, and how long it was at least half in view, are counted),
+ * data-private on an element keeps its clicks out and it unwatched. data-version="2.1.0" on the
  * tag tells the version of your site. A Google tag set for this website in the portal is loaded too, after the same
  * consent.
  */
@@ -185,12 +186,73 @@
   addEventListener('scroll', look, { passive: true });
   function depth() { return seen ? { scroll_depth: seen } : undefined; }
 
+  // ---- Named parts of a page that were in view ----
+
+  // Each [data-track] element (at most 40 a page): for how long at least half of it was in view, and where on the page it lies.
+  var MAX_PARTS = 40;
+  var SEEN_MS = 500;
+  var parts = [];
+  var watcher = null;
+
+  function stop(p, now) {
+    if (p.since) { p.ms += now - p.since; p.since = 0; }
+  }
+
+  /** Tells each part that was in view long enough, and starts counting again for those still in view. */
+  function flushParts() {
+    var now = Date.now();
+    var root = document.documentElement;
+    parts.forEach(function (p) {
+      stop(p, now);
+      if (p.ms >= SEEN_MS && root.scrollWidth && root.scrollHeight) {
+        var r = p.el.getBoundingClientRect();
+        var box = { exposure_ms: Math.round(p.ms), page_w: root.scrollWidth, page_h: root.scrollHeight };
+        if (r.width > 0 && r.height > 0) {
+          box.box_x = share(r.left + window.scrollX, root.scrollWidth);
+          box.box_y = share(r.top + window.scrollY, root.scrollHeight);
+          box.box_w = share(r.width, root.scrollWidth);
+          box.box_h = share(r.height, root.scrollHeight);
+        }
+        add('component_view', { elementId: p.name, properties: box });
+      }
+      p.ms = 0;
+      if (p.on && document.visibilityState !== 'hidden') p.since = now;
+    });
+  }
+
+  function watchParts() {
+    if (typeof IntersectionObserver !== 'function') return;
+    if (watcher) watcher.disconnect();
+    parts = [];
+    watcher = new IntersectionObserver(function (entries) {
+      var now = Date.now();
+      entries.forEach(function (entry) {
+        var p = parts.filter(function (one) { return one.el === entry.target; })[0];
+        if (!p) return;
+        p.on = entry.intersectionRatio >= 0.5;
+        if (p.on && !p.since && document.visibilityState !== 'hidden') p.since = now;
+        else if (!p.on) stop(p, now);
+      });
+    }, { threshold: [0, 0.5] });
+    var names = {};
+    document.querySelectorAll('[data-track]').forEach(function (el) {
+      var name = (el.getAttribute('data-track') || '').slice(0, 120);
+      if (!name || names[name] || parts.length >= MAX_PARTS || el.closest('[data-private]')) return;
+      names[name] = true;
+      parts.push({ el: el, name: name, on: false, since: 0, ms: 0 });
+      watcher.observe(el);
+    });
+  }
+
   function page() {
     var next = location.pathname.slice(0, 120);
     if (next === screen) return;
     var before = screen;
     var ms = spent();
+    flushParts();
     screen = next;
+    // The app draws the new page right after the address changes.
+    setTimeout(watchParts, 400);
     add('screen_view', before ? { previousScreen: before, durationMs: ms, properties: depth() } : {}, !before);
     seen = 0;
   }
@@ -211,10 +273,12 @@
   document.addEventListener('visibilitychange', function () {
     if (document.visibilityState === 'hidden') {
       look();
+      flushParts();
       add('app_background', { durationMs: spent(), properties: depth() });
       send();
     } else {
       since = Date.now();
+      parts.forEach(function (p) { if (p.on && !p.since) p.since = since; });
     }
   });
   addEventListener('pagehide', send);

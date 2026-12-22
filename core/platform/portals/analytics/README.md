@@ -44,6 +44,7 @@ content-type: application/json
 - Optional: `platform` (web, mweb, ios, android, desktop, server), `appVersion`, `osVersion`, `deviceType`,
   `screenName`, `previousScreen`, `path`, `title`, `elementId`, `elementType`, `elementName`, `elementText`,
   `targetHref`, `durationMs`, `properties` (an object, at most 20 keys).
+- Parts of a page (`component_view`, `elementId`, `exposure_ms`, `box_x`, `box_y`, `box_w`, `box_h`, `page_w`, `page_h`) are in "Component heatmap" below.
 - Optional `context` on the batch says where the visit came from: `referrer`, `utmSource`, `utmMedium`,
   `utmCampaign`, `utmTerm`, `utmContent`, `landingPath`, `language`, `timeZone`. The first batch of a session that
   tells something wins. The channel, browser, system and device type are worked out from it and the `User-Agent`; the
@@ -72,6 +73,27 @@ Events the views read: `screen_view` (screens, entries, exits, time on screen), 
 `dead_click`, `excessive_back` (frustration), `sign_up` and `purchase` (growth funnel, retention by sign-up),
 `app_install` (the first start of an app on a device, for App downloads).
 
+## Pictures behind heatmaps
+
+Records of `screen-pictures` (section Screen pictures, Product) keep a picture of a page or screen: its name as the tracking
+sends it, the platform it is for (`any`, or one platform, which wins on that platform) and one PNG, JPEG or WebP of the whole
+page, from top to bottom, up to 8 MB. One picture for each screen and platform (422 for a second). The heatmap answers
+`picture: { id, url, platform, record }` (or `null`); the page lays its grid over the picture and takes the picture's shape, so a
+click lies where it was made, also in the image it saves. The component heatmap and `get_heatmap` carry the same picture. The
+file is the organization's own: only its members read it.
+
+## Component heatmap
+
+The tracking script watches every element with `data-track="name"` (at most 40 on a page, never one inside `data-private`) and,
+when a visit leaves the page or the tab goes to the background, sends one `component_view` event for each that was at least half
+in view for half a second or more: `elementId` is the name; `properties` hold `exposure_ms`, where it lies (`box_x`, `box_y`,
+`box_w`, `box_h`, percent of the whole page, as clicks are placed) and `page_w`, `page_h` in pixels. Apps send the same event.
+`GET components?screen=` answers per part: `views` (events), `clicks` (`element_click` with the same `elementId` on the screen),
+`clickRate`, `seenShare` (of the screen's views, at most 100), `averageExposureMs`, `box` (averaged; `null` when no place was
+told) and `ignored`: seen by at least 20 visits and never clicked. It is time in view, never eye tracking. The page draws the
+parts over the screen's picture, or in the shape of the page (`pageRatio`), shaded by time in view, clicks per view or ignored.
+Tool: `get_component_heatmap`.
+
 ## Google tags
 
 A website's source may have the id of a Google tag (`G-…`, `GT-…`, `AW-…`) and a switch. The tracking script asks for it
@@ -89,7 +111,7 @@ browsing before sign-in is not a second person; a device nobody signed in on is 
 | Section | API (`/api/o/<org>/analytics/…`) |
 | --- | --- |
 | Product overview | `GET product` (with `habits`: how often people come back) |
-| Visitors | `GET traffic?credit=last\|first` and any grouping as a filter (`channel=email&country=IN`) |
+| Visitors | `GET traffic?credit=last\|first` and any grouping as a filter (`channel=email&country=IN`); grouped by country it is also drawn as dots on a world map (a country's middle; no city: no address is kept) |
 | Live | `GET live` |
 | Events | `GET events?name=` (`adoption`: the share of the period's people), `GET event-list?name=&kind=screens\|clicks\|errors\|frustration&screen=&element=&person=&session=&source=&page=&pageSize=`, `GET event-list/<id>` |
 | Sessions | `GET sessions?problem=any\|errors\|frustration&person=&page=&pageSize=`, `GET sessions/<id>` |
@@ -98,7 +120,8 @@ browsing before sign-in is not a second person; a device nobody signed in on is 
 | Funnels | `POST funnel` `{ steps, windowDays }`, `GET funnel-steps` (what was really sent, and ready-made funnels) |
 | Retention | `GET retention?basis=first-seen\|signed-up&weekly=` |
 | Time spent | `GET time-spent` |
-| Heatmaps | `GET heatmap?screen=&by=before\|platform\|version&against=` (10 columns and 20 rows of the page, scroll depth, the difference in points; each saves as an image that names its page and days) |
+| Heatmaps | `GET heatmap?screen=&by=before\|platform\|version&against=` (10 columns and 20 rows of the page, scroll depth, the difference in points; each saves as an image that names its page and days; `picture`: the one kept for the screen, below) |
+| Component heatmap | `GET components?screen=` (named parts of a screen: seen by, clicks, time in view, where each lies, below) |
 | Users | `GET users?q=` (id, and name, email or phone where kept), `GET users/<id>` |
 | Tracking health | `GET tracking-health`, `GET event-names`, `PUT event-names/<name>` `{ description }` |
 | Predictions | `GET predictions` (below) |
@@ -195,6 +218,10 @@ x-analytics-key: pak_…
 It takes the key of an app or a server; a website's key is public and is refused. A day sent again replaces its number.
 Past days are brought in the same way. There is no direct connection to a store.
 
+Every try, by key, by file or by the assistant, is written to a log (`_installs_log`, kept 400 days): when, how, who, the app, the
+days and downloads it held, or why it was turned away. `GET installs/log?page=` answers it newest first, 50 to a page, to
+managers only. The page shows it under the store numbers.
+
 ## Who opens the ready dashboards
 
 Owners and admins decide per dashboard (`_board_readers`): as usual, owners and admins only, chosen members, or everybody
@@ -215,12 +242,14 @@ schedule and at most 24 figures. A figure is a `metric` and how it is drawn (`nu
 - `{ source: "figures", figure }`: a figure of the ready dashboards, such as `revenue-collected`.
 
 Records are counted from the events every portal sends (`_activity_days`: one row per organization, day, portal, module,
-field and value, with how many were created, deleted and reached and the sums of their number fields). Nothing is read
-from another portal, and no record is loaded for a chart. Counting starts with the first event that arrives: a figure is
+field and value, with how many were created, deleted and reached and the sums of their number fields). A file field is
+counted only as `yes` (a file is attached) or `no`, such as the claims that have no bill; never the file or its name. Nothing
+is read from another portal, and no record is loaded for a chart. Counting starts with the first event that arrives: a figure is
 `waiting` before that, and `since` says when days before it are not known. Private fields are never counted.
 
 - `GET metrics` lists what the caller may pick. `GET dashboards` also answers ready-made dashboards (`templates`) made of
-  what the organization's portals really have.
+  what the organization's portals really have: among them staff expense claims with and without a bill, the limits of the AI
+  portal that were used up, and logs and errors.
 - People see a figure only of portals they may open, also on a dashboard shared with them: its card is `hidden` for the
   rest. Owners and admins see every figure. The owner changes a dashboard, and owners and admins a shared one.
 - `PUT dashboards/<id>` sends `{ version, dashboard }`; `409` when somebody else was first.
@@ -357,7 +386,7 @@ register of every event name (at most 500 an organization) with the meaning owne
 ## AI tools (MCP)
 
 Reading: `get_visitors_report`, `get_live_visitors`, `get_product_overview`, `get_tracked_events`,
-`get_screen_report`, `get_click_report`, `list_visits`, `compute_funnel`, `get_retention`, `get_heatmap`, `get_time_spent`,
+`get_screen_report`, `get_click_report`, `list_visits`, `compute_funnel`, `get_retention`, `get_heatmap`, `get_component_heatmap`, `get_time_spent`,
 `list_active_people`, `get_business_dashboard`, `get_tracking_settings`, `list_events`, `get_event`, `get_person`,
 `get_journeys`, `list_funnel_steps`, `get_tracking_health`, `list_event_names`, `get_saved_report`,
 `get_report_mail_status`, `count_person_data`, `list_figures_to_chart`, `read_figure`, `find_what_moved_a_figure`, `get_predictions`,
@@ -371,7 +400,7 @@ owners and admins `assign_team_target`, `update_team_target`, `review_team_targe
 `get_target_reminders`, `set_target_reminders`, `save_growth_model`, `delete_growth_model`.
 
 Departments, downloads and stored data: `get_business_dashboard` reads every ready dashboard; `list_days_without_app_downloads`,
-`record_app_downloads`, `get_stored_data`, `count_stored_data`, `count_tracking_data`, `list_dashboard_readers`,
+`record_app_downloads`, `list_app_download_syncs`, `get_stored_data`, `count_stored_data`, `count_tracking_data`, `list_dashboard_readers`,
 `set_dashboard_readers` and, after a confirmation, `delete_tracking_data`. For the platform team `get_platform_dashboard`, `list_analytics_jobs`,
 `list_analytics_job_runs`, `run_analytics_job`, `list_storage_by_organization`, `set_storage_limit`.
 

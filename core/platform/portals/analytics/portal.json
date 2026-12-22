@@ -2016,6 +2016,21 @@
           "type": "longtext"
         }
       ]
+    },
+    {
+      "id": "screen-pictures",
+      "name": "Screen pictures",
+      "singular": "Screen picture",
+      "description": "A picture of a page or screen, shown behind its heatmap so people see what was clicked.",
+      "titleField": "screen",
+      "unique": [["screen", "platform"]],
+      "defaultSort": { "field": "screen", "dir": "asc" },
+      "fields": [
+        { "key": "screen", "label": "Page or screen", "type": "text", "required": true, "list": true, "search": true, "help": "Its name as the tracking sends it, like /shop or Home." },
+        { "key": "platform", "label": "Shown on", "type": "select", "required": true, "defaultValue": "any", "list": true, "filter": true, "help": "A picture for one platform wins over one for any.", "options": [{ "value": "any", "label": "Every platform" }, { "value": "web", "label": "Web" }, { "value": "mweb", "label": "Mobile web" }, { "value": "ios", "label": "iOS" }, { "value": "android", "label": "Android" }, { "value": "desktop", "label": "Desktop" }] },
+        { "key": "picture", "label": "Picture", "type": "file", "required": true, "accept": ["image/png", "image/jpeg", "image/webp"], "maxSizeMb": 8, "help": "A picture of the whole page, from top to bottom: clicks are placed as shares of its height." },
+        { "key": "note", "label": "Note", "type": "text", "help": "When it was taken, or what it shows." }
+      ]
     }
   ],
   "kpis": [
@@ -2366,6 +2381,19 @@
       "id": "heatmaps",
       "label": "Heatmaps",
       "kind": "custom",
+      "group": "Product"
+    },
+    {
+      "id": "component-heatmaps",
+      "label": "Component heatmap",
+      "kind": "custom",
+      "group": "Product"
+    },
+    {
+      "id": "screen-pictures",
+      "label": "Screen pictures",
+      "kind": "module",
+      "module": "screen-pictures",
       "group": "Product"
     },
     {

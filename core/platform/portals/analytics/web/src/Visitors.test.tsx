@@ -57,6 +57,23 @@ describe('Visitors', () => {
     await waitFor(() => expect(api.calls.at(-1)?.query.get('credit')).toBe('first'));
   });
 
+  it('puts the countries on a map, and names those it cannot place', async () => {
+    const countries = [group('IN', 10), group('US', 4), group('ZZ', 3), group('XX', 0)];
+    mockApi({ [`GET ${API}/traffic`]: { ...answer, groups: { ...groups, country: countries } } });
+    show(<Visitors title="Visitors" />);
+    await userEvent.click(await screen.findByRole('tab', { name: 'Places' }));
+    const map = await screen.findByRole('img', { name: /Where visitors are, as dots on a map/ });
+    expect(within(map).getByText('India: 9 visitors')).toBeInTheDocument();
+    expect(within(map).getByText('United States: 3 visitors')).toBeInTheDocument();
+    expect(within(map).getAllByText(/visitors$/)).toHaveLength(2);
+    expect(screen.getByText(/Not on the map: Unknown Region \(2\)\./)).toBeInTheDocument();
+    expect(screen.getByText(/no city is known/)).toBeInTheDocument();
+    // Only a grouping by country has a map.
+    await userEvent.click(screen.getByRole('combobox', { name: 'Group by' }));
+    await userEvent.click(screen.getByRole('option', { name: 'Language' }));
+    expect(screen.queryByRole('img', { name: /on a map/ })).not.toBeInTheDocument();
+  });
+
   it('leads to the tracking setup when nothing was ever counted', async () => {
     mockApi({ [`GET ${API}/traffic`]: none });
     show(<Visitors title="Visitors" />);

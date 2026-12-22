@@ -11,6 +11,7 @@ mod audit;
 mod boards;
 mod bulk;
 mod business;
+mod components;
 mod dashboards;
 mod departments;
 mod dept_buyers;

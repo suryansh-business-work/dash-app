@@ -52,6 +52,13 @@ struct LimitArgs {
 
 #[derive(Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
+struct LogArgs {
+    /// The page of the log, the newest lines first (50 to a page). Default 1.
+    page: Option<i64>,
+}
+
+#[derive(Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
 struct InstallArgs {
     /// The id of the source (an app) the numbers are of.
     source: String,
@@ -183,6 +190,13 @@ pub fn tools() -> Vec<McpTool> {
             |call: ToolCall, _: NoArgs| async move {
                 let db = &call.state.records.db;
                 installs::missing_of(db, &call.org, store::now()).await
+            },
+        ),
+        McpTool::read(
+            "list_app_download_syncs",
+            "How numbers of the app stores came in, the newest first: when, from which source, by a key of the organization's own job, a file or an assistant, how many days and downloads, or why they were refused.",
+            |call: ToolCall, a: LogArgs| async move {
+                installs::log_of(&call.state.records, &call.org, a.page.unwrap_or(1)).await
             },
         ),
         McpTool::read(

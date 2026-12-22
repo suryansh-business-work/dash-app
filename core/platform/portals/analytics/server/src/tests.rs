@@ -18,10 +18,12 @@ use serde_json::{Map, Value, json};
 use std::sync::Arc;
 use tower::ServiceExt;
 
+mod components;
 mod control;
 mod data;
 mod departments;
 mod own;
+mod pictures;
 mod places;
 mod plan;
 mod saved;

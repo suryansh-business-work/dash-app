@@ -8,12 +8,12 @@ const code = readFileSync('public/tracker.js', 'utf8');
 const KEY = 'pak_test';
 
 type Sent = { url: string; key: string; credentials: string; body: { deviceId: string; userId?: string; person?: Record<string, string>; context: Record<string, string>; events: Array<Record<string, unknown>> } };
-type Options = { url?: string; referrer?: string; attrs?: Record<string, string>; storage?: Record<string, string>; navigator?: Record<string, unknown>; status?: number[]; blocked?: boolean; site?: { status: number; googleTag?: string | null } | 'offline' };
+type Options = { url?: string; referrer?: string; attrs?: Record<string, string>; storage?: Record<string, string>; navigator?: Record<string, unknown>; status?: number[]; blocked?: boolean; site?: { status: number; googleTag?: string | null } | 'offline'; watch?: boolean };
 
-function visit({ url = 'https://shop.test/offers', referrer, attrs = {}, storage = {}, navigator: nav = {}, status = [], blocked = false, site = { status: 200, googleTag: null } }: Options = {}) {
+function visit({ url = 'https://shop.test/offers', referrer, attrs = {}, storage = {}, navigator: nav = {}, status = [], blocked = false, site = { status: 200, googleTag: null }, watch = false }: Options = {}) {
   const sent: Sent[] = [];
   const asked: string[] = [];
-  const dom = new JSDOM('<title>Offers</title><a id="go" href="https://shop.test/buy?token=1">Buy  now</a><button data-track="cta">Go</button><div data-private><button id="secret">My balance 500</button></div><p id="text">Words</p>', {
+  const dom = new JSDOM('<title>Offers</title><a id="go" href="https://shop.test/buy?token=1">Buy  now</a><button data-track="cta">Go</button><div data-private><button id="secret">My balance 500</button></div><p id="text">Words</p><i data-track="secret-part" data-private></i><b data-track="cta"></b><b data-track="footer"></b>', {
     url, referrer, runScripts: 'outside-only', pretendToBeVisual: true,
   });
   const w = dom.window;
@@ -35,10 +35,22 @@ function visit({ url = 'https://shop.test/offers', referrer, attrs = {}, storage
   Object.defineProperty(w.document, 'visibilityState', { get: () => (hidden ? 'hidden' : 'visible') });
   const own: Record<string, string> = { 'data-key': KEY, ...attrs };
   Object.defineProperty(w.document, 'currentScript', { get: () => ({ src: 'https://analytics.test/tracker.js', getAttribute: (k: string) => own[k] ?? null }) });
+  // A browser tells which elements are in view; jsdom has none, so a test says it.
+  type Watcher = { call: (entries: Array<{ target: unknown; intersectionRatio: number }>) => void; watched: unknown[]; ended: boolean };
+  const watchers: Watcher[] = [];
+  if (watch) {
+    w.IntersectionObserver = class {
+      self: Watcher;
+      constructor(call: Watcher['call']) { this.self = { call, watched: [], ended: false }; watchers.push(this.self); }
+      observe(el: unknown) { this.self.watched.push(el); }
+      disconnect() { this.self.ended = true; }
+    };
+  }
   w.eval(code);
   const settle = async (ms = 5100) => { await new Promise((r) => { w.setTimeout(r, ms); }); };
   return {
-    w, sent, asked, settle,
+    w, sent, asked, settle, watchers,
+    inView: (el: unknown, intersectionRatio: number) => { watchers.at(-1)!.call([{ target: el, intersectionRatio }]); },
     tags: () => [...w.document.querySelectorAll('script[src]')].map((s: { src: string }) => s.src) as string[],
     /** How large the page is, in pixels; the window is 1024 by 768. */
     size: (width: number, height: number) => {
@@ -271,6 +283,48 @@ describe('tracker.js', () => {
     await leave(v);
     expect(v.names()).toEqual(['screen_view', 'app_install']);
   });
+
+  it('tells how long a named part of a page was in view and where it lies', async () => {
+    const v = visit({ watch: true });
+    await v.settle(450);
+    const first = v.watchers[0]!;
+    // Only named parts, none of them private, each name once.
+    expect(first.watched.map((el) => (el as Element).getAttribute('data-track'))).toEqual(['cta', 'footer']);
+    const [cta, footer] = first.watched as HTMLElement[];
+    v.size(1000, 3000);
+    cta!.getBoundingClientRect = () => ({ left: 100, top: 300, width: 200, height: 100 }) as DOMRect;
+    footer!.getBoundingClientRect = () => ({ left: 0, top: 0, width: 0, height: 0 }) as DOMRect;
+    // A part half in view counts; a flyby of less than half a second does not.
+    v.inView(cta, 0.6);
+    v.inView(footer, 1);
+    v.inView(footer, 0.1);
+    await v.settle(600);
+    v.inView(cta, 0.2);
+    v.inView(cta, 0.7);
+    await v.settle(30);
+    // Leaving for another page tells what the first one showed, then the next page is watched again.
+    v.w.history.pushState({}, '', '/cart');
+    await v.settle(450);
+    await leave(v);
+    const seen = v.events().filter((e) => e.eventName === 'component_view');
+    expect(seen).toHaveLength(1);
+    expect(seen[0]).toMatchObject({ elementId: 'cta', screenName: '/offers', properties: { box_x: 10, box_y: 10, box_w: 20, box_h: 3.3, page_w: 1000, page_h: 3000 } });
+    expect((seen[0]!.properties as { exposure_ms: number }).exposure_ms).toBeGreaterThanOrEqual(600);
+    expect(first.ended && v.watchers).toHaveLength(2);
+    // While the tab is hidden nothing is counted, and what was seen is told once; coming back counts again.
+    v.inView(v.watchers[1]!.watched[0], 1);
+    v.inView(v.watchers[1]!.watched[1], 1);
+    await v.settle(600);
+    v.show(false);
+    v.show(true);
+    await v.settle(600);
+    v.show(false);
+    await leave(v);
+    const again = v.events().filter((e) => e.eventName === 'component_view');
+    expect(again.map((e) => [e.screenName, e.elementId])).toEqual([['/offers', 'cta'], ['/cart', 'cta'], ['/cart', 'footer'], ['/cart', 'cta'], ['/cart', 'footer']]);
+    // A part with no size is told without its place.
+    expect(again[2]!.properties).toEqual({ exposure_ms: expect.any(Number), page_w: 1000, page_h: 3000 });
+  }, 12_000);
 
   it('sends by itself after a few seconds and in batches', async () => {
     const v = visit({ attrs: { 'data-endpoint': 'https://own.test/in' } });

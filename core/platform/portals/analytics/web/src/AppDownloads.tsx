@@ -2,11 +2,19 @@ import { canManage, Card, errorMessage, FormDialog, FormSelect, FormText, module
 import Alert from '@mui/material/Alert';
 import Box from '@mui/material/Box';
 import Button from '@mui/material/Button';
+import Chip from '@mui/material/Chip';
+import Pagination from '@mui/material/Pagination';
 import Stack from '@mui/material/Stack';
+import Table from '@mui/material/Table';
+import TableBody from '@mui/material/TableBody';
+import TableCell from '@mui/material/TableCell';
+import TableHead from '@mui/material/TableHead';
+import TableRow from '@mui/material/TableRow';
 import Typography from '@mui/material/Typography';
 import { useState } from 'react';
-import { analyticsApi, type InstallsImport } from './api.ts';
+import { analyticsApi, type InstallLog, type InstallLogLine, type InstallsImport } from './api.ts';
 import { Dashboard } from './Dashboards.tsx';
+import { when } from './format.ts';
 import { Loaded } from './Shared.tsx';
 
 const PLATFORMS = [['ios', 'iPhone and iPad'], ['android', 'Android'], ['desktop', 'Computer'], ['web', 'Web app']].map(([value, label]) => ({ value: value!, label }));
@@ -90,6 +98,57 @@ function ImportDialog({ onClose, onSaved }: Readonly<{ onClose: () => void; onSa
   );
 }
 
+const VIA = { key: 'Job with a key', file: 'File', assistant: 'Assistant' } as const;
+
+/** The days a line of the log holds, as "2026-12-01" or "2026-12-01 to 2026-12-07". */
+export function logDays(line: Pick<InstallLogLine, 'first' | 'last'>): string {
+  if (!line.first) return '—';
+  return line.first === line.last ? line.first : `${line.first} to ${line.last}`;
+}
+
+/** Every time numbers came in, newest first, and why a try was turned away. */
+function HowNumbersCame() {
+  const { org } = usePortal();
+  const [page, setPage] = useState(1);
+  const state = useApi<InstallLog>(`${analyticsApi(org.slug, 'installs/log')}?page=${page}`);
+  return (
+    <Card title="How the numbers came in">
+      <Loaded state={state}>
+        {(d) => (
+          <Stack spacing={1.5}>
+            {d.total === 0 ? (
+              <Typography variant="body2">No numbers have come in yet.</Typography>
+            ) : (
+              <Box sx={{ overflowX: 'auto' }}>
+                <Table size="small" aria-label="How the numbers came in">
+                  <TableHead>
+                    <TableRow>
+                      <TableCell>When</TableCell><TableCell>How</TableCell><TableCell>App</TableCell><TableCell>Days</TableCell><TableCell align="right">Downloads</TableCell><TableCell>Result</TableCell>
+                    </TableRow>
+                  </TableHead>
+                  <TableBody>
+                    {d.items.map((l) => (
+                      <TableRow key={`${l.at}|${l.via}|${l.sourceId}|${l.by}`}>
+                        <TableCell>{when(l.at)}</TableCell>
+                        <TableCell>{VIA[l.via]}{l.by ? ` · ${l.by}` : ''}</TableCell>
+                        <TableCell>{l.source || '—'}</TableCell>
+                        <TableCell>{logDays(l)}</TableCell>
+                        <TableCell align="right">{l.installs === null ? '—' : count(l.installs)}</TableCell>
+                        <TableCell>{l.ok ? <Chip size="small" color="success" label="Taken" /> : <Chip size="small" color="error" label={`Turned away: ${l.problem}`} />}</TableCell>
+                      </TableRow>
+                    ))}
+                  </TableBody>
+                </Table>
+              </Box>
+            )}
+            {d.total > d.pageSize && <Pagination count={Math.ceil(d.total / d.pageSize)} page={page} onChange={(_, p) => setPage(p)} aria-label="Pages of the log" />}
+          </Stack>
+        )}
+      </Loaded>
+    </Card>
+  );
+}
+
 /** How the store numbers get here: which days are still missing, a file, or the address for a job of your own. */
 function StoreNumbers({ onSaved }: Readonly<{ onSaved: () => void }>) {
   const { org } = usePortal();
@@ -131,6 +190,7 @@ export function AppDownloads({ title }: Readonly<{ title: string }>) {
         empty="Nothing was downloaded or started in this period, or nobody sent it yet."
       />
       {canManage(session, org) && <StoreNumbers onSaved={() => setRound((n) => n + 1)} />}
+      {canManage(session, org) && <HowNumbersCame key={round} />}
     </Stack>
   );
 }
