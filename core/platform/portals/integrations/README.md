@@ -11,6 +11,7 @@ A portal saves a request record with status `queued`. Integrations listens for t
 | Request | Channel | Connection picked |
 | --- | --- | --- |
 | `<portal>.messages` (communications, workflows, agents) | email, sms, whatsapp | The connection kept for the asking portal, else the slot's default. |
+| `workflows.messages` with `channel: slack` | slack | The Slack connection; the message's `recipient` is the channel. |
 | `communications.slack-messages` | slack | The Slack connection; the message's channel, else the connection's default channel. `title` and `link` make it an alert: in Slack a header and an **Open** button, elsewhere lines of text. |
 | `communications.otp-logs` | otp, else sms, whatsapp or email | The MSG91 OTP connection for a phone when there is one, else the ordinary connection of the channel with a code made here (`codes.rs`, below). WhatsApp needs the approved template named in the request. |
 | `crm.calls` | call | A calling connection: the agent's phone rings first, then the customer. It is recorded when the connection's **Record calls** is yes (Twilio, Plivo, Vobiz, Exotel); tell people that it is. |

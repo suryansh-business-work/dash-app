@@ -674,22 +674,94 @@ async fn notify(c: &Ctx<'_>) -> Did {
             return Did::Failed { why, again };
         }
     }
-    let mail = |to: &String| Message {
-        channel: "email".into(),
-        to: to.clone(),
+    let (email, slack, app) = (c.input["email"] != json!(false), c.is("slack"), c.is("app"));
+    let channel = c.text("slackChannel");
+    if !email && !slack && !app {
+        return failed("Choose where to tell them: email, Slack or the app.");
+    }
+    if slack && channel.is_empty() {
+        return failed("Name the Slack channel.");
+    }
+    let said = |channel: &str, to: &str| Message {
+        channel: channel.into(),
+        to: to.into(),
         subject: c.text("subject"),
         body: c.text("message"),
         template: String::new(),
     };
     if !c.run.test {
-        for person in &to {
-            let source = format!("workflows.steps:{}-{}:{person}", c.step.id, c.step.attempt);
-            if let Err(e) = queue(c.records, c.run, &source, &mail(person)).await {
+        let step = format!("workflows.steps:{}-{}", c.step.id, c.step.attempt);
+        let mut written = Vec::new();
+        if email {
+            written.extend(to.iter().map(|p| (format!("{step}:{p}"), said("email", p))));
+        }
+        if slack {
+            written.push((format!("{step}:slack"), said("slack", &channel)));
+        }
+        for (source, m) in &written {
+            if let Err(e) = queue(c.records, c.run, source, m).await {
                 return try_again(e.message);
             }
         }
+        if app {
+            for person in &to {
+                let source = format!("{step}:app:{person}");
+                if let Err(e) =
+                    app_notice(c.records, c.run, &source, person, &said("app", person)).await
+                {
+                    return try_again(e.message);
+                }
+            }
+        }
     }
-    next(json!({ "to": to, "test": c.run.test }))
+    let ways: Vec<&str> = [(email, "email"), (slack, "slack"), (app, "app")]
+        .into_iter()
+        .filter_map(|(on, way)| on.then_some(way))
+        .collect();
+    next(json!({ "to": to, "test": c.run.test, "ways": ways }))
+}
+
+/// Writes one notice for the Employee portal, which shows it in the colleague's notices. The same step asked twice
+/// writes one.
+async fn app_notice(
+    records: &Records,
+    run: &Run,
+    source: &str,
+    person: &str,
+    m: &Message,
+) -> ApiResult<()> {
+    let org = &run.org_id;
+    if records
+        .find_by_source(org, "notices", source)
+        .await?
+        .is_some()
+    {
+        return Ok(());
+    }
+    let title = short(&m.subject, 300);
+    let mut values = Map::new();
+    for (key, value) in [
+        ("recipient", person),
+        ("title", title.as_str()),
+        ("text", m.body.as_str()),
+        ("workflow", run.name.as_str()),
+        ("run", run.id.as_str()),
+        ("person", run.person.as_str()),
+    ] {
+        if !value.is_empty() {
+            values.insert(key.into(), json!(value));
+        }
+    }
+    records
+        .create(
+            org,
+            "notices",
+            &values,
+            Some(source.to_owned()),
+            &actor(run),
+        )
+        .await?;
+    Ok(())
 }
 
 /// Why a message cannot go to its address.

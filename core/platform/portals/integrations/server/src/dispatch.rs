@@ -244,9 +244,40 @@ fn rich(to: &str, body: &str, values: &Map<String, Value>) -> Result<Option<Outb
     }))
 }
 
+/// A message to a channel of the chat workspace.
+fn slack_plan(channel: &str, title: &str, body: String, link: String) -> Plan {
+    Plan {
+        channel: "slack",
+        slot: "chat",
+        summary: if title.is_empty() {
+            crate::http::truncate(&body, 80)
+        } else {
+            title.to_owned()
+        },
+        recipient: channel.to_owned(),
+        outbound: Outbound::Message {
+            to: channel.to_owned(),
+            subject: title.to_owned(),
+            body,
+            template: None,
+            params: Vec::new(),
+            options: Box::new(Options {
+                link,
+                ..Options::default()
+            }),
+        },
+    }
+}
+
 /// Reads a request record. An error is shown on the delivery and copied back to the request.
 pub fn plan(portal: &str, module: &str, values: &Map<String, Value>) -> Result<Plan, String> {
     match (portal, module) {
+        ("workflows", "messages") if s(values, "channel") == "slack" => Ok(slack_plan(
+            &s(values, "recipient"),
+            &s(values, "subject"),
+            s(values, "body"),
+            String::new(),
+        )),
         ("communications" | "workflows" | "agents", "messages") => {
             let channel = match s(values, "channel").as_str() {
                 "email" => "email",
@@ -312,31 +343,12 @@ pub fn plan(portal: &str, module: &str, values: &Map<String, Value>) -> Result<P
                 },
             })
         }
-        ("communications" | "tech", "slack-messages") => {
-            let body = s(values, "text");
-            let channel = s(values, "channel");
-            Ok(Plan {
-                channel: "slack",
-                slot: "chat",
-                summary: if s(values, "title").is_empty() {
-                    crate::http::truncate(&body, 80)
-                } else {
-                    s(values, "title")
-                },
-                recipient: channel.clone(),
-                outbound: Outbound::Message {
-                    to: channel,
-                    subject: s(values, "title"),
-                    body,
-                    template: None,
-                    params: Vec::new(),
-                    options: Box::new(Options {
-                        link: s(values, "link"),
-                        ..Options::default()
-                    }),
-                },
-            })
-        }
+        ("communications" | "tech", "slack-messages") => Ok(slack_plan(
+            &s(values, "channel"),
+            &s(values, "title"),
+            s(values, "text"),
+            s(values, "link"),
+        )),
         ("communications", "otp-logs") => {
             let to = s(values, "identifier");
             if to.is_empty() {
@@ -963,6 +975,21 @@ mod tests {
                     ..Options::default()
                 }),
             }
+        );
+        let flow = plan(
+            "workflows",
+            "messages",
+            &v(json!({ "channel": "slack", "recipient": "#ops", "subject": "Deal won", "body": "Say thanks" })),
+        )
+        .unwrap();
+        assert_eq!(
+            (
+                flow.channel,
+                flow.slot,
+                flow.recipient.as_str(),
+                flow.summary.as_str()
+            ),
+            ("slack", "chat", "#ops", "Deal won")
         );
         let mail = plan(
             "communications",

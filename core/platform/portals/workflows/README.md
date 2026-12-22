@@ -91,7 +91,8 @@ Live push: `workflows.run` and `workflows.approval` on the organization's stream
 Out:
 
 - `workflows.runs.updated`: how a run ended (`name`, `status`, `workflow`, `trigger`, `person`, `error`, `steps`, `tokens`, `changes`, `seconds`). When the run is about a phone call it also has `call`: the call's id when a call started the run (`communications.calls.*`), else the `call` of the event that started it or of the run's inputs (an id or the carrier's reference). Communications shows it as a line in that call's timeline.
-- `workflows.messages.created`: `channel` (email, sms, whatsapp), `recipient`, `subject`, `body`, `template`, `status: "queued"`. Integrations sends it.
+- `workflows.messages.created`: `channel` (email, sms, whatsapp, slack), `recipient` (for Slack, the channel), `subject`, `body`, `template`, `status: "queued"`. Integrations sends it. "Tell the team" writes one per colleague by email and one to the Slack channel when it is set to.
+- `workflows.notices.created`: `recipient`, `title`, `text`, `link`. "Tell the team" with **In the app** switched on writes one per colleague; the Employee portal puts it into that person's notices (kind "From workflows", on the bell only).
 - `workflows.record-actions.created`: `portal`, `module`, `action` (create, update, delete, restore, get, find), `record`, `search`, `values`, `person`, `platformAdmin`, `run`. The portal named in it does it with that person's rights. `get` and `find` only read and are for the AI agent.
 
 In:

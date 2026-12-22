@@ -117,6 +117,39 @@ async fn colleagues_are_told_and_nobody_else() {
     w.h.drop().await;
 }
 
+#[tokio::test]
+async fn the_team_is_told_in_slack_and_in_the_app_too() {
+    let w = World::new().await;
+    let on = |extra: Value| {
+        let mut config = json!({ "to": [ASHA], "subject": "Hello", "message": "Look" });
+        config
+            .as_object_mut()
+            .unwrap()
+            .extend(extra.as_object().unwrap().clone());
+        single("notify", config)
+    };
+    let both = json!({ "email": false, "slack": true, "slackChannel": "#ops", "app": true });
+    let run = w.whole(&on(both), json!({})).await;
+    assert_eq!(
+        step(&run, "a")["output"]["ways"],
+        json!(["slack", "app"]),
+        "{run}"
+    );
+    let slack = w.sent("workflows.messages.created").await;
+    assert_eq!(slack.len(), 1, "no email, one Slack message");
+    assert_eq!(slack[0].data["values"]["channel"], "slack");
+    assert_eq!(slack[0].data["values"]["recipient"], "#ops");
+    let app = w.sent("workflows.notices.created").await;
+    assert_eq!(app.len(), 1);
+    assert_eq!(app[0].data["values"]["recipient"], ASHA);
+    assert_eq!(app[0].data["values"]["title"], "Hello");
+    let run = w.whole(&on(json!({ "slack": true })), json!({})).await;
+    says(&run, "Name the Slack channel");
+    let run = w.whole(&on(json!({ "email": false })), json!({})).await;
+    says(&run, "Choose where to tell them");
+    w.h.drop().await;
+}
+
 fn change(action: &str) -> Value {
     let record = if action == "update" { "lead-1" } else { "" };
     json!({ "portal": "crm", "module": "leads", "action": action, "record": record,

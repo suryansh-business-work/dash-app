@@ -108,8 +108,12 @@
       {"key":"expiresHours","type":"number","label":"Time to answer (hours)","min":1,"max":720,"help":"Empty: as in Settings."},
       {"key":"whenExpired","type":"select","label":"When the time is up","options":[{"value":"stop","label":"Fail the run"},{"value":"branch","label":"Leave by the \"expired\" exit"}],"default":"stop"}
     ]},
-    {"kind":"notify","group":"People","label":"Tell the team","description":"Emails colleagues. Nothing waits for it.","exits":["next"],"runs":true,"fields":[
+    {"kind":"notify","group":"People","label":"Tell the team","description":"Tells colleagues by email, in Slack or in the app. Nothing waits for it.","exits":["next"],"runs":true,"fields":[
       {"key":"to","type":"list","label":"Who","template":true,"help":"Email addresses of colleagues. Empty: the workflow's owner."},
+      {"key":"email","type":"boolean","label":"By email","default":true},
+      {"key":"slack","type":"boolean","label":"In Slack","default":false},
+      {"key":"slackChannel","type":"text","label":"Slack channel","help":"The channel's name or id. Needed for Slack."},
+      {"key":"app","type":"boolean","label":"In the app","default":false,"help":"Shows in the colleagues' notices of the Employee portal."},
       {"key":"subject","type":"value","label":"Subject","required":true,"template":true},
       {"key":"message","type":"longtext","label":"Message","required":true,"template":true}
     ]},
