@@ -338,21 +338,8 @@ pub async fn launch(
     who.must_manage()?;
     within(who, &input.place, &input.city)?;
     let mut filter = target(org, &input.place, &input.city)?;
-    let (subject, text) = (input.subject.trim(), input.text.trim());
-    let mut wrong = FieldErrors::new();
-    if subject.is_empty() || subject.chars().count() > 150 {
-        wrong.insert("subject".into(), "Use from 1 to 150 characters.".into());
-    }
-    if text.is_empty() || text.chars().count() > 4000 {
-        wrong.insert("text".into(), "Use from 1 to 4000 characters.".into());
-    }
-    if !wrong.is_empty() {
-        return Err(invalid(wrong));
-    }
-    if !records.events {
-        let m = "Emails cannot be sent from this server now.";
-        return Err(ApiError::new(StatusCode::SERVICE_UNAVAILABLE, m));
-    }
+    let (subject, text) = mails::words(&input.subject, &input.text)?;
+    mails::can_send(records)?;
     filter.insert("status", "waiting");
     let all = rows(records);
     let mut told: HashSet<String> = HashSet::new();

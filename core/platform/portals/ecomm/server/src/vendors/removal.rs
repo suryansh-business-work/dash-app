@@ -5,7 +5,7 @@
 use super::{OWNS, Rules, Vendor};
 use crate::in_tx;
 use crate::notices::Letter;
-use crate::own::{self, Find, every_shop, read, whole, write};
+use crate::own::{self, Find, every_shop, read, write};
 use crate::products;
 use crate::settings::Settings;
 use crate::util::{bad_field, clean, conflict, iso, new_id, now_ms};
@@ -211,14 +211,7 @@ pub async fn list(
     find: &Find,
     vendor: Option<&str>,
 ) -> ApiResult<Value> {
-    let mut filter = doc! { "orgId": org };
-    if let Some(st) = find.status(&STATUSES)? {
-        filter.insert("status", st);
-    }
-    if let Some(v) = vendor {
-        filter.insert("vendor", v);
-    }
-    find.words(&mut filter, &["title", "reason"]);
+    let filter = find.narrow(org, &STATUSES, vendor, &["title", "reason"])?;
     let (items, total): (Vec<Removal>, u64) = find
         .of(records, COLL, filter, doc! { "requestedAt": -1 })
         .await?;
@@ -232,22 +225,7 @@ pub async fn list(
         };
         out.push(r.json(&name_in(&all, &r.vendor), open));
     }
-    let counts = own::rows(
-        records,
-        COLL,
-        vec![
-            doc! { "$match": { "orgId": org } },
-            doc! { "$group": { "_id": "$status", "n": { "$sum": 1_i64 } } },
-        ],
-    )
-    .await?;
-    let mut by = serde_json::Map::new();
-    for st in STATUSES {
-        by.insert(st.into(), json!(0));
-    }
-    for r in &counts {
-        by.insert(r.get_str("_id").unwrap_or("").into(), json!(whole(r, "n")));
-    }
+    let by = own::status_counts(records, COLL, org, &STATUSES).await?;
     Ok(json!({ "items": out, "total": total, "counts": by }))
 }
 

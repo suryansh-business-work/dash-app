@@ -5,16 +5,15 @@
 use crate::mails::{self, Letter, paragraph};
 use crate::onboarding::say;
 use crate::people::Caller;
-use crate::routes::{invalid, one, str_of};
+use crate::routes::{one, str_of};
 use crate::waitlist::{links, typed};
 use mongodb::bson::{DateTime, Document, doc};
 use mongodb::options::IndexOptions;
 use mongodb::{Collection, IndexModel};
-use portal_engine::error::{ApiError, ApiResult};
+use portal_engine::error::ApiResult;
 use portal_engine::events::Envelope;
 use portal_engine::mcp::schemars;
 use portal_engine::records::Records;
-use portal_engine::values::FieldErrors;
 use serde::Deserialize;
 use serde_json::{Map, Value, json};
 use std::collections::{BTreeMap, HashSet};
@@ -124,28 +123,12 @@ pub struct Tell {
 /// many are left for another time.
 pub async fn tell(records: &Records, org: &str, who: &Caller, input: &Tell) -> ApiResult<Value> {
     who.must_manage()?;
-    let (subject, text) = (input.subject.trim(), input.text.trim());
-    let mut wrong = FieldErrors::new();
-    if subject.is_empty() || subject.chars().count() > 150 {
-        wrong.insert("subject".into(), "Use from 1 to 150 characters.".into());
-    }
-    if text.is_empty() || text.chars().count() > 4000 {
-        wrong.insert("text".into(), "Use from 1 to 4000 characters.".into());
-    }
-    if !wrong.is_empty() {
-        return Err(invalid(wrong));
-    }
+    let (subject, text) = mails::words(&input.subject, &input.text)?;
     let plan = match records.get(org, PLANS, input.plan.trim()).await? {
         Some(p) if p.deleted_at.is_none() => p,
         _ => return Err(one("plan", "Choose a plan of the list.")),
     };
-    if !records.events {
-        let m = "Emails cannot be sent from this server now.";
-        return Err(ApiError::new(
-            axum::http::StatusCode::SERVICE_UNAVAILABLE,
-            m,
-        ));
-    }
+    mails::can_send(records)?;
     let called = str_of(&plan.values, "name").to_owned();
     let mut sent = 0;
     let mut letters = Vec::new();

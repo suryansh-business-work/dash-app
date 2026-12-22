@@ -6,7 +6,7 @@
 use super::Vendor;
 use crate::in_tx;
 use crate::orders::Address;
-use crate::own::{self, Find, read, whole, write};
+use crate::own::{self, Find, read, write};
 use crate::postcodes::plain;
 use crate::products;
 use crate::util::{bad_field, clean, conflict, iso, new_id, now_ms};
@@ -154,11 +154,12 @@ pub async fn list(records: &Records, org: &str, vendor: &str) -> ApiResult<Value
 
 /// Every place waiting for staff, or of one status.
 pub async fn queue(records: &Records, org: &str, find: &Find) -> ApiResult<Value> {
-    let mut filter = doc! { "orgId": org };
-    if let Some(st) = find.status(&STATUSES)? {
-        filter.insert("status", st);
-    }
-    find.words(&mut filter, &["name", "address.city", "address.postalCode"]);
+    let filter = find.narrow(
+        org,
+        &STATUSES,
+        None,
+        &["name", "address.city", "address.postalCode"],
+    )?;
     let (items, total): (Vec<Place>, u64) = find
         .of(records, COLL, filter, doc! { "createdAt": 1 })
         .await?;
@@ -180,22 +181,7 @@ pub async fn queue(records: &Records, org: &str, find: &Find) -> ApiResult<Value
             j
         })
         .collect();
-    let counts = own::rows(
-        records,
-        COLL,
-        vec![
-            doc! { "$match": { "orgId": org } },
-            doc! { "$group": { "_id": "$status", "n": { "$sum": 1_i64 } } },
-        ],
-    )
-    .await?;
-    let mut by = serde_json::Map::new();
-    for st in STATUSES {
-        by.insert(st.into(), json!(0));
-    }
-    for r in &counts {
-        by.insert(r.get_str("_id").unwrap_or("").into(), json!(whole(r, "n")));
-    }
+    let by = own::status_counts(records, COLL, org, &STATUSES).await?;
     Ok(json!({ "items": items, "total": total, "counts": by }))
 }
 

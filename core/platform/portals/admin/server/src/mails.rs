@@ -3,11 +3,13 @@
 //! They are marked secret, so no other portal and no log gets their text.
 
 use crate::onboarding::say;
-use portal_engine::error::ApiResult;
+use crate::routes::invalid;
+use portal_engine::error::{ApiError, ApiResult};
 use portal_engine::events::Envelope;
 use portal_engine::mail::escape;
 use portal_engine::records::Records;
 use portal_engine::seal::token;
+use portal_engine::values::FieldErrors;
 use serde_json::{Value, json};
 
 const ASKED: &str = "admin.mails.created";
@@ -25,6 +27,35 @@ pub struct Letter<'a> {
 pub fn paragraph(text: &str) -> String {
     let lines = escape(text.trim()).replace('\n', "<br>");
     format!("<p style=\"margin:0 0 12px\">{lines}</p>")
+}
+
+/// The subject and the text of a letter to many, trimmed; one of the wrong length is refused.
+pub fn words<'a>(subject: &'a str, text: &'a str) -> ApiResult<(&'a str, &'a str)> {
+    let (subject, text) = (subject.trim(), text.trim());
+    let mut wrong = FieldErrors::new();
+    if subject.is_empty() || subject.chars().count() > 150 {
+        wrong.insert("subject".into(), "Use from 1 to 150 characters.".into());
+    }
+    if text.is_empty() || text.chars().count() > 4000 {
+        wrong.insert("text".into(), "Use from 1 to 4000 characters.".into());
+    }
+    if wrong.is_empty() {
+        Ok((subject, text))
+    } else {
+        Err(invalid(wrong))
+    }
+}
+
+/// Refused when this server sends no emails now.
+pub fn can_send(records: &Records) -> ApiResult<()> {
+    if records.events {
+        return Ok(());
+    }
+    let m = "Emails cannot be sent from this server now.";
+    Err(ApiError::new(
+        axum::http::StatusCode::SERVICE_UNAVAILABLE,
+        m,
+    ))
 }
 
 /// An id for a letter, to find it again when its result comes.

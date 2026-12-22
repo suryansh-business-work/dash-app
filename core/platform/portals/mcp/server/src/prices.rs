@@ -6,7 +6,7 @@ use axum::extract::{Path, State};
 use axum::http::HeaderMap;
 use axum::routing::get;
 use axum::{Json, Router};
-use mongodb::bson::{DateTime, doc};
+use mongodb::bson::doc;
 use portal_engine::error::{ApiError, ApiResult};
 use portal_engine::http::{AppState, limited};
 use portal_engine::records::Records;
@@ -115,21 +115,8 @@ async fn save(
     }
     check(&body)?;
     let records = &state.records;
-    // Two people saving at once: the first one's version counts. The very first save makes the row; a second one at
-    // the same moment finds its id taken.
-    let saved = coll(&records.db, PRICES)
-        .update_one(
-            doc! { "_id": &org, "version": body.version },
-            doc! { "$set": { "input": body.input, "output": body.output, "currency": &body.currency,
-            "version": body.version.saturating_add(1), "by": &user.email, "at": DateTime::now() } },
-        )
-        .upsert(body.version == 0)
-        .await;
-    let taken = match saved {
-        Ok(r) => r.matched_count == 0 && r.upserted_id.is_none(),
-        Err(e) if e.to_string().contains("E11000") => true,
-        Err(e) => return Err(e.into()),
-    };
+    let fields = doc! { "input": body.input, "output": body.output, "currency": &body.currency };
+    let taken = store::save_first(records, PRICES, &org, body.version, &user.email, fields).await?;
     let (now, shown) = kept(records, &org).await?;
     if taken {
         return Err(ApiError::conflict(shown));

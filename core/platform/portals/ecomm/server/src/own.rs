@@ -52,6 +52,26 @@ impl Find {
         }
     }
 
+    /// What a list asks of one organization: the status asked for (one of `known`), the seller when the list is of
+    /// one, and what `q` finds in one of `fields`.
+    pub fn narrow(
+        &self,
+        org: &str,
+        known: &[&str],
+        vendor: Option<&str>,
+        fields: &[&str],
+    ) -> ApiResult<Document> {
+        let mut filter = doc! { "orgId": org };
+        if let Some(st) = self.status(known)? {
+            filter.insert("status", st);
+        }
+        if let Some(v) = vendor {
+            filter.insert("vendor", v);
+        }
+        self.words(&mut filter, fields);
+        Ok(filter)
+    }
+
     /// The documents of this page and how many there are.
     pub async fn of<T: DeserializeOwned>(
         &self,
@@ -121,6 +141,35 @@ pub async fn rows(
         .await?
         .try_collect()
         .await?)
+}
+
+/// How many documents of the organization have each of the `known` statuses (0 when none), by status.
+pub async fn status_counts(
+    records: &Records,
+    coll: &str,
+    org: &str,
+    known: &[&str],
+) -> ApiResult<serde_json::Map<String, serde_json::Value>> {
+    let counts = rows(
+        records,
+        coll,
+        vec![
+            doc! { "$match": { "orgId": org } },
+            doc! { "$group": { "_id": "$status", "n": { "$sum": 1_i64 } } },
+        ],
+    )
+    .await?;
+    let mut by = serde_json::Map::new();
+    for st in known {
+        by.insert((*st).into(), serde_json::json!(0));
+    }
+    for r in &counts {
+        by.insert(
+            r.get_str("_id").unwrap_or("").into(),
+            serde_json::json!(whole(r, "n")),
+        );
+    }
+    Ok(by)
 }
 
 /// A whole number of a row, 0 when absent.

@@ -5,7 +5,7 @@
 use super::{OWNS, Vendor, basis, places};
 use crate::in_tx;
 use crate::notices::Letter;
-use crate::own::{self, Find, whole};
+use crate::own::{self, Find};
 use crate::products::{self, Input};
 use crate::settings::Settings;
 use crate::util::{bad_field, clean, conflict, iso, new_id, s};
@@ -217,14 +217,7 @@ pub async fn list(
     find: &Find,
     vendor: Option<&str>,
 ) -> ApiResult<Value> {
-    let mut filter = doc! { "orgId": org };
-    if let Some(st) = find.status(&STATUSES)? {
-        filter.insert("status", st);
-    }
-    if let Some(v) = vendor {
-        filter.insert("vendor", v);
-    }
-    find.words(&mut filter, &["title"]);
+    let filter = find.narrow(org, &STATUSES, vendor, &["title"])?;
     let sort = if vendor.is_some() {
         doc! { "createdAt": -1 }
     } else {
@@ -232,22 +225,7 @@ pub async fn list(
     };
     let (items, total): (Vec<Document>, u64) = find.of(records, COLL, filter, sort).await?;
     let names = names(records, org).await?;
-    let counts = own::rows(
-        records,
-        COLL,
-        vec![
-            doc! { "$match": { "orgId": org } },
-            doc! { "$group": { "_id": "$status", "n": { "$sum": 1_i64 } } },
-        ],
-    )
-    .await?;
-    let mut by = Map::new();
-    for st in STATUSES {
-        by.insert(st.into(), json!(0));
-    }
-    for r in &counts {
-        by.insert(text(r, "_id").into(), json!(whole(r, "n")));
-    }
+    let by = own::status_counts(records, COLL, org, &STATUSES).await?;
     Ok(
         json!({ "items": items.iter().map(|d| row(d, &names)).collect::<Vec<_>>(), "total": total, "counts": by }),
     )
