@@ -866,6 +866,10 @@ async fn the_tools_do_what_the_pages_do() {
         ("get_person_preferences", json!({ "email": "a@acme.com" })),
         ("get_preference_summary", json!({ "channel": "whatsapp" })),
         ("get_call_statistics", json!({})),
+        (
+            "test_call_routing",
+            json!({ "to": "+919876500001", "from": "+919000011111" }),
+        ),
         ("get_slack_summary", json!({})),
         ("get_message_delivery", json!({ "message_id": failed })),
         (

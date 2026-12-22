@@ -313,11 +313,13 @@ describe('Slack, sign-in code and call logs', () => {
     const call = record({ contact: 'Ravi', phone: '+9198', direction: 'outbound', provider: 'exotel', status: 'completed', recordingUrl: 'https://files.acme.com/c1.mp3', transcript: 'Agent: Hello\nRavi: Hi, my order?\nit is late', durationSeconds: 65, cost: 2, costCurrency: 'inr' }, { id: 'c1' });
     mockApi({
       [`GET ${API}/logs/calls`]: logs([call], { completed: 1 }), [`GET ${M}/calls/c1`]: call,
-      [`GET ${M}/call-events`]: page([record({ message: 'AI answered', level: 'info', totalMs: 900 }, { id: 'e1' }), record({ message: 'Line dropped', level: 'error' }, { id: 'e2' })]),
+      [`GET ${M}/call-events`]: page([record({ message: 'AI answered', level: 'info', totalMs: 900 }, { id: 'e1' }), record({ message: 'Line dropped', level: 'error' }, { id: 'e2' }), record({ message: 'Workflow “Follow up” finished (2 steps)', level: 'info', kind: 'workflow' }, { id: 'e3' })]),
     });
     show(<Calls title="All calls" />);
     await userEvent.click(await screen.findByText('Ravi'));
     const panel = await screen.findByRole('dialog');
+    expect(await within(panel).findByText('Workflow “Follow up” finished (2 steps)')).toBeInTheDocument();
+    expect(within(panel).getAllByText(/Workflow step/)).toHaveLength(1);
     expect(within(panel).getByLabelText('Recording')).toHaveAttribute('src', 'https://files.acme.com/c1.mp3');
     expect(within(panel).getByText(/Lasted 1m 05s · Cost/)).toBeInTheDocument();
     expect(await within(panel).findByText('AI answered')).toBeInTheDocument();

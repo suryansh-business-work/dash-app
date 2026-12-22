@@ -21,6 +21,9 @@ mod desk;
 #[cfg(test)]
 mod desk_tests;
 mod envelope;
+mod inbound;
+#[cfg(test)]
+mod inbound_tests;
 mod library;
 mod logs;
 mod mailboxes;
@@ -52,6 +55,7 @@ mod whatsapp;
 mod whatsapp_routes;
 #[cfg(test)]
 mod whatsapp_tests;
+mod workflow;
 
 use portal_engine::error::ApiResult;
 use portal_engine::events::Envelope;
@@ -187,6 +191,10 @@ impl Extension for Communications {
         Box::pin(async move {
             let done = if ev.kind.starts_with("integrations.deliveries.") {
                 call_event(records, ev).await
+            } else if ev.kind == inbound::EVENT {
+                inbound::heard(records, ev).await
+            } else if ev.kind == workflow::EVENT {
+                workflow::heard(records, ev).await
             } else if OWN_MESSAGES.contains(&ev.kind.as_str()) && ev.source == "communications" {
                 secrets::heard(records, ev).await
             } else if whatsapp::EVENTS.contains(&ev.kind.as_str()) {

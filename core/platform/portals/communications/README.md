@@ -33,6 +33,7 @@ with status `queued`, Integrations sends it through the organization's connectio
 | OTP | OTP analytics | custom (`otp-analytics`) | Asked for, verified, failed and expired per day over up to 31 days, and by channel. |
 | OTP | Code rules | custom (`code-rules`) | Digits, minutes, wait, wrong codes, resends, codes per person an hour and the WhatsApp template; owners and admins change them, here or beside the log. |
 | Calls | Calls dashboard | custom (`calls-dashboard`) | Each carrier's calls, answer rate, talk time and cost; the AI agent's latency (average and 95th percentile). |
+| Calls | Numbers, Call routing | module (`call-numbers`, `call-routes`) | The organization's phone numbers with what each is for, and the rules for who takes an incoming call: the first agent of a list, the agent who last spoke to the caller, or each agent in turn, with a fallback. A rule for one number comes before one for every number. |
 | Calls | All calls, Event log | custom (`calls`, `call-events`) | Calls in and out, by direction, carrier and number, with recording, searchable transcript and what happened step by step; a running call updates by itself. Placed calls are created by a reaction to Integrations' call deliveries, and each change of a call writes an event. |
 
 Every log page has tabs with counts, a time window, search, saved views, a column chooser and export. Owners and admins can
@@ -267,7 +268,7 @@ unsubscribe of mail apps (opened in a browser, it shows the page instead).
 
 Reads: `search_message_log`, `get_message_delivery`, `get_messaging_dashboard`, `get_email_deliverability`,
 `get_email_template_usage`, `preview_email`, `get_sending_rules`, `list_starter_templates`, `get_person_preferences`,
-`get_preference_summary`, `get_otp_analytics`, `get_call_statistics`, `get_slack_summary`, `get_slack_workspace`,
+`get_preference_summary`, `get_otp_analytics`, `get_call_statistics`, `test_call_routing`, `get_slack_summary`, `get_slack_workspace`,
 `read_slack_channel`, `check_message`, `list_whatsapp_accounts`, `list_whatsapp_scenarios`, `preview_whatsapp_scenario`, `list_inboxes`,
 `list_provider_templates`, `get_code_rules`, `get_notice_rules`, `preview_notice`, `list_campaigns`, `get_campaign`, `check_campaign`.
 
@@ -290,3 +291,9 @@ One file per custom page with a `*.test.tsx` next to it; `schemas.ts` holds the 
 server uses), `api.ts` and `deskApi.ts` the calls, `LogTable.tsx` the table every log page shares, and
 `MessageFields.tsx` the fields of a message that New message and Campaigns share. Run the tests with `npx vitest run --root portals/communications/web` from
 `core/platform`.
+
+## Incoming calls and workflow lines
+
+No telephony runs in this portal. Integrations reports a ringing call as `integrations.inbound-calls.created` (`from`, `to`, `reference`, `provider`, optional `contact`); the portal writes the call once for each reference (direction inbound, status ringing), picks the agent from the routing rules (`inbound.rs`) and leaves a line in the call's timeline. The carrier hook that raises that event is Integrations' part.
+
+When a Workflows run ends (`workflows.runs.updated`) and names its call in `call` (the call's id, Integrations' id or the carrier reference), its outcome is added to that call's timeline as a `workflow` line (`workflow.rs`), once for each run and outcome. A workflow can also write a `call-events` line itself with a record action.
