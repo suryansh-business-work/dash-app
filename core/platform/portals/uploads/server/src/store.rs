@@ -79,6 +79,12 @@ pub async fn ensure_indexes(db: &Database) -> Result<(), mongodb::error::Error> 
             index(doc! { "org": 1, "status": 1 }),
         ])
         .await?;
+    coll(db, crate::organizer::RUNS)
+        .create_index(index(doc! { "org": 1, "startedAt": -1 }))
+        .await?;
+    coll(db, crate::organizer::MOVES)
+        .create_index(index(doc! { "org": 1, "run": 1, "status": 1 }))
+        .await?;
     coll(db, crate::share::LINKS)
         .create_index(index(doc! { "org": 1, "createdAt": -1 }))
         .await?;

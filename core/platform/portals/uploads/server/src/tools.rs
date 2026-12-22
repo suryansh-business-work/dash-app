@@ -6,6 +6,7 @@ use crate::folders::{self, Tree};
 use crate::import::Importer;
 use crate::library::{self, Bulk, Change, Query as Find};
 use crate::model::Viewer;
+use crate::organizer::{self, Start};
 use crate::rules::{self, PresetInput};
 use crate::share::{self, LinkInput};
 use crate::upload::{self, NewUpload};
@@ -31,6 +32,31 @@ fn who(call: &ToolCall) -> Viewer {
 #[derive(Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 struct None {}
+
+#[derive(Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+struct PlanArgs {
+    /// kind, month, kind-month or person.
+    rule: String,
+    /// unfiled (default) or all.
+    scope: Option<String>,
+}
+
+#[derive(Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+struct RunId {
+    run: String,
+}
+
+#[derive(Deserialize, JsonSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct RunArgs {
+    run: String,
+    page: Option<i64>,
+    page_size: Option<i64>,
+    /// pending, done, in-place, failed or rolled-back.
+    status: Option<String>,
+}
 
 #[derive(Default, Deserialize, JsonSchema)]
 #[serde(rename_all = "camelCase", deny_unknown_fields, default)]
@@ -339,6 +365,27 @@ fn reads() -> Vec<McpTool> {
             },
         ),
         McpTool::read(
+            "list_organizer_runs",
+            "The runs of the media organizer (previews and applied runs) with how many files each moved, left or failed, and the ways to organize.",
+            |call, _: None| async move { organizer::list(&call.state.records, &call.org).await },
+        ),
+        McpTool::read(
+            "get_organizer_run",
+            "One media organizer run with a page of its files: where each was, where it goes, and how it went.",
+            |call, a: RunArgs| async move {
+                let (page, size) = (a.page.unwrap_or(1), a.page_size.unwrap_or(25));
+                organizer::detail(
+                    &call.state.records,
+                    &call.org,
+                    &a.run,
+                    page,
+                    size,
+                    a.status.as_deref(),
+                )
+                .await
+            },
+        ),
+        McpTool::read(
             "list_upload_links",
             "The links people outside use to send files, with how many arrived. The full address of a link is shown only when it is made.",
             |call, _: None| async move {
@@ -418,6 +465,30 @@ fn file_writes(importer: Importer) -> Vec<McpTool> {
 
 fn other_writes() -> Vec<McpTool> {
     vec![
+        McpTool::write(
+            "organize_files",
+            "Plans how the library's loose files would be filed into folders (rule: kind, month, kind-month or person; scope: unfiled or all). It only plans and moves nothing: read the run, then apply it with apply_organizer_run.",
+            |call: ToolCall, a: PlanArgs| async move {
+                let start = Start { rule: a.rule, scope: a.scope, dry_run: true };
+                organizer::start(&call.state.records, &call.org, &start, &who(&call)).await
+            },
+        ),
+        McpTool::write(
+            "apply_organizer_run",
+            "Moves the files a preview planned into their folders. Files that were moved since are left alone.",
+            |call: ToolCall, a: RunId| async move {
+                organizer::apply(&call.state.records, &call.org, &a.run, &who(&call)).await
+            },
+        )
+        .confirmed(),
+        McpTool::write(
+            "rollback_organizer_run",
+            "Puts every file an applied run moved back in the folder it came from and removes the folders the run made when they are empty.",
+            |call: ToolCall, a: RunId| async move {
+                organizer::rollback(&call.state.records, &call.org, &a.run, &who(&call)).await
+            },
+        )
+        .confirmed(),
         McpTool::write(
             "create_folder",
             "Makes a folder in the library.",

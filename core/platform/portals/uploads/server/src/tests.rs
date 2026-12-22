@@ -2263,3 +2263,307 @@ async fn the_tools_do_what_the_pages_do() {
     drop(mcp);
     w.h.drop().await;
 }
+
+// Media organizer
+
+#[tokio::test]
+async fn the_organizer_plans_files_them_and_takes_it_back() {
+    let w = world().await;
+    let (s, v) = w
+        .call(
+            &w.owner,
+            Method::POST,
+            "/organizer",
+            Some(json!({ "rule": "kind" })),
+        )
+        .await;
+    assert_eq!(
+        (s, problem(&v).as_str()),
+        (StatusCode::BAD_REQUEST, "There are no files to organize.")
+    );
+    let note = w.text(&w.max, "note.txt", "a", json!({})).await;
+    let pic = w
+        .send(&w.mia, "pic.png", &png(40, 30, 200), json!({}))
+        .await
+        .1["id"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    let (kept, _) = (w.text(&w.max, "kept.txt", "k", json!({})).await, ());
+
+    // Only owners and admins.
+    for (m, p) in [(Method::GET, "/organizer"), (Method::GET, "/organizer/x")] {
+        let (s, _) = w.call(&w.max, m, p, None).await;
+        assert_eq!(s, StatusCode::FORBIDDEN);
+    }
+    let (s, _) = w
+        .post(&w.max, "/organizer", json!({ "rule": "kind" }))
+        .await;
+    assert_eq!(s, StatusCode::FORBIDDEN);
+    for (body, want) in [
+        (
+            json!({ "rule": "weather" }),
+            "rule: Choose one of the ways to organize.",
+        ),
+        (
+            json!({ "rule": "kind", "scope": "some" }),
+            "scope: Choose unfiled files or all files.",
+        ),
+    ] {
+        let (s, v) = w.post(&w.owner, "/organizer", body).await;
+        assert_eq!(
+            (s, problem(&v).as_str()),
+            (StatusCode::UNPROCESSABLE_ENTITY, want)
+        );
+    }
+
+    // A preview moves nothing.
+    let plan = w
+        .ok(
+            &w.owner,
+            Method::POST,
+            "/organizer",
+            json!({ "rule": "kind" }),
+        )
+        .await;
+    assert_eq!(
+        (&plan["status"], &plan["dryRun"], &plan["counts"]["pending"]),
+        (&json!("planned"), &json!(true), &json!(3))
+    );
+    let run = plan["id"].as_str().unwrap().to_owned();
+    let mut to: Vec<&str> = plan["files"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|f| f["to"].as_str().unwrap())
+        .collect();
+    to.sort_unstable();
+    assert_eq!(to, ["Documents", "Documents", "Images"]);
+    assert_eq!(
+        w.get(&w.owner, &format!("/files/{note}")).await["folder"],
+        Value::Null
+    );
+    let (s, v) = w
+        .call(
+            &w.owner,
+            Method::POST,
+            &format!("/organizer/{run}/rollback"),
+            Some(json!({})),
+        )
+        .await;
+    assert_eq!(
+        (s, problem(&v).as_str()),
+        (
+            StatusCode::CONFLICT,
+            "Only a run that was applied can be rolled back."
+        )
+    );
+
+    // One file is moved by hand after the preview: it is left alone.
+    let hand = w
+        .ok(&w.max, Method::POST, "/folders", json!({ "name": "Mine" }))
+        .await["id"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    w.ok(
+        &w.max,
+        Method::PUT,
+        &format!("/files/{kept}"),
+        json!({ "folder": hand }),
+    )
+    .await;
+    let done = w
+        .ok(
+            &w.owner,
+            Method::POST,
+            &format!("/organizer/{run}/apply"),
+            json!({}),
+        )
+        .await;
+    assert_eq!(
+        (
+            &done["status"],
+            &done["counts"]["done"],
+            &done["counts"]["failed"]
+        ),
+        (&json!("applied"), &json!(2), &json!(1))
+    );
+    let failed = w
+        .get(
+            &w.owner,
+            &format!("/organizer/{run}?status=failed&pageSize=10"),
+        )
+        .await;
+    assert_eq!(failed["total"], 1);
+    assert_eq!(
+        failed["files"][0]["error"],
+        "The file was moved since the preview."
+    );
+    let tree = w.get(&w.owner, "/folders").await;
+    let made: Vec<&str> = tree["items"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|f| f["name"].as_str().unwrap())
+        .collect();
+    assert!(
+        made.contains(&"Documents") && made.contains(&"Images") && made.contains(&"Mine"),
+        "{made:?}"
+    );
+    assert_ne!(
+        w.get(&w.owner, &format!("/files/{pic}")).await["folder"],
+        Value::Null
+    );
+    assert_eq!(
+        w.get(&w.owner, &format!("/files/{kept}")).await["folder"],
+        json!(hand)
+    );
+    let (s, v) = w
+        .call(
+            &w.owner,
+            Method::POST,
+            &format!("/organizer/{run}/apply"),
+            Some(json!({})),
+        )
+        .await;
+    assert_eq!(
+        (s, problem(&v).as_str()),
+        (StatusCode::CONFLICT, "This run was already applied.")
+    );
+
+    // Another organization sees nothing of it.
+    let (s, _) =
+        w.h.call(
+            Method::GET,
+            &format!("/api/o/globex/library/organizer/{run}"),
+            None,
+            Some(&sso("gus@globex.com", false)),
+        )
+        .await;
+    assert_eq!(s, StatusCode::NOT_FOUND);
+    let listed = w.get(&w.owner, "/organizer").await;
+    assert_eq!(listed["items"][0]["id"], json!(run));
+    assert_eq!(listed["items"][0]["counts"]["done"], 2);
+    assert_eq!(listed["rules"].as_array().unwrap().len(), 4);
+
+    // Back to where they were; the folders it made go.
+    let back = w
+        .ok(
+            &w.owner,
+            Method::POST,
+            &format!("/organizer/{run}/rollback"),
+            json!({}),
+        )
+        .await;
+    assert_eq!(
+        (&back["status"], &back["counts"]["rolledBack"]),
+        (&json!("rolled-back"), &json!(2))
+    );
+    assert_eq!(
+        w.get(&w.owner, &format!("/files/{note}")).await["folder"],
+        Value::Null
+    );
+    let left: Vec<String> = w.get(&w.owner, "/folders").await["items"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|f| f["name"].as_str().unwrap().to_owned())
+        .collect();
+    assert_eq!(left, ["Mine"]);
+    assert!(actions(&w.get(&w.owner, &format!("/files/{note}")).await).contains(&"moved"));
+
+    // Again by month and by person, applied at once, only for files in no folder.
+    let month = w
+        .ok(
+            &w.owner,
+            Method::POST,
+            "/organizer",
+            json!({ "rule": "kind-month", "dryRun": false }),
+        )
+        .await;
+    assert_eq!(month["counts"]["done"], 2);
+    assert!(month["files"][0]["to"].as_str().unwrap().contains(" / 20"));
+    let person = w
+        .ok(
+            &w.owner,
+            Method::POST,
+            "/organizer",
+            json!({ "rule": "person", "scope": "all", "dryRun": false }),
+        )
+        .await;
+    assert_eq!(person["counts"]["done"], 3, "{person}");
+    let again = w
+        .post(
+            &w.owner,
+            "/organizer",
+            json!({ "rule": "person", "scope": "all" }),
+        )
+        .await;
+    assert_eq!(
+        (again.0, problem(&again.1).as_str()),
+        (
+            StatusCode::BAD_REQUEST,
+            "Every file is already where this rule puts it."
+        )
+    );
+    w.h.drop().await;
+}
+
+#[tokio::test]
+async fn the_organizer_has_tools() {
+    let w = world().await;
+    w.text(&w.max, "a.txt", "a", json!({})).await;
+    let mut mcp = w.h.mcp().await;
+    let mut call = async |name: &str, more: Value| {
+        let mut args = json!({ "org": ORG });
+        for (k, v) in more.as_object().unwrap() {
+            args[k] = v.clone();
+        }
+        mcp.call(name, args).await
+    };
+    let why = "asked by the owner";
+    let plan = call("organize_files", json!({ "rule": "month", "reason": why }))
+        .await
+        .unwrap();
+    assert_eq!(plan["status"], "planned");
+    let run = plan["id"].clone();
+    assert_eq!(
+        call("list_organizer_runs", json!({})).await.unwrap()["items"][0]["id"],
+        run
+    );
+    assert_eq!(
+        call("get_organizer_run", json!({ "run": run }))
+            .await
+            .unwrap()["files"][0]["name"],
+        "a.txt"
+    );
+    assert!(
+        call("apply_organizer_run", json!({ "run": run, "reason": why }))
+            .await
+            .is_err(),
+        "must be confirmed"
+    );
+    let sure = |more: Value| {
+        let mut v = json!({ "reason": why, "confirm": true });
+        for (k, x) in more.as_object().unwrap() {
+            v[k] = x.clone();
+        }
+        v
+    };
+    let done = call("apply_organizer_run", sure(json!({ "run": run })))
+        .await
+        .unwrap();
+    assert_eq!(done["counts"]["done"], 1);
+    let back = call("rollback_organizer_run", sure(json!({ "run": run })))
+        .await
+        .unwrap();
+    assert_eq!(back["status"], "rolled-back");
+    assert!(
+        call("get_organizer_run", json!({ "run": "none" }))
+            .await
+            .is_err()
+    );
+    drop(mcp);
+    w.h.drop().await;
+}
