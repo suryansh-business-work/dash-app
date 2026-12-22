@@ -105,7 +105,7 @@ describe('lead page helpers', () => {
     expect(networkOf('Shop', 'https://blue.in')).toBeNull();
     expect(mapQuery({ name: 'Blue', area: 'Baner', city: 'Pune', mapLink: '' })).toBe('Blue, Baner, Pune');
     expect(firstWith(view().contacts, 'phone')?.name).toBe('Asha');
-    expect(leadTabs(view()).map((t) => t.value)).toEqual(['overview', 'quality', 'contacts', 'social', 'services', 'custom-fields', 'media', 'reminders', 'manual-logs', 'campaigns', 'communications', 'chats', 'survey', 'external-surveys', 'website']);
+    expect(leadTabs(view()).map((t) => t.value)).toEqual(['overview', 'quality', 'contacts', 'social', 'services', 'custom-fields', 'media', 'reminders', 'manual-logs', 'campaigns', 'communications', 'whatsapp', 'chats', 'survey', 'external-surveys', 'website']);
     // A business that does not use services has no empty tab for them.
     const noServices = { ...usualGroups, services: { every: false, leadTypes: [] } };
     expect(leadTabs(view({ groups: noServices }, { profile: '{}' })).map((t) => t.value)).not.toContain('services');
@@ -195,6 +195,14 @@ describe('lead page', () => {
     mockApi({ [`GET ${CRM}/leads/l1/view`]: { status: 404, body: { error: 'Lead not found.' } }, [`GET ${CRM}/calls/active`]: { call: null } });
     open();
     expect(await screen.findByText('Lead not found.')).toBeInTheDocument();
+  });
+});
+
+describe('whatsapp tab', () => {
+  it('opens the chat of the lead', async () => {
+    base({ [`GET ${CRM}/leads/l1/whatsapp`]: { numbers: [], messages: [], doNotContact: false, templates: [] } });
+    open('whatsapp');
+    expect(await screen.findByText(/No messages yet/)).toBeInTheDocument();
   });
 });
 

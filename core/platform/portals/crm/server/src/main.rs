@@ -142,6 +142,8 @@ impl Extension for Crm {
             leads::inbound::FORM_EVENTS.to_owned(),
             leads::chats::EVENT.to_owned(),
             leads::joined::EVENT.to_owned(),
+            leads::whatsapp::EVENT.to_owned(),
+            leads::whatsapp::TEMPLATE_EVENTS.to_owned(),
         ]
     }
 
@@ -156,6 +158,7 @@ impl Extension for Crm {
             leads::comms::on_event(records, ev).await?;
             leads::chats::on_event(records, ev).await?;
             leads::joined::on_event(records, ev).await?;
+            leads::whatsapp::on_event(records, ev).await?;
             leads::inbound::on_event(records, ev).await
         })
     }

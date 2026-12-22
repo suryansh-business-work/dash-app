@@ -29,6 +29,15 @@ pub struct LogId {
 
 #[derive(Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
+pub struct RecordingArgs {
+    /// The call log's id.
+    pub id: String,
+    /// Where the recording can be heard: a full https address.
+    pub url: String,
+}
+
+#[derive(Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
 pub struct TranscriptArgs {
     /// The call log's id.
     pub id: String,
@@ -195,6 +204,11 @@ pub fn tools() -> Vec<McpTool> {
             "crm_request_transcript",
             "Asks for a call's transcript.",
             |call: ToolCall, a: LogId| async move { comms::request_transcript(&call.state.records, &call.org, &a.id).await },
+        ),
+        McpTool::write(
+            "crm_set_call_recording",
+            "Saves where a call's recording can be heard (an https address), so its transcript can be asked for with crm_request_transcript.",
+            |call: ToolCall, a: RecordingArgs| async move { comms::set_recording(&call.state.records, &call.org, &a.id, &a.url).await },
         ),
         McpTool::write(
             "crm_save_call_transcript",

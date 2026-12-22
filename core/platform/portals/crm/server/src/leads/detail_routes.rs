@@ -41,6 +41,7 @@ pub fn router() -> Router<AppState> {
             "/o/{org}/crm/comms/{log}/transcript",
             post(transcript).put(save_transcript),
         )
+        .route("/o/{org}/crm/comms/{log}/recording", put(set_recording))
         .route("/o/{org}/crm/comms/{log}/summary", post(summary))
         .route("/o/{org}/crm/calls", post(start_call))
         .route("/o/{org}/crm/calls/setup", get(call_setup))
@@ -196,6 +197,24 @@ async fn transcript(
 struct TranscriptBody {
     transcript: String,
     segments: Vec<comms::Segment>,
+}
+
+#[derive(Deserialize, Default)]
+#[serde(default)]
+struct RecordingBody {
+    url: String,
+}
+
+async fn set_recording(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Path((org, log)): Path<(String, String)>,
+    Json(b): Json<RecordingBody>,
+) -> Res {
+    author(&state, &headers, &org).await?;
+    Ok(Json(
+        comms::set_recording(&state.records, &org, &log, &b.url).await?,
+    ))
 }
 
 async fn save_transcript(

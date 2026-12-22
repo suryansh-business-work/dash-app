@@ -23,7 +23,7 @@ export type LeadView = {
   emailStatuses: Record<string, { status: EmailStatus }>;
   history: HistoryEntry[];
   variables: Record<string, string>;
-  counts: { contacts: number; social: number; services: number; notes: number; communications: number; media?: number; chats?: number; surveys?: number; formResponses?: number; websitePages?: number };
+  counts: { contacts: number; social: number; services: number; notes: number; communications: number; whatsapp?: number; media?: number; chats?: number; surveys?: number; formResponses?: number; websitePages?: number };
 };
 
 export type CampaignEvent = { id: string; event: 'queued' | 'sent' | 'delivered' | 'opened' | 'clicked' | 'failed'; status: string; channel: string | null; recipient: string | null; subject: string | null; error: string | null; at: string;
@@ -168,6 +168,8 @@ export const listComms = (org: string, query: string, signal?: AbortSignal) => r
 export const requestTranscript = (org: string, log: string) => request<CommLog>(`${commsPath(org)}/${enc(log)}/transcript`, { method: 'POST', body: {} });
 export const saveTranscript = (org: string, log: string, transcript: string) =>
   request<CommLog>(`${commsPath(org)}/${enc(log)}/transcript`, { method: 'PUT', body: { transcript } });
+export const setRecording = (org: string, log: string, url: string) =>
+  request<CommLog>(`${commsPath(org)}/${enc(log)}/recording`, { method: 'PUT', body: { url } });
 export const summarize = (org: string, log: string, force: boolean) => request<CommLog>(`${commsPath(org)}/${enc(log)}/summary`, { method: 'POST', body: { force } });
 
 export const renderEmail = (org: string, id: string, template: string, values: Record<string, string>, signal?: AbortSignal) =>
@@ -246,3 +248,18 @@ export const CALL_STATUS_LABEL: Record<string, string> = {
   QUEUED: 'Connecting…', INITIATED: 'Connecting…', RINGING: 'Ringing…', IN_PROGRESS: 'In call', COMPLETED: 'Call over',
   NO_ANSWER: 'No answer', BUSY: 'Busy', FAILED: 'Failed',
 };
+
+// ---- WhatsApp chat with one lead ----
+
+export type WaNumber = { number: string; tail: string; name: string; lastHeardAt: string | null; windowOpen: boolean; closesAt: string | null; optedOut: boolean };
+export type WaMessage = {
+  id: string; direction: 'IN' | 'OUT'; number: string; text: string; at: string;
+  /** The team's messages: how far it got, and why not. */
+  status?: string; error?: string | null; template?: string | null; by?: string;
+  mediaUrl?: string | null; mediaType?: string | null; kind?: string;
+};
+export type WaTemplate = { name: string; language: string; status: string; category: string; body: string; variables: number };
+export type WaThread = { numbers: WaNumber[]; messages: WaMessage[]; doNotContact: boolean; templates: WaTemplate[] };
+export type WaSend = { to: string; mode: 'text' | 'template'; text: string; template: string; language: string; variables: string[]; mediaUrl: string };
+export const whatsappPath = (org: string, lead: string) => `${crmPath(org)}/leads/${enc(lead)}/whatsapp`;
+export const sendWhatsapp = (org: string, lead: string, body: WaSend) => request<{ ok: boolean; message: string }>(whatsappPath(org, lead), { method: 'POST', body });

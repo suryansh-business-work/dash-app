@@ -241,7 +241,7 @@ fn handle_of(raw: &str) -> Option<String> {
     (h.chars().count() >= 2).then_some(h)
 }
 
-fn digits(s: &str) -> String {
+pub(super) fn digits(s: &str) -> String {
     s.chars().filter(char::is_ascii_digit).collect()
 }
 

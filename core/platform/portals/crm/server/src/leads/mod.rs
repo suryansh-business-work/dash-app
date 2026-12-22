@@ -54,8 +54,13 @@ mod tab_tests;
 pub mod table;
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod transcript_tests;
 pub mod web;
 pub mod website;
+pub mod whatsapp;
+#[cfg(test)]
+mod whatsapp_tests;
 
 use axum::Router;
 use portal_engine::ai::PromptDef;
@@ -73,6 +78,7 @@ pub fn router() -> Router<AppState> {
     routes::router()
         .merge(detail_routes::router())
         .merge(tab_routes::router())
+        .merge(whatsapp::router())
         .merge(survey_routes::router())
         .merge(reports::router())
         .merge(activity::router())

@@ -43,6 +43,7 @@ import { ContactsTab, mapQuery, OverviewTab, ServicesTab, SocialTab } from './Pr
 import { FormResponsesTab, SocialChatsTab } from './SocialTabs.tsx';
 import { SurveysTab } from './SurveysTab.tsx';
 import { WebsiteTab } from './WebsiteTab.tsx';
+import { WhatsAppTab } from './WhatsAppTab.tsx';
 
 /** The tabs, in order (email verification is another section's work). */
 export function leadTabs(view: View): TabItem[] {
@@ -58,6 +59,7 @@ export function leadTabs(view: View): TabItem[] {
     { value: 'manual-logs', label: 'Manual Logs', count: view.counts.notes },
     { value: 'campaigns', label: 'Campaigns' },
     { value: 'communications', label: 'Communications', count: view.counts.communications },
+    { value: 'whatsapp', label: 'WhatsApp', count: view.counts.whatsapp },
     { value: 'chats', label: 'Social Chats', count: view.counts.chats },
     { value: 'survey', label: 'Survey', count: view.counts.surveys },
     { value: 'external-surveys', label: 'Form Responses', count: view.counts.formResponses },
@@ -227,6 +229,7 @@ export function LeadView({ id, sectionPath, onEdit }: Readonly<{ id: string; sec
       case 'manual-logs': return <ManualLogsTab leadId={id} onOpenUser={setUser} onChanged={data.reload} />;
       case 'campaigns': return <CampaignsTab leadId={id} />;
       case 'communications': return <CommsTab leadId={id} refreshKey={sent} />;
+      case 'whatsapp': return <WhatsAppTab leadId={id} />;
       default: return <OverviewTab view={v} values={vals} onOpenUser={setUser} />;
     }
   };

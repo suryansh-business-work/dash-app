@@ -10,7 +10,7 @@ use serde_json::{Value, json};
 use std::sync::Arc;
 
 const DEFINITION: &str = include_str!("../../../portal.json");
-const ORG: &str = "acme";
+pub(super) const ORG: &str = "acme";
 const PNG: &[u8] = &[
     0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, 0x00, 0x00, 0x00, 0x0D, 0x49, 0x48, 0x44, 0x52,
     0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x01, 0x08, 0x06, 0x00, 0x00, 0x00, 0x1F, 0x15, 0xC4,
@@ -19,14 +19,14 @@ const PNG: &[u8] = &[
     0x42, 0x60, 0x82,
 ];
 
-struct World {
-    h: Harness,
-    owner: String,
-    member: String,
+pub(super) struct World {
+    pub(super) h: Harness,
+    pub(super) owner: String,
+    pub(super) member: String,
 }
 
 impl World {
-    async fn call(
+    pub(super) async fn call(
         &self,
         who: &str,
         method: Method,
@@ -38,13 +38,19 @@ impl World {
             .await
     }
 
-    async fn ok(&self, who: &str, method: Method, path: &str, body: Option<Value>) -> Value {
+    pub(super) async fn ok(
+        &self,
+        who: &str,
+        method: Method,
+        path: &str,
+        body: Option<Value>,
+    ) -> Value {
         let (s, v) = self.call(who, method, path, body).await;
         assert!(s.is_success(), "{path}: {s} {v}");
         v
     }
 
-    async fn lead(&self, extra: Value) -> String {
+    pub(super) async fn lead(&self, extra: Value) -> String {
         let mut values = json!({
             "name": "Blue Cafe",
             "category": "Cafe",
@@ -69,7 +75,7 @@ impl World {
     }
 }
 
-async fn world(events: bool) -> World {
+pub(super) async fn world(events: bool) -> World {
     let ext = Crm::new("http://127.0.0.1:9/dns-query");
     let h = Harness::with_ext(DEFINITION, true, events, Some(Arc::new(ext))).await;
     h.send(org_event(ORG, 1, "Acme")).await;

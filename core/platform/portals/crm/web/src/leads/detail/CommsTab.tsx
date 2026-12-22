@@ -16,8 +16,8 @@ import Stack from '@mui/material/Stack';
 import TextField from '@mui/material/TextField';
 import Typography from '@mui/material/Typography';
 import { useCallback, useEffect, useState } from 'react';
-import { transcriptSchema } from '../../schemas.ts';
-import { clock, commsQuery, listComms, requestTranscript, saveTranscript, summarize, type CommLog, type CommPage } from './api.ts';
+import { recordingSchema, transcriptSchema } from '../../schemas.ts';
+import { clock, commsQuery, listComms, requestTranscript, saveTranscript, setRecording, summarize, type CommLog, type CommPage } from './api.ts';
 
 export const STATUS_TONE: Record<string, Tone> = {
   QUEUED: 'neutral', SENT: 'info', DELIVERED: 'good', INITIATED: 'info', RINGING: 'info', IN_PROGRESS: 'info', COMPLETED: 'good',
@@ -50,10 +50,26 @@ function PasteTranscript({ onClose, onSave }: Readonly<{ onClose: () => void; on
   );
 }
 
+function RecordingLink({ onClose, onSave }: Readonly<{ onClose: () => void; onSave: (url: string) => Promise<void> }>) {
+  const form = useSchemaForm(recordingSchema, { defaultValues: { url: '' }, onSubmit: ({ url }) => onSave(url) });
+  return (
+    <FormDialog
+      title="Add recording link"
+      description="Paste the link of the call recording. Then the transcript can be made from it."
+      submitLabel="Save link"
+      form={form}
+      onClose={onClose}
+    >
+      <FormText name="url" label="Recording link" placeholder="https://" />
+    </FormDialog>
+  );
+}
+
 function Transcript({ log, onChanged }: Readonly<{ log: CommLog; onChanged: (l: CommLog) => void }>) {
   const { org } = usePortal();
   const [busy, setBusy] = useState(false);
   const [pasting, setPasting] = useState(false);
+  const [linking, setLinking] = useState(false);
   const ask = async () => {
     setBusy(true);
     try {
@@ -83,7 +99,11 @@ function Transcript({ log, onChanged }: Readonly<{ log: CommLog; onChanged: (l: 
       {log.transcriptStatus !== 'PENDING' && !log.live && (
         <Button size="small" disabled={busy} onClick={() => void ask()}>{log.transcriptStatus === 'FAILED' ? 'Retry transcript' : 'Get transcript'}</Button>
       )}
+      {!log.recordingUrl && !log.live && <Button size="small" onClick={() => setLinking(true)}>Add recording link</Button>}
       {!log.live && <Button size="small" onClick={() => setPasting(true)}>Paste transcript</Button>}
+      {linking && (
+        <RecordingLink onClose={() => setLinking(false)} onSave={async (url) => { onChanged(await setRecording(org.slug, log.id, url)); setLinking(false); }} />
+      )}
       {pasting && (
         <PasteTranscript onClose={() => setPasting(false)} onSave={async (text) => { onChanged(await saveTranscript(org.slug, log.id, text)); setPasting(false); }} />
       )}

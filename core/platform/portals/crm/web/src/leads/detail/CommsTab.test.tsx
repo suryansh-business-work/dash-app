@@ -100,6 +100,27 @@ describe('a call in the log', () => {
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
   });
 
+  it('adds a recording link to a call and shows a refused link', async () => {
+    const api = mockApi({ [`PUT ${CRM}/comms/k1/recording`]: log({ recordingUrl: 'https://rec/9.mp3' }) });
+    const changed = row(log());
+    await userEvent.click(screen.getByRole('button', { name: 'Add recording link' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Add recording link' });
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Save link' }));
+    expect(await within(dialog).findByText('Enter the link of the recording.')).toBeInTheDocument();
+    await userEvent.type(within(dialog).getByLabelText('Recording link'), 'http://x.test/a');
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Save link' }));
+    expect(await within(dialog).findByText('Enter a full link starting with https://')).toBeInTheDocument();
+    await userEvent.clear(within(dialog).getByLabelText('Recording link'));
+    await userEvent.type(within(dialog).getByLabelText('Recording link'), 'https://rec/9.mp3');
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Save link' }));
+    await waitFor(() => expect(changed).toHaveBeenCalledTimes(1));
+    expect(api.to(`PUT ${CRM}/comms/k1/recording`)[0]!.body).toEqual({ url: 'https://rec/9.mp3' });
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+    await userEvent.click(screen.getByRole('button', { name: 'Add recording link' }));
+    await userEvent.click(within(await screen.findByRole('dialog', { name: 'Add recording link' })).getByRole('button', { name: 'Cancel' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+  });
+
   it('regenerates a ready summary and retries a failed one', async () => {
     const ready = { ...summary, status: 'READY', text: 'Keen.', sentiment: 'CONFUSED', keyPoints: [], followUps: [], outcome: '' };
     const api = mockApi({ [`POST ${CRM}/comms/k1/summary`]: log({ transcript: 'Agent: hi', summary: { ...summary, status: 'FAILED', error: '' } }) });
