@@ -122,8 +122,41 @@ fn problems(n: &NewRelease) -> FieldErrors {
     e
 }
 
+/// A partner's own commission (`partner-rates`, copied from the partner's record) in the rows that say what was earned
+/// and not what is kept: the commission is that share of it, and the amount what is left after it and the tax.
+/// A row that names its own commission, or a partner with none of its own, is left as asked.
+async fn with_rates(records: &Records, org: &str, n: &NewRelease) -> ApiResult<NewRelease> {
+    let mut n = n.clone();
+    if !n
+        .rows
+        .iter()
+        .any(|r| r.gross.is_some() && r.commission.is_none())
+    {
+        return Ok(n);
+    }
+    let rates = records.all(org, "partner-rates", &obj(json!({}))).await?;
+    for r in &mut n.rows {
+        let partner = r.kind.is_empty() || r.kind == "partner";
+        let own = rates.iter().find(|p| {
+            text(&p.values, "email").is_some_and(|e| e.eq_ignore_ascii_case(r.payee_email.trim()))
+                && p.values
+                    .get("commissionPercent")
+                    .is_some_and(Value::is_number)
+        });
+        let (Some(gross), None, true, Some(rate)) = (r.gross, r.commission, partner, own) else {
+            continue;
+        };
+        let percent = number(&rate.values, "commissionPercent").clamp(0.0, 100.0);
+        let kept = major(minor(gross * percent / 100.0));
+        r.commission = Some(kept);
+        r.amount = major(minor(gross) - minor(kept) - minor(r.tax.unwrap_or(0.0)));
+    }
+    Ok(n)
+}
+
 /// Asks for a request's releases. Sent again with the same id it saves only what is missing.
 pub async fn create(records: &Records, org: &str, by: &str, n: &NewRelease) -> ApiResult<Value> {
+    let n = &with_rates(records, org, n).await?;
     check(problems(n))?;
     let request = n.request_id.trim();
     hold(records, org, &format!("release:{request}"), async {

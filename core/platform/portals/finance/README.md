@@ -202,6 +202,10 @@ refunds, the cancellations and the reconciling. A refund the shop made finishes 
 Steps of a payment are kept in `_payment_steps`, one per event; notes on differences in `_reconcile_notes`; payout cycles in
 `_payee_cycles`; account checks in `_bank_checks`; own figures in `_finance_metrics`; read-only people in `_finance_readers`.
 
+## Partner commissions
+
+The commission each partner has in the Admin portal (`admin.partners.created` / `.updated`, `commissionPercent`) is copied into the `partner-rates` module. A release asked for a partner (kind partner, the payee email as the partner's) with `gross` and no `commission` takes that share of `gross` as the commission, and the amount is `gross` less it and the tax. A row that names its own commission, a partner with none of its own and any other kind of payee are left as asked.
+
 ## Events for other portals
 
 Every payment record carries `status` and `statusAt` (when it got that status). What follows a record uses the event's
