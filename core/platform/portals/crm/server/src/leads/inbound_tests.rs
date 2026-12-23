@@ -525,9 +525,8 @@ impl World {
     }
 }
 
-#[tokio::test]
-async fn who_becomes_a_partner_is_a_lead_that_was_won_once() {
-    let w = world().await;
+/// Blue Cafe and Red Cafe, Red's status route and the stages it may move to.
+async fn two_leads(w: &World) -> (String, String, String, Vec<Value>) {
     let row = |email: &str| json!({ "contacts": [{ "name": "Asha", "email": email }] });
     let blue = w.lead("Blue Cafe", row("asha@blue.in")).await;
     let red = w.lead("Red Cafe", row("ravi@red.in")).await;
@@ -536,10 +535,20 @@ async fn who_becomes_a_partner_is_a_lead_that_was_won_once() {
         .as_array()
         .unwrap()
         .clone();
-    let of = |outcome: &str| {
-        let s = stages.iter().find(|s| s["outcome"] == outcome);
-        s.unwrap()["key"].as_str().unwrap().to_owned()
-    };
+    (blue, red, path, stages)
+}
+
+/// The key of the stage that ends in `outcome`.
+fn key_of(stages: &[Value], outcome: &str) -> String {
+    let s = stages.iter().find(|s| s["outcome"] == outcome);
+    s.unwrap()["key"].as_str().unwrap().to_owned()
+}
+
+#[tokio::test]
+async fn who_becomes_a_partner_is_a_lead_that_was_won_once() {
+    let w = world().await;
+    let (blue, red, path, stages) = two_leads(&w).await;
+    let of = |outcome: &str| key_of(&stages, outcome);
     let stage = |v: &Value| v["lead"]["values"]["pipelineStage"].clone();
 
     // Another organization's partner, nobody the CRM knows and no address at all.
@@ -591,20 +600,8 @@ impl World {
 #[tokio::test]
 async fn a_no_after_a_meeting_loses_the_open_lead_once() {
     let w = world().await;
-    let row = |email: &str| json!({ "contacts": [{ "name": "Asha", "email": email }] });
-    let blue = w.lead("Blue Cafe", row("asha@blue.in")).await;
-    let red = w.lead("Red Cafe", row("ravi@red.in")).await;
-    let path = format!("/crm/leads/{red}/status");
-    let stages = w.ok(Method::GET, &path, None).await["stages"]
-        .as_array()
-        .unwrap()
-        .clone();
-    let of = |outcome: &str| {
-        stages.iter().find(|s| s["outcome"] == outcome).unwrap()["key"]
-            .as_str()
-            .unwrap()
-            .to_owned()
-    };
+    let (blue, red, path, stages) = two_leads(&w).await;
+    let of = |outcome: &str| key_of(&stages, outcome);
     let stage = |v: &Value| v["lead"]["values"]["pipelineStage"].clone();
 
     // A yes, another organization, a stranger and no address change nothing.

@@ -55,14 +55,7 @@ impl Default for OwnSettings {
 }
 
 pub async fn settings(db: &Database, org: &str) -> ApiResult<OwnSettings> {
-    let found = coll(db, SETTINGS).find_one(doc! { "_id": org }).await?;
-    Ok(found
-        .and_then(|d| {
-            d.get_str("v")
-                .ok()
-                .and_then(|v| serde_json::from_str(v).ok())
-        })
-        .unwrap_or_default())
+    crate::watching::load_setting(db, SETTINGS, org).await
 }
 
 pub async fn save_settings(
@@ -76,14 +69,7 @@ pub async fn save_settings(
         e.insert("replayDays".into(), "Keep replays 1 to 90 days.".into());
         return Err(ApiError::invalid(e));
     }
-    let v = serde_json::to_string(&s).unwrap_or_default();
-    coll(&records.db, SETTINGS)
-        .update_one(
-            doc! { "_id": org },
-            doc! { "$set": { "v": v, "by": by, "at": DateTime::now() } },
-        )
-        .upsert(true)
-        .await?;
+    crate::watching::store_setting(records, SETTINGS, org, by, &s).await?;
     if !s.replay {
         replays::forget_org(&records.db, org).await?;
     }

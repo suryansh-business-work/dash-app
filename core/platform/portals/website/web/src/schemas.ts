@@ -227,7 +227,8 @@ export const captionsSchema = y.object({
     text: rules.text(CAPTION_LIMITS.chars).required('Write what is said'),
   })).max(CAPTION_LIMITS.lines, `Captions have at most ${CAPTION_LIMITS.lines} lines`)
     .test('order', 'Lines follow each other', function order(cues) {
-      const at = (cues ?? []).findIndex((c, i) => i > 0 && Number(c.start) < Number(cues![i - 1]!.end));
+      // Yup runs this only when there are lines, so `cues` is set.
+      const at = cues!.findIndex((c, i) => i > 0 && Number(c.start) < Number(cues![i - 1]!.end));
       return at < 0 || this.createError({ path: `${this.path}[${at}].start`, message: 'Start after the line before ends' });
     }).required(),
 });

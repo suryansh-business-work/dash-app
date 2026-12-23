@@ -2,7 +2,7 @@
 //! and the listing files of fastlane supply kept in the code host. Every change goes through one edit that is
 //! committed at the end, or thrown away when a step fails, so a half-written listing never goes out.
 
-use crate::app_stores::{LOCALES, Listing, Picture, Repo, locale_ok, text};
+use crate::app_stores::{LOCALES, Listing, Picture, Repo, text};
 use crate::http::{Ctx, json_or_error};
 use crate::oauth::value_str;
 use crate::store::Conn;
@@ -48,21 +48,9 @@ struct Play<'a> {
 impl Play<'_> {
     async fn call(&self, method: Method, path: &str, body: Option<Value>) -> Result<Value, String> {
         let url = format!("{API}/{}{path}", self.package);
-        let mut req = self
-            .ctx
-            .http
-            .request(method, self.ctx.url(&url))
-            .bearer_auth(&self.token);
-        if let Some(b) = body {
-            req = req.json(&b);
-        }
-        let res = req.send().await.map_err(|e| e.to_string())?;
-        if res.status().as_u16() == 204 {
-            return Ok(Value::Null);
-        }
-        json_or_error(res)
+        self.ctx
+            .bearer_json(method, &url, &self.token, body, "Google Play")
             .await
-            .map_err(|e| format!("Google Play: {e}"))
     }
 
     async fn edit(&self) -> Result<String, String> {
@@ -289,13 +277,7 @@ pub async fn from_repo(ctx: &Ctx, gh: &Conn, args: &Value) -> Result<Vec<Listing
         ("full_description.txt", "fullDescription"),
     ];
     let mut out = Vec::new();
-    for (locale, kind) in repo.list(ctx, gh, &meta).await? {
-        if kind != "dir" || !locale_ok(&locale) || out.len() >= LOCALES {
-            continue;
-        }
-        let dir = format!("{meta}/{locale}");
-        let files = repo.list(ctx, gh, &dir).await?;
-        let texts = repo.texts(ctx, gh, &dir, &files, &keys).await?;
+    for (locale, dir, texts) in repo.locales(ctx, gh, &meta, &keys).await? {
         let images = format!("{dir}/images");
         let found = repo.list(ctx, gh, &images).await?;
         let single = async |name: &str| -> Result<Option<Picture>, String> {

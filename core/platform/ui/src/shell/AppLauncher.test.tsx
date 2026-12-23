@@ -4,7 +4,7 @@ import { describe, expect, it } from 'vitest';
 import { renderPage, sampleSessionValue as session } from '../testing.tsx';
 import type { SessionApp } from '../types.ts';
 import { AppLauncher } from './AppLauncher.tsx';
-import { AppTile, hueOf } from './appTile.tsx';
+import { AppIcon, iconParts } from './appIcon.tsx';
 
 const acme = session.orgs[0]!;
 
@@ -49,14 +49,23 @@ describe('AppLauncher tiles', () => {
     expect(screen.queryByRole('textbox', { name: 'Find an app' })).not.toBeInTheDocument();
   });
 
-  it('colours a tile by its group in light and dark, with a generic icon for an unknown portal', () => {
-    expect([hueOf('growth'), hueOf('people'), hueOf('elsewhere')]).toEqual([340, 28, 210]);
-    const { container, unmount } = renderPage(<AppTile id="fleet" group="elsewhere" size={50} />);
-    const tile = container.querySelector('[aria-hidden="true"]')!;
-    expect(getComputedStyle(tile).width).toBe('50px');
-    expect(tile.querySelector('svg')).toBeInTheDocument();
+  it('draws each portal its own dual-tone icon, with real cut-outs and a generic icon for an unknown portal', () => {
+    expect(iconParts('fleet')).toBe(iconParts('generic'));
+    for (const app of ['admin', 'ai', 'crm', 'laundry', 'pos', 'tracker', 'superadmin']) expect(iconParts(app)).not.toBe(iconParts('generic'));
+
+    const { container, unmount } = renderPage(<AppIcon id="laundry" size={50} />);
+    const svg = container.querySelector('svg[aria-hidden="true"]')!;
+    expect([svg.getAttribute('width'), svg.getAttribute('viewBox')]).toEqual(['50', '0 0 24 24']);
+    expect(svg.querySelectorAll('linearGradient')).toHaveLength(2);
+    const masks = [...svg.querySelectorAll('mask')].map((m) => m.id);
+    expect(masks.length).toBeGreaterThan(0);
+    expect(svg.querySelector(`g[mask="url(#${masks[0]})"]`)).toBeInTheDocument();
     unmount();
-    const dark = renderPage(<AppTile id="laundry" group="operations" />, { mode: 'dark' });
-    expect(getComputedStyle(dark.container.querySelector('[aria-hidden="true"]')!).width).toBe('40px');
+
+    // Two icons on one page never share gradient or mask ids.
+    const two = renderPage(<><AppIcon id="crm" /><AppIcon id="fleet" /></>);
+    const ids = [...two.container.querySelectorAll('[id]')].map((el) => el.id);
+    expect(new Set(ids).size).toBe(ids.length);
+    expect(two.container.querySelector('svg')!.getAttribute('width')).toBe('40');
   });
 });

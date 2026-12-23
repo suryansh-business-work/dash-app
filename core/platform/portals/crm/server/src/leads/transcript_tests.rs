@@ -2,7 +2,7 @@
 //! reading it, and what happens when none is connected or it fails.
 
 use super::comms::{self, NewLog};
-use super::tab_tests::{ORG, World, world};
+use super::tab_tests::{Lead, ORG, World, world};
 use axum::http::{Method, StatusCode};
 use serde_json::{Value, json};
 

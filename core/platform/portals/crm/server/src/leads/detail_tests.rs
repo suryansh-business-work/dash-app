@@ -1,83 +1,38 @@
 //! The lead page end to end against MongoDB (`TEST_MONGODB_URI`): the page in one answer, campaigns, manual logs,
 //! the email compose window, calls and the communication log with its AI summary, and their MCP tools.
 
-use crate::Crm;
+use super::support::Crew;
 use axum::http::{Method, StatusCode};
 use portal_engine::events::Envelope;
-use portal_engine::testing::{Harness, member_event, org_event, sso};
 use serde_json::{Value, json};
-use std::sync::Arc;
 
-pub(super) const DEFINITION: &str = include_str!("../../../portal.json");
-pub(super) const ORG: &str = "acme";
+pub(super) use super::support::{DEFINITION, ORG};
 
-struct World {
-    h: Harness,
-    owner: String,
-    member: String,
-    other: String,
+type World = Crew;
+
+trait Lead {
+    async fn lead(&self, extra: Value) -> String;
 }
 
-impl World {
-    async fn call(
-        &self,
-        who: &str,
-        method: Method,
-        path: &str,
-        body: Option<Value>,
-    ) -> (StatusCode, Value) {
-        self.h
-            .call(method, &format!("/api/o/{ORG}/crm{path}"), body, Some(who))
-            .await
-    }
-
-    async fn ok(&self, who: &str, method: Method, path: &str, body: Option<Value>) -> Value {
-        let (s, v) = self.call(who, method, path, body).await;
-        assert!(s.is_success(), "{path}: {s} {v}");
-        v
-    }
-
+impl Lead for World {
     async fn lead(&self, extra: Value) -> String {
-        let mut values = json!({
-            "name": "Blue Cafe",
-            "category": "Cafe",
-            "city": "Lucknow",
-            "leadType": "creator",
-            "contacts": [{ "name": "Asha", "role": "Owner", "phone": "+91 98765 43210", "whatsapp": "", "email": "asha@blue.in" }],
-            "profile": { "followers": 1200, "services": [{ "service": "Catering", "customName": "", "description": "Lunch" }], "socialLinks": [{ "name": "YouTube", "url": "https://youtube.com/blue" }] },
-        });
-        for (k, v) in extra.as_object().unwrap() {
-            values[k] = v.clone();
-        }
-        let (s, body) = self
-            .call(
-                &self.member,
-                Method::POST,
-                "/leads",
-                Some(json!({ "values": values })),
-            )
-            .await;
-        assert_eq!(s, StatusCode::CREATED, "{body}");
-        body["lead"]["id"].as_str().unwrap().to_owned()
+        self.create(
+            json!({
+                "name": "Blue Cafe",
+                "category": "Cafe",
+                "city": "Lucknow",
+                "leadType": "creator",
+                "contacts": [{ "name": "Asha", "role": "Owner", "phone": "+91 98765 43210", "whatsapp": "", "email": "asha@blue.in" }],
+                "profile": { "followers": 1200, "services": [{ "service": "Catering", "customName": "", "description": "Lunch" }], "socialLinks": [{ "name": "YouTube", "url": "https://youtube.com/blue" }] },
+            }),
+            extra,
+        )
+        .await
     }
 }
 
 async fn world(events: bool) -> World {
-    let ext = Crm::new("http://127.0.0.1:9/dns-query");
-    let h = Harness::with_ext(DEFINITION, true, events, Some(Arc::new(ext))).await;
-    h.send(org_event(ORG, 1, "Acme")).await;
-    h.send(member_event(ORG, "owner@acme.com", "owner", &["crm"], 1))
-        .await;
-    h.send(member_event(ORG, "sam@acme.com", "member", &["crm"], 2))
-        .await;
-    h.send(member_event(ORG, "ravi@acme.com", "member", &["crm"], 3))
-        .await;
-    World {
-        h,
-        owner: sso("owner@acme.com", false),
-        member: sso("sam@acme.com", false),
-        other: sso("ravi@acme.com", false),
-    }
+    Crew::new(events, true).await
 }
 
 #[tokio::test]

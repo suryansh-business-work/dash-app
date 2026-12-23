@@ -76,6 +76,7 @@ mod templates;
 mod tests;
 mod traffic;
 mod visit;
+mod watching;
 mod worktime;
 mod zones;
 

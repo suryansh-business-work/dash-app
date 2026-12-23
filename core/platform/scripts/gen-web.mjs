@@ -7,14 +7,41 @@
 // "ownTests": true keeps a hand-written vitest.config.ts that measures the coverage itself (one scripts/coverage.mjs skips).
 // Such a portal also gets vitest: `npm test` runs its src/**/*.test.tsx with @dashapp/platform-ui/testing.
 //   node scripts/gen-web.mjs
-import { copyFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const root = fileURLToPath(new URL('..', import.meta.url));
 const catalog = JSON.parse(readFileSync(join(root, 'catalog/apps.json'), 'utf8'));
 const ui = JSON.parse(readFileSync(join(root, 'ui/package.json'), 'utf8'));
-const favicon = join(root, '../dashapp/website/public/favicon.svg');
+const appIcons = JSON.parse(readFileSync(join(root, 'ui/src/shell/appIcons.json'), 'utf8'));
+
+/** A portal's dual-tone icon as a standalone SVG (its favicon); the same drawing as AppIcon in ui/src/shell/appIcon.tsx. */
+function iconSvg(id) {
+  const parts = appIcons.icons[id] ?? appIcons.icons.generic;
+  const paint = ([kind, d, width], colour) => kind.endsWith('s')
+    ? `<path d="${d}" fill="none" stroke="${colour}" stroke-width="${width}" stroke-linecap="round" stroke-linejoin="round"/>`
+    : `<path d="${d}" fill="${colour}"${kind === 'b' ? ' fill-opacity=".88"' : ''}/>`;
+  const grad = (name, stops) => `<linearGradient id="${name}" gradientUnits="userSpaceOnUse" x1="3" y1="2" x2="21" y2="22">${stops
+    .map((c, i) => `<stop offset="${i / (stops.length - 1)}" stop-color="${c}"/>`).join('')}</linearGradient>`;
+  const masks = [];
+  let body = '';
+  let cuts = [];
+  const cutOut = () => {
+    if (!cuts.length) return;
+    const name = `m${masks.length}`;
+    masks.push(`<mask id="${name}" maskUnits="userSpaceOnUse" x="0" y="0" width="24" height="24"><rect width="24" height="24" fill="#fff"/>${cuts.map((p) => paint(p, '#000')).join('')}</mask>`);
+    body = `<g mask="url(#${name})">${body}</g>`;
+    cuts = [];
+  };
+  for (const part of parts) {
+    if (part[0] === 'k' || part[0] === 'ks') { cuts.push(part); continue; }
+    cutOut();
+    body += paint(part, `url(#${part[0].startsWith('a') ? 'a' : 'b'})`);
+  }
+  cutOut();
+  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><defs>${grad('a', appIcons.gradients.a)}${grad('b', appIcons.gradients.b)}${masks.join('')}</defs>${body}</svg>\n`;
+}
 
 const versions = { ...ui.dependencies, ...ui.devDependencies, '@vitejs/plugin-react': '6.3.1' };
 const pin = (name) => {
@@ -158,6 +185,8 @@ for (const app of catalog.apps) {
     writeFileSync(file, content);
   }
   mkdirSync(join(web, 'public'), { recursive: true });
-  copyFileSync(favicon, join(web, 'public/favicon.svg'));
+  writeFileSync(join(web, 'public/favicon.svg'), iconSvg(app.id));
 }
+// The super-admin (core/portal) shows its own icon in the browser tab too.
+writeFileSync(join(root, '../portal/public/favicon.svg'), iconSvg(catalog.superadmin.id));
 console.log(`Generated ${catalog.apps.length} web apps in portals/<id>/web.`);

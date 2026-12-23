@@ -14,7 +14,7 @@ import { t } from '../i18n/texts.ts';
 import { titleCase } from '../format.ts';
 import { tokens } from '../theme.ts';
 import type { SessionApp, SessionOrg } from '../types.ts';
-import { AppTile } from './appTile.tsx';
+import { AppIcon } from './appIcon.tsx';
 
 export type AppGroup = { group: string; apps: SessionApp[] };
 
@@ -89,7 +89,7 @@ export function AppLauncher({ apps, org, currentId }: Props) {
                           '&:focus-visible': { outline: 2, outlineColor: 'primary.main', outlineOffset: 1 },
                         }}
                       >
-                        <AppTile id={app.id} group={key} size={44} />
+                        <AppIcon id={app.id} size={40} />
                         <Box component="span" sx={{ fontSize: '0.8125rem', lineHeight: 1.3, fontWeight: 600, textAlign: 'center', maxWidth: '100%', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
                           {app.name}
                         </Box>

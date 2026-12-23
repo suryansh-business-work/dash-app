@@ -16,6 +16,7 @@ use crate::quality::engine::Decision;
 use crate::quality::events::Via;
 use crate::quality::providers::Outside;
 use crate::rules::text;
+pub(crate) use crate::who::who;
 use axum::extract::{Extension, Path, Query, State};
 use axum::http::{HeaderMap, StatusCode};
 use axum::routing::{get, post};
@@ -71,20 +72,6 @@ pub fn router(crm: Arc<Crm>) -> Router<AppState> {
 /// Owners, admins and the operator manage every repeat; a member only their own.
 fn is_manager(call: &ToolCall) -> bool {
     call.person.as_ref().is_none_or(|p| p.manages())
-}
-
-pub(crate) struct Who {
-    pub email: String,
-    pub manager: bool,
-}
-
-pub(crate) async fn who(state: &AppState, headers: &HeaderMap, org: &str) -> ApiResult<Who> {
-    let (user, access) = state.org(headers, org).await?;
-    let manager = user.admin || matches!(access.role.as_str(), "owner" | "admin");
-    Ok(Who {
-        email: user.email,
-        manager,
-    })
 }
 
 /// The list protocol every server-side table here uses: `?q=&page=&pageSize=&sort=&dir=&filters=<JSON>`.

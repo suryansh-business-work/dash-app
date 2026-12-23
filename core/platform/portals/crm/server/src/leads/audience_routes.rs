@@ -4,6 +4,7 @@
 
 use crate::leads::audience::{self, BulkEdit, ListInput, Selector, TableQuery};
 use crate::leads::broadcasts::{self, RecipientQuery, SafetyInput};
+use crate::who::{Who, who};
 use axum::extract::{Path, Query, State};
 use axum::http::HeaderMap;
 use axum::routing::{get, post, put};
@@ -53,28 +54,14 @@ pub fn router() -> Router<AppState> {
         .route("/o/{org}/crm/broadcasts-write", post(write))
 }
 
-struct Who {
-    email: String,
-    manager: bool,
-}
-
-async fn who(state: &AppState, headers: &HeaderMap, org: &str) -> ApiResult<Who> {
-    let (user, access) = state.org(headers, org).await?;
-    let manager = user.admin || matches!(access.role.as_str(), "owner" | "admin");
-    Ok(Who {
-        email: user.email,
-        manager,
-    })
-}
-
 async fn manager(state: &AppState, headers: &HeaderMap, org: &str) -> ApiResult<Who> {
-    let w = who(state, headers, org).await?;
-    if !w.manager {
-        return Err(ApiError::forbidden(
-            "Only an owner or admin of the organization can do this.",
-        ));
-    }
-    Ok(w)
+    crate::who::manager(
+        state,
+        headers,
+        org,
+        "Only an owner or admin of the organization can do this.",
+    )
+    .await
 }
 
 async fn stats(State(s): State<AppState>, h: HeaderMap, Path(org): Path<String>) -> Res {

@@ -4,6 +4,8 @@
 use super::service::{self, NewAsset, TemplateInput};
 use super::theme::Theme;
 use super::{ai, mjml, videos};
+use crate::data::table::{Filter, TableQuery, lowered};
+use crate::who::{Who, who};
 use axum::extract::{Path, State};
 use axum::http::HeaderMap;
 use axum::routing::{delete, get, post, put};
@@ -75,69 +77,17 @@ pub fn router() -> Router<AppState> {
         )
 }
 
-struct Who {
-    email: String,
-    manager: bool,
-}
-
-async fn who(state: &AppState, headers: &HeaderMap, org: &str) -> ApiResult<Who> {
-    let (user, access) = state.org(headers, org).await?;
-    let manager = user.admin || matches!(access.role.as_str(), "owner" | "admin");
-    Ok(Who {
-        email: user.email,
-        manager,
-    })
-}
-
 async fn manager(state: &AppState, headers: &HeaderMap, org: &str) -> ApiResult<Who> {
-    let w = who(state, headers, org).await?;
-    if !w.manager {
-        return Err(ApiError::forbidden(
-            "Only the organization's owners and admins can change the email settings.",
-        ));
-    }
-    Ok(w)
+    crate::who::manager(
+        state,
+        headers,
+        org,
+        "Only the organization's owners and admins can change the email settings.",
+    )
+    .await
 }
 
 // ---- The list ----
-
-#[derive(Deserialize, Default)]
-#[serde(default)]
-struct Sort {
-    field: String,
-    dir: String,
-}
-
-#[derive(Deserialize, Default)]
-#[serde(default)]
-struct Filter {
-    field: String,
-    op: String,
-    value: Option<String>,
-    values: Option<Vec<String>>,
-}
-
-#[derive(Deserialize)]
-#[serde(default, rename_all = "camelCase")]
-struct TableQuery {
-    search: String,
-    page: usize,
-    page_size: usize,
-    sort: Option<Sort>,
-    filters: Vec<Filter>,
-}
-
-impl Default for TableQuery {
-    fn default() -> Self {
-        Self {
-            search: String::new(),
-            page: 1,
-            page_size: 25,
-            sort: None,
-            filters: Vec::new(),
-        }
-    }
-}
 
 /// One row of the list: what the columns show.
 fn row(r: &RecordView) -> Value {
@@ -174,14 +124,7 @@ fn field_text(row: &Value, field: &str) -> String {
 
 fn matches(row: &Value, f: &Filter) -> bool {
     let have = field_text(row, &f.field);
-    let want = f.value.clone().unwrap_or_default().to_lowercase();
-    let list: Vec<String> = f
-        .values
-        .clone()
-        .unwrap_or_default()
-        .iter()
-        .map(|v| v.to_lowercase())
-        .collect();
+    let (want, list) = lowered(f);
     let day = |s: &str| s.chars().take(10).collect::<String>();
     match f.op.as_str() {
         "contains" => have.contains(&want),
