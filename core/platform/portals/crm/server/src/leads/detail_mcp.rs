@@ -6,6 +6,7 @@ use crate::leads::calls::{self, StartCall};
 use crate::leads::campaigns;
 use crate::leads::comms::{self, Filter};
 use crate::leads::detail::{self, SendEmail};
+use crate::leads::nearby;
 use crate::leads::notes::{self, Author, NoteInput};
 use crate::leads::visits;
 use portal_engine::mcp::{McpTool, ToolCall};
@@ -19,6 +20,29 @@ use std::collections::BTreeMap;
 pub struct LeadId {
     /// The lead's id.
     pub id: String,
+}
+
+#[derive(Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields, rename_all = "camelCase")]
+pub struct NearbyArgs {
+    /// The lead at the centre.
+    pub id: String,
+    /// Kilometres around the lead, 0.5 to 50.
+    pub radius_km: Option<f64>,
+    /// Only leads of this lead type.
+    pub lead_type: Option<String>,
+    /// Only the shortlisted leads.
+    pub shortlisted: Option<bool>,
+}
+
+#[derive(Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct ShortlistArgs {
+    /// The lead at the centre.
+    pub id: String,
+    /// The lead found near it.
+    pub other: String,
+    pub shortlisted: bool,
 }
 
 #[derive(Deserialize, JsonSchema)]
@@ -166,6 +190,22 @@ pub fn tools() -> Vec<McpTool> {
             "crm_lead_bookings",
             "The meetings and appointments a lead booked in the Bookings portal (matched by email address), latest first: number, what, when, status, people, and the result written after the meeting when there is one. Also how many are still to come. Bookings made before the CRM began to copy them are not there.",
             |call: ToolCall, a: LeadId| async move { visits::of_lead(&call.state.records, &call.org, &a.id).await },
+        ),
+        McpTool::read(
+            "crm_lead_nearby",
+            "The other leads around a lead, nearest first, inside radiusKm (0.5 to 50, 5 when left out), optionally of one leadType or only the shortlisted ones: name, type, stage, city, area, first phone and email, map point, distanceKm and whether it is shortlisted. Distances are straight lines; approximate is true when one of the two points is only an area or a city. A lead with no place answers centre null and why. unlocated counts the leads with no place at all.",
+            |call: ToolCall, a: NearbyArgs| async move {
+                let ask = nearby::Ask { radius_km: a.radius_km, lead_type: a.lead_type, shortlisted: a.shortlisted };
+                nearby::around(&call.state.records, &call.org, &a.id, &ask).await
+            },
+        ),
+        McpTool::write(
+            "crm_shortlist_nearby_lead",
+            "Puts a lead found near another one on that lead's Nearby shortlist (shortlisted true), or takes it off (false).",
+            |call: ToolCall, a: ShortlistArgs| async move {
+                let by = operator(&call).email;
+                nearby::shortlist(&call.state.records, &call.org, &a.id, &a.other, a.shortlisted, &by).await
+            },
         ),
         McpTool::read(
             "crm_list_lead_notes",

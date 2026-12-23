@@ -71,6 +71,9 @@ impl Extension for Crm {
                 .map_err(|e| e.to_string())?;
             quality::events::ensure_indexes(&records.db)
                 .await
+                .map_err(|e| e.to_string())?;
+            leads::nearby::ensure_indexes(&records.db)
+                .await
                 .map_err(|e| e.to_string())
         })
     }

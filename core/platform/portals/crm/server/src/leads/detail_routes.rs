@@ -25,6 +25,8 @@ pub fn router() -> Router<AppState> {
         .route("/o/{org}/crm/leads/{id}/view", get(view))
         .route("/o/{org}/crm/leads/{id}/campaigns", get(campaigns))
         .route("/o/{org}/crm/leads/{id}/visits", get(visits))
+        .route("/o/{org}/crm/leads/{id}/nearby", get(nearby))
+        .route("/o/{org}/crm/leads/{id}/nearby/{other}", put(shortlist))
         .route(
             "/o/{org}/crm/leads/{id}/notes",
             get(list_notes).post(add_note),
@@ -88,6 +90,41 @@ async fn visits(
     Ok(Json(
         crate::leads::visits::of_lead(&state.records, &org, &id).await?,
     ))
+}
+
+async fn nearby(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Path((org, id)): Path<(String, String)>,
+    Query(ask): Query<crate::leads::nearby::Ask>,
+) -> Res {
+    author(&state, &headers, &org).await?;
+    Ok(Json(
+        crate::leads::nearby::around(&state.records, &org, &id, &ask).await?,
+    ))
+}
+
+#[derive(Deserialize)]
+struct Keep {
+    shortlisted: bool,
+}
+
+async fn shortlist(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Path((org, id, other)): Path<(String, String, String)>,
+    Json(k): Json<Keep>,
+) -> Res {
+    let who = author(&state, &headers, &org).await?;
+    let done = crate::leads::nearby::shortlist(
+        &state.records,
+        &org,
+        &id,
+        &other,
+        k.shortlisted,
+        &who.email,
+    );
+    Ok(Json(done.await?))
 }
 
 async fn list_notes(

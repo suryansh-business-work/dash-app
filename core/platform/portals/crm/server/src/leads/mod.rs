@@ -29,6 +29,9 @@ pub mod joined;
 pub mod mcp;
 pub mod media;
 pub mod model;
+pub mod nearby;
+#[cfg(test)]
+mod nearby_tests;
 pub mod notes;
 pub mod open_surveys;
 #[cfg(test)]

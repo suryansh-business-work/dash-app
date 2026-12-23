@@ -1,0 +1,147 @@
+/**
+ * The lead page's Nearby tab: the other leads of the CRM around this lead, nearest first, by straight-line distance
+ * between the two map points (a pin, else an area's or a city's centre: then the distance is approximate). A small
+ * map shows them around the lead inside the radius; a member keeps a shortlist and downloads the list as CSV.
+ */
+import {
+  DataTable, downloadBlob, Empty, errorMessage, exportFileName, Form, FormSelect, FormSwitch, Loading, notifyError, Problem, request, sectionPath, Stat, StatusChip,
+  toCsv, useApi, usePortal, useSchemaForm, y, type DataColumn,
+} from '@dashapp/platform-ui';
+import Box from '@mui/material/Box';
+import Button from '@mui/material/Button';
+import Link from '@mui/material/Link';
+import Stack from '@mui/material/Stack';
+import Typography from '@mui/material/Typography';
+import { useState } from 'react';
+import { Link as RouterLink } from 'react-router-dom';
+import { crmPath } from '../../api.ts';
+import { useLeadTypes } from '../../common.tsx';
+
+export type NearbyLead = {
+  id: string; name: string; company: string; leadType: string; leadTypeLabel: string; stage: string; city: string; area: string;
+  phone: string; email: string; lat: number; lng: number; precision: string; distanceKm: number; approximate: boolean; shortlisted: boolean;
+};
+export type NearbyAnswer = {
+  centre: { id: string; name: string; lat: number; lng: number; precision: string } | null;
+  radiusKm: number; items: NearbyLead[]; total: number; truncated: boolean; unlocated: number; shortlisted?: number; why?: string;
+};
+
+export const RADII = ['1', '2', '5', '10', '25', '50'] as const;
+const schema = y.object({
+  radiusKm: y.string().oneOf([...RADII], 'Pick a radius').required('Pick a radius'),
+  leadType: y.string().default(''),
+  shortlisted: y.boolean().default(false),
+});
+type Ask = { radiusKm: string; leadType: string; shortlisted: boolean };
+
+const enc = encodeURIComponent;
+export const nearbyPath = (org: string, id: string, ask: Ask) => {
+  const q = new URLSearchParams({ radiusKm: ask.radiusKm });
+  if (ask.leadType) q.set('leadType', ask.leadType);
+  if (ask.shortlisted) q.set('shortlisted', 'true');
+  return `${crmPath(org)}/leads/${enc(id)}/nearby?${q.toString()}`;
+};
+const keepPath = (org: string, id: string, other: string) => `${crmPath(org)}/leads/${enc(id)}/nearby/${enc(other)}`;
+
+/** Kilometres east and north of the centre (good enough inside 50 km). */
+export function offset(centre: { lat: number; lng: number }, p: { lat: number; lng: number }): { x: number; y: number } {
+  return { x: (p.lng - centre.lng) * 111.32 * Math.cos((centre.lat * Math.PI) / 180), y: (p.lat - centre.lat) * 110.574 };
+}
+
+const SIZE = 240;
+const HALF = SIZE / 2;
+
+/** The lead in the middle, the radius as a ring and every lead found as a dot; shortlisted ones are filled. */
+function PointsMap({ answer }: Readonly<{ answer: NearbyAnswer & { centre: NonNullable<NearbyAnswer['centre']> } }>) {
+  const scale = (HALF - 10) / answer.radiusKm;
+  return (
+    <Box component="svg" role="img" aria-label={`Map of the leads within ${answer.radiusKm} km of ${answer.centre.name}`} viewBox={`0 0 ${SIZE} ${SIZE}`} sx={{ width: SIZE, height: SIZE, flexShrink: 0, bgcolor: 'action.hover', borderRadius: 1 }}>
+      <circle cx={HALF} cy={HALF} r={HALF - 10} fill="none" stroke="currentColor" strokeOpacity={0.3} strokeDasharray="4 4" />
+      {answer.items.map((l) => {
+        const o = offset(answer.centre, l);
+        return (
+          <circle key={l.id} cx={HALF + o.x * scale} cy={HALF - o.y * scale} r={5} fill={l.shortlisted ? '#2e7d32' : '#fff'} stroke="#1565c0" strokeWidth={2}>
+            <title>{`${l.name} · ${l.distanceKm} km`}</title>
+          </circle>
+        );
+      })}
+      <circle cx={HALF} cy={HALF} r={6} fill="#c62828"><title>{answer.centre.name}</title></circle>
+    </Box>
+  );
+}
+
+const km = (l: NearbyLead) => `${l.approximate ? '≈ ' : ''}${l.distanceKm} km`;
+
+export function NearbyTab({ leadId }: Readonly<{ leadId: string }>) {
+  const { org } = usePortal();
+  const types = useLeadTypes();
+  const [ask, setAsk] = useState<Ask>({ radiusKm: '5', leadType: '', shortlisted: false });
+  const path = nearbyPath(org.slug, leadId, ask);
+  const data = useApi<NearbyAnswer>(path);
+  // The same question again reads the list again.
+  const form = useSchemaForm(schema, { defaultValues: ask, onSubmit: async (v) => (nearbyPath(org.slug, leadId, v) === path ? data.reload() : setAsk(v)) });
+  const keep = async (l: NearbyLead) => {
+    try {
+      await request(keepPath(org.slug, leadId, l.id), { method: 'PUT', body: { shortlisted: !l.shortlisted } });
+      data.reload();
+    } catch (e) {
+      notifyError(errorMessage(e));
+    }
+  };
+  const columns: Array<DataColumn<NearbyLead>> = [
+    { field: 'name', header: 'Lead', hideable: false, render: (l) => <Link component={RouterLink} to={`${sectionPath(org.slug, 'leads')}/${l.id}`}>{l.name}</Link>, value: (l) => l.name },
+    { field: 'leadTypeLabel', header: 'Type' },
+    { field: 'stage', header: 'Stage' },
+    { field: 'place', header: 'Place', value: (l) => [l.area, l.city].filter(Boolean).join(', ') },
+    { field: 'distanceKm', header: 'Distance', align: 'right', render: km, value: (l) => l.distanceKm },
+    { field: 'phone', header: 'Phone' },
+    { field: 'email', header: 'Email' },
+    { field: 'lat', header: 'Latitude', hidden: true },
+    { field: 'lng', header: 'Longitude', hidden: true },
+    {
+      field: 'shortlisted', header: 'Shortlist', value: (l) => l.shortlisted,
+      render: (l) => <Button size="small" color="inherit" aria-label={`${l.shortlisted ? 'Remove' : 'Shortlist'} ${l.name}`} onClick={(e) => { e.stopPropagation(); void keep(l); }}>{l.shortlisted ? 'Remove' : 'Shortlist'}</Button>,
+    },
+  ];
+  const d = data.data;
+  const body = () => {
+    if (data.error && !d) return <Problem error={data.error} retry={data.reload} />;
+    if (!d) return <Loading />;
+    const centre = d.centre;
+    if (!centre) return <Empty>{d.why}</Empty>;
+    const download = () => downloadBlob(new Blob([toCsv(d.items, columns)], { type: 'text/csv' }), exportFileName(`nearby ${centre.name}`, 'csv'));
+    return (
+      <Stack spacing={2}>
+        <Box sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr 1fr', md: 'repeat(4, 1fr)' }, gap: 1.5 }}>
+          <Stat label={`Within ${d.radiusKm} km`} value={d.total} />
+          <Stat label="Shortlisted" value={d.shortlisted ?? 0} />
+          <Stat label="Leads with no place" value={d.unlocated} />
+        </Box>
+        <Stack direction={{ xs: 'column', md: 'row' }} spacing={2} sx={{ alignItems: 'flex-start' }}>
+          <PointsMap answer={{ ...d, centre }} />
+          <Stack spacing={1}>
+            <Typography variant="body2" color="text.secondary">
+              Straight-line distances from {centre.name}{centre.precision === 'pin' ? '' : ' (its place is only an area or a city)'}. ≈ marks a distance from an area or a city, not a pin. Road distances need a maps connection in Integrations.
+            </Typography>
+            {d.truncated && <StatusChip label={`Only the nearest ${d.items.length} are listed`} tone="warn" />}
+            <Button variant="outlined" sx={{ alignSelf: 'flex-start' }} disabled={d.items.length === 0} onClick={download}>Download CSV</Button>
+          </Stack>
+        </Stack>
+        <DataTable<NearbyLead> tableId="crm-lead-nearby" ariaLabel="Nearby leads" columns={columns} rows={d.items} getRowId={(l) => l.id} searchable={false} emptyText="No leads with a place inside this radius." />
+      </Stack>
+    );
+  };
+  return (
+    <Stack spacing={2}>
+      <Form form={form}>
+        <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1.5} sx={{ alignItems: { sm: 'center' } }}>
+          <FormSelect name="radiusKm" label="Radius" size="small" required options={RADII.map((r) => ({ value: r, label: `${r} km` }))} sx={{ minWidth: 120 }} />
+          <FormSelect name="leadType" label="Lead type" size="small" none="Every type" options={types} sx={{ minWidth: 160 }} />
+          <FormSwitch name="shortlisted" label="Only the shortlist" />
+          <Button variant="contained" onClick={() => void form.submit()}>Show</Button>
+        </Stack>
+      </Form>
+      {body()}
+    </Stack>
+  );
+}

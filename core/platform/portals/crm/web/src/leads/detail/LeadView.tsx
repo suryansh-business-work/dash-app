@@ -39,6 +39,7 @@ import { useCall } from './CallWindow.tsx';
 import { CommsTab } from './CommsTab.tsx';
 import { ComposeWindow, type ComposeTarget } from './ComposeWindow.tsx';
 import { ManualLogsTab, UserDetailsDialog } from './ManualLogs.tsx';
+import { NearbyTab } from './NearbyTab.tsx';
 import { MediaTab } from './MediaTab.tsx';
 import { ContactsTab, mapQuery, OverviewTab, ServicesTab, SocialTab } from './ProfileTabs.tsx';
 import { FormResponsesTab, SocialChatsTab } from './SocialTabs.tsx';
@@ -60,6 +61,7 @@ export function leadTabs(view: View): TabItem[] {
     { value: 'manual-logs', label: 'Manual Logs', count: view.counts.notes },
     { value: 'campaigns', label: 'Campaigns' },
     { value: 'bookings', label: 'Bookings' },
+    { value: 'nearby', label: 'Nearby' },
     { value: 'communications', label: 'Communications', count: view.counts.communications },
     { value: 'whatsapp', label: 'WhatsApp', count: view.counts.whatsapp },
     { value: 'chats', label: 'Social Chats', count: view.counts.chats },
@@ -231,6 +233,7 @@ export function LeadView({ id, sectionPath, onEdit }: Readonly<{ id: string; sec
       case 'manual-logs': return <ManualLogsTab leadId={id} onOpenUser={setUser} onChanged={data.reload} />;
       case 'campaigns': return <CampaignsTab leadId={id} />;
       case 'bookings': return <BookingsTab leadId={id} />;
+      case 'nearby': return <NearbyTab leadId={id} />;
       case 'communications': return <CommsTab leadId={id} refreshKey={sent} />;
       case 'whatsapp': return <WhatsAppTab leadId={id} />;
       default: return <OverviewTab view={v} values={vals} onOpenUser={setUser} />;

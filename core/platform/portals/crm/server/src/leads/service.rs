@@ -462,7 +462,10 @@ pub async fn set_status(
 }
 
 /// Every located lead's point: id → (lat, lng, precision).
-async fn points(records: &Records, org: &str) -> ApiResult<HashMap<String, (f64, f64, String)>> {
+pub(crate) async fn points(
+    records: &Records,
+    org: &str,
+) -> ApiResult<HashMap<String, (f64, f64, String)>> {
     let docs: Vec<Document> = records
         .coll(MODULE)
         .find(doc! { "orgId": org, "deletedAt": Bson::Null, "geo": { "$exists": true } })
