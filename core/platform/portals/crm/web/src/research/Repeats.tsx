@@ -68,6 +68,7 @@ export function RepeatCard({ repeat, onShow, onChanged, onOften, onDelete }: Rea
   const [error, setError] = useState('');
   const r = repeat.request;
   const act = (fn: () => Promise<void>) => () => fn().catch((e: unknown) => setError(discoveryError(e)));
+  const { lastJob } = repeat;
   const next = repeat.paused || !repeat.nextRunAt ? 'Paused' : `Next run ${formatDateTime(repeat.nextRunAt)}`;
   return (
     <Card variant="outlined" aria-label={repeat.label}>
@@ -91,7 +92,7 @@ export function RepeatCard({ repeat, onShow, onChanged, onOften, onDelete }: Rea
           {repeat.lastError && <Alert severity="error">{`Last run did not start: ${repeat.lastError}`}</Alert>}
           {error && <Alert severity="error">{error}</Alert>}
           <Stack direction="row" spacing={1} sx={{ flexWrap: 'wrap' }}>
-            {repeat.lastJob && <Button size="small" onClick={() => onShow(repeat.lastJob ?? '')}>Last candidates</Button>}
+            {lastJob && <Button size="small" onClick={() => onShow(lastJob)}>Last candidates</Button>}
             <Button size="small" onClick={act(() => onChanged(!repeat.paused))}>{repeat.paused ? 'Resume' : 'Pause'}</Button>
             <Button size="small" onClick={onOften}>How often</Button>
             <Button size="small" color="error" onClick={act(onDelete)}>Delete</Button>
