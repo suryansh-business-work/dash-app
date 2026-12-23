@@ -11,7 +11,7 @@ use crate::seal::token;
 use axum::body::Body;
 use axum::http::{HeaderMap, HeaderValue, StatusCode, header};
 use axum::response::{IntoResponse, Response};
-use futures::{AsyncReadExt, AsyncWriteExt};
+use futures::AsyncReadExt;
 use mongodb::bson::{Bson, DateTime, Document, doc};
 use mongodb::gridfs::GridFsBucket;
 use mongodb::options::GridFsBucketOptions;
@@ -100,20 +100,7 @@ pub async fn put(
     let id = uuid::Uuid::new_v4().simple().to_string();
     let name = clean_name(name);
     let metadata = doc! { "orgId": org, "kind": kind, "mime": mime, "by": by };
-    let mut up = bucket(db)
-        .open_upload_stream(&name)
-        .id(Bson::String(id.clone()))
-        .metadata(metadata)
-        .await?;
-    let written = async {
-        up.write_all(bytes).await?;
-        up.close().await
-    }
-    .await;
-    if let Err(e) = written {
-        let _ = up.abort().await;
-        return Err(mongodb::error::Error::custom(e.to_string()));
-    }
+    crate::files::write_stream(&bucket(db), &name, &id, metadata, bytes).await?;
     Ok(Blob {
         id,
         org: org.to_owned(),
