@@ -88,10 +88,17 @@ Every record tells the other portals when it changes (`bookings.<module>.created
 | `bookings.approval-requests.asked`, `.closed` | Admin: a refund a member asks for, or that needs no answer any more |
 | `bookings.outcomes.created`, `.updated` | Whoever works on with the person: the booking, approved or denied |
 | `bookings.payments.created` | Finance: `kind` payment or refund, amount, method, reference and whose booking |
+| `bookings.booking-answers.created` | AI: the answer to a WhatsApp flow's ask (`ask`, `run`, `kind`): the free times (`slots` with `start` and a `label` like "Mon 4 Jan, 09:30"), or the booking it made (`booking`, `when`, `status`), or `error` |
 
 Private fields (the team's note, the link to join) are left out of these events.
 
-It hears `integrations.payments.updated` (a payment whose reference is a booking number pays that booking),
+It hears `ai.booking-asks.created` (`server/src/chat.rs`): a WhatsApp flow asks for the free times of a service, named by
+its id or its name in any letter case, and then books the one the contact picked. Only an active service on the booking page,
+the times the page offers (the next 1 to 30 days, at most 9), and a booking made by the same rules as on the page, booked by
+"AI assistant" with the contact's name, number and email. The email gets the usual confirmation with the private link,
+which never goes back to the chat. The contact proved their number by writing from it; the email is not proven with a code.
+
+It also hears `integrations.payments.updated` (a payment whose reference is a booking number pays that booking),
 `admin.approvals.updated` (the answer to a refund somebody asked for),
 `communications.messages.updated` (what became of a message), `marketing.coupons.*` and `hr.holidays.*`.
 
