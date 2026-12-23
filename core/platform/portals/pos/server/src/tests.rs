@@ -6,34 +6,34 @@ use portal_engine::testing::{Harness, member_event, org_event, sso};
 use serde_json::{Value, json};
 use std::sync::Arc;
 
-const ORG: &str = "cafe";
+pub(crate) const ORG: &str = "cafe";
 const BOSS: &str = "owner@cafe.test";
 const HAND: &str = "till@cafe.test";
 
-type Said = (StatusCode, Value);
+pub(crate) type Said = (StatusCode, Value);
 
-struct World {
-    h: Harness,
+pub(crate) struct World {
+    pub h: Harness,
     boss: String,
     hand: String,
 }
 
 /// Ids of a ready counter: a register, a manager and a cashier with PINs, two items and a tax.
-struct Till {
-    register: String,
-    manager: String,
-    cashier: String,
-    tea: String,
-    cake: String,
+pub(crate) struct Till {
+    pub register: String,
+    pub manager: String,
+    pub cashier: String,
+    pub tea: String,
+    pub cake: String,
 }
 
-fn ok(said: Said) -> Value {
+pub(crate) fn ok(said: Said) -> Value {
     assert!(said.0.is_success(), "{} {}", said.0, said.1);
     said.1
 }
 
 impl World {
-    async fn new() -> Self {
+    pub(crate) async fn new() -> Self {
         let h = Harness::with_ext(DEFINITION, true, true, Some(Arc::new(Pos))).await;
         h.send(org_event(ORG, 1, "Corner Cafe")).await;
         h.send(member_event(ORG, BOSS, "owner", &["pos"], 1)).await;
@@ -45,37 +45,43 @@ impl World {
         }
     }
 
-    async fn call(&self, cookie: &str, method: Method, path: &str, body: Value) -> Said {
+    pub(crate) async fn call(&self, cookie: &str, method: Method, path: &str, body: Value) -> Said {
         let body = (method != Method::GET).then_some(body);
         self.h
             .call(method, &format!("/api/o/{ORG}/{path}"), body, Some(cookie))
             .await
     }
 
-    async fn boss(&self, method: Method, path: &str, body: Value) -> Said {
+    pub(crate) async fn boss(&self, method: Method, path: &str, body: Value) -> Said {
         self.call(&self.boss, method, path, body).await
     }
 
-    async fn hand(&self, method: Method, path: &str, body: Value) -> Said {
+    pub(crate) async fn hand(&self, method: Method, path: &str, body: Value) -> Said {
         self.call(&self.hand, method, path, body).await
     }
 
-    async fn post(&self, path: &str, body: Value) -> Value {
+    pub(crate) async fn post(&self, path: &str, body: Value) -> Value {
         ok(self.boss(Method::POST, path, body).await)
     }
 
-    async fn get(&self, path: &str) -> Value {
+    pub(crate) async fn get(&self, path: &str) -> Value {
         ok(self.boss(Method::GET, path, Value::Null).await)
     }
 
-    async fn add(&self, module: &str, v: Value) -> String {
+    pub(crate) async fn add(&self, module: &str, v: Value) -> String {
         let made = self
             .post(&format!("m/{module}"), json!({ "values": v }))
             .await;
         made["id"].as_str().unwrap().to_owned()
     }
 
-    async fn device(&self, token: &str, method: Method, path: &str, body: Value) -> Said {
+    pub(crate) async fn device(
+        &self,
+        token: &str,
+        method: Method,
+        path: &str,
+        body: Value,
+    ) -> Said {
         let body = (method != Method::GET).then_some(body);
         self.h
             .call_with(
@@ -88,7 +94,7 @@ impl World {
             .await
     }
 
-    async fn pair(&self, code: &str) -> Said {
+    pub(crate) async fn pair(&self, code: &str) -> Said {
         self.h
             .call(
                 Method::POST,
@@ -99,7 +105,7 @@ impl World {
             .await
     }
 
-    async fn till(&self) -> Till {
+    pub(crate) async fn till(&self) -> Till {
         let outlet = self.add("outlets", json!({ "name": "Main street" })).await;
         let register = self
             .add("registers", json!({ "name": "Till 1", "outlet": outlet }))
@@ -154,7 +160,7 @@ impl World {
         }
     }
 
-    async fn open(&self, t: &Till, cash: f64) -> Value {
+    pub(crate) async fn open(&self, t: &Till, cash: f64) -> Value {
         let body = json!({ "register": t.register, "staff": t.cashier, "pin": "1357", "openingCash": cash });
         self.post("pos/shifts", body).await
     }

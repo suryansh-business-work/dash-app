@@ -1,7 +1,7 @@
 {
   "id": "pos",
   "name": "Counter POS",
-  "description": "A till for any counter business, a shop, a cafe or a salon: bills with discounts and tax, cash, card or UPI, staff PINs, registers and shifts, manager approval, offline sales, devices, reports, posters, offers and coupons.",
+  "description": "A till for any counter business, a shop, a cafe, a restaurant or a salon: bills with discounts and tax, cash, card or UPI, staff PINs, registers and shifts with opening checks, manager approval, offline sales, devices, reports, posters, offers and coupons; and, switched on in Settings, a menu, tables, orders from a table QR, a kitchen screen and a live desk.",
   "modules": [
     {
       "id": "items",
@@ -73,6 +73,65 @@
           "defaultValue": true,
           "list": true,
           "filter": true
+        },
+        {
+          "key": "description",
+          "label": "Description",
+          "type": "longtext",
+          "maxLength": 500,
+          "help": "What the guest reads on the menu."
+        },
+        {
+          "key": "photo",
+          "label": "Photo",
+          "type": "file",
+          "accept": [
+            "image/*"
+          ],
+          "maxSizeMb": 5
+        },
+        {
+          "key": "onMenu",
+          "label": "On the table menu",
+          "type": "boolean",
+          "defaultValue": false,
+          "list": true,
+          "filter": true,
+          "help": "Guests see it on the menu of a table QR."
+        },
+        {
+          "key": "station",
+          "label": "Made at",
+          "type": "select",
+          "optionList": "stations",
+          "filter": true,
+          "help": "Where the kitchen screen shows it; empty: not sent to a station."
+        },
+        {
+          "key": "variants",
+          "label": "Sizes or kinds",
+          "type": "longtext",
+          "maxLength": 2000,
+          "help": "One a line: name | price added, like \"Large | 40\". The guest picks one."
+        },
+        {
+          "key": "modifiers",
+          "label": "Extras",
+          "type": "longtext",
+          "maxLength": 2000,
+          "help": "One a line: name | price added, like \"Extra cheese | 30\". The guest picks any."
+        },
+        {
+          "key": "availableFrom",
+          "label": "Served from",
+          "type": "text",
+          "help": "A time like 07:30; empty: from opening."
+        },
+        {
+          "key": "availableTo",
+          "label": "Served until",
+          "type": "text",
+          "help": "A time like 11:30; empty: until closing."
         }
       ]
     },
@@ -377,6 +436,12 @@
           "key": "note",
           "label": "Note",
           "type": "text"
+        },
+        {
+          "key": "checks",
+          "label": "Opening checks",
+          "type": "text",
+          "help": "What the checks found when the shift was opened."
         }
       ]
     },
@@ -754,6 +819,15 @@
           "label": "Last seen",
           "type": "datetime",
           "list": true
+        },
+        {
+          "key": "station",
+          "label": "Station",
+          "type": "select",
+          "optionList": "stations",
+          "list": true,
+          "filter": true,
+          "help": "A kitchen screen shows the tickets of this station; empty: all."
         }
       ]
     },
@@ -1016,6 +1090,802 @@
           "label": "Link for the poster",
           "type": "url",
           "help": "The address of your public order or booking page; the poster carries it as a QR code."
+        },
+        {
+          "key": "tableService",
+          "label": "Tables, kitchen and food orders",
+          "type": "boolean",
+          "defaultValue": false,
+          "help": "Turns on the menu, the floor, orders, the kitchen screen and the live desk."
+        },
+        {
+          "key": "qrOrdering",
+          "label": "Guests order from the table QR",
+          "type": "boolean",
+          "defaultValue": false
+        },
+        {
+          "key": "payOnline",
+          "label": "Guests may pay online",
+          "type": "boolean",
+          "defaultValue": false,
+          "help": "Through the payment gateway connected in Integrations."
+        },
+        {
+          "key": "tellGuests",
+          "label": "Send guests updates on WhatsApp",
+          "type": "boolean",
+          "defaultValue": false
+        },
+        {
+          "key": "utcOffset",
+          "label": "Time zone",
+          "type": "text",
+          "help": "The shop's offset from UTC, like +05:30, for menu times and today's numbers."
+        },
+        {
+          "key": "cashFloat",
+          "label": "Cash a shift starts with",
+          "type": "currency",
+          "currency": "INR",
+          "help": "The opening checks compare the drawer with it."
+        },
+        {
+          "key": "printer",
+          "label": "Receipt printer",
+          "type": "text",
+          "help": "Its name, so the opening checks know one is set up."
+        }
+      ]
+    },
+    {
+      "id": "tables",
+      "name": "Tables",
+      "singular": "Table",
+      "description": "The floor: tables, rooms or seats in areas, with their seats, place on the plan and status.",
+      "titleField": "name",
+      "defaultSort": {
+        "field": "createdAt",
+        "dir": "desc"
+      },
+      "unique": [
+        [
+          "name"
+        ]
+      ],
+      "fields": [
+        {
+          "key": "name",
+          "label": "Name",
+          "type": "text",
+          "required": true,
+          "list": true,
+          "search": true
+        },
+        {
+          "key": "area",
+          "label": "Area",
+          "type": "select",
+          "optionList": "areas",
+          "list": true,
+          "filter": true
+        },
+        {
+          "key": "kind",
+          "label": "Kind",
+          "type": "select",
+          "options": [
+            {
+              "value": "table",
+              "label": "Table"
+            },
+            {
+              "value": "room",
+              "label": "Room"
+            },
+            {
+              "value": "seat",
+              "label": "Seat or chair"
+            }
+          ],
+          "required": true,
+          "defaultValue": "table",
+          "list": true,
+          "filter": true
+        },
+        {
+          "key": "seats",
+          "label": "Seats",
+          "type": "number",
+          "defaultValue": 4,
+          "list": true
+        },
+        {
+          "key": "outlet",
+          "label": "Outlet",
+          "type": "ref",
+          "module": "outlets",
+          "filter": true
+        },
+        {
+          "key": "x",
+          "label": "Across (%)",
+          "type": "number",
+          "defaultValue": 0,
+          "help": "Where it stands on the plan, 0 to 100."
+        },
+        {
+          "key": "y",
+          "label": "Down (%)",
+          "type": "number",
+          "defaultValue": 0
+        },
+        {
+          "key": "status",
+          "label": "Status",
+          "type": "select",
+          "options": [
+            {
+              "value": "free",
+              "label": "Free"
+            },
+            {
+              "value": "busy",
+              "label": "Busy"
+            },
+            {
+              "value": "reserved",
+              "label": "Reserved"
+            },
+            {
+              "value": "cleaning",
+              "label": "To clear"
+            }
+          ],
+          "required": true,
+          "defaultValue": "free",
+          "list": true,
+          "filter": true
+        },
+        {
+          "key": "active",
+          "label": "In use",
+          "type": "boolean",
+          "defaultValue": true,
+          "list": true,
+          "filter": true
+        }
+      ]
+    },
+    {
+      "id": "orders",
+      "name": "Orders",
+      "singular": "Order",
+      "description": "Food and service orders: dine-in at a table, takeaway or delivery, from the counter or a table QR, until they are billed.",
+      "titleField": "number",
+      "defaultSort": {
+        "field": "createdAt",
+        "dir": "desc"
+      },
+      "writes": "extension",
+      "fields": [
+        {
+          "key": "number",
+          "label": "Number",
+          "type": "text",
+          "required": true,
+          "list": true,
+          "search": true
+        },
+        {
+          "key": "kind",
+          "label": "Kind",
+          "type": "select",
+          "options": [
+            {
+              "value": "dine-in",
+              "label": "Dine-in"
+            },
+            {
+              "value": "takeaway",
+              "label": "Takeaway"
+            },
+            {
+              "value": "delivery",
+              "label": "Delivery"
+            }
+          ],
+          "required": true,
+          "defaultValue": "dine-in",
+          "list": true,
+          "filter": true
+        },
+        {
+          "key": "table",
+          "label": "Table",
+          "type": "ref",
+          "module": "tables",
+          "list": true,
+          "filter": true
+        },
+        {
+          "key": "status",
+          "label": "Status",
+          "type": "select",
+          "options": [
+            {
+              "value": "placed",
+              "label": "Waiting for yes"
+            },
+            {
+              "value": "open",
+              "label": "Open"
+            },
+            {
+              "value": "preparing",
+              "label": "Preparing"
+            },
+            {
+              "value": "ready",
+              "label": "Ready"
+            },
+            {
+              "value": "served",
+              "label": "Served"
+            },
+            {
+              "value": "billed",
+              "label": "Billed"
+            },
+            {
+              "value": "cancelled",
+              "label": "Cancelled"
+            }
+          ],
+          "required": true,
+          "defaultValue": "open",
+          "list": true,
+          "filter": true
+        },
+        {
+          "key": "origin",
+          "label": "From",
+          "type": "select",
+          "options": [
+            {
+              "value": "counter",
+              "label": "Counter"
+            },
+            {
+              "value": "qr",
+              "label": "Table QR"
+            }
+          ],
+          "defaultValue": "counter",
+          "list": true,
+          "filter": true
+        },
+        {
+          "key": "guestName",
+          "label": "Guest",
+          "type": "text",
+          "list": true,
+          "search": true
+        },
+        {
+          "key": "guestPhone",
+          "label": "Guest phone",
+          "type": "phone",
+          "search": true
+        },
+        {
+          "key": "guests",
+          "label": "Guests",
+          "type": "number"
+        },
+        {
+          "key": "address",
+          "label": "Deliver to",
+          "type": "text"
+        },
+        {
+          "key": "note",
+          "label": "Note for the kitchen",
+          "type": "text"
+        },
+        {
+          "key": "items",
+          "label": "Items",
+          "type": "longtext",
+          "maxLength": 5000
+        },
+        {
+          "key": "total",
+          "label": "Total",
+          "type": "currency",
+          "currency": "INR",
+          "list": true
+        },
+        {
+          "key": "payment",
+          "label": "Payment",
+          "type": "select",
+          "options": [
+            {
+              "value": "due",
+              "label": "Due"
+            },
+            {
+              "value": "online",
+              "label": "Paid online"
+            },
+            {
+              "value": "billed",
+              "label": "Billed at the counter"
+            }
+          ],
+          "defaultValue": "due",
+          "list": true,
+          "filter": true
+        },
+        {
+          "key": "sale",
+          "label": "Bill",
+          "type": "ref",
+          "module": "sales"
+        },
+        {
+          "key": "session",
+          "label": "Table visit",
+          "type": "ref",
+          "module": "sessions"
+        },
+        {
+          "key": "rating",
+          "label": "Rating",
+          "type": "number",
+          "list": true,
+          "help": "From 1 to 5, given by the guest."
+        },
+        {
+          "key": "ratingNote",
+          "label": "What the guest said",
+          "type": "text"
+        },
+        {
+          "key": "placedAt",
+          "label": "Placed",
+          "type": "datetime",
+          "list": true
+        },
+        {
+          "key": "readyAt",
+          "label": "Ready",
+          "type": "datetime"
+        },
+        {
+          "key": "closedAt",
+          "label": "Closed",
+          "type": "datetime"
+        }
+      ]
+    },
+    {
+      "id": "tickets",
+      "name": "Kitchen tickets",
+      "singular": "Kitchen ticket",
+      "description": "What a station has to make for an order: sent, being made, ready and done, with the kitchen's notes.",
+      "titleField": "number",
+      "defaultSort": {
+        "field": "createdAt",
+        "dir": "desc"
+      },
+      "writes": "extension",
+      "fields": [
+        {
+          "key": "number",
+          "label": "Ticket",
+          "type": "text",
+          "required": true,
+          "list": true,
+          "search": true
+        },
+        {
+          "key": "order",
+          "label": "Order",
+          "type": "ref",
+          "module": "orders",
+          "list": true,
+          "filter": true
+        },
+        {
+          "key": "table",
+          "label": "Table",
+          "type": "ref",
+          "module": "tables",
+          "list": true,
+          "filter": true
+        },
+        {
+          "key": "station",
+          "label": "Station",
+          "type": "select",
+          "optionList": "stations",
+          "list": true,
+          "filter": true
+        },
+        {
+          "key": "status",
+          "label": "Status",
+          "type": "select",
+          "options": [
+            {
+              "value": "new",
+              "label": "New"
+            },
+            {
+              "value": "preparing",
+              "label": "Being made"
+            },
+            {
+              "value": "ready",
+              "label": "Ready"
+            },
+            {
+              "value": "done",
+              "label": "Done"
+            }
+          ],
+          "required": true,
+          "defaultValue": "new",
+          "list": true,
+          "filter": true
+        },
+        {
+          "key": "items",
+          "label": "Items",
+          "type": "longtext",
+          "maxLength": 5000
+        },
+        {
+          "key": "note",
+          "label": "Note",
+          "type": "text"
+        },
+        {
+          "key": "recalled",
+          "label": "Recalled",
+          "type": "boolean",
+          "defaultValue": false,
+          "filter": true
+        },
+        {
+          "key": "sentAt",
+          "label": "Sent",
+          "type": "datetime",
+          "list": true
+        },
+        {
+          "key": "startedAt",
+          "label": "Started",
+          "type": "datetime"
+        },
+        {
+          "key": "readyAt",
+          "label": "Ready",
+          "type": "datetime"
+        },
+        {
+          "key": "doneAt",
+          "label": "Done",
+          "type": "datetime"
+        }
+      ]
+    },
+    {
+      "id": "requests",
+      "name": "Calls and tasks",
+      "singular": "Call or task",
+      "description": "A guest calls a waiter or asks for the bill from the table QR; tasks for the staff, like a table to clear.",
+      "titleField": "title",
+      "defaultSort": {
+        "field": "createdAt",
+        "dir": "desc"
+      },
+      "writes": "extension",
+      "fields": [
+        {
+          "key": "title",
+          "label": "What",
+          "type": "text",
+          "required": true,
+          "list": true,
+          "search": true
+        },
+        {
+          "key": "kind",
+          "label": "Kind",
+          "type": "select",
+          "optionList": "request-kinds",
+          "required": true,
+          "list": true,
+          "filter": true
+        },
+        {
+          "key": "table",
+          "label": "Table",
+          "type": "ref",
+          "module": "tables",
+          "list": true,
+          "filter": true
+        },
+        {
+          "key": "order",
+          "label": "Order",
+          "type": "ref",
+          "module": "orders"
+        },
+        {
+          "key": "from",
+          "label": "From",
+          "type": "select",
+          "options": [
+            {
+              "value": "guest",
+              "label": "Guest"
+            },
+            {
+              "value": "staff",
+              "label": "Staff"
+            },
+            {
+              "value": "system",
+              "label": "The counter"
+            }
+          ],
+          "defaultValue": "staff",
+          "list": true,
+          "filter": true
+        },
+        {
+          "key": "status",
+          "label": "Status",
+          "type": "select",
+          "options": [
+            {
+              "value": "open",
+              "label": "Open"
+            },
+            {
+              "value": "done",
+              "label": "Done"
+            }
+          ],
+          "required": true,
+          "defaultValue": "open",
+          "list": true,
+          "filter": true
+        },
+        {
+          "key": "note",
+          "label": "Note",
+          "type": "text"
+        },
+        {
+          "key": "doneBy",
+          "label": "Done by",
+          "type": "text"
+        },
+        {
+          "key": "doneAt",
+          "label": "Done",
+          "type": "datetime",
+          "list": true
+        }
+      ]
+    },
+    {
+      "id": "sessions",
+      "name": "Table visits",
+      "singular": "Table visit",
+      "description": "One party at a table: when they sat down and left, their orders and what they spent.",
+      "titleField": "title",
+      "defaultSort": {
+        "field": "createdAt",
+        "dir": "desc"
+      },
+      "writes": "extension",
+      "fields": [
+        {
+          "key": "title",
+          "label": "Visit",
+          "type": "text",
+          "required": true,
+          "list": true,
+          "search": true
+        },
+        {
+          "key": "table",
+          "label": "Table",
+          "type": "ref",
+          "module": "tables",
+          "list": true,
+          "filter": true
+        },
+        {
+          "key": "status",
+          "label": "Status",
+          "type": "select",
+          "options": [
+            {
+              "value": "open",
+              "label": "Seated"
+            },
+            {
+              "value": "closed",
+              "label": "Left"
+            }
+          ],
+          "required": true,
+          "defaultValue": "open",
+          "list": true,
+          "filter": true
+        },
+        {
+          "key": "startedAt",
+          "label": "Seated",
+          "type": "datetime",
+          "list": true
+        },
+        {
+          "key": "endedAt",
+          "label": "Left",
+          "type": "datetime",
+          "list": true
+        },
+        {
+          "key": "guests",
+          "label": "Guests",
+          "type": "number",
+          "list": true
+        },
+        {
+          "key": "orders",
+          "label": "Orders",
+          "type": "number",
+          "list": true
+        },
+        {
+          "key": "total",
+          "label": "Spent",
+          "type": "currency",
+          "currency": "INR",
+          "list": true
+        }
+      ]
+    },
+    {
+      "id": "notices",
+      "name": "Messages",
+      "singular": "Message",
+      "description": "WhatsApp and email messages this portal asks Communications to send: order updates for guests and links for offers.",
+      "titleField": "subject",
+      "defaultSort": {
+        "field": "createdAt",
+        "dir": "desc"
+      },
+      "writes": "extension",
+      "fields": [
+        {
+          "key": "subject",
+          "label": "Subject",
+          "type": "text",
+          "required": true,
+          "list": true,
+          "search": true
+        },
+        {
+          "key": "email",
+          "label": "Email",
+          "type": "email",
+          "list": true,
+          "search": true
+        },
+        {
+          "key": "phone",
+          "label": "Phone",
+          "type": "phone",
+          "list": true,
+          "search": true
+        },
+        {
+          "key": "channel",
+          "label": "Channel",
+          "type": "select",
+          "required": true,
+          "list": true,
+          "filter": true,
+          "defaultValue": "whatsapp",
+          "options": [
+            {
+              "value": "whatsapp",
+              "label": "WhatsApp"
+            },
+            {
+              "value": "email",
+              "label": "Email"
+            }
+          ]
+        },
+        {
+          "key": "kind",
+          "label": "About",
+          "type": "select",
+          "list": true,
+          "filter": true,
+          "options": [
+            {
+              "value": "accepted",
+              "label": "Order taken"
+            },
+            {
+              "value": "declined",
+              "label": "Order declined"
+            },
+            {
+              "value": "ready",
+              "label": "Order ready"
+            },
+            {
+              "value": "served",
+              "label": "Order served"
+            },
+            {
+              "value": "billed",
+              "label": "Order billed"
+            },
+            {
+              "value": "offer",
+              "label": "An offer to answer"
+            }
+          ]
+        },
+        {
+          "key": "order",
+          "label": "Order",
+          "type": "ref",
+          "module": "orders",
+          "filter": true
+        },
+        {
+          "key": "body",
+          "label": "Message",
+          "type": "longtext",
+          "maxLength": 20000,
+          "private": true
+        },
+        {
+          "key": "status",
+          "label": "Status",
+          "type": "select",
+          "required": true,
+          "list": true,
+          "filter": true,
+          "defaultValue": "queued",
+          "options": [
+            {
+              "value": "queued",
+              "label": "Queued"
+            },
+            {
+              "value": "sent",
+              "label": "Sent"
+            },
+            {
+              "value": "failed",
+              "label": "Failed"
+            }
+          ]
         }
       ]
     }
@@ -1185,6 +2055,63 @@
           "label": "Contract"
         }
       ]
+    },
+    {
+      "id": "areas",
+      "name": "Areas",
+      "description": "Parts of the floor tables stand in.",
+      "options": [
+        {
+          "value": "inside",
+          "label": "Inside"
+        },
+        {
+          "value": "outside",
+          "label": "Outside"
+        }
+      ]
+    },
+    {
+      "id": "stations",
+      "name": "Stations",
+      "description": "Where orders are made; each has its own kitchen screen.",
+      "options": [
+        {
+          "value": "kitchen",
+          "label": "Kitchen"
+        },
+        {
+          "value": "drinks",
+          "label": "Drinks"
+        }
+      ]
+    },
+    {
+      "id": "request-kinds",
+      "name": "Calls and tasks",
+      "description": "What a guest can ask for from the table, and the tasks of the staff.",
+      "options": [
+        {
+          "value": "waiter",
+          "label": "Call a waiter"
+        },
+        {
+          "value": "bill",
+          "label": "The bill, please"
+        },
+        {
+          "value": "water",
+          "label": "Water"
+        },
+        {
+          "value": "clear",
+          "label": "Clear the table"
+        },
+        {
+          "value": "other",
+          "label": "Something else"
+        }
+      ]
     }
   ],
   "kpis": [
@@ -1245,6 +2172,24 @@
       ],
       "format": "number",
       "hint": "Registers selling now"
+    },
+    {
+      "id": "in-kitchen",
+      "label": "In the kitchen",
+      "module": "tickets",
+      "kind": "count",
+      "where": [
+        {
+          "field": "status",
+          "op": "in",
+          "value": [
+            "new",
+            "preparing"
+          ]
+        }
+      ],
+      "format": "number",
+      "hint": "Tickets not ready yet"
     }
   ],
   "widgets": [
@@ -1323,6 +2268,79 @@
       "kind": "module",
       "group": "Counter",
       "module": "refunds"
+    },
+    {
+      "id": "live",
+      "label": "Live desk",
+      "kind": "custom",
+      "group": "Service",
+      "paths": [
+        "pos/live"
+      ]
+    },
+    {
+      "id": "orders",
+      "label": "Orders",
+      "kind": "custom",
+      "group": "Service",
+      "module": "orders",
+      "paths": [
+        "pos/orders",
+        "pos/menu",
+        "pos/today",
+        "pos/catalog",
+        "pos/managers"
+      ]
+    },
+    {
+      "id": "floor",
+      "label": "Floor",
+      "kind": "custom",
+      "group": "Service",
+      "module": "tables",
+      "paths": [
+        "pos/floor",
+        "pos/tables",
+        "pos/requests"
+      ]
+    },
+    {
+      "id": "kitchen",
+      "label": "Kitchen",
+      "kind": "custom",
+      "group": "Service",
+      "module": "tickets",
+      "paths": [
+        "pos/kitchen",
+        "pos/tickets"
+      ]
+    },
+    {
+      "id": "requests",
+      "label": "Calls and tasks",
+      "kind": "custom",
+      "group": "Service",
+      "module": "requests",
+      "paths": [
+        "pos/requests"
+      ]
+    },
+    {
+      "id": "sessions",
+      "label": "Table visits",
+      "kind": "module",
+      "group": "Service",
+      "module": "sessions"
+    },
+    {
+      "id": "menu",
+      "label": "Menu",
+      "kind": "custom",
+      "group": "Catalog",
+      "module": "items",
+      "paths": [
+        "pos/menu"
+      ]
     },
     {
       "id": "items",
@@ -1417,6 +2435,13 @@
       "paths": [
         "pos/settings"
       ]
+    },
+    {
+      "id": "notices",
+      "label": "Messages",
+      "kind": "module",
+      "group": "Setup",
+      "module": "notices"
     },
     {
       "id": "lists",

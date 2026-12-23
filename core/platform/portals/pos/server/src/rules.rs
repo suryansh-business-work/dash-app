@@ -1,5 +1,6 @@
 //! The shop's rules at the counter, kept as the one record of the `settings` module: the name on the bill, the tax of
-//! items with none, the discount a cashier may give alone, whether a shift must be open, and the poster's link.
+//! items with none, the discount a cashier may give alone, whether a shift must be open, and the poster's link; and the
+//! switches of table service: the menu and floor, ordering from a table QR, paying online and WhatsApp updates.
 
 use crate::desk::{Desk, Values, bad, flag, num, text};
 use portal_engine::error::ApiResult;
@@ -19,6 +20,13 @@ pub struct Rules {
     pub require_shift: bool,
     pub footer: String,
     pub order_link: String,
+    pub table_service: bool,
+    pub qr_ordering: bool,
+    pub pay_online: bool,
+    pub tell_guests: bool,
+    pub utc_offset: String,
+    pub cash_float: f64,
+    pub printer: String,
     pub version: i64,
 }
 
@@ -34,6 +42,13 @@ impl Default for Rules {
             require_shift: true,
             footer: String::new(),
             order_link: String::new(),
+            table_service: false,
+            qr_ordering: false,
+            pay_online: false,
+            tell_guests: false,
+            utc_offset: String::new(),
+            cash_float: 0.0,
+            printer: String::new(),
             version: 0,
         }
     }
@@ -59,6 +74,13 @@ impl Rules {
             require_shift: !v.contains_key("requireShift") || flag(v, "requireShift"),
             footer: text(v, "receiptFooter").to_owned(),
             order_link: text(v, "orderLink").to_owned(),
+            table_service: flag(v, "tableService"),
+            qr_ordering: flag(v, "qrOrdering"),
+            pay_online: flag(v, "payOnline"),
+            tell_guests: flag(v, "tellGuests"),
+            utc_offset: text(v, "utcOffset").to_owned(),
+            cash_float: num(v, "cashFloat"),
+            printer: text(v, "printer").to_owned(),
             version: rec.version,
         })
     }
@@ -68,7 +90,9 @@ impl Rules {
         json!({
             "shopName": self.shop, "address": self.address, "phone": self.phone, "taxNumber": self.tax_number,
             "defaultTax": self.default_tax, "discountLimit": self.discount_limit, "requireShift": self.require_shift,
-            "receiptFooter": self.footer, "orderLink": self.order_link, "version": self.version,
+            "receiptFooter": self.footer, "orderLink": self.order_link, "tableService": self.table_service,
+            "qrOrdering": self.qr_ordering, "payOnline": self.pay_online, "tellGuests": self.tell_guests,
+            "utcOffset": self.utc_offset, "cashFloat": self.cash_float, "printer": self.printer, "version": self.version,
         })
     }
 
@@ -89,6 +113,16 @@ impl Rules {
                 "orderLink",
                 "Use an address that starts with https://.",
             ));
+        }
+        let zone = text(&next, "utcOffset").trim();
+        if !zone.is_empty()
+            && (zone.len() != 6
+                || (crate::menu::offset(zone) == 0 && zone.get(1..) != Some("00:00")))
+        {
+            return Err(bad("utcOffset", "Use an offset like +05:30 or -04:00."));
+        }
+        if num(&next, "cashFloat") < 0.0 {
+            return Err(bad("cashFloat", "The cash cannot be below zero."));
         }
         match d.r.find_by_source(d.org, MODULE, SOURCE).await? {
             Some(rec) => {

@@ -1,5 +1,6 @@
 //! Shifts: a cashier opens a register with the cash in the drawer and closes it with the cash counted. What the drawer
-//! should hold is what it opened with, plus the cash of the bills, less the cash given back.
+//! should hold is what it opened with, plus the cash of the bills, less the cash given back. A shift keeps what the
+//! opening checks found (`checks.rs`).
 
 use crate::desk::{Desk, Values, bad, major, minor, now_iso, num, refuse, text};
 use crate::staff::{self, Approval};
@@ -45,8 +46,10 @@ pub async fn open(
         ));
     }
     let title = format!("{} · {}", text(&reg.values, "name"), &now_iso()[..10]);
+    let checks = crate::checks::summary(&crate::checks::run(d, register, opening).await?);
     let v: Values = values_of(json!({
         "title": title, "register": register, "staff": who.id, "status": "open", "openedAt": now_iso(), "openingCash": opening,
+        "checks": checks,
     }));
     d.make(MODULE, &v, None).await
 }

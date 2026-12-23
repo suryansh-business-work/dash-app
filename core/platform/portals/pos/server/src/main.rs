@@ -1,33 +1,49 @@
 //! The Counter POS portal (pos.dashapp.cloud): a till for any counter business. Bills with discounts, tax and split
 //! payments, staff PINs, registers and shifts, a manager's PIN for big discounts, voids and refunds, sales sent once even
-//! when the counter was offline, paired devices, reports, offers and coupons. The definition (`../portal.json`) holds
-//! the records; bills, shifts, refunds and devices change only through this crate so the money adds up.
+//! when the counter was offline, paired devices, reports, offers and coupons. Switched on in Settings, table service:
+//! a menu, the floor, orders from the counter or a table QR, a kitchen screen and a live desk. The definition
+//! (`../portal.json`) holds the records; bills, shifts, refunds, devices and orders change only through this crate.
 
 mod after;
+mod checks;
 mod counter;
 mod coupons;
 mod desk;
 mod devices;
+mod food_routes;
+mod food_tools;
 mod guard;
+mod guest;
+mod kitchen;
+mod live;
+mod menu;
+mod notify;
 mod offers;
+mod orders;
+mod pay;
 mod pricing;
 mod public;
 mod report;
 mod routes;
 mod rules;
 mod sales;
+mod service;
 mod shifts;
 mod staff;
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod tests_food;
 mod tools;
 
 use mongodb::IndexModel;
 use mongodb::bson::{Document, doc};
 use mongodb::options::IndexOptions;
 use portal_engine::error::ApiResult;
+use portal_engine::events::Envelope;
 use portal_engine::extension::{BoxFuture, Draft, Extension};
 use portal_engine::http::AppState;
+use portal_engine::links::PublicPage;
 use portal_engine::mcp::McpTool;
 use portal_engine::records::Records;
 use std::process::ExitCode;
@@ -59,6 +75,24 @@ async fn indexes(records: &Records) -> Result<(), mongodb::error::Error> {
         ("devices", doc! { "orgId": 1, "detail.tokenHash": 1 }),
         ("devices", doc! { "orgId": 1, "detail.codeHash": 1 }),
         (
+            "orders",
+            doc! { "orgId": 1, "values.table": 1, "values.status": 1 },
+        ),
+        ("orders", doc! { "orgId": 1, "detail.pay.request": 1 }),
+        ("orders", doc! { "orgId": 1, "values.placedAt": -1 }),
+        (
+            "tickets",
+            doc! { "orgId": 1, "values.status": 1, "values.station": 1 },
+        ),
+        (
+            "requests",
+            doc! { "orgId": 1, "values.table": 1, "values.status": 1 },
+        ),
+        (
+            "sessions",
+            doc! { "orgId": 1, "values.table": 1, "values.status": 1 },
+        ),
+        (
             "shifts",
             doc! { "orgId": 1, "values.register": 1, "values.status": 1 },
         ),
@@ -86,8 +120,20 @@ impl Extension for Pos {
         Box::pin(async move { guard::check(draft) })
     }
 
+    fn bindings(&self) -> Vec<String> {
+        vec![pay::PAGES.to_owned(), pay::PAYMENTS.to_owned()]
+    }
+
+    fn on_event<'a>(
+        &'a self,
+        records: &'a Records,
+        ev: &'a Envelope,
+    ) -> BoxFuture<'a, Result<(), String>> {
+        Box::pin(pay::heard(records, ev))
+    }
+
     fn routes(self: Arc<Self>) -> axum::Router<AppState> {
-        routes::router()
+        routes::router().merge(food_routes::router())
     }
 
     fn public_routes(self: Arc<Self>) -> axum::Router<AppState> {
@@ -95,7 +141,13 @@ impl Extension for Pos {
     }
 
     fn mcp_tools(self: Arc<Self>) -> Vec<McpTool> {
-        tools::tools()
+        let mut all = tools::tools();
+        all.extend(food_tools::tools());
+        all
+    }
+
+    fn public_pages(self: Arc<Self>) -> Vec<PublicPage> {
+        guest::pages()
     }
 }
 

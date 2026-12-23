@@ -22,6 +22,12 @@ pub struct LineIn {
     pub price: Option<f64>,
     /// Percent off this line.
     pub discount: f64,
+    /// A size or kind of the item (one of its `variants`); empty for the first.
+    pub variant: String,
+    /// Extras of the item (its `modifiers`).
+    pub modifiers: Vec<String>,
+    /// What the kitchen should know about this line.
+    pub note: String,
 }
 
 #[derive(Debug, Clone, Default, Deserialize, JsonSchema)]
@@ -63,6 +69,12 @@ pub struct Line {
     pub rate: f64,
     pub tax: i64,
     pub total: i64,
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub variant: String,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub modifiers: Vec<String>,
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub note: String,
 }
 
 #[derive(Debug, Clone, Default)]
@@ -78,12 +90,46 @@ pub struct Priced {
     pub warnings: Vec<String>,
 }
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, Default)]
 pub struct ItemFacts {
     pub name: String,
     pub unit: String,
     pub price: i64,
     pub tax: String,
+    /// Sizes or kinds and extras, with what each adds.
+    pub variants: Vec<(String, i64)>,
+    pub extras: Vec<(String, i64)>,
+}
+
+impl ItemFacts {
+    /// What a size and extras add to the price, and how the line is named; an error names a choice the item has not.
+    pub fn chosen(&self, variant: &str, extras: &[String]) -> ApiResult<(i64, String)> {
+        let mut add = 0;
+        let mut name = self.name.clone();
+        let size = if variant.is_empty() {
+            self.variants.first()
+        } else {
+            self.variants.iter().find(|v| v.0 == variant)
+        };
+        match size {
+            Some((n, p)) => {
+                add += p;
+                name = format!("{name} ({n})");
+            }
+            None if !variant.is_empty() => {
+                return Err(bad("lines", format!("{} has no “{variant}”.", self.name)));
+            }
+            None => {}
+        }
+        for e in extras {
+            let Some((n, p)) = self.extras.iter().find(|x| &x.0 == e) else {
+                return Err(bad("lines", format!("{} has no extra “{e}”.", self.name)));
+            };
+            add += p;
+            name = format!("{name} + {n}");
+        }
+        Ok((add, name))
+    }
 }
 
 /// Items by id and taxes by name, read once for a cart.
@@ -104,6 +150,8 @@ impl Catalogue {
                     unit: text(v, "unit").to_owned(),
                     price: minor(num(v, "price")),
                     tax: text(v, "tax").to_owned(),
+                    variants: crate::menu::choices(text(v, "variants")).unwrap_or_default(),
+                    extras: crate::menu::choices(text(v, "modifiers")).unwrap_or_default(),
                 },
             );
         }
@@ -148,18 +196,19 @@ pub fn price(
         let facts = cat.items.get(&l.item);
         let (name, unit, tax, price) = match (facts, l.price) {
             (Some(f), given) => {
-                let live = f.price;
+                let (add, named) = f.chosen(&l.variant, &l.modifiers)?;
+                let live = f.price + add;
                 let at = given.map_or(live, minor);
                 if trust && at != live {
                     out.warnings.push(format!(
                         "{} was sold at {} and now costs {}.",
-                        f.name,
+                        named,
                         major(at),
                         major(live)
                     ));
                 }
                 (
-                    f.name.clone(),
+                    named,
                     f.unit.clone(),
                     f.tax.clone(),
                     if trust { at } else { live },
@@ -200,6 +249,9 @@ pub fn price(
             rate,
             tax: 0,
             total: gross - off,
+            variant: l.variant.clone(),
+            modifiers: l.modifiers.clone(),
+            note: l.note.trim().chars().take(200).collect(),
         });
     }
     out.subtotal = out.lines.iter().map(|l| l.total).sum();
@@ -307,6 +359,8 @@ mod tests {
                 unit: "pcs".into(),
                 price: 10_000,
                 tax: "gst-5".into(),
+                variants: vec![("Small".into(), 0), ("Large".into(), 2_000)],
+                extras: vec![("Honey".into(), 500)],
             },
         );
         items.insert(
@@ -316,6 +370,7 @@ mod tests {
                 unit: "pcs".into(),
                 price: 5_050,
                 tax: String::new(),
+                ..ItemFacts::default()
             },
         );
         let taxes = HashMap::from([
@@ -432,6 +487,63 @@ mod tests {
             ),
             (10_000, 9_000, 0, 1)
         );
+    }
+
+    #[test]
+    fn prices_sizes_and_extras() {
+        let rules = Rules::default();
+        let large = LineIn {
+            variant: "Large".into(),
+            modifiers: vec!["Honey".into()],
+            note: " no sugar ".into(),
+            ..line("a", 1.0)
+        };
+        let cart = CartIn {
+            lines: vec![large.clone()],
+            ..CartIn::default()
+        };
+        let p = price(&cart, &cat(), &rules, None, false).unwrap();
+        let l = &p.lines[0];
+        assert_eq!(
+            (l.price, l.name.as_str(), l.note.as_str()),
+            (12_500, "Tea (Large) + Honey", "no sugar")
+        );
+        let first = price(
+            &CartIn {
+                lines: vec![line("a", 1.0)],
+                ..CartIn::default()
+            },
+            &cat(),
+            &rules,
+            None,
+            false,
+        )
+        .unwrap();
+        assert_eq!(first.lines[0].name, "Tea (Small)");
+        for wrong in [
+            LineIn {
+                variant: "Huge".into(),
+                ..large.clone()
+            },
+            LineIn {
+                modifiers: vec!["Gold".into()],
+                ..large
+            },
+        ] {
+            assert!(
+                price(
+                    &CartIn {
+                        lines: vec![wrong],
+                        ..CartIn::default()
+                    },
+                    &cat(),
+                    &rules,
+                    None,
+                    false
+                )
+                .is_err()
+            );
+        }
     }
 
     #[test]

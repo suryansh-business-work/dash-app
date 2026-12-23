@@ -1,5 +1,7 @@
 //! Offers and counter-offers: a price put to somebody (a supplier, a customer, a landlord), their answer, and the
 //! agreement as a PDF once both sides accept. Offers are written only here, so what was agreed cannot be edited later.
+//! An offer can be sent to its party by email with a one-time signed link: they accept or decline it on that page,
+//! without an account.
 
 use crate::desk::{Desk, bad, minor, now_iso, num, refuse, text, values};
 use crate::rules::Rules;
@@ -11,6 +13,10 @@ use serde::Deserialize;
 use serde_json::json;
 
 pub const MODULE: &str = "offers";
+/// The kind of public page that answers an offer.
+pub const ANSWER_PAGE: &str = "offer";
+/// A link to answer works for two weeks.
+const LINK_DAYS: u64 = 14;
 
 #[derive(Debug, Clone, Default, Deserialize, JsonSchema)]
 #[serde(default, rename_all = "camelCase")]
@@ -121,6 +127,41 @@ pub async fn decline(d: &Desk<'_>, id: &str) -> ApiResult<RecordView> {
     let o = open(d, id).await?;
     d.change(MODULE, &o, values(json!({ "status": "declined" })))
         .await
+}
+
+/// Emails the party a one-time link to accept or decline the offer, and answers the link (shown only now).
+pub async fn send(d: &Desk<'_>, id: &str) -> ApiResult<serde_json::Value> {
+    let o = open(d, id).await?;
+    if text(&o.values, "partyEmail").is_empty() {
+        return Err(bad(
+            "partyEmail",
+            "Add the email of who the offer is for first.",
+        ));
+    }
+    let link = portal_engine::links::NewLink::new(ANSWER_PAGE, id, d.email())
+        .max_uses(1)
+        .expires_in(std::time::Duration::from_secs(LINK_DAYS * 86_400));
+    let made = d.r.links().create(d.org, link).await?;
+    let url = made.url.unwrap_or_default();
+    crate::notify::offer(d, &o, &url).await?;
+    Ok(json!({ "url": url, "expiresAt": made.expires_at }))
+}
+
+/// What the party sees on the page of their link.
+pub async fn for_party(d: &Desk<'_>, id: &str) -> ApiResult<serde_json::Value> {
+    let o = d.get(MODULE, id).await?;
+    let v = &o.values;
+    let kind =
+        d.r.offered(d.org, MODULE, "kind")
+            .into_iter()
+            .find(|k| k.0 == text(v, "kind"))
+            .map(|k| k.1)
+            .unwrap_or_default();
+    Ok(json!({
+        "shop": Rules::load(d).await?.shop, "title": text(v, "title"), "kind": kind, "party": text(v, "party"),
+        "amount": num(v, "amount"), "counterAmount": v.get("counterAmount").cloned().unwrap_or_default(), "terms": text(v, "terms"),
+        "validUntil": text(v, "validUntil"), "status": text(v, "status"), "currency": d.currency(),
+    }))
 }
 
 /// The agreement of an accepted offer.

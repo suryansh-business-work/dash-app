@@ -1,6 +1,7 @@
 //! Rules for the records people edit on the generic pages, over MCP and in workflows. Money and who did what are never
 //! typed: bills, shifts, refunds, devices and offers change only through the counter's own actions; the PIN flag of a
-//! staff member and the use count of a coupon keep what the counter set.
+//! staff member and the use count of a coupon keep what the counter set. A menu item's sizes, extras and hours must
+//! read right; a table stands on the plan.
 
 use crate::desk::{bad, num};
 use crate::staff::keep_pin_flag;
@@ -24,6 +25,16 @@ pub fn check(draft: &mut Draft) -> ApiResult<()> {
         "staff" => keep_pin_flag(&mut draft.values, draft.current.as_ref()),
         "items" if num(&draft.values, "price") < 0.0 => {
             return Err(bad("price", "A price cannot be below zero."));
+        }
+        "items" => crate::menu::check_item(&draft.values)?,
+        "tables" => {
+            if !(0.0..=500.0).contains(&num(&draft.values, "seats")) {
+                return Err(bad("seats", "Use 0 to 500 seats."));
+            }
+            for key in ["x", "y"] {
+                let at = num(&draft.values, key).clamp(0.0, 100.0);
+                draft.values.insert(key.into(), json!(at));
+            }
         }
         "taxes" => percent(draft, "rate")?,
         "coupons" => {
