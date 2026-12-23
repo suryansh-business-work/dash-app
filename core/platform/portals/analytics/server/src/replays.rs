@@ -3,25 +3,20 @@
 //! reason, which goes to the audit trail; replays end after the days the organization chose.
 
 use crate::period::{DAY_MS, iso};
-use crate::routes::manager;
 use crate::store::{self, coll};
-use axum::extract::{Path, Query, State};
-use axum::http::HeaderMap;
+use axum::Router;
 use axum::routing::{delete, get, post};
-use axum::{Json, Router};
 use futures::TryStreamExt;
 use mongodb::Database;
 use mongodb::bson::{DateTime, Document, doc};
 use portal_engine::error::{ApiError, ApiResult};
 use portal_engine::http::AppState;
 use portal_engine::records::Records;
-use serde::Deserialize;
 use serde_json::{Value, json};
 use std::time::Duration;
 
 const REPLAYS: &str = "_replays";
 const PIECES: &str = "_replay_pieces";
-const PAGE: u64 = 50;
 /// Steps one replay keeps at most.
 const MOST_STEPS: i64 = 20_000;
 
@@ -122,19 +117,7 @@ fn row(d: &Document) -> Value {
 }
 
 pub async fn list(db: &Database, org: &str, page: u64) -> ApiResult<Value> {
-    let f = doc! { "orgId": org };
-    let total = coll(db, REPLAYS).count_documents(f.clone()).await?;
-    let rows: Vec<Document> = coll(db, REPLAYS)
-        .find(f)
-        .sort(doc! { "started": -1 })
-        .skip(page.saturating_sub(1) * PAGE)
-        .limit(PAGE as i64)
-        .await?
-        .try_collect()
-        .await?;
-    Ok(
-        json!({ "total": total, "page": page.max(1), "pageSize": PAGE, "items": rows.iter().map(row).collect::<Vec<_>>() }),
-    )
+    crate::watching::newest(db, REPLAYS, org, page, row).await
 }
 
 /// One replay's steps in order, after the reason was written to the audit trail.
@@ -207,50 +190,9 @@ pub async fn remove(records: &Records, org: &str, by: &str, id: &str) -> ApiResu
     Ok(json!({ "deleted": true }))
 }
 
-#[derive(Debug, Default, Deserialize)]
-#[serde(default)]
-struct Paged {
-    page: u64,
-}
-
-#[derive(Debug, Deserialize)]
-#[serde(deny_unknown_fields)]
-struct Why {
-    reason: String,
-}
-
 const WHAT: &str = "watch visits to DashApp";
 
-async fn listed(
-    State(state): State<AppState>,
-    headers: HeaderMap,
-    Path(org): Path<String>,
-    Query(p): Query<Paged>,
-) -> ApiResult<Json<Value>> {
-    manager(&state, &headers, &org, WHAT).await?;
-    Ok(Json(list(&state.records.db, &org, p.page).await?))
-}
-
-async fn watched(
-    State(state): State<AppState>,
-    headers: HeaderMap,
-    Path((org, id)): Path<(String, String)>,
-    Json(why): Json<Why>,
-) -> ApiResult<Json<Value>> {
-    let user = manager(&state, &headers, &org, WHAT).await?;
-    Ok(Json(
-        watch(&state.records, &org, &user.email, &id, &why.reason).await?,
-    ))
-}
-
-async fn removed(
-    State(state): State<AppState>,
-    headers: HeaderMap,
-    Path((org, id)): Path<(String, String)>,
-) -> ApiResult<Json<Value>> {
-    let user = manager(&state, &headers, &org, WHAT).await?;
-    Ok(Json(remove(&state.records, &org, &user.email, &id).await?))
-}
+crate::watching::owner_routes!(WHAT);
 
 pub fn router() -> Router<AppState> {
     Router::new()

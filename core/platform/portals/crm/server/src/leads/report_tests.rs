@@ -1,78 +1,31 @@
 //! Integration tests of the home dashboard, leads dashboard, funnel, audience, broadcasts and import against
 //! MongoDB (`TEST_MONGODB_URI`), through the routes and the MCP tools.
 
-use crate::Crm;
+use super::support::{Crew, ORG};
 use axum::http::{Method, StatusCode};
-use portal_engine::testing::{Harness, member_event, org_event, sso};
 use serde_json::{Value, json};
-use std::sync::Arc;
 
-const DEFINITION: &str = include_str!("../../../portal.json");
-const ORG: &str = "acme";
+type World = Crew;
 
-struct World {
-    h: Harness,
-    owner: String,
-    member: String,
+trait Lead {
+    async fn lead(&self, name: &str, phone: &str, extra: Value) -> String;
 }
 
-impl World {
-    async fn call(
-        &self,
-        who: &str,
-        method: Method,
-        path: &str,
-        body: Option<Value>,
-    ) -> (StatusCode, Value) {
-        self.h
-            .call(method, &format!("/api/o/{ORG}{path}"), body, Some(who))
-            .await
-    }
-
-    async fn ok(&self, who: &str, method: Method, path: &str, body: Option<Value>) -> Value {
-        let (s, b) = self.call(who, method, path, body).await;
-        assert!(s.is_success(), "{path}: {s} {b}");
-        b
-    }
-
+impl Lead for World {
     async fn lead(&self, name: &str, phone: &str, extra: Value) -> String {
-        let mut values = json!({
-            "name": name, "category": "Cafe", "city": "Lucknow",
-            "contacts": [{ "name": "Asha", "role": "Owner", "phone": phone, "whatsapp": "", "email": "" }],
-        });
-        for (k, v) in extra.as_object().unwrap() {
-            values[k] = v.clone();
-        }
-        let b = self
-            .ok(
-                &self.member,
-                Method::POST,
-                "/crm/leads",
-                Some(json!({ "values": values })),
-            )
-            .await;
-        b["lead"]["id"].as_str().unwrap().to_owned()
+        self.create(
+            json!({
+                "name": name, "category": "Cafe", "city": "Lucknow",
+                "contacts": [{ "name": "Asha", "role": "Owner", "phone": phone, "whatsapp": "", "email": "" }],
+            }),
+            extra,
+        )
+        .await
     }
 }
 
 async fn world() -> World {
-    let h = Harness::with_ext(
-        DEFINITION,
-        true,
-        true,
-        Some(Arc::new(Crm::new("http://127.0.0.1:9/dns-query"))),
-    )
-    .await;
-    h.send(org_event(ORG, 1, "Acme")).await;
-    h.send(member_event(ORG, "owner@acme.com", "owner", &["crm"], 1))
-        .await;
-    h.send(member_event(ORG, "sam@acme.com", "member", &["crm"], 2))
-        .await;
-    World {
-        h,
-        owner: sso("owner@acme.com", false),
-        member: sso("sam@acme.com", false),
-    }
+    Crew::new(true, false).await
 }
 
 #[tokio::test]
@@ -92,9 +45,7 @@ async fn the_home_dashboard_leads_dashboard_and_funnel_read_on_the_server() {
     .await;
     w.lead("Green Cafe", "+91 98765 43212", json!({})).await;
 
-    let home = w
-        .ok(&w.member, Method::GET, "/crm/home?range=all", None)
-        .await;
+    let home = w.ok(&w.member, Method::GET, "/home?range=all", None).await;
     assert_eq!(home["totals"]["total"], 3, "{home}");
     assert_eq!(home["range"], "all");
     let business = home["totals"]["byType"]
@@ -110,15 +61,13 @@ async fn the_home_dashboard_leads_dashboard_and_funnel_read_on_the_server() {
         .call(
             &w.member,
             Method::GET,
-            "/crm/home?range=custom&from=2026-02-01&to=2026-01-01",
+            "/home?range=custom&from=2026-02-01&to=2026-01-01",
             None,
         )
         .await;
     assert_eq!(s, StatusCode::UNPROCESSABLE_ENTITY, "{bad}");
 
-    let d = w
-        .ok(&w.member, Method::GET, "/crm/leads-dashboard", None)
-        .await;
+    let d = w.ok(&w.member, Method::GET, "/leads-dashboard", None).await;
     assert_eq!(d["totals"]["total"], 3, "{d}");
     assert_eq!(d["totals"]["open"], 3);
     assert_eq!(d["totals"]["highPriority"], 1);
@@ -126,19 +75,14 @@ async fn the_home_dashboard_leads_dashboard_and_funnel_read_on_the_server() {
     assert_eq!(d["trendBucket"], "DAY");
     assert!(d["generatedAt"].is_string());
     let pune = w
-        .ok(
-            &w.member,
-            Method::GET,
-            "/crm/leads-dashboard?city=PUNE",
-            None,
-        )
+        .ok(&w.member, Method::GET, "/leads-dashboard?city=PUNE", None)
         .await;
     assert_eq!(pune["totals"]["total"], 1);
     let typed = w
         .ok(
             &w.member,
             Method::GET,
-            "/crm/leads-dashboard?type=partner",
+            "/leads-dashboard?type=partner",
             None,
         )
         .await;
@@ -152,26 +96,19 @@ async fn the_home_dashboard_leads_dashboard_and_funnel_read_on_the_server() {
         .call(
             &w.member,
             Method::GET,
-            "/crm/leads-dashboard?priority=urgent",
+            "/leads-dashboard?priority=urgent",
             None,
         )
         .await;
     assert_eq!(s, StatusCode::UNPROCESSABLE_ENTITY);
 
-    let f = w
-        .ok(&w.member, Method::GET, "/crm/leads-funnel", None)
-        .await;
+    let f = w.ok(&w.member, Method::GET, "/leads-funnel", None).await;
     assert_eq!(f["funnel"]["totals"]["leads"], 3, "{f}");
     assert_eq!(f["truncated"], false);
     assert_eq!(f["maxLeads"], 50_000);
     assert!(f["stages"].as_array().unwrap().len() >= 3);
     let (s, _) = w
-        .call(
-            &w.owner,
-            Method::GET,
-            "/crm/leads-funnel?from=2026-13-01",
-            None,
-        )
+        .call(&w.owner, Method::GET, "/leads-funnel?from=2026-13-01", None)
         .await;
     assert_eq!(s, StatusCode::UNPROCESSABLE_ENTITY);
 
@@ -179,7 +116,7 @@ async fn the_home_dashboard_leads_dashboard_and_funnel_read_on_the_server() {
     let ask = w.call(
         &w.member,
         Method::POST,
-        "/crm/leads-funnel/insights",
+        "/leads-funnel/insights",
         Some(json!({})),
     );
     let answer = json!({ "summary": "Early days.", "bottleneck": null, "actions": [
@@ -236,7 +173,7 @@ async fn my_activity_counts_only_what_the_person_did() {
     let w = world().await;
     let id = w.lead("Blue Cafe", "+91 98765 43210", json!({})).await;
     let today = crate::leads::insights::local_day(crate::store::now_ms(), 330);
-    let path = format!("/crm/my-activity?from={today}&to={today}&utcOffset=330");
+    let path = format!("/my-activity?from={today}&to={today}&utcOffset=330");
     let empty = w.ok(&w.member, Method::GET, &path, None).await;
     // Creating a lead puts it in its first stage; that is not a stage change.
     assert_eq!(empty["statusChanges"], 0, "{empty}");
@@ -271,7 +208,7 @@ async fn my_activity_counts_only_what_the_person_did() {
             .await
             .unwrap();
     }
-    let notes = format!("/crm/leads/{id}/notes");
+    let notes = format!("/leads/{id}/notes");
     let body = json!({ "summary": "Visit", "bodyHtml": "<p>Met the owner</p>" });
     let note = w
         .ok(&w.member, Method::POST, &notes, Some(body.clone()))
@@ -294,18 +231,13 @@ async fn my_activity_counts_only_what_the_person_did() {
     assert_eq!(owner["manualLogs"], 0);
 
     let year = format!(
-        "/crm/my-activity?from={}&to={today}",
+        "/my-activity?from={}&to={today}",
         crate::store::now_iso()[..4].to_owned() + "-01-01"
     );
     let year = w.ok(&w.member, Method::GET, &year, None).await;
     assert_eq!(year["calls"], 3);
     let (s, e) = w
-        .call(
-            &w.member,
-            Method::GET,
-            "/crm/my-activity?from=2026-12-01",
-            None,
-        )
+        .call(&w.member, Method::GET, "/my-activity?from=2026-12-01", None)
         .await;
     assert_eq!(s, StatusCode::UNPROCESSABLE_ENTITY);
     assert!(e["fields"]["to"].is_string(), "{e}");
@@ -333,13 +265,9 @@ async fn the_audience_filters_lists_bulk_edits_and_cleans() {
         .await;
     w.lead("Green Cafe", "+91 98765 43212", json!({})).await;
 
-    let stats = w
-        .ok(&w.member, Method::GET, "/crm/audience/stats", None)
-        .await;
+    let stats = w.ok(&w.member, Method::GET, "/audience/stats", None).await;
     assert_eq!(stats["total"], 3, "{stats}");
-    let facets = w
-        .ok(&w.member, Method::GET, "/crm/audience/facets", None)
-        .await;
+    let facets = w.ok(&w.member, Method::GET, "/audience/facets", None).await;
     assert!(facets["fields"].as_array().unwrap().len() >= 20);
 
     let pune = json!({ "match": "ALL", "rules": [{ "field": "city", "op": "contains", "value": "pune" }], "groups": [] });
@@ -347,7 +275,7 @@ async fn the_audience_filters_lists_bulk_edits_and_cleans() {
         .ok(
             &w.member,
             Method::POST,
-            "/crm/audience/count",
+            "/audience/count",
             Some(json!({ "filter": pune })),
         )
         .await;
@@ -358,7 +286,7 @@ async fn the_audience_filters_lists_bulk_edits_and_cleans() {
         .call(
             &w.member,
             Method::POST,
-            "/crm/audience/count",
+            "/audience/count",
             Some(json!({ "filter": too_many })),
         )
         .await;
@@ -367,7 +295,7 @@ async fn the_audience_filters_lists_bulk_edits_and_cleans() {
         .ok(
             &w.member,
             Method::POST,
-            "/crm/audience/table",
+            "/audience/table",
             Some(json!({ "q": "cafe", "pageSize": 10 })),
         )
         .await;
@@ -378,7 +306,7 @@ async fn the_audience_filters_lists_bulk_edits_and_cleans() {
         .ok(
             &w.member,
             Method::POST,
-            "/crm/audience/lists",
+            "/audience/lists",
             Some(json!({ "name": "Pune", "kind": "filter", "filter": pune })),
         )
         .await;
@@ -390,7 +318,7 @@ async fn the_audience_filters_lists_bulk_edits_and_cleans() {
         .call(
             &w.member,
             Method::POST,
-            "/crm/audience/lists",
+            "/audience/lists",
             Some(json!({ "name": "pune", "kind": "filter", "filter": pune })),
         )
         .await;
@@ -399,7 +327,7 @@ async fn the_audience_filters_lists_bulk_edits_and_cleans() {
         .ok(
             &w.member,
             Method::POST,
-            "/crm/audience/lists",
+            "/audience/lists",
             Some(json!({ "name": "Hot", "kind": "manual" })),
         )
         .await;
@@ -408,12 +336,10 @@ async fn the_audience_filters_lists_bulk_edits_and_cleans() {
         .unwrap_or_else(|| manual["list"]["id"].as_str().unwrap())
         .to_owned();
     let edit = w
-        .ok(&w.member, Method::POST, "/crm/audience/bulk", Some(json!({ "ids": [a, b], "edit": { "addTags": ["spring"], "addLists": [manual_id] } })))
+        .ok(&w.member, Method::POST, "/audience/bulk", Some(json!({ "ids": [a, b], "edit": { "addTags": ["spring"], "addLists": [manual_id] } })))
         .await;
     assert_eq!(edit["changed"], 2, "{edit}");
-    let lists = w
-        .ok(&w.member, Method::GET, "/crm/audience/lists", None)
-        .await;
+    let lists = w.ok(&w.member, Method::GET, "/audience/lists", None).await;
     let counts: Vec<(String, u64)> = lists["items"]
         .as_array()
         .unwrap()
@@ -431,7 +357,7 @@ async fn the_audience_filters_lists_bulk_edits_and_cleans() {
         .ok(
             &w.member,
             Method::POST,
-            "/crm/audience/count",
+            "/audience/count",
             Some(json!({ "list": manual_id })),
         )
         .await;
@@ -441,7 +367,7 @@ async fn the_audience_filters_lists_bulk_edits_and_cleans() {
         .ok(
             &w.member,
             Method::POST,
-            "/crm/audience/count",
+            "/audience/count",
             Some(json!({ "filter": spring })),
         )
         .await;
@@ -449,34 +375,32 @@ async fn the_audience_filters_lists_bulk_edits_and_cleans() {
     w.ok(
         &w.member,
         Method::DELETE,
-        &format!("/crm/audience/lists/{list_id}"),
+        &format!("/audience/lists/{list_id}"),
         None,
     )
     .await;
 
     // Deleting in bulk and cleaning need an owner or admin.
     let (s, _) = w
-        .call(&w.member, Method::POST, "/crm/audience/clean", None)
+        .call(&w.member, Method::POST, "/audience/clean", None)
         .await;
     assert_eq!(s, StatusCode::FORBIDDEN);
     let (s, _) = w
         .call(
             &w.member,
             Method::POST,
-            "/crm/audience/bulk-delete",
+            "/audience/bulk-delete",
             Some(json!({ "ids": [b] })),
         )
         .await;
     assert_eq!(s, StatusCode::FORBIDDEN);
-    let cleaned = w
-        .ok(&w.owner, Method::POST, "/crm/audience/clean", None)
-        .await;
+    let cleaned = w.ok(&w.owner, Method::POST, "/audience/clean", None).await;
     assert_eq!(cleaned["remaining"], 3, "{cleaned}");
     let del = w
         .ok(
             &w.owner,
             Method::POST,
-            "/crm/audience/bulk-delete",
+            "/audience/bulk-delete",
             Some(json!({ "ids": [b] })),
         )
         .await;
@@ -488,7 +412,7 @@ async fn the_audience_filters_lists_bulk_edits_and_cleans() {
         .ok(
             &w.member,
             Method::POST,
-            "/crm/audience/export",
+            "/audience/export",
             Some(json!({ "sort": "name", "page": 2, "pageSize": 10 })),
         )
         .await;
@@ -547,7 +471,7 @@ async fn the_audience_filters_lists_bulk_edits_and_cleans() {
         .ok(
             &w.member,
             Method::POST,
-            "/crm/audience/count",
+            "/audience/count",
             Some(json!({ "ids": [a] })),
         )
         .await;
@@ -565,7 +489,7 @@ async fn the_audience_filters_lists_bulk_edits_and_cleans() {
 
 async fn broadcast(w: &World, values: Value) -> String {
     let b = w
-        .ok(
+        .raw_ok(
             &w.member,
             Method::POST,
             "/m/broadcasts",
@@ -596,7 +520,7 @@ async fn a_broadcast_runs_through_the_throttled_sender_and_counts_outcomes() {
         .ok(
             &w.member,
             Method::POST,
-            &format!("/crm/broadcasts/{id}/check"),
+            &format!("/broadcasts/{id}/check"),
             None,
         )
         .await;
@@ -616,7 +540,7 @@ async fn a_broadcast_runs_through_the_throttled_sender_and_counts_outcomes() {
         .call(
             &w.member,
             Method::POST,
-            &format!("/crm/broadcasts/{id}/status"),
+            &format!("/broadcasts/{id}/status"),
             Some(json!({ "action": "start" })),
         )
         .await;
@@ -626,7 +550,7 @@ async fn a_broadcast_runs_through_the_throttled_sender_and_counts_outcomes() {
         .call(
             &w.member,
             Method::POST,
-            &format!("/crm/broadcasts/{id}/status"),
+            &format!("/broadcasts/{id}/status"),
             Some(json!({ "action": "pause" })),
         )
         .await;
@@ -635,7 +559,7 @@ async fn a_broadcast_runs_through_the_throttled_sender_and_counts_outcomes() {
         .ok(
             &w.member,
             Method::POST,
-            &format!("/crm/broadcasts/{id}/status"),
+            &format!("/broadcasts/{id}/status"),
             Some(json!({ "action": "start", "agree": true })),
         )
         .await;
@@ -646,7 +570,7 @@ async fn a_broadcast_runs_through_the_throttled_sender_and_counts_outcomes() {
         .ok(
             &w.member,
             Method::POST,
-            &format!("/crm/broadcasts/{id}/status"),
+            &format!("/broadcasts/{id}/status"),
             Some(json!({ "action": "pause" })),
         )
         .await;
@@ -655,7 +579,7 @@ async fn a_broadcast_runs_through_the_throttled_sender_and_counts_outcomes() {
         .ok(
             &w.member,
             Method::GET,
-            &format!("/crm/broadcasts/{id}/detail"),
+            &format!("/broadcasts/{id}/detail"),
             None,
         )
         .await;
@@ -665,14 +589,14 @@ async fn a_broadcast_runs_through_the_throttled_sender_and_counts_outcomes() {
     w.ok(
         &w.member,
         Method::POST,
-        &format!("/crm/broadcasts/{id}/status"),
+        &format!("/broadcasts/{id}/status"),
         Some(json!({ "action": "resume" })),
     )
     .await;
 
     // Safety: only an owner or admin saves it; no gaps or quiet hours so the test sends now.
     let safety = w
-        .ok(&w.member, Method::GET, "/crm/broadcast-safety", None)
+        .ok(&w.member, Method::GET, "/broadcast-safety", None)
         .await;
     assert_eq!(safety["policy"]["dailyCap"], 60, "{safety}");
     let open = json!({ "dailyCap": 0, "hourlyCap": 0, "minGapSeconds": 0, "maxGapSeconds": 0, "quietStart": "00:00", "quietEnd": "00:00", "paused": false, "autoPause": true, "version": 0 });
@@ -680,7 +604,7 @@ async fn a_broadcast_runs_through_the_throttled_sender_and_counts_outcomes() {
         .call(
             &w.member,
             Method::PUT,
-            "/crm/broadcast-safety",
+            "/broadcast-safety",
             Some(open.clone()),
         )
         .await;
@@ -689,12 +613,12 @@ async fn a_broadcast_runs_through_the_throttled_sender_and_counts_outcomes() {
         .call(
             &w.owner,
             Method::PUT,
-            "/crm/broadcast-safety",
+            "/broadcast-safety",
             Some(json!({ "minGapSeconds": 50, "maxGapSeconds": 10, "quietStart": "25:00" })),
         )
         .await;
     assert_eq!(s, StatusCode::UNPROCESSABLE_ENTITY, "{bad}");
-    w.ok(&w.owner, Method::PUT, "/crm/broadcast-safety", Some(open))
+    w.ok(&w.owner, Method::PUT, "/broadcast-safety", Some(open))
         .await;
     portal_engine::sender::tick(&w.h.records).await.unwrap();
     portal_engine::sender::tick(&w.h.records).await.unwrap();
@@ -718,7 +642,7 @@ async fn a_broadcast_runs_through_the_throttled_sender_and_counts_outcomes() {
         .ok(
             &w.member,
             Method::GET,
-            &format!("/crm/broadcasts/{id}/recipients?status=sent"),
+            &format!("/broadcasts/{id}/recipients?status=sent"),
             None,
         )
         .await;
@@ -728,7 +652,7 @@ async fn a_broadcast_runs_through_the_throttled_sender_and_counts_outcomes() {
     w.ok(
         &w.member,
         Method::POST,
-        &format!("/crm/broadcasts/{id}/recipients/{a}/outcome"),
+        &format!("/broadcasts/{id}/recipients/{a}/outcome"),
         Some(json!({ "outcome": "opted-out" })),
     )
     .await;
@@ -738,7 +662,7 @@ async fn a_broadcast_runs_through_the_throttled_sender_and_counts_outcomes() {
         .call(
             &w.member,
             Method::POST,
-            &format!("/crm/broadcasts/{id}/recipients/{a}/outcome"),
+            &format!("/broadcasts/{id}/recipients/{a}/outcome"),
             Some(json!({ "outcome": "maybe" })),
         )
         .await;
@@ -747,7 +671,7 @@ async fn a_broadcast_runs_through_the_throttled_sender_and_counts_outcomes() {
         .ok(
             &w.member,
             Method::GET,
-            &format!("/crm/broadcasts/{id}/detail"),
+            &format!("/broadcasts/{id}/detail"),
             None,
         )
         .await;
@@ -760,7 +684,7 @@ async fn a_broadcast_runs_through_the_throttled_sender_and_counts_outcomes() {
         .ok(
             &w.member,
             Method::GET,
-            &format!("/crm/broadcasts/{id}/detail"),
+            &format!("/broadcasts/{id}/detail"),
             None,
         )
         .await;
@@ -821,11 +745,11 @@ async fn too_many_opt_outs_pause_a_running_broadcast() {
         );
     }
     let id = broadcast(&w, json!({ "name": "Big", "channel": "sms", "message": "Hi {{ first_name }}", "status": "draft" })).await;
-    w.ok(&w.owner, Method::PUT, "/crm/broadcast-safety", Some(json!({ "dailyCap": 0, "minGapSeconds": 0, "maxGapSeconds": 0, "quietStart": "00:00", "quietEnd": "00:00", "autoPause": true, "version": 0 }))).await;
+    w.ok(&w.owner, Method::PUT, "/broadcast-safety", Some(json!({ "dailyCap": 0, "minGapSeconds": 0, "maxGapSeconds": 0, "quietStart": "00:00", "quietEnd": "00:00", "autoPause": true, "version": 0 }))).await;
     w.ok(
         &w.member,
         Method::POST,
-        &format!("/crm/broadcasts/{id}/status"),
+        &format!("/broadcasts/{id}/status"),
         Some(json!({ "action": "start", "agree": true })),
     )
     .await;
@@ -844,7 +768,7 @@ async fn too_many_opt_outs_pause_a_running_broadcast() {
     w.ok(
         &w.member,
         Method::POST,
-        &format!("/crm/broadcasts/{id}/recipients/{}/outcome", ids[0]),
+        &format!("/broadcasts/{id}/recipients/{}/outcome", ids[0]),
         Some(json!({ "outcome": "opted-out" })),
     )
     .await;
@@ -853,7 +777,7 @@ async fn too_many_opt_outs_pause_a_running_broadcast() {
         .ok(
             &w.member,
             Method::GET,
-            &format!("/crm/broadcasts/{id}/detail"),
+            &format!("/broadcasts/{id}/detail"),
             None,
         )
         .await;
@@ -871,7 +795,7 @@ async fn download(w: &World, path: &str) -> (StatusCode, Vec<u8>) {
     let r =
         w.h.raw(
             Method::GET,
-            &format!("/api/o/{ORG}{path}"),
+            &format!("/api/o/{ORG}/crm{path}"),
             axum::body::Body::empty(),
             None,
             Some(&w.member),
@@ -888,7 +812,7 @@ async fn download(w: &World, path: &str) -> (StatusCode, Vec<u8>) {
 async fn leads_import_export_and_fill_with_ai() {
     let w = world().await;
     let f = w
-        .ok(&w.member, Method::GET, "/crm/leads/import-fields", None)
+        .ok(&w.member, Method::GET, "/leads/import-fields", None)
         .await;
     assert_eq!(f["fields"][0]["key"], "name");
     assert_eq!(f["fields"][0]["required"], true);
@@ -902,7 +826,7 @@ async fn leads_import_export_and_fill_with_ai() {
         .ok(
             &w.member,
             Method::POST,
-            "/crm/leads/import",
+            "/leads/import",
             Some(json!({ "rows": rows })),
         )
         .await;
@@ -914,18 +838,18 @@ async fn leads_import_export_and_fill_with_ai() {
         .call(
             &w.member,
             Method::POST,
-            "/crm/leads/import",
+            "/leads/import",
             Some(json!({ "rows": [] })),
         )
         .await;
     assert_eq!(s, StatusCode::UNPROCESSABLE_ENTITY);
 
-    let (s, bytes) = download(&w, "/crm/leads/export?format=csv").await;
+    let (s, bytes) = download(&w, "/leads/export?format=csv").await;
     assert_eq!(s, StatusCode::OK);
     let text = String::from_utf8_lossy(&bytes);
     assert!(text.contains("Blue Cafe"), "{text}");
     assert!(text.contains("Name,Company"));
-    let (s, x) = download(&w, "/crm/leads/import-template").await;
+    let (s, x) = download(&w, "/leads/import-template").await;
     assert_eq!(s, StatusCode::OK);
     assert!(x.starts_with(b"PK"), "an xlsx file");
 
@@ -933,7 +857,7 @@ async fn leads_import_export_and_fill_with_ai() {
         .call(
             &w.member,
             Method::POST,
-            "/crm/leads/parse",
+            "/leads/parse",
             Some(json!({ "text": "" })),
         )
         .await;
@@ -941,7 +865,7 @@ async fn leads_import_export_and_fill_with_ai() {
     let ask = w.call(
         &w.member,
         Method::POST,
-        "/crm/leads/parse",
+        "/leads/parse",
         Some(json!({ "text": "Green Cafe, Pune, +91 98765 43299" })),
     );
     let answer = json!({ "records": [{ "name": "Green Cafe", "city": "Pune", "phone": "+91 98765 43299" }, { "name": "" }] }).to_string();
@@ -991,7 +915,7 @@ async fn the_audience_ai_filters_tags_reads_and_writes() {
     let ask = w.call(
         &w.member,
         Method::POST,
-        "/crm/audience/ai-filter",
+        "/audience/ai-filter",
         Some(json!({ "ask": "cafes in Pune" })),
     );
     let answer = json!({ "match": "ALL", "rules": [{ "field": "city", "op": "contains", "value": "pune" }], "groups": [] }).to_string();
@@ -1003,14 +927,14 @@ async fn the_audience_ai_filters_tags_reads_and_writes() {
         .call(
             &w.member,
             Method::POST,
-            "/crm/audience/ai-filter",
+            "/audience/ai-filter",
             Some(json!({ "ask": " " })),
         )
         .await;
     assert_eq!(s, StatusCode::UNPROCESSABLE_ENTITY);
 
     // Suggested lists: an invalid one is dropped.
-    let ask = w.call(&w.member, Method::POST, "/crm/audience/ai-lists", None);
+    let ask = w.call(&w.member, Method::POST, "/audience/ai-lists", None);
     let answer = json!({ "lists": [
         { "name": "Pune cafes", "description": "Close by", "filter": { "match": "ALL", "rules": [{ "field": "city", "op": "contains", "value": "pune" }], "groups": [] } },
         { "name": "", "filter": { "match": "ALL", "rules": [], "groups": [] } }
@@ -1023,7 +947,7 @@ async fn the_audience_ai_filters_tags_reads_and_writes() {
     assert_eq!(out["items"][0]["count"], 1);
 
     // The insight on one contact is kept for its Insight tab.
-    let path = format!("/crm/audience/insight/{a}");
+    let path = format!("/audience/insight/{a}");
     let ask = w.call(&w.member, Method::POST, &path, None);
     let answer = json!({ "summary": "A busy cafe.", "intent": "Curious", "nextStep": "Call", "reply": "Hi!" }).to_string();
     let reply = w.h.ai_reply(ORG, Ok(&answer), 20);
@@ -1033,7 +957,7 @@ async fn the_audience_ai_filters_tags_reads_and_writes() {
         .ok(
             &w.member,
             Method::GET,
-            &format!("/crm/audience/insight/{a}"),
+            &format!("/audience/insight/{a}"),
             None,
         )
         .await;
@@ -1044,7 +968,7 @@ async fn the_audience_ai_filters_tags_reads_and_writes() {
         .ok(
             &w.member,
             Method::POST,
-            "/crm/audience/ai-tag",
+            "/audience/ai-tag",
             Some(json!({ "ids": [a] })),
         )
         .await;
@@ -1057,7 +981,7 @@ async fn the_audience_ai_filters_tags_reads_and_writes() {
         .ok(
             &w.member,
             Method::GET,
-            &format!("/crm/audience/insight/{a}"),
+            &format!("/audience/insight/{a}"),
             None,
         )
         .await;
@@ -1067,7 +991,7 @@ async fn the_audience_ai_filters_tags_reads_and_writes() {
         .ok(
             &w.member,
             Method::POST,
-            "/crm/audience/count",
+            "/audience/count",
             Some(json!({ "filter": tagged })),
         )
         .await;
@@ -1077,7 +1001,7 @@ async fn the_audience_ai_filters_tags_reads_and_writes() {
     let ask = w.call(
         &w.member,
         Method::POST,
-        "/crm/broadcasts-write",
+        "/broadcasts-write",
         Some(json!({ "goal": "Invite to the tasting", "channel": "whatsapp" })),
     );
     let answer =
@@ -1092,7 +1016,7 @@ async fn the_audience_ai_filters_tags_reads_and_writes() {
         .call(
             &w.member,
             Method::POST,
-            "/crm/broadcasts-write",
+            "/broadcasts-write",
             Some(json!({ "goal": "x", "channel": "fax" })),
         )
         .await;

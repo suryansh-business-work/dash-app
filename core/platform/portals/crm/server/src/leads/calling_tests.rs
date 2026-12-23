@@ -3,63 +3,33 @@
 //! their transcript and summary, and call workflows with their preview. Integrations is played by
 //! `portal_engine::asks::serve`.
 
-use crate::Crm;
+use super::support::{Crew, ORG};
 use crate::leads::calling::LINE;
 use axum::http::{Method, StatusCode};
 use portal_engine::asks::serve;
 use portal_engine::events::Envelope;
-use portal_engine::testing::{Harness, member_event, org_event, sso};
 use serde_json::{Value, json};
-use std::sync::Arc;
 
-const DEFINITION: &str = include_str!("../../../portal.json");
-const ORG: &str = "acme";
+type World = Crew;
 
-struct World {
-    h: Harness,
-    owner: String,
-    member: String,
-    other: String,
+trait Lead {
+    async fn lead(&self, name: &str, phone: &str, extra: Value) -> String;
+}
+
+impl Lead for World {
+    async fn lead(&self, name: &str, phone: &str, extra: Value) -> String {
+        self.create(
+            json!({
+                "name": name, "category": "Cafe", "city": "Lucknow", "leadType": "creator",
+                "contacts": [{ "name": "Asha", "role": "Owner", "phone": phone, "whatsapp": "", "email": "" }],
+            }),
+            extra,
+        )
+        .await
+    }
 }
 
 impl World {
-    async fn call(
-        &self,
-        who: &str,
-        method: Method,
-        path: &str,
-        body: Option<Value>,
-    ) -> (StatusCode, Value) {
-        self.h
-            .call(method, &format!("/api/o/{ORG}/crm{path}"), body, Some(who))
-            .await
-    }
-
-    async fn ok(&self, who: &str, method: Method, path: &str, body: Option<Value>) -> Value {
-        let (s, v) = self.call(who, method, path, body).await;
-        assert!(s.is_success(), "{path}: {s} {v}");
-        v
-    }
-
-    async fn lead(&self, name: &str, phone: &str, extra: Value) -> String {
-        let mut values = json!({
-            "name": name, "category": "Cafe", "city": "Lucknow", "leadType": "creator",
-            "contacts": [{ "name": "Asha", "role": "Owner", "phone": phone, "whatsapp": "", "email": "" }],
-        });
-        for (k, v) in extra.as_object().unwrap() {
-            values[k] = v.clone();
-        }
-        let v = self
-            .ok(
-                &self.member,
-                Method::POST,
-                "/leads",
-                Some(json!({ "values": values })),
-            )
-            .await;
-        v["lead"]["id"].as_str().unwrap().to_owned()
-    }
-
     async fn logs(&self, lead: &str) -> Vec<Value> {
         let v = self
             .ok(
@@ -78,21 +48,7 @@ impl World {
 }
 
 async fn world(events: bool) -> World {
-    let ext = Crm::new("http://127.0.0.1:9/dns-query");
-    let h = Harness::with_ext(DEFINITION, true, events, Some(Arc::new(ext))).await;
-    h.send(org_event(ORG, 1, "Acme")).await;
-    h.send(member_event(ORG, "owner@acme.com", "owner", &["crm"], 1))
-        .await;
-    h.send(member_event(ORG, "sam@acme.com", "member", &["crm"], 2))
-        .await;
-    h.send(member_event(ORG, "ravi@acme.com", "member", &["crm"], 3))
-        .await;
-    World {
-        h,
-        owner: sso("owner@acme.com", false),
-        member: sso("sam@acme.com", false),
-        other: sso("ravi@acme.com", false),
-    }
+    Crew::new(events, true).await
 }
 
 #[tokio::test]

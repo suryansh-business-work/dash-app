@@ -323,6 +323,27 @@ impl Ctx {
         Self::with(client, true)
     }
 
+    /// A provider call with a bearer token and an optional JSON body: `Null` for 204, else the JSON answer or the
+    /// provider's error, named `name`.
+    pub async fn bearer_json(
+        &self,
+        method: reqwest::Method,
+        url: &str,
+        token: &str,
+        body: Option<Value>,
+        name: &str,
+    ) -> Result<Value, String> {
+        let mut req = self.http.request(method, self.url(url)).bearer_auth(token);
+        if let Some(b) = body {
+            req = req.json(&b);
+        }
+        let res = req.send().await.map_err(|e| e.to_string())?;
+        if res.status().as_u16() == 204 {
+            return Ok(Value::Null);
+        }
+        json_or_error(res).await.map_err(|e| format!("{name}: {e}"))
+    }
+
     /// Calls this machine and its network too: development, and tests.
     pub fn local() -> Self {
         Self::with(Self::client(), false)

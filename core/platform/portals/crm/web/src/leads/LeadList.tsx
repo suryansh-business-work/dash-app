@@ -6,7 +6,7 @@
  * delete with a confirm.
  */
 import {
-  createEmailStatusStore, DataTable, sectionPath, useStaffSearch, EmailStatusBadge, EmailStatusProvider, formatDate, JobsDrawer, notifyError, notifySuccess, ScoreQuickView, SectionHeader, StatusChip,
+  DataTable, sectionPath, useStaffSearch, EmailStatusBadge, EmailStatusProvider, formatDate, JobsDrawer, notifyError, notifySuccess, ScoreQuickView, SectionHeader, StatusChip,
   useApi, useConfirm, usePortal, type DataColumn, type FetchRows,
 } from '@dashapp/platform-ui';
 import AutoFixHigh from '@mui/icons-material/AutoFixHigh';
@@ -24,13 +24,14 @@ import IconButton from '@mui/material/IconButton';
 import Stack from '@mui/material/Stack';
 import Tooltip from '@mui/material/Tooltip';
 import Typography from '@mui/material/Typography';
-import { useCallback, useMemo, useRef, useState } from 'react';
+import { useCallback, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { allStagesPath, type Stage } from '../api.ts';
 import { labelOf, QualificationChip, StageChip, useLeadTypes } from '../common.tsx';
-import { deleteLead, emailStatuses, leadsPath, listLeads, metaPath, startLocate, startRescore, tableQuery, verifyEmail, type FormMeta, type LeadRow } from './api.ts';
+import { deleteLead, leadsPath, listLeads, metaPath, startLocate, startRescore, tableQuery, type FormMeta, type LeadRow } from './api.ts';
 import { FileImport, FillWithAi, useImportFields } from './import/ImportPage.tsx';
 import { distanceText } from './model.ts';
+import { useEmailStatusStore } from './useEmailStatusStore.ts';
 import { NearbyChip, NearbyDialog, resultText, type NearSearch } from './Nearby.tsx';
 
 const str = (v: unknown) => (typeof v === 'string' ? v : '');
@@ -106,17 +107,7 @@ export function LeadList({ title, onOpen, onEdit, onNew }: Readonly<{ title: str
   const [found, setFound] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const refetch = useRef<(() => void) | null>(null);
-  const store = useMemo(() => createEmailStatusStore(
-    async (emails) => {
-      const a = await emailStatuses(org.slug, emails);
-      return Object.fromEntries(Object.entries(a.statuses).map(([k, v]) => [k, v.status]));
-    },
-    async (email) => {
-      await verifyEmail(org.slug, email);
-      const a = await emailStatuses(org.slug, [email]);
-      return Object.values(a.statuses)[0]?.status ?? 'unknown';
-    },
-  ), [org.slug]);
+  const store = useEmailStatusStore(org.slug);
 
   const leads = definition.modules.find((m) => m.id === 'leads');
   const optionsOf = (key: string) => (leads?.fields.find((f) => f.key === key)?.options ?? []).map((o) => ({ value: o.value, label: o.label }));

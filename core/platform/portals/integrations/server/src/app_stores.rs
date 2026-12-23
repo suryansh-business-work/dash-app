@@ -349,6 +349,27 @@ impl Repo {
     }
 
     /// The texts of a folder: `file.txt` becomes `key` for each pair that is there.
+    /// The language folders of `meta` with their texts, at most [`LOCALES`]: `(locale, folder, texts)`.
+    pub async fn locales(
+        &self,
+        ctx: &Ctx,
+        gh: &Conn,
+        meta: &str,
+        keys: &[(&str, &str)],
+    ) -> Result<Vec<(String, String, Map<String, Value>)>, String> {
+        let mut out = Vec::new();
+        for (locale, kind) in self.list(ctx, gh, meta).await? {
+            if kind != "dir" || !locale_ok(&locale) || out.len() >= LOCALES {
+                continue;
+            }
+            let dir = format!("{meta}/{locale}");
+            let files = self.list(ctx, gh, &dir).await?;
+            let texts = self.texts(ctx, gh, &dir, &files, keys).await?;
+            out.push((locale, dir, texts));
+        }
+        Ok(out)
+    }
+
     pub async fn texts(
         &self,
         ctx: &Ctx,
@@ -407,13 +428,7 @@ async fn apple_from_repo(ctx: &Ctx, gh: &Conn, args: &Value) -> Result<Vec<Listi
         ("privacy_url.txt", "privacyPolicyUrl"),
     ];
     let mut out = Vec::new();
-    for (locale, kind) in repo.list(ctx, gh, &meta).await? {
-        if kind != "dir" || !locale_ok(&locale) || out.len() >= LOCALES {
-            continue;
-        }
-        let dir = format!("{meta}/{locale}");
-        let files = repo.list(ctx, gh, &dir).await?;
-        let texts = repo.texts(ctx, gh, &dir, &files, &keys).await?;
+    for (locale, _, texts) in repo.locales(ctx, gh, &meta, &keys).await? {
         let shots = format!("{}/screenshots/{locale}", repo.path);
         out.push(Listing {
             screens: repo.pictures(ctx, gh, &shots).await?,
@@ -452,21 +467,15 @@ fn step(key: &str, status: &str, detail: &str) -> Value {
 
 impl Apple<'_> {
     async fn call(&self, method: Method, path: &str, body: Option<Value>) -> Result<Value, String> {
-        let mut req = self
-            .ctx
-            .http
-            .request(method, self.ctx.url(&format!("{ASC}{path}")))
-            .bearer_auth(&self.token);
-        if let Some(b) = body {
-            req = req.json(&b);
-        }
-        let res = req.send().await.map_err(|e| e.to_string())?;
-        if res.status().as_u16() == 204 {
-            return Ok(Value::Null);
-        }
-        json_or_error(res)
+        self.ctx
+            .bearer_json(
+                method,
+                &format!("{ASC}{path}"),
+                &self.token,
+                body,
+                "App Store Connect",
+            )
             .await
-            .map_err(|e| format!("App Store Connect: {e}"))
     }
 
     async fn get(&self, path: &str) -> Result<Value, String> {

@@ -1,7 +1,7 @@
 //! A lead's WhatsApp chat end to end against MongoDB: what people write to the number lands on the lead with it, what
 //! the team writes waits in the outbox, and WhatsApp's rules (24-hour window, templates, STOP) hold.
 
-use super::tab_tests::{ORG, World, world};
+use super::tab_tests::{Lead, ORG, World, world};
 use axum::http::{Method, StatusCode};
 use portal_engine::events::Envelope;
 use serde_json::{Value, json};

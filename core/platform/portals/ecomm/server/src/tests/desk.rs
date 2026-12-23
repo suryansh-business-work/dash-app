@@ -328,7 +328,14 @@ async fn couriers_pass_on_what_they_collected() {
             "received": { "orders": 0, "amount": 0 },
         })
     );
-    assert_eq!(l["items"][0]["courier"], "Own delivery");
+    // Only the shipped order carries the courier; the list order between orders shipped in the same second is not fixed.
+    let shipped = l["items"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|i| i["id"] == json!(ids[2]))
+        .unwrap();
+    assert_eq!(shipped["courier"], "Own delivery");
     let payout = |orders: Value| json!({ "orders": orders, "method": "bank-transfer", "reference": "UTR1", "date": "2026-12-18" });
     let no = payout(json!([ids[0], ids[2]]));
     let why = w.refused("/cod/payouts", no, CONFLICT, "").await;

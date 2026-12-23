@@ -8,6 +8,7 @@ use crate::quality;
 use crate::rules::{self, CustomField, text};
 use crate::stages;
 use crate::store;
+use crate::who::{Who, who};
 use axum::extract::{Path, Query, State};
 use axum::http::{HeaderMap, StatusCode};
 use axum::routing::{get, post};
@@ -45,28 +46,14 @@ pub fn router(ext: Arc<Crm>) -> Router<AppState> {
 
 // ---- Common ----
 
-struct Who {
-    email: String,
-    manager: bool,
-}
-
-async fn who(state: &AppState, headers: &HeaderMap, org: &str) -> ApiResult<Who> {
-    let (user, access) = state.org(headers, org).await?;
-    let manager = user.admin || matches!(access.role.as_str(), "owner" | "admin");
-    Ok(Who {
-        email: user.email,
-        manager,
-    })
-}
-
 async fn manager(state: &AppState, headers: &HeaderMap, org: &str) -> ApiResult<Who> {
-    let w = who(state, headers, org).await?;
-    if !w.manager {
-        return Err(ApiError::forbidden(
-            "Only the organization's owners and admins can change CRM settings.",
-        ));
-    }
-    Ok(w)
+    crate::who::manager(
+        state,
+        headers,
+        org,
+        "Only the organization's owners and admins can change CRM settings.",
+    )
+    .await
 }
 
 fn refuse(message: impl Into<String>) -> ApiError {

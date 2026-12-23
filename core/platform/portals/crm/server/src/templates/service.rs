@@ -29,25 +29,7 @@ pub const STATIC: &str = "static";
 /// The kinds of image the email library takes ("they do not show in every mail app" otherwise).
 pub const EMAIL_IMAGE_TYPES: [&str; 3] = ["image/png", "image/jpeg", "image/gif"];
 
-/// Field problems, answered 422 with `fields` (the first one as the message).
-pub fn invalid(fields: BTreeMap<String, String>) -> ApiError {
-    let first = fields
-        .values()
-        .next()
-        .cloned()
-        .unwrap_or_else(|| "Check the highlighted fields.".into());
-    ApiError {
-        status: StatusCode::UNPROCESSABLE_ENTITY,
-        message: first,
-        extra: Some(("fields", json!(fields))),
-    }
-}
-
-pub fn invalid_one(field: &str, message: impl Into<String>) -> ApiError {
-    let mut f = BTreeMap::new();
-    f.insert(field.to_owned(), message.into());
-    invalid(f)
-}
+pub use crate::data::{invalid, invalid_one};
 
 pub fn refuse(message: impl Into<String>) -> ApiError {
     ApiError::new(StatusCode::UNPROCESSABLE_ENTITY, message)

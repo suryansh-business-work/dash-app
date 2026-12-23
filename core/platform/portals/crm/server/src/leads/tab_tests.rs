@@ -2,15 +2,12 @@
 //! reminders, Logos & Images, Ask AI, social chats and form responses (from other portals' events), surveys with
 //! their public page, website pages (against a local site), cleanup when a lead is deleted, and the MCP tools.
 
-use crate::Crm;
+use super::support::Crew;
 use axum::http::{Method, StatusCode};
 use portal_engine::events::Envelope;
-use portal_engine::testing::{Harness, member_event, org_event, sso};
 use serde_json::{Value, json};
-use std::sync::Arc;
 
-const DEFINITION: &str = include_str!("../../../portal.json");
-pub(super) const ORG: &str = "acme";
+pub(super) use super::support::ORG;
 const PNG: &[u8] = &[
     0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, 0x00, 0x00, 0x00, 0x0D, 0x49, 0x48, 0x44, 0x52,
     0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x01, 0x08, 0x06, 0x00, 0x00, 0x00, 0x1F, 0x15, 0xC4,
@@ -19,75 +16,31 @@ const PNG: &[u8] = &[
     0x42, 0x60, 0x82,
 ];
 
-pub(super) struct World {
-    pub(super) h: Harness,
-    pub(super) owner: String,
-    pub(super) member: String,
+pub(super) type World = Crew;
+
+pub(super) trait Lead {
+    async fn lead(&self, extra: Value) -> String;
 }
 
-impl World {
-    pub(super) async fn call(
-        &self,
-        who: &str,
-        method: Method,
-        path: &str,
-        body: Option<Value>,
-    ) -> (StatusCode, Value) {
-        self.h
-            .call(method, &format!("/api/o/{ORG}/crm{path}"), body, Some(who))
-            .await
-    }
-
-    pub(super) async fn ok(
-        &self,
-        who: &str,
-        method: Method,
-        path: &str,
-        body: Option<Value>,
-    ) -> Value {
-        let (s, v) = self.call(who, method, path, body).await;
-        assert!(s.is_success(), "{path}: {s} {v}");
-        v
-    }
-
-    pub(super) async fn lead(&self, extra: Value) -> String {
-        let mut values = json!({
-            "name": "Blue Cafe",
-            "category": "Cafe",
-            "city": "Lucknow",
-            "leadType": "business",
-            "contacts": [{ "name": "Asha", "role": "Owner", "phone": "+91 98765 43210", "whatsapp": "", "email": "asha@blue.in" }],
-            "profile": { "handle": "@bluecafe" },
-        });
-        for (k, v) in extra.as_object().unwrap() {
-            values[k] = v.clone();
-        }
-        let (s, body) = self
-            .call(
-                &self.member,
-                Method::POST,
-                "/leads",
-                Some(json!({ "values": values })),
-            )
-            .await;
-        assert_eq!(s, StatusCode::CREATED, "{body}");
-        body["lead"]["id"].as_str().unwrap().to_owned()
+impl Lead for World {
+    async fn lead(&self, extra: Value) -> String {
+        self.create(
+            json!({
+                "name": "Blue Cafe",
+                "category": "Cafe",
+                "city": "Lucknow",
+                "leadType": "business",
+                "contacts": [{ "name": "Asha", "role": "Owner", "phone": "+91 98765 43210", "whatsapp": "", "email": "asha@blue.in" }],
+                "profile": { "handle": "@bluecafe" },
+            }),
+            extra,
+        )
+        .await
     }
 }
 
 pub(super) async fn world(events: bool) -> World {
-    let ext = Crm::new("http://127.0.0.1:9/dns-query");
-    let h = Harness::with_ext(DEFINITION, true, events, Some(Arc::new(ext))).await;
-    h.send(org_event(ORG, 1, "Acme")).await;
-    h.send(member_event(ORG, "owner@acme.com", "owner", &["crm"], 1))
-        .await;
-    h.send(member_event(ORG, "sam@acme.com", "member", &["crm"], 2))
-        .await;
-    World {
-        h,
-        owner: sso("owner@acme.com", false),
-        member: sso("sam@acme.com", false),
-    }
+    Crew::new(events, false).await
 }
 
 /// A small website on 127.0.0.1: a sitemap index, pages, an image, a missing page and an off-site link.

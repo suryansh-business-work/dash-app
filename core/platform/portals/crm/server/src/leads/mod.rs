@@ -53,6 +53,8 @@ mod routes;
 pub mod service;
 pub mod settings;
 pub mod social;
+#[cfg(test)]
+mod support;
 mod survey_mcp;
 mod survey_numbers;
 mod survey_routes;

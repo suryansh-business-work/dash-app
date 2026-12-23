@@ -1,5 +1,5 @@
 import { checkForm } from '@dashapp/platform-ui/testing';
-import { fireEvent, screen, waitFor } from '@testing-library/react';
+import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { vi } from 'vitest';
 import { Devices, deviceSchema } from '../Devices.tsx';
 import { Poster } from '../Poster.tsx';
@@ -28,7 +28,9 @@ describe('devices', () => {
     fireEvent.click((await dialog()).getByRole('button', { name: 'Get the code' }));
     expect(await screen.findByText('12345678')).toBeInTheDocument();
     expect(api.to(`POST ${API}/devices`)[0]!.body).toEqual({ name: 'Back tablet', kind: 'counter', register: 'r1', station: 'drinks' });
-    fireEvent.click(screen.getByRole('button', { name: /close/i }));
+    // The code shows in an alert on the page; its own Close hides it.
+    const shown = (await screen.findByText('12345678')).closest<HTMLElement>('[role="alert"]')!;
+    fireEvent.click(within(shown).getByRole('button', { name: /close/i }));
     await waitFor(() => expect(screen.queryByText('12345678')).toBeNull());
     expect(screen.getAllByRole('button', { name: 'Revoke' })).toHaveLength(2);
     fireEvent.click(screen.getAllByRole('button', { name: 'Revoke' })[0]!);

@@ -17,6 +17,7 @@ mod templates;
 #[cfg(test)]
 mod tests;
 mod tools;
+mod who;
 
 use portal_engine::extension::{BoxFuture, Extension};
 use portal_engine::records::Records;

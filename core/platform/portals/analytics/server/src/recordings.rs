@@ -32,7 +32,6 @@ const SETTINGS: &str = "_recording_settings";
 /// One frame at most, and frames one recording keeps.
 pub const MOST_BYTES: usize = 512 * 1024;
 pub const MOST_FRAMES: i64 = 3000;
-const PAGE: u64 = 50;
 const KIND: &str = "recording-frame";
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
@@ -50,14 +49,7 @@ impl Default for RecordingSettings {
 }
 
 pub async fn settings(db: &Database, org: &str) -> ApiResult<RecordingSettings> {
-    let found = coll(db, SETTINGS).find_one(doc! { "_id": org }).await?;
-    Ok(found
-        .and_then(|d| {
-            d.get_str("v")
-                .ok()
-                .and_then(|v| serde_json::from_str(v).ok())
-        })
-        .unwrap_or_default())
+    crate::watching::load_setting(db, SETTINGS, org).await
 }
 
 pub async fn save_settings(
@@ -71,14 +63,7 @@ pub async fn save_settings(
         e.insert("days".into(), "Keep recordings 1 to 30 days.".into());
         return Err(ApiError::invalid(e));
     }
-    let v = serde_json::to_string(&s).unwrap_or_default();
-    coll(&records.db, SETTINGS)
-        .update_one(
-            doc! { "_id": org },
-            doc! { "$set": { "v": v, "by": by, "at": DateTime::now() } },
-        )
-        .upsert(true)
-        .await?;
+    crate::watching::store_setting(records, SETTINGS, org, by, &s).await?;
     crate::audit::publish(
         records,
         org,
@@ -242,19 +227,9 @@ fn row(d: &Document) -> Value {
 }
 
 pub async fn list(db: &Database, org: &str, page: u64) -> ApiResult<Value> {
-    let f = doc! { "orgId": org };
-    let total = coll(db, RECORDINGS).count_documents(f.clone()).await?;
-    let rows: Vec<Document> = coll(db, RECORDINGS)
-        .find(f)
-        .sort(doc! { "started": -1 })
-        .skip(page.saturating_sub(1) * PAGE)
-        .limit(PAGE as i64)
-        .await?
-        .try_collect()
-        .await?;
-    Ok(
-        json!({ "total": total, "page": page.max(1), "pageSize": PAGE, "items": rows.iter().map(row).collect::<Vec<_>>(), "settings": settings(db, org).await? }),
-    )
+    let mut out = crate::watching::newest(db, RECORDINGS, org, page, row).await?;
+    out["settings"] = json!(settings(db, org).await?);
+    Ok(out)
 }
 
 pub async fn watch(
@@ -315,41 +290,9 @@ pub async fn remove(records: &Records, org: &str, by: &str, id: &str) -> ApiResu
     Ok(json!({ "deleted": true }))
 }
 
-#[derive(Debug, Default, Deserialize)]
-#[serde(default)]
-struct Paged {
-    page: u64,
-}
-
-#[derive(Debug, Deserialize)]
-#[serde(deny_unknown_fields)]
-struct Why {
-    reason: String,
-}
-
 const WHAT: &str = "watch screen recordings";
 
-async fn listed(
-    State(state): State<AppState>,
-    headers: HeaderMap,
-    Path(org): Path<String>,
-    Query(p): Query<Paged>,
-) -> ApiResult<Json<Value>> {
-    manager(&state, &headers, &org, WHAT).await?;
-    Ok(Json(list(&state.records.db, &org, p.page).await?))
-}
-
-async fn watched(
-    State(state): State<AppState>,
-    headers: HeaderMap,
-    Path((org, id)): Path<(String, String)>,
-    Json(why): Json<Why>,
-) -> ApiResult<Json<Value>> {
-    let user = manager(&state, &headers, &org, WHAT).await?;
-    Ok(Json(
-        watch(&state.records, &org, &user.email, &id, &why.reason).await?,
-    ))
-}
+crate::watching::owner_routes!(WHAT);
 
 async fn frame(
     State(state): State<AppState>,
@@ -362,15 +305,6 @@ async fn frame(
         .filter(|(b, _)| b.kind == KIND)
         .ok_or_else(|| ApiError::not_found("This frame is gone."))?;
     Ok(blobs::respond(&b, bytes, &headers))
-}
-
-async fn removed(
-    State(state): State<AppState>,
-    headers: HeaderMap,
-    Path((org, id)): Path<(String, String)>,
-) -> ApiResult<Json<Value>> {
-    let user = manager(&state, &headers, &org, WHAT).await?;
-    Ok(Json(remove(&state.records, &org, &user.email, &id).await?))
 }
 
 async fn read_settings(

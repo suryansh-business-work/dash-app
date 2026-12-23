@@ -5,7 +5,7 @@
  * Survey, Form Responses and Website. "Ask AI" opens the lead assistant in a drawer beside the page.
  */
 import {
-  ActionButton, createEmailStatusStore, DetailHero, DetailPage, EmailStatusProvider, formatDate, ScoreRing, StatTile, StatusChip,
+  ActionButton, DetailHero, DetailPage, EmailStatusProvider, formatDate, ScoreRing, StatTile, StatusChip,
   notifySuccess, ShiftingDrawer, useApi, usePortal, type TabItem,
 } from '@dashapp/platform-ui';
 import AutoAwesomeOutlined from '@mui/icons-material/AutoAwesomeOutlined';
@@ -24,10 +24,11 @@ import MenuItem from '@mui/material/MenuItem';
 import Stack from '@mui/material/Stack';
 import Tooltip from '@mui/material/Tooltip';
 import Typography from '@mui/material/Typography';
-import { useMemo, useState } from 'react';
+import { useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { LeadQualityTab } from '../../quality/LeadQualityTab.tsx';
-import { emailStatuses, verifyEmail, type Contact } from '../api.ts';
+import type { Contact } from '../api.ts';
+import { useEmailStatusStore } from '../useEmailStatusStore.ts';
 import { DynamicValuesView } from '../DynamicFields.tsx';
 import { groupOn, valuesOf } from '../model.ts';
 import { StageDialog } from '../StageDialog.tsx';
@@ -113,17 +114,7 @@ export function LeadView({ id, sectionPath, onEdit }: Readonly<{ id: string; sec
   const [moving, setMoving] = useState(false);
   const [aiKey, setAiKey] = useState(0);
   const [remindersKey, setRemindersKey] = useState(0);
-  const store = useMemo(() => createEmailStatusStore(
-    async (emails) => {
-      const a = await emailStatuses(org.slug, emails);
-      return Object.fromEntries(Object.entries(a.statuses).map(([k, v]) => [k, v.status]));
-    },
-    async (email) => {
-      await verifyEmail(org.slug, email);
-      const a = await emailStatuses(org.slug, [email]);
-      return Object.values(a.statuses)[0]?.status ?? 'unknown';
-    },
-  ), [org.slug]);
+  const store = useEmailStatusStore(org.slug);
 
   const view = data.data;
   const values = view ? valuesOf(view.lead) : null;

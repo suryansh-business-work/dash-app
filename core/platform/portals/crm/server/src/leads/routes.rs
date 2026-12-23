@@ -10,6 +10,7 @@ use crate::leads::service::{self, Near};
 use crate::leads::table::{Filter, Query};
 use crate::leads::{LOCATE_JOB, RESCORE_JOB, choices, settings};
 use crate::rules::CustomField;
+use crate::who::{Who, who};
 use axum::Json;
 use axum::Router;
 use axum::extract::{Path, Query as Params, State};
@@ -63,27 +64,14 @@ pub fn router() -> Router<AppState> {
         )
 }
 
-struct Who {
-    email: String,
-    manager: bool,
-}
-
-async fn who(state: &AppState, headers: &HeaderMap, org: &str) -> ApiResult<Who> {
-    let (user, access) = state.org(headers, org).await?;
-    Ok(Who {
-        manager: user.admin || matches!(access.role.as_str(), "owner" | "admin"),
-        email: user.email,
-    })
-}
-
 async fn manager(state: &AppState, headers: &HeaderMap, org: &str) -> ApiResult<Who> {
-    let w = who(state, headers, org).await?;
-    if !w.manager {
-        return Err(ApiError::forbidden(
-            "Only the organization's owners and admins can change CRM settings.",
-        ));
-    }
-    Ok(w)
+    crate::who::manager(
+        state,
+        headers,
+        org,
+        "Only the organization's owners and admins can change CRM settings.",
+    )
+    .await
 }
 
 #[derive(Deserialize, Default)]

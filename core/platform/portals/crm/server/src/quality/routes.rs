@@ -9,11 +9,12 @@ use crate::quality::events::{self, Trigger, Via};
 use crate::quality::providers::Outside;
 use crate::quality::search::Search;
 use crate::quality::{self, Mode, analytics, model, preview, recalc, search};
+use crate::who::{Who, who};
 use axum::extract::{Path, Query, State};
 use axum::http::HeaderMap;
 use axum::routing::{get, post};
 use axum::{Extension, Json, Router};
-use portal_engine::error::{ApiError, ApiResult};
+use portal_engine::error::ApiResult;
 use portal_engine::http::AppState;
 use serde::Deserialize;
 use serde_json::{Value, json};
@@ -63,28 +64,14 @@ pub fn router(ext: Arc<Crm>) -> Router<AppState> {
         .layer(Extension(ext))
 }
 
-pub struct Who {
-    pub email: String,
-    pub manager: bool,
-}
-
-pub async fn who(state: &AppState, headers: &HeaderMap, org: &str) -> ApiResult<Who> {
-    let (user, access) = state.org(headers, org).await?;
-    let manager = user.admin || matches!(access.role.as_str(), "owner" | "admin");
-    Ok(Who {
-        email: user.email,
-        manager,
-    })
-}
-
 async fn manager(state: &AppState, headers: &HeaderMap, org: &str) -> ApiResult<Who> {
-    let w = who(state, headers, org).await?;
-    if !w.manager {
-        return Err(ApiError::forbidden(
-            "Only the organization's owners and admins can change the lead quality score.",
-        ));
-    }
-    Ok(w)
+    crate::who::manager(
+        state,
+        headers,
+        org,
+        "Only the organization's owners and admins can change the lead quality score.",
+    )
+    .await
 }
 
 /// `quality/{kind}`: `model` for the shared one, or a lead type.

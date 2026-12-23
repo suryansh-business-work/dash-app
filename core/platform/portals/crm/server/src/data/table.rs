@@ -76,17 +76,23 @@ fn number(row: &Value, field: &str) -> Option<f64> {
     }
 }
 
-/// Does `row` pass one column filter? (Dates compare as `YYYY-MM-DD`; numbers as numbers.)
-pub fn matches(row: &Value, f: &Filter) -> bool {
-    let have = text(row, &f.field);
+/// A filter's value and values in lowercase.
+pub fn lowered(f: &Filter) -> (String, Vec<String>) {
     let want = f.value.clone().unwrap_or_default().to_lowercase();
-    let list: Vec<String> = f
+    let list = f
         .values
         .clone()
         .unwrap_or_default()
         .iter()
         .map(|v| v.to_lowercase())
         .collect();
+    (want, list)
+}
+
+/// Does `row` pass one column filter? (Dates compare as `YYYY-MM-DD`; numbers as numbers.)
+pub fn matches(row: &Value, f: &Filter) -> bool {
+    let have = text(row, &f.field);
+    let (want, list) = lowered(f);
     let day = |s: &str| s.chars().take(10).collect::<String>();
     let num = |s: &str| s.trim().parse::<f64>().ok();
     let cmp = |w: &str| match (number(row, &f.field), num(w)) {
