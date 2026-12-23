@@ -41,7 +41,7 @@ page, once it is turned on in Settings; with live chat, My tickets and urgent he
 
 | Route | Does |
 | --- | --- |
-| `GET dashboard?from&to` | What waits right now, and a period of at most 366 days next to the same number of days before it. Each number is counted with the filters its tile opens the list with. |
+| `GET dashboard?from&to&compare` | What waits right now, and a period of at most 366 days (any two dates, or a press for the last 7, 30, 90 or 365 days, this month or last month) next to the same number of days just before it (`compare=before`, the default) or the same dates a year earlier (`compare=year`; anything else answers 400). Twelve numbers of the period are compared (tickets opened and resolved, callbacks made, chats started, problems reported, questions asked, urgent alerts raised, first reply on time, time to first reply, time to resolve, satisfied customers, average rating). Charts: tickets opened and resolved by day, average first-reply and resolve minutes of the tickets opened each day, chats, callbacks and urgent alerts by day; breakdowns of the tickets opened by status, priority, category and channel and by rating stars, and of the problems reported by category; who resolved the most. Each number that is a list is counted with the filters its tile opens the list with. |
 | `POST table/:module` | One page of a queue's table (tickets, callbacks, problems, urgent alerts, learnings, questions, mailboxes, alert rules …): search, column filters, sort and, for tickets, urgent and overdue first. |
 | `POST table/:module/bulk` | `ignore` many questions, or switch `on`, `off` or `delete` many alert rules. Takes the same selection as `tickets/bulk` and answers how many changed and why others could not. |
 | `GET/PUT settings` | Read (everyone) or change (owners and admins) the settings, checked. |
@@ -137,7 +137,7 @@ also need a person's yes.
 
 | Tools | For |
 | --- | --- |
-| `support_dashboard`, `support_list`, `support_get_ticket`, `support_find_customers`, `support_customer_history`, `support_transcript`, `support_mail_threads` | Reading a queue, one ticket, one customer, a transcript, the latest emails. |
+| `support_dashboard` (`from`, `to`, `compare`), `support_list`, `support_get_ticket`, `support_find_customers`, `support_customer_history`, `support_transcript`, `support_mail_threads` | Reading a queue, one ticket, one customer, a transcript, the latest emails. |
 | `support_open_ticket`, `support_reply_to_ticket`, `support_set_ticket_status`, `support_triage_ticket`, `support_reopen_ticket`, `support_change_tickets`*, `support_rating_link`, `support_email_transcript`*, `support_link_payment`, `support_ask_approval`, `support_withdraw_approval` | Working on tickets. |
 | `support_raise_urgent_alert`, `support_take_urgent_alert`, `support_resolve_urgent_alert`, `support_urgent_alert_to_ticket` | Urgent alerts. |
 | `support_request_callback`, `support_check_callback_reason`, `support_record_call` | Callbacks. |

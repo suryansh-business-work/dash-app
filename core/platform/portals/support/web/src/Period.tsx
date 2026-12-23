@@ -14,14 +14,23 @@ export function lastDays(days: number): Period {
   return { from: dates.addDays(today, 1 - days), to: today };
 }
 
-/** `children`: another choice next to the days. */
-export function PeriodPicker({ value, onChange, children }: Readonly<{ value: Period; onChange: (p: Period) => void; children?: ReactNode }>) {
+/** This month so far, or the whole of last month. */
+export function month(which: 'this' | 'last'): Period {
+  const today = dates.todayKey();
+  const first = `${today.slice(0, 8)}01`;
+  if (which === 'this') return { from: first, to: today };
+  const to = dates.addDays(first, -1);
+  return { from: `${to.slice(0, 8)}01`, to };
+}
+
+/** `children`: another choice next to the days. `months`: also a press for this month and for last month. */
+export function PeriodPicker({ value, onChange, months = false, children }: Readonly<{ value: Period; onChange: (p: Period) => void; months?: boolean; children?: ReactNode }>) {
   const form = useSchemaForm(windowSchema, { defaultValues: value, onSubmit: onChange });
-  const last = (days: number) => {
-    const next = lastDays(days);
+  const choose = (next: Period) => {
     form.reset(next);
     onChange(next);
   };
+  const last = (days: number) => choose(lastDays(days));
   return (
     <>
       <Stack direction="row" role="group" aria-label="Last days" sx={{ flexWrap: 'wrap', gap: 1 }}>
@@ -29,6 +38,11 @@ export function PeriodPicker({ value, onChange, children }: Readonly<{ value: Pe
           const { from, to } = lastDays(days);
           const on = value.to === to && value.from === from;
           return <Chip key={days} label={label} variant={on ? 'filled' : 'outlined'} aria-pressed={on} onClick={() => last(days)} />;
+        })}
+        {months && (['this', 'last'] as const).map((which) => {
+          const { from, to } = month(which);
+          const on = value.to === to && value.from === from;
+          return <Chip key={which} label={which === 'this' ? 'This month' : 'Last month'} variant={on ? 'filled' : 'outlined'} aria-pressed={on} onClick={() => choose(month(which))} />;
         })}
       </Stack>
       <FormScope value={form}>

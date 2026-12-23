@@ -63,13 +63,16 @@ args!(TranslateArgs {
     /// The language to translate to, such as hi or pt-BR.
     to: String,
 });
-args!(PeriodArgs {
+args!(DashboardArgs {
     /// The first day, YYYY-MM-DD.
     #[serde(default)]
     from: String,
     /// The last day, YYYY-MM-DD; default today.
     #[serde(default)]
     to: String,
+    /// `before` (default) to put the period next to the days just before it, `year` to put it next to the same dates a year earlier.
+    #[serde(default)]
+    compare: String,
 });
 args!(TicketArgs {
     /// The ticket's id.
@@ -554,9 +557,9 @@ fn ticket_tools() -> Vec<McpTool> {
         .confirmed(),
         McpTool::read(
             "support_dashboard",
-            "Support at a glance: what waits now, and for a period of days (default the last 30, at most 366) tickets opened and resolved, replies on time, satisfaction, what the tickets were about, who resolved the most, with the period before it.",
-            |call: ToolCall, a: PeriodArgs| async move {
-                dashboard::report(&call.state.records, &call.org, &a.from, &a.to).await
+            "Support at a glance: what waits now, and for a period of days (default the last 30, at most 366) tickets opened and resolved, replies on time, reply and resolve times, satisfaction and its stars, what the tickets were about (topic, source, priority, status, rating stars, problem category), chats, callbacks and urgent alerts by day, who resolved the most, next to the days just before it or, with compare=year, the same dates a year earlier.",
+            |call: ToolCall, a: DashboardArgs| async move {
+                dashboard::report(&call.state.records, &call.org, &a.from, &a.to, &a.compare).await
             },
         ),
         McpTool::read(
