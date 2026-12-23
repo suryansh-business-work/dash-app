@@ -32,6 +32,7 @@ Runs an organization's websites: sites with their pages, components and collecti
 | sites | Site cards with what each holds, search, settings and delete; a site's workspace (`?site=`, `?tab=`) with pages and components (search, settings, publish, versions, preview links, duplicate, delete; where a component is used), collections, design system (tokens, fonts, stylesheets, base CSS), code (head, body end, CSS, script) with earlier saves, search engines (sitemap, robots.txt, what is left out and why) and domains (the records to set, and whether they are found); the design screen (`?doc=`). |
 | blog, newsroom, solutions, products, entries | A list with search, filters, saved views, export and bulk publish, and the writing screen (`?item=new` or `?item=<id>`): text, picture from the library, schedule, SEO, preview. |
 | images | The picture library: upload, rename, move between folders, replace, delete. |
+| captions | Captions of the videos (`?video=<id>`): write them from a video file through the speech service, a tab per language with its status (ready, being written, failed and why) and who made them (the speech service or a person), a preview player that shows them, the lines (from, to, words) to change, add and remove, read a `.vtt` or `.srt` file, download `.vtt`, delete. |
 | error-pages | The 404, 500 and 503 page of each site: create, then design. |
 | navigation | Header and footer links per site, picked from its pages or typed, reordered with up and down. |
 | careers | Job posts with search, filters, paging, totals and delete; the numbers of one post (views and applications by day); the job post editor (`?job=new` or `?job=<id>`) with its picture. |
@@ -89,11 +90,11 @@ Every minute `website.publish-due` publishes the content whose `publishAt` has c
 
 ## MCP tools (`tools.rs`)
 
-Besides the record tools of every module: `website_overview`, `site_search_engines`, `list_component_uses`, `get_design`, `save_design`, `publish_design`, `unpublish_design`, `restore_design_version`, `create_preview_link`, `list_preview_links`, `revoke_preview_link`, `duplicate_page`, `reorder_navigation`, `render_page`, `list_live_blocks`, `site_settings_history`, `running_offers`, `list_fonts`, `delete_font`, `save_job`, `delete_job`, `job_stats`, `application_totals`, `set_application_status`, `get_form_settings`, `save_form_settings`, `list_held_files`, `list_site_domains`, `check_site_domains`, `list_submission_links`, `list_gigs`, `save_gig`, `set_gig_status`, `delete_gig`, `list_gig_interests`, `find_freelancers`, `show_gig_contact`, `list_contact_views`, `block_freelancer`, `get_gig_setup`, `save_gig_setup`. They follow the same rules and roles as the pages; saving, publishing, unpublishing, restoring and deleting ask for confirmation.
+Besides the record tools of every module: `website_overview`, `site_search_engines`, `list_component_uses`, `get_design`, `save_design`, `publish_design`, `unpublish_design`, `restore_design_version`, `create_preview_link`, `list_preview_links`, `revoke_preview_link`, `duplicate_page`, `reorder_navigation`, `render_page`, `list_live_blocks`, `site_settings_history`, `running_offers`, `list_fonts`, `delete_font`, `save_job`, `delete_job`, `job_stats`, `application_totals`, `set_application_status`, `get_form_settings`, `save_form_settings`, `list_held_files`, `list_site_domains`, `check_site_domains`, `list_submission_links`, `list_gigs`, `save_gig`, `set_gig_status`, `delete_gig`, `list_gig_interests`, `find_freelancers`, `show_gig_contact`, `list_contact_views`, `block_freelancer`, `get_gig_setup`, `save_gig_setup`, `list_video_captions`, `make_video_captions`, `save_video_captions`, `delete_video_captions`. They follow the same rules and roles as the pages; saving, publishing, unpublishing, restoring and deleting ask for confirmation.
 
 ## Public API (under `/api/public/o/{org}`, no sign-in)
 
-`GET jobs`, `GET jobs/{slug}`, `POST jobs/{slug}/view`, `POST jobs/{slug}/apply`, `POST newsletter`, `POST newsletter/unsubscribe`, `GET/POST newsletter/u/{token}` (the link in the welcome email: a page with one button), `POST contact`, `GET challenge`, `POST files`, `POST files/{upload}/{part}`, `GET offers?site=`, `GET videos?site=`, `GET sites/{key}/page?path=` (the published page, a collection's list or one of its items, with its header, footer, components and the site's design, live blocks filled in; `page` and `category` are for lists; a missing path answers the site's `/404` page with status 404), `GET sites/{key}/html?path=` (the same as a whole HTML document), `GET sites/{key}/navigation`, `GET content/{blog, newsroom, solutions or products}` and `GET content/{kind}/{slug}`, `GET sites/{key}/collections/{collection}` and `.../{slug}` (lists take `q`, `category`, `tag`, `page`, `pageSize`), `GET sites/{key}/sitemap.xml`, `GET sites/{key}/robots.txt`, `GET preview/{token}` (a whole page, never indexed). The site serves the sitemap and robots.txt at its own address from these.
+`GET jobs`, `GET jobs/{slug}`, `POST jobs/{slug}/view`, `POST jobs/{slug}/apply`, `POST newsletter`, `POST newsletter/unsubscribe`, `GET/POST newsletter/u/{token}` (the link in the welcome email: a page with one button), `POST contact`, `GET challenge`, `POST files`, `POST files/{upload}/{part}`, `GET offers?site=`, `GET videos?site=` (each with its ready `captions`: language, label, `vtt` address), `GET videos/{id}/captions/{language}.vtt` or `.json` (the ready captions of a published video), `GET sites/{key}/page?path=` (the published page, a collection's list or one of its items, with its header, footer, components and the site's design, live blocks filled in; `page` and `category` are for lists; a missing path answers the site's `/404` page with status 404), `GET sites/{key}/html?path=` (the same as a whole HTML document), `GET sites/{key}/navigation`, `GET content/{blog, newsroom, solutions or products}` and `GET content/{kind}/{slug}`, `GET sites/{key}/collections/{collection}` and `.../{slug}` (lists take `q`, `category`, `tag`, `page`, `pageSize`), `GET sites/{key}/sitemap.xml`, `GET sites/{key}/robots.txt`, `GET preview/{token}` (a whole page, never indexed). The site serves the sitemap and robots.txt at its own address from these.
 
 **A site on its own domain (`domains.rs`).** A site's domain is served at `/site/...` by the request's `Host` once its owner proved it: a TXT record `_dashapp-site.<domain>` with the text the Domains tab shows, and an A record to this server. Proven domains are looked at again every 6 hours; one that moved away or was proven for another site stops, and DNS that does not answer changes nothing. Names under the platform's own domain are never served. The web server in front passes every address of an unknown host to `/site` with its `Host`, and may ask `GET /api/public/domains/{host}` (200 or 404) before it gets a certificate.
 
@@ -135,6 +136,17 @@ Actions are `save` (a new gig or a change; with `review` a changed open gig wait
 
 `mail.rs` writes to the `notices` outbox: "we have your application", its status changed, "Tell HR", a new submission for the team, the automatic reply, and the newsletter's welcome with its own unsubscribe link. They go out when Communications listens to `website.notices.created`.
 
+## Captions of videos (`captions.rs`)
+
+Captions are kept per video and language in `_video_captions`. **Write** (`POST videos/{id}/captions` with `language`) asks Integrations for
+`stt.transcribe` with the video's file (`website.connection-requests.created`, answered by `integrations.connection-answers.created`; this
+portal holds no key) and waits up to 10 minutes; captions still being written after 15 minutes (their writer stopped waiting) show as failed. Long stretches are cut into lines of at most 84 characters between words, their time shared by the words. Only video
+files get captions: YouTube and Vimeo make their own. **Change** (`PUT videos/{id}/captions/{language}` with `cues`): at most 2000 lines, each
+with words (at most 200 characters), ending after it starts and starting after the line before ends; mistakes come back per line
+(`cues.3.start`). `GET videos/{id}/captions` lists them with the languages to choose; `DELETE …/{language}` takes them away. The site's
+video lists mark each player with its ready captions (`data-cms-captions`) and add a small script that puts them on the player (shown at
+once when the video plays without sound).
+
 ## Events out
 
 The engine publishes `website.<module>.created/updated` for every module. The ones other portals use:
@@ -147,5 +159,5 @@ The engine publishes `website.<module>.created/updated` for every module. The on
 ## Tests
 
 - Rules: `server/src/rules.rs` (`mod unit`).
-- Integration (database): `server/src/tests.rs`, `tests_sites.rs`, `tests_forms.rs`, `tests_gigs.rs` and `tests_live.rs`.
+- Integration (database): `server/src/tests.rs`, `tests_sites.rs`, `tests_forms.rs`, `tests_gigs.rs`, `tests_live.rs` and `tests_captions.rs`.
 - Pages: `npx vitest run --root portals/website/web` from `core/platform`.

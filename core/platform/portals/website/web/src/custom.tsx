@@ -13,6 +13,7 @@ import { Images } from './images/Images.tsx';
 import { ErrorPages } from './sites/ErrorPages.tsx';
 import { Navigation } from './sites/Navigation.tsx';
 import { Sites } from './sites/Sites.tsx';
+import { Captions } from './videos/Captions.tsx';
 
 /** Pages for the `custom` sections in portal.json. */
 export const custom: CustomSections = {
@@ -25,6 +26,7 @@ export const custom: CustomSections = {
   solutions: Solutions,
   products: Products,
   images: Images,
+  captions: Captions,
   careers: Careers,
   applications: Applications,
   'career-settings': CareerSettings,

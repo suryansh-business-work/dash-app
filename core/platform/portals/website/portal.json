@@ -611,6 +611,7 @@
     { "id": "products", "label": "Products", "kind": "custom", "module": "products", "group": "Content", "paths": [] },
     { "id": "offers", "label": "Offers", "kind": "module", "module": "offers", "group": "Content" },
     { "id": "videos", "label": "Videos", "kind": "module", "module": "videos", "group": "Content" },
+    { "id": "captions", "label": "Captions", "kind": "custom", "module": "videos", "group": "Content", "paths": ["videos"] },
     { "id": "images", "label": "Images", "kind": "custom", "module": "images", "group": "Content", "paths": [] },
     { "id": "careers", "label": "Job posts", "kind": "custom", "module": "jobs", "group": "Careers", "paths": ["careers/jobs","careers/applications/totals"] },
     { "id": "applications", "label": "Applications", "kind": "custom", "module": "applications", "group": "Careers", "paths": ["careers/jobs","careers/applications"] },

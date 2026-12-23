@@ -32,6 +32,21 @@ export const updateRecord = (org: string, module: string, rec: Rec, values: Reco
 export const deleteRecord = (org: string, module: string, rec: Rec) =>
   request<null>(withQuery(recordApi(org, module, rec.id), `version=${rec.version}`), { method: 'DELETE' });
 
+// ---- Captions of videos ----
+
+/** One line of captions, shown from `start` to `end` (milliseconds). */
+export type Cue = { start: number; end: number; text: string };
+export type Caption = {
+  language: string; label: string; status: 'pending' | 'ready' | 'failed'; source: 'auto' | 'edited'; cues: Cue[]; error: string; provider: string; by: string; at: number;
+};
+export type VideoCaptions = {
+  video: { id: string; title: string; url: string; file: boolean };
+  captions: Caption[];
+  languages: Array<{ value: string; label: string }>;
+};
+export const captionsPath = (video: string, language?: string) =>
+  `videos/${encodeURIComponent(video)}/captions${language ? `/${encodeURIComponent(language)}` : ''}`;
+
 // ---- Careers ----
 
 export type JobStatus = 'draft' | 'open' | 'closed' | 'expired';
