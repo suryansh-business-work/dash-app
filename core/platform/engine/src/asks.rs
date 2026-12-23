@@ -25,6 +25,16 @@ pub struct Line {
     pub fallback: &'static str,
 }
 
+/// What is asked of Integrations: the kind of work, the connection (empty: the one Integrations picks), its
+/// arguments, and who asks.
+#[derive(Debug, Clone)]
+pub struct Asked<'a> {
+    pub kind: &'a str,
+    pub connection: &'a str,
+    pub args: Value,
+    pub by: &'a str,
+}
+
 /// Why a request has no answer: what Integrations or the provider said.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Refused(pub String);
@@ -73,6 +83,30 @@ impl Line {
         args: Value,
         by: &str,
     ) -> Result<Value, Refused> {
+        let asked = Asked {
+            kind,
+            connection,
+            args,
+            by,
+        };
+        self.ask_within(records, org, asked, WAIT).await
+    }
+
+    /// [`Self::ask`] for work that takes longer than a question: a picture made, a recording written down.
+    /// Integrations starts a request within 35 seconds or never; the work itself may then take `wait`.
+    pub async fn ask_within(
+        &self,
+        records: &Records,
+        org: &str,
+        asked: Asked<'_>,
+        wait: Duration,
+    ) -> Result<Value, Refused> {
+        let Asked {
+            kind,
+            connection,
+            args,
+            by,
+        } = asked;
         if !records.events {
             return Err(Refused(
                 "Integrations is not reachable here: this portal runs without events.".into(),
@@ -107,7 +141,7 @@ impl Line {
             .await
             .map_err(trouble)?;
         records.outbox_ready.notify_one();
-        let end = tokio::time::Instant::now() + WAIT;
+        let end = tokio::time::Instant::now() + wait;
         loop {
             let row = rows
                 .find_one(doc! { "_id": &id })
@@ -172,6 +206,29 @@ impl Line {
     }
 }
 
+/// A file Integrations made and sent back inside its answer (`file: { name, mime, size, data }`, base64): its
+/// name, type and bytes.
+pub fn file_of(data: &Value) -> Result<(String, String, Vec<u8>), Refused> {
+    use base64::Engine;
+    let f = &data["file"];
+    let bytes = f["data"]
+        .as_str()
+        .and_then(|d| base64::engine::general_purpose::STANDARD.decode(d).ok())
+        .filter(|b| !b.is_empty())
+        .ok_or_else(|| Refused("Integrations sent back no file.".into()))?;
+    let text = |k: &str, or: &str| {
+        f[k].as_str()
+            .filter(|s| !s.trim().is_empty())
+            .unwrap_or(or)
+            .to_owned()
+    };
+    Ok((
+        text("name", "file"),
+        text("mime", "application/octet-stream"),
+        bytes,
+    ))
+}
+
 /// For tests: while `work` runs, answers every request of `org` the way Integrations would, by what `brain` says of its
 /// `{ kind, connection, args }`. Gives back what `work` gave and every request that was asked, oldest first.
 #[cfg(any(test, feature = "testing"))]
@@ -227,4 +284,32 @@ async fn sent(line: &Line, h: &crate::testing::Harness, id: &str) -> Value {
         .unwrap()
         .unwrap();
     serde_json::from_str(row.get_str("asked").unwrap()).unwrap()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_file_comes_out_of_an_answer() {
+        let sent =
+            json!({ "file": { "name": "voice.mp3", "mime": "audio/mpeg", "data": "c291bmQ=" } });
+        let (name, mime, bytes) = file_of(&sent).unwrap();
+        assert_eq!((name.as_str(), mime.as_str()), ("voice.mp3", "audio/mpeg"));
+        assert_eq!(bytes, b"sound");
+        let bare = file_of(&json!({ "file": { "name": " ", "data": "c291bmQ=" } })).unwrap();
+        assert_eq!(
+            (bare.0.as_str(), bare.1.as_str()),
+            ("file", "application/octet-stream")
+        );
+        let no = Refused("Integrations sent back no file.".into());
+        for wrong in [
+            json!({}),
+            json!({ "file": { "data": "" } }),
+            json!({ "file": { "data": "%%" } }),
+        ] {
+            assert_eq!(file_of(&wrong).unwrap_err(), no);
+        }
+        assert_eq!(no.to_string(), "Integrations sent back no file.");
+    }
 }

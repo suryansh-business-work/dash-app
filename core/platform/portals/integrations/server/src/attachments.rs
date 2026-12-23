@@ -124,53 +124,72 @@ pub async fn read(ctx: &Ctx, links: &[String]) -> Result<Vec<File>, String> {
     if links.len() > MAX_FILES {
         return Err(format!("An email takes at most {MAX_FILES} attachments."));
     }
-    let too_big = || {
-        format!(
-            "The attachments are larger than {} MB together.",
-            MAX_BYTES / 1024 / 1024
-        )
-    };
     let mut left = MAX_BYTES;
     let mut files = Vec::new();
     for link in links {
         let u = ours(link)?;
-        let res = get(ctx, &u).await?;
-        if !res.status().is_success() {
-            return Err(format!(
-                "The attachment {} answered {}.",
-                u.path(),
-                res.status().as_u16()
-            ));
-        }
-        let header = |k: &str| {
-            res.headers()
-                .get(k)
-                .and_then(|v| v.to_str().ok())
-                .unwrap_or_default()
-                .to_owned()
-        };
-        let name = file_name(&header("content-disposition"), &u);
-        let mime = header("content-type");
-        let mime = mime.split(';').next().unwrap_or_default().trim().to_owned();
-        let mut bytes = Vec::new();
-        let mut body = res.bytes_stream();
-        while let Some(chunk) = body.next().await {
-            let chunk =
-                chunk.map_err(|_| "An attachment broke off while it was read.".to_owned())?;
-            left = left.checked_sub(chunk.len()).ok_or_else(too_big)?;
-            bytes.extend_from_slice(&chunk);
-        }
-        files.push(File {
-            name,
-            mime: if mime.contains('/') {
-                mime
-            } else {
-                "application/octet-stream".into()
-            },
-            bytes,
-        });
+        files.push(take(ctx, &u, &mut left, MAX_BYTES).await?);
     }
     Ok(files)
+}
+
+/// One file from an https address on the open internet (a recording to write down), at most `max` bytes.
+pub async fn fetch(ctx: &Ctx, link: &str, max: usize) -> Result<File, String> {
+    let u = url::Url::parse(link.trim())
+        .ok()
+        .filter(|u| {
+            u.scheme() == "https"
+                && u.username().is_empty()
+                && u.password().is_none()
+                && u.port().is_none()
+        })
+        .ok_or("Give the https address of the file.")?;
+    let mut left = max;
+    take(ctx, &u, &mut left, max).await
+}
+
+/// Reads one file, taking its size off `left`.
+async fn take(ctx: &Ctx, u: &url::Url, left: &mut usize, most: usize) -> Result<File, String> {
+    let too_big = || {
+        format!(
+            "The files are larger than {} MB together.",
+            most / 1024 / 1024
+        )
+    };
+    let res = get(ctx, u).await?;
+    if !res.status().is_success() {
+        return Err(format!(
+            "The file {} answered {}.",
+            u.path(),
+            res.status().as_u16()
+        ));
+    }
+    let header = |k: &str| {
+        res.headers()
+            .get(k)
+            .and_then(|v| v.to_str().ok())
+            .unwrap_or_default()
+            .to_owned()
+    };
+    let name = file_name(&header("content-disposition"), u);
+    let mime = header("content-type");
+    let mime = mime.split(';').next().unwrap_or_default().trim().to_owned();
+    let mut bytes = Vec::new();
+    let mut body = res.bytes_stream();
+    while let Some(chunk) = body.next().await {
+        let chunk = chunk.map_err(|_| "A file broke off while it was read.".to_owned())?;
+        *left = left.checked_sub(chunk.len()).ok_or_else(too_big)?;
+        bytes.extend_from_slice(&chunk);
+    }
+    Ok(File {
+        name,
+        mime: if mime.contains('/') {
+            mime
+        } else {
+            "application/octet-stream".into()
+        },
+        bytes,
+    })
 }
 
 #[cfg(test)]

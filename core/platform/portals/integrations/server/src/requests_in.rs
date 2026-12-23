@@ -40,6 +40,9 @@ pub fn allowed(portal: &str, kind: &str) -> bool {
             "tests",
         ]
         .contains(&portal),
+        // Speech and pictures for reels; transcripts for captions, the transcription studio and support's calls.
+        "tts.speak" | "image.generate" => portal == "marketing",
+        "stt.transcribe" => ["website", "tech", "support"].contains(&portal),
         // Only Tests starts a workflow of the code host: the end to end and stress runs of its CI.
         "github.workflow-dispatch" => portal == "tests",
         _ => match portal {

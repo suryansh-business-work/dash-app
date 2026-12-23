@@ -377,6 +377,7 @@ pub fn tools(ext: &Arc<Integrations>) -> Vec<McpTool> {
     all.extend(services_tools::tools(ext));
     all.extend(slot_status::tools());
     all.extend(ops_tools::tools(ext));
+    all.extend(crate::media::tools(ext));
     all.extend(access::tools());
     all
 }

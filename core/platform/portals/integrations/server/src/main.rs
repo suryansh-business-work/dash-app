@@ -58,6 +58,9 @@ mod mailbox_work;
 #[cfg(test)]
 mod mailbox_work_tests;
 mod maps;
+mod media;
+#[cfg(test)]
+mod media_tests;
 mod messaging;
 #[cfg(test)]
 mod messaging_tests;

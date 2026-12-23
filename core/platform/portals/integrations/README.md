@@ -316,7 +316,9 @@ Other portals never see a key. They ask with a record of their own module `conne
 
 **Ask**: `<portal>.connection-requests.created` with `values: { status: "queued", kind, connection?, args }`. `connection` is the id of a
 connection; without it the default of the kind's slot that the portal may use (DNS: Domain control, `storage.*`: File storage,
-`analytics.*`: Analytics, `slack.*`: Team chat). `args` is an object or JSON text. A request older than 35 seconds is not done.
+`analytics.*`: Analytics, `slack.*`: Team chat). The media kinds take the connection the portal keeps for them, else the default among the
+connections whose provider makes that thing (an OpenAI connection in AI, ElevenLabs or Deepgram in Speech). Speech, pictures and
+transcripts take longer than 35 seconds at times: the request must be fresh when it is heard, the work itself may take minutes. `args` is an object or JSON text. A request older than 35 seconds is not done.
 
 **Answer**: `integrations.connection-answers.created`, `source` is `<portal>.connection-requests:<id>`, marked secret (only the asker hears it),
 values `{ kind, status: "completed" | "failed", data, error }`. Each request is done once, however often its event comes.
@@ -335,8 +337,11 @@ values `{ kind, status: "completed" | "failed", data, error }`. Each request is 
 | `vobiz.apps`, `vobiz.numbers`, `vobiz.app-save`, `vobiz.attach`, `vobiz.detach` | see `vobiz.rs` | Vobiz applications and numbers; changes need `confirm: true` |
 | `gmail.search`, `slack.history`, `github.repos`, `github.issues`, `github.readme` | see `sources.rs` | what Intel reads |
 | `github.workflow-dispatch` | `{ owner?, repo, workflow, ref, inputs? }` (`workflow` is the file name like `e2e.yml`; inputs are text, at most 25) | `{ dispatched: true, repository, workflow, ref }`: starts the workflow with the code connection's token. GitHub does not say which run it started, so the caller puts its own id in `inputs`. Written to the Deliveries as a "Setup change" |
+| `tts.speak` (`media.rs`) | `{ text (at most 4096 characters), voice?, language?, speed?, model? }` | `{ file: { name, mime, size, data (base64) }, ms, voice, model, provider }`: speech as MP3. OpenAI (`gpt-4o-mini-tts` unless the connection or `model` names another, voice `alloy` unless named) or ElevenLabs (a voice id, `eleven_multilingual_v2`) |
+| `image.generate` (`media.rs`) | `{ prompt (at most 4000 characters), size?: 1024x1024 \| 1024x1536 \| 1536x1024 \| auto, quality?, model? }` | `{ file, width, height, model, revisedPrompt, provider }`: a picture (OpenAI `gpt-image-1` as JPEG, or a `dall-e` model, its sizes matched to the shape) |
+| `stt.transcribe` (`media.rs`) | `{ url (https, at most 25 MB), language?, prompt? }` | `{ text, language, seconds, segments: [{ start, end, text, speaker? }] (ms), vtt, provider, model }`: a timed transcript and its WebVTT. OpenAI `whisper-1`, Deepgram (speakers named) or ElevenLabs |
 
-**Who may ask what** (`requests_in::allowed`): Tech asks `dns.*` and `slack.channels`; Communications `slack.channels` and `vobiz.*`; Finance, Support and Tests `slack.channels`; Tests alone `github.workflow-dispatch` (its end to end and stress runs);
+**Who may ask what** (`requests_in::allowed`): Marketing asks `tts.speak` and `image.generate` (reel voiceovers and pictures); Website, Tech and Support `stt.transcribe` (captions, the transcription studio, calls); Tech asks `dns.*` and `slack.channels`; Communications `slack.channels` and `vobiz.*`; Finance, Support and Tests `slack.channels`; Tests alone `github.workflow-dispatch` (its end to end and stress runs);
 Intel `slack.channels`, `gmail.search`, `slack.history`, `github.*` and `mcp.*`; every portal `storage.upload` and `analytics.track`. Any other request is
 answered `failed` ("<portal> may not ask for this kind of work.") and nothing reaches the provider. The connection is looked up in the
 organization of the event only. An answer never holds a key: one that contains a secret of its connection is withheld and answered as a failure.
@@ -435,7 +440,8 @@ Reading connections and `attention` is open to members; everything else asks for
 `assign_portal_connection`, `get_slack_workspace`, `join_slack_channel`, `set_slack_default_channel`, `check_whatsapp_number`,
 `check_whatsapp_message`, `estimate_whatsapp_cost`, `list_ai_models`, `set_ai_model`, `list_ai_catalogue`, `sync_ai_models`,
 `set_ai_model_price`, `set_ai_default`, `set_ai_cost_limits`, `get_shipping_rates`, `track_shipment`, `get_shipping_label`,
-`cancel_shipment`, `read_mailbox`, `read_social_account`, `subscribe_social_webhooks`, `remove_published_post`, `search_stock_media`, `transcribe_recording`, `check_tax_number`,
+`cancel_shipment`, `read_mailbox`, `read_social_account`, `subscribe_social_webhooks`, `remove_published_post`, `search_stock_media`, `transcribe_recording`, `speak_text`, `generate_image`,
+`transcribe_recording_timed` (the file made is kept in the organization's files and linked), `check_tax_number`,
 `upload_file_to_storage`, `get_connection_status`, `list_connection_managers`, `set_connection_managers`, `list_dns_domains`, `list_dns_records`,
 `save_dns_record` (`dry_run`), `delete_dns_record`, `list_slack_channels`, `list_mcp_server_tools`, `call_mcp_server_tool`, `list_database_collections`,
 `find_database_documents`, `track_analytics_event`, `list_vobiz_applications`, `list_vobiz_numbers`, `save_vobiz_application`, `attach_vobiz_number`,

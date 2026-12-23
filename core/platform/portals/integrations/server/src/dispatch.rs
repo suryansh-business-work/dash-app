@@ -473,7 +473,7 @@ pub async fn pick_named(
 }
 
 /// Is a connection switched on, working and shared with the portal? `what` names it in the reason it is not.
-fn usable(d: &Document, portal: &str, requester: &str, what: &str) -> Result<(), String> {
+pub fn usable(d: &Document, portal: &str, requester: &str, what: &str) -> Result<(), String> {
     let label = d.get_str("name").unwrap_or_default();
     if !d.get_bool("active").unwrap_or(true) {
         return Err(format!(

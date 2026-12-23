@@ -60,6 +60,9 @@ pub async fn connect(
     id: &str,
     kind: &str,
 ) -> Result<Document, String> {
+    if crate::media::is_media(kind) {
+        return crate::media::pick(records, org, portal, requester, id, kind).await;
+    }
     let slot =
         slot_for(kind).ok_or_else(|| "Integrations does not know this kind of work.".to_owned())?;
     if id.is_empty() {
@@ -145,7 +148,12 @@ pub async fn run_on(
     args: &Value,
 ) -> Result<Value, String> {
     let slot = crate::routes::slot_of(found);
-    if slot_for(kind) != Some(slot.as_str()) {
+    let fits = if crate::media::is_media(kind) {
+        crate::media::serves(found.get_str("provider").unwrap_or_default(), kind)
+    } else {
+        slot_for(kind) == Some(slot.as_str())
+    };
+    if !fits {
         return Err("This connection cannot do that kind of work.".into());
     }
     let mut conn = store::open(&ext.vault, found)?;
@@ -273,6 +281,7 @@ async fn work(
             }
         }
         "analytics.track" => crate::analytics::track(ctx, conn, args).await,
+        _ if crate::media::is_media(kind) => crate::media::work(ctx, conn, kind, args).await,
         _ if kind.starts_with("mcp.") || kind.starts_with("data.") => {
             data::work(ext, conn, kind, args).await
         }
