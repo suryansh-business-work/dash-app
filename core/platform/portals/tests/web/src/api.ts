@@ -70,6 +70,22 @@ export type Front = {
   code: CodeReport[];
 };
 
+/** How a deleted case went: the names of the files that went with it and of those another record holds. */
+export type CaseDeleted = { deleted: boolean; reason: string; filesRemoved: string[]; filesKept: string[] };
+
+/** The most files one case holds. */
+export const MAX_FILES = 10;
+
+export type BugPlace = { environment: string; count: number; platform: string; release: string; lastSeenAt: string | null };
+export type BugPage = {
+  bug: PortalRecord;
+  error: { name: string; message: string; level: string; app: string; page: string; component: string; release: string; firstSeenAt: string | null; lastSeenAt: string | null } | null;
+  stack: string;
+  environments: BugPlace[];
+  lastDevice: string;
+  statusChanges: Array<{ at: string; by: string; from: string | null; to: string | null }>;
+};
+
 export type CaseChanges = { items: Array<{ id: string; what: string; by: string; at: string; changes: Array<{ field: string; from: string | null; to: string }> }> };
 export type DiffItem = { key: string; name: string; suite: string; message: string; durationMs: number; before: { status: string; durationMs: number } | null };
 export type DiffPart = { count: number; items: DiffItem[] };

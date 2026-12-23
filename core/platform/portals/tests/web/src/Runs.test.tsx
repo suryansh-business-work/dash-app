@@ -73,7 +73,7 @@ describe('One run', () => {
     await userEvent.click(within(line).getByRole('button', { name: 'Hide details' }));
     expect(within(line).queryByText('at cart.test.ts:21')).not.toBeInTheDocument();
     expect(screen.getByText('cart · Passed only on a retry')).toBeInTheDocument();
-    expect(screen.getByRole('link', { name: 'Tax is wrong' })).toHaveAttribute('href', '/o/acme/bugs');
+    expect(screen.getByRole('link', { name: 'Tax is wrong' })).toHaveAttribute('href', '/o/acme/bugs?bug=b1');
     expect(screen.getByRole('link', { name: 'Open in CI' })).toHaveAttribute('href', 'https://ci.example.com/77');
     await userEvent.type(screen.getByLabelText('Search'), 'cart');
     await pick('Result', 'Failed');

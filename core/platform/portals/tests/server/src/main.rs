@@ -4,7 +4,9 @@
 //! tests, trends), release confidence (`confidence`), and running cases by hand (`manual`). It never runs a test,
 //! executes anything it is sent or opens a link it is given.
 
+mod bug_page;
 mod bugs;
+mod case_files;
 mod case_log;
 mod code;
 mod confidence;
@@ -12,6 +14,8 @@ mod coverage;
 mod desk;
 mod e2e;
 mod errors;
+#[cfg(test)]
+mod files_tests;
 mod github;
 mod intake;
 mod junit;
@@ -87,6 +91,7 @@ impl Extension for Tests {
             }
             let done = async {
                 case_log::on_event(records, ev).await?;
+                case_files::on_event(records, ev).await?;
                 e2e::on_event(records, ev).await?;
                 errors::on_event(records, ev).await
             };

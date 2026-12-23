@@ -14,6 +14,7 @@ import TableContainer from '@mui/material/TableContainer';
 import TableHead from '@mui/material/TableHead';
 import TableRow from '@mui/material/TableRow';
 import TextField from '@mui/material/TextField';
+import Typography from '@mui/material/Typography';
 import { useCallback, useState, type ReactNode } from 'react';
 import { Link as RouterLink, useSearchParams } from 'react-router-dom';
 import { textOf, type BugLink } from './api.ts';
@@ -151,7 +152,7 @@ export function BugChip({ bug }: Readonly<{ bug: BugLink }>) {
   const link = useLink();
   return (
     <Stack direction="row" spacing={0.75} component="span" sx={{ alignItems: 'center', display: 'inline-flex' }}>
-      <To href={link('bugs')}>{bug.title}</To>
+      <To href={link('bugs', { bug: bug.id })}>{bug.title}</To>
       <Chip value={bug.status} />
     </Stack>
   );
@@ -183,6 +184,32 @@ export function BugDialog({ path, title, extra, onDone, onClose }: Readonly<{
 
 /** The files a record's field holds. */
 export const filesOf = (value: unknown): FileValue[] => (Array.isArray(value) ? value as FileValue[] : []);
+
+/** Pictures shown as they are, recordings that play, and anything else by name: each opens in a new tab. */
+export function Gallery({ files }: Readonly<{ files: readonly FileValue[] }>) {
+  const { org } = usePortal();
+  return (
+    <Box component="ul" aria-label="Pictures and files" sx={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(120px, 1fr))', gap: 1, listStyle: 'none', m: 0, p: 0 }}>
+      {files.map((f) => {
+        const src = fileUrl(org.slug, f.id);
+        const shown = f.mime.startsWith('image/') || f.mime.startsWith('video/');
+        return (
+          <Box component="li" key={f.id} sx={{ minWidth: 0 }}>
+            {f.mime.startsWith('image/') && (
+              <Link href={src} target="_blank" rel="noreferrer" aria-label={f.name} sx={{ display: 'block' }}>
+                <Box component="img" src={src} alt="" loading="lazy" sx={{ width: '100%', height: 90, objectFit: 'cover', borderRadius: 1, border: 1, borderColor: 'divider', display: 'block' }} />
+              </Link>
+            )}
+            {f.mime.startsWith('video/') && <Box component="video" src={src} controls preload="metadata" aria-label={f.name} sx={{ width: '100%', maxHeight: 120, borderRadius: 1, border: 1, borderColor: 'divider' }} />}
+            {shown
+              ? <Typography variant="caption" color="text.secondary" component="div" sx={{ overflowWrap: 'anywhere' }}>{f.name}</Typography>
+              : <Link href={src} target="_blank" rel="noreferrer" variant="body2" sx={{ overflowWrap: 'anywhere' }}>{f.name}</Link>}
+          </Box>
+        );
+      })}
+    </Box>
+  );
+}
 
 /** Files by name: each opens in a new tab. */
 export function Files({ files }: Readonly<{ files: readonly FileValue[] }>) {

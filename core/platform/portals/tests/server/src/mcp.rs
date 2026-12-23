@@ -2,6 +2,7 @@
 //! reason; deleting a run and revoking a token also need `confirm: true`.
 
 use crate::bugs::NewBug;
+use crate::case_files::{self, Delete};
 use crate::errors::{self, ScreenQuery};
 use crate::manual::{self, Assign, Executed, NewRun};
 use crate::routes::{Failure, raise};
@@ -10,7 +11,7 @@ use crate::settings::{self, Save, Settings};
 use crate::steps::Mark;
 use crate::tokens::{self, NewToken};
 use crate::util::Who;
-use crate::{case_log, code, confidence, desk, load, overview, scenarios};
+use crate::{bug_page, case_log, code, confidence, desk, load, overview, scenarios};
 use portal_engine::mcp::{McpTool, ToolCall, schemars};
 use serde::Deserialize;
 use serde_json::json;
@@ -91,6 +92,17 @@ args!(HistoryArgs {
 args!(CaseArgs {
     /// The test case's id.
     case: String,
+});
+args!(BugPageArgs {
+    /// The bug's id.
+    bug: String,
+});
+args!(DeleteCaseArgs {
+    /// The test case's id.
+    case: String,
+    /// The version of the case you saw; leave out for the case as it is now.
+    #[serde(default)]
+    version: Option<i64>,
 });
 args!(CommentArgs {
     /// The test case's id.
@@ -379,6 +391,29 @@ fn by_hand() -> Vec<McpTool> {
             "Who changed what on a test case, newest first.",
             |call: ToolCall, a: CaseArgs| async move {
                 case_log::list(&call.state.records, &call.org, &a.case).await
+            },
+        ),
+        McpTool::read(
+            "tests_get_bug",
+            "One bug's page: how often it was seen in each environment, how many people it touched, the kind of device it was seen on last, the stack of its error and how its status changed.",
+            |call: ToolCall, a: BugPageArgs| async move {
+                bug_page::page(&call.state.records, &call.org, &a.bug).await
+            },
+        ),
+        McpTool::write(
+            "tests_delete_case",
+            "Delete a test case and the files uploaded to it (pictures and documents). A file another case or bug also holds stays. The reason you give is kept with the deletion and told to the Uploads portal.",
+            |call: ToolCall, a: DeleteCaseArgs| async move {
+                let input = Delete { reason: call.reason.clone().unwrap_or_default(), version: a.version };
+                case_files::delete(&call.state.records, &call.org, &who(&call), &a.case, &input).await
+            },
+        )
+        .confirmed(),
+        McpTool::read(
+            "tests_case_deletions",
+            "Which test cases were deleted lately, why, by whom, and which files went with them.",
+            |call: ToolCall, _: NoArgs| async move {
+                case_files::list(&call.state.records, &call.org, 50).await
             },
         ),
         McpTool::write(

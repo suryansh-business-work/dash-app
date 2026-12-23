@@ -1,5 +1,6 @@
 /** The portal's own pages, by the id of their section in portal.json. */
 import type { CustomSections } from '@dashapp/platform-ui';
+import { Bugs } from './Bugs.tsx';
 import { Cases } from './Cases.tsx';
 import { Ci } from './Ci.tsx';
 import { Code } from './Code.tsx';
@@ -32,6 +33,7 @@ export const custom: CustomSections = {
   'e2e-settings': E2eSettings,
   stress: Stress,
   'stress-settings': StressSettings,
+  bugs: Bugs,
   screens: Screens,
   settings: Settings,
 };

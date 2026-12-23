@@ -97,7 +97,7 @@
         { "key": "estimateMinutes", "label": "Minutes to run", "type": "number" },
         { "key": "reference", "label": "Requirement or ticket", "type": "url" },
         { "key": "automatedBy", "label": "Automated test", "type": "text", "help": "The name of the automated test that also checks this, as your CI reports it." },
-        { "key": "attachments", "label": "Files", "type": "file", "multiple": true },
+        { "key": "attachments", "label": "Pictures and files", "type": "file", "multiple": true, "help": "Up to 10 pictures or documents, shown in the case. They are deleted with the case, unless another case or bug also holds them." },
         { "key": "retired", "label": "Retired", "type": "boolean", "filter": true, "defaultValue": false, "help": "A retired case is kept but no longer added to runs." }
       ]
     },
@@ -323,7 +323,7 @@
     { "id": "alerts", "label": "Slack alerts", "kind": "module", "module": "alerts", "group": "Platform tests", "admin": true },
     { "id": "stress", "label": "Stress tests", "kind": "custom", "module": "stress-runs", "group": "Platform tests", "admin": true },
     { "id": "stress-settings", "label": "Stress test settings", "kind": "custom", "module": "stress-runs", "group": "Platform tests", "admin": true },
-    { "id": "bugs", "label": "Bugs", "kind": "module", "module": "bugs", "group": "Bugs" },
+    { "id": "bugs", "label": "Bugs", "kind": "custom", "module": "bugs", "group": "Bugs" },
     { "id": "screens", "label": "Crashed screens", "kind": "custom", "module": "bugs", "group": "Bugs" },
     { "id": "projects", "label": "Projects", "kind": "module", "module": "projects", "group": "Setup" },
     { "id": "suites", "label": "Suites", "kind": "module", "module": "suites", "group": "Setup" },

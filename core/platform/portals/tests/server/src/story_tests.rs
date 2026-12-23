@@ -521,3 +521,111 @@ async fn the_front_page_says_what_happened_lately() {
     assert_eq!(said["items"], json!([]));
     w.h.drop().await;
 }
+
+#[tokio::test]
+async fn a_bug_has_its_own_page() {
+    let w = world().await;
+    let seen = |total: i64, environment: &str, platform: &str, count: i64| {
+        report(
+            "f1",
+            total,
+            json!({ "environment": environment, "platform": platform, "count": count }),
+        )
+    };
+    for ev in [
+        seen(1, "production", "ios", 1),
+        seen(2, "production", "ios", 1),
+        seen(3, "production", "ios", 1),
+        seen(4, "staging", "web", 2),
+    ] {
+        w.h.send(ev).await;
+    }
+    let last = seen(5, "production", "android", 1);
+    w.h.send(last.clone()).await;
+    // Told twice, counted once.
+    w.h.send(last).await;
+    let bugs = w.bugs().await;
+    assert_eq!(bugs.len(), 1);
+    let id = bugs[0]["id"].as_str().unwrap().to_owned();
+
+    let page = w.get(&format!("/bugs/{id}/page")).await;
+    assert_eq!(page["bug"]["values"]["occurrences"], 5);
+    assert_eq!(page["bug"]["values"]["people"], 2);
+    let places: Vec<(String, i64, String)> = page["environments"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|e| {
+            (
+                e["environment"].as_str().unwrap().to_owned(),
+                e["count"].as_i64().unwrap(),
+                e["platform"].as_str().unwrap().to_owned(),
+            )
+        })
+        .collect();
+    assert_eq!(
+        places,
+        [
+            ("production".to_owned(), 4, "android".to_owned()),
+            ("staging".to_owned(), 2, "web".to_owned())
+        ]
+    );
+    assert_eq!(page["lastDevice"], "android");
+    assert_eq!(page["stack"], "at cart.ts:3");
+    assert_eq!(page["error"]["name"], "TypeError");
+    assert_eq!(page["error"]["page"], "/cart");
+    assert_eq!(page["statusChanges"], json!([]));
+
+    w.mark(&bugs[0], "fixed").await;
+    let page = w.get(&format!("/bugs/{id}/page")).await;
+    let change = &page["statusChanges"][0];
+    assert_eq!(
+        (&change["from"], &change["to"], &change["by"]),
+        (&json!("open"), &json!("fixed"), &json!("max@acme.com"))
+    );
+
+    // A bug somebody wrote knows what they wrote and nothing more.
+    let project = w.project("Blog").await;
+    let by_hand = w
+        .add(
+            "bugs",
+            json!({ "title": "Typo", "project": project, "severity": "low", "status": "open" }),
+        )
+        .await;
+    let page = w.get(&format!("/bugs/{by_hand}/page")).await;
+    assert_eq!(
+        (&page["environments"], &page["error"], &page["stack"]),
+        (&json!([]), &Value::Null, &json!(""))
+    );
+
+    let missing = w
+        .call(
+            &w.member,
+            axum::http::Method::GET,
+            "/bugs/nope/page",
+            json!(null),
+        )
+        .await;
+    assert_eq!(missing.0, StatusCode::NOT_FOUND);
+    let stranger = portal_engine::testing::sso("sam@other.com", false);
+    let (s, _) = w
+        .call(
+            &stranger,
+            axum::http::Method::GET,
+            &format!("/bugs/{id}/page"),
+            json!(null),
+        )
+        .await;
+    assert!(
+        s == StatusCode::FORBIDDEN || s == StatusCode::NOT_FOUND,
+        "{s}"
+    );
+
+    let mut mcp = w.h.mcp().await;
+    let told = mcp
+        .call("tests_get_bug", json!({ "org": ORG, "bug": id }))
+        .await
+        .unwrap();
+    assert_eq!(told["lastDevice"], "android");
+    w.h.drop().await;
+}
