@@ -35,6 +35,7 @@ env:
   API_REPO: suryanshbusiness/dashapp-api
   WEBSITE_REPO: suryanshbusiness/dashapp-website
   PORTAL_REPO: suryanshbusiness/dashapp-portal
+  WORKER_REPO: suryanshbusiness/dashapp-worker
   REPORT_DIR: ${{ github.workspace }}/ci-report
 
 jobs:
@@ -63,6 +64,8 @@ jobs:
       image_sso: ${{ steps.plan.outputs.image_sso }}
       image_portals: ${{ steps.plan.outputs.image_portals }}
       all_portals: ${{ steps.plan.outputs.all_portals }}
+      image_workers: ${{ steps.plan.outputs.image_workers }}
+      all_workers: ${{ steps.plan.outputs.all_workers }}
       e2e: ${{ steps.plan.outputs.e2e }}
       portal_e2e: ${{ steps.plan.outputs.portal_e2e }}
       portal_e2e_shards: ${{ steps.plan.outputs.portal_e2e_shards }}
@@ -236,12 +239,16 @@ jobs:
           shared-key: platform-tests
           cache-all-crates: true
       - uses: taiki-e/install-action@cargo-llvm-cov
+      # The reel renderer's tests make real videos.
+      - name: FFmpeg for the reel renderer
+        if: contains(format(' {0} ', matrix.units), ' worker-reel-render ')
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq --no-install-recommends ffmpeg fonts-dejavu-core >/dev/null && ffmpeg -version | head -1
       - name: "Tests of: ${{ matrix.units }}"
         timeout-minutes: 25
         run: |
           set -o pipefail
           mkdir -p "$REPORT_DIR"
-          crates=(); for unit in $UNITS; do crates+=(-p "portal-$unit"); done
+          crates=(); for unit in $UNITS; do case $unit in worker-*) crates+=(-p "$unit") ;; *) crates+=(-p "portal-$unit") ;; esac; done
           cargo llvm-cov --no-report --locked --no-fail-fast "${crates[@]}" 2>&1 | tee "$RUNNER_TEMP/tests.log"
       - name: How the database is doing
         if: failure() || cancelled()
@@ -443,12 +450,15 @@ jobs:
           SSO: ${{ needs.plan.outputs.image_sso }}
           CHANGED: ${{ needs.plan.outputs.image_portals }}
           ALL: ${{ needs.plan.outputs.all_portals }}
+          CHANGED_WORKERS: ${{ needs.plan.outputs.image_workers }}
+          ALL_WORKERS: ${{ needs.plan.outputs.all_workers }}
         run: |
           reuse=()
           [ "$API" = true ] || reuse+=("$API_REPO")
           [ "$WEBSITE" = true ] || reuse+=("$WEBSITE_REPO")
           [ "$SSO" = true ] || reuse+=("$PORTAL_REPO")
           for id in $(jq -rn 'env.ALL | fromjson - (env.CHANGED | fromjson) | .[]'); do reuse+=("$PORTAL_REPO-$id"); done
+          for id in $(jq -rn 'env.ALL_WORKERS | fromjson - (env.CHANGED_WORKERS | fromjson) | .[]'); do reuse+=("$WORKER_REPO-$id"); done
           build=$(bash core/ci/reuse-images.sh "$BASE" "$GITHUB_SHA" "${reuse[@]}")
           has() { grep -qx "$1" <<<"$build" && echo true || echo false; }
           [ "$API" = true ] || API=$(has "$API_REPO")
@@ -456,7 +466,10 @@ jobs:
           [ "$SSO" = true ] || SSO=$(has "$PORTAL_REPO")
           missing=$(sed -n "s#^$PORTAL_REPO-##p" <<<"$build" | jq -Rnc '[inputs]')
           portals=$(jq -nc --argjson missing "$missing" 'env.CHANGED | fromjson + $missing | unique')
-          { echo "api=$API"; echo "website=$WEBSITE"; echo "sso=$SSO"; echo "portals=$portals"; echo "ids=$(jq -r 'join(" ")' <<<"$portals")"; } | tee -a "$GITHUB_OUTPUT"
+          missing=$(sed -n "s#^$WORKER_REPO-##p" <<<"$build" | jq -Rnc '[inputs]')
+          workers=$(jq -nc --argjson missing "$missing" 'env.CHANGED_WORKERS | fromjson + $missing | unique')
+          { echo "api=$API"; echo "website=$WEBSITE"; echo "sso=$SSO"; echo "portals=$portals"; echo "ids=$(jq -r 'join(" ")' <<<"$portals")"
+            echo "workers=$workers"; echo "worker_ids=$(jq -r 'join(" ")' <<<"$workers")"; } | tee -a "$GITHUB_OUTPUT"
       - uses: docker/build-push-action@v6
         if: steps.todo.outputs.api == 'true'
         with:
@@ -483,9 +496,9 @@ jobs:
           cache-from: type=gha,scope=dashapp-portal
           cache-to: type=gha,scope=dashapp-portal,mode=max
       - uses: dtolnay/rust-toolchain@stable
-        if: steps.todo.outputs.ids != ''
+        if: steps.todo.outputs.ids != '' || steps.todo.outputs.worker_ids != ''
       - uses: Swatinem/rust-cache@v2
-        if: steps.todo.outputs.ids != ''
+        if: steps.todo.outputs.ids != '' || steps.todo.outputs.worker_ids != ''
         with:
           workspaces: core/platform
           shared-key: platform-release
@@ -515,6 +528,19 @@ jobs:
           PORTALS: ${{ steps.todo.outputs.portals }}
           DOCKERFILE: Dockerfile.ci
         run: docker buildx bake -f docker-bake.hcl --push
+      - name: "Workers of: ${{ steps.todo.outputs.worker_ids }}"
+        if: steps.todo.outputs.worker_ids != ''
+        working-directory: core/platform
+        env:
+          IDS: ${{ steps.todo.outputs.worker_ids }}
+          TAG: ${{ github.sha }}
+          WORKERS: ${{ steps.todo.outputs.workers }}
+          DOCKERFILE: Dockerfile.ci
+        run: |
+          crates=(); for id in $IDS; do crates+=(-p "worker-$id"); done
+          cargo build --release --locked "${crates[@]}"
+          for id in $IDS; do mkdir -p "out/workers/$id"; cp "target/release/worker-$id" "out/workers/$id/worker"; done
+          docker buildx bake -f docker-bake.hcl workers --push
       # Fetched once here: Docker Hub counts every pull, and each group of browser tests needs every portal.
       - name: Files for the browser tests
         if: needs.plan.outputs.portal_e2e != ''

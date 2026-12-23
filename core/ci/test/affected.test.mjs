@@ -7,7 +7,7 @@ const PORTALS = ['admin', 'client', 'crm', 'hr'];
 test('without a green commit everything is tested and built', () => {
   const p = affected(null, PORTALS);
   assert.deepEqual(p.tests.rust, ['engine', ...PORTALS]);
-  assert.deepEqual(p.images, { api: true, website: true, sso: true, portals: PORTALS });
+  assert.deepEqual(p.images, { api: true, website: true, sso: true, portals: PORTALS, workers: [] });
   assert.equal(p.e2e, true);
 });
 
@@ -16,7 +16,7 @@ test('a change in one portal runs and builds only that portal', () => {
   assert.deepEqual(p.tests, {
     api: false, website: false, sso: false, client_app: false, laundry_app: false, infra: false, rust: ['crm'], web: ['crm'],
   });
-  assert.deepEqual(p.images, { api: false, website: false, sso: false, portals: ['crm'] });
+  assert.deepEqual(p.images, { api: false, website: false, sso: false, portals: ['crm'], workers: [] });
   assert.equal(p.e2e, false);
   assert.deepEqual(p.portal_e2e, ['crm']);
 });
@@ -46,10 +46,10 @@ test('the catalogue reaches the sign-in portal and the deployment checks too', (
 test('documents change nothing, and a pipeline change tests everything but rebuilds nothing', () => {
   const docs = affected(['core/platform/README.md', 'core/platform/docs/duncit-port/a.md', 'core/dashapp/docs/x.md'], PORTALS);
   assert.deepEqual(docs.tests.rust, []);
-  assert.deepEqual(docs.images, { api: false, website: false, sso: false, portals: [] });
+  assert.deepEqual(docs.images, { api: false, website: false, sso: false, portals: [], workers: [] });
   const ci = affected(['.github/workflows/dashapp-deploy.yml'], PORTALS);
   assert.deepEqual(ci.tests.web, ['ui', ...PORTALS]);
-  assert.deepEqual(ci.images, { api: false, website: false, sso: false, portals: [] });
+  assert.deepEqual(ci.images, { api: false, website: false, sso: false, portals: [], workers: [] });
   assert.equal(ci.e2e, true);
 });
 
@@ -73,4 +73,15 @@ test('the laundry apps run when their folder or the shared SDUI changes, not for
   assert.equal(affected(['core/platform/portals/laundry/server/src/screens.rs'], ['laundry']).tests.laundry_app, false);
   assert.equal(affected(['core/platform/portals/laundry/app/README.md'], ['laundry']).tests.laundry_app, false);
   assert.equal(affected(null, ['laundry']).tests.laundry_app, true);
+});
+
+test('a worker is tested and built when its folder or what its server is built from changes, never for a web app', () => {
+  const own = affected(['core/platform/workers/reel-render/src/plan.rs'], PORTALS, ['reel-render', 'other']);
+  assert.deepEqual([own.tests.rust, own.tests.web, own.images.workers, own.images.portals], [['worker-reel-render'], [], ['reel-render'], []]);
+  const engine = affected(['core/platform/engine/src/workers.rs'], PORTALS, ['reel-render']);
+  assert.deepEqual([engine.tests.rust.at(-1), engine.images.workers], ['worker-reel-render', ['reel-render']]);
+  const ui = affected(['core/platform/ui/src/List.tsx'], PORTALS, ['reel-render']);
+  assert.deepEqual([ui.tests.rust, ui.images.workers], [[], []]);
+  assert.deepEqual(affected(null, [], ['reel-render']).tests.rust, ['engine', 'worker-reel-render']);
+  assert.deepEqual(affected(['core/platform/docker-bake.hcl'], [], ['reel-render']).images.workers, ['reel-render']);
 });

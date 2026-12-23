@@ -86,9 +86,9 @@ fi
 echo "deploy of $sha failed: restoring ${previous:-latest}" >&2
 printf 'IMAGE_TAG=%s\n' "${previous:-latest}" > "$DIR/.env"
 docker compose up -d portal-mongo api website portal >&2 || true
-# Portals that existed in the previous release go back to it; one that release did not have is removed.
+# Portals and workers that existed in the previous release go back to it; one that release did not have is removed.
 # portal-mongo is the portal's database, not an organization portal: it must never be removed here.
-for s in $(docker compose config --services | grep '^portal-' | grep -vx 'portal-mongo'); do
+for s in $(docker compose config --services | grep -E '^(portal|worker)-' | grep -vx 'portal-mongo'); do
   docker compose up -d --no-deps "$s" >/dev/null 2>&1 || docker compose rm -sf "$s" >/dev/null 2>&1 || true
 done
 exit 1

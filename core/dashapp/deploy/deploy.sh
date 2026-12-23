@@ -126,6 +126,27 @@ for id in $PORTALS; do
   install -m 600 "platform/$id.env.tmp" "platform/$id.env"
   rm -f "platform/$id.env.tmp"
 done
+# Workers of the platform (core/platform/workers): no web page and no host. The reel renderer hears RabbitMQ as
+# "reel-render" and calls Marketing's and Uploads' internal routes with INTERNAL_TOKEN; those portals get the same token,
+# so only the platform's own services pass there.
+if [ ! -f platform/reel-render.env ]; then
+  ap=$(rand 40)
+  cat > platform/reel-render.env <<ENV
+PORTAL_AMQP_PASSWORD=$ap
+AMQP_URL=amqp://reel-render:$ap@rabbitmq:5672/%2f
+INTERNAL_TOKEN=$(rand 48)
+PUBLIC_URL_PATTERN=https://{id}.dashapp.cloud
+PRIVATE_URL_PATTERN=http://portal-{id}:8080
+RUST_LOG=info
+ENV
+fi
+internal_token=$(sed -n 's/^INTERNAL_TOKEN=//p' platform/reel-render.env)
+for id in marketing uploads; do
+  grep -v '^INTERNAL_TOKEN=' "platform/$id.env" > "platform/$id.env.tmp" || true
+  printf 'INTERNAL_TOKEN=%s\n' "$internal_token" >> "platform/$id.env.tmp"
+  install -m 600 "platform/$id.env.tmp" "platform/$id.env"
+  rm -f "platform/$id.env.tmp"
+done
 # Integrations seals provider keys with AES-256-GCM. Losing this key means reconnecting every provider.
 if ! grep -q '^INTEGRATIONS_KEY=' platform/integrations.env; then
   printf 'INTEGRATIONS_KEY=%s\n' "$(openssl rand -base64 32)" >> platform/integrations.env
@@ -297,6 +318,7 @@ provision_platform() {
     amqp_user "$id" "$(sed -n 's/^PORTAL_AMQP_PASSWORD=//p' "platform/$id.env")" "^($id\\..*|platform\\.snapshot\\.requested)$"
   done
   amqp_user superadmin "$(sed -n 's/^PORTAL_AMQP_PASSWORD=//p' portal.env)" '^superadmin\..*$'
+  amqp_user reel-render "$(sed -n 's/^PORTAL_AMQP_PASSWORD=//p' platform/reel-render.env)" '^reel-render\..*$'
 }
 if [ -z "${SERVICES:-}" ]; then
   docker compose up -d --wait platform-mongo rabbitmq
