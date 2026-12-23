@@ -189,7 +189,9 @@ impl Extension for Crm {
     }
 
     fn schedules(self: Arc<Self>) -> Vec<portal_engine::schedule::Schedule> {
-        leads::schedules()
+        let mut all = leads::schedules();
+        all.push(research::repeat::schedule(self));
+        all
     }
 }
 

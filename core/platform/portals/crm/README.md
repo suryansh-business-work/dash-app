@@ -260,6 +260,18 @@ after the CRM began to listen are there. Opens, clicks and unsubscribes are Mark
 
 The lead's Bookings tab lists the meetings and appointments booked with its email addresses: what, when, how many people, status, and the result written after the meeting (approved or denied, with its note, by whom). The CRM keeps its own copy of the events `bookings.bookings.*` (and the results of `bookings.outcomes.*`) in `crm_bookings`, so bookings made before the copy began are not there, and nothing calls into Bookings. A booking belongs to every lead that has its email address; a lead without one shows nothing.
 
+## Repeating research
+
+Lead research (Leads → Lead research) has a Repeats tab: a discovery saved with how often it starts again, every 7, 14, 30 or 90 days, at most 20 per organization (`crm_research_repeats`). The first run is one period after it is saved. Each run is started as the person who set it up, with the same checks and limits as starting it by hand (two running discoveries per person, a web search provider in Integrations), and only while that person is still a member who may open the CRM; otherwise the run is skipped and says why. Every card shows the next run, the last run, the discovery it last started (Last candidates opens the queue on it) and the last error. Its owner, or an owner or admin, pauses and resumes it, changes how often (the next run moves to one period from now) or deletes it; the discoveries it started stay. The schedule `crm.research-repeats` looks every minute and starts at most five due repeats, moving each one's next date before it starts it, so two replicas never start one twice.
+
+| Route | What |
+| --- | --- |
+| `GET research/repeats` | The repeats, next one first, with the allowed periods and the most an organization keeps. |
+| `POST research/repeats` | `{ request, everyDays }`: the request is a discovery's, checked like one (`fields` per field on 422); 403 for somebody who is not a member, 409 at 20. |
+| `PUT research/repeats/:id`, `DELETE research/repeats/:id` | `{ everyDays?, paused? }`; the person who set it up, or an owner or admin. |
+
+MCP: `list_research_repeats` (read), `schedule_research_repeat`, `change_research_repeat` (write, with a reason) and `delete_research_repeat` (write, needs a yes). The operator cannot set one up, since a repeat runs as a member.
+
 ## Nearby tab
 
 The lead page's Nearby tab lists the other leads around the lead, nearest first, inside a radius of 1 to 50 km (0.5 to 50 by the API and MCP), optionally of one lead type or only the shortlist. A lead sits where the table's Nearby search puts it (its map-link pin, else its area's or city's centre from the location list); a lead with no place has no Nearby list and says why. Distances are straight lines (great circle) between the two points; one marked ≈ comes from an area or a city and is approximate. Road distances are not offered: Integrations has no maps distance kind a portal may ask for. A small map draws the lead in the middle, the radius as a ring and every lead found as a dot (shortlisted ones filled). Members put leads on the lead's shortlist (`crm_nearby_shortlist`, one row per pair) and download the list as CSV (name, type, stage, place, distance, phone, email, map point, shortlist). At most the nearest 300 are listed. MCP: `crm_lead_nearby` (read) and `crm_shortlist_nearby_lead` (write, with a reason). Nothing is added to the CRM and no outside service is asked.

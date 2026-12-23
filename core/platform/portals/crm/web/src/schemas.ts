@@ -416,3 +416,8 @@ export const modelSchema = y.object({
   bands: y.array(y.object({ key: y.string().default(''), label: y.string().default(''), min: amount('The band start'), tone: y.string().default('warning') })).default([]),
   changeNote: plain(),
 });
+
+const often = 'Repeat every 7, 14, 30 or 90 days';
+const everyDays = y.number().typeError(often).required(often).oneOf([7, 14, 30, 90], often);
+export const repeatSchema = discoverySchema.concat(y.object({ everyDays }));
+export const repeatChangeSchema = y.object({ everyDays });
