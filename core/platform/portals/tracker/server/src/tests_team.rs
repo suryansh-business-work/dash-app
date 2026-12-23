@@ -1066,6 +1066,7 @@ async fn ai_apps_get_the_same_answers_without_details() {
         "time_report",
         "list_team_claims",
         "list_tracked_people",
+        "list_tracked_devices",
         "billing_by_project",
         "tracker_settings",
     ] {
@@ -1104,6 +1105,16 @@ async fn ai_apps_get_the_same_answers_without_details() {
         lee.call("list_tracked_people", org.clone()).await.unwrap()["people"][0]["email"],
         ANA
     );
+    let mut systems = async |p: &str| {
+        lee.call(
+            "list_tracked_devices",
+            json!({ "org": "acme", "platform": p }),
+        )
+        .await
+    };
+    assert_eq!(systems("win32").await.unwrap()["devices"][0]["email"], ANA);
+    assert_eq!(systems("android").await.unwrap()["devices"], json!([]));
+    assert!(systems("beos").await.is_err());
     let yes = json!({ "org": "acme", "id": made["id"], "approve": true, "reason": "Lee said yes", "confirm": true });
     assert_eq!(
         lee.call("decide_claim", yes).await.unwrap()["status"],

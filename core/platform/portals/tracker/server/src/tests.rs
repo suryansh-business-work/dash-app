@@ -379,3 +379,63 @@ async fn every_call_checks_access_again() {
     assert_eq!(grant.get_bool("active"), Ok(false));
     h.drop().await;
 }
+
+#[tokio::test]
+async fn a_phone_signs_in_and_records_like_a_computer() {
+    let h = desk().await;
+    let challenge = URL_SAFE_NO_PAD.encode(Sha256::digest(VERIFIER.as_bytes()));
+    let phone = json!({ "name": "Pixel 8", "platform": "android", "appVersion": "1.0.0", "machineId": "p1", "osName": "Android", "timeZone": noon() });
+    let body =
+        json!({ "codeChallenge": challenge, "codeChallengeMethod": "S256", "device": phone });
+    let (status, pair) = app(&h, "", "/pair", Some(body)).await;
+    assert_eq!(status, 201, "{pair}");
+    assert_eq!(approve(&h, ANA, &pair).await.0, 200);
+    let (_, answer) = poll(&h, &pair).await;
+    let token = answer["token"].as_str().unwrap().to_owned();
+    consent(&h, &token).await;
+    let (status, b) = app(&h, &token, "/heartbeat", Some(beat("stopped"))).await;
+    assert_eq!((status, &b["mayRecord"]["ok"]), (200, &json!(true)), "{b}");
+    // A phone has no keys or mouse: its counts are 0 and it names no apps.
+    let start = now() - 3_600_000;
+    let quiet = json!({ "id": uuid(2), "session": uuid(1), "startedAt": start, "endedAt": start + 600_000, "activeMs": 500_000, "idleMs": 100_000, "keys": 0, "clicks": 0 });
+    let (status, done) = sync(
+        &h,
+        &token,
+        vec![session(1, start, Some(start + 600_000))],
+        vec![quiet],
+    )
+    .await;
+    assert_eq!(status, 200, "{done}");
+    assert_eq!(
+        (said(&done["sessions"]), said(&done["intervals"])),
+        (vec!["stored"], vec!["stored"])
+    );
+    let (_, devices) = ask(&h, LEE, "GET", "/devices", None).await;
+    assert_eq!(devices["devices"][0]["platform"], "android");
+    for system in ["android", "ios"] {
+        let (status, update) = app(
+            &h,
+            "",
+            &format!("/update?platform={system}&arch=universal&version=1.0.0"),
+            None,
+        )
+        .await;
+        assert_eq!(
+            (status, &update["available"]),
+            (200, &json!(false)),
+            "{system}"
+        );
+    }
+    let (status, wrong) = app(
+        &h,
+        "",
+        "/update?platform=beos&arch=universal&version=1.0.0",
+        None,
+    )
+    .await;
+    assert_eq!(
+        (status, &wrong["fields"]["platform"]),
+        (422, &json!("Use win32, darwin, linux, android or ios."))
+    );
+    h.drop().await;
+}

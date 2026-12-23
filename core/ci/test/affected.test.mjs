@@ -14,7 +14,7 @@ test('without a green commit everything is tested and built', () => {
 test('a change in one portal runs and builds only that portal', () => {
   const p = affected(['core/platform/portals/crm/web/src/Lead.tsx'], PORTALS);
   assert.deepEqual(p.tests, {
-    api: false, website: false, sso: false, client_app: false, laundry_app: false, infra: false, rust: ['crm'], web: ['crm'],
+    api: false, website: false, sso: false, client_app: false, laundry_app: false, tracker_app: false, infra: false, rust: ['crm'], web: ['crm'],
   });
   assert.deepEqual(p.images, { api: false, website: false, sso: false, portals: ['crm'], workers: [] });
   assert.equal(p.e2e, false);
@@ -73,6 +73,14 @@ test('the laundry apps run when their folder or the shared SDUI changes, not for
   assert.equal(affected(['core/platform/portals/laundry/server/src/screens.rs'], ['laundry']).tests.laundry_app, false);
   assert.equal(affected(['core/platform/portals/laundry/app/README.md'], ['laundry']).tests.laundry_app, false);
   assert.equal(affected(null, ['laundry']).tests.laundry_app, true);
+});
+
+test('the tracker app runs when its folder or the shared Kotlin UI changes, not for the rest of the portal', () => {
+  const app = affected(['core/platform/portals/tracker/app/composeApp/src/commonMain/kotlin/cloud/dashapp/tracker/App.kt'], ['tracker']);
+  assert.deepEqual([app.tests.tracker_app, app.tests.laundry_app, app.tests.rust], [true, false, ['tracker']]);
+  assert.equal(affected(['core/platform/sdui/kotlin/sdui-compose/build.gradle.kts'], ['tracker']).tests.tracker_app, true);
+  assert.equal(affected(['core/platform/portals/tracker/server/src/pair.rs'], ['tracker']).tests.tracker_app, false);
+  assert.equal(affected(null, ['tracker']).tests.tracker_app, true);
 });
 
 test('a worker is tested and built when its folder or what its server is built from changes, never for a web app', () => {

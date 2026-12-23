@@ -15,7 +15,7 @@ import { useState, type ReactNode } from 'react';
 import { Link as To } from 'react-router-dom';
 import type { Me, Platform, Release, ReleaseFile } from './api.ts';
 import { Frame, Loaded, moment } from './common.tsx';
-import { ARCH, GUIDES, newestFor, systemOf, SYSTEMS } from './systems.ts';
+import { ARCH, GUIDES, newestFor, PHONES, systemOf, SYSTEMS } from './systems.ts';
 
 const PLATFORMS = Object.keys(SYSTEMS) as Platform[];
 
@@ -81,11 +81,11 @@ export function AppFiles({ userAgent = navigator.userAgent }: Readonly<{ userAge
       const newest = newestFor(releases, platform);
       return (
         <Stack spacing={2}>
-          {!here && <Alert severity="info">{t('The app runs on computers. Open this page on the one you work with.')}</Alert>}
+          {!here && <Alert severity="info">{t('The app runs on computers and phones. Open this page on the one you work with.')}</Alert>}
           <Card title={t('Time Tracker for {{system}}', { system: SYSTEMS[platform] })}>
             <Stack spacing={2}>
               <ToggleButtonGroup exclusive value={platform} onChange={(_, next: Platform | null) => next && setPlatform(next)} aria-label={t('System')}>
-                {PLATFORMS.map((p) => <ToggleButton key={p} value={p}>{SYSTEMS[p]}{p === here ? ` ${t('(this computer)')}` : ''}</ToggleButton>)}
+                {PLATFORMS.map((p) => <ToggleButton key={p} value={p}>{SYSTEMS[p]}{p === here ? ` ${PHONES.has(p) ? t('(this phone)') : t('(this computer)')}` : ''}</ToggleButton>)}
               </ToggleButtonGroup>
               {newest ? <><Typography variant="body2">{t('Version {{version}}', { version: newest.release.version })}</Typography><Files files={newest.files} /></> : <Empty>{t('There is no file for this system yet.')}</Empty>}
             </Stack>

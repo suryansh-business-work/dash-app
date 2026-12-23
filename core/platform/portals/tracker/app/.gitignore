@@ -1,0 +1,10 @@
+.secrets/
+fastlane/
+build/
+.gradle/
+.kotlin/
+local.properties
+xcuserdata/
+*.iml
+.idea/
+kotlin-js-store/

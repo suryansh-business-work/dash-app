@@ -92,7 +92,10 @@ impl Facts {
             .as_deref()
             .is_some_and(|p| !releases::PLATFORMS.contains(&p))
         {
-            return Err(invalid("device.platform", "Use win32, darwin or linux."));
+            return Err(invalid(
+                "device.platform",
+                "Use win32, darwin, linux, android or ios.",
+            ));
         }
         let missing = ["name", "platform", "appVersion"]
             .into_iter()
@@ -571,6 +574,13 @@ mod tests {
             .checked(false)
             .is_err()
         );
+        for phone in ["android", "ios"] {
+            let f = Facts {
+                platform: Some(phone.into()),
+                ..facts.clone()
+            };
+            assert!(f.checked(true).is_ok(), "{phone}");
+        }
         assert!(
             Facts {
                 platform: Some("beos".into()),

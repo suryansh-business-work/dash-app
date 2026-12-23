@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Dark mode: the website's dark page, and light ink so the cloud stays visible. -->
+    <color name="page">#0D0C10</color>
+    <color name="logo_ink">#F3F1F6</color>
+</resources>

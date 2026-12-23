@@ -26,11 +26,17 @@ test('finds the file for this computer, and shows the others', async () => {
   expect(screen.getByRole('link', { name: 'tt.dmg' })).toBeInTheDocument();
 });
 
-test('a phone is told to use a computer, and no release is no error', async () => {
+test('a phone finds its own app and what the system lets it record, and no release is no error', async () => {
   mockApi({ [FILES]: { releases: [] } });
-  render(<AppFiles userAgent="Mozilla/5.0 (Linux; Android 16)" />);
-  expect(await screen.findByText(/^The app runs on computers/)).toBeInTheDocument();
+  const phone = render(<AppFiles userAgent="Mozilla/5.0 (Linux; Android 16)" />);
+  expect(await screen.findByRole('button', { name: 'Android (this phone)' })).toHaveAttribute('aria-pressed', 'true');
+  expect(screen.getByText(/^Screen capture, asked each time you start/)).toBeInTheDocument();
+  click('iPhone');
+  expect(screen.getByText(/^Nothing. iPhone lets no app see the screen/)).toBeInTheDocument();
   expect(screen.queryByText('All versions')).toBeNull();
+  phone.unmount();
+  render(<AppFiles userAgent="Mozilla/5.0 (PlayStation 5)" />);
+  expect(await screen.findByText(/^The app runs on computers and phones/)).toBeInTheDocument();
 });
 
 test('the public page needs nobody signed in', async () => {

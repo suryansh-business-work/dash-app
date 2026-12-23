@@ -138,7 +138,7 @@ export type Setup = {
   steps: Array<{ id: 'settings' | 'consent' | 'people' | 'app'; done: boolean }>; hidden: boolean; consent: ConsentText; login: string; releases: number;
 };
 
-export type Platform = 'win32' | 'darwin' | 'linux';
+export type Platform = 'win32' | 'darwin' | 'linux' | 'android' | 'ios';
 export type ReleaseFile = { platform: Platform; arch: string; name: string; url: string; size: number; sha256: string };
 export type Release = {
   id: string; version: string; minimumVersion: string; notes: string; published: boolean; publishedAt?: number | null; files: ReleaseFile[]; at?: number; by?: string;

@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- The website theme's page colour and the logo's ink (light mode). -->
+    <color name="page">#F6F5F8</color>
+    <color name="logo_ink">#171717</color>
+    <color name="logo_trail">#F82C2E</color>
+</resources>

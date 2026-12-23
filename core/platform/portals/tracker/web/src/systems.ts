@@ -1,8 +1,10 @@
-/** The computers the app runs on: how they are called, which one this is, and how the app gets onto them. */
+/** The computers and phones the app runs on: how they are called, which one this is, and how the app gets onto them. */
 import { msg } from '@dashapp/platform-ui';
 import type { Platform, Release, ReleaseFile } from './api.ts';
 
-export const SYSTEMS: Readonly<Record<Platform, string>> = { win32: 'Windows', darwin: 'macOS', linux: 'Linux' };
+export const SYSTEMS: Readonly<Record<Platform, string>> = { win32: 'Windows', darwin: 'macOS', linux: 'Linux', android: 'Android', ios: 'iPhone' };
+/** The phone systems: the app there records less, because the system lets it see less. */
+export const PHONES: ReadonlySet<Platform> = new Set<Platform>(['android', 'ios']);
 export const ARCH: Readonly<Record<string, string>> = { x64: msg('64-bit (Intel, AMD)'), arm64: msg('ARM (Apple silicon, Snapdragon)'), universal: msg('Every processor') };
 
 /** Below 0 when `a` is the older version. */
@@ -11,9 +13,10 @@ export function versionOrder(a: string, b: string): number {
   return [0, 1, 2].map((i) => (x![i] || 0) - (y![i] || 0)).find((d) => d !== 0) ?? 0;
 }
 
-/** The visitor's system; null for phones and systems there is no app for. Phones come first: they name Linux and Mac OS too. */
+/** The visitor's system; null for systems there is no app for. Phones come first: they name Linux and Mac OS too. */
 export function systemOf(userAgent: string): Platform | null {
-  if (/android|iphone|ipad/i.test(userAgent)) return null;
+  if (/android/i.test(userAgent)) return 'android';
+  if (/iphone|ipad/i.test(userAgent)) return 'ios';
   if (/windows/i.test(userAgent)) return 'win32';
   if (/mac os|macintosh/i.test(userAgent)) return 'darwin';
   return /linux|x11/i.test(userAgent) ? 'linux' : null;
@@ -56,5 +59,25 @@ export const GUIDES: Readonly<Record<Platform, Guide>> = {
       msg('Open it.'),
     ],
     permissions: [msg('With Wayland your desktop may ask each time before it lets the app take a screenshot, and counting keys and clicks may not work. An Xorg session has neither limit.')],
+  },
+  android: {
+    needs: msg('Android 7 or newer'),
+    steps: [
+      msg('Open the downloaded file on the phone. If Android asks, allow your browser to install apps.'),
+      msg('Open Time Tracker from the app list.'),
+    ],
+    permissions: [
+      msg('Notifications: one stays up while you track, and each screenshot shows one.'),
+      msg('Screen capture, asked each time you start, only if your organization takes screenshots. Without it tracking does not start.'),
+      msg('The camera, only if your organization adds a camera picture to screenshots.'),
+      msg('Phones never count key presses or taps, and the app does not see which other apps you use.'),
+    ],
+  },
+  ios: {
+    needs: msg('iOS 15 or newer'),
+    steps: [msg('Install the app from the link your organization gives you (App Store or TestFlight).'), msg('Open Time Tracker.')],
+    permissions: [
+      msg('Nothing. iPhone lets no app see the screen, other apps or the camera in the background, so the app takes no screenshots and counts time only while it is open.'),
+    ],
   },
 };
