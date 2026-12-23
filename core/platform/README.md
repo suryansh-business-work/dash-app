@@ -587,6 +587,17 @@ land on the page, or on the record itself, in the portal that holds it.
 - Not searched: what a portal keeps outside its modules (a custom page's own data) and files' contents. The Intel portal
   indexes records from events for questions over time; the header's search is live and needs no index.
 
+**Searching a table.** The search box of every `DataTable` has its settings (the slider-like button beside it), kept per
+person and table in this browser with the columns and density: how long it waits after the last key (0.2 to 5 seconds,
+0.3 by default), whether it searches as the person types or only on Enter and the search button, and **Search with AI**.
+With AI on, the person writes a sentence ("won deals over 500 this month") and presses Enter: the table sends it with its
+filterable columns (field, heading, type, options) to `POST /api/o/:org/search/filters` (`engine/src/search/filters.rs`,
+prompts `search.filters.system` and `search.filters`). The answer is `{ search, filters, summary }`: only the columns
+given, each with the operations of its type, enum values from its own options, dates as `YYYY-MM-DD`, one filter per
+column and at most ten. The filters replace those of the same columns, the words left go in the search box, and the
+summary shows beside the filter chips. When the AI fails or reads nothing, the words are searched as they are and the
+person is told. A page can turn the AI off with `aiSearch={false}`.
+
 ### Read-only members and pages
 
 In "Who may do what" (account menu; owners and admins) a member may be told to only read, or to open only some pages of

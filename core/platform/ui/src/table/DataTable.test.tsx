@@ -60,7 +60,7 @@ describe('DataTable (client rows)', () => {
     await userEvent.keyboard('{Escape}');
     expect(screen.getByRole('columnheader', { name: /Due/ })).toBeInTheDocument();
     expect(screen.queryByRole('columnheader', { name: /Stage/ })).not.toBeInTheDocument();
-    expect(JSON.parse(localStorage.getItem('dashapp.table.leads')!)).toEqual({ hidden: ['stage'], pageSize: 10, compact: true });
+    expect(JSON.parse(localStorage.getItem('dashapp.table.leads')!)).toEqual({ hidden: ['stage'], pageSize: 10, compact: true, search: { wait: 300, mode: 'typing', ai: false } });
     unmount();
     show();
     expect(screen.getByRole('columnheader', { name: /Due/ })).toBeInTheDocument();

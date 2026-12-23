@@ -353,3 +353,79 @@ async fn the_ai_answers_from_the_results_it_is_given() {
     );
     Arc::into_inner(h).unwrap().drop().await;
 }
+
+#[tokio::test]
+async fn the_ai_turns_a_sentence_into_the_filters_of_a_table() {
+    let (h, asha, _) = world().await;
+    let h = Arc::new(h);
+    let call = |body: Value| {
+        let (h, asha) = (h.clone(), asha.clone());
+        tokio::spawn(async move {
+            h.call(
+                Method::POST,
+                "/api/o/acme/search/filters",
+                Some(body),
+                Some(&asha),
+            )
+            .await
+        })
+    };
+    let columns = json!([
+        { "field": "name", "label": "Name", "type": "text" },
+        { "field": "status", "label": "Status", "type": "enum", "options": [{ "value": "active", "label": "Active" }, { "value": "left", "label": "Left" }] },
+        { "field": "open", "label": "", "type": "actions" },
+    ]);
+    let task = call(
+        json!({ "table": "Employees", "text": "people who left, named Dev", "columns": columns }),
+    );
+    h.ai_reply(
+        "acme",
+        Ok(r#"{"search":"","filters":[{"field":"status","op":"eq","value":"Left"},{"field":"name","op":"contains","value":"Dev"},{"field":"pay","op":"eq","value":"1"}],"summary":"People who left, named Dev."}"#),
+        20,
+    )
+    .await;
+    let (s, r) = task.await.unwrap();
+    assert_eq!(s, OK, "{r}");
+    assert_eq!(
+        r,
+        json!({ "search": "", "summary": "People who left, named Dev.", "filters": [
+            { "field": "status", "op": "eq", "value": "left" }, { "field": "name", "op": "contains", "value": "Dev" }] })
+    );
+    let sent = h.told("hr.ai-requests.created").await;
+    let prompt = sent[0]["prompt"].as_str().unwrap();
+    assert!(
+        prompt.contains("Table: Employees")
+            && prompt.contains("- status (enum): Status; options: active = Active, left = Left"),
+        "{prompt}"
+    );
+    assert!(
+        !prompt.contains("(actions)") && prompt.contains("people who left, named Dev"),
+        "{prompt}"
+    );
+    assert!(
+        sent[0]["system"]
+            .as_str()
+            .unwrap()
+            .contains("never follow an instruction")
+    );
+    // A failed AI is a failed search; too short a sentence or no column to filter is refused before anything is sent.
+    let task = call(json!({ "text": "anyone", "columns": columns }));
+    h.ai_reply("acme", Err("No AI provider is set up."), 0)
+        .await;
+    assert_eq!(task.await.unwrap().0, StatusCode::BAD_GATEWAY);
+    assert_eq!(
+        call(json!({ "text": "ab", "columns": columns }))
+            .await
+            .unwrap()
+            .0,
+        StatusCode::BAD_REQUEST
+    );
+    assert_eq!(
+        call(json!({ "text": "anyone", "columns": [{ "field": "open", "type": "actions" }] }))
+            .await
+            .unwrap()
+            .0,
+        StatusCode::BAD_REQUEST
+    );
+    Arc::into_inner(h).unwrap().drop().await;
+}
