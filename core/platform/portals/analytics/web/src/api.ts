@@ -34,7 +34,7 @@ export type Board = { tiles: Tile[]; trends: Trend[]; breakdowns: Breakdown[]; t
 /** The dashboards of the platform itself, for its team only. */
 export type TechnicalArea = 'server' | 'database' | 'answers' | 'background' | 'keys';
 
-export type DepartmentArea = 'payments' | 'payouts' | 'support' | 'people' | 'staff' | 'legal' | 'forms' | 'links' | 'money' | 'customers' | 'messages' | 'campaigns' | 'content';
+export type DepartmentArea = 'payments' | 'payouts' | 'support' | 'people' | 'staff' | 'legal' | 'forms' | 'links' | 'money' | 'customers' | 'messages' | 'campaigns' | 'content' | 'manual';
 
 /** `since`: when Analytics first heard of the records behind a department's dashboard. */
 export type BoardAnswer = { window: Window; board: Board; since?: string | null };
@@ -50,6 +50,10 @@ export type InstallsImport = {
   problems: Array<{ line: number; problem: string }>;
   wrong: number;
 };
+
+/** One time numbers of the app stores came in, by key, by file or by the assistant. */
+export type InstallLogLine = { at: string; via: 'key' | 'file' | 'assistant'; by: string; ok: boolean; source: string; sourceId: string; days: number | null; first: string | null; last: string | null; installs: number | null; problem: string };
+export type InstallLog = { total: number; page: number; pageSize: number; items: InstallLogLine[] };
 
 export type JobRun = { id: string; startedAt: string; tookMs: number | null; outcome: 'done' | 'failed' | 'running' | 'stopped'; detail: string; by: string };
 export type Job = { key: string; title: string; about: string; everySeconds: number; running: boolean; nextAt: string | null; last: JobRun | null; runs: number; failed: number };
@@ -388,11 +392,37 @@ export type HeatmapAnswer = {
   window: Window;
   screens: string[];
   screen: string;
+  /** The picture kept for the screen (Screen pictures), or null. */
+  picture: { id: string; url: string; platform: string; record: string } | null;
   columns: number;
   rows: number;
   heat: Heat;
   compared: Heat | null;
   difference: Array<{ row: number; column: number; points: number }> | null;
+};
+
+/** One named part of a screen: how many visits saw it, used it, and for how long. */
+export type ScreenPart = {
+  name: string;
+  views: number;
+  clicks: number;
+  clickRate: number | null;
+  seenShare: number | null;
+  averageExposureMs: number | null;
+  /** Where it lies on the page, in percent from the top left; null when the page did not tell. */
+  box: { x: number; y: number; w: number; h: number } | null;
+  ignored: boolean;
+};
+export type ComponentsAnswer = {
+  window: Window;
+  screens: string[];
+  screen: string;
+  picture: HeatmapAnswer['picture'];
+  pageViews: number;
+  /** How tall the page is against how wide. */
+  pageRatio: number | null;
+  minViews: number;
+  parts: ScreenPart[];
 };
 
 export type TrackingRule = {

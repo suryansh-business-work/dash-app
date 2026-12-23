@@ -47,6 +47,27 @@ describe('PortalApp', () => {
     expect(screen.getByRole('link', { name: 'dashapp.cloud website' })).toHaveAttribute('href', 'https://dashapp.cloud/');
   });
 
+  it('shows the results of the header search on a page of every organization, and opens the record a result names', async () => {
+    mockServer();
+    const fetchMock = vi.mocked(fetch);
+    const before = fetchMock.getMockImplementation()!;
+    fetchMock.mockImplementation(async (url, init) => {
+      const path = String(url).split('?')[0]!;
+      if (path.endsWith('/search')) return jsonResponse({ portal: { id: 'crm', name: 'CRM' }, query: 'big', pages: [], records: [], modules: [], truncated: false });
+      if (path === '/api/o/acme/m/deals/r1') return jsonResponse(record({ name: 'Big deal', stage: 'won' }));
+      return before(url, init);
+    });
+    goTo('/o/acme/global-search?q=big');
+    const { unmount } = render(<PortalApp definition={definition} />);
+    expect(await screen.findByRole('heading', { name: 'Search results' })).toBeInTheDocument();
+    await waitFor(() => expect(document.title).toBe('Search results · Acme Corp · CRM · DashApp'));
+    expect(fetchMock.mock.calls.some(([url]) => String(url).startsWith('/api/o/acme/search?q=big'))).toBe(true);
+    unmount();
+    goTo('/o/acme/deals?openRecord=deals%3Ar1');
+    render(<PortalApp definition={definition} />);
+    expect(await screen.findByDisplayValue('Big deal')).toBeInTheDocument();
+  });
+
   it('shows the organization as its brand says', async () => {
     const brand: Brand = {
       name: 'Acme Studio', tagline: '', emailFooter: '', supportEmail: '', supportPhone: '', primary: '#0b5cad', accent: '', primaryDark: '', accentDark: '',

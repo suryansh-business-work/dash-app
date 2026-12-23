@@ -1,6 +1,6 @@
-//! Writes the Workflows portal asks for (README "Record actions"). A workflow step that creates or changes a record
-//! travels as `workflows.record-actions.created`; the portal named in it makes the write under its own rules and
-//! answers `<portal>.record-action-results.created`, whose `source` is `workflows.record-actions:<id>`.
+//! Writes and reads the Workflows portal asks for (README "Record actions"). A workflow step that creates, changes,
+//! deletes or restores a record, or reads one or a few, travels as `workflows.record-actions.created`; the portal named
+//! in it makes the write under its own rules and answers `<portal>.record-action-results.created`, whose `source` is `workflows.record-actions:<id>`.
 //!
 //! The write is made for the person the workflow runs as, with that person's access in this portal: they must be able
 //! to open it, a plain member changes only their own records of an owned module, and modules that only the portal's own
@@ -11,13 +11,15 @@ use crate::catalog::catalog;
 use crate::error::{ApiError, ApiResult};
 use crate::events::{Envelope, MAX_HOPS, OUTBOX};
 use crate::extension::{Draft, Via, WriteKind};
-use crate::records::{Actor, Outcome, RecordView, Records};
+use crate::records::{Actor, ListQuery, Outcome, RecordView, Records};
 use crate::tenancy;
 use mongodb::bson::Document;
 use serde_json::{Map, Value, json};
 
 const REQUESTED: &str = "workflows.record-actions.created";
 const TRIES: usize = 3;
+/// How many records one "find" brings back.
+const FOUND: i64 = 10;
 
 pub(crate) fn bindings(records: &Records) -> Option<String> {
     (records.def.id != "workflows").then(|| REQUESTED.to_owned())
@@ -124,6 +126,95 @@ async fn run(
                 after: shown(&made),
             })
         }
+        Some("delete" | "restore") => {
+            let id = v["record"].as_str().unwrap_or_default();
+            let delete = v["action"] == json!("delete");
+            let m = records.module(module)?;
+            let current = records
+                .get(org, module, id)
+                .await?
+                .filter(|r| r.deleted_at.is_none() == delete)
+                .filter(|r| Records::owns(m, owner.as_ref().map(|(_, e)| e.as_str()), r))
+                .ok_or_else(|| ApiError::not_found("This record does not exist."))?;
+            let before = shown(&current);
+            let kind = if delete {
+                WriteKind::Delete
+            } else {
+                WriteKind::Restore
+            };
+            records
+                .prepare(Draft {
+                    org: org.to_owned(),
+                    module: module.to_owned(),
+                    via: Via::Workflow,
+                    kind,
+                    actor: actor.email.clone(),
+                    values: current.values.clone(),
+                    current: Some(current),
+                })
+                .await?;
+            match records
+                .set_deleted(org, module, id, delete, None, actor)
+                .await?
+            {
+                Outcome::Done(after) => Ok(Written {
+                    record: after.id.clone(),
+                    before,
+                    after: if delete { Value::Null } else { shown(&after) },
+                }),
+                _ => Err(ApiError::bad_request(
+                    "The record keeps changing. Run the workflow again.",
+                )),
+            }
+        }
+        Some("get") => {
+            let id = v["record"].as_str().unwrap_or_default();
+            let m = records.module(module)?;
+            let found = records
+                .get(org, module, id)
+                .await?
+                .filter(|r| r.deleted_at.is_none())
+                .filter(|r| Records::owns(m, owner.as_ref().map(|(_, e)| e.as_str()), r))
+                .ok_or_else(|| ApiError::not_found("This record does not exist."))?;
+            Ok(Written {
+                record: found.id.clone(),
+                before: Value::Null,
+                after: shown(&found),
+            })
+        }
+        Some("find") => {
+            let q = ListQuery {
+                q: v["search"].as_str().map(str::to_owned),
+                page: 1,
+                page_size: FOUND,
+                filters: set
+                    .iter()
+                    .map(|(k, x)| {
+                        (
+                            k.clone(),
+                            x.as_str().map_or_else(|| x.to_string(), str::to_owned),
+                        )
+                    })
+                    .collect(),
+                owner: owner.as_ref().map(|(_, e)| e.clone()),
+                shareable: true,
+                ..ListQuery::default()
+            };
+            let (found, total) = records.list(org, module, &q).await?;
+            let items: Vec<Value> = found
+                .iter()
+                .map(|r| {
+                    let mut item = shown(r);
+                    item["id"] = json!(r.id);
+                    item
+                })
+                .collect();
+            Ok(Written {
+                record: String::new(),
+                before: Value::Null,
+                after: json!({ "items": items, "total": total }),
+            })
+        }
         Some("update") => {
             let id = v["record"].as_str().unwrap_or_default();
             let gone = || ApiError::not_found("This record does not exist.");
@@ -169,7 +260,7 @@ async fn run(
             ))
         }
         _ => Err(ApiError::bad_request(
-            "A record action creates or updates a record.",
+            "A record action creates, updates, deletes or restores a record, or reads one or a few.",
         )),
     }
 }

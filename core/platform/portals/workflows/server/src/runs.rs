@@ -513,8 +513,9 @@ pub async fn rerun(
     begin(records, run).await
 }
 
-/// What undoing a run would do: the changes it can take back, and the ones it cannot.
-pub async fn changes(records: &Records, run: &Run) -> ApiResult<(Vec<Step>, Vec<Value>)> {
+/// What undoing a run would do: the records it changed or deleted, which are put back, and the ones it created, which
+/// can be deleted.
+pub async fn changes(records: &Records, run: &Run) -> ApiResult<(Vec<Step>, Vec<Step>)> {
     let found: Vec<Step> = store::of(records)
         .steps()
         .find(doc! { "orgId": &run.org_id, "run": &run.id, "$or": [
@@ -531,17 +532,33 @@ pub async fn changes(records: &Records, run: &Run) -> ApiResult<(Vec<Step>, Vec<
             vec![s]
         }
     });
-    let (updates, created): (Vec<Step>, Vec<Step>) = done.partition(|s| s.before.is_object());
-    let left = created
-        .iter()
-        .map(|s| json!({ "changed": s.changed, "title": s.title, "record": s.output["record"] }))
-        .collect();
-    Ok((updates, left))
+    Ok(done.partition(|s| s.before.is_object()))
 }
 
-/// Puts back what a run changed in other portals, last change first, as a run of its own. Records it created stay
-/// (a portal can be asked to create or change, not to delete).
-pub async fn undo(records: &Records, org: &str, id: &str, by: &str, admin: bool) -> ApiResult<Run> {
+/// A step of an undo: `update` puts the old values back, `restore` brings a deleted record back, `delete` removes one
+/// the run created.
+fn undo_node(n: usize, step: &Step, action: &str, title: &str, rows: Vec<Value>) -> Node {
+    let config = json!({ "portal": step.input["portal"], "module": step.input["module"], "action": action,
+        "record": step.output["record"], "title": format!("Undo: {title}"), "values": rows, "onError": "continue" });
+    Node {
+        id: format!("undo-{}", n + 1),
+        kind: "change_record".into(),
+        title: format!("Put back: {}", step.title),
+        config: config.as_object().cloned().unwrap_or_default(),
+        ..Node::default()
+    }
+}
+
+/// Puts back what a run changed or deleted in other portals, last change first, as a run of its own. With
+/// `delete_created` the records it created are deleted too (they can be brought back from the portal's bin).
+pub async fn undo(
+    records: &Records,
+    org: &str,
+    id: &str,
+    by: &str,
+    admin: bool,
+    delete_created: bool,
+) -> ApiResult<Run> {
     let old = find(records, org, id).await?;
     if !old.ended() {
         return Err(busy("Stop the run before you undo it."));
@@ -552,15 +569,25 @@ pub async fn undo(records: &Records, org: &str, id: &str, by: &str, admin: bool)
             return Err(busy("This run was already undone."));
         }
     }
-    let (updates, _) = changes(records, &old).await?;
-    if updates.is_empty() {
+    let (updates, created) = changes(records, &old).await?;
+    let created = if delete_created { created } else { Vec::new() };
+    if updates.is_empty() && created.is_empty() {
         return Err(busy("This run changed no record that can be put back."));
     }
-    let mut d = Drawing::blank();
+    let mut nodes = Vec::new();
     let mut given = Map::new();
-    let mut last = "start".to_owned();
-    for (n, step) in updates.iter().enumerate() {
-        let node = format!("undo-{}", n + 1);
+    for step in &updates {
+        let node = format!("undo-{}", nodes.len() + 1);
+        if step.input["action"] == json!("delete") {
+            nodes.push(undo_node(
+                nodes.len(),
+                step,
+                "restore",
+                &old.name,
+                Vec::new(),
+            ));
+            continue;
+        }
         // Only the fields this step set, as they were. One the portal shows in neither state is private to it.
         let rows: Vec<Value> = step.input["values"]
             .as_object()
@@ -575,25 +602,25 @@ pub async fn undo(records: &Records, org: &str, id: &str, by: &str, admin: bool)
                 json!({ "key": k, "value": format!("{{{{input.{node}-{k}}}}}") })
             })
             .collect();
-        if rows.is_empty() {
-            continue;
+        if !rows.is_empty() {
+            nodes.push(undo_node(nodes.len(), step, "update", &old.name, rows));
         }
-        let config = json!({ "portal": step.input["portal"], "module": step.input["module"], "action": "update",
-            "record": step.output["record"], "title": format!("Undo: {}", old.name), "values": rows,
-            "onError": "continue" });
-        d.nodes.push(Node {
-            id: node.clone(),
-            kind: "change_record".into(),
-            title: format!("Put back: {}", step.title),
-            config: config.as_object().cloned().unwrap_or_default(),
-            ..Node::default()
-        });
+    }
+    for step in &created {
+        let title = format!("Delete: {}", step.title);
+        let node = undo_node(nodes.len(), step, "delete", &old.name, Vec::new());
+        nodes.push(Node { title, ..node });
+    }
+    let mut d = Drawing::blank();
+    let mut last = "start".to_owned();
+    for node in nodes {
         d.edges.push(Edge {
             from: last,
             exit: "next".into(),
-            to: node.clone(),
+            to: node.id.clone(),
         });
-        last = node;
+        last = node.id.clone();
+        d.nodes.push(node);
     }
     d.tidy();
     let run = begin(
@@ -759,6 +786,10 @@ pub async fn detail(records: &Records, run: &Run, who: &Who) -> ApiResult<Value>
         .await?;
     let (updates, created) = changes(records, run).await?;
     let mut out = run.line();
+    let created: Vec<Value> = created
+        .iter()
+        .map(|s| json!({ "changed": s.changed, "title": s.title, "record": s.output["record"] }))
+        .collect();
     let more = json!({ "drawing": run.drawing, "inputs": run.inputs, "event": run.event, "output": run.output,
         "parent": run.parent, "origin": run.origin, "undoneBy": run.undone_by, "comment": run.comment,
         "ratedBy": run.rated_by,

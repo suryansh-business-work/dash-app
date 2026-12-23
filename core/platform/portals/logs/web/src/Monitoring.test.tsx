@@ -1,7 +1,7 @@
 import { mockApi, record, renderPage } from '@dashapp/platform-ui/testing';
 import { fireEvent, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { openLogId, searchBody, str, tone } from './api.ts';
 import { custom } from './custom.tsx';
 import { asked, definition, found, SEARCH } from './fixtures.ts';
@@ -169,6 +169,16 @@ describe('Message and payment logs', () => {
     expect(totals).toHaveTextContent('Gateway fees');
     expect(totals).toHaveTextContent('Given back');
     expect(screen.queryByRole('checkbox', { name: 'Select INV-7' })).not.toBeInTheDocument();
+    const sheet = { document: { open: vi.fn(), write: vi.fn(), close: vi.fn() }, focus: vi.fn(), print: vi.fn() };
+    const frame = vi.spyOn(HTMLIFrameElement.prototype, 'contentWindow', 'get').mockReturnValue(sheet as unknown as Window);
+    await userEvent.click(screen.getByRole('button', { name: 'Export' }));
+    await userEvent.click(screen.getByRole('menuitem', { name: 'PDF: this page (1)' }));
+    await waitFor(() => expect(sheet.print).toHaveBeenCalledTimes(1));
+    const page = String(sheet.document.write.mock.calls[0]![0]);
+    expect(page).toMatch(/<p>Captured: \S*1,500\S* \(1 payment\)<\/p>/);
+    expect(page).toContain('<p>Gateway fees: ');
+    expect(page).toContain('<p>Given back: ');
+    frame.mockRestore();
     api.set(SEARCH('payment-logs'), found([paid], { totals: [{ status: 'created', count: 1, amount: 10, fee: 0, refunded: 0 }] }));
     await userEvent.click(screen.getByRole('tab', { name: 'Refunded' }));
     await waitFor(() => expect(asked(api.to(SEARCH('payment-logs')).at(-1)).filters).toEqual([{ field: 'status', op: 'eq', value: 'refunded' }]));

@@ -19,6 +19,8 @@ const TONES: Record<string, Tone> = {
   waiting: 'warn', scheduled: 'info', open: 'warn', reminded: 'info', ordered: 'good', joined: 'info', rewarded: 'good', refused: 'bad',
   // Warehouses
   ready: 'good',
+  // Sellers
+  changes: 'warn', suspended: 'warn', removed: 'bad', notice: 'info', done: 'good',
   // Subscriptions
   paused: 'warn', failing: 'bad',
   // Online payments

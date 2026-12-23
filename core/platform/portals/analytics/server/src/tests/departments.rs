@@ -508,6 +508,67 @@ async fn app_downloads_are_sent_imported_and_followed_to_a_sign_up() {
     );
     assert_eq!(w.h.told("analytics.app-downloads.imported").await.len(), 1);
 
+    // Every intake is in the log, the newest first, and only owners and admins read it.
+    let (s, _) = w
+        .call(&w.member, Method::GET, "/analytics/installs/log", None)
+        .await;
+    assert_eq!(s, StatusCode::FORBIDDEN);
+    let mut mcp = w.h.mcp().await;
+    let record = json!({ "org": ORG, "source": source, "reason": "The store's report of yesterday", "days": [{ "day": day(3), "platform": "android", "country": "IN", "installs": 5 }] });
+    mcp.call("record_app_downloads", record).await.unwrap();
+    let (_, log) = w.get("/analytics/installs/log").await;
+    let items = log["items"].as_array().unwrap();
+    let how: Vec<(&str, bool)> = items
+        .iter()
+        .map(|i| (i["via"].as_str().unwrap(), i["ok"].as_bool().unwrap()))
+        .collect();
+    assert_eq!(
+        how,
+        [
+            ("assistant", true),
+            ("file", true),
+            ("key", true),
+            ("key", true),
+            ("key", false)
+        ]
+    );
+    assert_eq!(
+        (
+            &items[1]["source"],
+            &items[1]["days"],
+            &items[1]["installs"],
+            &items[1]["by"]
+        ),
+        (
+            &json!("Phone app"),
+            &json!(2),
+            &json!(10),
+            &json!("olga@acme.com")
+        )
+    );
+    assert_eq!(
+        (&items[0]["first"], &items[0]["installs"]),
+        (&json!(day(3)), &json!(5))
+    );
+    assert!(items[4]["problem"].as_str().unwrap().contains("days.0.day"));
+    assert_eq!((&log["total"], &log["page"]), (&json!(5), &json!(1)));
+    let (_, empty) = w.get("/analytics/installs/log?page=2").await;
+    assert_eq!(empty["items"], json!([]));
+    let told = mcp
+        .call("list_app_download_syncs", json!({ "org": ORG }))
+        .await
+        .unwrap();
+    assert_eq!(told["total"], 5);
+    // A day sent for a source nobody has is refused and not logged: there is nothing it belongs to.
+    assert!(
+        mcp.call(
+            "record_app_downloads",
+            json!({ "org": ORG, "source": "nobody", "reason": "Try it out", "days": [] })
+        )
+        .await
+        .is_err()
+    );
+
     // Another organization sees none of it.
     w.h.send(org_event("globex", 1, "Globex")).await;
     w.h.send(member_event(
@@ -525,6 +586,9 @@ async fn app_downloads_are_sent_imported_and_followed_to_a_sign_up() {
         (tile(&v, "installs-store"), tile(&v, "installs-started")),
         (Value::Null, json!(0.0))
     );
+    let path = "/api/o/globex/analytics/installs/log";
+    let (_, theirs) = w.h.call(Method::GET, path, None, Some(&gina)).await;
+    assert_eq!(theirs["total"], 0);
     w.h.drop().await;
 }
 

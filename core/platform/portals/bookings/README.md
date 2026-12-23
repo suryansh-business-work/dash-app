@@ -11,7 +11,7 @@ reasons, payment methods) are option lists each organization changes under Lists
 
 | Section | What |
 | --- | --- |
-| Today | Who comes, what waits for an answer or a payment, money to give back, events with too few people, how full the week is |
+| Today | Who comes, what waits for an answer or a payment, money to give back, events with too few people (how many are missing and the money paid for them that would go back), how full the week is |
 | Calendar | Appointments, events and days off by day, week and month, for everybody or one person, room or place |
 | Bookings | The list, booking for somebody, and one booking: people and tickets, messages, money, history; move, cancel, change |
 | Events | The list, the form, and one event: who booked, who waits, opening, changing, copying, closing, calling off |
@@ -40,6 +40,7 @@ list, news of events, and `/my#<key>` with tickets, paying, moving, cancelling a
   another amount. When the team moves a booking, the visitor may leave with all their money.
 - **Events** with a least number of people are called off when booking closes with fewer. A place that gets free is
   offered to the first who waits, for some hours, then to the next. Visits are closed two hours after they end.
+- **Opening a called-off event again** tells the people its call-off cancelled that it takes place after all, with a link to book again (once; people who cancelled by themselves before are left out). Their old bookings stay cancelled, so they book again.
 - **Results**: after a visit an owner, an admin or the person who held it writes down approved or denied with a note. A second
   look changes it, and other portals hear of both.
 - **Rules to accept** are read to their end first: the box can be ticked once the text was scrolled through, by mouse, finger
@@ -87,10 +88,17 @@ Every record tells the other portals when it changes (`bookings.<module>.created
 | `bookings.approval-requests.asked`, `.closed` | Admin: a refund a member asks for, or that needs no answer any more |
 | `bookings.outcomes.created`, `.updated` | Whoever works on with the person: the booking, approved or denied |
 | `bookings.payments.created` | Finance: `kind` payment or refund, amount, method, reference and whose booking |
+| `bookings.booking-answers.created` | AI: the answer to a WhatsApp flow's ask (`ask`, `run`, `kind`): the free times (`slots` with `start` and a `label` like "Mon 4 Jan, 09:30"), or the booking it made (`booking`, `when`, `status`), or `error` |
 
 Private fields (the team's note, the link to join) are left out of these events.
 
-It hears `integrations.payments.updated` (a payment whose reference is a booking number pays that booking),
+It hears `ai.booking-asks.created` (`server/src/chat.rs`): a WhatsApp flow asks for the free times of a service, named by
+its id or its name in any letter case, and then books the one the contact picked. Only an active service on the booking page,
+the times the page offers (the next 1 to 30 days, at most 9), and a booking made by the same rules as on the page, booked by
+"AI assistant" with the contact's name, number and email. The email gets the usual confirmation with the private link,
+which never goes back to the chat. The contact proved their number by writing from it; the email is not proven with a code.
+
+It also hears `integrations.payments.updated` (a payment whose reference is a booking number pays that booking),
 `admin.approvals.updated` (the answer to a refund somebody asked for),
 `communications.messages.updated` (what became of a message), `marketing.coupons.*` and `hr.holidays.*`.
 

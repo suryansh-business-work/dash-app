@@ -21,7 +21,8 @@ struct NoArgs {}
 #[schemars(crate = "portal_engine::mcp::schemars")]
 #[serde(deny_unknown_fields)]
 struct FindLogs {
-    /// telemetry (what apps logged), message-logs or payment-logs.
+    /// telemetry (what apps logged), message-logs, payment-logs, campaign-logs (a campaign each) or campaign-recipient-logs
+    /// (a person of a campaign each; filter by the campaign key of a campaign log).
     kind: String,
     /// Words to look for anywhere in a log.
     #[serde(default)]
@@ -41,7 +42,7 @@ struct FindLogs {
 #[schemars(crate = "portal_engine::mcp::schemars")]
 #[serde(deny_unknown_fields)]
 struct DeleteLogs {
-    /// telemetry or message-logs; payments cannot be deleted.
+    /// telemetry or message-logs; payments and campaigns cannot be deleted.
     kind: String,
     /// The same words as in search_logs.
     #[serde(default)]

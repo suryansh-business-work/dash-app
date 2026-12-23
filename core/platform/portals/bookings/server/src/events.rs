@@ -98,6 +98,8 @@ pub struct Detail {
     pub told: bool,
     /// Whether enough people booked was looked at when booking closed.
     pub checked: bool,
+    /// The bookings that calling the event off cancelled: they are told when it is opened again.
+    pub off: Vec<String>,
 }
 
 impl Plan {
@@ -308,7 +310,43 @@ pub async fn publish(cx: Cx<'_>, setup: &Setup, id: &str) -> ApiResult<Rec> {
         tx.save::<Value>(MODULE, &rec, None).await
     })?;
     tell_fans(cx, setup, &rec).await?;
+    tell_back(cx, setup, &rec).await?;
     Ok(rec)
+}
+
+/// An event that is open again tells the people whose bookings its call-off cancelled, once. They book again.
+async fn tell_back(cx: Cx<'_>, setup: &Setup, event: &Rec) -> ApiResult<()> {
+    let off = event.detail::<Detail>()?.off;
+    if off.is_empty() {
+        return Ok(());
+    }
+    let mark = doc! { "_id": &event.id, "orgId": cx.org };
+    let none = doc! { "$set": { "detail.off": Vec::<String>::new() } };
+    cx.coll(MODULE).update_one(mark, none).await?;
+    let link = page(cx.org, &format!("/e/{}", event.id));
+    let when = Setup::when(&setup.zone_of(event.v.s("place")), event.v.at("startsAt"));
+    let (link, when) = (&link, &when);
+    each(off, |id| async move {
+        let Ok(b) = cx.get(bookings::MODULE, &id).await else {
+            return Ok(());
+        };
+        if b.v.s("status") != "cancelled" || b.v.s("event") != event.id {
+            return Ok(());
+        }
+        let letter = Letter {
+            kind: "interest",
+            subject: format!("Back on: {}", event.v.s("title")),
+            name: b.v.s("name").to_owned(),
+            lines: vec!["The event takes place after all. Your booking was cancelled when it was called off, so please book again if you still want to come.".into()],
+            rows: vec![("When", when.clone())],
+            link: Some(("Book again", link.clone())),
+            secret: true,
+            ..Letter::default()
+        };
+        change!(cx, |tx| letter.send(tx, setup, b.v.s("email"), b.v.s("phone")).await)
+    })
+    .await
+    .map(|_| ())
 }
 
 /// Calls an event off: everyone who booked gets all their money back and hears why.
@@ -344,6 +382,11 @@ pub async fn cancel(
         back: None,
     };
     let all = booked(cx, id).await?;
+    let ids: Vec<&str> = all.iter().map(|b| b.id.as_str()).collect();
+    let mark = doc! { "_id": id, "orgId": cx.org };
+    cx.coll(MODULE)
+        .update_one(mark, doc! { "$set": { "detail.off": ids } })
+        .await?;
     each(all, |b| async move {
         bookings::cancel(cx, setup, &b.id, off).await.map(|_| ())
     })

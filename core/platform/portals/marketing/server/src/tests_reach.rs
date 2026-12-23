@@ -365,3 +365,89 @@ async fn the_card_of_a_page_is_read_safely() {
     assert_eq!(s, StatusCode::FORBIDDEN);
     w.h.drop().await;
 }
+
+#[tokio::test]
+async fn nothing_is_counted_for_a_popup_that_is_not_showing() {
+    let w = world().await;
+    let (now, ago) = (now_ms(), 60_000);
+    let seed = |title: &str, more: Value| {
+        let mut v = json!({ "title": title, "kind": "popup", "startAt": instant(now - ago), "status": "live" });
+        for (k, x) in more.as_object().unwrap() {
+            v[k] = x.clone();
+        }
+        v
+    };
+    let live = w
+        .seed("notifications", seed("Live", json!({ "platform": "ios" })))
+        .await;
+    let off = w
+        .seed("notifications", seed("Off", json!({ "enabled": false })))
+        .await;
+    let soon = json!({ "startAt": instant(now + 3_600_000) });
+    let soon = w.seed("notifications", seed("Soon", soon)).await;
+    let over = json!({ "endAt": instant(now - 1000) });
+    let over = w.seed("notifications", seed("Over", over)).await;
+    let view = |platform: &str| json!({ "visitor": "a", "kind": "view", "platform": platform, "device": "phone" });
+    for id in [&off, &soon, &over] {
+        let path = format!("popups/{id}/events");
+        assert_eq!(w.app_says(&path, view("ios")).await, StatusCode::NOT_FOUND);
+    }
+    // It is on show for iOS only.
+    let path = format!("popups/{live}/events");
+    assert_eq!(
+        w.app_says(&path, view("android")).await,
+        StatusCode::NOT_FOUND
+    );
+    assert_eq!(w.app_says(&path, view("ios")).await, StatusCode::OK);
+    let r = w
+        .ok(
+            &w.member,
+            Method::GET,
+            &format!("/popups/{live}/report"),
+            None,
+        )
+        .await;
+    assert_eq!(r["total"]["people"], 1);
+    for id in [&off, &soon, &over] {
+        let r = w
+            .ok(
+                &w.member,
+                Method::GET,
+                &format!("/popups/{id}/report"),
+                None,
+            )
+            .await;
+        assert_eq!(r["total"], Value::Null);
+    }
+    w.h.drop().await;
+}
+
+#[tokio::test]
+async fn pictures_are_rate_limited_and_unknown_organizations_get_no_key() {
+    let w = world().await;
+    let pic = format!("/api/p/{ORG}/popups/nothing/image");
+    let from = |ip: &'static str| [("x-real-ip", ip)];
+    for _ in 0..120 {
+        let (s, _, _) = w.public(&pic, &from("203.0.113.9")).await;
+        assert_eq!(s, StatusCode::NOT_FOUND);
+    }
+    let (s, _, _) = w.public(&pic, &from("203.0.113.9")).await;
+    assert_eq!(s, StatusCode::TOO_MANY_REQUESTS);
+    let (s, _, _) = w.public(&pic, &from("203.0.113.10")).await;
+    assert_eq!(s, StatusCode::NOT_FOUND);
+
+    // A made-up organization is refused, and no key is made for it.
+    let signed = "/api/p/ghost-org/popups?email=asha@example.com&signature=00";
+    let (s, _, _) = w.public(signed, &[]).await;
+    assert_eq!(s, StatusCode::NOT_FOUND);
+    let keys =
+        w.h.records
+            .db
+            .collection::<mongodb::bson::Document>(crate::common::SETTINGS);
+    let made = keys
+        .count_documents(mongodb::bson::doc! { "_id": "app-key:ghost-org" })
+        .await
+        .unwrap();
+    assert_eq!(made, 0);
+    w.h.drop().await;
+}

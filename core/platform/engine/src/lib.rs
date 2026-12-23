@@ -4,7 +4,9 @@
 pub mod access;
 pub mod aggregate;
 pub mod ai;
+pub mod asks;
 pub mod auth;
+pub mod blobs;
 pub mod boards;
 pub mod brand;
 pub mod bulk;
@@ -23,6 +25,7 @@ pub mod files;
 pub mod geo;
 pub mod http;
 pub mod i18n;
+pub mod internal;
 #[cfg(test)]
 mod it;
 pub mod jobs;
@@ -48,6 +51,7 @@ pub mod revoked;
 pub mod schedule;
 pub mod screen_errors;
 pub mod seal;
+pub mod search;
 pub mod sender;
 pub mod setup;
 pub mod sheets;
@@ -58,9 +62,11 @@ pub(crate) mod testdata;
 #[cfg(any(test, feature = "testing"))]
 pub mod testing;
 mod tours;
+pub mod usage;
 pub mod values;
 pub mod vault;
 pub mod views;
+pub mod workers;
 pub mod writes;
 
 use auth::Auth;

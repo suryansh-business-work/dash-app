@@ -1,6 +1,7 @@
 //! Social work end to end against MongoDB, with the events Integrations sends and the answers it gives.
 
 mod asks;
+mod followers;
 mod people;
 
 use super::queue::{Action, REQUEST};

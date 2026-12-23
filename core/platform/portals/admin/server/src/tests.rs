@@ -17,11 +17,14 @@ use std::sync::Arc;
 mod access_requests;
 mod areas;
 mod awards;
+mod chat;
 mod health;
 mod identity;
 mod live;
 mod onboarding;
 mod people;
+mod place;
+mod plans;
 mod requests;
 mod roles;
 mod signals;
@@ -505,6 +508,32 @@ async fn email_checks_are_logged_and_counted() {
     assert_eq!(stats["total"], 4);
     assert_eq!(stats["verdicts"]["valid"], 2);
     assert_eq!(stats["verdicts"]["invalid"], 2);
+
+    // What the latest check says about each address, for the badge in a table; owners and admins only.
+    let ask = "/email-validations/statuses?emails=ASHA@acme.com,nobody@gone.com,never@acme.com";
+    let (s, _) = w.call(&w.member, Method::GET, ask, None).await;
+    assert_eq!(s, StatusCode::FORBIDDEN);
+    let (s, said) = w.call(&w.admin, Method::GET, ask, None).await;
+    assert_eq!(s, StatusCode::OK, "{said}");
+    let want = json!({ "asha@acme.com": { "status": "verified" }, "nobody@gone.com": { "status": "invalid" } });
+    assert_eq!(said["statuses"], want);
+    let many = vec!["a@acme.com"; 201].join(",");
+    let (s, _) = w
+        .call(
+            &w.admin,
+            Method::GET,
+            &format!("/email-validations/statuses?emails={many}"),
+            None,
+        )
+        .await;
+    assert_eq!(s, StatusCode::BAD_REQUEST);
+    let (s, none) = w
+        .call(&w.admin, Method::GET, "/email-validations/statuses", None)
+        .await;
+    assert!(
+        s == StatusCode::OK && none["statuses"] == json!({}),
+        "{none}"
+    );
     w.h.drop().await;
 }
 

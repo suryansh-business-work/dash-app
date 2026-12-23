@@ -41,6 +41,32 @@ pub fn coll(db: &Database, name: &str) -> Collection<Document> {
     db.collection::<Document>(name)
 }
 
+/// Saves the one row of a setting of an organization. Two people saving at once: the first one's version counts. The
+/// very first save (`version` 0) makes the row; a second one at the same moment finds its id taken. Says whether it was
+/// taken (nothing was saved).
+pub async fn save_first(
+    records: &Records,
+    name: &str,
+    org: &str,
+    version: i64,
+    by: &str,
+    mut fields: Document,
+) -> Result<bool, Error> {
+    fields.extend(doc! { "version": version.saturating_add(1), "by": by, "at": DateTime::now() });
+    let saved = coll(&records.db, name)
+        .update_one(
+            doc! { "_id": org, "version": version },
+            doc! { "$set": fields },
+        )
+        .upsert(version == 0)
+        .await;
+    match saved {
+        Ok(r) => Ok(r.matched_count == 0 && r.upserted_id.is_none()),
+        Err(e) if e.to_string().contains("E11000") => Ok(true),
+        Err(e) => Err(e),
+    }
+}
+
 pub fn now_ms() -> i64 {
     DateTime::now().timestamp_millis()
 }

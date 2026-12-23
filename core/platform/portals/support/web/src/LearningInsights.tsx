@@ -25,6 +25,7 @@ const METRICS: Array<{ value: keyof Metrics; label: string }> = [
   { value: 'saves', label: 'Saves' },
   { value: 'shares', label: 'Shares' },
   { value: 'downloads', label: 'Downloads' },
+  { value: 'linkClicks', label: 'Shared link opens' },
   { value: 'helpful', label: 'Found it helpful' },
   { value: 'notHelpful', label: 'Not helpful' },
 ];
@@ -87,12 +88,13 @@ export function Report({ data }: Readonly<{ data: Insights }>) {
         <Stat label="Found it helpful" value={pct(data.helpfulRate)} />
         <Stat label="Published" value={`${data.published} of ${data.total}`} />
       </Box>
-      <Box sx={{ display: 'grid', gap: 1.5, gridTemplateColumns: { xs: '1fr 1fr', md: 'repeat(5, 1fr)' } }}>
+      <Box sx={{ display: 'grid', gap: 1.5, gridTemplateColumns: { xs: '1fr 1fr', md: 'repeat(6, 1fr)' } }}>
         <Stat label="Likes" value={data.likes} />
         <Stat label="Comments" value={data.comments} />
         <Stat label="Saves" value={data.saves} />
         <Stat label="Shares" value={data.shares} />
         <Stat label="Downloads" value={data.downloads} />
+        <Stat label="Shared link opens" value={data.linkClicks} />
       </Box>
       <Card title="Day by day" action={<Box sx={{ width: 180 }}><SelectField label="Show" value={metric} onChange={(m) => setMetric(m as keyof Metrics)} options={METRICS} /></Box>}>
         <DayBars

@@ -641,6 +641,7 @@ pub async fn product(
         "rating": v["rating"], "reviewCount": v["reviewCount"],
         "seoTitle": v["seoTitle"], "seoDescription": v["seoDescription"],
         "related": related,
+        "seller": super::sellers::of_product(records, &org, p.id()).await?,
         "subscribe": subscriptions::offer(&settings, &d.subscribe)
             .map(|(weeks, percent)| json!({ "weeks": weeks, "percent": percent })),
     })))

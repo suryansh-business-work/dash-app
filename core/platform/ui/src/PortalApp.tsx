@@ -13,6 +13,9 @@ import { t } from './i18n/texts.ts';
 import { ApiError, useApi } from './api.ts';
 import { PortalContext, sectionPath, type PortalContextValue } from './context.ts';
 import { PanelBoundary } from './layout/SideDrawer.tsx';
+import { RecordOpener } from './search/RecordOpener.tsx';
+import { SEARCH_SECTION } from './search/GlobalSearch.tsx';
+import { SearchPage } from './search/SearchPage.tsx';
 import { ActivitySection } from './sections/ActivitySection.tsx';
 import { EventsSection } from './sections/EventsSection.tsx';
 import { ListsSection } from './sections/ListsSection.tsx';
@@ -25,6 +28,7 @@ import { OrgSwitcher } from './shell/OrgSwitcher.tsx';
 import { ColorModeProvider } from './colorMode.tsx';
 import { ConfirmProvider } from './feedback/confirm.tsx';
 import { useErrorReports } from './feedback/errorReports.ts';
+import { useUsage } from './feedback/usage.ts';
 import { ToastHost } from './feedback/notify.tsx';
 import { translateDefinition } from './i18n/definition.ts';
 import { LanguageGate } from './i18n/LanguageGate.tsx';
@@ -150,22 +154,26 @@ function OpenOrg({ org, wanted, definition: shared, session, custom, reload }: S
   const context = useOpen(org, shared, session, reload);
   const { definition } = context;
   const sections = visibleSections(definition, session, org);
+  // The results of the header's search are a page of every portal, whatever sections it has.
+  const searching = wanted === SEARCH_SECTION;
   const section = wanted ? sections.find((s) => s.id === wanted) : sections[0];
+  const label = searching ? t('Search results') : section?.kind === 'overview' ? null : section?.label;
 
   useEffect(() => {
-    document.title = [section?.kind === 'overview' ? null : section?.label, brandName(org), definition.name, 'DashApp'].filter(Boolean).join(' · ');
-  }, [section, org, definition.name]);
+    document.title = [label, brandName(org), definition.name, 'DashApp'].filter(Boolean).join(' · ');
+  }, [label, org, definition.name]);
 
-  if (!section) return <Navigate to={sectionPath(org.slug, undefined)} replace />;
+  if (!section && !searching) return <Navigate to={sectionPath(org.slug, undefined)} replace />;
   const Extra = custom?.header;
 
   return (
     <PortalContext.Provider value={context}>
-      <Shell definition={definition} session={session} org={org} section={section.id} header={Extra && <Extra key={org.slug} title={definition.name} />}>
-        <PanelBoundary key={`${org.slug}/${section.id}`}>
-          <SectionBody section={section} definition={definition} custom={custom} />
+      <Shell definition={definition} session={session} org={org} section={searching ? SEARCH_SECTION : section!.id} header={Extra && <Extra key={org.slug} title={definition.name} />}>
+        <PanelBoundary key={`${org.slug}/${searching ? SEARCH_SECTION : section!.id}`}>
+          {searching ? <SearchPage /> : <SectionBody section={section!} definition={definition} custom={custom} />}
         </PanelBoundary>
       </Shell>
+      <RecordOpener />
     </PortalContext.Provider>
   );
 }
@@ -215,10 +223,11 @@ function Entry(props: DefinitionProps) {
 /**
  * A whole portal web app, built from its definition (portal.json). `errorsTo` is the address under the organization's
  * API that takes errors of the pages (`feedback/errorReports.ts`): the engine's own, from where the Logs portal hears of
- * them, unless the portal has another.
+ * them, unless the portal has another. `usageTo` takes how the pages are used (`feedback/usage.ts`), for the Analytics portal.
  */
-export function PortalApp({ definition, custom, errorsTo = 'screen-errors' }: DefinitionProps & Readonly<{ errorsTo?: string }>) {
+export function PortalApp({ definition, custom, errorsTo = 'screen-errors', usageTo = 'usage' }: DefinitionProps & Readonly<{ errorsTo?: string; usageTo?: string }>) {
   useErrorReports(errorsTo);
+  useUsage(usageTo);
   return (
     <ColorModeProvider>
       <LanguageTheme>

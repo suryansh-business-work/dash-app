@@ -249,6 +249,109 @@ pub async fn test(ctx: &Ctx, conn: &mut Conn) -> Result<String, String> {
     Ok(line)
 }
 
+/// The name of an event as every analytics tool takes it.
+pub fn event_name_ok(name: &str) -> bool {
+    let mut chars = name.chars();
+    chars.next().is_some_and(|c| c.is_ascii_alphabetic())
+        && name.len() <= 40
+        && name
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || "_ .-".contains(c))
+}
+
+/// Counts one event (`name`, `params`, `clientId`) in the connection's analytics tool.
+pub async fn track(ctx: &Ctx, conn: &Conn, args: &Value) -> Result<Value, String> {
+    let name = value_str(&args["name"]).trim().to_owned();
+    if !event_name_ok(&name) {
+        return Err(
+            "Name the event with letters, digits, spaces, _ . or -, up to 40 characters.".into(),
+        );
+    }
+    let params = if args["params"].is_object() {
+        args["params"].clone()
+    } else {
+        json!({})
+    };
+    if params.to_string().len() > 8_000 {
+        return Err("Keep the event's values under 8,000 characters.".into());
+    }
+    let client = Some(value_str(&args["clientId"]).trim().to_owned())
+        .filter(|c| !c.is_empty() && c.len() <= 100)
+        .unwrap_or_else(|| "dashapp".into());
+    let sent = match conn.provider.id.as_str() {
+        "google-analytics" => {
+            let host = if conn.cfg("region") == "eu" {
+                "https://region1.google-analytics.com"
+            } else {
+                "https://www.google-analytics.com"
+            };
+            let req = ctx.http.post(ctx.url(&format!("{host}/mp/collect")))
+                .query(&[("measurement_id", conn.cfg("measurement_id").as_str()), ("api_secret", conn.secret("api_secret").as_str())])
+                .json(&json!({ "client_id": client, "events": [{ "name": name.replace([' ', '.', '-'], "_"), "params": params }] }));
+            call(req).await
+        }
+        "mixpanel" => {
+            let token = conn.cfg("project_token");
+            if token.is_empty() {
+                return Err(
+                    "Add the project token to this Mixpanel connection to count events.".into(),
+                );
+            }
+            let host = match conn.cfg("region").as_str() {
+                "eu" => "https://api-eu.mixpanel.com",
+                "in" => "https://api-in.mixpanel.com",
+                _ => "https://api.mixpanel.com",
+            };
+            let mut props = params.as_object().cloned().unwrap_or_default();
+            props.insert("token".into(), json!(token));
+            props.insert("distinct_id".into(), json!(client));
+            call(
+                ctx.http
+                    .post(ctx.url(&format!("{host}/track")))
+                    .query(&[("verbose", "1")])
+                    .json(&json!([{ "event": name, "properties": props }])),
+            )
+            .await
+        }
+        "posthog" => {
+            let key = conn.cfg("project_api_key");
+            if key.is_empty() {
+                return Err(
+                    "Add the project API key to this PostHog connection to count events.".into(),
+                );
+            }
+            let host = match conn.cfg("region").as_str() {
+                "eu" => "https://eu.i.posthog.com".to_owned(),
+                "custom" => posthog_host(conn),
+                _ => "https://us.i.posthog.com".to_owned(),
+            };
+            call(ctx.http.post(ctx.url(&format!("{host}/capture/"))).json(&json!({ "api_key": key, "event": name, "distinct_id": client, "properties": params }))).await
+        }
+        "amplitude" => {
+            let host = if conn.cfg("region") == "eu" {
+                "https://api.eu.amplitude.com"
+            } else {
+                "https://api2.amplitude.com"
+            };
+            let body = json!({ "api_key": conn.secret("api_key"), "events": [{ "user_id": client, "event_type": name, "event_properties": params,
+                "time": mongodb::bson::DateTime::now().timestamp_millis(), "insert_id": uuid::Uuid::new_v4().to_string() }], "options": { "min_id_length": 1 } });
+            call(
+                ctx.http
+                    .post(ctx.url(&format!("{host}/2/httpapi")))
+                    .json(&body),
+            )
+            .await
+        }
+        other => {
+            return Err(format!(
+                "{other} only reports; it does not take events from here."
+            ));
+        }
+    };
+    sent.map(|_| json!({ "sent": true, "name": name }))
+        .map_err(|e| format!("{}: {e}", conn.provider.name))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

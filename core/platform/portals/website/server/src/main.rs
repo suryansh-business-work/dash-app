@@ -5,6 +5,7 @@
 //! gigs and the freelancers who take them, careers rules (a job's standing, applying, counts), the website's pictures, and the public API the organization's
 //! live site reads and posts to.
 
+mod captions;
 mod careers;
 mod content;
 mod domains;
@@ -29,11 +30,15 @@ mod store;
 #[cfg(test)]
 mod tests;
 #[cfg(test)]
+mod tests_captions;
+#[cfg(test)]
 mod tests_forms;
 #[cfg(test)]
 mod tests_gigs;
 #[cfg(test)]
 mod tests_live;
+#[cfg(test)]
+mod tests_roles;
 #[cfg(test)]
 mod tests_sites;
 mod tools;
@@ -69,6 +74,7 @@ impl Extension for Website {
                 domains::ensure_indexes(&records.db).await?;
                 links::ensure_indexes(&records.db).await?;
                 gigs::ensure_indexes(&records.db).await?;
+                captions::ensure_indexes(&records.db).await?;
                 forms::ensure_indexes(&records.db).await
             };
             made.await.map_err(|e| e.to_string())
@@ -77,7 +83,15 @@ impl Extension for Website {
 
     fn bindings(&self) -> Vec<String> {
         links::bindings()
-            .chain([pricing::EVENT, gigs::partner::REQUEST, STARTED].map(str::to_owned))
+            .chain(
+                [
+                    pricing::EVENT,
+                    gigs::partner::REQUEST,
+                    STARTED,
+                    portal_engine::asks::HEARD,
+                ]
+                .map(str::to_owned),
+            )
             .collect()
     }
 
@@ -89,6 +103,10 @@ impl Extension for Website {
         Box::pin(async move {
             if ev.kind == pricing::EVENT {
                 pricing::keep(records, ev).await?;
+            }
+            // Integrations' answer to what this portal asked of it: the captions written down.
+            if ev.kind == portal_engine::asks::HEARD {
+                return captions::LINE.heard(records, ev).await;
             }
             let gigs = match ev.kind.as_str() {
                 gigs::partner::REQUEST => gigs::partner::hear(records, ev).await,
@@ -129,7 +147,11 @@ impl Extension for Website {
     }
 
     fn mcp_tools(self: Arc<Self>) -> Vec<McpTool> {
-        tools::all().into_iter().chain(gigs::tools()).collect()
+        tools::all()
+            .into_iter()
+            .chain(gigs::tools())
+            .chain(captions::tools())
+            .collect()
     }
 
     /// Emails to applicants, HR, visitors and subscribers are `notices`; Communications sends them.

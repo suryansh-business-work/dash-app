@@ -7,6 +7,7 @@ use crate::{agents, jobs, runs};
 use axum::http::{Method, StatusCode};
 use mongodb::bson::{Document, doc};
 use portal_engine::events::Envelope;
+use portal_engine::testing::{member_event, sso};
 use serde_json::{Value, json};
 use std::time::Duration;
 
@@ -98,7 +99,7 @@ async fn an_agent_drafts_and_people_decide() {
     w.seed("channels", account).await;
     let can = json!(["ideas", "posts", "replies", "email", "accounts"]);
     let id = w
-        .agent(json!({ "can": can, "audience": list, "reviewer": "Mia@acme.com" }))
+        .agent(json!({ "can": can, "audience": list, "reviewer": "Owner@acme.com" }))
         .await;
 
     let run = w.sends(&id).await;
@@ -140,7 +141,7 @@ async fn an_agent_drafts_and_people_decide() {
     assert_eq!(w.drafts("").await.len(), 5);
     let queue = w.rows("approvals").await;
     assert!(queue.iter().all(|a| a["kind"] == "agent-draft"
-        && a["reviewer"] == "mia@acme.com"
+        && a["reviewer"] == "owner@acme.com"
         && a["status"] == "pending"));
 
     // The words change before the yes.
@@ -630,5 +631,119 @@ async fn a_draft_that_cannot_be_made_stays_waiting() {
         .unwrap();
     assert_eq!(kept.data.status, "waiting");
     assert!(kept.data.record.is_empty());
+    w.h.drop().await;
+}
+
+#[tokio::test]
+async fn only_the_named_reviewer_decides_and_asked_changes_reopen_a_draft() {
+    let w = world_of(true).await;
+    w.price(json!({ "model": "test", "priceIn": 1.0, "priceOut": 3.0 }))
+        .await;
+    w.h.send(member_event(
+        ORG,
+        "ada@acme.com",
+        "admin",
+        &["marketing"],
+        3,
+    ))
+    .await;
+    let ada = sso("ada@acme.com", false);
+    let id = w.agent(json!({ "reviewer": "Ada@acme.com" })).await;
+    let run = w.sends(&id).await;
+    let ideas = json!({ "ideas": [
+        { "title": "Friday class", "brief": "Show the room.", "channel": "instagram" },
+        { "title": "Open day", "brief": "Doors open.", "channel": "website" },
+    ] });
+    w.h.ai_reply(ORG, Ok(&ideas.to_string()), 10).await;
+    w.over(&run).await;
+    let first = w.drafted("idea").await;
+    let path = format!("/approvals/{}/decide", first["approval"].as_str().unwrap());
+    let yes = json!({ "decision": "approved", "note": "" });
+    // The owner may decide most things, but not what is for somebody else to decide.
+    let no = w
+        .refused(
+            &w.owner,
+            Method::POST,
+            &path,
+            Some(yes),
+            StatusCode::FORBIDDEN,
+        )
+        .await;
+    assert!(
+        no["error"].as_str().unwrap().contains("ada@acme.com"),
+        "{no}"
+    );
+    assert_eq!(w.drafts("waiting").await.len(), 2);
+    assert!(w.rows("content").await.is_empty());
+    let mut mcp = w.h.mcp().await;
+    let said = json!({ "org": ORG, "approval_id": first["approval"], "decision": "approved", "reason": "Looks good", "confirm": true });
+    let no = mcp.call("decide_approval", said).await.unwrap_err();
+    assert!(no.contains("ada@acme.com"), "{no}");
+
+    // Changes asked for: the draft stays open, and asks again once its words changed.
+    let ask = json!({ "decision": "changes-requested", "note": "Shorter, please" });
+    let r = w.ok(&ada, Method::POST, &path, Some(ask.clone())).await;
+    assert_eq!(r["approval"]["values"]["status"], "changes-requested");
+    assert_eq!(w.drafts("waiting").await.len(), 2);
+    assert!(w.drafts("left").await.is_empty());
+    let draft = w.drafted("idea").await;
+    assert_eq!(draft["note"], "Shorter, please");
+    let again = format!("/approvals/{}/decide", first["approval"].as_str().unwrap());
+    w.refused(&ada, Method::POST, &again, Some(ask), BAD).await;
+    let edit = format!("/agent-drafts/{}", first["id"].as_str().unwrap());
+    let set = json!({ "text": "Show the room in 10 seconds." });
+    let new = w.ok(&w.owner, Method::PUT, &edit, Some(set)).await;
+    let fresh = new["approval"].as_str().unwrap();
+    assert_ne!(Some(fresh), first["approval"].as_str());
+    let ask = w.values("approvals", fresh).await;
+    assert_eq!(
+        (&ask["status"], &ask["reviewer"], &ask["details"]),
+        (
+            &json!("pending"),
+            &json!("ada@acme.com"),
+            &json!("Show the room in 10 seconds.")
+        )
+    );
+    let path = format!("/approvals/{fresh}/decide");
+    let yes = json!({ "decision": "approved", "note": "" });
+    w.ok(&ada, Method::POST, &path, Some(yes)).await;
+    assert_eq!(w.drafts("done").await.len(), 1);
+    let content = &w.rows("content").await[0];
+    assert_eq!(content["brief"], "Show the room in 10 seconds.");
+    assert_eq!(content["format"], "other");
+
+    // Whoever asked takes a request back, whoever the reviewer is.
+    let other = w.drafted("idea").await;
+    let back = format!(
+        "/approvals/{}/withdraw",
+        other["approval"].as_str().unwrap()
+    );
+    w.ok(&w.owner, Method::POST, &back, None).await;
+    assert_eq!(w.drafts("left").await.len(), 1);
+    w.h.drop().await;
+}
+
+#[tokio::test]
+async fn two_starts_at_once_make_one_run() {
+    let w = world_of(false).await;
+    let id = w.agent(json!({ "can": ["accounts"] })).await;
+    let (a, b) = tokio::join!(
+        agents::start(&w.h.records, ORG, &id, "manual", "owner@acme.com", ""),
+        agents::start(&w.h.records, ORG, &id, "manual", "owner@acme.com", ""),
+    );
+    assert_eq!(
+        usize::from(a.is_ok()) + usize::from(b.is_ok()),
+        1,
+        "{a:?} {b:?}"
+    );
+    let run = a.or(b).unwrap();
+    w.over(&run).await;
+    // Once it is over, it can work again.
+    let again = w.sends(&id).await;
+    w.over(&again).await;
+    let all = w
+        .ok(&w.member, Method::GET, "/runs?workflow=agents", None)
+        .await;
+    assert_eq!(all["total"], 2);
     w.h.drop().await;
 }

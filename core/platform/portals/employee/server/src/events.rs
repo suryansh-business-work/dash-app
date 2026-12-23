@@ -17,12 +17,14 @@ pub const PAYROLL_DRAFTED: &str = "hr.payroll-runs.created";
 pub const PAYROLL_CHANGED: &str = "hr.payroll-runs.updated";
 /// A notice that HR wrote to some people.
 const HR_NOTICE: &str = "hr.notices.created";
+/// A notice that a workflow wrote to one person.
+const WORKFLOW_NOTICE: &str = "workflows.notices.created";
 /// Who HR's own schedule writes as.
 const DRAFTED_BY: &str = "hr@schedule";
 
 /// Events that no reaction of the definition names.
 pub fn bindings() -> Vec<String> {
-    [PAYROLL_DRAFTED, PAYROLL_CHANGED, HR_NOTICE]
+    [PAYROLL_DRAFTED, PAYROLL_CHANGED, HR_NOTICE, WORKFLOW_NOTICE]
         .iter()
         .chain(&attendance::EVENTS)
         .chain(&checklists::EVENTS)
@@ -66,6 +68,9 @@ async fn handle(records: &Records, ev: &Envelope) -> ApiResult<()> {
     }
     if kind == HR_NOTICE {
         return people::hr_notice(records, ev, actor.hops).await;
+    }
+    if kind == WORKFLOW_NOTICE {
+        return people::workflow_notice(records, ev, actor.hops).await;
     }
     if checklists::EVENTS.contains(&kind) {
         checklists::on_event(records, ev, &actor).await?;

@@ -178,7 +178,7 @@ pub fn tools(ext: &Arc<Integrations>) -> Vec<McpTool> {
                 async move {
                     let by = &call.actor.email;
                     let (c, f) = (&a.connection, &a.file);
-                    store_file(&ext, &call.state, &call.org, by, c, f, &a.folder).await
+                    store_file(&ext, &call.state.records, &call.org, by, c, f, &a.folder).await
                 }
             },
         ),

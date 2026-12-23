@@ -59,6 +59,13 @@ export const analyseCompetitor = (org: string, id: string) => post<Detail>(`${co
 export const saveSetup = (org: string, { weights, auto, refreshDays, what, area }: Setup) =>
   request<Setup>(setupPath(org), { method: 'PUT', body: { weights, auto, refreshDays, what, area } });
 export const discover = (org: string, body: { what: string; area: string }) => post<Candidates>(candidatesPath(org), body);
+export type Looked = {
+  network: string; username: string; status: 'found' | 'not-found'; fetchedAt: string; fromCache: boolean; message?: string; note: string;
+  profile: { name: string; bio: string; website: string; followers: string; topics: string[] };
+  findings: Array<{ signal: string; summary: string; sourceUrls: string[] }>;
+  sources: Array<{ title: string; url: string; network: boolean }>;
+};
+export const lookUp = (org: string, body: { network: string; username: string; place: string; refresh: boolean }) => post<Looked>(`${orgApi(org)}/profiles/lookup`, body);
 export const decideCandidate = (org: string, id: string, decision: 'add' | 'dismiss') => post<Candidates>(`${candidatesPath(org)}/${encodeURIComponent(id)}/${decision}`);
 export const changeSuggestion = (org: string, id: string, body: { status?: string; assignee?: string; dueDate?: string }) =>
   request<Suggestion>(`${suggestionsPath(org)}/${encodeURIComponent(id)}`, { method: 'PUT', body });

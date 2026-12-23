@@ -5,6 +5,7 @@
 use crate::inbound;
 use crate::oauth::value_str;
 use crate::receipts;
+use crate::rings;
 use crate::routes::{Ext, find, manager};
 use crate::signatures::{self, Post, Signature, same};
 use crate::store::{self, Conn};
@@ -139,6 +140,8 @@ pub fn masked(who: &str) -> String {
 struct Handled {
     messages: usize,
     reports: usize,
+    /// Calls that ring.
+    calls: usize,
     matched: usize,
     unknown: usize,
     templates: bool,
@@ -155,6 +158,8 @@ impl Handled {
     fn kind(&self) -> &'static str {
         if self.messages > 0 {
             "messages"
+        } else if self.calls > 0 {
+            "calls"
         } else if self.reports > 0 {
             "reports"
         } else if self.templates {
@@ -169,7 +174,7 @@ impl Handled {
     }
 
     fn result(&self) -> &'static str {
-        if self.off && self.messages + self.social > 0 {
+        if self.off && self.messages + self.social + self.calls > 0 {
             "off"
         } else if self.kind() == "other" {
             "ignored"
@@ -202,6 +207,15 @@ async fn process(
         );
         if active {
             inbound::tell_message(records, conn, m).await?;
+        }
+    }
+    if let Some(ring) = rings::read(conn, posted) {
+        h.calls = 1;
+        h.items.push(
+            json!({ "what": "call", "reference": ring.reference, "state": "ringing", "who": masked(&ring.from) }),
+        );
+        if active {
+            rings::tell(records, conn, &ring).await?;
         }
     }
     let reports = receipts::read(conn, posted);

@@ -4,6 +4,7 @@
 use crate::accounts::Closing;
 use crate::deletions::RequestInput;
 use crate::desk::{ask_domains, check_monitor};
+use crate::dnsmanage::{self, Change, DnsMove, RecordIn};
 use crate::errors::{self, Triage};
 use crate::flags::{self, Flag, Subject};
 use crate::incidents::{self, Step};
@@ -13,7 +14,9 @@ use crate::probe::Net;
 use crate::reports::{self, Move};
 use crate::routes::{every, expiry_of};
 use crate::signins::{self, Decision, Search};
-use crate::{accounts, apps, changelog, lookups, monitors, selfservice, status, subscribers};
+use crate::{
+    accounts, apps, builds, changelog, lookups, monitors, selfservice, status, subscribers,
+};
 use portal_engine::mcp::{McpTool, ToolCall, schemars};
 use serde::Deserialize;
 use serde_json::{Value, json};
@@ -155,6 +158,71 @@ args!(RecordArgs {
     ttl: Option<i64>,
     #[serde(default)]
     priority: Option<i64>,
+});
+args!(ProviderRecord {
+    /// The provider's id of the record, when it changes one that is there (from dns_provider_records).
+    #[serde(default)]
+    id: Option<String>,
+    /// A, AAAA, CNAME, MX, TXT or NS.
+    #[serde(rename = "type")]
+    kind: String,
+    /// @ for the domain itself, or a name such as www.
+    name: String,
+    /// The address, name or text the record points to.
+    content: String,
+    /// Seconds, or 1 for automatic.
+    #[serde(default)]
+    ttl: Option<i64>,
+    /// Behind Cloudflare's proxy, where the provider has one.
+    #[serde(default)]
+    proxied: Option<bool>,
+    /// For mail records.
+    #[serde(default)]
+    priority: Option<i64>,
+});
+args!(ProviderRecords {
+    /// The domain's id.
+    domain: String,
+    /// The id of a connection in Integrations; leave out for the default DNS connection.
+    #[serde(default)]
+    connection: Option<String>,
+});
+args!(SaveProviderRecord {
+    /// The domain's id.
+    domain: String,
+    record: ProviderRecord,
+    /// The id of a connection in Integrations; leave out for the default DNS connection.
+    #[serde(default)]
+    connection: Option<String>,
+});
+args!(DeleteProviderRecord {
+    /// The domain's id.
+    domain: String,
+    /// The provider's id of the record (from dns_provider_records).
+    id: String,
+    #[serde(default)]
+    connection: Option<String>,
+});
+args!(MoveDomain {
+    /// The domain's id.
+    domain: String,
+    /// The id of the connection the records are read from.
+    from: String,
+    /// The id of the connection they are written to, such as the Cloudflare one.
+    to: String,
+});
+args!(BuildNotes {
+    /// Switch the messages on or off.
+    enabled: bool,
+    /// Slack's id of the channel (from slack_channels); leave out to keep it.
+    #[serde(default)]
+    channel_id: Option<String>,
+    /// Slack's id of a second channel for what goes wrong (a failed build, a stopped release, a roll-back); empty for none.
+    #[serde(default)]
+    problem_channel_id: Option<String>,
+    /// Which things are told: build-built, build-failed, store-sent, store-rollout, store-live, store-stopped, deployed, rolled-back.
+    #[serde(default)]
+    events: Option<Vec<String>>,
 });
 args!(WriteDownArgs {
     /// The domain's id.
@@ -375,7 +443,10 @@ pub fn tools(net: &Net) -> Vec<McpTool> {
     all.extend(sign_in_tools());
     all.extend(report_tools());
     all.extend(dns_tools(net));
+    all.extend(dns_manage_tools());
+    all.extend(build_tools());
     all.extend(release_tools());
+    all.extend(crate::store_mcp::tools());
     all
 }
 
@@ -611,6 +682,135 @@ fn report_tools() -> Vec<McpTool> {
             |c: ToolCall, a: ById| async move { reports::issue(&c.state.records, &c.org, &a.id, &c.actor.email).await },
         )
         .for_members(),
+    ]
+}
+
+fn change_of(
+    action: &str,
+    record: Option<ProviderRecord>,
+    id: Option<String>,
+    connection: Option<String>,
+    reason: Option<String>,
+) -> Change {
+    let record = record.map(|r| RecordIn {
+        id: r.id,
+        kind: r.kind,
+        name: r.name,
+        content: r.content,
+        ttl: r.ttl,
+        proxied: r.proxied,
+        priority: r.priority,
+    });
+    Change {
+        action: action.into(),
+        record,
+        id,
+        confirm: true,
+        reason,
+        connection,
+    }
+}
+
+fn dns_manage_tools() -> Vec<McpTool> {
+    vec![
+        McpTool::read(
+            "dns_connection_domains",
+            "The organization's domains with whether the DNS connection in Integrations reaches them: the ones Tech can manage",
+            |c: ToolCall, _: Nothing| async move { dnsmanage::overview(&c.state.records, &c.org, &c.actor.email).await },
+        ),
+        McpTool::read(
+            "dns_provider_records",
+            "The records a domain has at the real DNS provider, with whether the organization's list has each one",
+            |c: ToolCall, a: ProviderRecords| async move {
+                let connection = a.connection.unwrap_or_default();
+                dnsmanage::provider_records(&c.state.records, &c.org, &a.domain, &connection, &c.actor.email).await
+            },
+        ),
+        McpTool::read(
+            "preview_dns_change",
+            "What adding or changing one DNS record would do at the provider (what it is now and what it becomes), without changing anything. Use it before save_dns_record",
+            |c: ToolCall, a: SaveProviderRecord| async move {
+                let change = change_of("save", Some(a.record), None, a.connection, None);
+                dnsmanage::preview(&c.state.records, &c.org, &a.domain, &change, &c.actor.email).await
+            },
+        ),
+        McpTool::write(
+            "save_dns_record",
+            "Add a DNS record at the real provider, or change one when the record has its provider id. Preview it first with preview_dns_change and tell the person what changes",
+            |c: ToolCall, a: SaveProviderRecord| async move {
+                let change = change_of("save", Some(a.record), None, a.connection, c.reason.clone());
+                dnsmanage::apply(&c.state, &c.org, &a.domain, &change, &c.actor.email, "assistant").await
+            },
+        ),
+        McpTool::write(
+            "delete_dns_record",
+            "Delete one DNS record at the real provider. Show the record and ask the person first",
+            |c: ToolCall, a: DeleteProviderRecord| async move {
+                let change = change_of("delete", None, Some(a.id), a.connection, c.reason.clone());
+                dnsmanage::apply(&c.state, &c.org, &a.domain, &change, &c.actor.email, "assistant").await
+            },
+        )
+        .confirmed(),
+        McpTool::read(
+            "plan_dns_move",
+            "What moving a domain's DNS records from one connection to another (such as Cloudflare) would copy and leave, and the steps left for the person (nameservers)",
+            |c: ToolCall, a: MoveDomain| async move {
+                let m = DnsMove { from: a.from, to: a.to, confirm: false, reason: None };
+                dnsmanage::plan_move(&c.state.records, &c.org, &a.domain, &m, &c.actor.email).await
+            },
+        ),
+        McpTool::write(
+            "move_dns_records",
+            "Copy a domain's DNS records from one connection to another. The nameservers at the registrar stay for the person to change. Show the plan first and ask",
+            |c: ToolCall, a: MoveDomain| async move {
+                let m = DnsMove { from: a.from, to: a.to, confirm: true, reason: c.reason.clone() };
+                dnsmanage::do_move(&c.state, &c.org, &a.domain, &m, &c.actor.email, "assistant").await
+            },
+        )
+        .confirmed(),
+    ]
+}
+
+fn build_tools() -> Vec<McpTool> {
+    vec![
+        McpTool::read(
+            "slack_channels",
+            "The channels of the organization's Slack workspace, from the Slack connection in Integrations",
+            |c: ToolCall, _: Nothing| async move {
+                builds::channels(&c.state.records, &c.org, &c.actor.email).await
+            },
+        ),
+        McpTool::read(
+            "build_notifications",
+            "Where build, store release and deploy messages go, which things are told, and the last messages with whether they arrived",
+            |c: ToolCall, _: Nothing| async move { builds::overview(&c.state.records, &c.org).await },
+        ),
+        McpTool::write(
+            "set_build_notifications",
+            "Choose the Slack channel for build, store release and deploy messages and which things are told. The channel must be one of slack_channels",
+            |c: ToolCall, a: BuildNotes| async move {
+                let mut now = builds::section(&c.state.records, &c.org).await?;
+                now["enabled"] = json!(a.enabled);
+                if let Some(id) = a.channel_id {
+                    now["channelId"] = json!(id);
+                }
+                if let Some(id) = a.problem_channel_id {
+                    now["problemChannelId"] = json!(id);
+                }
+                if let Some(events) = a.events {
+                    now["events"] = json!(events);
+                }
+                let saved = builds::save(&c.state.records, &c.org, &c.actor.email, &now).await?;
+                Ok(json!({ "settings": saved }))
+            },
+        ),
+        McpTool::write(
+            "test_build_notification",
+            "Post a test message to the chosen channel",
+            |c: ToolCall, _: Nothing| async move {
+                builds::test(&c.state.records, &c.org, &c.actor.email).await
+            },
+        ),
     ]
 }
 

@@ -27,6 +27,7 @@ type Made = ApiResult<(StatusCode, Json<Value>)>;
 
 pub fn router() -> Router<AppState> {
     Router::new()
+        .merge(crate::platform::router())
         .route("/o/{org}/front", get(front))
         .route("/o/{org}/quality", get(quality))
         .route("/o/{org}/code-quality", get(code_quality))

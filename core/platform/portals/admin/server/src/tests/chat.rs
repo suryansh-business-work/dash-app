@@ -1,0 +1,649 @@
+//! Team chat and calls: channels and direct conversations between the people of the organization, what each may read
+//! and change, unread counts, and calls rung and signalled through the server.
+
+use super::*;
+
+impl World {
+    async fn chat(
+        &self,
+        who: &str,
+        method: Method,
+        path: &str,
+        body: Option<Value>,
+    ) -> (StatusCode, Value) {
+        self.call(who, method, &format!("/chat{path}"), body).await
+    }
+
+    async fn chat_ok(&self, who: &str, method: Method, path: &str, body: Option<Value>) -> Value {
+        let (s, v) = self.chat(who, method, path, body).await;
+        assert_eq!(s, StatusCode::OK, "{path}: {v}");
+        v
+    }
+
+    async fn thread_of(&self, who: &str, id: &str) -> Value {
+        let all = self.chat_ok(who, Method::GET, "", None).await;
+        all["threads"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|t| t["id"] == id)
+            .cloned()
+            .unwrap_or(Value::Null)
+    }
+}
+
+#[tokio::test]
+async fn people_talk_in_channels_and_direct_conversations() {
+    let w = world().await;
+    let ch = w
+        .chat_ok(
+            &w.owner,
+            Method::POST,
+            "/channels",
+            Some(json!({ "name": "Sales", "topic": "Deals", "members": ["admin@acme.com"] })),
+        )
+        .await;
+    let id = ch["id"].as_str().unwrap().to_owned();
+    let (s, v) = w
+        .chat(
+            &w.member,
+            Method::POST,
+            "/channels",
+            Some(json!({ "name": "sales" })),
+        )
+        .await;
+    assert_eq!(s, StatusCode::UNPROCESSABLE_ENTITY, "one name once: {v}");
+    let (s, _) = w
+        .chat(
+            &w.owner,
+            Method::POST,
+            "/channels",
+            Some(json!({ "name": "Ops", "members": ["x@else.com"] })),
+        )
+        .await;
+    assert_eq!(s, StatusCode::UNPROCESSABLE_ENTITY);
+
+    // A public channel is seen by everyone; writing in it joins.
+    let seen = w.thread_of(&w.member, &id).await;
+    assert_eq!(
+        (seen["joined"].as_bool(), seen["unread"].as_i64()),
+        (Some(false), Some(0))
+    );
+    let first = w
+        .chat_ok(
+            &w.owner,
+            Method::POST,
+            &format!("/threads/{id}/messages"),
+            Some(json!({ "text": "Hello @admin and @member@acme.com" })),
+        )
+        .await;
+    assert_eq!(
+        first["mentions"],
+        json!(["admin@acme.com", "member@acme.com"])
+    );
+    assert_eq!(w.thread_of(&w.admin, &id).await["unread"], 1);
+    let reply = json!({ "text": "Hi!", "replyTo": first["id"] });
+    let mine = w
+        .chat_ok(
+            &w.member,
+            Method::POST,
+            &format!("/threads/{id}/messages"),
+            Some(reply),
+        )
+        .await;
+    assert_eq!(w.thread_of(&w.member, &id).await["joined"], true);
+    let (s, _) = w
+        .chat(
+            &w.member,
+            Method::POST,
+            &format!("/threads/{id}/messages"),
+            Some(json!({ "text": " " })),
+        )
+        .await;
+    assert_eq!(s, StatusCode::UNPROCESSABLE_ENTITY);
+    let (s, _) = w
+        .chat(
+            &w.member,
+            Method::POST,
+            &format!("/threads/{id}/messages"),
+            Some(json!({ "text": "x", "replyTo": "nope" })),
+        )
+        .await;
+    assert_eq!(s, StatusCode::UNPROCESSABLE_ENTITY);
+    w.chat_ok(&w.admin, Method::POST, &format!("/threads/{id}/read"), None)
+        .await;
+    assert_eq!(w.thread_of(&w.admin, &id).await["unread"], 0);
+
+    // Only the writer edits, and the earlier wording is kept; reactions and pins toggle.
+    let mid = mine["id"].as_str().unwrap();
+    let (s, _) = w
+        .chat(
+            &w.owner,
+            Method::PUT,
+            &format!("/messages/{mid}"),
+            Some(json!({ "text": "Changed" })),
+        )
+        .await;
+    assert_eq!(s, StatusCode::FORBIDDEN);
+    let edited = w
+        .chat_ok(
+            &w.member,
+            Method::PUT,
+            &format!("/messages/{mid}"),
+            Some(json!({ "text": "Hi all!" })),
+        )
+        .await;
+    assert_eq!(
+        (edited["text"].as_str(), edited["edits"].as_i64()),
+        (Some("Hi all!"), Some(1))
+    );
+    let edits = w
+        .chat_ok(
+            &w.owner,
+            Method::GET,
+            &format!("/messages/{mid}/edits"),
+            None,
+        )
+        .await;
+    assert_eq!(edits["edits"][0]["text"], "Hi!");
+    let r = w
+        .chat_ok(
+            &w.owner,
+            Method::POST,
+            &format!("/messages/{mid}/reactions"),
+            Some(json!({ "emoji": "👍" })),
+        )
+        .await;
+    assert_eq!(
+        r["reactions"],
+        json!([{ "by": "owner@acme.com", "emoji": "👍" }])
+    );
+    let r = w
+        .chat_ok(
+            &w.owner,
+            Method::POST,
+            &format!("/messages/{mid}/reactions"),
+            Some(json!({ "emoji": "👍" })),
+        )
+        .await;
+    assert_eq!(r["reactions"], json!([]));
+    let (s, _) = w
+        .chat(
+            &w.owner,
+            Method::POST,
+            &format!("/messages/{mid}/reactions"),
+            Some(json!({ "emoji": "🦄" })),
+        )
+        .await;
+    assert_eq!(s, StatusCode::UNPROCESSABLE_ENTITY);
+    w.chat_ok(
+        &w.admin,
+        Method::POST,
+        &format!("/messages/{mid}/pin"),
+        None,
+    )
+    .await;
+    let page = w
+        .chat_ok(
+            &w.owner,
+            Method::GET,
+            &format!("/threads/{id}/messages"),
+            None,
+        )
+        .await;
+    assert_eq!(
+        (
+            page["messages"].as_array().unwrap().len(),
+            page["pinned"].as_array().unwrap().len()
+        ),
+        (2, 1)
+    );
+
+    // Search finds words in what one reads; export writes the thread out.
+    let found = w
+        .chat_ok(&w.admin, Method::GET, "/search?q=hi%20all", None)
+        .await;
+    assert_eq!(found["items"].as_array().unwrap().len(), 1);
+    let (s, _) = w.chat(&w.admin, Method::GET, "/search?q=h", None).await;
+    assert_eq!(s, StatusCode::UNPROCESSABLE_ENTITY);
+    let out = w
+        .chat_ok(
+            &w.admin,
+            Method::GET,
+            &format!("/threads/{id}/export"),
+            None,
+        )
+        .await;
+    assert!(
+        out["text"]
+            .as_str()
+            .unwrap()
+            .contains("member@acme.com: Hi all! (edited)"),
+        "{out}"
+    );
+
+    // The writer or a manager takes a message back.
+    let fid = first["id"].as_str().unwrap();
+    let (s, _) = w
+        .chat(&w.member, Method::DELETE, &format!("/messages/{fid}"), None)
+        .await;
+    assert_eq!(s, StatusCode::FORBIDDEN);
+    let gone = w
+        .chat_ok(&w.admin, Method::DELETE, &format!("/messages/{mid}"), None)
+        .await;
+    assert_eq!(
+        (gone["text"].as_str(), gone["deletedAt"].is_null()),
+        (Some(""), false)
+    );
+    let page = w
+        .chat_ok(
+            &w.owner,
+            Method::GET,
+            &format!("/threads/{id}/messages"),
+            None,
+        )
+        .await;
+    assert_eq!(
+        page["pinned"].as_array().unwrap().len(),
+        0,
+        "a taken-back message is no longer pinned"
+    );
+
+    // A direct conversation is between two people; nobody else reads it.
+    let d = w
+        .chat_ok(
+            &w.owner,
+            Method::POST,
+            "/direct",
+            Some(json!({ "email": "member@acme.com" })),
+        )
+        .await;
+    let again = w
+        .chat_ok(
+            &w.member,
+            Method::POST,
+            "/direct",
+            Some(json!({ "email": "owner@acme.com" })),
+        )
+        .await;
+    assert_eq!(d["id"], again["id"]);
+    assert_eq!(again["with"], "owner@acme.com");
+    let did = d["id"].as_str().unwrap();
+    w.chat_ok(
+        &w.owner,
+        Method::POST,
+        &format!("/threads/{did}/messages"),
+        Some(json!({ "text": "Just us" })),
+    )
+    .await;
+    let (s, _) = w
+        .chat(
+            &w.admin,
+            Method::GET,
+            &format!("/threads/{did}/messages"),
+            None,
+        )
+        .await;
+    assert_eq!(s, StatusCode::NOT_FOUND);
+    let (s, _) = w
+        .chat(
+            &w.owner,
+            Method::POST,
+            "/direct",
+            Some(json!({ "email": "stranger@else.com" })),
+        )
+        .await;
+    assert_eq!(s, StatusCode::UNPROCESSABLE_ENTITY);
+    assert_eq!(w.thread_of(&w.member, did).await["unread"], 1);
+    w.chat_ok(
+        &w.member,
+        Method::POST,
+        &format!("/threads/{did}/typing"),
+        None,
+    )
+    .await;
+    w.h.drop().await;
+}
+
+#[tokio::test]
+async fn private_channels_are_for_their_members_and_their_maker_changes_them() {
+    let w = world().await;
+    let ch = w
+        .chat_ok(
+            &w.member,
+            Method::POST,
+            "/channels",
+            Some(json!({ "name": "Secret", "private": true })),
+        )
+        .await;
+    let id = ch["id"].as_str().unwrap().to_owned();
+    assert!(
+        w.thread_of(&w.admin, &id).await.is_null(),
+        "others do not see a private channel"
+    );
+    let (s, _) = w
+        .chat(
+            &w.admin,
+            Method::POST,
+            &format!("/channels/{id}/members"),
+            Some(json!({ "action": "join" })),
+        )
+        .await;
+    assert_eq!(s, StatusCode::NOT_FOUND);
+    w.chat_ok(
+        &w.member,
+        Method::POST,
+        &format!("/channels/{id}/members"),
+        Some(json!({ "action": "add", "email": "admin@acme.com" })),
+    )
+    .await;
+    assert_eq!(w.thread_of(&w.admin, &id).await["joined"], true);
+    let (s, _) = w
+        .chat(
+            &w.admin,
+            Method::POST,
+            &format!("/channels/{id}/members"),
+            Some(json!({ "action": "remove", "email": "member@acme.com" })),
+        )
+        .await;
+    assert_eq!(s, StatusCode::OK, "a manager removes");
+    let (s, _) = w
+        .chat(
+            &w.member,
+            Method::GET,
+            &format!("/threads/{id}/messages"),
+            None,
+        )
+        .await;
+    assert_eq!(s, StatusCode::NOT_FOUND);
+    w.chat_ok(
+        &w.admin,
+        Method::POST,
+        &format!("/channels/{id}/members"),
+        Some(json!({ "action": "leave" })),
+    )
+    .await;
+    let (s, _) = w
+        .chat(
+            &w.admin,
+            Method::POST,
+            &format!("/channels/{id}/members"),
+            Some(json!({ "action": "wave" })),
+        )
+        .await;
+    assert_eq!(s, StatusCode::NOT_FOUND, "nobody is left to see it");
+
+    let open = w
+        .chat_ok(
+            &w.member,
+            Method::POST,
+            "/channels",
+            Some(json!({ "name": "Lunch" })),
+        )
+        .await;
+    let oid = open["id"].as_str().unwrap().to_owned();
+    let (s, _) = w
+        .chat(
+            &w.admin,
+            Method::POST,
+            &format!("/channels/{oid}/members"),
+            Some(json!({ "action": "add", "email": "owner@acme.com" })),
+        )
+        .await;
+    assert_eq!(s, StatusCode::FORBIDDEN, "add only from inside");
+    let (s, _) = w
+        .chat(
+            &w.admin,
+            Method::PUT,
+            &format!("/channels/{oid}"),
+            Some(json!({ "name": "Food" })),
+        )
+        .await;
+    assert_eq!(s, StatusCode::OK, "a manager renames");
+    let renamed = w
+        .chat_ok(
+            &w.member,
+            Method::PUT,
+            &format!("/channels/{oid}"),
+            Some(json!({ "name": "Lunch club", "topic": "Fridays" })),
+        )
+        .await;
+    assert_eq!(renamed["topic"], "Fridays");
+    w.chat_ok(
+        &w.member,
+        Method::PUT,
+        &format!("/channels/{oid}/archive"),
+        Some(json!({ "archived": true })),
+    )
+    .await;
+    let (s, _) = w
+        .chat(
+            &w.member,
+            Method::POST,
+            &format!("/threads/{oid}/messages"),
+            Some(json!({ "text": "late" })),
+        )
+        .await;
+    assert_eq!(s, StatusCode::BAD_REQUEST);
+    let d = w
+        .chat_ok(
+            &w.owner,
+            Method::POST,
+            "/direct",
+            Some(json!({ "email": "admin@acme.com" })),
+        )
+        .await;
+    let (s, _) = w
+        .chat(
+            &w.owner,
+            Method::PUT,
+            &format!("/channels/{}", d["id"].as_str().unwrap()),
+            Some(json!({ "name": "Us" })),
+        )
+        .await;
+    assert_eq!(s, StatusCode::BAD_REQUEST);
+
+    // The DashApp team looks in, but has no chat of its own here.
+    let team = sso("ops@dashapp.cloud", true);
+    let (s, _) = w.chat(&team, Method::GET, "", None).await;
+    assert_eq!(s, StatusCode::FORBIDDEN);
+    w.h.drop().await;
+}
+
+#[tokio::test]
+async fn calls_ring_pass_signals_and_end() {
+    let w = world().await;
+    let d = w
+        .chat_ok(
+            &w.owner,
+            Method::POST,
+            "/direct",
+            Some(json!({ "email": "member@acme.com" })),
+        )
+        .await;
+    let thread = d["id"].as_str().unwrap().to_owned();
+    let call = w
+        .chat_ok(
+            &w.owner,
+            Method::POST,
+            "/calls",
+            Some(json!({ "thread": thread, "video": true })),
+        )
+        .await;
+    assert_eq!(
+        (call["status"].as_str(), call["joined"].clone()),
+        (Some("ringing"), json!(["owner@acme.com"]))
+    );
+    let id = call["id"].as_str().unwrap().to_owned();
+    let (s, _) = w
+        .chat(&w.admin, Method::POST, &format!("/calls/{id}/join"), None)
+        .await;
+    assert_eq!(s, StatusCode::NOT_FOUND, "not in this call");
+
+    // Calling again while it rings joins the same call.
+    let same = w
+        .chat_ok(
+            &w.member,
+            Method::POST,
+            "/calls",
+            Some(json!({ "thread": thread })),
+        )
+        .await;
+    assert_eq!(
+        (same["id"].as_str(), same["status"].as_str()),
+        (Some(id.as_str()), Some("live"))
+    );
+    let offer = json!({ "to": "member@acme.com", "kind": "offer", "data": { "type": "offer", "sdp": "v=0" } });
+    w.chat_ok(
+        &w.owner,
+        Method::POST,
+        &format!("/calls/{id}/signal"),
+        Some(offer),
+    )
+    .await;
+    let (s, _) = w
+        .chat(
+            &w.owner,
+            Method::POST,
+            &format!("/calls/{id}/signal"),
+            Some(json!({ "to": "admin@acme.com", "kind": "offer", "data": {} })),
+        )
+        .await;
+    assert_eq!(s, StatusCode::BAD_REQUEST);
+    let (s, _) = w
+        .chat(
+            &w.owner,
+            Method::POST,
+            &format!("/calls/{id}/signal"),
+            Some(json!({ "to": "member@acme.com", "kind": "wave", "data": {} })),
+        )
+        .await;
+    assert_eq!(s, StatusCode::UNPROCESSABLE_ENTITY);
+    let big = json!({ "to": "member@acme.com", "kind": "candidate", "data": "x".repeat(70_000) });
+    let (s, _) = w
+        .chat(
+            &w.owner,
+            Method::POST,
+            &format!("/calls/{id}/signal"),
+            Some(big),
+        )
+        .await;
+    assert_eq!(s, StatusCode::UNPROCESSABLE_ENTITY);
+
+    let ended = w
+        .chat_ok(&w.member, Method::POST, &format!("/calls/{id}/leave"), None)
+        .await;
+    assert_eq!(ended["status"], "ended");
+    let (s, _) = w
+        .chat(&w.owner, Method::POST, &format!("/calls/{id}/join"), None)
+        .await;
+    assert_eq!(s, StatusCode::BAD_REQUEST, "it is over");
+
+    // Declined by everyone it rang; missed when the caller gives up.
+    let c2 = w
+        .chat_ok(
+            &w.owner,
+            Method::POST,
+            "/calls",
+            Some(json!({ "thread": thread })),
+        )
+        .await;
+    let declined = w
+        .chat_ok(
+            &w.member,
+            Method::POST,
+            &format!("/calls/{}/decline", c2["id"].as_str().unwrap()),
+            None,
+        )
+        .await;
+    assert_eq!(declined["status"], "declined");
+    let c3 = w
+        .chat_ok(
+            &w.owner,
+            Method::POST,
+            "/calls",
+            Some(json!({ "thread": thread })),
+        )
+        .await;
+    let missed = w
+        .chat_ok(
+            &w.owner,
+            Method::POST,
+            &format!("/calls/{}/leave", c3["id"].as_str().unwrap()),
+            None,
+        )
+        .await;
+    assert_eq!(missed["status"], "missed");
+
+    let list = w.chat_ok(&w.member, Method::GET, "/calls", None).await;
+    assert_eq!(list["items"].as_array().unwrap().len(), 3);
+    assert!(list["ice"].is_array());
+
+    // A channel with one person has nobody to call.
+    let alone = w
+        .chat_ok(
+            &w.admin,
+            Method::POST,
+            "/channels",
+            Some(json!({ "name": "Me" })),
+        )
+        .await;
+    let (s, _) = w
+        .chat(
+            &w.admin,
+            Method::POST,
+            "/calls",
+            Some(json!({ "thread": alone["id"] })),
+        )
+        .await;
+    assert_eq!(s, StatusCode::UNPROCESSABLE_ENTITY);
+    w.h.drop().await;
+}
+
+#[tokio::test]
+async fn chat_tools_act_as_the_person() {
+    let w = world().await;
+    w.opens_mcp().await;
+    let mut c = w.h.mcp_as(ORG, "member@acme.com", true).await;
+    let made = c
+        .call(
+            "create_chat_channel",
+            json!({ "org": ORG, "name": "Support", "reason": "A place for support talk" }),
+        )
+        .await
+        .unwrap();
+    let id = made["id"].as_str().unwrap().to_owned();
+    c.call(
+        "send_chat_message",
+        json!({ "org": ORG, "thread": id, "text": "Ready", "reason": "Say we are ready" }),
+    )
+    .await
+    .unwrap();
+    let page = c
+        .call("read_chat_thread", json!({ "org": ORG, "thread": id }))
+        .await
+        .unwrap();
+    assert_eq!(page["messages"][0]["text"], "Ready");
+    let found = c
+        .call("search_chat", json!({ "org": ORG, "q": "ready" }))
+        .await
+        .unwrap();
+    assert_eq!(found["items"].as_array().unwrap().len(), 1);
+    let threads = c
+        .call("list_chat_threads", json!({ "org": ORG }))
+        .await
+        .unwrap();
+    assert_eq!(threads["me"], "member@acme.com");
+    c.call(
+        "open_direct_chat",
+        json!({ "org": ORG, "email": "owner@acme.com", "reason": "Talk to the owner" }),
+    )
+    .await
+    .unwrap();
+    let calls = c
+        .call("list_team_calls", json!({ "org": ORG }))
+        .await
+        .unwrap();
+    assert_eq!(calls["items"], json!([]));
+    w.h.drop().await;
+}

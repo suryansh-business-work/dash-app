@@ -827,7 +827,7 @@ async fn members_write_drafts_and_ask_before_they_show() {
         )
         .await;
     assert!(e["fields"]["reviewer"].is_string(), "{e}");
-    let note = json!({ "note": "For Monday", "reviewer": "boss@acme.com" });
+    let note = json!({ "note": "For Monday", "reviewer": "owner@acme.com" });
     let asked = w
         .ok(&w.member, Method::POST, &ask, Some(note.clone()))
         .await;

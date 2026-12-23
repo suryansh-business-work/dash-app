@@ -1,0 +1,12 @@
+# syntax=docker/dockerfile:1
+# The reel renderer from a binary that is already built (the images job of dashapp-deploy.yml): out/workers/reel-render/worker.
+# To build everything inside Docker, use Dockerfile.
+FROM debian:trixie-slim
+RUN apt-get update && apt-get install -y --no-install-recommends ffmpeg fonts-dejavu-core ca-certificates \
+    && rm -rf /var/lib/apt/lists/* && useradd --system --uid 65532 --home-dir /work worker \
+    && install -d -o worker -g worker /work
+COPY out/workers/reel-render/worker /app/worker
+ENV WORK_DIR=/work RUST_LOG=info
+VOLUME /work
+USER worker
+ENTRYPOINT ["/app/worker"]

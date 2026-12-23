@@ -2,7 +2,7 @@
 //! as the routes, so opt-outs, pauses and limits hold here too.
 
 use crate::{
-    campaigns, catalogue, compose, design, library, logs, mailboxes, notices, otp, outbox,
+    campaigns, catalogue, compose, design, inbound, library, logs, mailboxes, notices, otp, outbox,
     preferences, routes, rules, scenarios, slack, traffic, whatsapp,
 };
 use portal_engine::error::{ApiError, ApiResult};
@@ -230,6 +230,15 @@ struct DashboardArgs {
     from: String,
     /// Last day, YYYY-MM-DD (default today).
     to: String,
+}
+
+#[derive(Default, Deserialize, JsonSchema)]
+#[serde(default, deny_unknown_fields)]
+struct RoutingArgs {
+    /// The number that is called, as the carrier writes it.
+    to: String,
+    /// The caller's number, for rules that remember who spoke to them.
+    from: String,
 }
 
 #[derive(Default, Deserialize, JsonSchema)]
@@ -530,6 +539,16 @@ fn reads() -> Vec<McpTool> {
             "Calls over the last days (default 30) by carrier: placed, connected, minutes, cost; and how fast the AI answered.",
             |call: ToolCall, a: DaysArgs| async move {
                 routes::calls_of(&call.state.records, &call.org, a.days).await
+            },
+        ),
+        McpTool::read(
+            "test_call_routing",
+            "Who would take an incoming call to one of the organization's numbers, from a caller: what the number is for, the routing rule that matches, and the agent. Nothing is changed and no call is made.",
+            |call: ToolCall, a: RoutingArgs| async move {
+                let r = inbound::route(&call.state.records, &call.org, &a.to, &a.from).await?;
+                Ok(
+                    json!({ "purpose": r.purpose, "rule": r.route.map(|(id, name)| json!({ "id": id, "name": name })), "agent": r.agent, "summary": r.why }),
+                )
             },
         ),
         McpTool::read(

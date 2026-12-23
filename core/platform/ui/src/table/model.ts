@@ -279,6 +279,40 @@ export function toCsv<T>(rows: readonly T[], columns: readonly DataColumn<T>[]):
   return `﻿${lines.join('\r\n')}\r\n`;
 }
 
+const HTML_ESCAPES: Record<string, string> = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' };
+
+/**
+ * A page of `rows` in `columns` made for printing: the browser's Print dialog saves it as a PDF. `notes` are lines above
+ * the table (the totals of what is listed). Numbers sit on the right.
+ */
+export function toPrintHtml<T>(rows: readonly T[], columns: readonly DataColumn<T>[], title: string, notes: readonly string[] = []): string {
+  const escape = (text: string) => text.replace(/[&<>"]/g, (c) => HTML_ESCAPES[c]!);
+  const cell = (value: string | number | boolean | null) => escape(typeof value === 'boolean' ? (value ? t('Yes') : t('No')) : String(value ?? ''));
+  const head = columns.map((c) => `<th>${escape(c.header)}</th>`).join('');
+  const body = rows.map((row) => `<tr>${columns.map((c) => {
+    const value = exportCell(c, row);
+    return `<td${typeof value === 'number' ? ' class="n"' : ''}>${cell(value)}</td>`;
+  }).join('')}</tr>`).join('');
+  const style = '@page{margin:12mm}body{font:12px system-ui,sans-serif;color:#111}h1{font-size:18px;margin:0 0 8px}p{margin:2px 0}'
+    + 'table{border-collapse:collapse;width:100%;margin-top:12px}th,td{border:1px solid #bbb;padding:4px 6px;text-align:left}th{background:#eee}td.n{text-align:right}';
+  return `<!doctype html><html><head><meta charset="utf-8"><title>${escape(title)}</title><style>${style}</style></head><body><h1>${escape(title)}</h1>${notes.map((n) => `<p>${escape(n)}</p>`).join('')}<table><thead><tr>${head}</tr></thead><tbody>${body}</tbody></table></body></html>`;
+}
+
+/** Opens the Print dialog for `html` (from `toPrintHtml`) without leaving the page. */
+export function printHtml(html: string): void {
+  const frame = document.createElement('iframe');
+  frame.setAttribute('aria-hidden', 'true');
+  frame.style.cssText = 'position:fixed;right:0;bottom:0;width:0;height:0;border:0';
+  document.body.appendChild(frame);
+  const page = frame.contentWindow!;
+  page.document.open();
+  page.document.write(html);
+  page.document.close();
+  page.focus();
+  page.print();
+  setTimeout(() => frame.remove(), 60_000);
+}
+
 /** Offers `blob` as a download named `fileName`. */
 export function downloadBlob(blob: Blob, fileName: string): void {
   const url = URL.createObjectURL(blob);

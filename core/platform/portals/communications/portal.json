@@ -18,7 +18,9 @@
         { "key": "status", "label": "Status", "type": "select", "required": true, "defaultValue": "draft", "list": true, "filter": true, "options": [{ "value": "draft", "label": "Draft" }, { "value": "scheduled", "label": "Scheduled" }, { "value": "published", "label": "Published" }, { "value": "archived", "label": "Archived" }] },
         { "key": "publishDate", "label": "Publish date", "type": "date", "list": true },
         { "key": "author", "label": "Author", "type": "text", "list": true, "search": true },
-        { "key": "pinned", "label": "Pinned", "type": "boolean", "defaultValue": false, "filter": true }
+        { "key": "pinned", "label": "Pinned", "type": "boolean", "defaultValue": false, "filter": true },
+        { "key": "category", "label": "Category", "type": "select", "defaultValue": "general", "list": true, "filter": true, "options": [{ "value": "general", "label": "General" }, { "value": "policy", "label": "Policy" }, { "value": "event", "label": "Event" }, { "value": "reminder", "label": "Reminder" }, { "value": "urgent", "label": "Urgent" }] },
+        { "key": "expiresOn", "label": "Shown until", "type": "date", "list": true, "help": "The last day the team sees it. Empty: until it is archived." }
       ]
     },
     {
@@ -256,6 +258,8 @@
         { "key": "costCurrency", "label": "Currency", "type": "select", "defaultValue": "inr", "options": [{ "value": "inr", "label": "INR" }, { "value": "usd", "label": "USD" }, { "value": "eur", "label": "EUR" }, { "value": "gbp", "label": "GBP" }] },
         { "key": "fromNumber", "label": "From number", "type": "text", "search": true },
         { "key": "agent", "label": "Agent", "type": "text", "search": true },
+        { "key": "purpose", "label": "Number is for", "type": "text", "list": true, "help": "What the called number is for, from Call numbers." },
+        { "key": "route", "label": "Routing rule", "type": "ref", "module": "call-routes" },
         { "key": "requestedBy", "label": "Requested by", "type": "text", "list": true, "search": true },
         { "key": "recordingUrl", "label": "Recording", "type": "url" },
         { "key": "transcript", "label": "Transcript", "type": "longtext", "search": true },
@@ -279,14 +283,47 @@
       "fields": [
         { "key": "message", "label": "Event", "type": "text", "required": true, "list": true, "search": true },
         { "key": "call", "label": "Call", "type": "ref", "module": "calls", "required": true, "list": true, "filter": true },
-        { "key": "kind", "label": "Kind", "type": "select", "required": true, "defaultValue": "status", "list": true, "filter": true, "options": [{ "value": "placed", "label": "Placed" }, { "value": "status", "label": "Status" }, { "value": "webhook", "label": "Webhook" }, { "value": "stream", "label": "Stream" }, { "value": "ai-turn", "label": "AI turn" }, { "value": "recording", "label": "Recording" }, { "value": "cost", "label": "Cost" }, { "value": "control", "label": "Control" }, { "value": "error", "label": "Error" }] },
+        { "key": "kind", "label": "Kind", "type": "select", "required": true, "defaultValue": "status", "list": true, "filter": true, "options": [{ "value": "placed", "label": "Placed" }, { "value": "status", "label": "Status" }, { "value": "webhook", "label": "Webhook" }, { "value": "stream", "label": "Stream" }, { "value": "ai-turn", "label": "AI turn" }, { "value": "recording", "label": "Recording" }, { "value": "cost", "label": "Cost" }, { "value": "control", "label": "Control" }, { "value": "workflow", "label": "Workflow" }, { "value": "error", "label": "Error" }] },
         { "key": "level", "label": "Level", "type": "select", "required": true, "defaultValue": "info", "list": true, "filter": true, "options": [{ "value": "info", "label": "Info" }, { "value": "warn", "label": "Warning" }, { "value": "error", "label": "Error" }] },
         { "key": "provider", "label": "Carrier", "type": "text", "search": true },
+        { "key": "workflow", "label": "Workflow", "type": "text", "search": true, "help": "The workflow whose run wrote this line." },
+        { "key": "run", "label": "Workflow run", "type": "text" },
         { "key": "sttMs", "label": "Speech to text (ms)", "type": "number" },
         { "key": "llmFirstTokenMs", "label": "Model first token (ms)", "type": "number" },
         { "key": "ttsFirstAudioMs", "label": "Voice first audio (ms)", "type": "number" },
         { "key": "totalMs", "label": "Total (ms)", "type": "number", "list": true },
         { "key": "data", "label": "Data", "type": "longtext" }
+      ]
+    },
+    {
+      "id": "call-numbers",
+      "name": "Call numbers",
+      "singular": "Call number",
+      "description": "The phone numbers of the organization and what each is for. A call to one of them carries that purpose.",
+      "titleField": "label",
+      "unique": [["number"]],
+      "defaultSort": { "field": "label", "dir": "asc" },
+      "fields": [
+        { "key": "label", "label": "Name", "type": "text", "required": true, "list": true, "search": true },
+        { "key": "number", "label": "Number", "type": "text", "required": true, "list": true, "search": true, "help": "With the country code, as the carrier writes it." },
+        { "key": "purpose", "label": "Purpose", "type": "text", "list": true, "search": true, "help": "For example support, sales or billing. Your own words." },
+        { "key": "active", "label": "In use", "type": "boolean", "defaultValue": true, "list": true, "filter": true }
+      ]
+    },
+    {
+      "id": "call-routes",
+      "name": "Call routing",
+      "singular": "Routing rule",
+      "description": "Who takes an incoming call. A rule for one number comes before one for every number.",
+      "titleField": "name",
+      "defaultSort": { "field": "name", "dir": "asc" },
+      "fields": [
+        { "key": "name", "label": "Name", "type": "text", "required": true, "list": true, "search": true },
+        { "key": "number", "label": "Number", "type": "text", "list": true, "help": "Leave empty for calls to any of the numbers." },
+        { "key": "strategy", "label": "Who takes it", "type": "select", "required": true, "defaultValue": "fixed", "list": true, "filter": true, "options": [{ "value": "fixed", "label": "The first agent of the list" }, { "value": "last-agent", "label": "The agent who last spoke to the caller" }, { "value": "round-robin", "label": "Each agent in turn" }] },
+        { "key": "agents", "label": "Agents", "type": "longtext", "help": "One name or email on each line." },
+        { "key": "fallback", "label": "If nobody is found", "type": "text", "help": "Takes the call when the strategy finds nobody." },
+        { "key": "active", "label": "In use", "type": "boolean", "defaultValue": true, "list": true, "filter": true }
       ]
     },
     {
@@ -471,13 +508,16 @@
     { "id": "code-rules", "label": "Code rules", "kind": "custom", "module": "code-rules", "group": "OTP" },
     { "id": "calls-dashboard", "label": "Calls dashboard", "kind": "custom", "group": "Calls" },
     { "id": "calls", "label": "All calls", "kind": "custom", "module": "calls", "group": "Calls" },
-    { "id": "call-events", "label": "Event log", "kind": "custom", "module": "call-events", "group": "Calls" }
+    { "id": "call-events", "label": "Event log", "kind": "custom", "module": "call-events", "group": "Calls" },
+    { "id": "call-numbers", "label": "Numbers", "kind": "module", "module": "call-numbers", "group": "Calls" },
+    { "id": "call-routes", "label": "Call routing", "kind": "module", "module": "call-routes", "group": "Calls" }
   ],
   "reactions": [
     {"on":"marketing.tasks.created","when":[{"field":"kind","op":"eq","value":"email"},{"field":"status","op":"eq","value":"queued"}],"action":"create","module":"messages","set":{"recipient":"$values.toEmail","channel":"email","category":"marketing","subject":"$values.subject","body":"$values.body","status":"queued","origin":"automation"}},
     {"on":"marketing.tasks.created","when":[{"field":"kind","op":"eq","value":"whatsapp"},{"field":"status","op":"eq","value":"queued"}],"action":"create","module":"messages","set":{"recipient":"$values.toPhone","channel":"whatsapp","category":"marketing","subject":"$values.subject","body":"$values.body","mediaUrl":"$values.mediaUrl","status":"queued","origin":"automation"}},
     {"on":"support.outbox.created","when":[{"field":"channel","op":"in","value":["email","sms","whatsapp"]},{"field":"status","op":"eq","value":"queued"}],"action":"create","module":"messages","set":{"recipient":"$values.to","channel":"$values.channel","category":"support","subject":"$values.subject","body":"$values.body","status":"queued","origin":"automation"}},
     {"on":"support.outbox.created","when":[{"field":"channel","op":"eq","value":"slack"},{"field":"status","op":"eq","value":"queued"}],"action":"create","module":"slack-messages","set":{"title":"$values.subject","channel":"$values.to","text":"$values.body","origin":"support","status":"queued"}},
+    {"on":"tests.alerts.created","when":[{"field":"status","op":"eq","value":"queued"}],"action":"create","module":"slack-messages","set":{"title":"$values.title","channel":"$values.channel","text":"$values.text","origin":"automation","status":"queued"}},
     {"on":"legal.notices.created","when":[{"field":"status","op":"eq","value":"queued"},{"field":"kind","op":"in","value":["signature","copy"]}],"action":"create","module":"messages","set":{"recipient":"$values.email","channel":"email","category":"legal","subject":"$values.policyTitle","body":"$values.summary","secret":true,"status":"queued","origin":"automation"}},
     {"on":"legal.notices.created","when":[{"field":"status","op":"eq","value":"queued"},{"field":"kind","op":"ne","value":"signature"},{"field":"kind","op":"ne","value":"copy"}],"action":"create","module":"messages","set":{"recipient":"$values.email","channel":"email","category":"legal","subject":"$values.policyTitle","body":"$values.summary","status":"queued","origin":"automation"}},
     {"on":"ecomm.notices.created","when":[{"field":"status","op":"eq","value":"queued"},{"field":"kind","op":"eq","value":"code"}],"action":"create","module":"messages","set":{"recipient":"$values.email","channel":"email","category":"authentication","subject":"$values.subject","body":"$values.body","secret":true,"status":"queued","origin":"automation"}},
@@ -487,6 +527,8 @@
     {"on":"bookings.notices.created","when":[{"field":"status","op":"eq","value":"queued"},{"field":"channel","op":"eq","value":"email"},{"field":"kind","op":"in","value":["booked","pending","moved","cancelled","payment","reminder","waitlist","interest","message"]}],"action":"create","module":"messages","set":{"recipient":"$values.email","channel":"email","category":"transactional","subject":"$values.subject","body":"$values.body","secret":true,"status":"queued","origin":"automation"}},
     {"on":"bookings.notices.created","when":[{"field":"status","op":"eq","value":"queued"},{"field":"channel","op":"eq","value":"whatsapp"},{"field":"kind","op":"in","value":["booked","pending","moved","cancelled","payment","reminder","waitlist","interest","message"]}],"action":"create","module":"messages","set":{"recipient":"$values.phone","channel":"whatsapp","category":"transactional","subject":"$values.subject","body":"$values.body","secret":true,"status":"queued","origin":"automation"}},
     {"on":"bookings.notices.created","when":[{"field":"status","op":"eq","value":"queued"},{"field":"channel","op":"eq","value":"email"},{"field":"kind","op":"eq","value":"team"}],"action":"create","module":"messages","set":{"recipient":"$values.email","channel":"email","category":"transactional","subject":"$values.subject","body":"$values.body","status":"queued","origin":"automation"}},
+    {"on":"realstate.notices.created","when":[{"field":"status","op":"eq","value":"queued"},{"field":"kind","op":"in","value":["cost-sheet","booking","allotment","demand","reminder","receipt","bounce","possession","cancellation","rent"]}],"action":"create","module":"messages","set":{"recipient":"$values.email","channel":"email","category":"transactional","subject":"$values.subject","body":"$values.body","secret":true,"status":"queued","origin":"automation"}},
+    {"on":"realstate.notices.created","when":[{"field":"status","op":"eq","value":"queued"},{"field":"kind","op":"eq","value":"team"}],"action":"create","module":"messages","set":{"recipient":"$values.email","channel":"email","category":"transactional","subject":"$values.subject","body":"$values.body","status":"queued","origin":"automation"}},
     {"on":"crm.survey-mails.created","when":[{"field":"status","op":"eq","value":"queued"},{"field":"kind","op":"eq","value":"code"}],"action":"create","module":"messages","set":{"recipient":"$values.email","channel":"email","category":"authentication","subject":"$values.subject","body":"$values.body","secret":true,"status":"queued","origin":"automation"}},
     {"on":"crm.survey-mails.created","when":[{"field":"status","op":"eq","value":"queued"},{"field":"kind","op":"eq","value":"copy"}],"action":"create","module":"messages","set":{"recipient":"$values.email","channel":"email","category":"transactional","subject":"$values.subject","body":"$values.body","status":"queued","origin":"automation"}},
     {"on":"analytics.alert-messages.created","when":[{"field":"channel","op":"eq","value":"slack"},{"field":"status","op":"eq","value":"queued"}],"action":"create","module":"slack-messages","set":{"title":"$values.subject","channel":"$values.to","text":"$values.body","origin":"automation","status":"queued"}},
@@ -498,7 +540,8 @@
     {"on":"logs.alert-messages.created","when":[{"field":"channel","op":"in","value":["email","sms","whatsapp"]},{"field":"status","op":"eq","value":"queued"}],"action":"create","module":"messages","set":{"recipient":"$values.to","channel":"$values.channel","category":"internal","subject":"$values.subject","body":"$values.body","status":"queued","origin":"automation"}},
     {"on":"logs.alert-messages.created","when":[{"field":"channel","op":"eq","value":"slack"},{"field":"status","op":"eq","value":"queued"}],"action":"create","module":"slack-messages","set":{"title":"$values.subject","channel":"$values.to","text":"$values.body","origin":"incidents","status":"queued"}},
     {"on":"ai.limit-alerts.created","when":[{"field":"status","op":"eq","value":"queued"}],"action":"create","module":"messages","set":{"recipient":"$values.recipient","channel":"email","category":"notification","subject":"$values.subject","body":"$values.body","status":"queued","origin":"automation"}},
-    {"on":"crm.broadcast-messages.created","when":[{"field":"status","op":"eq","value":"queued"}],"action":"create","module":"messages","set":{"recipient":"$values.recipient","channel":"$values.channel","category":"marketing","subject":"$values.subject","body":"$values.body","status":"queued","origin":"campaign"}},
+    {"on":"crm.broadcast-messages.created","when":[{"field":"status","op":"eq","value":"queued"}],"action":"create","module":"messages","set":{"recipient":"$values.recipient","channel":"$values.channel","category":"marketing","subject":"$values.subject","body":"$values.body","template":"$values.template","templateLanguage":"$values.templateLanguage","variables":"$values.variables","mediaUrl":"$values.mediaUrl","status":"queued","origin":"campaign"}},
+    {"on":"ai.flow-messages.created","when":[{"field":"status","op":"eq","value":"queued"}],"action":"create","module":"messages","set":{"recipient":"$values.recipient","channel":"whatsapp","category":"service","body":"$values.body","template":"$values.template","templateLanguage":"$values.templateLanguage","mediaUrl":"$values.mediaUrl","status":"queued","origin":"automation"}},
     {
       "on": "integrations.templates.created",
       "action": "create",
@@ -586,7 +629,15 @@
       "action": "update",
       "module": "calls",
       "set": { "status": "$values.status", "error": "$values.error", "provider": "$values.provider", "reference": "$values.reference" }
-    }
+    },
+    {"on":"laundry.notices.created","when":[{"field":"status","op":"eq","value":"queued"},{"field":"channel","op":"eq","value":"whatsapp"},{"field":"kind","op":"eq","value":"code"}],"action":"create","module":"messages","set":{"recipient":"$values.phone","channel":"whatsapp","category":"authentication","subject":"$values.subject","body":"$values.body","secret":true,"status":"queued","origin":"automation"}},
+    {"on":"laundry.notices.created","when":[{"field":"status","op":"eq","value":"queued"},{"field":"channel","op":"eq","value":"whatsapp"},{"field":"kind","op":"ne","value":"code"}],"action":"create","module":"messages","set":{"recipient":"$values.phone","channel":"whatsapp","category":"transactional","subject":"$values.subject","body":"$values.body","status":"queued","origin":"automation"}},
+    {"on":"laundry.notices.created","when":[{"field":"status","op":"eq","value":"queued"},{"field":"channel","op":"eq","value":"sms"},{"field":"kind","op":"eq","value":"code"}],"action":"create","module":"messages","set":{"recipient":"$values.phone","channel":"sms","category":"authentication","subject":"$values.subject","body":"$values.body","secret":true,"status":"queued","origin":"automation"}},
+    {"on":"laundry.notices.created","when":[{"field":"status","op":"eq","value":"queued"},{"field":"channel","op":"eq","value":"sms"},{"field":"kind","op":"ne","value":"code"}],"action":"create","module":"messages","set":{"recipient":"$values.phone","channel":"sms","category":"transactional","subject":"$values.subject","body":"$values.body","status":"queued","origin":"automation"}},
+    {"on":"laundry.notices.created","when":[{"field":"status","op":"eq","value":"queued"},{"field":"channel","op":"eq","value":"email"},{"field":"kind","op":"eq","value":"code"}],"action":"create","module":"messages","set":{"recipient":"$values.email","channel":"email","category":"authentication","subject":"$values.subject","body":"$values.body","secret":true,"status":"queued","origin":"automation"}},
+    {"on":"laundry.notices.created","when":[{"field":"status","op":"eq","value":"queued"},{"field":"channel","op":"eq","value":"email"},{"field":"kind","op":"ne","value":"code"}],"action":"create","module":"messages","set":{"recipient":"$values.email","channel":"email","category":"transactional","subject":"$values.subject","body":"$values.body","status":"queued","origin":"automation"}},
+    {"on":"pos.notices.created","when":[{"field":"status","op":"eq","value":"queued"},{"field":"channel","op":"eq","value":"whatsapp"}],"action":"create","module":"messages","set":{"recipient":"$values.phone","channel":"whatsapp","category":"transactional","subject":"$values.subject","body":"$values.body","status":"queued","origin":"automation"}},
+    {"on":"pos.notices.created","when":[{"field":"status","op":"eq","value":"queued"},{"field":"channel","op":"eq","value":"email"}],"action":"create","module":"messages","set":{"recipient":"$values.email","channel":"email","category":"transactional","subject":"$values.subject","body":"$values.body","status":"queued","origin":"automation"}}
   ],
   "tours": [
     {

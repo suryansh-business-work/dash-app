@@ -1,6 +1,7 @@
 # Time Tracker: device API (version 1)
 
-The complete contract between the desktop app ("the app") and the Time Tracker portal ("the server").
+The complete contract between the desktop app or the phone app ("the app") and the Time Tracker portal ("the server").
+The phone app (`app/`, Android and iOS) speaks the same contract; [section 20](#20-phones) says what differs.
 REST with JSON under `https://tracker.dashapp.cloud/api/device/…`. In development: `http://localhost:9126`.
 
 Contents: [Rules](#1-rules-for-every-call) · [Look](#2-the-look-of-an-organization-before-sign-in) ·
@@ -22,7 +23,7 @@ Contents: [Rules](#1-rules-for-every-call) · [Look](#2-the-look-of-an-organizat
   | --- | --- |
   | `x-device-api` | `1`, the version of this contract |
   | `x-tracker-version` | the app's own version, `1.4.0` |
-  | `x-tracker-platform` | `win32`, `darwin` or `linux` |
+  | `x-tracker-platform` | `win32`, `darwin`, `linux`, `android` or `ios` |
 
 - Signed-in calls also send `authorization: Bearer <device token>`. A device token starts with `dtk_`.
 - **Times** are whole numbers: milliseconds since 1970-01-01 UTC. **Days** are `YYYY-MM-DD` in the person's time zone, as the
@@ -163,7 +164,7 @@ out what is not known.
 | Field | Example |
 | --- | --- |
 | `name` (required) | `DESK-17`, the computer's name |
-| `platform` (required) | `win32`, `darwin`, `linux` |
+| `platform` (required) | `win32`, `darwin`, `linux`, `android`, `ios` |
 | `appVersion` (required) | `1.4.0` |
 | `machineId` | a random UUID the app made at its first start and keeps. Never a hardware serial number |
 | `osName`, `osVersion`, `arch` | `Windows 11 Pro`, `10.0.26100`, `x64` |
@@ -674,3 +675,18 @@ The server enforces what it can see. The rest is the app's promise to the person
 6. Keep the queue in the app's own folder, take items out only after a final answer, and delete images once they are sent.
 7. Pause after `idle.pauseMinutes` of idle time (0: never) and when the computer sleeps; ask before it goes on.
 8. Log no tokens, no window titles and no texts of messages.
+
+## 20. Phones
+
+The phone app (`app/`) is the same client on Android and iOS, with `platform` `android` or `ios`. What the phone's system does
+not allow is never sent, so the server needs no rule of its own for it:
+
+- `keys` and `clicks` are always `0` and `apps` is left out: no phone lets an app count key presses or taps, and the app does not
+  read which other app is in front. A phone is "in use" while its screen is on and unlocked (Android) or the app is in front (iOS);
+  the rest is idle by the rule of section 6.
+- Screenshots (Android only) come after the person allowed Android's screen-capture prompt, again at the start of every session.
+  Declined, recording does not start; stopped from the system, it pauses. Each one shows a notification. The camera picture needs
+  the camera permission. iOS lets no app capture the screen or use the camera in the background: an iPhone sends no screenshots,
+  and counts time only while the app is open.
+- Updates: `GET /api/device/update?platform=android&arch=universal&version=…`; a release file for `android` is an `.apk`, one for
+  `ios` a link to the store or TestFlight.

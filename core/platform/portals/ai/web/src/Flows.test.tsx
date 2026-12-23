@@ -42,7 +42,7 @@ describe('Automation flows', () => {
   it('says when there are no flows yet', async () => {
     mockApi({ [`GET ${LIST}`]: list([]) });
     show(<Flows title="Flows" />);
-    expect(await screen.findByText('No flows yet. Create one to have emails written and sent step by step.')).toBeInTheDocument();
+    expect(await screen.findByText('No flows yet. Create one to have emails and WhatsApp messages written and sent step by step.')).toBeInTheDocument();
   });
 
   it('creates a flow with its start step and opens the builder', async () => {

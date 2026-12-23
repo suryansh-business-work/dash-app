@@ -198,9 +198,13 @@ Up to 200 salaries move in one request, each checked on its own; nobody marks th
 order becomes a refund here too. Money Finance already gave back is never overwritten by a later event.
 
 `ecomm.orders.*` and `ecomm.returns.*` leave one small copy per order and return (`_shop_orders`, `_shop_returns`) for the order
-refunds, the cancellations and the reconciling. A refund the shop made finishes the one asked for here, so it counts once.
+refunds, the cancellations and the reconciling. A refund the shop made finishes the one asked for here, so it counts once. `ecomm.vendor-payouts.created` (the shop pays a seller) makes one partner payout record (`source` `ecomm.vendor-payouts:<id>`): the gross, the commission with the transfer fee, the amount and the shop's number; what becomes of that record goes back to the shop as `finance.payouts.updated`.
 Steps of a payment are kept in `_payment_steps`, one per event; notes on differences in `_reconcile_notes`; payout cycles in
 `_payee_cycles`; account checks in `_bank_checks`; own figures in `_finance_metrics`; read-only people in `_finance_readers`.
+
+## Partner commissions
+
+The commission each partner has in the Admin portal (`admin.partners.created` / `.updated`, `commissionPercent`) is copied into the `partner-rates` module. A release asked for a partner (kind partner, the payee email as the partner's) with `gross` and no `commission` takes that share of `gross` as the commission, and the amount is `gross` less it and the tax. A row that names its own commission, a partner with none of its own and any other kind of payee are left as asked.
 
 ## Events for other portals
 
@@ -238,6 +242,16 @@ alert rule for that event whose minimum it reaches, once per record and rule. A 
 `finance.alert-messages.created` send them (email and WhatsApp as messages, Slack as Slack messages); the reactions
 here on `communications.messages.updated` and `communications.slack-messages.updated` copy the result back.
 `order-failed` comes from a shop order that was cancelled after it was paid, once per cancellation.
+
+### Choosing the Slack channel
+
+A rule on the Slack channel is pointed at a channel by choosing it, not by typing a name. `server/src/slack.rs` holds no key: it asks
+Integrations for the channels of the connected workspace (`finance.connection-requests.created`, kind `slack.channels`) and hears the
+answer on `integrations.connection-answers.created`. `GET /o/{org}/finance/slack/channels` (managers) gives the list and the MCP read
+`list_slack_channels` the same. The rule keeps the channel id in `destination` and its name in `destinationName`. Before a rule is
+saved its destination is checked against its channel: an email address, a Slack channel (older `#name` values still pass) or a WhatsApp
+number with its country code. Without a Slack connection the picker says so and the rest of the rule can still be saved for email and
+WhatsApp.
 
 ## Web (`web/src`)
 

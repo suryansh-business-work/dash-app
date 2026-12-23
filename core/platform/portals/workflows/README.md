@@ -25,7 +25,7 @@ A run is a record in `flow_runs`, its steps in `flow_steps`. The background job 
 
 Steps:
 
-- **Portals**: change a record, send a message, run a workflow.
+- **Portals**: create, update or delete a record (a deleted record can be brought back from the portal's bin), send a message, run a workflow.
 - **AI**: write text or data, decide (one of the choices, with how sure it is; below the limit it asks a person, takes the "not sure" exit or stops), agent (below).
 - **Logic**: condition, switch, for each, merge, wait.
 - **Data**: set values, change a list, web request.
@@ -39,7 +39,7 @@ A **test** runs the latest version and sends or changes nothing.
 
 The step gets a goal and works in turns. Each turn AI picks one tool and says why; the portal does it and tells the next turn what came back (`server/src/agent.rs`). The step names what it may do: the records it may change (`portal.module`), the web addresses it may read, and whether it may email colleagues, message people outside and ask a person. Everything else is refused, and told to the AI. It ends with its answer, after its turns are used up, or when it does the same thing three times.
 
-Every turn and every action is a pass of its own with the log saved in between, so a restart does nothing twice. The log is on the run's page, and "Undo" puts back what the agent changed. It cannot look up records: the step gives it what it should know.
+Every turn and every action is a pass of its own with the log saved in between, so a restart does nothing twice. The log is on the run's page, and "Undo" puts back what the agent changed or deleted. The step may also name records it may look at (`reads`, as `crm.leads`): the `read_records` tool reads one record by id, or searches (words and field filters, ten records at a time). The portal answers as the person the run acts for, so the agent sees only what that person sees, and `private` fields stay out. A look changes nothing and is not undone.
 
 ### Trust
 
@@ -78,7 +78,7 @@ A change in a portal of "Ask before changing", and every message an agent writes
 | `GET flow-catalog`, `flow-templates`, `POST flow-drafts` | What the builder offers; templates; a drawing by AI (new, or a change of `drawing`). |
 | `GET flow-dashboard?days=&offset=` | The dashboard; `offset` is the viewer's minutes from UTC. |
 | `GET flow-runs`, `flow-runs/:id` | Runs (`workflow`, `status`, `trigger`, `test`, `page`, `pageSize`); one with its steps. |
-| `POST flow-runs/:id/:action` | `pause`, `resume`, `stop`, `retry`, `rerun`, `undo`, `rate`. |
+| `POST flow-runs/:id/:action` | `pause`, `resume`, `stop`, `retry`, `rerun`, `undo` (`deleteCreated: true` also deletes the records the run created), `rate`. |
 | `GET flow-approvals?status=`, `POST flow-approvals/:id` | Questions, `open` or `closed`; an answer (`choice`, `comment`). |
 | `POST flow-decisions/:id` | A verdict (`right`, `better`, `lesson`). |
 | `GET`, `POST flow-schedules`, `PUT`, `DELETE flow-schedules/:id`, `GET flow-schedules/preview` | Schedules; the next times of a `cron` in a `zone`. |
@@ -90,20 +90,22 @@ Live push: `workflows.run` and `workflows.approval` on the organization's stream
 
 Out:
 
-- `workflows.messages.created`: `channel` (email, sms, whatsapp), `recipient`, `subject`, `body`, `template`, `status: "queued"`. Integrations sends it.
-- `workflows.record-actions.created`: `portal`, `module`, `action` (create, update), `record`, `values`, `person`, `platformAdmin`, `run`. The portal named in it does it with that person's rights.
+- `workflows.runs.updated`: how a run ended (`name`, `status`, `workflow`, `trigger`, `person`, `error`, `steps`, `tokens`, `changes`, `seconds`). When the run is about a phone call it also has `call`: the call's id when a call started the run (`communications.calls.*`), else the `call` of the event that started it or of the run's inputs (an id or the carrier's reference). Communications shows it as a line in that call's timeline.
+- `workflows.messages.created`: `channel` (email, sms, whatsapp, slack), `recipient` (for Slack, the channel), `subject`, `body`, `template`, `status: "queued"`. Integrations sends it. "Tell the team" writes one per colleague by email and one to the Slack channel when it is set to.
+- `workflows.notices.created`: `recipient`, `title`, `text`, `link`. "Tell the team" with **In the app** switched on writes one per colleague; the Employee portal puts it into that person's notices (kind "From workflows", on the bell only).
+- `workflows.record-actions.created`: `portal`, `module`, `action` (create, update, delete, restore, get, find), `record`, `search`, `values`, `person`, `platformAdmin`, `run`. The portal named in it does it with that person's rights. `get` and `find` only read and are for the AI agent.
 
 In:
 
 - `integrations.deliveries.created`, `.updated` with `source: "workflows.messages:<id>"`: how the sending went. The step goes on.
-- `<portal>.record-action-results.created` with `source: "workflows.record-actions:<id>"`: `status`, `record`, `before`, `after`, `error`. Only the portal that was asked is believed. `before` is kept, so a run can be undone; a record it created stays.
+- `<portal>.record-action-results.created` with `source: "workflows.record-actions:<id>"`: `status`, `record`, `before`, `after`, `error`. Only the portal that was asked is believed. `before` is kept, so a run can be undone: changes are put back, deleted records restored, and with "delete what it created" the records it made are deleted (into the portal's bin).
 - `*.*.created`, `.updated`, `.deleted`, `.restored` of every portal: start the live workflows that wait for them, when their rules fit. The same event never starts a workflow twice.
 
 ## MCP tools
 
 - Read: `workflow_figures`, `list_workflows`, `get_workflow`, `workflow_building_blocks`, `list_workflow_templates`, `draw_workflow`, `list_workflow_versions`, `list_workflow_runs`, `get_workflow_run`, `list_workflow_approvals`, `list_workflow_schedules`, `list_workflow_ideas`, `workflow_settings`.
 - Write: `create_workflow`, `save_workflow_drawing`, `restore_workflow_version`, `rate_workflow_run`, `review_ai_decision`, `save_workflow_schedule`, `suggest_workflow_ideas`, `apply_workflow_idea`, `dismiss_workflow_idea` and the ones below.
-- Write, asked again first: `pause_workflow`, `delete_workflow`, `run_workflow`, `control_workflow_run`, `answer_workflow_approval`, `delete_workflow_schedule`, `pause_all_workflows`.
+- Write, asked again first: `pause_workflow`, `delete_workflow`, `run_workflow`, `control_workflow_run` (also `undo`), `answer_workflow_approval`, `delete_workflow_schedule`, `pause_all_workflows`.
 
 No tool makes a workflow live or trusts a step: that is for a person, in the portal.
 

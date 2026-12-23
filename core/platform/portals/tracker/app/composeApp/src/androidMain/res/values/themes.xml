@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- The system splash (Android 12+, and the compat library before): the theme's page and the still cloud, then
+         the app's own animated splash takes over on the same background, so there is no flash. -->
+    <style name="Theme.DashApp.Starting" parent="Theme.SplashScreen">
+        <item name="windowSplashScreenBackground">@color/page</item>
+        <item name="windowSplashScreenAnimatedIcon">@drawable/ic_pixel_cloud</item>
+        <item name="postSplashScreenTheme">@style/Theme.DashApp</item>
+    </style>
+
+    <style name="Theme.DashApp" parent="@android:style/Theme.Material.Light.NoActionBar">
+        <item name="android:windowBackground">@color/page</item>
+    </style>
+</resources>

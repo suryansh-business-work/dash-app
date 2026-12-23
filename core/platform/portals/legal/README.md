@@ -21,11 +21,12 @@ Documents and their versions, contracts and their obligations, templates, signat
 | grievance-officer | The one grievance officer the organization publishes. |
 | appeals | Appeals (`APL-000001`) against an action taken on an account; accepted or denied once. |
 | reports | Reported content (`RPT-000001`): what it said then, whose it is, who reported it and why, the verdict and the history (private). The reasons and the kinds of content are option lists the organization changes. |
+| content-checks | Listing texts the automatic check warned about (what was found, who asked, whether the AI looked too). Written by the check only; a clear text is not kept. |
 | blocked-accounts | Which account of the organization's app blocked which other, since when, and when it stopped. Written by the app with a key. |
 | obligations | What a contract makes somebody do, by when and how often, with who is reminded and how many days before. |
 | compliance | Compliance tasks by regulation and due date, with the same reminders. |
 
-Pages: Documents, Contracts, Templates, Signature requests, Requests to legal, Policies, Consents, Acceptance log, Grievances, Grievance officer, Appeals, By type, Reported content and Legal settings (with the keys of the apps) are custom pages (`web/src/`). Document history, policy history, emails sent, blocked accounts, obligations and compliance use the generic module pages. `?open=<id>` in the address of Documents, Contracts, Templates, Policies, Requests and Reported content opens that record.
+Pages: Documents, Contracts, Templates, Signature requests, Requests to legal, Policies, Consents, Acceptance log, Grievances, Grievance officer, Appeals, By type, Reported content, Content checks and Legal settings (with the keys of the apps) are custom pages (`web/src/`). Document history, policy history, emails sent, blocked accounts, obligations and compliance use the generic module pages. `?open=<id>` in the address of Documents, Contracts, Templates, Policies, Requests and Reported content opens that record.
 
 ## Extension API (`server/`, under `/api/o/{org}/legal`)
 
@@ -62,6 +63,7 @@ Pages: Documents, Contracts, Templates, Signature requests, Requests to legal, P
 | `POST grievances` | Log a grievance (phone optional only when it came by email) |
 | `POST grievances/{id}/status` | Owners and admins: change the status; closing stamps when and by whom |
 | `POST appeals` | Log an appeal (a points deduction must be negative) |
+| `POST content-check` `{ text, subject }` | Any member: the same check as the apps ask, for a text pasted on the Content checks page. |
 | `POST appeals/{id}/decide` | Owners and admins: accept or deny, once; a denial needs a note |
 | `POST reports` | Report content that reached the team. The same person and the same open content give the report that is there already. |
 | `GET reports/{id}/detail` | The report, its history, the other reports about the same content, and how much of its owner's content is taken down |
@@ -103,6 +105,7 @@ Numbers are never reused: the next one counts from the highest ever handed out, 
 | `GET reports/reasons` | The reasons and the kinds of content to offer |
 | `POST reports` | Report content: `contentKind`, `contentId` or `contentUrl`, `contentText`, `contentImage`, `owner…`, `reporter…`, `reason`, `details`; answers `{ reference }` |
 | `GET reports/verdicts?after=` | What was decided since `after` (the `next` of the last answer), at most once a verdict and content |
+| `POST content/check` `{ text, subject }` | Check the text of a listing before it is published (a key that opens `reports`). Answers `{ ok, decision, flags: [{ kind, found, message }], ai: { state } }`: `kind` is `phone`, `email`, `link`, `payment` (a way to pay outside the platform), `word` or `ai`. It is a warning, not a ban: the app shows it to the person who writes the listing. A text with findings is kept in Content checks. |
 | `POST blocks` `{ action, blockerId, blockedId, … }` | Write down that one account blocked or unblocked another |
 
 ## Emails and reminders
@@ -143,17 +146,19 @@ When the Tech portal finishes deleting somebody's account (`tech.deletion-reques
 
 ## MCP tools
 
-Reading the modules works through the generic tools. Besides them: `create_document`, `edit_document`, `copy_document`, `create_contract`, `edit_contract`, `archive_contract`, `delete_legal_record`, `template_variables`, `save_template`, `use_template`, `create_policy`, `edit_policy`, `tell_policy_change`, `signing_status`, `ask_signatures`, `remind_signer`, `cancel_signature_request`, `stop_signing`, `send_signed_copy`, `record_acceptance`, `log_grievance`, `set_grievance_status`, `log_appeal`, `decide_appeal`, `log_legal_request`, `update_legal_request`, `content_report`, `report_content`, `review_content_report`, `decide_content_report`, `write_about_content_report`, `count_legal_types`, `legal_api_keys`, `revoke_legal_api_key`, `legal_settings` and `save_legal_settings`. Whatever emails somebody, deletes, or decides asks for a confirmation first. Nobody can sign through MCP, and keys are made only on the settings page, so that no chat ever holds one.
+Reading the modules works through the generic tools. Besides them: `create_document`, `edit_document`, `copy_document`, `create_contract`, `edit_contract`, `archive_contract`, `delete_legal_record`, `template_variables`, `save_template`, `use_template`, `create_policy`, `edit_policy`, `tell_policy_change`, `signing_status`, `ask_signatures`, `remind_signer`, `cancel_signature_request`, `stop_signing`, `send_signed_copy`, `record_acceptance`, `log_grievance`, `set_grievance_status`, `log_appeal`, `decide_appeal`, `log_legal_request`, `update_legal_request`, `check_listing_text`, `content_report`, `report_content`, `review_content_report`, `decide_content_report`, `write_about_content_report`, `count_legal_types`, `legal_api_keys`, `revoke_legal_api_key`, `legal_settings` and `save_legal_settings`. Whatever emails somebody, deletes, or decides asks for a confirmation first. Nobody can sign through MCP, and keys are made only on the settings page, so that no chat ever holds one.
 
 ## Known gaps
 
 - The PDF (the engine's writer, `portal_engine::pdf`) writes Latin letters only; for other scripts use Print.
 - Emails link to papers instead of attaching them.
 - A wording holds at most 100,000 characters, tags included; put a longer one in an attached file.
-- Accepting an appeal does not undo the penalty in the portal it came from.
+- Accepting an appeal tells the other portals by the event of the appeal (`legal.appeals.updated`: `status`, `appealNo`, `account`, `accountType`, `action`, `points`, `subject`, `decidedBy`); the Admin portal lifts a points deduction its own health list quotes by its number. Other actions (a suspension, a removal) are held by no portal that listens yet.
+- The check of listing text finds what is written: it does not read pictures, and a number hidden in a riddle is for the AI second look, which the organization switches on in Legal settings. Apps must ask before they publish; portals do not ask on their own yet.
 
 ## Tests
 
+- `server/src/content_check.rs` (the rules: phones, addresses, links, ways to pay, words) and `tests/check.rs` (apps with a key, the team, the organization's own words and sites, the AI second look, MCP, and the event of a decided appeal).
 - `server/src/rules.rs`: unit tests for every rule (numbers, fingerprints, slugs, signatures, policy history, acceptances, grievances, appeals).
 - `server/src/tests.rs`, `tests/flows.rs` (signing, templates, requests, reminders, MCP), `tests/from_hr.rs` and `tests/from_employee.rs` (what those portals ask and tell), `tests/content.rs` (reports, keys, the API for apps, blocks, types) and `tests/public.rs` (pages without sign-in): the routes end to end against MongoDB (`TEST_MONGODB_URI`).
 - `web/src/*.test.tsx`: every custom page (`npx vitest run --root portals/legal/web` from `core/platform`).

@@ -7,7 +7,7 @@ use crate::assistant::help;
 use crate::calls::{self, CallInput, Origin, TEXTS, in_days, moment, text_id, write_call};
 use crate::desk::{limit_settings, obj, settings_values};
 use crate::util::{flag, iso, now_ms, num, num_or0, text, text_or};
-use crate::{prices, runs};
+use crate::{inbound, prices, runs};
 use mongodb::IndexModel;
 use mongodb::bson::{Bson, Document, doc};
 use portal_engine::error::{ApiError, ApiResult};
@@ -37,11 +37,13 @@ pub fn bindings() -> Vec<String> {
         "*.mcp-calls.created",
         "*.definition.snapshot",
         runs::MAIL_IN,
+        runs::book::ANSWER,
         SNAPSHOT,
     ]
     .map(str::to_owned)
     .to_vec();
     all.extend(prices::bindings());
+    all.extend(inbound::bindings().map(str::to_owned));
     all
 }
 
@@ -62,6 +64,13 @@ pub async fn on_event(records: &Records, ev: &Envelope) -> Result<(), String> {
     let done = match ev.kind.as_str() {
         SNAPSHOT if ev.source == "integrations" => tell_rules(records).await,
         runs::MAIL_IN => runs::mail_in(records, ev, &values).await,
+        runs::book::ANSWER => runs::book::answered(records, ev).await,
+        inbound::MESSAGE_IN => inbound::message_in(records, ev, &values).await,
+        kind if kind.starts_with("integrations.templates.")
+            || kind.starts_with("integrations.numbers.") =>
+        {
+            inbound::keep(records, ev, &values).await
+        }
         "integrations.ai-models.created" | "integrations.ai-models.updated" => {
             prices::told(records, ev, &values).await
         }

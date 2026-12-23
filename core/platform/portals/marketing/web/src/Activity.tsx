@@ -9,6 +9,7 @@ import TextField from '@mui/material/TextField';
 import Typography from '@mui/material/Typography';
 import { useState } from 'react';
 import { runsPath, type Runs } from './api.ts';
+import { RunDrawer } from './RunDrawer.tsx';
 import { Empty, Loading, Problem, Status } from './common.tsx';
 
 const WORKFLOWS: Record<string, string> = {
@@ -21,6 +22,7 @@ export function Activity({ title }: Readonly<{ title: string }>) {
   const [page, setPage] = useState(1);
   const runs = useApi<Runs>(runsPath(org.slug, status, page));
   const [open, setOpen] = useState<string | null>(null);
+  const [seen, setSeen] = useState<string | null>(null);
 
   const r = runs.data;
   const pages = r ? Math.max(1, Math.ceil(r.total / r.pageSize)) : 1;
@@ -30,9 +32,11 @@ export function Activity({ title }: Readonly<{ title: string }>) {
       <Stack direction="row" spacing={1} sx={{ alignItems: 'center' }}>
         <TextField select label="Status" value={status} onChange={(e) => { setStatus(e.target.value); setPage(1); }} size="small" sx={{ width: 200 }}>
           <MenuItem value="">Any</MenuItem>
+          <MenuItem value="running">Running</MenuItem>
           <MenuItem value="completed">Completed</MenuItem>
           <MenuItem value="partial">Partly done</MenuItem>
           <MenuItem value="failed">Failed</MenuItem>
+          <MenuItem value="cancelled">Stopped</MenuItem>
         </TextField>
         {r && r.failedThisWeek > 0 && <Typography variant="body2" color="error">{r.failedThisWeek} failed this week</Typography>}
       </Stack>
@@ -45,6 +49,7 @@ export function Activity({ title }: Readonly<{ title: string }>) {
             <Status value={run.status} />
             <Typography variant="body2" sx={{ fontWeight: 600, flex: 1 }}>{run.name}</Typography>
             <Typography variant="caption" color="text.secondary">{WORKFLOWS[run.workflow] ?? run.workflow} · {run.trigger === 'schedule' ? 'On schedule' : 'By hand'} · {formatDateTime(run.startedAt)} · {run.seconds}s</Typography>
+            <Button size="small" onClick={() => setSeen(run.id)} aria-label={`Details of ${run.name}`}>Details</Button>
             <Button size="small" onClick={() => setOpen(open === run.id ? null : run.id)} aria-expanded={open === run.id}>
               {open === run.id ? 'Hide steps' : `${run.steps.length} step${run.steps.length === 1 ? '' : 's'}`}
             </Button>
@@ -67,6 +72,7 @@ export function Activity({ title }: Readonly<{ title: string }>) {
           <Button disabled={page >= pages} onClick={() => setPage(page + 1)}>Older</Button>
         </Stack>
       )}
+      {seen && <RunDrawer id={seen} onClose={() => setSeen(null)} onChanged={runs.reload} />}
     </Stack>
   );
 }

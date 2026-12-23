@@ -9,7 +9,7 @@ use axum::http::{HeaderMap, StatusCode};
 use axum::routing::{get, post};
 use axum::{Json, Router};
 use mongodb::bson::{Bson, doc};
-use portal_engine::error::ApiResult;
+use portal_engine::error::{ApiError, ApiResult};
 use portal_engine::events::Envelope;
 use portal_engine::http::AppState;
 use portal_engine::records::{RecordView, Records};
@@ -43,6 +43,80 @@ pub async fn survey(records: &Records, ev: &Envelope) -> ApiResult<()> {
         SYSTEM,
     )
     .await
+}
+
+/// Admin tells that an application became a partner.
+pub const PARTNER: &str = "admin.partner-joined.created";
+/// What the other alerts hear: every booking, what was decided after a meeting, a new application, a new partner.
+/// Admin tells that an application was sent.
+pub const APPLICATION: &str = "admin.partner-applications.created";
+pub const NEWS: [&str; 4] = [
+    "bookings.bookings.*",
+    "bookings.outcomes.*",
+    PARTNER,
+    APPLICATION,
+];
+
+/// Tells the rules of a booking that was made or cancelled, a result written after a meeting, or a new partner.
+/// Other changes of a booking say nothing.
+pub async fn news(records: &Records, ev: &Envelope) -> ApiResult<()> {
+    let v = &ev.data["values"];
+    let said = |k: &str| v[k].as_str().unwrap_or_default().trim();
+    let status = said("status");
+    let cancelled = ev.data["changed"]
+        .as_array()
+        .is_some_and(|a| a.iter().any(|c| c == "status"));
+    let (event, title, detail) = match ev.kind.as_str() {
+        "bookings.bookings.created" => (
+            "booking-made",
+            said("what"),
+            format!(
+                "Booking {} for {}, {} people, at {}.",
+                said("number"),
+                said("name"),
+                v["guests"],
+                said("startsAt")
+            ),
+        ),
+        "bookings.bookings.updated" if cancelled && status == "cancelled" => (
+            "booking-cancelled",
+            said("what"),
+            format!(
+                "Booking {} of {} was cancelled.",
+                said("number"),
+                said("name")
+            ),
+        ),
+        "bookings.outcomes.created" | "bookings.outcomes.updated" => (
+            "booking-result",
+            said("what"),
+            format!(
+                "{} met us: {}. Decided by {}.",
+                said("name"),
+                said("result"),
+                said("decidedBy")
+            ),
+        ),
+        PARTNER => (
+            "partner-joined",
+            said("name"),
+            format!(
+                "Contact: {}. Read it in Admin, under Partner onboarding.",
+                said("contactName")
+            ),
+        ),
+        APPLICATION => (
+            "application-sent",
+            said("name"),
+            format!(
+                "Contact: {}, for {}. Read it in Admin, under Partner onboarding.",
+                said("contactName"),
+                said("kind")
+            ),
+        ),
+        _ => return Ok(()),
+    };
+    routes::alert(records, &ev.org_id, event, title, &detail, ("", ""), SYSTEM).await
 }
 
 /// What is wrong with the place a rule sends to.
@@ -121,8 +195,35 @@ async fn results_route(
     Ok(Json(results(&state.records, &org).await?))
 }
 
+/// The channels of the Slack workspace, for choosing where a rule goes. The workspace is for owners and admins to read.
+pub async fn slack_channels(
+    records: &Records,
+    org: &str,
+    manager: bool,
+    by: &str,
+) -> ApiResult<Value> {
+    if !manager {
+        return Err(ApiError::forbidden(
+            "Only owners and admins can read the Slack workspace.",
+        ));
+    }
+    crate::slack::channels(records, org, by).await
+}
+
+async fn channels_route(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Path(org): Path<String>,
+) -> ApiResult<Json<Value>> {
+    let (email, manager) = person(&state, &headers, &org).await?;
+    Ok(Json(
+        slack_channels(&state.records, &org, manager, &email).await?,
+    ))
+}
+
 pub fn router() -> Router<AppState> {
     Router::new()
+        .route("/o/{org}/support/alert-rules/channels", get(channels_route))
         .route("/o/{org}/support/alert-rules/results", get(results_route))
         .route("/o/{org}/support/alert-rules/{id}/test", post(test_route))
 }

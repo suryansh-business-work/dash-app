@@ -4,6 +4,7 @@ import { useState } from 'react';
 import { downloadJson, exportConnections, importConnections, previewImport, type ImportPreview, type ImportResult, type ImportSkipped } from './api.ts';
 import { FileButton } from './FileButton.tsx';
 import { exportSchema, importSchema } from './schemas.ts';
+import { CodeField, isStepUp } from './StepUpCode.tsx';
 import { StayDialog } from './StayDialog.tsx';
 import type { Connection } from './types.ts';
 
@@ -15,12 +16,18 @@ const fileName = (org: string, only?: Connection) => {
 
 /** Downloads one connection, or all of them, as a file to upload into another organization or keep as a backup. */
 export function ExportDialog({ org, only, count, onClose }: Readonly<{ org: string; only?: Connection; count: number; onClose: () => void }>) {
+  const [asking, setAsking] = useState(false);
   const form = useSchemaForm(exportSchema, {
-    defaultValues: { withSecrets: false, passphrase: '', again: '' },
-    onSubmit: async ({ withSecrets, passphrase }) => {
-      const file = await exportConnections(org, only ? [only.id] : [], withSecrets ? passphrase : '');
-      downloadJson(fileName(org, only), file);
-      onClose();
+    defaultValues: { withSecrets: false, passphrase: '', again: '', code: '' },
+    onSubmit: async ({ withSecrets, passphrase, code }) => {
+      try {
+        const file = await exportConnections(org, only ? [only.id] : [], withSecrets ? passphrase : '', code);
+        downloadJson(fileName(org, only), file);
+        onClose();
+      } catch (err) {
+        if (isStepUp(err)) setAsking(true);
+        throw err;
+      }
     },
   });
   return (
@@ -35,6 +42,7 @@ export function ExportDialog({ org, only, count, onClose }: Readonly<{ org: stri
           <FormPassword name="again" label="Passphrase again" required />
         </>
       ) : <Alert severity="info">Without keys, each uploaded connection asks for them again before it can send.</Alert>}
+      {asking && <CodeField org={org} />}
     </FormDialog>
   );
 }
@@ -98,10 +106,16 @@ export function ImportDialog({ org, onClose, onDone }: Readonly<{ org: string; o
   const [reading, setReading] = useState(false);
   const [result, setResult] = useState<ImportResult | null>(null);
   const [plan, setPlan] = useState<ImportPreview | null>(null);
+  const [asking, setAsking] = useState(false);
   const form = useSchemaForm(importSchema, {
-    defaultValues: { file: null as { name: string; data: unknown } | null, passphrase: '' },
-    onSubmit: async ({ file, passphrase }) => {
-      setResult(await importConnections(org, file.data, passphrase));
+    defaultValues: { file: null as { name: string; data: unknown } | null, passphrase: '', code: '' },
+    onSubmit: async ({ file, passphrase, code }) => {
+      try {
+        setResult(await importConnections(org, file.data, passphrase, code));
+      } catch (err) {
+        if (isStepUp(err)) setAsking(true);
+        throw err;
+      }
       setPlan(null);
       onDone();
     },
@@ -140,6 +154,7 @@ export function ImportDialog({ org, onClose, onDone }: Readonly<{ org: string; o
       <FileButton name="file" label="Integrations file" accept="application/json,.json" onPick={(file) => void pick(file)} />
       {plan && <Preview plan={plan} />}
       <FormPassword name="passphrase" label="Passphrase" autoComplete="off" hint="The one used to download it, if the file has keys." />
+      {asking && <CodeField org={org} />}
     </StayDialog>
   );
 }

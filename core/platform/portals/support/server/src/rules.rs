@@ -157,7 +157,7 @@ pub struct LearningRules {
     pub insights: bool,
 }
 
-pub const HELP_EXTRAS: [&str; 3] = ["chat", "tickets", "sos"];
+pub const HELP_EXTRAS: [&str; 4] = ["chat", "tickets", "sos", "learnings"];
 const WELCOME: &str = "Hi! How can we help?";
 pub const VIDEO_FORMATS: [&str; 4] = ["mp4", "mov", "webm", "m4v"];
 pub const MAX_VIDEO_MB: i64 = 300;
@@ -1021,10 +1021,14 @@ pub struct LearningInput {
     pub topic: String,
     pub language: Option<String>,
     pub video_url: String,
+    /// A video sent from a device (`video.rs`): it takes the place of the link.
+    pub video_file: Option<String>,
     pub thumbnail: Option<Value>,
     pub duration_sec: Option<f64>,
     pub status: Option<String>,
     pub sort_order: Option<f64>,
+    /// The same recording in other languages (`versions.rs`).
+    pub audio_versions: Vec<crate::versions::AudioVersion>,
 }
 
 /// The file extension of a link's path, lower-cased; empty when it has none.
@@ -1064,8 +1068,17 @@ pub fn check_learning(
         e.insert("topic".into(), "Pick a topic".into());
     }
     let video = input.video_url.trim();
-    if video.is_empty() {
-        e.insert("videoUrl".into(), "Add the video link".into());
+    let uploaded = input
+        .video_file
+        .as_deref()
+        .is_some_and(|f| !f.trim().is_empty());
+    if uploaded {
+        // The file was judged when it arrived.
+    } else if video.is_empty() {
+        e.insert(
+            "videoUrl".into(),
+            "Add the video link or send a video".into(),
+        );
     } else if !is_https(video) {
         e.insert("videoUrl".into(), "The video must be an https link".into());
     }
@@ -1093,7 +1106,7 @@ pub fn check_learning(
     if rules.description && description.is_empty() {
         e.insert("description".into(), "Add a description".into());
     }
-    if Some(video) == previous_video.map(str::trim) || e.contains_key("videoUrl") {
+    if uploaded || Some(video) == previous_video.map(str::trim) || e.contains_key("videoUrl") {
         return e;
     }
     // Zero is "not read": nothing to check.
@@ -1124,7 +1137,7 @@ pub fn check_learning(
 }
 
 /// Learning activity kinds and the counter each one adds to.
-pub const METRICS: [&str; 9] = [
+pub const METRICS: [&str; 10] = [
     "plays",
     "views",
     "likes",
@@ -1134,6 +1147,7 @@ pub const METRICS: [&str; 9] = [
     "downloads",
     "helpful",
     "notHelpful",
+    "linkClicks",
 ];
 
 pub fn metric_of(kind: &str) -> Option<&'static str> {
@@ -1147,6 +1161,7 @@ pub fn metric_of(kind: &str) -> Option<&'static str> {
         "download" => "downloads",
         "helpful" => "helpful",
         "not-helpful" => "notHelpful",
+        "link" => "linkClicks",
         _ => return None,
     })
 }
@@ -1371,7 +1386,7 @@ pub fn insights(days: &[String], learnings: &[LearningFacts], activity: &[Activi
 
 // ---------- alerts ----------
 
-pub const ALERT_EVENTS: [&str; 9] = [
+pub const ALERT_EVENTS: [&str; 14] = [
     "ticket-created",
     "ticket-reopened",
     "low-rating",
@@ -1381,6 +1396,11 @@ pub const ALERT_EVENTS: [&str; 9] = [
     "problem-reported",
     "sos-raised",
     "survey-answered",
+    "booking-made",
+    "booking-cancelled",
+    "booking-result",
+    "partner-joined",
+    "application-sent",
 ];
 
 /// The subject and text of an alert about `title` (and a line of `detail`).
@@ -1395,6 +1415,11 @@ pub fn alert_message(event: &str, title: &str, detail: &str) -> (String, String)
         "problem-reported" => "Problem reported",
         "sos-raised" => "URGENT: someone needs help",
         "survey-answered" => "Survey answered",
+        "booking-made" => "New booking",
+        "booking-cancelled" => "Booking cancelled",
+        "booking-result" => "Meeting result",
+        "partner-joined" => "New partner",
+        "application-sent" => "New application",
         _ => "Support alert",
     };
     let subject: String = format!("{what}: {title}").chars().take(200).collect();
@@ -1859,7 +1884,7 @@ mod tests {
         let e = check_learning(&LearningInput::default(), &rules, None);
         assert_eq!(e["title"], "Give the learning a title");
         assert_eq!(e["topic"], "Pick a topic");
-        assert_eq!(e["videoUrl"], "Add the video link");
+        assert_eq!(e["videoUrl"], "Add the video link or send a video");
         let http = LearningInput {
             video_url: "http://x.com/a.mp4".into(),
             ..ok.clone()

@@ -334,9 +334,26 @@ pub async fn store(
         metadata.insert("width", i64::from(width));
         metadata.insert("height", i64::from(height));
     }
-    let mut up = bucket(db)
+    write_stream(&bucket(db), name, &id, metadata, bytes).await?;
+    Ok(FileMeta {
+        id,
+        name: name.to_owned(),
+        mime: mime.to_owned(),
+        size: bytes.len() as u64,
+    })
+}
+
+/// Writes `bytes` into `bucket` as `name` under `id`; a write that fails leaves nothing behind.
+pub(crate) async fn write_stream(
+    bucket: &GridFsBucket,
+    name: &str,
+    id: &str,
+    metadata: Document,
+    bytes: &[u8],
+) -> Result<(), mongodb::error::Error> {
+    let mut up = bucket
         .open_upload_stream(name)
-        .id(Bson::String(id.clone()))
+        .id(Bson::String(id.to_owned()))
         .metadata(metadata)
         .await?;
     let written = async {
@@ -348,12 +365,7 @@ pub async fn store(
         let _ = up.abort().await;
         return Err(mongodb::error::Error::custom(e.to_string()));
     }
-    Ok(FileMeta {
-        id,
-        name: name.to_owned(),
-        mime: mime.to_owned(),
-        size: bytes.len() as u64,
-    })
+    Ok(())
 }
 
 /// Removes the files uploaded before `cutoff` that no record (deleted ones included) of any `file` field uses.

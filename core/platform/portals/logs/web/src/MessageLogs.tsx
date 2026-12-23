@@ -1,6 +1,7 @@
 /**
  * Message logs and payment logs: what was sent on each channel (email, SMS, OTP, WhatsApp) and every payment attempt,
- * filled by the Integrations and Finance portals' events. Payments found are added up above their table.
+ * filled by the Integrations and Finance portals' events. Payments found are added up above their table, and the
+ * totals go on the first lines of the PDF of the list.
  */
 import { displayValue, formatMoney, SectionHeader, Stat, usePortal } from '@dashapp/platform-ui';
 import Box from '@mui/material/Box';
@@ -12,6 +13,7 @@ import { LogsTable } from './LogsTable.tsx';
 const MESSAGE_TABS = { field: 'channel', all: 'All channels' };
 const MESSAGE_COLUMNS = ['summary', 'channel', 'status', 'recipient', 'provider', 'cost', 'sentAt'];
 const PAYMENT_TABS = { field: 'status', all: 'All' };
+const PAYMENT_EXPORTS = ['csv', 'xlsx', 'pdf'] as const;
 const PAYMENT_COLUMNS = ['summary', 'status', 'amount', 'method', 'gateway', 'reference', 'occurredAt'];
 
 export function MessageLogs({ title }: Readonly<{ title: string }>) {
@@ -33,6 +35,11 @@ export function PaymentLogs({ title }: Readonly<{ title: string }>) {
   const status = module.fields.find((f) => f.key === 'status')!;
   const [totals, setTotals] = useState<PaymentTotal[]>([]);
   const sum = (of: 'fee' | 'refunded') => totals.reduce((all, t) => all + t[of], 0);
+  const lines = [
+    ...totals.map((t) => `${displayValue(status, t.status)}: ${formatMoney(t.amount)} (${times(t.count)})`),
+    ...(sum('fee') > 0 ? [`Gateway fees: ${formatMoney(sum('fee'))}`] : []),
+    ...(sum('refunded') > 0 ? [`Given back: ${formatMoney(sum('refunded'))}`] : []),
+  ];
   return (
     <Stack spacing={2}>
       <SectionHeader title={title} description={module.description} />
@@ -45,7 +52,8 @@ export function PaymentLogs({ title }: Readonly<{ title: string }>) {
       )}
       <LogsTable
         module={module} tabs={PAYMENT_TABS} columns={PAYMENT_COLUMNS} onFound={(found) => setTotals(found.totals!)}
-        empty="No payments logged yet. Paid invoices from the Finance portal appear here."
+        exportFormats={PAYMENT_EXPORTS} exportNotes={lines}
+        empty="No payments logged yet. Every payment of the Finance portal appears here, paid or not."
       />
     </Stack>
   );

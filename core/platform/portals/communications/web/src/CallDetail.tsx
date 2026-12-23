@@ -84,7 +84,7 @@ export function CallDetail({ record }: Readonly<{ record: PortalRecord }>) {
           {events.data?.items.map((e) => (
             <Box component="li" key={e.id}>
               <Typography variant="body2" color={e.values.level === 'error' ? 'error' : undefined}>{str(e.values.message)}</Typography>
-              <Typography variant="caption" color="text.secondary">{formatDateTime(e.createdAt)}{typeof e.values.totalMs === 'number' && ` · answered in ${ms(e.values.totalMs)}`}</Typography>
+              <Typography variant="caption" color="text.secondary">{formatDateTime(e.createdAt)}{e.values.kind === 'workflow' && ' · Workflow step'}{typeof e.values.totalMs === 'number' && ` · answered in ${ms(e.values.totalMs)}`}</Typography>
             </Box>
           ))}
         </Stack>

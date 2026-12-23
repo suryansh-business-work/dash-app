@@ -208,7 +208,7 @@ fn hash(parts: &[&str]) -> String {
     hex::encode(h.finalize())[..40].to_owned()
 }
 
-async fn enter(s: &AppState, headers: &HeaderMap) -> ApiResult<Caller> {
+pub async fn enter(s: &AppState, headers: &HeaderMap) -> ApiResult<Caller> {
     s.limiter
         .check("ci", client_ip(headers).as_deref(), "", PER_ADDRESS)?;
     let caller = tokens::authorize(&s.records, headers).await?;

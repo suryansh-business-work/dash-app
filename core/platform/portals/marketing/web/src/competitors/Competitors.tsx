@@ -18,6 +18,7 @@ import { boardPath, PART_NAMES, PARTS, type Board, type Competitor } from './api
 import { CompetitorPage } from './CompetitorPage.tsx';
 import { CompetitorDialog } from './dialogs.tsx';
 import { Found } from './Found.tsx';
+import { LookupDialog } from './Lookup.tsx';
 import { Settings } from './Settings.tsx';
 import { Suggestions } from './Suggestions.tsx';
 
@@ -37,6 +38,7 @@ export function Competitors({ title }: Readonly<{ title: string }>) {
   const board = useApi<Board>(boardPath(org.slug));
   const [open, setOpen] = useParam('competitor');
   const [adding, setAdding] = useState<'own' | 'other' | null>(null);
+  const [looking, setLooking] = useState(false);
 
   const { data, reload } = board;
   if (open) {
@@ -65,10 +67,16 @@ export function Competitors({ title }: Readonly<{ title: string }>) {
       <SectionHeader
         title={title}
         description="Who you compete with, how you do next to them, and what to do about it. Figures come from your connected searches and from what you write down."
-        actions={manager && <Button variant="contained" onClick={() => setAdding('other')}>Add a competitor</Button>}
+        actions={manager && (
+          <Stack direction="row" sx={{ gap: 1, flexWrap: 'wrap' }}>
+            <Button variant="outlined" color="inherit" onClick={() => setLooking(true)}>Look up a public profile</Button>
+            <Button variant="contained" onClick={() => setAdding('other')}>Add a competitor</Button>
+          </Stack>
+        )}
       />
       {!data && (board.error ? <Problem error={board.error} retry={reload} /> : <Loading />)}
       {data && <UrlTabs label="Competitor pages" items={tabs} />}
+      {looking && <LookupDialog onClose={() => setLooking(false)} />}
       {adding && (
         <CompetitorDialog
           competitor={null}

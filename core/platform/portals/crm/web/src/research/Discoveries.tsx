@@ -27,29 +27,14 @@ const JOB_STATUS: Record<string, { label: string; tone: Tone }> = {
   failed: { label: 'Failed', tone: 'bad' },
   cancelled: { label: 'Cancelled', tone: 'neutral' },
 };
-const SOURCE_NAMES: Record<string, string> = { maps: 'Maps search', social: 'Social profiles' };
+export const SOURCE_NAMES: Record<string, string> = { maps: 'Maps search', social: 'Social profiles' };
 
-export function DiscoveryDialog({ org, data, onClose, onStarted }: Readonly<{ org: string; data: DiscoveryList; onClose: () => void; onStarted: (job: Job) => void }>) {
+/** The fields of a discovery, for starting one and for repeating one. */
+export function DiscoveryFields({ data, leadType }: Readonly<{ data: DiscoveryList; leadType: string }>) {
   const types = useOfferedLeadTypes();
-  const form = useSchemaForm(discoverySchema, {
-    defaultValues: { leadType: types[0]?.value ?? '', city: '', area: '', category: '', keywords: '', targetCount: '20', minScore: '', sources: [] as string[], aiEvidence: true },
-    onSubmit: async (body) => {
-      const r = await startDiscovery(org, body).catch((e: unknown) => {
-        throw new Error(discoveryError(e));
-      });
-      onStarted(r.job);
-    },
-  });
-  const defaults = data.defaults[form.watch('leadType')] ?? [];
+  const defaults = data.defaults[leadType] ?? [];
   return (
-    <FormDialog
-      title="Discover leads"
-      description="Searches maps and social profiles for this kind of lead and queues what it finds for review."
-      submitLabel="Start discovery"
-      busyLabel="Starting…"
-      form={form}
-      onClose={onClose}
-    >
+    <>
       <FormSelect name="leadType" label="Lead type" options={types} />
       <FormAutocomplete name="city" label="City" required freeSolo options={data.cities.map((c) => ({ value: c, label: c }))} hint="Cities already in your leads are suggested" />
       <FormText name="area" label="Area or locality" />
@@ -64,6 +49,34 @@ export function DiscoveryDialog({ org, data, onClose, onStarted }: Readonly<{ or
         hint={`None ticked: this lead type's default (${defaults.map((d) => SOURCE_NAMES[d] ?? d).join(' and ') || 'social profiles'}).`}
       />
       <FormSwitch name="aiEvidence" label="Read evidence with AI (quotes kept only when they are on the page)" />
+    </>
+  );
+}
+
+/** What a new discovery starts from. */
+export const discoveryDefaults = (leadType: string) => ({ leadType, city: '', area: '', category: '', keywords: '', targetCount: '20', minScore: '', sources: [] as string[], aiEvidence: true });
+
+export function DiscoveryDialog({ org, data, onClose, onStarted }: Readonly<{ org: string; data: DiscoveryList; onClose: () => void; onStarted: (job: Job) => void }>) {
+  const types = useOfferedLeadTypes();
+  const form = useSchemaForm(discoverySchema, {
+    defaultValues: discoveryDefaults(types[0]?.value ?? ''),
+    onSubmit: async (body) => {
+      const r = await startDiscovery(org, body).catch((e: unknown) => {
+        throw new Error(discoveryError(e));
+      });
+      onStarted(r.job);
+    },
+  });
+  return (
+    <FormDialog
+      title="Discover leads"
+      description="Searches maps and social profiles for this kind of lead and queues what it finds for review."
+      submitLabel="Start discovery"
+      busyLabel="Starting…"
+      form={form}
+      onClose={onClose}
+    >
+      <DiscoveryFields data={data} leadType={form.watch('leadType')} />
     </FormDialog>
   );
 }

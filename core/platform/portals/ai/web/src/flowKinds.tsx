@@ -1,9 +1,11 @@
 /** The steps an automation flow is built from, per channel: their names, exits, card lines and settings forms. */
 import type { FlowExit, FlowGraph, FlowKind, FlowNode } from '@dashapp/platform-ui';
+import Autocomplete from '@mui/material/Autocomplete';
 import MenuItem from '@mui/material/MenuItem';
 import Stack from '@mui/material/Stack';
 import TextField from '@mui/material/TextField';
 import type { ReactNode } from 'react';
+import type { FlowOptions } from './api.ts';
 
 export type Channel = 'whatsapp' | 'email';
 
@@ -20,6 +22,7 @@ const ALL: Array<FlowKind & { channels: Channel[] }> = [
   { kind: 'delay', label: 'Wait', description: 'Waits a while before the next step.', channels: ['whatsapp', 'email'] },
   { kind: 'set_variable', label: 'Set a variable', description: 'Keeps a value for later steps.', channels: ['whatsapp', 'email'] },
   { kind: 'http_request', label: 'Call a web address', description: 'Calls an https:// address, e.g. to save the contact elsewhere.', channels: ['whatsapp', 'email'] },
+  { kind: 'book_meeting', label: 'Book a meeting', description: 'Offers free times of a Bookings service as a numbered list and books the one the contact picks.', channels: ['whatsapp'] },
   { kind: 'handover', label: 'Hand over to a person', description: 'Ends the automation; a person answers from here.', channels: ['whatsapp'] },
 ];
 
@@ -48,6 +51,7 @@ export function exitsOf(node: FlowNode): FlowExit[] {
     case 'wait_for_reply': return [{ id: 'reply', label: 'Reply' }, { id: 'timeout', label: 'No reply' }];
     case 'ai_classify': return [...lines(c.labels).map((l, i) => ({ id: `label:${i}`, label: l || `Label ${i + 1}` })), { id: 'other', label: 'Other' }];
     case 'keyword_router': return [...lines(c.routes).map((r, i) => ({ id: `route:${i}`, label: r || `Route ${i + 1}` })), { id: 'other', label: 'Other' }];
+    case 'book_meeting': return [{ id: 'booked', label: 'Booked' }, { id: 'none', label: 'Nothing free' }, { id: 'failed', label: 'Not booked' }];
     case 'handover': return [];
     default: return [{ id: 'next', label: 'Next' }];
   }
@@ -69,6 +73,7 @@ export function summaryOf(node: FlowNode): string {
     case 'delay': return [text(c.amount), text(c.unit)].filter(Boolean).join(' ');
     case 'set_variable': return text(c.name);
     case 'http_request': return [text(c.method), text(c.url)].filter(Boolean).join(' ');
+    case 'book_meeting': return text(c.service);
     case 'handover': return 'A person takes over';
     default: return '';
   }
@@ -89,8 +94,11 @@ export function parseGraph(raw: unknown): FlowGraph {
 }
 
 /** The settings form of one step. */
-export function Inspector({ node, trigger, update }: Readonly<{ node: FlowNode; trigger: string; update: (config: Record<string, unknown>) => void }>): ReactNode {
+const NO_OPTIONS: FlowOptions = { templates: [], numbers: [], mailboxes: [], prompts: [] };
+
+export function Inspector({ node, trigger, options, update }: Readonly<{ node: FlowNode; trigger: string; options: FlowOptions | null; update: (config: Record<string, unknown>) => void }>): ReactNode {
   const c = node.config ?? {};
+  const known = options ?? NO_OPTIONS;
   const field = (key: string, label: string, opts: { rows?: number; help?: string; select?: Array<[string, string]> } = {}) => (
     <TextField
       key={key}
@@ -106,24 +114,54 @@ export function Inspector({ node, trigger, update }: Readonly<{ node: FlowNode; 
       {opts.select?.map(([v, l]) => <MenuItem key={v} value={v}>{l}</MenuItem>)}
     </TextField>
   );
+  /** A text that may be typed or taken from what is connected. */
+  const suggest = (key: string, label: string, choices: string[], help: string) => (
+    <Autocomplete
+      key={key}
+      freeSolo
+      size="small"
+      options={[...new Set(choices)]}
+      inputValue={text(c[key])}
+      onInputChange={(_, v) => update({ ...c, [key]: v })}
+      renderInput={(params) => <TextField {...params} label={label} helperText={help} />}
+    />
+  );
   const output = field('output', 'Save the result as', { help: 'A variable name: letters, numbers, underscores.' });
+  const library = field('promptId', 'Library prompt', { help: 'Optional: its text comes before your instruction.', select: [['', 'None'], ...known.prompts.map((p): [string, string] => [p.id, p.title])] });
+  const words = field('keywords', 'Only when it says', { help: 'Optional: words separated by commas. Empty means every message.' });
   const fields: Record<string, ReactNode[]> = {
-    trigger: trigger === 'inbound-email' ? [field('mailbox', 'Mailbox', { help: 'The address the flow listens on.' })] : [],
+    trigger: ({
+      'inbound-email': [suggest('mailbox', 'Mailbox', known.mailboxes, 'The address the flow listens on.'), words],
+      'inbound-message': [field('connection', 'WhatsApp number', { help: 'Which number of yours the flow listens on.', select: [['', 'Every number'], ...known.numbers.map((n): [string, string] => [n.id, n.label || n.number])] }), words],
+    } as Record<string, ReactNode[]>)[trigger] ?? [],
     send_text: [field('text', 'Message', { rows: 3, help: 'Use {{ contact.name }}, {{ message }} or your own variables.' })],
-    send_whatsapp: [field('template', 'WhatsApp template')],
+    send_whatsapp: [
+      suggest('template', 'WhatsApp template', known.templates.map((t) => t.name), 'Only a template WhatsApp approved can be sent.'),
+      field('language', 'Template language', { help: 'For example en or en_US.' }),
+      field('params', 'Template values', { rows: 3, help: 'One per line, in the order of the template. {{ contact.name }} works.' }),
+      field('mediaUrl', 'Header picture or file', { help: 'An https:// address, if the template has one.' }),
+    ],
     send_email: [
       field('subject', 'Subject'),
       field('text', 'Text', { rows: 5, help: 'Use {{ contact.name }}, {{ message }} or your own variables.' }),
-      field('template', 'Email template', { help: 'For test runs only: a template cannot be sent from a flow yet, so write a subject and a text.' }),
+      field('template', 'Email template', { help: 'For test runs only: an email template cannot be sent from a flow yet, so write a subject and a text.' }),
     ],
-    ai_compose: [field('instruction', 'Tell the model what to write', { rows: 3 }), output],
-    ai_classify: [field('instruction', 'What to sort by', { rows: 2 }), field('labels', 'Labels', { rows: 3, help: 'One per line, at least two.' }), output],
+    ai_compose: [library, field('instruction', 'Tell the model what to write', { rows: 3 }), output],
+    ai_classify: [library, field('instruction', 'What to sort by', { rows: 2 }), field('labels', 'Labels', { rows: 3, help: 'One per line, at least two.' }), output],
     keyword_router: [field('routes', 'Routes', { rows: 3, help: 'One route per line; its keywords separated by commas.' })],
     condition: [field('variable', 'Variable', { help: 'e.g. message, reply or one you set.' }), field('operator', 'Operator', { select: OPERATORS }), field('value', 'Value')],
     wait_for_reply: [field('timeoutHours', 'Give up after (hours)', { help: '1 to 720.' })],
     delay: [field('amount', 'Wait'), field('unit', 'Unit', { select: [['minutes', 'Minutes'], ['hours', 'Hours'], ['days', 'Days']] })],
     set_variable: [field('name', 'Variable'), field('value', 'Value')],
-    http_request: [field('method', 'Method', { select: [['GET', 'GET'], ['POST', 'POST'], ['PUT', 'PUT'], ['PATCH', 'PATCH'], ['DELETE', 'DELETE']] }), field('url', 'Address', { help: 'https:// only.' }), field('body', 'Body', { rows: 2 }), output],
+    http_request: [field('method', 'Method', { select: [['GET', 'GET'], ['POST', 'POST'], ['PUT', 'PUT'], ['PATCH', 'PATCH'], ['DELETE', 'DELETE']] }), field('url', 'Address', { help: 'https:// only.' }), field('body', 'Body', { rows: 2, help: 'Sent with POST, PUT and PATCH. The answer is kept as {{ name }}, its status as {{ name.status }} and each plain value of a JSON answer as {{ name.key }}.' }), output],
+    book_meeting: [
+      field('service', 'Service', { help: 'As it is called in Bookings; it must be on the booking page.' }),
+      field('days', 'Days ahead', { help: 'Free times of the next 1 to 30 days (7 when empty).' }),
+      field('count', 'Times to offer', { help: '1 to 9 (5 when empty).' }),
+      field('intro', 'Message before the times', { rows: 2, help: 'The numbered times follow it. The contact answers with a number.' }),
+      field('email', 'Email to book with', { help: 'Bookings needs one, e.g. {{ contact.email }} or a variable a reply filled. When empty: {{ contact.email }}.' }),
+      field('timeoutHours', 'Give up after (hours)', { help: '1 to 720 (24 when empty). Then: {{ booking.when }}, {{ booking.id }} or {{ booking.error }}.' }),
+    ],
     handover: [field('note', 'Note for the person', { rows: 2 })],
   };
   const list = fields[node.kind] ?? [];

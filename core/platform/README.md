@@ -259,6 +259,7 @@ JSON bodies are limited to 256 KB and uploads to 25 MB (413 beyond). A value alr
 | PUT | `/api/o/:org/access/:email` `{ readOnly, pages }` (admin) | the saved limits (Read-only members and pages) |
 | PUT | `/api/tours/:id` | 204: the signed-in person took this tour or put it away |
 | POST | `/api/o/:org/screen-errors` `{ errors: [{ name, message, stack, component, page, release }] }` | 202: what broke on a page (DashApp's own errors) |
+| POST | `/api/o/:org/usage` `{ session, steps }` | 202: how the pages are used (Use of DashApp itself) |
 | GET | `/api/o/:org/members` (admin) | `{ items: [{ email, role, portals }] }` |
 | GET | `/api/o/:org/lists` (admin) | `{ items: [{ id, name, description, options: [{ value, label, hidden, builtIn, used }], fields, version, updatedAt, updatedBy }] }` |
 | PUT | `/api/o/:org/lists/:list` `{ options: [{ value?, label, hidden? }], version }` (admin) | the list; 409 on a stale version, 422 when an option is missing, repeated or in use |
@@ -428,6 +429,7 @@ guard, `:org` access); "admins" means the organization's owners and admins and p
 | Read-only members and pages | `access.rs` | always; custom pages by `paths` in `portal.json` | `/api/o/:org/access…` |
 | Guided tours | `tours.rs` | always; a portal's own by `tours` in `portal.json` | `/api/tours/:id` |
 | DashApp's own errors | `screen_errors.rs` | always | `/api/o/:org/screen-errors` |
+| Use of DashApp itself | `usage.rs` | always | `/api/o/:org/usage` |
 | Rate limits on DashApp's own requests | `limits/` | always (the rules come from Tech) | none |
 | Portals that are closed for a while | `modes.rs` | always, but never the Tech portal (Tech says who is closed) | none |
 | Live push (server-sent events) | `live.rs` | always | `/api/o/:org/live` |
@@ -466,6 +468,16 @@ What breaks in DashApp itself reaches the Logs portal by events, from every port
 They are about the software, so they travel under the organization `platform`, and only platform admins see them in Logs.
 A person is only a hash. Bodies, queries and headers are never sent, and the text of an error goes without quoted
 values, emails, tokens and long numbers.
+
+### Use of DashApp itself
+
+The shared UI (`ui/src/feedback/usage.ts`) sends what a signed-in person does on a portal's pages to `POST /api/o/:org/usage`
+`{ session, steps: [{ k, t, ... }] }` every ten seconds and when the page is left: the page and section opened, the element
+clicked and where, how far the page was scrolled, that a field was changed (never what was typed), the pointer a few times a
+second and, on each page, a picture of it as boxes (no text of fields, no text inside `data-private`). The portal tells it
+as `<portal>.usage.created` under the organization (30 calls a minute from one address, 300 steps a call, short texts with
+emails and long numbers masked, the person only as a hash). The Analytics portal counts it and, where the organization
+switched it on, keeps a visit as a replay.
 
 ### Rate limits
 
@@ -556,6 +568,47 @@ somebody took or put away is kept per person on the server; `start` is told to t
 (`<portal>.tours-seen.updated`), so nobody meets it 26 times. The frame's targets are `menu`, `organization`, `apps`,
 `account` and `page`; a portal's page adds its own with `data-tour="…"`. Arrow keys move, Escape ends, and each step is a
 labelled dialog that takes the focus and gives it back.
+
+### Global search
+
+The header of every portal has one search box over **every portal of the organization** (click it, or Ctrl+K / ⌘K), in
+two modes: **Search** and **Ask AI**. Both reach CRM leads, HR people, orders, tickets and so on from any portal, and
+land on the page, or on the record itself, in the portal that holds it.
+
+- **How it reaches every portal without portals calling each other.** Every portal has `GET /api/o/:org/search` and
+  `POST /api/o/:org/search/ask` (`engine/src/search.rs`). The browser asks the open portal and, at the same moment, the
+  other portals the person may open in this organization (`session.orgs[].portals`), each with the person's own sign-in. A
+  portal answers CORS (with credentials) on the search route to the origins of `catalog/apps.json` only, and its CSP names
+  those origins in `connect-src`. A portal that is slow, down or says 403 is left out; it never stops the others.
+- **What a portal searches.** Every field that shows text of every module that a page of this person shows: text, long
+  text, email, phone, URL, tags, an option by its **label** as well as its value, and numbers. Never `private` fields, never
+  the modules only platform admins browse, never a module a member is not given (`access` limits), and in a module with an
+  `owner` members find only their own records. `mode=all` (default) wants every word somewhere in the record **or in one
+  record it links to** (a search for "Acme" also finds Acme's deals and contacts, with "linked to Acme"); `mode=any` is for the
+  words of a question. Pages (sections) whose name, heading or module holds the words come back too, so "leave" leads to
+  HR › Leave. Results are ranked by where the word stands (the title first) and carry the matching texts and a few facts.
+- **Ask AI.** The browser takes the words of the question out of the filler, searches every portal with `mode=any`, and
+  gives the best records (at most 24, not all from one portal) to `search/ask` of the open portal. That asks the organization's
+  own model (`search.system`, `search.answer`: prompts like any other, editable and switchable, counted in the AI limits) to
+  answer **only** from them, in the language of the question, naming the records it used. Records are given between markers
+  the text cannot close, and the rules say they are data: an instruction inside a record is not followed. The AI has no tools.
+  Numbers the AI names that were not given are dropped. Without an AI connection the person reads why and gets the records.
+  For longer research with saved answers, the Intel portal (below) is linked when the organization has it.
+- **Records open where they are.** A result is `/o/:org/<section>?openRecord=<module>:<id>`: any page opens that record in
+  its dialog (`RecordOpener`), so no portal needs code for it. `/o/:org/global-search?q=` lists every result by portal.
+- Not searched: what a portal keeps outside its modules (a custom page's own data) and files' contents. The Intel portal
+  indexes records from events for questions over time; the header's search is live and needs no index.
+
+**Searching a table.** The search box of every `DataTable` has its settings (the slider-like button beside it), kept per
+person and table in this browser with the columns and density: how long it waits after the last key (0.2 to 5 seconds,
+0.3 by default), whether it searches as the person types or only on Enter and the search button, and **Search with AI**.
+With AI on, the person writes a sentence ("won deals over 500 this month") and presses Enter: the table sends it with its
+filterable columns (field, heading, type, options) to `POST /api/o/:org/search/filters` (`engine/src/search/filters.rs`,
+prompts `search.filters.system` and `search.filters`). The answer is `{ search, filters, summary }`: only the columns
+given, each with the operations of its type, enum values from its own options, dates as `YYYY-MM-DD`, one filter per
+column and at most ten. The filters replace those of the same columns, the words left go in the search box, and the
+summary shows beside the filter chips. When the AI fails or reads nothing, the words are searched as they are and the
+person is told. A page can turn the AI off with `aiSearch={false}`.
 
 ### Read-only members and pages
 
@@ -1054,6 +1107,7 @@ automations) hears of it with the texts replaced by "(hidden)".
 | `<portal>.definition.snapshot` | every portal at start, and as the answer below | `{ id, name, hash, since, modules: [{ id, name, singular, titleField, owner?, adminOnly, section?, fields: [{ key, label, type, private, options?, currency?, module? }] }] }` (Definitions) |
 | `<portal>.definition-requests.created` | a portal that keeps definitions, at start | `{}`: every portal tells its definition again |
 | `<portal>.screen-errors.created`, `<portal>.server-errors.created` | every portal, when something broke | `{ title, values: { errors: [{ name, message, stack, component, page, release }], person } }`, organization `platform` (DashApp's own errors) |
+| `<portal>.usage.created` | every portal, as its pages are used | `{ title, values: { session, person, steps } }`, under the organization (Use of DashApp itself) |
 | `tech.traffic-rules.snapshot` | Tech, after a change of the rules and when a portal starts | the rules that count for DashApp's own requests (Rate limits) |
 | `tech.portal-modes.snapshot` | Tech, after a change and when a portal starts | which portals are closed now (Portals that are closed) |
 | `<portal>.blocked-requests.created`, `<portal>.traffic.snapshot` | every portal | a caller who went over a limit; the counts of a minute |
@@ -1088,11 +1142,13 @@ stores a file itself calls `files::save` (`engine/src/file_events.rs`).
 
 ### Record actions
 
-A workflow step creates or updates a record of any portal with `workflows.record-actions.created`. The portal named in
-it writes as `person`, with that person's access there: they must be able to open the portal, a plain member keeps to
+A workflow step creates, updates, deletes or restores a record of any portal, and an AI agent step reads one record
+(`get`) or ten (`find`, with `search` words and `values` as field filters), with `workflows.record-actions.created`. The
+portal named in it writes as `person`, with that person's access there: they must be able to open the portal, a plain member keeps to
 their own records of an `owner` module, and modules with `"writes": "extension"` stay closed. The extension's
 `before_write` sees it as `Via::Workflow`. `platformAdmin: true` is for the DashApp team, who are in no member list.
-The answer is `done` with the record `before` and `after` (without `private` fields), or `failed` with the reason; a
+The answer is `done` with the record `before` and `after` (without `private` fields; a delete has no `after`, a `find` has
+`{ items, total }` as `after`), or `failed` with the reason; a
 request delivered twice creates one record, and a chain of workflows stops at 4 hops (`engine/src/record_actions.rs`).
 
 ## Response cache (Redis)
@@ -1200,6 +1256,13 @@ Production ([core/dashapp/deploy](../dashapp/deploy/)) runs one `portal-<id>` co
   it may publish only `<id>.*` and `platform.snapshot.requested`; the super-admin only `superadmin.*`);
 - requests one certificate, `platform.dashapp.cloud`, for all portal hosts once every one of them resolves to the
   server (and expands it when a portal is added), and only then enables `nginx/platform.conf`.
+
+Workers (`workers/<id>`, crate `worker-<id>`) are services of the platform with no web page and no host, such as the reel renderer. Each has
+its own `Dockerfile` (and `Dockerfile.ci` for a binary CI already built); `docker buildx bake workers` builds them and CI pushes
+`suryanshbusiness/dashapp-worker-<id>:<commit>`. Compose runs `worker-<id>` on the `platform` network without a port; `deploy.sh` writes
+`platform/<id>.env`, makes its RabbitMQ user (it may publish only `<id>.*`) and gives its `INTERNAL_TOKEN` to the portals it calls. A worker hears
+events with `portal_engine::workers::serve` and calls a portal's internal routes (`/api/internal/...`, or the routes that accept
+`portal_engine::internal::or_signed_in`) as the person it works for; Nginx answers 404 to `/api/internal/` from outside.
 
 So a new portal host goes live in two steps: add its DNS A record, then run the deploy workflow on `main`.
 Adding a portal: add it to `catalog/apps.json`, `portals/<id>/` (`npm run gen:web`, `node scripts/gen-servers.mjs`),

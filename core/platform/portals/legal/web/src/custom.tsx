@@ -2,6 +2,7 @@ import type { CustomSections } from '@dashapp/platform-ui';
 import { AcceptanceLog } from './AcceptanceLog.tsx';
 import { Appeals } from './Appeals.tsx';
 import { Contracts } from './Contracts.tsx';
+import { ContentChecks } from './ContentChecks.tsx';
 import { Documents } from './Documents.tsx';
 import { GrievanceOfficer } from './GrievanceOfficer.tsx';
 import { Grievances } from './Grievances.tsx';
@@ -28,5 +29,6 @@ export const custom: CustomSections = {
   appeals: Appeals,
   types: Types,
   reports: Reports,
+  'content-checks': ContentChecks,
   settings: Settings,
 };

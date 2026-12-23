@@ -2,8 +2,8 @@ import { mockApi, record } from '@dashapp/platform-ui/testing';
 import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
-import type { InstallsImport } from './api.ts';
-import { AppDownloads, importLine } from './AppDownloads.tsx';
+import type { InstallLog, InstallLogLine, InstallsImport } from './api.ts';
+import { AppDownloads, importLine, logDays } from './AppDownloads.tsx';
 import { API, board, emptyPage, M, member, show, tile, toast, window2 } from './fixtures.ts';
 
 vi.mock('react-chartjs-2', () => ({ Line: () => null, Bar: () => null, Doughnut: () => null, PolarArea: () => null }));
@@ -11,7 +11,13 @@ vi.mock('react-chartjs-2', () => ({ Line: () => null, Bar: () => null, Doughnut:
 const seen: InstallsImport = { days: 2, first: '2026-11-01', last: '2026-11-02', platforms: ['ios'], installs: 1200, replaced: 1, problems: [], wrong: 0 };
 const FILE = 'day,installs\n2026-11-01,1200';
 const IMPORT = `POST ${API}/installs/import`;
+const line = (over: Partial<InstallLogLine> = {}): InstallLogLine => ({
+  at: '2026-12-05T10:00:00Z', via: 'key', by: 'Shop app', ok: true, source: 'Shop app', sourceId: 'app', days: 1, first: '2026-12-04', last: '2026-12-04', installs: 42, problem: '', ...over,
+});
+const log = (items: InstallLogLine[], total = items.length): InstallLog => ({ total, page: 1, pageSize: 2, items });
+const LOG = `GET ${API}/installs/log`;
 const routes = {
+  [LOG]: log([line()]),
   [`GET ${API}/board/installs`]: { window: window2, board: board([tile('installs-store', 'Downloads', 1200, 600)]) },
   [`GET ${API}/notes`]: { window: window2, notes: [] },
   [`GET ${API}/installs/missing`]: { days: ['2026-12-01', '2026-12-02'] },
@@ -93,6 +99,46 @@ describe('AppDownloads', () => {
     await toast('The file is gone');
     await userEvent.click(dialog.getByRole('button', { name: 'Cancel' }));
     await gone();
+  });
+
+  it('lists how the numbers came in, and why a try was turned away', async () => {
+    const api = mockApi({
+      ...routes,
+      [LOG]: (call: { query: URLSearchParams }) => (call.query.get('page') === '2'
+        ? log([line({ via: 'assistant', by: '', source: '', ok: true, days: 0, first: null, last: null, installs: null })], 3)
+        : log([
+          line({ via: 'file', by: 'a@b.co', first: '2026-12-01', last: '2026-12-07', installs: 1200 }),
+          line({ ok: false, problem: 'Use a day like 2026-12-31.', days: null, first: null, last: null, installs: null }),
+        ], 3)),
+    });
+    show(<AppDownloads title="App downloads" />);
+    const table = within(await screen.findByRole('table', { name: 'How the numbers came in' }));
+    expect(table.getByText('File · a@b.co')).toBeInTheDocument();
+    expect(table.getByText('2026-12-01 to 2026-12-07')).toBeInTheDocument();
+    expect(table.getByText('1,200')).toBeInTheDocument();
+    expect(table.getByText('Taken')).toBeInTheDocument();
+    expect(table.getByText('Turned away: Use a day like 2026-12-31.')).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: 'Go to page 2' }));
+    expect(await screen.findByText('Assistant')).toBeInTheDocument();
+    expect(api.to(LOG).map((c) => c.query.get('page'))).toEqual(['1', '2']);
+  });
+
+  it('says when nothing has come in yet, and keeps the log from members', async () => {
+    mockApi({ ...routes, [LOG]: log([]) });
+    const { unmount } = show(<AppDownloads title="App downloads" />);
+    expect(await screen.findByText('No numbers have come in yet.')).toBeInTheDocument();
+    unmount();
+    const api = mockApi(routes);
+    show(<AppDownloads title="App downloads" />, member);
+    expect(await screen.findByLabelText('Downloads')).toBeInTheDocument();
+    expect(screen.queryByText('How the numbers came in')).not.toBeInTheDocument();
+    expect(api.to(LOG)).toHaveLength(0);
+  });
+
+  it('names the days of a line of the log', () => {
+    expect(logDays({ first: null, last: null })).toBe('—');
+    expect(logDays({ first: '2026-12-01', last: '2026-12-01' })).toBe('2026-12-01');
+    expect(logDays({ first: '2026-12-01', last: '2026-12-03' })).toBe('2026-12-01 to 2026-12-03');
   });
 
   it('says when no day is missing, and shows members only the numbers', async () => {

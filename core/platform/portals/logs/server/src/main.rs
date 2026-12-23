@@ -5,6 +5,9 @@
 
 mod alerts;
 mod blocked;
+#[cfg(test)]
+mod campaign_tests;
+mod campaigns;
 mod cost;
 mod figures;
 mod find;
@@ -17,6 +20,7 @@ mod mask;
 mod mcp;
 mod monitor;
 mod own;
+mod payments;
 mod routes;
 #[cfg(test)]
 mod service_tests;
@@ -74,7 +78,9 @@ impl Extension for Logs {
         Box::pin(async move {
             let done = async {
                 own::on_event(records, ev).await?;
-                blocked::on_event(records, ev).await
+                blocked::on_event(records, ev).await?;
+                campaigns::on_event(records, ev).await?;
+                payments::on_event(records, ev).await
             };
             done.await.map_err(|e| e.message)
         })

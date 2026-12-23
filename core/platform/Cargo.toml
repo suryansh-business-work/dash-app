@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["engine", "sdui/rust", "portals/*/server"]
+members = ["engine", "sdui/rust", "portals/*/server", "workers/*"]
 
 [workspace.package]
 edition = "2024"

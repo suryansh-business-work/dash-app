@@ -9,6 +9,7 @@ import { AskDialog, Facts, Missing, RecordLink, Row, Timeline, useSection, useSh
 import { GIFT_LABELS } from '../labels.ts';
 import { PrintCards, PrintedCards, type Batch } from '../print/PrintedCards.tsx';
 import { Answers, Chip, Off, plain, Tiles, useMethods } from './Answers.tsx';
+import { GiftOrders } from './GiftOrders.tsx';
 
 const DESIGN: FieldSpec = { key: 'design', label: 'Design', type: 'ref', module: 'gift-designs' };
 const EMPTY = { amount: '', quantity: '1', design: '', toName: '', toEmail: '', message: '', fromName: '', sendOn: '', method: '', reference: '' };
@@ -61,7 +62,7 @@ const COLUMNS = plain<GiftCard>([
   { field: 'createdAt', header: 'Made', render: (c) => formatDateTime(c.createdAt) },
 ]);
 
-function CardList({ title, onOpen }: Readonly<{ title: string; onOpen: (id: string) => void }>) {
+function CardList({ title, onOpen, onOrders }: Readonly<{ title: string; onOpen: (id: string) => void; onOrders: () => void }>) {
   const { manager } = useShop();
   const [answer, setAnswer] = useState<GiftCards | null>(null);
   const [giving, setGiving] = useState(false);
@@ -70,9 +71,12 @@ function CardList({ title, onOpen }: Readonly<{ title: string; onOpen: (id: stri
   return (
     <Stack spacing={1.5}>
       <SectionHeader title={title} description="Shoppers buy them on the shop page; the code goes out by email once you record the payment, and becomes store credit."
-        actions={manager && <>
+        actions={<>
+          <Button variant="outlined" color="inherit" onClick={onOrders}>Orders</Button>
+          {manager && <>
           <Button variant="outlined" color="inherit" onClick={() => setPrinting('ask')}>Cards to print</Button>
           <Button variant="contained" color="inherit" onClick={() => setGiving(true)}>Give or sell gift cards</Button>
+          </>}
         </>} />
       {answer && !answer.on && <Off>Shoppers cannot buy gift cards now.</Off>}
       {answer && (
@@ -175,6 +179,7 @@ function CardView({ id }: Readonly<{ id: string }>) {
 export function GiftCardsPage({ title }: Readonly<{ title: string }>) {
   const { parts, go } = useSection('gift-cards');
   const [id, ...more] = parts;
-  if (!id) return <CardList title={title} onOpen={(to) => go(`/${to}`)} />;
+  if (!id) return <CardList title={title} onOpen={(to) => go(`/${to}`)} onOrders={() => go('/orders')} />;
+  if (id === 'orders' && !more.length) return <GiftOrders onBack={() => go('')} />;
   return more.length ? <Missing onBack={() => go('')} /> : <CardView key={id} id={id} />;
 }

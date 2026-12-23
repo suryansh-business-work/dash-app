@@ -12,6 +12,7 @@ import Stack from '@mui/material/Stack';
 import Typography from '@mui/material/Typography';
 import { useMemo, useState } from 'react';
 import { api, saveRules, type ConnectInfo, type Rules, type ToolList } from './api.ts';
+import { Guard } from './Guard.tsx';
 import { PortalTicks } from './parts.tsx';
 import { Prices } from './Prices.tsx';
 import { rowsOf } from './Tools.tsx';
@@ -109,6 +110,7 @@ export function Settings({ title }: Readonly<{ title: string }>) {
       {error && <Problem error={error} retry={() => { loaded.reload(); portals.reload(); }} />}
       {!error && (!saved || !portals.data) && <Loading />}
       {saved && portals.data && <RulesForm key={`${saved.version}-${saved.savedAt}`} saved={saved} portals={portals.data.portals} tools={tools} onSaved={setNewest} />}
+      <Guard />
       <Prices />
     </Stack>
   );

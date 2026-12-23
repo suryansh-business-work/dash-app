@@ -1,6 +1,7 @@
 //! The Legal API end to end against MongoDB (`TEST_MONGODB_URI`): a legal team member and an owner sign in with
 //! cookies; documents, contracts, policies, acceptances, grievances and appeals go through the routes.
 
+mod check;
 mod content;
 mod flows;
 mod from_employee;

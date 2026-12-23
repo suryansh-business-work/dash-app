@@ -40,9 +40,9 @@ export const MSG = {
   payLinesMax: `At most ${L.componentsMax} pay lines`,
   targetOnlyEarning: 'Only an earning can be linked to targets',
   currencyInvalid: 'Use a 3-letter currency code',
-  ifscInvalid: 'Enter a valid IFSC (e.g. HDFC0001234)',
-  panInvalid: 'Enter a valid PAN (e.g. ABCDE1234F)',
-  uanInvalid: 'UAN is 12 digits',
+  ifscInvalid: 'Enter a valid bank code (IFSC, sort code, routing number, SWIFT or IBAN)',
+  panInvalid: 'Enter a valid tax ID (4 to 30 letters or digits)',
+  uanInvalid: 'Enter a valid social security or pension number (4 to 30 letters or digits)',
   accountNumberInvalid: 'Account number is 6 to 18 digits',
   holderRequired: 'Enter the name on the account',
   lastDayBeforeResignation: 'The last working day cannot be before the resignation date',
@@ -61,9 +61,10 @@ export const MSG = {
 const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const PHONE = /^\+?[\d\s-]{6,20}$/;
 const ACCOUNT_NUMBER = /^\d{6,18}$/;
-const IFSC = /^[A-Z]{4}0[A-Z0-9]{6}$/;
-const PAN = /^[A-Z]{5}[0-9]{4}[A-Z]$/;
-const UAN = /^\d{12}$/;
+/** IDs of any country: letters and digits, which may be set apart by spaces, dots, slashes and hyphens. */
+const IFSC = /^[A-Z0-9][A-Z0-9 ./-]{3,33}$/;
+const PAN = /^[A-Z0-9][A-Z0-9 ./-]{3,29}$/;
+const UAN = PAN;
 const CODE = /^[A-Za-z0-9-]*$/;
 const CURRENCY = /^[A-Za-z]{3}$/;
 
@@ -204,7 +205,7 @@ const bankShape = (account: boolean) => {
     ifsc: whole(shaped(IFSC, MSG.ifscInvalid).uppercase(), MSG.ifscInvalid),
     bankName: optional(L.bankNameMax),
     pan: shaped(PAN, MSG.panInvalid).uppercase(),
-    uan: shaped(UAN, MSG.uanInvalid),
+    uan: shaped(UAN, MSG.uanInvalid).uppercase(),
   };
 };
 

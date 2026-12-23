@@ -38,16 +38,36 @@ pub struct News {
     day: String,
     author: Option<String>,
     pinned: bool,
+    /// What it is about (general, policy, event, reminder, urgent).
+    #[serde(default)]
+    category: Option<String>,
+    /// YYYY-MM-DD, the last day it shows; empty while it has no end.
+    #[serde(default)]
+    expires: String,
+}
+
+/// What a category is called on the page.
+fn category_label(category: &str) -> Option<&'static str> {
+    match category {
+        "policy" => Some("Policy"),
+        "event" => Some("Event"),
+        "reminder" => Some("Reminder"),
+        "urgent" => Some("Urgent"),
+        _ => None,
+    }
 }
 
 impl News {
     pub fn view(&self) -> Value {
         json!({ "id": self.id, "title": self.title, "body": self.body, "date": self.day, "author": self.author,
-            "pinned": self.pinned, "audience": self.audience })
+            "pinned": self.pinned, "audience": self.audience,
+            "category": self.category.as_deref().and_then(category_label), "until": self.expires })
     }
 
     fn is_out(&self, today: &str) -> bool {
-        self.published && self.day.as_str() <= today
+        self.published
+            && self.day.as_str() <= today
+            && (self.expires.is_empty() || self.expires.as_str() >= today)
     }
 
     fn for_staff(&self) -> bool {
@@ -103,6 +123,8 @@ pub async fn on_event(records: &Records, ev: &Envelope) -> ApiResult<()> {
         day,
         author: text(v, "author"),
         pinned: v.get("pinned").and_then(Value::as_bool) == Some(true),
+        category: text(v, "category"),
+        expires: text(v, "expiresOn").unwrap_or_default(),
     };
     all.replace_one(doc! { "_id": &news.key }, &news)
         .upsert(true)

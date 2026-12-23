@@ -207,6 +207,7 @@ describe('Connect dialog', () => {
       portals: ['crm'],
       isDefault: true,
       notes: 'Key changes in May',
+      code: '',
     });
   });
 
@@ -311,5 +312,29 @@ describe('Connect dialog', () => {
     fireEvent.mouseOver(screen.getByRole('button', { name: 'Copy the redirect URI' }));
     expect(await screen.findByRole('tooltip')).toHaveTextContent('Copied');
     expect(within(screen.getByRole('dialog')).getByText('Send as a Google account.')).toBeInTheDocument();
+  });
+});
+
+describe('The emailed code', () => {
+  it('is asked for when a new key needs one, and goes with the key', async () => {
+    const needed = { status: 403, body: { error: 'Ask for a code: it is sent to your email address.', stepUp: true } };
+    const api = mockApi({ [UPDATE]: ({ body }: { body: { code?: string } }) => (body.code === '111222' ? saved : needed), 'POST /api/o/acme/managers/code': { sentTo: 'o•••@acme.example', minutes: 10 } });
+    const { onSaved } = open(whatsapp, { connection: saved });
+    fireEvent.change(screen.getByLabelText(/Access token/), { target: { value: 'EAAB-new' } });
+    await userEvent.click(screen.getByRole('button', { name: 'Save' }));
+    await userEvent.click(await screen.findByRole('button', { name: 'Email me a code' }));
+    expect(await screen.findByText(/A code was sent to o•••@acme.example/)).toBeInTheDocument();
+    await userEvent.type(screen.getByLabelText('Code from your email'), '111222');
+    await userEvent.click(screen.getByRole('button', { name: 'Save' }));
+    await vi.waitFor(() => expect(onSaved).toHaveBeenCalledOnce());
+    expect(api.to(UPDATE)[1]?.body).toMatchObject({ code: '111222', values: { access_token: 'EAAB-new' } });
+  });
+
+  it('is not asked for when the refusal is about something else', async () => {
+    mockApi({ [UPDATE]: { status: 403, body: { error: 'Only owners can.' } } });
+    open(whatsapp, { connection: saved });
+    await userEvent.click(screen.getByRole('button', { name: 'Save' }));
+    expect(await screen.findByText('Only owners can.')).toBeInTheDocument();
+    expect(screen.queryByLabelText('Code from your email')).not.toBeInTheDocument();
   });
 });

@@ -163,14 +163,14 @@ function Drafts({ agents, status, onStatus, drafts }: Readonly<{ agents: AgentLi
                 ['Subject', d.subject],
                 ['Goes out', d.at && formatDateTime(d.at)],
                 ['Answers the comment', d.about],
-                ['Why it was left out', d.note],
+                [d.status === 'waiting' ? 'Changes asked for' : 'Why it was left out', d.note],
               ].filter(([, value]) => value) as Array<[string, string]>}
             />
             <Typography variant="body2" sx={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>{d.text}</Typography>
             {status === 'waiting' && (
               <Stack direction="row" spacing={1} useFlexGap sx={{ flexWrap: 'wrap' }}>
-                {agents.manager && <Button variant="outlined" onClick={() => setEditing(d)}>Edit the words</Button>}
-                <Button component={Link} to={sectionPath(org.slug, 'approvals')}>Decide in Approvals</Button>
+                {agents.manager && <Button variant="outlined" onClick={() => setEditing(d)}>{d.note ? 'Change it and ask again' : 'Edit the words'}</Button>}
+                {!d.note && <Button component={Link} to={sectionPath(org.slug, 'approvals')}>Decide in Approvals</Button>}
               </Stack>
             )}
           </Stack>

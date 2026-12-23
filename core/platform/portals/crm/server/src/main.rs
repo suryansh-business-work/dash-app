@@ -71,6 +71,13 @@ impl Extension for Crm {
                 .map_err(|e| e.to_string())?;
             quality::events::ensure_indexes(&records.db)
                 .await
+                .map_err(|e| e.to_string())?;
+            leads::nearby::ensure_indexes(&records.db)
+                .await
+                .map_err(|e| e.to_string())?;
+            leads::calling::LINE
+                .ensure_indexes(&records.db)
+                .await
                 .map_err(|e| e.to_string())
         })
     }
@@ -130,8 +137,10 @@ impl Extension for Crm {
         Some(leads::mail_outbox())
     }
 
+    /// Calls ringing at the organization's number, and Integrations' answers to the CRM's questions (calling tokens,
+    /// AI calls).
     /// Marketing's social inbox and the forms of Website and Marketing, mirrored for a lead's Social chats and Form
-    /// responses; the people Marketing passes on from a chat; who became a partner in Admin; emails to the connected inboxes, for the communication log.
+    /// responses; the people Marketing passes on from a chat; who became a partner in Admin and what was decided after a meeting in Bookings; emails to the connected inboxes, for the communication log.
     fn bindings(&self) -> Vec<String> {
         vec![
             leads::social::INBOX_EVENTS.to_owned(),
@@ -142,6 +151,12 @@ impl Extension for Crm {
             leads::inbound::FORM_EVENTS.to_owned(),
             leads::chats::EVENT.to_owned(),
             leads::joined::EVENT.to_owned(),
+            leads::joined::VISITS.to_owned(),
+            leads::visits::EVENT.to_owned(),
+            leads::whatsapp::EVENT.to_owned(),
+            leads::whatsapp::TEMPLATE_EVENTS.to_owned(),
+            leads::calling::INBOUND.to_owned(),
+            portal_engine::asks::HEARD.to_owned(),
         ]
     }
 
@@ -156,6 +171,10 @@ impl Extension for Crm {
             leads::comms::on_event(records, ev).await?;
             leads::chats::on_event(records, ev).await?;
             leads::joined::on_event(records, ev).await?;
+            leads::visits::on_event(records, ev).await?;
+            leads::whatsapp::on_event(records, ev).await?;
+            leads::calling::on_event(records, ev).await?;
+            leads::calling::LINE.heard(records, ev).await?;
             leads::inbound::on_event(records, ev).await
         })
     }
@@ -180,7 +199,9 @@ impl Extension for Crm {
     }
 
     fn schedules(self: Arc<Self>) -> Vec<portal_engine::schedule::Schedule> {
-        leads::schedules()
+        let mut all = leads::schedules();
+        all.push(research::repeat::schedule(self));
+        all
     }
 }
 

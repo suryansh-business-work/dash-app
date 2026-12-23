@@ -172,6 +172,9 @@ export async function profitPdf(org: string, body: { name: string; entries: Prof
   throw new Error(said?.error ?? 'The PDF could not be made. Please try again.');
 }
 export const mailScenario = (org: string, id: string, body: { to: string; note: string }) => post<{ sent: boolean; to: string }>(to(org, 'profit-scenarios', id, 'email'), body);
+/** The channels of the organization's Slack workspace, as Integrations reads them. */
+export type SlackChannel = { id: string; name: string; private: boolean; member: boolean };
+export const slackChannelsPath = (org: string) => to(org, 'slack', 'channels');
 export const testAlert = (org: string, rule: string) => post<{ to: string; channel: string }>(to(org, 'alert-rules', rule, 'test'));
 
 export type Person = { email: string; role: string; readOnly: boolean; by: string | null; at: string | null };

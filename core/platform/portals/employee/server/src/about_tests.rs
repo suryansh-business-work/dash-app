@@ -256,6 +256,13 @@ async fn each_person_chooses_which_notices_come_and_how() {
     let plain = json!({ "kind": "general", "title": "Picnic", "to": [RAVI] });
     w.hears("hr.notices.created", "n2", &[], plain).await;
     assert_eq!(w.says(RAVI, "Picnic").await, 1);
+    let flow = json!({ "recipient": RAVI, "title": "Deal won", "text": "Say thanks", "link": "https://x.example/d" });
+    w.hears("workflows.notices.created", "w1", &[], flow).await;
+    assert_eq!(w.says(RAVI, "Deal won").await, 1);
+    let outside = json!({ "recipient": "someone@else.com", "title": "Deal lost" });
+    w.hears("workflows.notices.created", "w2", &[], outside)
+        .await;
+    assert_eq!(w.told("someone@else.com").await.len(), 0);
     w.h.drop().await;
 }
 

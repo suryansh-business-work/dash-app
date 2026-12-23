@@ -5,6 +5,7 @@ use crate::audit;
 use crate::chats::{self, Again, Ask, ChatEdit};
 use crate::files::FileInput;
 use crate::notes::{self, Filter, NoteInput};
+use crate::outside;
 use crate::reach::{Reach, managers_only, member};
 use crate::search;
 use crate::settings::{self, Settings};
@@ -142,6 +143,54 @@ struct SaveArgs {
     saved: Option<bool>,
     /// helpful, not-helpful, or empty to take a rating back.
     rating: Option<String>,
+}
+
+#[derive(Debug, Deserialize, schemars::JsonSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct OutsideSave {
+    /// Only for the platform's operator: the email of the owner or admin to work for.
+    person: Option<String>,
+    /// The source to change; a new one without it.
+    id: Option<String>,
+    /// gmail, slack, github-issues, github-readme or mcp. Fixed once the source is made.
+    kind: String,
+    /// A name people know it by.
+    name: String,
+    /// The id of a connection in Integrations; the default of its kind without it.
+    #[serde(default)]
+    connection: String,
+    /// Gmail: the words to search for. Slack: the channel id (list_outside_slack_channels). GitHub: owner/repository. MCP: the tool's name.
+    target: String,
+    /// MCP only: the tool's arguments as JSON text.
+    #[serde(default)]
+    arguments: String,
+    /// 0 (by hand), 1, 6, 24 or 168 hours.
+    #[serde(default)]
+    every_hours: i64,
+    /// admins or everyone: who finds what was read.
+    #[serde(default)]
+    shared: String,
+}
+
+#[derive(Debug, Deserialize, schemars::JsonSchema)]
+#[serde(deny_unknown_fields)]
+struct OutsideOne {
+    /// Only for the platform's operator: the email of the owner or admin to work for.
+    person: Option<String>,
+    /// The id of the outside source.
+    id: String,
+    /// Switch only: on or off.
+    on: Option<bool>,
+}
+
+#[derive(Debug, Deserialize, schemars::JsonSchema)]
+#[serde(deny_unknown_fields)]
+struct OutsideChannels {
+    /// Only for the platform's operator: the email of the owner or admin to work for.
+    person: Option<String>,
+    /// The id of a Slack connection in Integrations; the default without it.
+    #[serde(default)]
+    connection: String,
 }
 
 #[derive(Debug, Deserialize, schemars::JsonSchema)]
@@ -415,6 +464,68 @@ fn all() -> Vec<McpTool> {
                 sources::list(&call.state, &reach).await
             },
         ),
+        McpTool::read(
+            "list_outside_sources",
+            "The outside sources Intel reads through Integrations (Gmail, Slack, GitHub, MCP servers): what each reads, how often, when it was read last, how many records came and how the last ten readings went. Owners and admins only.",
+            async |call: ToolCall, a: Who| {
+                let reach = who(&call, a.person.as_deref()).await?;
+                outside::list(&call.state, &reach).await
+            },
+        ),
+        McpTool::read(
+            "list_outside_slack_channels",
+            "The public channels of the Slack workspace connected in Integrations, to choose one for an outside source. Owners and admins only.",
+            async |call: ToolCall, a: OutsideChannels| {
+                let reach = who(&call, a.person.as_deref()).await?;
+                outside::channels(&call.state, &reach, &a.connection).await
+            },
+        ),
+        McpTool::write(
+            "save_outside_source",
+            "Adds an outside source, or changes the one named in id (its kind stays). Nothing is read until read_outside_source or its schedule runs. Owners and admins only.",
+            async |call: ToolCall, a: OutsideSave| {
+                let reach = who(&call, a.person.as_deref()).await?;
+                let input = outside::Input {
+                    kind: a.kind,
+                    name: a.name,
+                    connection: a.connection,
+                    target: a.target,
+                    arguments: a.arguments,
+                    every_hours: a.every_hours,
+                    shared: a.shared,
+                };
+                match a.id {
+                    Some(id) => outside::update(&call.state.records.db, &reach, &id, &input).await,
+                    None => outside::create(&call.state.records.db, &reach, &input).await,
+                }
+            },
+        ),
+        McpTool::write(
+            "read_outside_source",
+            "Reads one outside source now, in the background (see list_outside_sources for how it went). Owners and admins only.",
+            async |call: ToolCall, a: OutsideOne| {
+                let reach = who(&call, a.person.as_deref()).await?;
+                outside::sync_now(&call.state, &reach, &a.id).await
+            },
+        ),
+        McpTool::write(
+            "switch_outside_source",
+            "Switches an outside source on or off. Off takes everything it read out of the index. Owners and admins only.",
+            async |call: ToolCall, a: OutsideOne| {
+                let reach = who(&call, a.person.as_deref()).await?;
+                outside::switch(&call.state.records.db, &reach, &a.id, a.on.unwrap_or(true)).await
+            },
+        )
+        .confirmed(),
+        McpTool::write(
+            "delete_outside_source",
+            "Deletes an outside source and everything it read. Owners and admins only.",
+            async |call: ToolCall, a: OutsideOne| {
+                let reach = who(&call, a.person.as_deref()).await?;
+                outside::remove(&call.state.records.db, &reach, &a.id).await
+            },
+        )
+        .confirmed(),
         McpTool::write(
             "switch_intel_source",
             "Switches a source on or off for the whole organization. Nobody finds its records while it is off. Owners and admins only.",

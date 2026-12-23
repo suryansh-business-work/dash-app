@@ -262,6 +262,7 @@ impl Hooks {
         let Some(ext) = ext else {
             return Ok(Self {
                 own_jobs: crate::bulk::kinds(),
+                prompts: crate::search::prompts(),
                 ..Self::default()
             });
         };
@@ -269,7 +270,15 @@ impl Hooks {
             jobs: ext.clone().jobs(),
             own_jobs: crate::bulk::kinds(),
             schedules: ext.clone().schedules(),
-            prompts: ext.ai_prompts(),
+            prompts: {
+                let mut prompts = ext.ai_prompts();
+                let own: Vec<PromptDef> = crate::search::prompts()
+                    .into_iter()
+                    .filter(|p| !prompts.iter().any(|q| q.key == p.key))
+                    .collect();
+                prompts.extend(own);
+                prompts
+            },
             mail: ext.mail_outbox(),
             geo: ext.geo_modules(),
             senders: ext.clone().senders(),

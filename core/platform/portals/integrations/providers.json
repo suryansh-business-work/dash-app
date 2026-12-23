@@ -40,6 +40,7 @@
         "otp",
         "whatsapp",
         "voice",
+        "voice-agent",
         "push",
         "web-push"
       ]
@@ -135,6 +136,15 @@
         "stock-media",
         "stock-music"
       ]
+    },
+    {
+      "id": "data",
+      "name": "Data and tools",
+      "summary": "Databases and MCP servers that portals and AI read from.",
+      "slots": [
+        "database",
+        "mcp-server"
+      ]
     }
   ],
   "slots": [
@@ -202,6 +212,11 @@
       "id": "voice",
       "name": "Calls",
       "summary": "Click-to-call: ring your agent, then the customer."
+    },
+    {
+      "id": "voice-agent",
+      "name": "AI voice agent",
+      "summary": "An AI agent that calls people and talks with them."
     },
     {
       "id": "push",
@@ -322,6 +337,16 @@
       "id": "stock-music",
       "name": "Stock music",
       "summary": "Songs under a Creative Commons licence."
+    },
+    {
+      "id": "database",
+      "name": "Database",
+      "summary": "A database that is only read: collections and documents."
+    },
+    {
+      "id": "mcp-server",
+      "name": "MCP server",
+      "summary": "An outside MCP server whose tools portals and AI can use."
     }
   ],
   "providers": [
@@ -544,12 +569,27 @@
           "required": false,
           "help": "Files go into this folder at the top of the Drive. It is made when it is not there.",
           "default": "DashApp"
+        },
+        {
+          "key": "access",
+          "label": "What the portals may reach",
+          "secret": false,
+          "required": false,
+          "type": "select",
+          "options": [
+            "own",
+            "read",
+            "manage"
+          ],
+          "default": "own",
+          "help": "own: only files made through this connection. read: browse the whole Drive and take files into a library. manage: also share files. Press Authorize again after changing it."
         }
       ],
       "setup": [
         "Create a Web application OAuth client and add the redirect URI below.",
         "Enable the Google Drive API.",
-        "The permission drive.file covers only files and folders made through this connection: nothing else in the Drive can be read."
+        "The permission drive.file covers only files and folders made through this connection: nothing else in the Drive can be read.",
+        "To browse the whole Drive (access read or manage), add the scope drive.readonly or drive to the consent screen. They are restricted scopes: Google checks apps that people outside your Workspace use."
       ]
     },
     {
@@ -2133,6 +2173,13 @@
           "type": "phone"
         },
         {
+          "key": "browser_app",
+          "label": "Browser calling application",
+          "secret": false,
+          "required": false,
+          "help": "The id of the Vobiz application that calls from the browser go through. Empty: people call only through their phone."
+        },
+        {
           "key": "record_calls",
           "label": "Record calls",
           "secret": false,
@@ -2281,6 +2328,60 @@
       ],
       "setup": [
         "Integrations answers the call itself and connects the customer."
+      ]
+    },
+    {
+      "id": "vapi",
+      "name": "Vapi",
+      "category": "voice",
+      "slot": "voice-agent",
+      "color": "#14B8A6",
+      "icon": null,
+      "monogram": "VA",
+      "auth": "key",
+      "summary": "An AI agent calls a person, talks with them and writes down the call.",
+      "docs": "https://docs.vapi.ai/api-reference/calls/create",
+      "fields": [
+        {
+          "key": "api_key",
+          "label": "Private API key",
+          "secret": true,
+          "required": true,
+          "help": "dashboard.vapi.ai → Organization → API keys."
+        },
+        {
+          "key": "phone_number_id",
+          "label": "Phone number ID",
+          "secret": false,
+          "required": true,
+          "help": "The id of the Vapi phone number the agent calls from (Phone Numbers)."
+        },
+        {
+          "key": "model",
+          "label": "Model",
+          "secret": false,
+          "required": false,
+          "default": "gpt-4o-mini",
+          "help": "The OpenAI model the agent thinks with."
+        },
+        {
+          "key": "voice_provider",
+          "label": "Voice provider",
+          "secret": false,
+          "required": false,
+          "help": "Such as vapi, 11labs or azure. Empty: Vapi's own voices."
+        },
+        {
+          "key": "voice_id",
+          "label": "Voice",
+          "secret": false,
+          "required": false,
+          "help": "The voice id at the voice provider. Empty: the default voice."
+        }
+      ],
+      "setup": [
+        "The agent calls from the phone number set on Vapi; its calls are charged by Vapi.",
+        "Tell people that they talk with an AI and that the call is recorded where the law asks for it."
       ]
     },
     {
@@ -3086,10 +3187,19 @@
           ],
           "default": "global",
           "help": "eu sends to Google's EU endpoint."
+        },
+        {
+          "key": "service_account_json",
+          "label": "Service account key (JSON), to read reports",
+          "secret": true,
+          "required": false,
+          "type": "json",
+          "help": "Only for the reports Analytics shows: Google Cloud → IAM → Service accounts → Keys → Add key → JSON, with the Google Analytics Data API on. Add the account's email as a Viewer of the property."
         }
       ],
       "setup": [
-        "Google never confirms an API secret: the test checks the ID and the event format. Look for events in Realtime once they arrive."
+        "Google never confirms an API secret: the test checks the ID and the event format. Look for events in Realtime once they arrive.",
+        "For reports in Analytics, paste a service account key and give that account Viewer access in the property (Admin → Property access management)."
       ]
     },
     {
@@ -4265,6 +4375,87 @@
         "Allow the address of your DashApp server under IP allowlist: RazorpayX refuses payouts from others.",
         "Each check of a bank account sends a small amount and costs a fee.",
         "Switch payouts on in Finance → Settings → Gateway. Until then money moves by hand."
+      ]
+    },
+    {
+      "id": "mongodb",
+      "name": "MongoDB",
+      "category": "data",
+      "slot": "database",
+      "color": "#47A248",
+      "icon": null,
+      "auth": "key",
+      "summary": "Read collections of a MongoDB database. Nothing is written.",
+      "docs": "https://www.mongodb.com/docs/manual/reference/connection-string/",
+      "fields": [
+        {
+          "key": "uri",
+          "label": "Connection string",
+          "secret": true,
+          "required": true,
+          "help": "Like mongodb://reader:password@host:27017. Make a user that may only read. mongodb+srv is not supported."
+        },
+        {
+          "key": "database",
+          "label": "Database",
+          "secret": false,
+          "required": false,
+          "help": "The database to read when none is named."
+        }
+      ],
+      "setup": [
+        "Use a database user with the read role only. Operators that run code ($where, $function, $out, $merge) are refused."
+      ]
+    },
+    {
+      "id": "mcp-server",
+      "name": "MCP server",
+      "category": "data",
+      "slot": "mcp-server",
+      "color": "#6D28D9",
+      "icon": null,
+      "auth": "key",
+      "summary": "Tools of an outside MCP server, over Streamable HTTP.",
+      "docs": "https://modelcontextprotocol.io/specification/2025-06-18/basic/transports",
+      "fields": [
+        {
+          "key": "url",
+          "label": "Server address",
+          "secret": false,
+          "required": true,
+          "type": "url",
+          "help": "The https address of the MCP endpoint."
+        },
+        {
+          "key": "auth_token",
+          "label": "Access token",
+          "secret": true,
+          "required": false,
+          "help": "Sent as a bearer token unless a header name is set."
+        },
+        {
+          "key": "header_name",
+          "label": "Header name",
+          "secret": false,
+          "required": false,
+          "help": "Send the token in this header instead of Authorization."
+        },
+        {
+          "key": "allow_writes",
+          "label": "Allow tools that change things",
+          "secret": false,
+          "required": false,
+          "type": "select",
+          "options": [
+            "no",
+            "yes"
+          ],
+          "default": "no",
+          "help": "Off: only tools that read run."
+        }
+      ],
+      "setup": [
+        "Tool descriptions are the server's own words. They are shown, never followed."
       ]
     }
   ]

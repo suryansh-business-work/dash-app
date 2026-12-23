@@ -17,7 +17,6 @@ use crate::explorer;
 use crate::google;
 use crate::habits;
 use crate::health;
-use crate::heatmap;
 use crate::ingest::{self, PLATFORMS};
 use crate::insights;
 use crate::installs;
@@ -43,6 +42,7 @@ use crate::targets;
 use crate::team_targets;
 use crate::technical;
 use crate::traffic;
+use crate::{components, heatmap};
 use axum::extract::{Path, Query, State};
 use axum::http::{HeaderMap, StatusCode};
 use axum::response::{IntoResponse, Response};
@@ -73,6 +73,7 @@ pub fn public_router() -> Router<AppState> {
         .route("/analytics/ingest", post(intake::ingest_batch))
         .route("/analytics/site", get(google::site))
         .merge(installs::public_router())
+        .merge(crate::recordings::public_router())
 }
 
 pub fn router() -> Router<AppState> {
@@ -121,6 +122,7 @@ pub fn router() -> Router<AppState> {
         .merge(paths::router())
         .merge(health::router())
         .merge(heatmap::router())
+        .merge(components::router())
         .merge(erase::router())
         .merge(targets::router())
         .merge(team_targets::router())
@@ -130,6 +132,9 @@ pub fn router() -> Router<AppState> {
         .merge(insights::router())
         .merge(explain::router())
         .merge(notes::router())
+        .merge(crate::outside::router())
+        .merge(crate::own_use::router())
+        .merge(crate::recordings::router())
 }
 
 pub fn can_manage(user: &User, access: &OrgAccess) -> bool {

@@ -1,6 +1,6 @@
 //! The assistant end to end. The AI is played by `ai_reply`, so every test says what the model answers.
 
-mod chat;
+pub mod chat;
 mod files;
 mod help;
 mod knowledge;

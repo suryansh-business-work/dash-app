@@ -1,8 +1,9 @@
 # Time Tracker portal
 
-`tracker.dashapp.cloud`: work time from a desktop app, per organization. The app counts activity and takes screenshots,
+`tracker.dashapp.cloud`: work time from a desktop or phone app, per organization. The app counts activity and takes screenshots,
 people claim time away from the computer, managers see hours against what is expected, and owners turn hours into money.
-The app itself is a separate program; everything it may do is in [DEVICE_API.md](DEVICE_API.md).
+The desktop app is a separate program; the phone app for Android and iOS is [app/](app/README.md) (Kotlin Multiplatform). Both
+speak the same device API, and everything they may do is in [DEVICE_API.md](DEVICE_API.md).
 
 The server is Rust on `portal-engine`: the portal's API, the API for the app, jobs, PDF, Excel and MCP. There is no other server.
 
@@ -61,12 +62,12 @@ if the person may work on it.
 | My time | people with access | Months, days, screenshots, places, earnings, consent, who looked, computers |
 | Off-computer time | people with access | Claims and their answers |
 | Messages | everybody | Conversations with managers; notices to the team |
-| Get the app | everybody | Files per system, install guide, what is missing before the first session |
+| Get the app | everybody | Files per system (Windows, macOS, Linux, Android, iPhone), install guide and what each system lets the app record, what is missing before the first session |
 | Live, Activity, Approvals, Reports, Attendance | managers | Their people only; owners and admins everybody |
 | Billing, Invoice drafts | owners and admins | Rates, budgets, what to bill, drafts for Finance |
 | Projects, Tasks, Holidays, Leave | by role | Lists of the organization; holidays and leave also come from HR |
 | People, Devices, Settings, Emails sent, Lists | managers read, owners and admins change | Access, computers, rules |
-| App releases | platform team | Versions of the app for every organization |
+| App releases | platform team | Versions of the desktop and phone apps for every organization |
 
 Two pages stand outside the portal (`web/src/main.tsx`): `/connect` for the sign-in of the app, and `/downloads` with the
 app's files, without signing in.
@@ -87,11 +88,13 @@ It listens to `hr.holidays.*`, `hr.leave.*`, `communications.messages.updated`, 
   (`/o/<org>/invoices?invoice=<id>` in Finance). What is older than the last word is skipped. A cancelled or deleted invoice
   lets the same days be asked for again (`server/src/invoices.rs`).
 - `legal.policies.*`: the published ones are copied.
+- `hr.work-arrangements.updated`: HR decides each person's hours a day and own work days. The newest word is kept for everybody (`_arrangements`) and put on the person's access, so their expected hours follow it; whoever is given access later starts from it unless the manager chooses hours or days while giving it. A change a manager makes later stays until HR says something new about that person (`server/src/arrangements.rs`).
 
 ## AI apps (MCP)
 
 People read their own hours and projects, set their status and make or withdraw claims; managers read and decide for the people they
-manage. No tool gives screenshots, or the window titles or places of somebody else.
+manage. `list_tracked_devices` lists the computers and phones (filter `platform`: `win32`, `darwin`, `linux`, `android`, `ios`)
+of the people a manager manages. No tool gives screenshots, or the window titles or places of somebody else.
 
 ## Development
 
@@ -101,3 +104,6 @@ npm run dev -w portals/tracker/web             # pages on 10126
 cargo test -p portal-tracker                   # needs the test MongoDB
 node scripts/coverage.mjs tracker              # web tests, 100%
 ```
+
+The phone app: `cd app && ./gradlew :composeApp:jvmTest :composeApp:koverVerifyJvm :composeApp:assembleDebug` (see
+[app/README.md](app/README.md)).

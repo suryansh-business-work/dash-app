@@ -27,7 +27,8 @@ describe('number formats', () => {
 
 describe('run chip', () => {
   it('names known runs and shows unknown ones as they are', () => {
-    render(<><RunChip status="waiting-reply" /><RunChip status="queued" /></>);
+    render(<><RunChip status="waiting-reply" /><RunChip status="queued" /><RunChip status="handed-over" /></>);
+    expect(screen.getByText('Handed to a person')).toBeInTheDocument();
     expect(screen.getByText('Waiting for a reply')).toBeInTheDocument();
     expect(screen.getByText('queued')).toBeInTheDocument();
   });

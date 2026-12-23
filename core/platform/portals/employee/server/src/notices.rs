@@ -52,7 +52,7 @@ pub fn link(portal: &str, org: &str, section: &str) -> String {
 
 #[derive(Debug, Clone)]
 pub struct Notice {
-    /// leave, salary, bank, target, expense, request, ticket, paper, growth, record, checklist, news or hr.
+    /// leave, salary, bank, target, expense, request, ticket, paper, growth, record, checklist, news, hr or workflow.
     pub kind: &'static str,
     pub subject: String,
     pub text: String,

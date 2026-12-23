@@ -76,7 +76,7 @@ test('pages for managers and owners say so to everybody else, and a failed load 
 });
 
 test('knows the visitor’s computer and which version is newer', () => {
-  expect(['Windows NT 10.0', 'Macintosh; Intel Mac OS X', 'X11; Linux x86_64', 'iPhone; like Mac OS X', 'Android; Linux', 'PlayStation'].map(systemOf)).toEqual(['win32', 'darwin', 'linux', null, null, null]);
+  expect(['Windows NT 10.0', 'Macintosh; Intel Mac OS X', 'X11; Linux x86_64', 'iPhone; like Mac OS X', 'Android; Linux', 'PlayStation'].map(systemOf)).toEqual(['win32', 'darwin', 'linux', 'ios', 'android', null]);
   expect(versionOrder('1.10.0', '1.9.9')).toBeGreaterThan(0);
   expect(versionOrder('1.2', '1.2.0-beta')).toBe(0);
   expect(versionOrder('1.2.0', '1.2.1')).toBeLessThan(0);

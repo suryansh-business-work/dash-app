@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import {
   cellValue, columnType, describeFilter, displayText, downloadBlob, exportCell, exportFileName, fetchAllRows, isExportableColumn,
-  isFilterableColumn, isFilterComplete, isSortableColumn, isViewState, matchesFilter, optionLabelOf, queryRows, readPath, toCsv, toXlsx,
+  isFilterableColumn, isFilterComplete, isSortableColumn, isViewState, matchesFilter, optionLabelOf, printHtml, queryRows, readPath, toCsv, toPrintHtml, toXlsx,
   type ColumnFilter, type DataColumn, type TableQuery,
 } from './model.ts';
 
@@ -169,6 +169,31 @@ describe('export', () => {
   it('writes CSV with quoting and a BOM', () => {
     const csv = toCsv([{ ...rows[0]!, name: 'A "quoted", name' }, rows[1]!, rows[2]!], [col('name'), col('hot'), col('value')]);
     expect(csv).toBe('﻿Name,Hot,Value\r\n"A ""quoted"", name",Yes,10\r\nBala,No,30\r\n,,\r\n');
+  });
+
+  it('writes a page for printing, with the notes above the table', () => {
+    const html = toPrintHtml([{ ...rows[0]!, name: 'A <b> & "Co"' }, rows[1]!, rows[2]!], [col('name'), col('hot'), col('value')], 'Pay <logs>', ['Paid: 10', 'Fees: 1 & 2']);
+    expect(html).toContain('<title>Pay &lt;logs&gt;</title><style>');
+    expect(html).toContain('<h1>Pay &lt;logs&gt;</h1><p>Paid: 10</p><p>Fees: 1 &amp; 2</p>');
+    expect(html).toContain('<thead><tr><th>Name</th><th>Hot</th><th>Value</th></tr></thead>');
+    expect(html).toContain('<tr><td>A &lt;b&gt; &amp; &quot;Co&quot;</td><td>Yes</td><td class="n">10</td></tr>');
+    expect(html).toContain('<tr><td>Bala</td><td>No</td><td class="n">30</td></tr>');
+    expect(html).toContain('<tr><td></td><td></td><td></td></tr>');
+    expect(toPrintHtml([], [col('name')], 'Empty')).toContain('<h1>Empty</h1><table>');
+  });
+
+  it('opens the Print dialog for a page without leaving this one', () => {
+    vi.useFakeTimers();
+    const page = { document: { open: vi.fn(), write: vi.fn(), close: vi.fn() }, focus: vi.fn(), print: vi.fn() };
+    vi.spyOn(HTMLIFrameElement.prototype, 'contentWindow', 'get').mockReturnValue(page as unknown as Window);
+    printHtml('<p>hi</p>');
+    expect(page.document.write).toHaveBeenCalledWith('<p>hi</p>');
+    expect(page.print).toHaveBeenCalled();
+    expect(document.querySelector('iframe')).not.toBeNull();
+    vi.advanceTimersByTime(60_000);
+    expect(document.querySelector('iframe')).toBeNull();
+    vi.useRealTimers();
+    vi.restoreAllMocks();
   });
 
   it('writes an xlsx workbook', async () => {

@@ -92,6 +92,12 @@ args!(NoticeArgs {
     to: Vec<String>,
 });
 
+args!(DevicesArgs {
+    /// win32, darwin, linux, android or ios; every system when left out.
+    #[serde(default)]
+    platform: Option<String>,
+});
+
 async fn viewer(c: &ToolCall) -> ApiResult<Viewer> {
     Viewer::of_tool(c).await
 }
@@ -235,6 +241,22 @@ async fn list_people(c: ToolCall, _: NoArgs) -> ApiResult<Value> {
     Ok(json!({ "people": people.iter().map(Grant::json).collect::<Vec<_>>() }))
 }
 
+/// The computers and phones signed in by the people you manage, the last one heard of first. No screenshots, no places.
+async fn list_devices(c: ToolCall, a: DevicesArgs) -> ApiResult<Value> {
+    let v = viewer(&c).await?;
+    v.must_lead()?;
+    let mut only = v.team();
+    if let Some(p) = a.platform.filter(|p| !p.is_empty()) {
+        if !crate::releases::PLATFORMS.contains(&p.as_str()) {
+            return Err(ApiError::bad_request(
+                "Use win32, darwin, linux, android or ios.",
+            ));
+        }
+        only.insert("platform", p);
+    }
+    Ok(json!({ "devices": team::devices(&c.state.records, &v, only).await? }))
+}
+
 async fn bill(c: ToolCall, a: DaysArgs) -> ApiResult<Value> {
     let v = viewer(&c).await?;
     hours::range(&a.from, &a.to)?;
@@ -288,6 +310,12 @@ pub fn tools() -> Vec<McpTool> {
         .for_members(),
         McpTool::read("list_tracked_people", "The people you manage who have tracking access, with their hours and manager.", list_people)
             .for_members(),
+        McpTool::read(
+            "list_tracked_devices",
+            "Computers and phones (Android, iOS) of the people you manage: system, app version, online, what waits to be sent.",
+            list_devices,
+        )
+        .for_members(),
         McpTool::read("list_team_claims", "Claims of off-computer time of the people you manage.", team_claims).for_members(),
         McpTool::write("decide_claim", "Approve or reject somebody's claim of off-computer time. They get an email.", decide)
             .for_members()

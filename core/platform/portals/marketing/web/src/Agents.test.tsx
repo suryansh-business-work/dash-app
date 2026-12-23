@@ -64,6 +64,15 @@ describe('Agents', () => {
     expect(screen.getAllByRole('link', { name: 'Decide in Approvals' })[0]).toHaveAttribute('href', '/o/acme/approvals');
   });
 
+  it('shows what changes were asked for, and opens the draft again for new words', async () => {
+    const asked = draft({ id: 'd6', title: 'Too long', note: 'Shorter, please' });
+    open(owner, { [`GET ${API}/agent-drafts`]: { items: [asked] } });
+    expect(await screen.findByText('Changes asked for')).toBeInTheDocument();
+    expect(screen.getByText('Shorter, please')).toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: 'Decide in Approvals' })).toBeNull();
+    expect(screen.getByRole('button', { name: 'Change it and ask again' })).toBeInTheDocument();
+  });
+
   it('is read-only for somebody who does not manage', async () => {
     open(member);
     expect(await screen.findByText('Friday class')).toBeInTheDocument();

@@ -2,6 +2,7 @@
 //! own database and drops it at the end. Events are exercised through `events::handle`, without RabbitMQ.
 
 mod access;
+mod blobs;
 mod blocks;
 mod blocks_data;
 mod blocks_send;
@@ -18,6 +19,7 @@ mod modes;
 mod outside;
 mod portals;
 mod revoked;
+mod search;
 mod setup;
 
 use crate::auth::Auth;

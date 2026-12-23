@@ -580,6 +580,11 @@ pub fn public_page() -> PublicPage {
                 doc! { "$set": { "answers": ans, "status": "filled", "submittedAt": DateTime::now(), "submittedBy": "link" } },
             )
             .await?;
+        let who = match service::lead(&ctx.records, &ctx.org, &s(&e, "lead")).await {
+            Ok(lead) => text(&lead.values, "name").unwrap_or_default(),
+            Err(_) => String::new(),
+        };
+        open_surveys::answered(&ctx.records, &ctx.org, &s(&sd, "title"), "link", &who).await;
         Ok(json!({ "ok": true }))
     })
 }

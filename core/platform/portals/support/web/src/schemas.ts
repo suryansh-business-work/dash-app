@@ -60,6 +60,9 @@ export const paymentSchema = y.object({ reference: text(120) });
 /** 1 to 5 and a comment. */
 export const feedbackSchema = (unrated: string) => y.object({ rating: rules.whole(1, 5, unrated), comment: text(1000) });
 
+/** A comment a visitor writes under a learning video. */
+export const commentSchema = y.object({ name: text(60), text: text(500).required('Write a comment') });
+
 /** Who a chat's visitor is. */
 export const visitorSchema = y.object({ visitor: text(120).required("Enter the visitor's name"), email: email(), phone: text(40) });
 
@@ -158,14 +161,39 @@ export const ruleSchema = y.object({
 export const VIDEO_FORMATS = ['mp4', 'mov', 'webm', 'm4v'] as const;
 export const MAX_LEARNING_SECONDS = 900;
 
+const HTTPS = /^https:\/\/[^\s]+$/i;
+const seconds = () => rules.whole(0, MAX_LEARNING_SECONDS, `Use a whole number of seconds from 0 to ${MAX_LEARNING_SECONDS}`).default(0);
+/** At most this many other languages for one learning. */
+export const MOST_VERSIONS = 5;
+/** The same recording in another language: a link to a video or a sound file, or a video sent for it. */
+const versionSchema = y.object({
+  language: text().required('Pick a language'),
+  file: y.string().default(''),
+  url: text(2000).when('file', {
+    is: (file: string) => !file,
+    then: (s) => s.required('Add the link or send a video').matches(HTTPS, 'The link must be an https link'),
+  }),
+  durationSec: seconds(),
+});
+
 /** A learning's fixed checks; the Settings rules (length window, formats, required parts) are the server's to apply. */
 export const learningSchema = y.object({
   title: text(120).required('Give the learning a title'),
   description: text(2000),
   topic: text().required('Pick a topic'),
   language: text(),
-  videoUrl: text(2000).required('Add the video link').matches(/^https:\/\/[^\s]+$/i, 'The video must be an https link'),
-  durationSec: rules.whole(0, MAX_LEARNING_SECONDS, `Use a whole number of seconds from 0 to ${MAX_LEARNING_SECONDS}`).default(0),
+  videoFile: y.string().default(''),
+  videoUrl: text(2000).when('videoFile', {
+    is: (file: string) => !file,
+    then: (s) => s.required('Add the video link or send a video').matches(HTTPS, 'The video must be an https link'),
+  }),
+  durationSec: seconds(),
+  audioVersions: y.array(versionSchema).max(MOST_VERSIONS, `Add at most ${MOST_VERSIONS} other languages`).default([])
+    .test('languages', 'Pick a language other than the video\'s', function check(list) {
+      const main = (this.parent as { language?: string }).language;
+      const wrong = list.findIndex((v) => v.language === main);
+      return wrong < 0 || this.createError({ path: `audioVersions.${wrong}.language`, message: 'Pick a language other than the video\'s' });
+    }),
   status: y.string().oneOf(['draft', 'published']).default('draft'),
   sortOrder: rules.whole(0, 9999, 'Use a whole number from 0 to 9999').default(0),
   thumbnail: files,

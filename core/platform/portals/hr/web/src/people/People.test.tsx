@@ -140,10 +140,10 @@ describe('Hiring', () => {
     setDate(screen.getByLabelText(/Effective from/), '2026-12-01');
     await next();
 
-    await userEvent.type(await screen.findByLabelText('IFSC'), 'hdfc0001234');
+    await userEvent.type(await screen.findByLabelText('Bank code'), 'hdfc0001234');
     await next();
     expect(screen.getByText('Enter the name on the account')).toBeInTheDocument();
-    await userEvent.clear(screen.getByLabelText('IFSC'));
+    await userEvent.clear(screen.getByLabelText('Bank code'));
     await next();
 
     expect(await screen.findByText('Check the details, then hire.')).toBeInTheDocument();

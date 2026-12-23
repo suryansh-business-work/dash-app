@@ -21,6 +21,9 @@ mod desk;
 #[cfg(test)]
 mod desk_tests;
 mod envelope;
+mod inbound;
+#[cfg(test)]
+mod inbound_tests;
 mod library;
 mod logs;
 mod mailboxes;
@@ -38,6 +41,9 @@ mod preferences;
 mod roster;
 mod routes;
 mod rules;
+mod safety;
+#[cfg(test)]
+mod safety_tests;
 mod scenarios;
 mod secrets;
 #[cfg(test)]
@@ -52,6 +58,7 @@ mod whatsapp;
 mod whatsapp_routes;
 #[cfg(test)]
 mod whatsapp_tests;
+mod workflow;
 
 use portal_engine::error::ApiResult;
 use portal_engine::events::Envelope;
@@ -104,6 +111,7 @@ impl Extension for Communications {
             .chain(&scenarios::EVENTS)
             .chain(&mailboxes::EVENTS)
             .chain(&otp::EVENTS)
+            .chain(&safety::EVENTS)
             .chain(&OWN_MESSAGES)
             .map(|e| (*e).to_owned())
             .collect()
@@ -142,6 +150,7 @@ impl Extension for Communications {
                     Ok(())
                 }
                 ("messages", WriteKind::Create | WriteKind::Update) => {
+                    outbox::leave_out_foreign_parts(draft);
                     let was = draft.current.as_ref().map(|c| &c.values);
                     outbox::prepare(records, &draft.org, was, &mut draft.values).await
                 }
@@ -187,6 +196,10 @@ impl Extension for Communications {
         Box::pin(async move {
             let done = if ev.kind.starts_with("integrations.deliveries.") {
                 call_event(records, ev).await
+            } else if ev.kind == inbound::EVENT {
+                inbound::heard(records, ev).await
+            } else if ev.kind == workflow::EVENT {
+                workflow::heard(records, ev).await
             } else if OWN_MESSAGES.contains(&ev.kind.as_str()) && ev.source == "communications" {
                 secrets::heard(records, ev).await
             } else if whatsapp::EVENTS.contains(&ev.kind.as_str()) {
@@ -198,6 +211,8 @@ impl Extension for Communications {
                 }
             } else if mailboxes::EVENTS.contains(&ev.kind.as_str()) {
                 mailboxes::heard(records, ev).await
+            } else if safety::is_safety(ev) {
+                safety::heard(records, ev).await
             } else if asks::is_answer(ev) {
                 asks::heard(records, ev).await
             } else if otp::is_mine(ev) {

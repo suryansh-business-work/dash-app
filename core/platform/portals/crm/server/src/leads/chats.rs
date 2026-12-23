@@ -96,7 +96,11 @@ async fn lead_of(
 }
 
 /// The leads with a number that ends in these digits, however it is written, the newest first.
-async fn leads_with_phone(records: &Records, org: &str, tail: &str) -> ApiResult<Vec<RecordView>> {
+pub(super) async fn leads_with_phone(
+    records: &Records,
+    org: &str,
+    tail: &str,
+) -> ApiResult<Vec<RecordView>> {
     let digits: Vec<String> = tail.chars().map(String::from).collect();
     let written = doc! { "$regex": digits.join("[^0-9]*") };
     let fields = ["phone", "whatsapp", "contacts"];

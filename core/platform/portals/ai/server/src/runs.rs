@@ -1,7 +1,8 @@
-//! Live runs of email flows: a run is started by hand for one contact, or by an email that comes in to the mailbox
-//! of its trigger (the Integrations portal reads the mailboxes and tells of each mail), and walks the flow for real. An AI step calls
-//! the model under the limits of the person who started it, an email goes out through the Communications portal, and
-//! a wait is picked up again by the schedule.
+//! Live runs of email and WhatsApp flows: a run is started by hand for one contact, by an email that comes in to the
+//! mailbox of its trigger or by a WhatsApp message to the organization's number (the Integrations portal tells of
+//! each, see `inbound`), and walks the flow for real. An AI step calls the model under the limits of the person who started
+//! it, a message goes out through the Communications portal, a web address is called from here, and a wait (for time
+//! or for a reply) is picked up again by the schedule or by the contact's answer.
 //!
 //! Where a run stands is kept in `_flow_state` after every step. `due` says when it goes on; while somebody walks it,
 //! `due` is a lease, so a run lost by a restart is picked up again at the step it stood at. Whoever changed `due`
@@ -12,23 +13,28 @@ use crate::assistant::guard::fenced;
 use crate::automation::graph_of;
 use crate::desk::{DAY_MS, Desk, bad_field, clash, now_iso, obj, refuse};
 use crate::flows::{
-    Graph, MAX_STEPS, Node, Step, TestInput, items, live_issues, plain_step, render_vars, vars_of,
-    wait_ms,
+    Graph, MAX_STEPS, MAX_WAIT_HOURS, Node, Step, TestInput, items, keyword_route, live_issues,
+    plain_step, render_vars, vars_of, wait_ms,
 };
+use crate::inbound::{digits, tail};
 use crate::intake::feature_key;
 use crate::util::{flag, iso, list, now_ms, num, same_email, text_or};
+use crate::webcall;
 use axum::http::StatusCode;
 use mongodb::bson::{Document, doc};
 use mongodb::options::{IndexOptions, ReturnDocument};
 use mongodb::{Collection, IndexModel};
 use portal_engine::ai::{AiAsk, PromptDef};
-use portal_engine::error::ApiResult;
+use portal_engine::error::{ApiError, ApiResult};
 use portal_engine::events::Envelope;
 use portal_engine::records::{RecordView, Records};
 use portal_engine::tenancy;
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
 use std::collections::HashMap;
+
+#[path = "runs_book.rs"]
+pub mod book;
 
 pub const STATE: &str = "_flow_state";
 const WRITE: &str = "flows.write";
@@ -38,8 +44,11 @@ const RULES: &str = "flows.rules";
 const LEASE: i64 = 5 * 60_000;
 /// Runs one tick of the schedule goes on with.
 const AT_ONCE: usize = 50;
-/// Emails one run may send, however its steps are drawn.
-const MAX_EMAILS: usize = 10;
+/// Messages one run may send and web addresses it may call, however its steps are drawn.
+const MAX_SENDS: usize = 10;
+const MAX_CALLS: usize = 10;
+/// WhatsApp lets a business write freely this long after the contact's last message.
+pub const WINDOW_MS: i64 = 24 * 3_600_000;
 /// An email came in to a connected mailbox.
 pub const MAIL_IN: &str = "integrations.inbound-emails.created";
 /// Runs one flow starts for one contact in a day by incoming emails: two machines that answer each other stop here.
@@ -93,6 +102,27 @@ struct State {
     vars: String,
     steps: Vec<Step>,
     due: i64,
+    /// `whatsapp`; empty for the runs that were made before WhatsApp flows ran.
+    #[serde(default)]
+    channel: String,
+    /// What finds the run again when its contact writes: the last ten digits of the number.
+    #[serde(default)]
+    key: String,
+    /// The number of the organization the contact wrote to.
+    #[serde(default)]
+    connection: String,
+    /// When the contact wrote last, in milliseconds; 0 when nobody wrote (a run started by hand).
+    #[serde(default)]
+    heard: i64,
+    /// The run stands at its wait for a reply; `due` is when it gives up.
+    #[serde(default)]
+    replying: bool,
+    /// Where a run stands in a "Book a meeting" step (`book::SLOTS`, `book::CHOOSE`, `book::BOOK`); empty elsewhere.
+    #[serde(default)]
+    phase: String,
+    /// The ask whose answer from Bookings the run waits for.
+    #[serde(default)]
+    asked: String,
 }
 
 /// What a step did: the exit it took, what to write down, and how long to wait before the next.
@@ -118,7 +148,11 @@ pub async fn ensure_indexes(records: &Records) -> Result<(), mongodb::error::Err
     let name = |n: &str| IndexOptions::builder().name(n.to_owned()).build();
     let by = |keys: Document, n: &str| IndexModel::builder().keys(keys).options(name(n)).build();
     states(records)
-        .create_indexes([by(doc! { "due": 1 }, "due"), by(doc! { "flow": 1 }, "flow")])
+        .create_indexes([
+            by(doc! { "due": 1 }, "due"),
+            by(doc! { "flow": 1 }, "flow"),
+            by(doc! { "asked": 1 }, "asked"),
+        ])
         .await?;
     Ok(())
 }
@@ -153,25 +187,33 @@ fn is_email(email: &str) -> bool {
     })
 }
 
-/// Does this flow listen on the mailbox an email came to?
-fn listens(flow: &RecordView, mailbox: &str) -> bool {
+/// The words a trigger is limited to (comma separated), or nothing for every message.
+pub fn trigger_words(flow: &RecordView) -> String {
+    let at = || Some(text_or(&graph_of(flow).ok()?.start()?.config, "keywords"));
+    at().unwrap_or_default()
+}
+
+/// Does this flow listen on the mailbox an email came to, and on what it says?
+fn listens(flow: &RecordView, mailbox: &str, said: &str) -> bool {
     let v = &flow.values;
     let at = || Some(text_or(&graph_of(flow).ok()?.start()?.config, "mailbox"));
+    let words = trigger_words(flow);
     text_or(v, "channel") == "email"
         && text_or(v, "status") == "active"
         && text_or(v, "trigger") == "inbound-email"
         && at().is_some_and(|m| !m.is_empty() && same_email(&m, mailbox))
+        && (words.is_empty() || keyword_route(&[words], said).is_some())
 }
 
 /// An email came in: every flow that listens on its mailbox starts for the one who wrote it. Mail a machine wrote,
 /// and mail from the mailbox itself, starts nothing.
 pub async fn mail_in(records: &Records, ev: &Envelope, v: &Map<String, Value>) -> ApiResult<()> {
     let (from, mailbox) = (text_or(v, "from").to_lowercase(), text_or(v, "mailbox"));
+    crate::inbound::note_mailbox(records, &ev.org_id, &mailbox).await?;
     if flag(v, "automated", false) || !is_email(&from) || same_email(&from, &mailbox) {
         return Ok(());
     }
     let flows = records.all(&ev.org_id, "flows", &Map::new()).await?;
-    let business = tenancy::org_name(&records.db, &ev.org_id).await?;
     let input = TestInput {
         contact_name: text_or(v, "name"),
         contact_email: from.clone(),
@@ -179,7 +221,44 @@ pub async fn mail_in(records: &Records, ev: &Envelope, v: &Map<String, Value>) -
         text: text_or(v, "text").chars().take(MAIL_TEXT).collect(),
         ..TestInput::default()
     };
-    for flow in flows.iter().filter(|f| listens(f, &mailbox)) {
+    let said = format!("{}\n{}", input.subject, input.text);
+    let hear = Hear {
+        flows: flows
+            .iter()
+            .filter(|f| listens(f, &mailbox, &said))
+            .collect(),
+        field: "contactEmail",
+        contact: from.clone(),
+        by: format!("an email from {from}"),
+        input,
+        connection: String::new(),
+        heard: 0,
+    };
+    start_flows(records, ev, hear).await
+}
+
+/// What an incoming message starts: which flows, for whom and where it came from.
+pub struct Hear<'a> {
+    pub flows: Vec<&'a RecordView>,
+    pub input: TestInput,
+    /// The field of a run that holds the contact, and what it holds.
+    pub field: &'static str,
+    pub contact: String,
+    pub by: String,
+    /// The number of the organization the contact wrote to.
+    pub connection: String,
+    /// When the contact wrote, in milliseconds; 0 for an email.
+    pub heard: i64,
+}
+
+/// Starts each flow for the contact of the message. A message told twice starts nothing the second time, and one flow
+/// starts for one contact five times a day at most: two machines that answer each other stop here.
+pub async fn start_flows(records: &Records, ev: &Envelope, hear: Hear<'_>) -> ApiResult<()> {
+    if hear.flows.is_empty() {
+        return Ok(());
+    }
+    let business = tenancy::org_name(&records.db, &ev.org_id).await?;
+    for flow in hear.flows {
         // It runs under the limits of whoever switched it on.
         let runs_as = text_or(&flow.values, "runsAs");
         let person = if runs_as.is_empty() {
@@ -193,15 +272,20 @@ pub async fn mail_in(records: &Records, ev: &Envelope, v: &Map<String, Value>) -
             .find_by_source(&ev.org_id, "flow-runs", &source)
             .await?
             .is_some()
-            || desk.started_today(&flow.id, &from).await? >= A_DAY
+            || desk
+                .started_today(&flow.id, hear.field, &hear.contact)
+                .await?
+                >= A_DAY
         {
             continue;
         }
         let began = Began {
             source: Some(source),
-            by: format!("an email from {from}"),
+            by: hear.by.clone(),
+            connection: hear.connection.clone(),
+            heard: hear.heard,
         };
-        match desk.begin(flow, &input, began).await {
+        match desk.begin(flow, &hear.input, began).await {
             // Test mode, a run that still goes on for this contact, a step that cannot run: nothing starts.
             Err(e) if e.status.is_client_error() => {}
             done => done.map(|_| ())?,
@@ -210,17 +294,113 @@ pub async fn mail_in(records: &Records, ev: &Envelope, v: &Map<String, Value>) -
     Ok(())
 }
 
+/// The contact of a WhatsApp conversation wrote, and a run waits for it: it goes on with the answer. False when no run
+/// waits.
+pub async fn heard_from(
+    records: &Records,
+    org: &str,
+    key: &str,
+    connection: &str,
+    text: &str,
+    at: i64,
+) -> ApiResult<bool> {
+    let mut mine = doc! { "org": org, "channel": "whatsapp", "key": key, "replying": true };
+    if !connection.is_empty() {
+        mine.insert(
+            "$or",
+            vec![doc! { "connection": connection }, doc! { "connection": "" }],
+        );
+    }
+    // Whoever takes it first walks it: the answer and the end of the wait cannot both.
+    let found = states(records)
+        .find_one_and_update(mine, doc! { "$set": { "due": now_ms() + LEASE } })
+        .sort(doc! { "due": 1 })
+        .return_document(ReturnDocument::After)
+        .await?;
+    let Some(state) = found else { return Ok(false) };
+    let desk = Desk::background(
+        records,
+        [&state.org, &state.person, &state.business, &state.id],
+    );
+    desk.hear(state, text, at).await?;
+    Ok(true)
+}
+
+/// The contact asked to stop: their runs end where they stand.
+pub async fn stop_for(records: &Records, org: &str, key: &str) -> ApiResult<()> {
+    let mine = doc! { "org": org, "channel": "whatsapp", "key": key };
+    let mut open = states(records).find(mine).await?;
+    let mut found = Vec::new();
+    while open.advance().await? {
+        found.push(open.deserialize_current()?);
+    }
+    for state in found {
+        let desk = Desk::background(
+            records,
+            [&state.org, &state.person, &state.business, &state.id],
+        );
+        let gone = states(records)
+            .delete_one(doc! { "_id": &state.id, "org": org })
+            .await?;
+        if gone.deleted_count == 1 {
+            let why = "The contact asked to stop.";
+            let end = json!({ "status": "cancelled", "error": why, "finishedAt": now_iso() });
+            desk.note_run(obj(end)).await?;
+        }
+    }
+    Ok(())
+}
+
+/// Who the contact of a run is, for the flow's channel.
+struct Contact {
+    email: String,
+    phone: String,
+    /// What finds a run of this contact again.
+    key: String,
+}
+
+fn contact_of(input: &TestInput, whatsapp: bool) -> ApiResult<Contact> {
+    if whatsapp {
+        let all = digits(&input.contact_phone);
+        let key = tail(&all).filter(|_| all.len() <= 15);
+        let Some(key) = key else {
+            let why = "Enter the WhatsApp number of the contact, with its country code.";
+            return Err(bad_field("contactPhone", why));
+        };
+        return Ok(Contact {
+            email: String::new(),
+            phone: format!("+{all}"),
+            key,
+        });
+    }
+    let email = input.contact_email.trim().to_lowercase();
+    if !is_email(&email) {
+        return Err(bad_field(
+            "contactEmail",
+            "Enter the email address of the contact.",
+        ));
+    }
+    Ok(Contact {
+        key: email.clone(),
+        email,
+        phone: String::new(),
+    })
+}
+
 /// What started a run that nobody started by hand.
 #[derive(Default)]
-struct Began {
+pub struct Began {
     source: Option<String>,
     by: String,
+    connection: String,
+    heard: i64,
 }
 
 impl Desk {
-    /// Runs of a flow for one contact that incoming emails started since yesterday.
-    async fn started_today(&self, flow: &str, email: &str) -> ApiResult<usize> {
-        let with = obj(json!({ "flow": flow, "contactEmail": email, "mode": "live" }));
+    /// Runs of a flow for one contact that incoming messages started since yesterday.
+    pub async fn started_today(&self, flow: &str, field: &str, contact: &str) -> ApiResult<usize> {
+        let mut with = obj(json!({ "flow": flow, "mode": "live" }));
+        with.insert(field.to_owned(), contact.into());
         let runs = self.records.all(&self.org, "flow-runs", &with).await?;
         let since = iso(now_ms() - DAY_MS);
         let recent = |r: &&RecordView| r.source.is_some() && r.created_at > since;
@@ -239,20 +419,11 @@ impl Desk {
         input: &TestInput,
         began: Began,
     ) -> ApiResult<RecordView> {
-        let email = input.contact_email.trim().to_lowercase();
-        if !is_email(&email) {
-            return Err(bad_field(
-                "contactEmail",
-                "Enter the email address of the contact.",
-            ));
-        }
         let v = &flow.values;
         let name = text_or(v, "name");
-        if text_or(v, "channel") != "email" {
-            return Err(refuse(
-                "Only email flows can run for real. WhatsApp flows can be tested.",
-            ));
-        }
+        let channel = text_or(v, "channel");
+        let whatsapp = channel == "whatsapp";
+        let contact = contact_of(input, whatsapp)?;
         if text_or(v, "status") != "active" {
             return Err(refuse("Switch the flow on before you run it."));
         }
@@ -263,17 +434,31 @@ impl Desk {
             e.extra = Some(("issues", json!(issues)));
             return Err(e);
         }
-        if flag(v, "testMode", false)
-            && !list(v, "testContacts")
-                .iter()
-                .any(|c| same_email(c, &email))
-        {
+        let listed = |c: &String| {
+            if whatsapp {
+                tail(&digits(c)).is_some_and(|t| t == contact.key)
+            } else {
+                same_email(c, &contact.email)
+            }
+        };
+        if flag(v, "testMode", false) && !list(v, "testContacts").iter().any(listed) {
+            let field = if whatsapp {
+                "contactPhone"
+            } else {
+                "contactEmail"
+            };
             return Err(bad_field(
-                "contactEmail",
+                field,
                 "The flow is in test mode: it runs for its test contacts only.",
             ));
         }
-        let going = obj(json!({ "flow": flow.id, "contactEmail": email, "mode": "live" }));
+        let mut going = obj(json!({ "flow": flow.id, "mode": "live" }));
+        let (field, who) = if whatsapp {
+            ("contactPhone", &contact.phone)
+        } else {
+            ("contactEmail", &contact.email)
+        };
+        going.insert(field.to_owned(), who.clone().into());
         let runs = self.records.all(&self.org, "flow-runs", &going).await?;
         if runs
             .iter()
@@ -284,18 +469,20 @@ impl Desk {
         let Some(start) = graph.start() else {
             return Err(refuse("A flow has exactly one trigger"));
         };
-        let who = input.contact_name.trim();
-        let contact = if who.is_empty() { &email } else { who };
+        let named = input.contact_name.trim();
+        let shown = if named.is_empty() { who } else { named };
         let values = obj(json!({
-            "title": format!("{name} with {contact}"), "flow": flow.id, "mode": "live", "status": "running", "channel": "email",
-            "contactName": (!who.is_empty()).then_some(who), "contactEmail": email, "message": input.text.trim(), "steps": 0,
+            "title": format!("{name} with {shown}"), "flow": flow.id, "mode": "live", "status": "running", "channel": channel,
+            "contactName": (!named.is_empty()).then_some(named), "contactEmail": (!contact.email.is_empty()).then_some(&contact.email),
+            "contactPhone": (!contact.phone.is_empty()).then_some(&contact.phone), "message": input.text.trim(), "steps": 0,
         }));
         let saved = self
             .records
             .create(&self.org, "flow-runs", &values, began.source, &self.actor())
             .await?;
         let mut vars = vars_of(input);
-        vars.insert("contact.email".into(), email.clone());
+        vars.insert("contact.email".into(), contact.email.clone());
+        vars.insert("contact.phone".into(), contact.phone.clone());
         let state = State {
             id: saved.id.clone(),
             org: self.org.clone(),
@@ -308,6 +495,13 @@ impl Desk {
             vars: json!(vars).to_string(),
             steps: Vec::new(),
             due: now_ms() + LEASE,
+            channel: if whatsapp { channel } else { String::new() },
+            key: contact.key,
+            connection: began.connection,
+            heard: began.heard,
+            replying: false,
+            phase: String::new(),
+            asked: String::new(),
         };
         states(&self.records).insert_one(&state).await?;
         let runs = num(v, "runCount").unwrap_or(0.0) + 1.0;
@@ -376,6 +570,50 @@ impl Desk {
             == 1)
     }
 
+    /// The run stands at its wait for a reply: it is kept until the wait is over.
+    async fn wait_for(
+        &self,
+        s: &mut State,
+        node: &Node,
+        vars: &HashMap<String, String>,
+    ) -> ApiResult<()> {
+        let hours = num(&node.config, "timeoutHours")
+            .unwrap_or(24.0)
+            .clamp(1.0, MAX_WAIT_HOURS);
+        let note = format!("Waits up to {hours} hours for a reply");
+        s.steps.push(Step {
+            at: now_iso(),
+            ..Step::new(node, None, note)
+        });
+        s.replying = true;
+        s.vars = json!(vars).to_string();
+        #[allow(clippy::cast_possible_truncation)]
+        let due = now_ms() + (hours * 3_600_000.0) as i64;
+        if !self.keep_run(s, due).await? {
+            return Ok(());
+        }
+        let so_far = json!({ "status": "waiting-reply", "steps": s.steps.len(), "transcript": json!(s.steps).to_string() });
+        self.note_run(obj(so_far)).await.map(|_| ())
+    }
+
+    /// The contact wrote while the run waited for it (the caller took the run).
+    async fn hear(&self, mut s: State, text: &str, at: i64) -> ApiResult<()> {
+        if s.phase == book::CHOOSE {
+            return self.chose(s, text, at).await;
+        }
+        let graph = Graph::parse(&s.graph).map_err(refuse)?;
+        let mut vars: HashMap<String, String> = serde_json::from_str(&s.vars).unwrap_or_default();
+        for name in ["reply", "message"] {
+            vars.insert(name.into(), text.to_owned());
+        }
+        s.vars = json!(vars).to_string();
+        s.heard = at;
+        if !leave_wait(&mut s, &graph, "reply", &format!("Reply: {text}")) {
+            return self.end_run(&s, "completed", None).await;
+        }
+        self.go_on(s).await
+    }
+
     /// Walks a run until it ends or has to wait.
     async fn go_on(&self, mut s: State) -> ApiResult<()> {
         let flow = self.records.get(&self.org, "flows", &s.flow).await?;
@@ -387,10 +625,27 @@ impl Desk {
         }
         let graph = Graph::parse(&s.graph).map_err(refuse)?;
         let mut vars: HashMap<String, String> = serde_json::from_str(&s.vars).unwrap_or_default();
+        if !s.phase.is_empty() {
+            // Bookings did not answer, or the contact did not pick a time, before the run was due.
+            return self.booking_timed_out(s, &graph, vars).await;
+        }
+        if s.replying && !leave_wait(&mut s, &graph, "timeout", "No reply in time") {
+            // Nobody wrote in time, and nothing follows the wait.
+            return self.end_run(&s, "completed", None).await;
+        }
         while let Some(node) = graph.node(&s.node) {
             if s.steps.len() >= MAX_STEPS {
                 let why = "The flow ran more than 100 steps. Check it for a loop.";
                 return self.end_run(&s, "failed", Some(why)).await;
+            }
+            if node.kind == "wait_for_reply" {
+                return self.wait_for(&mut s, node, &vars).await;
+            }
+            if node.kind == "book_meeting" {
+                let node = node.clone();
+                return self
+                    .ask_bookings(&mut s, &node, &vars, book::SLOTS, json!({}))
+                    .await;
             }
             let did = self.do_step(&s, node, &mut vars).await;
             let (exit, note) = match &did {
@@ -405,6 +660,11 @@ impl Desk {
                 Ok(did) => did,
                 Err(e) => return self.end_run(&s, "failed", Some(&e.message)).await,
             };
+            if node.kind == "handover" {
+                // A person answers from here: the flows leave this contact alone for a day.
+                crate::inbound::take_over(&self.records, &s.org, &s.key).await?;
+                return self.end_run(&s, "handed-over", None).await;
+            }
             let Some(next) = exit.and_then(|e| graph.next(&node.id, &e)) else {
                 return self.end_run(&s, "completed", None).await;
             };
@@ -429,6 +689,62 @@ impl Desk {
         self.end_run(&s, "failed", Some(why)).await
     }
 
+    /// Writes down one message of the flow for the Communications portal to send.
+    async fn queue_chat(
+        &self,
+        s: &State,
+        to: &str,
+        body: &str,
+        template: Option<Template>,
+    ) -> ApiResult<()> {
+        let mut values = obj(json!({
+            "recipient": to, "body": body, "status": "queued", "run": s.id, "flow": s.flow,
+        }));
+        if let Some(t) = template {
+            let (name, language, media) = (t.name, t.language, t.media);
+            for (key, value) in [
+                ("template", name),
+                ("templateLanguage", language),
+                ("mediaUrl", media),
+            ] {
+                if !value.is_empty() {
+                    values.insert(key.into(), value.into());
+                }
+            }
+        }
+        let org = &self.org;
+        let by = self.actor();
+        let made = self
+            .records
+            .create(org, "flow-messages", &values, None, &by)
+            .await;
+        made.map(|_| ())
+    }
+
+    /// Only a template the provider approved may be sent; while no template is known, it goes as it was typed and
+    /// Integrations refuses what the provider would.
+    async fn approved(&self, name: &str) -> ApiResult<()> {
+        let known = crate::inbound::templates(&self.records, &self.org).await?;
+        let Some(found) = known
+            .iter()
+            .find(|t| t.get_str("name").is_ok_and(|n| n == name))
+        else {
+            return if known.is_empty() {
+                Ok(())
+            } else {
+                Err(refuse(format!(
+                    "\"{name}\" is not one of your WhatsApp templates."
+                )))
+            };
+        };
+        match found.get_str("status").unwrap_or_default() {
+            "approved" => Ok(()),
+            other => Err(refuse(format!(
+                "The template {name} is {other}. Only an approved template can be sent."
+            ))),
+        }
+    }
+
     async fn do_step(
         &self,
         s: &State,
@@ -443,6 +759,13 @@ impl Desk {
             });
         }
         let c = &node.config;
+        let sent = |s: &State| {
+            let kinds = ["send_email", "send_text", "send_whatsapp"];
+            s.steps
+                .iter()
+                .filter(|x| kinds.contains(&x.kind.as_str()))
+                .count()
+        };
         match node.kind.as_str() {
             "trigger" => {
                 let by = if s.started.is_empty() {
@@ -453,10 +776,8 @@ impl Desk {
                 Ok(went(format!("Started by {by}")))
             }
             "send_email" => {
-                if s.steps.iter().filter(|x| x.kind == "send_email").count() >= MAX_EMAILS {
-                    return Err(refuse(format!(
-                        "One run sends {MAX_EMAILS} emails at most. Check the flow for a loop."
-                    )));
+                if sent(s) >= MAX_SENDS {
+                    return Err(too_many());
                 }
                 let to = vars.get("contact.email").cloned().unwrap_or_default();
                 let subject = render_vars(&text_or(c, "subject"), vars);
@@ -472,6 +793,65 @@ impl Desk {
                 queue(&self.records, &self.org, &self.email, mail).await?;
                 Ok(went(format!("Sent to {to}: {subject}")))
             }
+            "send_text" => {
+                if sent(s) >= MAX_SENDS {
+                    return Err(too_many());
+                }
+                if now_ms() - s.heard > WINDOW_MS {
+                    return Err(refuse(
+                        "WhatsApp lets you write freely only within 24 hours of the contact's last message. Send a template instead.",
+                    ));
+                }
+                let body = render_vars(&text_or(c, "text"), vars);
+                self.queue_chat(s, &to_of(vars), &body, None).await?;
+                Ok(went(format!("Sent: {body}")))
+            }
+            "send_whatsapp" => {
+                if sent(s) >= MAX_SENDS {
+                    return Err(too_many());
+                }
+                let name = text_or(c, "template");
+                self.approved(&name).await?;
+                let params: Vec<String> = items(c, "params")
+                    .iter()
+                    .map(|p| render_vars(p, vars))
+                    .collect();
+                if let Some(i) = params.iter().position(String::is_empty) {
+                    return Err(refuse(format!(
+                        "Value {} of the template came out empty.",
+                        i + 1
+                    )));
+                }
+                let template = Template {
+                    name: name.clone(),
+                    language: text_or(c, "language"),
+                    media: render_vars(&text_or(c, "mediaUrl"), vars),
+                };
+                self.queue_chat(s, &to_of(vars), &params.join("\n"), Some(template))
+                    .await?;
+                Ok(went(format!("Sent the template {name}")))
+            }
+            "http_request" => {
+                let calls = s.steps.iter().filter(|x| x.kind == "http_request").count();
+                if calls >= MAX_CALLS {
+                    return Err(refuse(format!(
+                        "One run calls {MAX_CALLS} web addresses at most. Check the flow for a loop."
+                    )));
+                }
+                let url = render_vars(&text_or(c, "url"), vars);
+                let method = text_or(c, "method");
+                let body = match method.as_str() {
+                    "GET" | "DELETE" => String::new(),
+                    _ => render_vars(&text_or(c, "body"), vars),
+                };
+                let (_, host) = webcall::address(&url).map_err(refuse)?;
+                let answer = webcall::call(&method, &url, &body).await.map_err(refuse)?;
+                let output = text_or(c, "output");
+                if !output.is_empty() {
+                    vars.extend(webcall::kept_as(&output, &answer));
+                }
+                Ok(went(format!("{method} {host} answered {}", answer.status)))
+            }
             "delay" => Ok(Did {
                 wait: Some(wait_ms(c)),
                 ..went(format!(
@@ -481,8 +861,9 @@ impl Desk {
                 ))
             }),
             "ai_compose" => {
+                let task = self.task_of(c).await?;
                 let ask = AiAsk::new(WRITE)
-                    .var("task", text_or(c, "instruction"))
+                    .var("task", task)
                     .var("open", "{{ ")
                     .var("close", " }}");
                 let said = self.ask_step(WRITE, ask, vars).await?;
@@ -491,8 +872,9 @@ impl Desk {
             }
             "ai_classify" => {
                 let labels = items(c, "labels");
+                let task = self.task_of(c).await?;
                 let ask = AiAsk::new(SORT)
-                    .var("task", text_or(c, "instruction"))
+                    .var("task", task)
                     .var("labels", labels.join("\n"));
                 let said = self.ask_step(SORT, ask, vars).await?;
                 let hit = labels.iter().position(|l| l.eq_ignore_ascii_case(&said));
@@ -505,6 +887,27 @@ impl Desk {
             }
             _ => Err(refuse("This step cannot run for real yet.")),
         }
+    }
+
+    /// What an AI step is asked: the text of its library prompt (if it names one), then its own instruction. Neither is
+    /// filled with the run's values: those go along as data.
+    async fn task_of(&self, c: &Map<String, Value>) -> ApiResult<String> {
+        let own = text_or(c, "instruction");
+        let id = text_or(c, "promptId");
+        if id.is_empty() {
+            return Ok(own);
+        }
+        let found = self.records.get(&self.org, "prompts", &id).await?;
+        let ready =
+            found.filter(|p| p.deleted_at.is_none() && text_or(&p.values, "status") == "approved");
+        let Some(prompt) = ready else {
+            return Err(refuse(
+                "The library prompt of this step is gone or not approved any more.",
+            ));
+        };
+        Ok(format!("{}\n{own}", text_or(&prompt.values, "prompt"))
+            .trim()
+            .to_owned())
     }
 
     /// One AI call of a flow, under the limits of the person who started the run. The values go along as data.
@@ -532,4 +935,38 @@ impl Desk {
         }
         Ok(said)
     }
+}
+
+fn to_of(vars: &HashMap<String, String>) -> String {
+    vars.get("contact.phone").cloned().unwrap_or_default()
+}
+
+/// A WhatsApp template and what goes with it.
+struct Template {
+    name: String,
+    language: String,
+    media: String,
+}
+
+fn too_many() -> ApiError {
+    refuse(format!(
+        "One run sends {MAX_SENDS} messages at most. Check the flow for a loop."
+    ))
+}
+
+/// The run leaves its wait through `exit`; false when nothing follows it.
+fn leave_wait(s: &mut State, graph: &Graph, exit: &str, note: &str) -> bool {
+    s.replying = false;
+    let Some(wait) = graph.node(&s.node) else {
+        return false;
+    };
+    s.steps.push(Step {
+        at: now_iso(),
+        ..Step::new(wait, Some(exit.to_owned()), note)
+    });
+    let Some(next) = graph.next(&wait.id, exit) else {
+        return false;
+    };
+    s.node.clone_from(&next.id);
+    true
 }

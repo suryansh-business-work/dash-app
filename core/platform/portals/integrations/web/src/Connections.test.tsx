@@ -3,7 +3,10 @@ import { fireEvent, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { creditText, primaryAction, receives } from './ConnectionRow.tsx';
+import { AccessPage } from './AccessPage.tsx';
+import { CallingPage } from './CallingPage.tsx';
 import { Connections } from './Connections.tsx';
+import { DnsPage } from './DnsPage.tsx';
 import { custom } from './custom.tsx';
 import { Guide } from './Guide.tsx';
 import { ModelsPage } from './ModelsPage.tsx';
@@ -844,6 +847,6 @@ describe('Guide', () => {
   });
 
   it('is one of the custom pages, with Connections', () => {
-    expect(custom).toEqual({ 'ai-models': ModelsPage, connections: Connections, guide: Guide, portals: PortalsPage, shipments: ShipmentsPage });
+    expect(custom).toEqual({ access: AccessPage, 'ai-models': ModelsPage, calling: CallingPage, connections: Connections, dns: DnsPage, guide: Guide, portals: PortalsPage, shipments: ShipmentsPage });
   });
 });

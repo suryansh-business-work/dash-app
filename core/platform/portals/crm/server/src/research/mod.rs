@@ -4,6 +4,7 @@
 
 pub mod candidate;
 pub mod discovery;
+pub mod repeat;
 pub mod service;
 
 #[cfg(test)]
@@ -63,7 +64,13 @@ pub fn router(crm: Arc<Crm>) -> Router<AppState> {
             "/o/{org}/crm/research/settings",
             get(get_settings).put(put_settings),
         )
+        .merge(repeat::router())
         .layer(Extension(crm))
+}
+
+/// Owners, admins and the operator manage every repeat; a member only their own.
+fn is_manager(call: &ToolCall) -> bool {
+    call.person.as_ref().is_none_or(|p| p.manages())
 }
 
 pub(crate) struct Who {
@@ -575,6 +582,53 @@ pub struct DiscoverArgs {
     pub ai_evidence: Option<bool>,
 }
 
+/// A discovery and how often it repeats (the discovery fields of discover_external_leads, flattened).
+#[derive(Deserialize, JsonSchema)]
+pub struct RepeatArgs {
+    #[serde(flatten)]
+    pub discover: DiscoverArgs,
+    /// 7, 14, 30 or 90.
+    pub every_days: i64,
+}
+
+#[derive(Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct RepeatChangeArgs {
+    pub repeat_id: String,
+    /// 7, 14, 30 or 90; the next run moves to one period from now.
+    #[serde(default)]
+    pub every_days: Option<i64>,
+    /// Pause or resume.
+    #[serde(default)]
+    pub paused: Option<bool>,
+}
+
+#[derive(Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct RepeatIdArgs {
+    pub repeat_id: String,
+}
+
+#[derive(Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct NoArgs {}
+
+impl DiscoverArgs {
+    pub fn request(self) -> discovery::Request {
+        discovery::Request {
+            lead_type: self.lead_type,
+            city: self.city,
+            area: self.locality,
+            category: self.category,
+            keywords: self.keywords,
+            target_count: self.target_count,
+            min_score: self.min_score,
+            sources: self.sources,
+            ai_evidence: self.ai_evidence,
+        }
+    }
+}
+
 #[derive(Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct JobArgs {
@@ -728,18 +782,7 @@ pub fn mcp_tools(crm: Arc<Crm>) -> Vec<McpTool> {
             move |call: ToolCall, a: DiscoverArgs| {
                 let crm = c4.clone();
                 async move {
-                    let r = discovery::Request {
-                        lead_type: a.lead_type,
-                        city: a.city,
-                        area: a.locality,
-                        category: a.category,
-                        keywords: a.keywords,
-                        target_count: a.target_count,
-                        min_score: a.min_score,
-                        sources: a.sources,
-                        ai_evidence: a.ai_evidence,
-                    };
-                    discovery::start(&crm, &call.state.records, &call.org, &call.actor.email, r).await
+                    discovery::start(&crm, &call.state.records, &call.org, &call.actor.email, a.request()).await
                 }
             },
         ),
@@ -784,5 +827,38 @@ pub fn mcp_tools(crm: Arc<Crm>) -> Vec<McpTool> {
                 retry_job(&call.state.records, &call.org, &a.job_id, &call.actor.email).await
             },
         ),
+        McpTool::read(
+            "list_research_repeats",
+            "The researches that repeat on their own: the discovery, how often (days), the next run, the last run, the \
+             discovery it last started and the last error.",
+            |call: ToolCall, _a: NoArgs| async move { repeat::list(&call.state.records, &call.org).await },
+        ),
+        McpTool::write(
+            "schedule_research_repeat",
+            "Repeats a discovery every 7, 14, 30 or 90 days, as you. The first run is one period away; it stops when you \
+             can no longer open the CRM. At most 20 per organization.",
+            |call: ToolCall, a: RepeatArgs| async move {
+                let b = repeat::RepeatBody { every_days: a.every_days, request: a.discover.request() };
+                repeat::create(&call.state.records, &call.org, &call.actor.email, b).await
+            },
+        ),
+        McpTool::write(
+            "change_research_repeat",
+            "Changes how often a repeating research runs, or pauses or resumes it (yours, or any as an owner or admin).",
+            |call: ToolCall, a: RepeatChangeArgs| async move {
+                let b = repeat::ChangeBody { every_days: a.every_days, paused: a.paused };
+                let manager = is_manager(&call);
+                repeat::change(&call.state.records, &call.org, &a.repeat_id, &call.actor.email, manager, b).await
+            },
+        ),
+        McpTool::write(
+            "delete_research_repeat",
+            "Deletes a repeating research, only after the person says yes. The discoveries it started stay.",
+            |call: ToolCall, a: RepeatIdArgs| async move {
+                let manager = is_manager(&call);
+                repeat::delete(&call.state.records, &call.org, &a.repeat_id, &call.actor.email, manager).await
+            },
+        )
+        .confirmed(),
     ]
 }

@@ -28,12 +28,19 @@ use std::sync::Arc;
 pub const SNAPSHOT: &str = "platform.snapshot.requested";
 const MESSAGE: &str = "integrations.inbound-messages.created";
 /// The portals that keep the organization's numbers.
-const NUMBER_PORTALS: [&str; 1] = ["agents"];
+const NUMBER_PORTALS: [&str; 2] = ["agents", "ai"];
 /// The modules other portals keep a copy of, and which portals do.
 const KEPT: [(&str, &[&str]); 3] = [
     (
         "templates",
-        &["communications", "marketing", "workflows", "agents"],
+        &[
+            "communications",
+            "marketing",
+            "workflows",
+            "agents",
+            "ai",
+            "crm",
+        ],
     ),
     ("message-rates", &["marketing"]),
     ("ai-models", &["ai"]),
@@ -544,6 +551,9 @@ pub async fn on_snapshot(
     }
     if ev.source == "marketing" {
         social_sync::retell(records).await?;
+    }
+    if ev.source != "integrations" && records.events {
+        resend(records, crate::slot_status::MODULE).await?;
     }
     if !NUMBER_PORTALS.contains(&ev.source.as_str()) {
         return Ok(());

@@ -1,4 +1,7 @@
 import AccountTree from '@mui/icons-material/AccountTreeOutlined';
+import Apartment from '@mui/icons-material/ApartmentOutlined';
+import LocalLaundryService from '@mui/icons-material/LocalLaundryServiceOutlined';
+import PointOfSale from '@mui/icons-material/PointOfSaleOutlined';
 import AdminPanelSettings from '@mui/icons-material/AdminPanelSettingsOutlined';
 import AccountBalance from '@mui/icons-material/AccountBalanceOutlined';
 import AutoAwesome from '@mui/icons-material/AutoAwesomeOutlined';
@@ -28,7 +31,7 @@ import ViewInAr from '@mui/icons-material/ViewInArOutlined';
 import Web from '@mui/icons-material/WebOutlined';
 import Widgets from '@mui/icons-material/WidgetsOutlined';
 import type { SvgIconComponent } from '@mui/icons-material';
-import { Box } from '@mui/material';
+import { alpha, Box } from '@mui/material';
 
 /** The catalog names an icon key per app; unknown keys get a generic icon. */
 const ICONS: Record<string, SvgIconComponent> = {
@@ -36,19 +39,20 @@ const ICONS: Record<string, SvgIconComponent> = {
   crm: Groups, marketing: Campaign, website: Web, communications: ChatBubble, finance: AccountBalance, legal: Gavel,
   support: HeadsetMic, tech: ViewInAr, developers: Code, hr: Badge, employee: Person, client: Handshake,
   ecomm: Storefront, uploads: CloudUpload, workflows: AccountTree, agents: SmartToy, intel: Insights,
-  localization: Translate, mcp: Hub, tests: FactCheck, tracker: Timer, bookings: EventAvailable,
+  localization: Translate, mcp: Hub, tests: FactCheck, tracker: Timer, bookings: EventAvailable, realstate: Apartment, laundry: LocalLaundryService, pos: PointOfSale,
 };
 
 export function appIconFor(icon: string): SvgIconComponent {
   return ICONS[icon] ?? Widgets;
 }
 
-/** An app's icon in a small framed square; `size` is the square's side in pixels. */
+/** An app's icon on a soft primary tile; `size` is the tile's side in pixels. */
 export function AppIcon({ icon, size = 32 }: Readonly<{ icon: string; size?: number }>) {
   const Icon = appIconFor(icon);
   return (
-    <Box aria-hidden sx={{ width: size, height: size, flexShrink: 0, borderRadius: 1, display: 'grid', placeItems: 'center', bgcolor: 'action.hover', border: 1, borderColor: 'divider', color: 'text.secondary' }}>
-      <Icon sx={{ fontSize: Math.round(size * 0.53) }} />
+    <Box aria-hidden sx={{ width: size, height: size, flexShrink: 0, borderRadius: size >= 40 ? 2 : 1, display: 'grid', placeItems: 'center',
+      bgcolor: (t) => alpha(t.palette.primary.main, t.palette.mode === 'dark' ? 0.2 : 0.1), color: 'primary.main' }}>
+      <Icon sx={{ fontSize: Math.round(size * 0.58) }} />
     </Box>
   );
 }

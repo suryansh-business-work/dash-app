@@ -152,6 +152,7 @@ pub async fn view(records: &Records, org: &str, id: &str) -> ApiResult<Value> {
             "services": profile.services.len(),
             "notes": notes::count(records, org, &l.id).await?,
             "communications": comms::count(records, org, &l.id).await?,
+            "whatsapp": crate::leads::whatsapp::count(records, org, &l.id).await?,
             "media": crate::leads::media::count(records, org, &l.id).await?,
             "chats": chats,
             "surveys": crate::leads::surveys::count(records, org, &l.id).await?,

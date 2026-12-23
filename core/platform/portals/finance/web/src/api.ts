@@ -164,16 +164,7 @@ export const createRecord = (org: string, module: string, values: object) => req
 export const updateRecord = (org: string, module: string, record: PortalRecord, values: object) =>
   request<PortalRecord>(recordApi(org, module, record.id), { method: 'PUT', body: { values: { ...record.values, ...values }, version: record.version } });
 
-/** JSON text fields (refunds, withdrawal logs): parsed, or an empty list when absent or broken. */
-export function jsonList<T>(raw: unknown): T[] {
-  if (typeof raw !== 'string' || !raw.trim()) return [];
-  try {
-    const v: unknown = JSON.parse(raw);
-    return Array.isArray(v) ? (v as T[]) : [];
-  } catch {
-    return [];
-  }
-}
+export { jsonList } from '@dashapp/platform-ui/json';
 
 export const str = (v: unknown): string => (typeof v === 'string' ? v : '');
 export const num = (v: unknown): number | null => (typeof v === 'number' && Number.isFinite(v) ? v : null);

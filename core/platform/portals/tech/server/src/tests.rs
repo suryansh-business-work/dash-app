@@ -273,7 +273,7 @@ async fn settings_belong_to_owners_and_admins() {
         assert_eq!(s, StatusCode::FORBIDDEN, "{section}");
     }
     let (_, all) = w.call(&w.root, Method::GET, "/settings", None).await;
-    assert_eq!(all["settings"].as_object().unwrap().len(), 7);
+    assert_eq!(all["settings"].as_object().unwrap().len(), 8);
     let (s, _) = w
         .call(&w.owner, Method::PUT, "/settings/nope", Some(json!({})))
         .await;
@@ -652,9 +652,20 @@ async fn runtime_packages_backups_and_environments() {
     assert_eq!(p["expired"], 2);
 
     w.seed("env-keys", json!({ "name": "DATABASE_URL", "environment": "staging", "service": "api", "required": true, "present": false })).await;
+    w.seed("env-keys", json!({ "name": "SLACK_BOT_TOKEN", "environment": "staging", "service": "api", "required": true, "present": false })).await;
     let (_, env) = w.call(&w.root, Method::GET, "/environments", None).await;
-    assert_eq!(env["missing"], 1);
+    assert_eq!(
+        env["missing"], 1,
+        "a key of an outside service is never missing: {env}"
+    );
     assert_eq!(env["rows"][0]["cells"]["staging"]["present"], false);
+    let slack = env["rows"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|r| r["name"] == "SLACK_BOT_TOKEN")
+        .unwrap();
+    assert_eq!(slack["cells"]["staging"]["managed"], true);
     w.h.drop().await;
 }
 

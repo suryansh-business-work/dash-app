@@ -33,7 +33,7 @@ pub const ACCESS: &str = "_access";
 /// Routes about the person alone: open to everyone, for writing too.
 const OWN: [&str; 4] = ["views", "layouts", "language", "screen-errors"];
 /// Routes every page needs. Each shows only what its viewer may see.
-const EVERY_PAGE: [&str; 5] = ["i18n", "live", "staff", "jobs", "files"];
+const EVERY_PAGE: [&str; 6] = ["i18n", "live", "staff", "jobs", "files", "search"];
 
 /// How far a member may go.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]

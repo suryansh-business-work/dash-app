@@ -150,12 +150,15 @@ export const healthPath = (org: string, email: string) => `${memberPath(org, ema
 export const changePoints = (org: string, email: string, id: string | null, change: { points: number; reason: string }) =>
   request<Health>(id ? `${healthPath(org, email)}/${id}` : healthPath(org, email), { method: id ? 'PUT' : 'POST', body: change });
 export const removePoints = (org: string, email: string, id: string, reason: string) => request<Health>(`${healthPath(org, email)}/${id}/remove`, { method: 'POST', body: { reason } });
+export type MapCity = { label: string; count: number; lat: number | null; lon: number | null };
 /** Who joined, left and was active in a period, next to the one before it. `active`: different people. */
 export type MemberStats = {
   from: string; to: string; days: string[]; members: number; undated: number; joined: number; left: number; active: number; activeToday: number;
   previous: { joined: number; left: number; active: number };
   trend: { joined: number[]; left: number[]; active: number[] };
   cities: Array<{ label: string; count: number }>;
+  /** The same cities with the point of the place of the organization that is in each, when it has one. */
+  map: MapCity[];
   targets: { members: number | null; active: number | null };
 };
 export const memberStatsPath = (org: string, days: number) => `${adminApi(org)}/member-stats?days=${days}`;
@@ -164,6 +167,8 @@ export const liveFiguresPath = (org: string, look: { city: string; date: string 
   withQuery(`${adminApi(org)}/live-figures`, new URLSearchParams({ ...look, tz: Intl.DateTimeFormat().resolvedOptions().timeZone }).toString());
 export const saveProfile = (org: string, email: string, values: RecordValues, version: number | undefined, reason: string) =>
   request<PortalRecord>(`${memberPath(org, email)}/profile`, { method: 'PUT', body: { values, version, reason } });
+export const saveMemberPlaces = (org: string, email: string, places: string[], reason: string) =>
+  request<PortalRecord>(`${memberPath(org, email)}/places`, { method: 'PUT', body: { places, reason } });
 export const saveMemberRoles = (org: string, email: string, roles: string[], reason: string) =>
   request<PortalRecord>(`${memberPath(org, email)}/roles`, { method: 'PUT', body: { roles, reason } });
 export const askChange = (org: string, ask: AccessAsk) => request<PortalRecord>(`${adminApi(org)}/member-changes`, { method: 'POST', body: ask });
@@ -234,7 +239,11 @@ export const savePartnerPeople = (org: string, partner: PortalRecord, people: Co
 
 /** People who want to hear about a plan; `plan` null: those who named none (and the total). */
 export type Interest = { plan: string | null; subscribed: number; members: number; unsubscribed: number };
+/** A plan's line: its `id`, how many were `told` that it is open, how many of those were `notReached`, and how many are left to tell. */
+export type PlanInterest = Interest & { id: string; told: number; notReached: number; toTell: number };
 export const interestPath = (org: string) => `${adminApi(org)}/plan-interest`;
+export const tellPlan = (org: string, body: { plan: string; subject: string; text: string }) =>
+  request<{ sent: number; left: number }>(`${interestPath(org)}/tell`, { method: 'POST', body });
 
 const awardsPath = (org: string) => `${adminApi(org)}/badge-awards`;
 export type BadgeProgress = {
@@ -271,6 +280,9 @@ export type LogFilter = { q: string; verdict: string; mode: string; portal: stri
 export type LogPage = Page & { portals: string[] };
 export const logPath = (org: string, filter: LogFilter, page: number, pageSize: number) =>
   withQuery(`${emailPath(org)}/log`, new URLSearchParams({ ...Object.fromEntries(Object.entries(filter).filter(([, v]) => v)), page: String(page), pageSize: String(pageSize) }).toString());
+/** What the latest check of each address says; an address nobody checked is not in the answer. */
+export const emailStatuses = (org: string, emails: string[]) =>
+  request<{ statuses: Record<string, { status: string }> }>(withQuery(`${emailPath(org)}/statuses`, new URLSearchParams({ emails: emails.join(',') }).toString()));
 export const checkEmail = (org: string, email: string) => request<Validation>(emailPath(org), { method: 'POST', body: { email } });
 export const revalidate = (org: string, id: string) =>
   request<Validation>(`${emailPath(org)}/${encodeURIComponent(id)}/revalidate`, { method: 'POST' });

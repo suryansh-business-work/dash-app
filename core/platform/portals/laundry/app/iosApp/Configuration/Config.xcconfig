@@ -1,0 +1,14 @@
+// Defaults for local builds: the customer app. One Xcode project builds all three apps; pick one by overriding these
+// settings on the xcodebuild command line (see app/README.md), as a release workflow does with
+// PRODUCT_BUNDLE_IDENTIFIER, DEVELOPMENT_TEAM, MARKETING_VERSION and CURRENT_PROJECT_VERSION for TestFlight.
+TEAM_ID=
+PRODUCT_NAME=Laundry
+PRODUCT_BUNDLE_IDENTIFIER=cloud.dashapp.laundry.customer
+MARKETING_VERSION=1.0.0
+CURRENT_PROJECT_VERSION=1
+// customer, worker or rider: read by the shared code from Info.plist (LaundryFlavour).
+LAUNDRY_FLAVOUR=customer
+// The name under the icon: Laundry, Laundry Worker or Laundry Rider.
+LAUNDRY_DISPLAY_NAME=Laundry
+// The laundry (organization slug) a customer build is made for; empty asks the customer for their laundry's code.
+LAUNDRY_ORG=

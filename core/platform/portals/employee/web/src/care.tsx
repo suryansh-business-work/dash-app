@@ -31,7 +31,7 @@ export function Announcements({ title }: Page) {
           <Stack spacing={1.5}>
             {items.map((n) => (
               <Card key={n.id} title={n.title} action={n.pinned && <StatusChip label="Pinned" tone="info" />}>
-                <Typography variant="caption" color="text.secondary">{[n.date && formatDate(n.date), n.author].filter(Boolean).join(' · ')}</Typography>
+                <Typography variant="caption" color="text.secondary">{[n.category, n.date && formatDate(n.date), n.author, n.until && `until ${formatDate(n.until)}`].filter(Boolean).join(' · ')}</Typography>
                 <Said>{n.body}</Said>
               </Card>
             ))}

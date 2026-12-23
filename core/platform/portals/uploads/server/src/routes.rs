@@ -6,6 +6,7 @@ use crate::folders::{self, Tree};
 use crate::import::Importer;
 use crate::library::{self, Bulk, Change, Query as Find};
 use crate::model::Viewer;
+use crate::organizer::{self, Start};
 use crate::rules::{self, PresetInput};
 use crate::share::{self, LinkInput, OutsideStart};
 use crate::upload::{self, NewUpload};
@@ -18,6 +19,7 @@ use axum::routing::{get, post, put};
 use axum::{Json, Router};
 use portal_engine::error::{ApiError, ApiResult};
 use portal_engine::http::{AppState, limited};
+use portal_engine::internal;
 use portal_engine::ratelimit::{Limit, client_ip};
 use serde::{Deserialize, Deserializer};
 use serde_json::{Map, Value, json};
@@ -67,6 +69,19 @@ pub fn router(importer: Importer) -> Router<AppState> {
             put(change_preset).delete(remove_preset),
         )
         .route("/o/{org}/library/sync", post(sync))
+        .route(
+            "/o/{org}/library/organizer",
+            get(organizer_runs).post(organizer_start),
+        )
+        .route("/o/{org}/library/organizer/{id}", get(organizer_run))
+        .route(
+            "/o/{org}/library/organizer/{id}/apply",
+            post(organizer_apply),
+        )
+        .route(
+            "/o/{org}/library/organizer/{id}/rollback",
+            post(organizer_rollback),
+        )
         .route("/u/start", post(outside_start))
         .route("/u/{id}", get(outside_progress).delete(outside_cancel))
         .route("/u/{id}/parts/{n}", put(outside_part))
@@ -76,6 +91,16 @@ pub fn router(importer: Importer) -> Router<AppState> {
 
 async fn viewer(s: &AppState, headers: &HeaderMap, org: &str) -> ApiResult<Viewer> {
     let (user, access) = s.org(headers, org).await?;
+    Ok(Viewer {
+        admin: !limited(&user, &access),
+        email: user.email,
+    })
+}
+
+/// The signed-in person, or one of the platform's own services working for a person (`portal_engine::internal`): the
+/// reel renderer keeps the videos it makes here and reads a reel's media. A service gets exactly what its person has.
+async fn uploader(s: &AppState, headers: &HeaderMap, org: &str) -> ApiResult<Viewer> {
+    let (user, access) = internal::or_signed_in(s, headers, org).await?;
     Ok(Viewer {
         admin: !limited(&user, &access),
         email: user.email,
@@ -171,7 +196,7 @@ async fn open(
     Path((org, id)): Path<(String, String)>,
     Query(q): Query<OpenQuery>,
 ) -> ApiResult<Response> {
-    let who = viewer(&s, &headers, &org).await?;
+    let who = uploader(&s, &headers, &org).await?;
     let how = Open {
         version: q.v,
         range: asked(&headers),
@@ -245,6 +270,68 @@ async fn bulk(
     let who = viewer(&s, &headers, &org).await?;
     Ok(Json(
         library::bulk(&s.records, &org, &b.ids, &b.what, &who).await?,
+    ))
+}
+
+// Media organizer
+
+async fn organizer_runs(
+    State(s): State<AppState>,
+    headers: HeaderMap,
+    Path(org): Path<String>,
+) -> ApiResult<Json<Value>> {
+    admin(&s, &headers, &org).await?;
+    Ok(Json(organizer::list(&s.records, &org).await?))
+}
+
+async fn organizer_start(
+    State(s): State<AppState>,
+    headers: HeaderMap,
+    Path(org): Path<String>,
+    Json(b): Json<Start>,
+) -> ApiResult<Json<Value>> {
+    let who = admin(&s, &headers, &org).await?;
+    Ok(Json(organizer::start(&s.records, &org, &b, &who).await?))
+}
+
+#[derive(Deserialize, Default)]
+#[serde(rename_all = "camelCase", default)]
+struct RunPage {
+    page: Option<i64>,
+    page_size: Option<i64>,
+    status: Option<String>,
+}
+
+async fn organizer_run(
+    State(s): State<AppState>,
+    headers: HeaderMap,
+    Path((org, id)): Path<(String, String)>,
+    Query(q): Query<RunPage>,
+) -> ApiResult<Json<Value>> {
+    admin(&s, &headers, &org).await?;
+    let (page, size) = (q.page.unwrap_or(1), q.page_size.unwrap_or(25));
+    Ok(Json(
+        organizer::detail(&s.records, &org, &id, page, size, q.status.as_deref()).await?,
+    ))
+}
+
+async fn organizer_apply(
+    State(s): State<AppState>,
+    headers: HeaderMap,
+    Path((org, id)): Path<(String, String)>,
+) -> ApiResult<Json<Value>> {
+    let who = admin(&s, &headers, &org).await?;
+    Ok(Json(organizer::apply(&s.records, &org, &id, &who).await?))
+}
+
+async fn organizer_rollback(
+    State(s): State<AppState>,
+    headers: HeaderMap,
+    Path((org, id)): Path<(String, String)>,
+) -> ApiResult<Json<Value>> {
+    let who = admin(&s, &headers, &org).await?;
+    Ok(Json(
+        organizer::rollback(&s.records, &org, &id, &who).await?,
     ))
 }
 
@@ -340,7 +427,7 @@ async fn start(
     Path(org): Path<String>,
     Json(b): Json<StartBody>,
 ) -> ApiResult<(StatusCode, Json<Value>)> {
-    let who = viewer(&s, &headers, &org).await?;
+    let who = uploader(&s, &headers, &org).await?;
     let new = NewUpload {
         name: b.name,
         size: b.size,
@@ -360,7 +447,7 @@ async fn part(
     Path((org, id, n)): Path<(String, String, i64)>,
     bytes: Bytes,
 ) -> ApiResult<StatusCode> {
-    let who = viewer(&s, &headers, &org).await?;
+    let who = uploader(&s, &headers, &org).await?;
     let session = upload::mine(&s.records, &org, &id, &who).await?;
     upload::part(&s.records, &session, n, &bytes).await?;
     Ok(StatusCode::NO_CONTENT)
@@ -371,7 +458,7 @@ async fn progress(
     headers: HeaderMap,
     Path((org, id)): Path<(String, String)>,
 ) -> ApiResult<Json<Value>> {
-    let who = viewer(&s, &headers, &org).await?;
+    let who = uploader(&s, &headers, &org).await?;
     let session = upload::mine(&s.records, &org, &id, &who).await?;
     Ok(Json(upload::progress(&s.records, &session).await?))
 }
@@ -381,7 +468,7 @@ async fn finish(
     headers: HeaderMap,
     Path((org, id)): Path<(String, String)>,
 ) -> ApiResult<Json<Value>> {
-    let who = viewer(&s, &headers, &org).await?;
+    let who = uploader(&s, &headers, &org).await?;
     let session = upload::mine(&s.records, &org, &id, &who).await?;
     let f = upload::finish(&s.records, &session, &who).await?;
     Ok(Json(upload::answer(&s.records, &f, &who).await?))

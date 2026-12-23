@@ -363,6 +363,10 @@
             {
               "value": "content",
               "label": "Content"
+            },
+            {
+              "value": "manual",
+              "label": "Manual tests"
             }
           ]
         },
@@ -1288,6 +1292,14 @@
               "label": "Testing: line coverage (%)"
             },
             {
+              "value": "manual-pass-rate",
+              "label": "Manual tests: pass rate (%)"
+            },
+            {
+              "value": "manual-failed",
+              "label": "Manual tests: failed"
+            },
+            {
               "value": "testing-stress-error-rate",
               "label": "Testing: stress error rate (%)"
             },
@@ -1741,6 +1753,10 @@
               "label": "Content"
             },
             {
+              "value": "manual",
+              "label": "Manual tests"
+            },
+            {
               "value": "testing",
               "label": "Testing"
             }
@@ -2015,6 +2031,21 @@
           "label": "Details",
           "type": "longtext"
         }
+      ]
+    },
+    {
+      "id": "screen-pictures",
+      "name": "Screen pictures",
+      "singular": "Screen picture",
+      "description": "A picture of a page or screen, shown behind its heatmap so people see what was clicked.",
+      "titleField": "screen",
+      "unique": [["screen", "platform"]],
+      "defaultSort": { "field": "screen", "dir": "asc" },
+      "fields": [
+        { "key": "screen", "label": "Page or screen", "type": "text", "required": true, "list": true, "search": true, "help": "Its name as the tracking sends it, like /shop or Home." },
+        { "key": "platform", "label": "Shown on", "type": "select", "required": true, "defaultValue": "any", "list": true, "filter": true, "help": "A picture for one platform wins over one for any.", "options": [{ "value": "any", "label": "Every platform" }, { "value": "web", "label": "Web" }, { "value": "mweb", "label": "Mobile web" }, { "value": "ios", "label": "iOS" }, { "value": "android", "label": "Android" }, { "value": "desktop", "label": "Desktop" }] },
+        { "key": "picture", "label": "Picture", "type": "file", "required": true, "accept": ["image/png", "image/jpeg", "image/webp"], "maxSizeMb": 8, "help": "A picture of the whole page, from top to bottom: clicks are placed as shares of its height." },
+        { "key": "note", "label": "Note", "type": "text", "help": "When it was taken, or what it shows." }
       ]
     }
   ],
@@ -2369,6 +2400,19 @@
       "group": "Product"
     },
     {
+      "id": "component-heatmaps",
+      "label": "Component heatmap",
+      "kind": "custom",
+      "group": "Product"
+    },
+    {
+      "id": "screen-pictures",
+      "label": "Screen pictures",
+      "kind": "module",
+      "module": "screen-pictures",
+      "group": "Product"
+    },
+    {
       "id": "funnels",
       "label": "Funnels",
       "kind": "custom",
@@ -2433,6 +2477,12 @@
     {
       "id": "stored-data",
       "label": "Stored data",
+      "kind": "custom",
+      "group": "Product"
+    },
+    {
+      "id": "recordings",
+      "label": "Screen recordings",
       "kind": "custom",
       "group": "Product"
     },
@@ -2554,6 +2604,18 @@
       "group": "Departments"
     },
     {
+      "id": "google-analytics",
+      "label": "Google Analytics",
+      "kind": "custom",
+      "group": "From providers"
+    },
+    {
+      "id": "store-insights",
+      "label": "Store ratings",
+      "kind": "custom",
+      "group": "From providers"
+    },
+    {
       "id": "team-targets",
       "label": "Team targets",
       "kind": "custom",
@@ -2572,6 +2634,18 @@
       "module": "test-runs",
       "group": "Testing",
       "admin": true
+    },
+    {
+      "id": "manual-tests",
+      "label": "Manual tests",
+      "kind": "custom",
+      "group": "Testing"
+    },
+    {
+      "id": "code-quality",
+      "label": "Code quality",
+      "kind": "custom",
+      "group": "Testing"
     },
     {
       "id": "server-use",
@@ -2607,6 +2681,18 @@
       "kind": "custom",
       "group": "Platform",
       "admin": true
+    },
+    {
+      "id": "dashapp-use",
+      "label": "DashApp use",
+      "kind": "custom",
+      "group": "Use of DashApp"
+    },
+    {
+      "id": "replays",
+      "label": "Session replays",
+      "kind": "custom",
+      "group": "Use of DashApp"
     },
     {
       "id": "activity",

@@ -46,7 +46,9 @@ mod media;
 mod own_fields;
 mod planner;
 mod popups;
+mod profiles;
 mod push;
+mod reels;
 mod rules;
 mod runs;
 mod sequences;
@@ -69,9 +71,13 @@ mod tests_found;
 #[cfg(test)]
 mod tests_planner;
 #[cfg(test)]
+mod tests_profiles;
+#[cfg(test)]
 mod tests_reach;
 #[cfg(test)]
 mod tests_social_campaigns;
+#[cfg(test)]
+mod tests_team;
 mod util;
 mod wa_buttons;
 mod website;
@@ -254,6 +260,7 @@ pub async fn ensure_indexes(db: &mongodb::Database) -> Result<(), mongodb::error
         .into_iter()
         .chain(social::indexes())
         .chain(contests::indexes())
+        .chain(reels::indexes())
     {
         db.collection::<Document>(coll)
             .create_indexes(keys.into_iter().map(index))
@@ -331,6 +338,17 @@ impl Extension for Marketing {
             ensure_indexes(&records.db)
                 .await
                 .map_err(|e| e.to_string())?;
+            reels::made::LINE
+                .ensure_indexes(&records.db)
+                .await
+                .map_err(|e| e.to_string())?;
+            portal_engine::blobs::ensure_indexes(&records.db)
+                .await
+                .map_err(|e| e.to_string())?;
+            media::drive::LINE
+                .ensure_indexes(&records.db)
+                .await
+                .map_err(|e| e.to_string())?;
             if let Some(origin) = &self.origin {
                 tokio::spawn(jobs::run_forever(records.clone(), origin.clone()));
             }
@@ -352,6 +370,8 @@ impl Extension for Marketing {
         bindings.extend(conversions::bindings());
         bindings.extend(social::bindings());
         bindings.extend(contests::bindings());
+        bindings.extend(reels::bindings());
+        bindings.extend(media::drive::bindings());
         bindings
     }
 
@@ -366,6 +386,8 @@ impl Extension for Marketing {
             contacts::once(records, draft).await?;
             own_fields::on_write(records, draft).await?;
             media::check_write(draft)?;
+            reels::check_write(draft)?;
+            social::team::check_write(records, draft).await?;
             api_planner::check_write(records, draft).await
         })
     }
@@ -386,6 +408,9 @@ impl Extension for Marketing {
         prompts.extend(drafts::prompts());
         prompts.extend(social::prompts());
         prompts.extend(agent_work::prompts());
+        prompts.extend(banners::prompts());
+        prompts.extend(profiles::prompts());
+        prompts.extend(reels::prompts());
         prompts
     }
 
@@ -402,7 +427,9 @@ impl Extension for Marketing {
         tools.extend(series::tools());
         tools.extend(social::tools());
         tools.extend(media::tools());
+        tools.extend(reels::tools());
         tools.extend(banners::tools());
+        tools.extend(profiles::tools());
         tools.extend(asks::tools());
         tools.extend(own_fields::tools());
         tools.extend(email_design::tools());
@@ -500,6 +527,15 @@ impl Extension for Marketing {
                     .await
                     .map_err(|e| e.message);
             }
+            if reels::on_event(records, ev).await.map_err(|e| e.message)? {
+                return Ok(());
+            }
+            if media::drive::on_event(records, ev)
+                .await
+                .map_err(|e| e.message)?
+            {
+                return Ok(());
+            }
             spend::on_event(records, ev).await.map_err(|e| e.message)?;
             if social::on_event(records, ev).await.map_err(|e| e.message)? {
                 return Ok(());
@@ -546,7 +582,9 @@ impl Extension for Marketing {
             .merge(series::router())
             .merge(social::router())
             .merge(media::router())
+            .merge(reels::router())
             .merge(banners::router())
+            .merge(profiles::router())
             .merge(asks::router())
             .merge(own_fields::router())
             .merge(email_design::router())

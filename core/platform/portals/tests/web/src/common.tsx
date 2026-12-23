@@ -19,6 +19,9 @@ import { Link as RouterLink, useSearchParams } from 'react-router-dom';
 import { textOf, type BugLink } from './api.ts';
 import { bugSchema } from './schemas.ts';
 
+/** The grid the cards of a settings page lay their fields out in. */
+export const grid = { display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(260px, 1fr))', gap: 1.5 };
+
 export type Option = { value: string; label: string };
 
 /** The page's own part of the address (`?run=…&project=…`), so what is open can be shared. `set` changes several at once. */
@@ -58,9 +61,10 @@ const TONES: Record<string, Tone> = {
   passed: 'good', failed: 'bad', blocked: 'warn', skipped: 'neutral', untested: 'neutral', 'in-progress': 'info', 'no-results': 'neutral',
   high: 'good', medium: 'warn', low: 'bad', unknown: 'neutral',
   active: 'good', revoked: 'bad', expired: 'neutral',
+  starting: 'info', started: 'info', running: 'info', queued: 'neutral', stopping: 'warn', completed: 'good', aborted: 'warn', error: 'bad', 'timed-out': 'bad',
   open: 'info', finished: 'good', fixed: 'good', closed: 'neutral', 'not-a-bug': 'neutral',
 };
-const LABELS: Record<string, string> = { 'in-progress': 'In progress', 'no-results': 'No results', 'not-a-bug': 'Not a bug', untested: 'Not run yet' };
+const LABELS: Record<string, string> = { 'timed-out': 'Timed out', 'in-progress': 'In progress', 'no-results': 'No results', 'not-a-bug': 'Not a bug', untested: 'Not run yet' };
 
 /** A status as a coloured chip. */
 export function Chip({ value }: Readonly<{ value: string }>) {

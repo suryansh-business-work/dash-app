@@ -1,6 +1,7 @@
-import { Card, DataTable, SectionHeader, Stat, useApi, usePortal, type DataColumn } from '@dashapp/platform-ui';
+import { Card, DataTable, SectionHeader, sectionPath, Stat, useApi, usePortal, type DataColumn } from '@dashapp/platform-ui';
 import Autocomplete from '@mui/material/Autocomplete';
 import Box from '@mui/material/Box';
+import Link from '@mui/material/Link';
 import MenuItem from '@mui/material/MenuItem';
 import Stack from '@mui/material/Stack';
 import Table from '@mui/material/Table';
@@ -12,6 +13,7 @@ import TextField from '@mui/material/TextField';
 import Typography from '@mui/material/Typography';
 import { useDebounced } from '@dashapp/platform-ui';
 import { useState } from 'react';
+import { Link as RouterLink } from 'react-router-dom';
 import { analyticsApi, type Heat, type HeatmapAnswer } from './api.ts';
 import { daysOf, formatFigure } from './format.ts';
 import { WithImage } from './PageChart.tsx';
@@ -28,18 +30,29 @@ const pointsText = (points: number) => `${points > 0 ? '+' : '−'}${Math.abs(po
 /** What one part of the page says and how strong it is drawn, from 0 to 1; a negative strength is the other way. */
 type Spot = { text: string; about: string; strength: number };
 
-/** The page from top to bottom, in parts. Each part that counts has its figure written in it, so colour only helps. */
-function PageGrid({ label, rows, columns, spots }: Readonly<{ label: string; rows: number; columns: number; spots: Map<string, Spot> }>) {
+/**
+ * The page from top to bottom, in parts. Each part that counts has its figure written in it, so colour only helps.
+ * With a picture of the page behind it the parts take its shape, so a click lies where it was made.
+ */
+function PageGrid({ label, rows, columns, spots, picture }: Readonly<{ label: string; rows: number; columns: number; spots: Map<string, Spot>; picture?: string }>) {
+  const [shape, setShape] = useState(0);
+  const shaped = Boolean(picture) && shape > 0;
   return (
-    <Box sx={{ border: 1, borderColor: 'divider', borderRadius: 1, overflow: 'hidden', maxWidth: 560 }}>
-      <Box role="img" aria-label={label} sx={{ display: 'grid', gridTemplateColumns: `repeat(${columns}, minmax(0, 1fr))` }}>
+    <Box sx={{ position: 'relative', border: 1, borderColor: 'divider', borderRadius: 1, overflow: 'hidden', maxWidth: 560, ...(shaped && { aspectRatio: shape }) }}>
+      {picture && (
+        <Box
+          component="img" src={picture} alt="" crossOrigin="anonymous" onLoad={(e) => setShape(e.currentTarget.naturalWidth / (e.currentTarget.naturalHeight || 1))}
+          sx={{ position: 'absolute', inset: 0, width: '100%', height: '100%', objectFit: 'fill', opacity: 0.55 }}
+        />
+      )}
+      <Box role="img" aria-label={label} sx={{ position: 'relative', display: 'grid', gridTemplateColumns: `repeat(${columns}, minmax(0, 1fr))`, ...(shaped && { height: '100%', gridTemplateRows: `repeat(${rows}, minmax(0, 1fr))` }) }}>
         {Array.from({ length: rows * columns }, (_, i) => {
           const spot = spots.get(`${Math.floor(i / columns)}|${i % columns}`);
           const strong = Math.abs(spot?.strength ?? 0);
           return (
             <Box
               key={i} title={spot?.about}
-              sx={{ position: 'relative', height: 24, display: 'grid', placeItems: 'center', outline: '1px solid', outlineColor: 'divider', fontSize: '0.75rem', fontVariantNumeric: 'tabular-nums' }}
+              sx={{ position: 'relative', height: shaped ? 'auto' : 24, display: 'grid', placeItems: 'center', outline: '1px solid', outlineColor: 'divider', fontSize: '0.75rem', fontVariantNumeric: 'tabular-nums' }}
             >
               {spot && <Box aria-hidden sx={{ position: 'absolute', inset: 0, opacity: 0.12 + strong * 0.38, bgcolor: spot.strength < 0 ? 'info.main' : 'primary.main' }} />}
               <Box component="span" sx={{ position: 'relative', color: 'text.primary' }}>{spot?.text}</Box>
@@ -59,7 +72,7 @@ const PLACES: Array<DataColumn<Place>> = [
   { field: 'share', header: 'Of all clicks', type: 'number', render: (p) => formatFigure(p.share, 'percent') },
 ];
 
-function Clicks({ title, about, heat, rows, columns, tableId }: Readonly<{ title: string; about: string; heat: Heat; rows: number; columns: number; tableId: string }>) {
+function Clicks({ title, about, heat, rows, columns, tableId, picture }: Readonly<{ title: string; about: string; heat: Heat; rows: number; columns: number; tableId: string; picture?: string }>) {
   const most = heat.cells[0]?.clicks ?? 1;
   const spots = new Map(heat.cells.map((c) => [`${c.row}|${c.column}`, { text: c.clicks.toLocaleString(), about: `${placeOf(c)}: ${c.clicks} clicks (${c.share}%)`, strength: c.clicks / most }]));
   const places = heat.cells.map((c) => ({ key: `${c.row}|${c.column}`, place: placeOf(c), element: c.element, clicks: c.clicks, share: c.share }));
@@ -69,7 +82,7 @@ function Clicks({ title, about, heat, rows, columns, tableId }: Readonly<{ title
       {top ? (
         <Stack spacing={1.5}>
           <Typography variant="body2">{`${heat.clicks.toLocaleString()} clicks. Most are in ${placeOf(top).toLowerCase()}${top.element && `, on “${top.element}”`}: ${top.share}%.`}</Typography>
-          <WithImage name={title} about={about}><PageGrid label={`${title}: where the page is clicked, from top to bottom. The table below has every figure.`} rows={rows} columns={columns} spots={spots} /></WithImage>
+          <WithImage name={title} about={about}><PageGrid label={`${title}: where the page is clicked, from top to bottom. The table below has every figure.`} rows={rows} columns={columns} spots={spots} picture={picture} /></WithImage>
           <DataTable<Place> tableId={tableId} ariaLabel={`${title} by place`} columns={PLACES} rows={places} getRowId={(p) => p.key} savedViews={false} searchPlaceholder="Find an element" />
         </Stack>
       ) : <Typography variant="body2" color="text.secondary">No clicks with a place here. The tracking script sends where a click was; apps send click_x and click_y, 0 to 100.</Typography>}
@@ -114,7 +127,7 @@ const MOVED: Array<DataColumn<Moved>> = [
 ];
 
 /** Where the clicks' shares differ: + is clicked more on this side. */
-function Difference({ about, moved, rows, columns, beside }: Readonly<{ about: string; moved: NonNullable<HeatmapAnswer['difference']>; rows: number; columns: number; beside: string }>) {
+function Difference({ about, moved, rows, columns, beside, picture }: Readonly<{ about: string; moved: NonNullable<HeatmapAnswer['difference']>; rows: number; columns: number; beside: string; picture?: string }>) {
   const most = Math.abs(moved[0]?.points ?? 1);
   const spots = new Map(moved.map((m) => [`${m.row}|${m.column}`, { text: pointsText(m.points), about: `${placeOf(m)}: ${pointsText(m.points)} points`, strength: m.points / most }]));
   return (
@@ -122,7 +135,7 @@ function Difference({ about, moved, rows, columns, beside }: Readonly<{ about: s
       {moved.length === 0 ? <Typography variant="body2" color="text.secondary">Both sides are clicked in the same places.</Typography> : (
         <Stack spacing={1.5}>
           <Typography variant="body2">{`Each place’s share of the clicks, less its share under “${beside}”, in percentage points. + is clicked more here, − less.`}</Typography>
-          <WithImage name="Difference by place" about={about}><PageGrid label="Difference by place. The table below has every figure." rows={rows} columns={columns} spots={spots} /></WithImage>
+          <WithImage name="Difference by place" about={about}><PageGrid label="Difference by place. The table below has every figure." rows={rows} columns={columns} spots={spots} picture={picture} /></WithImage>
           <DataTable<Moved> tableId="analytics-heatmap-difference" ariaLabel="Difference by place" columns={MOVED} rows={moved.map((m) => ({ key: `${m.row}|${m.column}`, place: placeOf(m), points: m.points }))} getRowId={(m) => m.key} savedViews={false} />
         </Stack>
       )}
@@ -170,13 +183,17 @@ export function Heatmaps({ title }: Readonly<{ title: string }>) {
               <Stat label="Clicks" value={d.heat.clicks.toLocaleString()} hint={d.compared ? `${beside}: ${d.compared.clicks.toLocaleString()}` : undefined} />
               <Stat label="Average scroll" value={formatFigure(d.heat.averageDepth, 'percent')} hint={d.compared ? `${beside}: ${formatFigure(d.compared.averageDepth, 'percent')}` : 'Of the page, seen by a visit'} />
             </Box>
+            <Typography variant="body2" color="text.secondary">
+              {d.picture ? 'Behind the heatmap: the picture kept for this page. ' : 'The heatmap has no picture of the page behind it. '}
+              <Link component={RouterLink} to={sectionPath(org.slug, 'screen-pictures')}>{d.picture ? 'Change the pictures' : 'Add a picture of this page'}</Link>
+            </Typography>
             <Box sx={halves}>
-              <Clicks title={d.compared ? 'This period and filter' : 'Clicks'} about={about(d)} heat={d.heat} rows={d.rows} columns={d.columns} tableId="analytics-heatmap" />
-              {d.compared ? <Clicks title={beside} about={about(d, `beside it: ${beside}`)} heat={d.compared} rows={d.rows} columns={d.columns} tableId="analytics-heatmap-beside" /> : <Depth about={about(d)} heat={d.heat} compared={null} beside="" />}
+              <Clicks title={d.compared ? 'This period and filter' : 'Clicks'} about={about(d)} heat={d.heat} rows={d.rows} columns={d.columns} tableId="analytics-heatmap" picture={d.picture?.url} />
+              {d.compared ? <Clicks title={beside} about={about(d, `beside it: ${beside}`)} heat={d.compared} rows={d.rows} columns={d.columns} tableId="analytics-heatmap-beside" picture={d.picture?.url} /> : <Depth about={about(d)} heat={d.heat} compared={null} beside="" />}
             </Box>
             {d.compared && (
               <Box sx={halves}>
-                <Difference about={about(d, beside)} moved={d.difference!} rows={d.rows} columns={d.columns} beside={beside} />
+                <Difference about={about(d, beside)} moved={d.difference!} rows={d.rows} columns={d.columns} beside={beside} picture={d.picture?.url} />
                 <Depth about={about(d, beside)} heat={d.heat} compared={d.compared} beside={beside} />
               </Box>
             )}

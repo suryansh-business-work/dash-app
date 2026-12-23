@@ -6,6 +6,13 @@ import { Analytics } from './Analytics.tsx';
 import type { Analytics as Data } from './api.ts';
 import { API, definition, member } from './fixtures.ts';
 
+const funnelOf = (over: object = {}) => ({
+  contacts: 20, lost: 4, leadType: '', origin: '',
+  steps: [{ stage: 'new', reached: 20, conversion: 100 }, { stage: 'converted', reached: 5, conversion: 25 }], timeInStage: [{ stage: 'new', hours: 10 }],
+  byType: [{ key: 'partner', contacts: 12, converted: 4, conversion: 33.3 }, { key: 'none', contacts: 8, converted: 1, conversion: 12.5 }], bySource: [],
+  choices: { leadTypes: ['partner', 'none'], origins: ['crm', 'web'] }, ...over,
+});
+
 vi.mock('@dashapp/platform-ui', async (original) => ({ ...(await original<object>()), TrendChart: ({ title }: { title: string }) => <h3>{title}</h3> }));
 
 const data: Data = {
@@ -20,7 +27,7 @@ const data: Data = {
   },
   social: { accounts: [{ id: 'c1', name: 'Main page', network: 'facebook', handle: null, followers: 1200, growth: -5, posts: 4, engagement: 100, engagementRate: 2.5, status: 'active' }], sentiment: [], inboxByStatus: [{ key: 'open', count: 3 }] },
   contacts: { byOrigin: [{ key: 'crm', count: 9 }], byStage: [{ key: 'new', count: 9 }], byCity: [{ key: '', count: 9 }], total: 9, withEmail: 7, withPhone: 4, optedOut: 1 },
-  automation: { runs: 12, completed: 10, partial: 1, failed: 1, successRate: 83.3, byWorkflow: [{ key: 'publishing', count: 12 }], enrollments: [{ key: 'active', count: 5 }], tasks: [] },
+  automation: { runs: 12, completed: 10, partial: 1, failed: 1, successRate: 83.3, ai: { calls: 9, failed: 1, tokens: 12000, usd: 0.42, unpriced: 0, byFeature: [{ key: 'social-captions', name: 'Social captions', calls: 9, failed: 1, tokens: 12000, usd: 0.42, unpriced: 0 }], byPerson: [], byModel: [], byAgent: [{ key: 'a1', name: 'Reply agent', calls: 9, failed: 1, tokens: 12000, usd: 0.42, unpriced: 0 }] }, byWorkflow: [{ key: 'publishing', count: 12 }], enrollments: [{ key: 'active', count: 5 }], tasks: [] },
   links: [{ id: 'l1', label: 'Spring sale', clicks: 40 }],
 };
 const insights = { insights: [{ key: 'approvals', severity: 'warning', text: '3 posts are waiting for approval.', section: 'approvals' }], pipeline: [], links: [] };
@@ -87,6 +94,45 @@ describe('Analytics', () => {
     await userEvent.click(screen.getByRole('tab', { name: 'Automation' }));
     expect(screen.getByText('83.3%')).toBeInTheDocument();
     expect(screen.getByText('10 completed, 1 partly')).toBeInTheDocument();
+  });
+
+  it('narrows the funnel to a lead type and a source', async () => {
+    const api = mockApi({ [`GET ${API}/analytics`]: data, [`GET ${API}/insights`]: { insights: [], pipeline: [], links: [] }, [`GET ${API}/analytics/funnel`]: (c: { query: URLSearchParams }) => funnelOf({ leadType: c.query.get('leadType') ?? '', steps: c.query.get('leadType') ? [{ stage: 'new', reached: 12, conversion: 100 }] : funnelOf().steps }) });
+    renderPage(<Analytics title="Analytics" />, { definition, session: member });
+    await userEvent.click(await screen.findByRole('tab', { name: 'Funnel' }));
+    expect(await screen.findByText('20 contacts, 4 lost')).toBeInTheDocument();
+    expect(screen.getByRole('table', { name: 'By lead type' })).toHaveTextContent('partner');
+    expect(screen.getByRole('table', { name: 'By lead type' })).toHaveTextContent('Not set');
+    expect(screen.getByText('None yet.')).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('combobox', { name: 'Lead type' }));
+    await userEvent.click(await screen.findByRole('option', { name: 'partner' }));
+    await vi.waitFor(() => expect(api.to(`GET ${API}/analytics/funnel`).at(-1)?.query.get('leadType')).toBe('partner'));
+    await userEvent.click(screen.getByRole('combobox', { name: 'Source' }));
+    await userEvent.click(await screen.findByRole('option', { name: 'web' }));
+    await vi.waitFor(() => expect(api.to(`GET ${API}/analytics/funnel`).at(-1)?.query.get('origin')).toBe('web'));
+    expect((await screen.findAllByText('12')).length).toBeGreaterThan(0);
+  });
+
+  it('shows what AI cost, by agent and by feature', async () => {
+    const ai = { calls: 5, failed: 0, tokens: 900, usd: 0.0042, unpriced: 2, byFeature: [{ key: 'social-check', name: '', calls: 5, failed: 0, tokens: 900, usd: 0.0042, unpriced: 2 }], byAgent: [], byPerson: [], byModel: [] };
+    mockApi({ [`GET ${API}/analytics`]: { ...data, automation: { ...data.automation, ai } }, [`GET ${API}/insights`]: { insights: [], pipeline: [], links: [] } });
+    renderPage(<Analytics title="Analytics" />, { definition, session: member });
+    await userEvent.click(await screen.findByRole('tab', { name: 'Automation' }));
+    expect(screen.getAllByText('$0.0042').length).toBeGreaterThan(0);
+    expect(screen.getByText('5 calls, 900 tokens, 2 without a price')).toBeInTheDocument();
+    expect(screen.getByText('Social check')).toBeInTheDocument();
+    expect(screen.getByText('$0.0042 + 2 without a price')).toBeInTheDocument();
+    expect(screen.getByRole('table', { name: 'AI cost by feature' })).toBeInTheDocument();
+    expect(screen.getAllByText('None yet.').length).toBeGreaterThan(0);
+  });
+
+  it('shows the AI cost of each agent', async () => {
+    mockApi({ [`GET ${API}/analytics`]: data, [`GET ${API}/insights`]: { insights: [], pipeline: [], links: [] } });
+    renderPage(<Analytics title="Analytics" />, { definition, session: member });
+    await userEvent.click(await screen.findByRole('tab', { name: 'Automation' }));
+    expect(screen.getByText('Reply agent')).toBeInTheDocument();
+    expect(screen.getAllByText('$0.42')).toHaveLength(3);
+    expect(screen.getByText('9 calls, 12,000 tokens')).toBeInTheDocument();
   });
 
   it('says when the window is empty', async () => {

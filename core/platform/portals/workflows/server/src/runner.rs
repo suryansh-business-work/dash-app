@@ -278,12 +278,34 @@ async fn after(records: &Records, run: &Run) -> ApiResult<()> {
     runs::start_waiting(records, org).await
 }
 
+/// The call a run is about (its id or the carrier's reference), so the call's timeline can show the run: the call
+/// itself when a call started the run, else the `call` of the event or of the run's inputs.
+fn call_of(run: &Run) -> String {
+    let said = |v: &Value| {
+        v.as_str()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .map(str::to_owned)
+    };
+    let ev = &run.event;
+    let own =
+        (ev["portal"] == "communications" && ev["module"] == "calls").then(|| said(&ev["id"]));
+    own.flatten()
+        .or_else(|| said(&ev["values"]["call"]))
+        .or_else(|| said(&run.inputs["call"]))
+        .unwrap_or_default()
+}
+
 /// `workflows.runs.updated`: how a run ended, for the logs, the figures and whoever listens.
 async fn publish(records: &Records, run: &Run) -> ApiResult<()> {
     let line = run.line();
-    let values = json!({ "name": run.name, "status": run.status, "workflow": run.workflow, "trigger": run.trigger,
+    let mut values = json!({ "name": run.name, "status": run.status, "workflow": run.workflow, "trigger": run.trigger,
         "person": run.person, "error": run.error, "steps": run.steps, "tokens": run.tokens, "changes": run.changes,
         "seconds": line["seconds"] });
+    let call = call_of(run);
+    if !call.is_empty() {
+        values["call"] = json!(call);
+    }
     let ev = Envelope::new(
         "workflows.runs.updated",
         "workflows",

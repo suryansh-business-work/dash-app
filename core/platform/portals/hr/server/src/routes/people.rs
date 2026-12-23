@@ -9,9 +9,10 @@ use crate::rules::employee::{
     exit_status_for, format_employee_code, is_editable, lines_of, status_on_joining,
 };
 use crate::rules::input::{
-    AccountInput, BankInput, Check, CompInput, ExitInput, HireInput, JOB_REASONS, JobInput,
-    LONG_NOTE_MAX, PersonalInput, RehireInput, Said, bank_values, check_bank, check_compensation,
-    check_exit, check_hire, check_job, check_personal, clean, personal_values, text_value,
+    AccountInput, BANK_CODE_INVALID, BankInput, Check, CompInput, ExitInput, HireInput,
+    JOB_REASONS, JobInput, LONG_NOTE_MAX, PersonalInput, RehireInput, Said, bank_values,
+    check_bank, check_compensation, check_exit, check_hire, check_job, check_personal, clean,
+    personal_values, text_value,
 };
 use crate::rules::to_rupees;
 use crate::store::{
@@ -56,10 +57,10 @@ const PERSONAL_LABELS: [(&str, &str); 8] = [
 const BANK_LABELS: [(&str, &str); 6] = [
     ("bankAccountName", "Account holder"),
     ("bankAccountMasked", "Account"),
-    ("ifsc", "IFSC"),
+    ("ifsc", "Bank code"),
     ("bankName", "Bank"),
-    ("pan", "PAN"),
-    ("uan", "UAN"),
+    ("pan", "Tax ID"),
+    ("uan", "Social security number"),
 ];
 const EXIT_LABELS: [(&str, &str); 6] = [
     ("status", "Status"),
@@ -721,7 +722,7 @@ pub async fn bank(
         c.fail("accountNumber", "Account number is 6 to 18 digits");
     }
     if bk.ifsc().is_none() {
-        c.fail("ifsc", "Enter a valid IFSC (e.g. HDFC0001234)");
+        c.fail("ifsc", BANK_CODE_INVALID);
     }
     c.note("reason", bk.reason.as_ref(), Some(REASON_NEEDED), 1000);
     c.done()?;

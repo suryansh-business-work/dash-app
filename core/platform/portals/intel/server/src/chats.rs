@@ -6,7 +6,7 @@ use crate::answer::{self, Given, Outcome, Turn};
 use crate::audit;
 use crate::files::{self, FileInput};
 use crate::index::{now, text};
-use crate::known::{FILES, INTEL, Known, portal_name};
+use crate::known::{FILES, INTEL, Known, OUTSIDE, portal_name};
 use crate::reach::{Reach, check, viewer};
 use crate::rules;
 use crate::search::{Hit, by_ids, keys_of, stored_text};
@@ -931,6 +931,7 @@ pub async fn home(s: &AppState, reach: &Reach) -> ApiResult<Value> {
     let sources: Vec<Value> = reach
         .portals
         .iter()
+        .filter(|id| id.as_str() != OUTSIDE || per.contains_key(id.as_str()))
         .map(|id| json!({ "id": id, "name": portal_name(id), "records": per.get(id).copied().unwrap_or(0) }))
         .collect();
     let set = &reach.settings;

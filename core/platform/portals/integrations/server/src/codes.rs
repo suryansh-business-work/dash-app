@@ -85,7 +85,7 @@ fn rules(values: &Map<String, Value>) -> Rules {
 }
 
 /// Random digits. A version 4 UUID is 122 bits of the system's random source.
-fn digits(length: i64) -> String {
+pub fn digits(length: i64) -> String {
     let width = usize::try_from(length).unwrap_or(6);
     let most = 10_u128.pow(u32::try_from(width).unwrap_or(6));
     let random = uuid::Uuid::new_v4().as_u128() & ((1 << 62) - 1);

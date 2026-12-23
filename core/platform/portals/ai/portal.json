@@ -163,7 +163,7 @@
         { "key": "title", "label": "Run", "type": "text", "required": true, "list": true, "search": true },
         { "key": "flow", "label": "Flow", "type": "ref", "module": "flows", "list": true, "filter": true },
         { "key": "mode", "label": "Mode", "type": "select", "required": true, "defaultValue": "test", "list": true, "filter": true, "options": [{ "value": "live", "label": "Live" }, { "value": "test", "label": "Test" }] },
-        { "key": "status", "label": "Status", "type": "select", "required": true, "defaultValue": "running", "list": true, "filter": true, "options": [{ "value": "running", "label": "Running" }, { "value": "waiting-reply", "label": "Waiting for a reply" }, { "value": "waiting-delay", "label": "Waiting" }, { "value": "completed", "label": "Completed" }, { "value": "failed", "label": "Failed" }, { "value": "cancelled", "label": "Cancelled" }] },
+        { "key": "status", "label": "Status", "type": "select", "required": true, "defaultValue": "running", "list": true, "filter": true, "options": [{ "value": "running", "label": "Running" }, { "value": "waiting-reply", "label": "Waiting for a reply" }, { "value": "waiting-delay", "label": "Waiting" }, { "value": "waiting-booking", "label": "Waiting for Bookings" }, { "value": "handed-over", "label": "Handed over to a person" }, { "value": "completed", "label": "Completed" }, { "value": "failed", "label": "Failed" }, { "value": "cancelled", "label": "Cancelled" }] },
         { "key": "channel", "label": "Channel", "type": "select", "list": true, "filter": true, "options": [{ "value": "email", "label": "Email" }, { "value": "whatsapp", "label": "WhatsApp" }] },
         { "key": "contactName", "label": "Contact", "type": "text", "list": true, "search": true },
         { "key": "contactEmail", "label": "Contact email", "type": "email", "search": true },
@@ -272,6 +272,113 @@
     },
     {"id":"limit-alerts","owner":"recipient","name":"Limit alerts","singular":"Limit alert","description":"Emails of this portal: an allowance is used up, somebody asks for more, a request is answered, an admin helped, or a flow wrote to a contact. Sent by the Communications portal.","titleField":"subject","writes":"extension","defaultSort":{"field":"createdAt","dir":"desc"},"fields":[{"key":"subject","label":"Subject","type":"text","required":true,"list":true,"search":true},{"key":"about","label":"About","type":"select","defaultValue":"used-up","list":true,"filter":true,"options":[{"value":"used-up","label":"Limit used up"},{"value":"request","label":"New request"},{"value":"decision","label":"Request answered"},{"value":"handover","label":"Help from an admin"},{"value":"flow","label":"Email of a flow"}]},{"key":"recipient","label":"To","type":"email","required":true,"list":true,"search":true},{"key":"scope","label":"Scope","type":"select","required":true,"list":true,"filter":true,"options":[{"value":"person","label":"Person"},{"value":"channel","label":"Channel"},{"value":"app","label":"App"}]},{"key":"target","label":"Target","type":"text","required":true,"list":true,"search":true},{"key":"period","label":"Period","type":"text","required":true,"help":"The allowance period the alert is for; one alert per target, recipient and period."},{"key":"body","label":"Message","type":"longtext","required":true},{"key":"status","label":"Status","type":"select","required":true,"defaultValue":"queued","list":true,"filter":true,"options":[{"value":"queued","label":"Queued"},{"value":"sent","label":"Sent"},{"value":"skipped","label":"Skipped"},{"value":"failed","label":"Failed"}]},{"key":"sentAt","label":"Sent at","type":"datetime","list":true},{"key":"error","label":"Error","type":"text"}]},
     {
+      "id": "flow-messages",
+      "name": "Flow messages",
+      "singular": "Flow message",
+      "description": "The WhatsApp messages the flows send. The Communications portal sends each one and tells how it went.",
+      "titleField": "recipient",
+      "writes": "extension",
+      "defaultSort": {
+        "field": "createdAt",
+        "dir": "desc"
+      },
+      "fields": [
+        {
+          "key": "recipient",
+          "label": "To",
+          "type": "text",
+          "required": true,
+          "list": true,
+          "search": true
+        },
+        {
+          "key": "body",
+          "label": "Message",
+          "type": "longtext",
+          "help": "For a template, one value per line."
+        },
+        {
+          "key": "template",
+          "label": "Template",
+          "type": "text",
+          "list": true,
+          "search": true
+        },
+        {
+          "key": "templateLanguage",
+          "label": "Template language",
+          "type": "text",
+          "pattern": "^[a-z]{2,3}([_-][A-Za-z]{2,4})?$",
+          "patternMessage": "A language code, for example en or en_US."
+        },
+        {
+          "key": "mediaUrl",
+          "label": "Header media",
+          "type": "url"
+        },
+        {
+          "key": "flow",
+          "label": "Flow",
+          "type": "ref",
+          "module": "flows",
+          "list": true,
+          "filter": true
+        },
+        {
+          "key": "run",
+          "label": "Run",
+          "type": "text",
+          "help": "The id of the run that sent it."
+        },
+        {
+          "key": "status",
+          "label": "Status",
+          "type": "select",
+          "required": true,
+          "defaultValue": "queued",
+          "list": true,
+          "filter": true,
+          "options": [
+            {
+              "value": "queued",
+              "label": "Queued"
+            },
+            {
+              "value": "sent",
+              "label": "Sent"
+            },
+            {
+              "value": "delivered",
+              "label": "Delivered"
+            },
+            {
+              "value": "read",
+              "label": "Read"
+            },
+            {
+              "value": "skipped",
+              "label": "Skipped"
+            },
+            {
+              "value": "failed",
+              "label": "Failed"
+            }
+          ]
+        },
+        {
+          "key": "sentAt",
+          "label": "Sent at",
+          "type": "datetime",
+          "list": true
+        },
+        {
+          "key": "error",
+          "label": "Error",
+          "type": "text"
+        }
+      ]
+    },
+    {
       "id": "assistant-questions",
       "name": "Questions to the assistant",
       "singular": "Question",
@@ -375,6 +482,7 @@
     { "id": "prompts", "label": "Library", "kind": "custom", "module": "prompts", "group": "Prompt library" },
     { "id": "flows", "label": "Flows", "kind": "custom", "module": "flows", "group": "Automation" },
     { "id": "flow-runs", "label": "Run history", "kind": "module", "module": "flow-runs", "group": "Automation" },
+    { "id": "flow-messages", "label": "Messages sent", "kind": "module", "module": "flow-messages", "group": "Automation" },
     { "id": "limits", "label": "Usage and limits", "kind": "custom", "group": "Usage and limits" },
     { "id": "history", "label": "History", "kind": "custom", "group": "Usage and limits" },
     { "id": "requests", "label": "Requests", "kind": "custom", "module": "limit-requests", "group": "Usage and limits" },
@@ -390,6 +498,8 @@
   ],
   "reactions": [
     {"on":"communications.messages.updated","when":[{"field":"status","op":"in","value":["sent","failed","skipped"]}],"action":"update","module":"limit-alerts","set":{"status":"$values.status","sentAt":"$values.sentAt","error":"$values.error"}},
-    {"on":"communications.messages.created","when":[{"field":"status","op":"eq","value":"skipped"}],"action":"update","module":"limit-alerts","set":{"status":"$values.status","error":"$values.error"}}
+    {"on":"communications.messages.created","when":[{"field":"status","op":"eq","value":"skipped"}],"action":"update","module":"limit-alerts","set":{"status":"$values.status","error":"$values.error"}},
+    {"on":"communications.messages.updated","when":[{"field":"status","op":"in","value":["sent","delivered","read","failed","skipped"]}],"action":"update","module":"flow-messages","set":{"status":"$values.status","sentAt":"$values.sentAt","error":"$values.error"}},
+    {"on":"communications.messages.created","when":[{"field":"status","op":"eq","value":"skipped"}],"action":"update","module":"flow-messages","set":{"status":"$values.status","error":"$values.error"}}
   ]
 }

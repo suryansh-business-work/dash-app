@@ -118,9 +118,9 @@ export function ColumnsMenu<T>({ columns, hidden, onToggle, onReset, compact, on
 }
 
 export type ExportScope = 'page' | 'all' | 'selected';
-export type ExportFormat = 'csv' | 'xlsx';
+export type ExportFormat = 'csv' | 'xlsx' | 'pdf';
 
-/** Download the page, the selected rows or every matching row, as CSV or Excel. */
+/** Download the page, the selected rows or every matching row, as CSV, Excel or PDF (the Print dialog). */
 export function ExportMenu({ total, pageCount, selectedCount, formats, busy, onExport }: Readonly<{
   total: number;
   pageCount: number;
@@ -130,7 +130,7 @@ export function ExportMenu({ total, pageCount, selectedCount, formats, busy, onE
   onExport: (scope: ExportScope, format: ExportFormat) => void;
 }>) {
   const [anchor, setAnchor] = useState<HTMLElement | null>(null);
-  const names: Record<ExportFormat, string> = { csv: 'CSV', xlsx: 'Excel' };
+  const names: Record<ExportFormat, string> = { csv: 'CSV', xlsx: 'Excel', pdf: 'PDF' };
   const item = (scope: ExportScope, format: ExportFormat, text: string) => (
     <MenuItem key={`${scope}-${format}`} onClick={() => { setAnchor(null); onExport(scope, format); }}>{text}</MenuItem>
   );

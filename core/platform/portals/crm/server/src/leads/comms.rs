@@ -15,6 +15,7 @@ use portal_engine::ai::{AiAsk, PromptDef};
 use portal_engine::error::{ApiError, ApiResult};
 use portal_engine::events::Envelope;
 use portal_engine::live::Audience;
+use portal_engine::lookups::Lookup;
 use portal_engine::records::{Actor, Records};
 use serde::Deserialize;
 use serde_json::{Map, Value, json};
@@ -220,6 +221,7 @@ pub fn view(d: &Document) -> Value {
         "id": s(d, "_id"),
         "type": s(d, "type"),
         "direction": d.get_str("direction").unwrap_or("OUTBOUND"),
+        "mode": s(d, "mode"),
         "lead": s(d, "lead"),
         "contact": s(d, "contact"),
         "attachments": strings(d, "attachments"),
@@ -272,19 +274,51 @@ pub struct NewLog {
     pub record: Option<String>,
     pub from_number: String,
     pub by: String,
+    /// OUTBOUND (the default) or INBOUND.
+    pub direction: String,
+    /// How a call was made: empty for click-to-call, BROWSER, DEVICE (the agent's own phone) or AI.
+    pub mode: String,
 }
 
 /// Writes a log (and the lead's EMAIL / CALL activity entry) and tells the lead page.
 pub async fn create(records: &Records, org: &str, n: NewLog) -> ApiResult<Value> {
     let d = document(org, &n);
     coll(records).insert_one(d.clone()).await?;
-    let what = if n.kind == "EMAIL" {
-        format!("Email to {}: {}", n.contact_value, n.subject)
-    } else {
-        format!("Call to {}", n.contact_value)
-    };
-    written(records, org, &n, &d, &what).await?;
+    written(records, org, &n, &d, &line(&n)).await?;
     Ok(view(&d))
+}
+
+/// What the lead's activity says of a new log.
+fn line(n: &NewLog) -> String {
+    match (n.kind.as_str(), n.direction.as_str()) {
+        ("EMAIL", _) => format!("Email to {}: {}", n.contact_value, n.subject),
+        (_, "INBOUND") => format!("Call from {}", n.contact_value),
+        _ => format!("Call to {}", n.contact_value),
+    }
+}
+
+/// Writes a log once for `key` (a call the carrier or a phone reports again is the same log): the log, and whether
+/// it is new.
+pub async fn create_once(
+    records: &Records,
+    org: &str,
+    n: NewLog,
+    key: &str,
+) -> ApiResult<(Value, bool)> {
+    let id = portal_engine::links::token_hash(&format!("{org}|{key}|{}", n.lead));
+    let mut d = document(org, &n);
+    d.remove("_id");
+    let first = coll(records)
+        .update_one(doc! { "_id": &id }, doc! { "$setOnInsert": d })
+        .upsert(true)
+        .await?
+        .upserted_id
+        .is_some();
+    let d = get_doc(records, org, &id).await?;
+    if first {
+        written(records, org, &n, &d, &line(&n)).await?;
+    }
+    Ok((view(&d), first))
 }
 
 /// Writes an email somebody sent on their lead's log, once.
@@ -324,7 +358,8 @@ async fn written(
 fn document(org: &str, n: &NewLog) -> Document {
     let now = DateTime::now();
     doc! {
-        "_id": uuid::Uuid::new_v4().simple().to_string(), "org": org, "lead": &n.lead, "type": &n.kind, "direction": "OUTBOUND",
+        "_id": uuid::Uuid::new_v4().simple().to_string(), "org": org, "lead": &n.lead, "type": &n.kind,
+        "direction": if n.direction.is_empty() { "OUTBOUND" } else { n.direction.as_str() }, "mode": &n.mode,
         "contactName": &n.contact_name, "contactValue": &n.contact_value, "subject": &n.subject, "body": &n.body,
         "status": if n.status.is_empty() { "QUEUED" } else { n.status.as_str() }, "error": &n.error,
         "providerName": &n.provider, "callProvider": &n.call_provider,
@@ -509,8 +544,12 @@ pub async fn count(records: &Records, org: &str, lead: &str) -> ApiResult<u64> {
         .await?)
 }
 
-/// Asks for a call's transcript. Without a recording it waits (PENDING) for one; a recording is handed to
-/// transcription, which this organization has not connected, so the request is refused on the log.
+/// Why a recording could not be turned into text, when the organization has no transcription connected.
+const NOT_CONNECTED: &str = "Transcribing recordings is not connected for this organization yet.";
+
+/// Asks for a call's transcript. Without a recording it waits (PENDING) for one. A recording is read by the
+/// organization's transcription connection (the `transcript` lookup of Integrations) and the text is saved like a pasted
+/// one; when none is connected, or it fails, the request is refused on the log with the reason.
 pub async fn request_transcript(records: &Records, org: &str, id: &str) -> ApiResult<Value> {
     let d = get_doc(records, org, id).await?;
     if s(&d, "type") != "CALL" {
@@ -518,11 +557,64 @@ pub async fn request_transcript(records: &Records, org: &str, id: &str) -> ApiRe
             "Transcripts are only available for call logs.",
         ));
     }
-    let set = if s(&d, "recordingUrl").is_empty() {
+    let url = s(&d, "recordingUrl");
+    let set = if url.is_empty() {
         doc! { "transcriptStatus": "PENDING", "updatedAt": DateTime::now() }
     } else {
-        doc! { "transcriptStatus": "FAILED", "error": "Transcribing recordings is not connected for this organization yet.", "updatedAt": DateTime::now() }
+        let lookups = records.lookups();
+        let said = if lookups.available(org).await.contains("transcript") {
+            lookups
+                .ask(org, Lookup::new("transcript", &url))
+                .await
+                .map(|v| v["text"].as_str().unwrap_or_default().trim().to_owned())
+                .map_err(|e| e.message)
+                .and_then(|t| {
+                    if t.is_empty() {
+                        Err("There is no speech in the recording.".to_owned())
+                    } else {
+                        Ok(t)
+                    }
+                })
+        } else {
+            Err(NOT_CONNECTED.to_owned())
+        };
+        match said {
+            Ok(text) => return save_transcript(records, org, id, &text, &[]).await,
+            Err(why) => {
+                doc! { "transcriptStatus": "FAILED", "error": why, "updatedAt": DateTime::now() }
+            }
+        }
     };
+    coll(records)
+        .update_one(doc! { "_id": id, "org": org }, doc! { "$set": set })
+        .await?;
+    changed(records, org, &s(&d, "lead"), id).await;
+    get(records, org, id).await
+}
+
+/// Saves where a call's recording can be heard (an https address, such as the carrier's or a file in storage), so its
+/// transcript can be asked for. A transcript that failed is given another chance.
+pub async fn set_recording(records: &Records, org: &str, id: &str, url: &str) -> ApiResult<Value> {
+    let d = get_doc(records, org, id).await?;
+    if s(&d, "type") != "CALL" {
+        return Err(ApiError::bad_request("A recording belongs to a call log."));
+    }
+    let url = url.trim();
+    if !url.starts_with("https://") || url.len() > 2000 || url.chars().any(char::is_whitespace) {
+        return Err(ApiError::invalid(
+            [(
+                "url".to_owned(),
+                "Enter a full link starting with https://".to_owned(),
+            )]
+            .into_iter()
+            .collect(),
+        ));
+    }
+    let mut set = doc! { "recordingUrl": url, "updatedAt": DateTime::now() };
+    if s(&d, "transcriptStatus") == "FAILED" {
+        set.insert("transcriptStatus", "NONE");
+        set.insert("error", "");
+    }
     coll(records)
         .update_one(doc! { "_id": id, "org": org }, doc! { "$set": set })
         .await?;

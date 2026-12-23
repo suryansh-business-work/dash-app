@@ -22,7 +22,8 @@ export type CategoryId =
   | 'speech'
   | 'stock'
   | 'kyc'
-  | 'payments';
+  | 'payments'
+  | 'data';
 export type AuthKind = 'key' | 'oauth' | 'none';
 
 /** A tab: related slots, like Communications (team chat, email, SMS, WhatsApp, calls). */
@@ -101,7 +102,27 @@ export type Connection = {
   readable: boolean;
 };
 
-export type ConnectionList = { connections: Connection[]; canManage: boolean };
+/** `manages`: the slots the person may change, owners and admins all of them, a named member those of their group. */
+export type ConnectionList = { connections: Connection[]; canManage: boolean; manages?: string[] };
+
+/** What the organization decided about who manages which group of connections. */
+export type Access = {
+  canManage: boolean;
+  stepUp: boolean;
+  manages: string[];
+  groups: string[];
+  /** Group id to the emails named for it (owners and admins only see it). */
+  delegates?: Record<string, string[]>;
+  members?: { email: string }[];
+};
+
+export type DnsRecord = { id: string; type: string; name: string; content: string; ttl: number; proxied: boolean | null; priority: number | null };
+export type DnsPreview = { dryRun: true; domain: string; action: 'create' | 'update' | 'delete'; before: DnsRecord | null; after?: DnsRecord };
+
+export type VobizApp = { id: string; name: string; answerUrl: string; answerMethod: string; hangupUrl: string; fallbackUrl: string; publicUri: boolean; numbers: string[] };
+export type VobizNumber = { number: string; appId: string | null; appName: string | null };
+export type AgentClient = { platform: string; registered: boolean; error: string; lastSeenAt: number };
+export type Agent = { email: string; role: string; enabled: boolean; callerId: string; identity: string; clients: AgentClient[] };
 
 /** One entry of the Test log. */
 export type TestEntry = {

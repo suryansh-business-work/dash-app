@@ -5,6 +5,7 @@
 use crate::leads::media::{self, AddMedia, UpdateMedia};
 use crate::leads::reminders::{self, Filter, ReminderInput};
 use crate::leads::surveys::{self, SurveyInput};
+use crate::leads::whatsapp::{self, SendWhatsapp};
 use crate::leads::{ai, social, website};
 use portal_engine::mcp::{McpTool, ToolCall};
 use schemars::JsonSchema;
@@ -138,8 +139,30 @@ pub struct ScoreChatsArgs {
     pub force: bool,
 }
 
+/// A message to write to a lead.
+#[derive(Deserialize, JsonSchema)]
+pub struct SendTool {
+    /// The lead's id.
+    pub lead: String,
+    #[serde(flatten)]
+    pub message: SendWhatsapp,
+}
+
 pub fn tools() -> Vec<McpTool> {
     vec![
+        McpTool::read(
+            "crm_lead_whatsapp",
+            "A lead's WhatsApp chat: its numbers with whether the 24-hour window is open, the messages oldest first (what they wrote and what the team sent, with delivery status) and the approved templates.",
+            |call: ToolCall, a: LeadId| async move { whatsapp::thread(&call.state.records, &call.org, &a.lead).await },
+        ),
+        McpTool::write(
+            "crm_send_lead_whatsapp",
+            "Sends a WhatsApp message to one of a lead's numbers: mode text only within 24 hours of their last message, else mode template with an approved template and its values. Ask the user first.",
+            |call: ToolCall, a: SendTool| async move {
+                whatsapp::send(&call.state.records, &call.org, &a.lead, &a.message, &call.actor.email).await
+            },
+        )
+        .confirmed(),
         McpTool::read(
             "crm_calendar",
             "The reminders calendar for a range: reminders (editable) and every lead's next follow-up date (read-only), sorted by due time. Filter by from / to, status (pending, done, all), entity type (a lead type or general) and lead.",

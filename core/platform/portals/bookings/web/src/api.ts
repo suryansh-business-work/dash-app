@@ -6,11 +6,11 @@ export type BookingRow = {
   attended: number; payment: string; resource: string; with: string | null; refundDue: number;
 };
 export type EventRow = {
-  id: string; title: string; startsAt: string; endsAt: string; timeZone: string; seats: number; booked: number; attended: number; waiting: number; minGuests: number; closesAt: string;
+  id: string; title: string; startsAt: string; endsAt: string; timeZone: string; seats: number; booked: number; attended: number; waiting: number; minGuests: number; closesAt: string; missing: number; held: number;
 };
 export type Load = { id: string; name: string; used: number; open: number };
 export type Today = {
-  day: string; timeZone: string; page: boolean; visits: BookingRow[]; events: EventRow[]; pending: BookingRow[]; refunds: BookingRow[]; refundsDue: number; atRisk: EventRow[];
+  day: string; timeZone: string; page: boolean; visits: BookingRow[]; events: EventRow[]; pending: BookingRow[]; refunds: BookingRow[]; refundsDue: number; atRisk: EventRow[]; heldAtRisk: number;
   lastWeek: number; weekBefore: number; load: Load[];
 };
 export type CalendarEvent = Pick<EventRow, 'id' | 'title' | 'startsAt' | 'endsAt' | 'timeZone' | 'seats' | 'booked'> & { status: string };

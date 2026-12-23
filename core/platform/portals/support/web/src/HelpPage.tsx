@@ -27,11 +27,12 @@ import Typography from '@mui/material/Typography';
 import { useState, type ReactNode } from 'react';
 import type { Option } from './common.tsx';
 import { FormFiles, keysOf, type VisitorFile } from './files.tsx';
+import { LearningFeed } from './LearningFeed.tsx';
 import { Trap } from './publicKit.tsx';
 import { callbackSchema, myTicketsSchema, questionSchema, urgentSchema, visitorProblemSchema } from './schemas.ts';
 import { VisitorChat } from './VisitorChat.tsx';
 
-type Extra = 'chat' | 'tickets' | 'sos';
+type Extra = 'chat' | 'tickets' | 'sos' | 'learnings';
 type Info = { org: string; extras: Extra[]; chatWelcome: string; files: { maxMb: number; screenshots: number }; problem: { categories: Option[]; question: string; hint: string; minLength: number } };
 type Faqs = { items: Array<{ id: string; question: string; answer: string; topic: string | null }>; categories: Option[]; audiences: Option[] };
 type Articles = { items: Array<{ id: string; title: string; category: string | null; updatedAt: string }> };
@@ -41,6 +42,7 @@ const EXTRAS: Array<{ value: Extra; label: string }> = [
   { value: 'chat', label: 'Live chat' },
   { value: 'tickets', label: 'My tickets' },
   { value: 'sos', label: 'Urgent help' },
+  { value: 'learnings', label: 'Learning videos' },
 ];
 
 /** What the page's address asks for: the tab to open, and the page the chat button was pressed on. */
@@ -129,6 +131,7 @@ export function HelpPage({ org }: Readonly<{ org: string }>) {
           submitLabel="Email me the link"
         />
       )}
+      {place === 'learnings' && <LearningFeed base={base} />}
       {place === 'sos' && <UrgentForm base={base} maxMb={files.maxMb} />}
     </Stack>
   );

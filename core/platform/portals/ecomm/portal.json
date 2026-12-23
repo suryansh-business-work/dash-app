@@ -2043,6 +2043,10 @@
               "label": "Friend who bought"
             },
             {
+              "value": "seller",
+              "label": "Seller"
+            },
+            {
               "value": "team",
               "label": "For the shop"
             }
@@ -2759,6 +2763,21 @@
       "group": "Selling"
     },
     {
+      "id": "sellers",
+      "label": "Sellers",
+      "kind": "custom",
+      "group": "Selling"
+    },
+    {
+      "id": "seller",
+      "label": "My seller pages",
+      "kind": "custom",
+      "group": "Seller",
+      "paths": [
+        "shop/seller"
+      ]
+    },
+    {
       "id": "payments",
       "label": "Payments and refunds",
       "kind": "module",
@@ -2925,6 +2944,12 @@
       "label": "Gift card designs",
       "kind": "module",
       "module": "gift-designs",
+      "group": "Setup"
+    },
+    {
+      "id": "team",
+      "label": "Store managers",
+      "kind": "custom",
       "group": "Setup"
     },
     {

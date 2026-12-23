@@ -165,6 +165,9 @@ export const setPreference = (org: string, body: { email: string; category: stri
 // ---- Insights ----
 export type Tally = Array<{ key: string; count: number }>;
 export type Insight = { key: string; severity: 'error' | 'warning' | 'success' | 'info'; text: string; section: string | null };
+/** What AI took: together and by feature, agent, person and model; dollars leave out the questions without a price. */
+export type AiRow = { key: string; name: string; calls: number; failed: number; tokens: number; usd: number; unpriced: number };
+export type AiSpend = { calls: number; failed: number; tokens: number; usd: number; unpriced: number; byFeature: AiRow[]; byAgent: AiRow[]; byPerson: AiRow[]; byModel: AiRow[] };
 export type Analytics = {
   from: string;
   to: string;
@@ -202,13 +205,30 @@ export type Analytics = {
     inboxByStatus: Tally;
   };
   contacts: { byOrigin: Tally; byStage: Tally; byCity: Tally; total: number; withEmail: number; withPhone: number; optedOut: number };
-  automation: { runs: number; completed: number; partial: number; failed: number; successRate: number; byWorkflow: Tally; enrollments: Tally; tasks: Tally };
+  automation: { runs: number; completed: number; partial: number; failed: number; successRate: number; ai: AiSpend; byWorkflow: Tally; enrollments: Tally; tasks: Tally };
   links: Array<{ id: string; label: string | null; clicks: number }>;
 };
 export const analyticsPath = (org: string, from: string, to: string, networks: string[]) =>
   `${orgApi(org)}/analytics?from=${from}&to=${to}&tz=${tzOffset()}${networks.length ? `&networks=${enc(networks.join(','))}` : ''}`;
+/** The funnel of one lead type, one source or both; "none" is the contacts without one. */
+export type FunnelGroup = { key: string; contacts: number; converted: number; conversion: number };
+export type Funnel = {
+  contacts: number; lost: number; leadType: string; origin: string;
+  steps: Array<{ stage: string; reached: number; conversion: number }>; timeInStage: Array<{ stage: string; hours: number }>;
+  byType: FunnelGroup[]; bySource: FunnelGroup[]; choices: { leadTypes: string[]; origins: string[] };
+};
+export const funnelPath = (org: string, from: string, to: string, leadType: string, origin: string) =>
+  `${orgApi(org)}/analytics/funnel?from=${from}&to=${to}&tz=${tzOffset()}${leadType ? `&leadType=${enc(leadType)}` : ''}${origin ? `&origin=${enc(origin)}` : ''}`;
 export type Dashboard = { insights: Insight[]; pipeline: Array<{ status: string; count: number }>; links: Array<{ id: string; label: string | null; clicks: number }> };
 export const insightsPath = (org: string) => `${orgApi(org)}/insights?tz=${tzOffset()}`;
 export type Run = { id: string; workflow: string; name: string; trigger: string; status: string; startedAt: string; finishedAt: string; seconds: number; steps: Array<{ label: string; ok: boolean; detail: string }> };
 export type Runs = { items: Run[]; total: number; page: number; pageSize: number; failedThisWeek: number };
+export type RunDetail = Run & {
+  by: string; error: string; retries: number; agentName: string; canCancel: boolean; cancelRequested: boolean; canRetry: boolean;
+  ai: { calls: number; failed: number; tokens: number; usd: number; unpriced: number };
+  calls: Array<{ service: string; what: string; at: string; ms: number; ok: boolean; error: string }>;
+};
+export const runPath = (org: string, id: string) => `${orgApi(org)}/runs/${enc(id)}`;
+export const cancelRun = (org: string, id: string) => request<RunDetail>(`${runPath(org, id)}/cancel`, { method: 'POST', body: {} });
+export const retryRun = (org: string, id: string) => request<unknown>(`${runPath(org, id)}/retry`, { method: 'POST', body: {} });
 export const runsPath = (org: string, status: string, page: number) => `${orgApi(org)}/runs?page=${page}${status ? `&status=${enc(status)}` : ''}`;

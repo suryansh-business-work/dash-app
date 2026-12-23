@@ -2,6 +2,7 @@
 //! engine's rule for a portal's own tools) and call the same functions as the routes, so the same rules hold.
 //! Whatever emails people, locks a record or cannot be taken back needs `confirm: true`.
 
+use crate::content_check;
 use crate::copies::{self, ShareInput};
 use crate::reports::{self, MailInput, ReportInput, ReviewInput, VerdictInput};
 use crate::routes::{self, DecisionInput, StatusInput};
@@ -126,6 +127,11 @@ pub fn tools() -> Vec<McpTool> {
 
 fn content() -> Vec<McpTool> {
     vec![
+        McpTool::write(
+            "check_listing_text",
+            "Checks the text of a listing before it is published for a phone number, an email address, a link, a way to pay outside the platform, or a word the organization does not allow (and, when the organization switched it on, lets the AI read it too). Answers what was found; a text with findings is kept in Content checks.",
+            |c: ToolCall, a: content_check::CheckInput| async move { content_check::check(&c.state.records, &c.org, &c.actor.email, "assistant", &a).await },
+        ),
         McpTool::read(
             "content_report",
             "A report of content with its history, the other reports about the same content and how often its owner had content taken down.",

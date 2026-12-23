@@ -125,11 +125,11 @@ function Replay({ rows, at: shown, onAt }: Readonly<{ rows: readonly StepRow[]; 
   );
 }
 
-type Action = { action: string; label: string; done: string; ask?: string };
+type Action = { action: string; label: string; done: string; ask?: string; askCreated?: string };
 /** What can be done with a run as it is. */
 export function actionsOf(run: RunDetail): Action[] {
   const ended = ENDED.includes(run.status);
-  const undo = run.undo.updates.length > 0 && !run.undoneBy;
+  const undo = (run.undo.updates.length > 0 || run.undo.created.length > 0) && !run.undoneBy;
   return [
     ...(!ended && run.status !== 'paused' ? [{ action: 'pause', label: 'Pause', done: 'Paused' }] : []),
     ...(run.status === 'paused' ? [{ action: 'resume', label: 'Resume', done: 'It goes on' }] : []),
@@ -138,7 +138,8 @@ export function actionsOf(run: RunDetail): Action[] {
     ...(ended && run.trigger !== 'undo' ? [{ action: 'rerun', label: 'Run again', done: 'A new run has started' }] : []),
     ...(ended && undo ? [{
       action: 'undo', label: 'Undo its changes', done: 'The old values are being put back',
-      ask: `Puts ${run.undo.updates.length} changed records back as they were, with your rights.${run.undo.created.length ? ` ${run.undo.created.length} records it created stay.` : ''}`,
+      ask: `Puts ${run.undo.updates.length} changed or deleted records back as they were, with your rights.${run.undo.created.length ? ` ${run.undo.created.length} records it created stay unless you choose next to delete them.` : ''}`,
+      askCreated: run.undo.created.length ? `${run.undo.created.length} records were created by this run. You can bring them back from the bin of their portal.` : undefined,
     }] : []),
   ];
 }
@@ -161,7 +162,9 @@ export function Run({ id }: Readonly<{ id: string }>) {
   if (!run || !catalog) return <Loading />;
   const perform = async (a: Action) => {
     if (a.ask && !(await confirm({ title: `${a.label}?`, message: a.ask, confirmLabel: a.label }))) return;
-    const answer = await act(() => request<RunLine>(runAt(org.slug, id, `/${a.action}`), { method: 'POST' }), a.done);
+    const deleteCreated = a.askCreated !== undefined && await confirm({ title: 'Delete the records it created?', message: a.askCreated, confirmLabel: 'Delete them', cancelLabel: 'Keep them', destructive: true });
+    const options = { method: 'POST' as const, ...(a.action === 'undo' ? { body: { deleteCreated } } : {}) };
+    const answer = await act(() => request<RunLine>(runAt(org.slug, id, `/${a.action}`), options), a.done);
     if (answer && answer.id !== id) navigate(runPage(org.slug, answer.id));
     else reload();
   };

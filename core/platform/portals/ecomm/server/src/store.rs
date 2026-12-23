@@ -10,6 +10,7 @@ pub mod head;
 mod mine;
 mod pay;
 pub mod sections;
+mod sellers;
 
 use crate::notices::{SHOPPER, shop_name};
 use crate::settings::Settings;
@@ -63,6 +64,7 @@ pub fn router() -> Router<AppState> {
             "/public/shop/{org}/products/{slug}/reviews",
             get(catalogue::reviews),
         )
+        .route("/public/shop/{org}/sellers/{slug}", get(sellers::page))
         .route("/public/shop/{org}/delivery", post(checkout::delivery))
         .route("/public/shop/{org}/cart", post(checkout::cart))
         .route("/public/shop/{org}/orders", post(checkout::place))

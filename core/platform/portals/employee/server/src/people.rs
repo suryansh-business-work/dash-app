@@ -405,6 +405,35 @@ pub async fn hr_notice(records: &Records, ev: &Envelope, hops: u32) -> ApiResult
     .await
 }
 
+/// A workflow told a colleague in the app: they get it as a notice, once per event.
+pub async fn workflow_notice(records: &Records, ev: &Envelope, hops: u32) -> ApiResult<()> {
+    let empty = Map::new();
+    let v = ev.data["values"].as_object().unwrap_or(&empty);
+    let profiles = store::every(records, &ev.org_id, "profiles").await?;
+    let here = profiles.iter().filter(|p| !store::exited(p));
+    let here = team::emails(&here.cloned().collect::<Vec<_>>());
+    let to: Vec<String> = text(v, "recipient")
+        .into_iter()
+        .filter(|e| here.iter().any(|h| same_email(h, e)))
+        .collect();
+    let title = text(v, "title").unwrap_or_default();
+    let n = Notice {
+        kind: "workflow",
+        subject: title.clone(),
+        text: text(v, "text").unwrap_or(title),
+        link: text(v, "link").unwrap_or_else(|| notices::link("employee", &ev.org_id, "notices")),
+    };
+    notices::tell(
+        records,
+        &ev.org_id,
+        &format!("event:{}", ev.id),
+        &to,
+        &n,
+        hops,
+    )
+    .await
+}
+
 /// Every step of a checklist is done: whoever runs HR hears it once.
 pub async fn checklist_done(records: &Records, ev: &Envelope, hops: u32) -> ApiResult<()> {
     let empty = Map::new();

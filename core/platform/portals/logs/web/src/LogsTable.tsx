@@ -4,7 +4,7 @@
  */
 import {
   canManage, DataTable, DetailDrawer, displayValue, LogDetail, moduleColumns, notifySuccess, StatusChip, UrlTabs, usePortal,
-  type BulkAction, type ColumnFilter, type DataColumn, type FetchRows, type Module, type PortalRecord, type TableQuery,
+  type BulkAction, type ColumnFilter, type DataColumn, type DataTableProps, type FetchRows, type Module, type PortalRecord, type TableQuery,
 } from '@dashapp/platform-ui';
 import { useCallback, useMemo, useRef, useState, type MutableRefObject, type ReactNode } from 'react';
 import { deleteLogs, searchBody, searchLogs, tone, type Found } from './api.ts';
@@ -29,6 +29,10 @@ type Props = Readonly<{
   refetchRef?: MutableRefObject<(() => void) | null>;
   onQuery?: (query: TableQuery) => void;
   onFound?: (found: Found) => void;
+  /** Formats of the Export menu, when it is not the usual CSV and Excel. */
+  exportFormats?: DataTableProps<PortalRecord>['exportFormats'];
+  /** Lines above the table of a PDF export. */
+  exportNotes?: readonly string[];
 }>;
 
 /** The module's columns as a log shows them: any of them can be filtered, and states are coloured. */
@@ -46,6 +50,8 @@ function columnsOf(module: Module, shown: readonly string[], extra: readonly Dat
   return [...all.slice(0, 1), ...extra, ...all.slice(1)];
 }
 
+/** Logs the portals write about money and campaigns: they are the books, so nobody deletes them here. */
+const KEPT = ['payment-logs', 'campaign-logs', 'campaign-recipient-logs'];
 const NONE: readonly DataColumn<PortalRecord>[] = [];
 
 export function LogsTable(props: Props) {
@@ -60,7 +66,7 @@ export function LogsTable(props: Props) {
   );
 }
 
-function Rows({ module, columns: shown, extra = NONE, filters, empty, onOpen, actions, refetchRef, onQuery, onFound }: Props & Readonly<{ filters: readonly ColumnFilter[] }>) {
+function Rows({ module, columns: shown, extra = NONE, filters, empty, onOpen, actions, refetchRef, onQuery, onFound, exportFormats, exportNotes }: Props & Readonly<{ filters: readonly ColumnFilter[] }>) {
   const { org, session } = usePortal();
   const [opened, setOpened] = useState<PortalRecord | null>(null);
   // When the number on screen was counted: a delete of everything found goes no further than that moment.
@@ -88,14 +94,14 @@ function Rows({ module, columns: shown, extra = NONE, filters, empty, onOpen, ac
       notifySuccess(`Deleted ${deleted}.`);
     },
   };
-  const mayDelete = canManage(session, org) && module.id !== 'payment-logs';
+  const mayDelete = canManage(session, org) && !KEPT.includes(module.id);
 
   return (
     <>
       <DataTable<PortalRecord>
         tableId={`logs.${module.id}`} ariaLabel={module.name} columns={columns} fetchRows={fetchRows} externalFilters={filters}
         getRowId={(log) => log.id} rowLabel={(log) => String(log.values[module.titleField] ?? log.id)}
-        defaultSort={module.defaultSort} maxExportRows={EXPORT_LIMIT} emptyText={empty} refetchRef={refetchRef}
+        defaultSort={module.defaultSort} maxExportRows={EXPORT_LIMIT} exportFormats={exportFormats} exportNotes={exportNotes} emptyText={empty} refetchRef={refetchRef}
         onRowClick={onOpen ?? setOpened} onQueryChange={onQuery} toolbarActions={actions} bulkActions={mayDelete ? [remove] : undefined}
       />
       <DetailDrawer open={opened !== null} onClose={() => setOpened(null)} title={String(opened?.values[module.titleField] ?? '')} subtitle={module.singular}>

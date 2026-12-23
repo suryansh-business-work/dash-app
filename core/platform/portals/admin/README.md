@@ -11,8 +11,10 @@ the super-admin's event says it is applied. The person's details and custom role
 | People | Members | custom (`member-profiles`) | Everyone with role, portals, details, what is missing and what waits; `/members/<email>` is the person's page (details, access, the days they were here in the last year, the health of the account, badges, history). Plain members see a short list and can ask for portals. |
 | People | Access changes | custom (`member-changes`) | Invites, access changes, suspensions, removals; waiting ones can be taken back. |
 | People | Member history | custom (`member-history`) | What changed, who did it and why. Private values only say that they changed. |
-| People | Members dashboard | custom | Counts by role, portal and department, and who needs attention. For owners and admins also who joined, left and was active in 7, 30, 90 or 365 days next to the period before, against the targets of the app settings, and the cities. |
+| People | Members dashboard | custom | A dot map of the cities (places of Locations with a latitude and a longitude), counts by role, portal and department, and who needs attention. For owners and admins also who joined, left and was active in 7, 30, 90 or 365 days next to the period before, against the targets of the app settings, and the cities. |
 | People | Live board | custom | How many people are on now, today and in the last hours and days, by portal and by city; numbers only, never who. For owners and admins, with a TV view and links (`core/platform/README.md`, "Boards"). They can also look at one city or at an earlier day. |
+| People | Team chat | custom | Channels and direct messages between the people of the organization, live ("Team chat and calls"). |
+| People | Team calls | custom | The audio and video calls one was in, and calling again; a call rings everyone of a conversation. |
 | People | Roles and permissions | custom (`roles`) | Roles with a level per portal (none, view, edit, manage), copies of a role, who has it and what changed about it. |
 | People | Role history | custom (`role-history`) | Every role that was made, changed or deleted: who, when, why, and what it was before. |
 | People | Approvals | custom (`approvals`) | Requests from every portal; anyone can ask and take an own waiting request back; approve or deny (a denial needs a reason). Approving a request for portals also asks for that access. A request from another portal links to its page there. One that names a change of access (HR) makes that change once it is approved, on its day ("Access that another portal asks for"). |
@@ -64,7 +66,10 @@ module API refuses to write them, so their rules cannot be skipped. For the othe
 | `PUT locations/{id}/zones` | `{ zones: [{ name, pins }], version }`: a PIN code is in one zone of a location. |
 | `POST suggest-zones` | `{ city, state?, country? }`: zones from the AI; saves nothing. |
 | `GET service-area?pin=` (any member) | Whether a PIN code is served, and by which location and zone. |
-| `GET plan-interest` | Subscribers per plan. |
+| `GET plan-interest` | Subscribers per plan; each plan's line also has its `id`, how many were `told`, `notReached` and `toTell`. |
+| `POST plan-interest/tell` | Owners and admins: `{ plan, subject, text }`: one marketing email to each who waits to hear about the plan and was not told yet (`{{name}}`, `{{plan}}`); once per person and plan, never after an unsubscribe. |
+| `GET email-validations/statuses?emails=a,b` | Owners and admins: the status of the latest check of each address (up to 200), for the chip in tables. |
+| `PUT members/{email}/places` | `{ places, reason }`: an owner limits an admin to some locations, or lifts the limit with an empty list. |
 | `POST badge-awards`, `POST badge-awards/{id}/revoke`, `POST badge-awards/check` | `{ badge, email, reason }` gives one, `{ reason }` takes one back, the last gives what the rules say. |
 | `GET badge-awards/progress?email=` | Each badge with whether the person holds it and how far they are; others only for owners and admins. |
 | `POST email-validations`, `POST email-validations/{id}/revalidate` | Runs the checks (syntax, MX, SMTP RCPT, catch-all probe, throwaway and role addresses) and logs a record. |
@@ -100,6 +105,15 @@ every change needs a reason of 3 to 500 characters.
 An admin cannot raise a role they hold (an owner has everything already). Every change of a role writes a line
 in Role history, which nobody can edit.
 
+## Admins limited to places (`place.rs`)
+
+An owner may limit an admin to some locations (member page, Access tab, or `set_member_places`). The limit is kept on the profile
+(`placeScope`). A limited admin sees and changes only people whose profile names one of those places or a city one is in (members
+list and page, history, activity, health, roles, details, changes of access, identity documents and asking for them), reads the
+waiting lists of those places and cities, and may look at the live board only for those cities. Whole-organization figures (members
+dashboard) are refused to them. Owners and the DashApp team are never limited; nobody lifts their own limit. The limit is told as
+`admin.member-places.snapshot` (`{ email, places, cities }`) for other portals; they do not enforce it yet.
+
 ## Identity documents (`identity.rs`, `identity/`)
 
 Numbers and files are sealed with `ADMIN_SEAL_KEY` (32 random bytes in base64) in this portal's own collections, and are in no
@@ -114,9 +128,11 @@ person compares them by hand. Nobody decides about their own, unless nobody else
 | `admin.identity-documents.updated` (sent) | `{ person, kind, status }` of a document: never its number or files. |
 | `bookings.bookings.*` (read) | When and what a booking is, for today's meetings. Kept until two days after it. |
 | `admin.brand.snapshot` (sent) | The brand of one organization with its pictures, after a save and to a portal that starts. Every portal and the emails show it (`core/platform/README.md`, "An organization's brand"). |
+| `admin.member-places.snapshot` (sent) | `{ email, places, cities }`: the places an admin is limited to (empty: not limited). |
 | `admin.member-changes.created` / `.updated` (sent) | A change of access that waits, or was taken back. |
 | `admin.partner-forms.snapshot`, `admin.partner-accounts.snapshot` (sent) | `{ org, values }`, without an organization on the event, so that they stay out of audit logs: how joining works, and a partner with its people. After a change, and when the Client portal or the sign-in portal (`superadmin.partners.requested`) starts. |
 | `admin.partner-answers.created` (sent) | `{ case, status, text, partner, by }`: a question, an answer or the decision, for the Client portal. |
+| `admin.partner-applications.created` (sent) | `{ application, name, contactName, email, phone, kind, submittedAt }`: an application was sent (the first news of it from the Client portal, told once; documents, services and support requests do not count). Support's alert rule "An application is sent" listens. |
 | `admin.partner-joined.created` (sent) | `{ partner, name, contactName, email, phone, kind, application, joinedAt }`: an application was approved. A CRM can mark the lead with that email as won. |
 | `client.partner-cases.*` (read) | What came in. Admin keeps its own copy with the checks, notes and decision; from the Client portal only a withdrawal and new lines count. |
 | `superadmin.member.upserted` / `.removed` (read) | The access someone really has: settles the waiting change and adds a history line. |
@@ -150,16 +166,46 @@ interrupted; each is made once.
 `admin.badges` gives the badges whose rule is met, every six hours. The AI prompts `admin.zones.system` and
 `admin.zones.suggest` can be edited in the AI portal.
 
+## Team chat and calls (`chat.rs`, `calls.rs`)
+
+The people of the organization (members of it; the DashApp team looks in but does not chat) talk under
+`/api/o/{org}/admin/chat`:
+
+- **Channels**: public ones everyone sees and joins by writing; private ones only their members see. Whoever is in a channel
+  adds people; its maker, an owner or an admin renames it, changes its topic, archives it (nothing new is written then) or
+  removes someone. Names are unique in the organization.
+- **Direct conversations** between two people, made the first time one writes to the other.
+- **Messages** of 1 to 4000 characters: answers to another message, `@email` or `@name-before-the-at` mentions (only of
+  people who read the conversation), changes by the writer with every earlier wording kept, taking back by the writer or a
+  manager (the place stays, the words, reactions and pin go), eight reactions that toggle, pins of the conversation,
+  read marks with unread counts, search (2 characters or more, 100 results, only conversations one reads), and the whole
+  conversation as a text file. Pages of 50, older ones with `before`.
+- **Live**: every change goes at once to the pages of the conversation's people as `admin.chat` on the engine's live
+  stream, and who is writing (`POST threads/{id}/typing`). Who is here comes from the live board (seen in the last five
+  minutes).
+- **Calls** (`calls.rs`): `POST calls { thread, video }` rings the others (`admin.call` `ring`); calling a
+  conversation that already has a call joins it. `join`, `decline`, `leave`; a call nobody takes within a minute is
+  missed, declined when everyone it rang said no, ended when the last but one leaves. The browsers talk directly
+  (WebRTC): whoever is in a call offers a connection to each one who joins, and `POST calls/{id}/signal { to, kind, data }`
+  passes offers, answers and network candidates (64 KB at most) to that one person; sound and picture never pass through
+  DashApp. `CHAT_ICE_SERVERS` (a JSON list of RTCIceServer) names STUN and TURN servers of your own; without it a public
+  STUN server is used, so two people behind strict firewalls may not reach each other. Calls are kept 400 days; they are
+  not recorded.
+
+Collections: `_chat_threads`, `_chat_messages`, `_chat_reads`, `_chat_calls`. AI tools (`chat_tools.rs`, as the
+signed-in person, members too): `list_chat_threads`, `read_chat_thread`, `search_chat`, `send_chat_message`,
+`create_chat_channel`, `open_direct_chat`, `list_team_calls`.
+
 ## MCP tools (`tools.rs`)
 
 Members, their history, details and custom roles, the figures of the members dashboard and the days someone was here; the health of an account with giving, correcting and taking back points; the people of a partner; identity documents (one's own; for owners and admins the list, asking, the decision, the log and the settings, never a number or file); the launch waitlist and its email; requests of partners (list, read, answer, decide, figures) and the settings of joining, without phone numbers and files; access changes, and taking back one that is approved for a later day (need a confirmation); the live board for a city or a day; roles, permissions and their history;
 asking for, taking back and deciding approvals; organization settings; categories and their lock; service areas and zones;
-interest in plans; badges (progress, give, revoke); checking an address, the counts and the log. Every tool checks the
+interest in plans and telling those who wait for a plan (`tell_plan_subscribers`, needs a confirmation); limiting an admin to places (`set_member_places`, owners); badges (progress, give, revoke); checking an address, the counts and the log. Every tool checks the
 caller's role on the server; members only get `list_approvals`, `raise_approval`, `withdraw_approval`, `check_service_area`,
 `get_member_activity`, `get_member_health` and `get_badge_progress` of these new ones, with their own data.
 
 The rules live in `access.rs`, `access_requests.rs`, `people.rs`, `rbac.rs`, `approvals.rs`, `categories.rs`, `settings.rs`, `email.rs`,
-`email_reports.rs`, `roles.rs`, `locations.rs`, `plans.rs`, `awards.rs`, `activity.rs`, `live.rs`, `health.rs`, `intake.rs`, `partners.rs`, `identity/`, `waitlist.rs`, `mails.rs` and `onboarding/`; `tests.rs` and `tests/` run the routes end to end against MongoDB (`TEST_MONGODB_URI`) with a fake mail verifier.
+`email_reports.rs`, `roles.rs`, `locations.rs`, `plans.rs`, `awards.rs`, `activity.rs`, `live.rs`, `health.rs`, `intake.rs`, `partners.rs`, `identity/`, `waitlist.rs`, `mails.rs`, `chat.rs`, `calls.rs` and `onboarding/`; `tests.rs` and `tests/` run the routes end to end against MongoDB (`TEST_MONGODB_URI`) with a fake mail verifier.
 
 ## Web (`web/src`)
 

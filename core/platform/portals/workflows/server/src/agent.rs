@@ -73,6 +73,9 @@ pub fn record_answered(step: &mut Step, from: &str, v: &Value) {
         return answered(step, &json!({ "error": why }));
     }
     let record = text_of(&v["record"]);
+    if step.log.last().is_some_and(|t| t.tool == "read_records") {
+        return answered(step, &v["after"]);
+    }
     let name = format!("{from}.{}:{record}", word(&args, "module"));
     if let Some(turn) = step.log.last_mut() {
         turn.changed = Some(name.clone());
@@ -150,10 +153,22 @@ fn tools(c: &Ctx<'_>) -> Vec<Tool> {
         out.push(Tool {
             name: "change_record",
             about: format!(
-                "creates or updates a record in another portal. args: {{\"portal\", \"module\", \"action\": \
-                 \"create\" or \"update\", \"record\": the id for an update, \"values\": {{field: value}}}}. Records \
-                 it may change and their fields:\n{}",
+                "creates, updates or deletes a record in another portal. args: {{\"portal\", \"module\", \"action\": \
+                 \"create\", \"update\" or \"delete\", \"record\": the id for an update or delete, \"values\": \
+                 {{field: value}} (not for a delete)}}. Records it may change and their fields:\n{}",
                 names.join("\n")
+            ),
+        });
+    }
+    let reads = list(c, "reads");
+    if !reads.is_empty() {
+        out.push(Tool {
+            name: "read_records",
+            about: format!(
+                "looks at records in other portals. args: {{\"portal\", \"module\", \"record\": an id to read one, or \
+                 \"search\": words to look for, \"filters\": {{field: value}} to narrow it down}}. A search brings back \
+                 at most 10 records. Records it may read: {}.",
+                reads.join(", ")
             ),
         });
     }
@@ -361,6 +376,7 @@ fn missing(answer: &Value, shape: &Map<String, Value>) -> Option<String> {
 async fn act(c: &Ctx<'_>, turn: &mut Turn) -> Did {
     let did = match turn.tool.as_str() {
         "change_record" => change(c, turn).await,
+        "read_records" => read_records(c, turn).await,
         "read_web" => read_web(c, turn).await,
         "tell_team" => tell_team(c, turn).await,
         "send_message" => message(c, turn).await,
@@ -405,11 +421,11 @@ async fn change(c: &Ctx<'_>, turn: &Turn) -> Result<Doing, String> {
     {
         return Err(format!("You may not change {target}."));
     }
-    if !["create", "update"].contains(&action.as_str()) {
-        return Err("The action is create or update.".into());
+    if !["create", "update", "delete"].contains(&action.as_str()) {
+        return Err("The action is create, update or delete.".into());
     }
-    if action == "update" && record.is_empty() {
-        return Err("An update needs the record's id.".into());
+    if action != "create" && record.is_empty() {
+        return Err(format!("To {action} a record, give its id."));
     }
     let values: Map<String, Value> = a["values"]
         .as_object()
@@ -417,14 +433,16 @@ async fn change(c: &Ctx<'_>, turn: &Turn) -> Result<Doing, String> {
         .flatten()
         .map(|(k, v)| (k.clone(), known::fit(&portal, &module, k, v.clone())))
         .collect();
-    if values.is_empty() {
+    if values.is_empty() && action != "delete" {
         return Err("Say which values to set.".into());
     }
-    let record = (action == "update").then_some(record);
+    let record = (action != "create").then_some(record);
     let change = steps::Change {
         portal,
         module,
+        action,
         record,
+        search: String::new(),
         values,
     };
     if c.run.test {
@@ -442,6 +460,48 @@ async fn change(c: &Ctx<'_>, turn: &Turn) -> Result<Doing, String> {
     let event = format!("{id}-{}", c.step.attempt);
     Ok(Doing::Wait(steps::send_change(
         c, &change, &title, &id, &event,
+    )))
+}
+
+/// Looks at one record or a few of a portal the step may read. The portal answers for the person the run acts for, so
+/// they see what that person sees.
+async fn read_records(c: &Ctx<'_>, turn: &Turn) -> Result<Doing, String> {
+    let a = &turn.args;
+    let (portal, module, record) = (word(a, "portal"), word(a, "module"), word(a, "record"));
+    let target = format!("{portal}.{module}");
+    if !list(c, "reads").contains(&target)
+        || portal == "workflows"
+        || closed(&c.settings.blocked, &portal, &module)
+    {
+        return Err(format!("You may not read {target}."));
+    }
+    let (action, search) = if record.is_empty() {
+        ("find", word(a, "search"))
+    } else {
+        ("get", String::new())
+    };
+    let values: Map<String, Value> = a["filters"]
+        .as_object()
+        .into_iter()
+        .flatten()
+        .map(|(k, v)| (k.clone(), v.clone()))
+        .collect();
+    let look = steps::Change {
+        portal,
+        module,
+        action: action.into(),
+        record: (!record.is_empty()).then_some(record),
+        search,
+        values,
+    };
+    if c.run.test {
+        return Ok(Doing::Done(json!({ "test": true, "action": look.action })));
+    }
+    let title = format!("{}: {}", c.run.name, c.step.title);
+    let id = action_id(c.step);
+    let event = format!("{id}-{}", c.step.attempt);
+    Ok(Doing::Wait(steps::send_change(
+        c, &look, &title, &id, &event,
     )))
 }
 

@@ -482,6 +482,33 @@ async fn vault_text(w: &World) -> String {
 }
 
 #[tokio::test]
+async fn bank_and_tax_ids_of_any_country_are_taken() {
+    let w = world().await;
+    let jo = w.hire("Jo Smith", "jo@acme.com", false).await;
+    let path = format!("/employees/{jo}/bank");
+    let uk = json!({ "accountName": "Jo Smith", "accountNumber": "12345678", "ifsc": "12-34-56", "pan": "qq 12 34 56 c",
+        "uan": "123-45-6789", "reason": "New salary account" });
+    let (s, p) = w.call(&w.hr, Method::POST, &path, Some(uk)).await;
+    assert_eq!(s, StatusCode::OK, "{p}");
+    let v = &p["employee"]["values"];
+    assert_eq!(
+        (&v["ifsc"], &v["pan"], &v["uan"]),
+        (
+            &json!("12-34-56"),
+            &json!("QQ 12 34 56 C"),
+            &json!("123-45-6789")
+        )
+    );
+    let bad = json!({ "accountName": "Jo Smith", "accountNumber": "12345678", "ifsc": "12_34", "pan": "1", "uan": "-", "reason": "x" });
+    let (s, b) = w.call(&w.hr, Method::POST, &path, Some(bad)).await;
+    assert_eq!(s, StatusCode::UNPROCESSABLE_ENTITY, "{b}");
+    for f in ["ifsc", "pan", "uan"] {
+        assert!(b["fields"][f].is_string(), "{f}: {b}");
+    }
+    w.h.drop().await;
+}
+
+#[tokio::test]
 async fn bank_numbers_are_sealed_and_revealed_only_to_owners_and_admins() {
     let w = world().await;
     let asha = w.hire("Asha Rao", "asha@acme.com", true).await;

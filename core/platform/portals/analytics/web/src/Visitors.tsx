@@ -16,6 +16,7 @@ import { formatFigure, originLabel } from './format.ts';
 import { PageChart } from './PageChart.tsx';
 import { PeriodBar, usePeriod } from './Period.tsx';
 import { halves, Loaded, TileGrid, Truncated } from './Shared.tsx';
+import { WorldMap } from './WorldMap.tsx';
 
 /** The groupings, by what a person wants to know. */
 const VIEWS: Array<[string, Array<[Dimension, string]>]> = [
@@ -132,6 +133,7 @@ export function Visitors({ title }: Readonly<{ title: string }>) {
                   {d.goalEvents.map((name) => <StatusChip key={name} label={name} tone="neutral" />)}
                 </Stack>
                 <Typography variant="caption" color="text.secondary">Choose a row to see only its visits. Countries come from the visitor’s time zone; addresses are never kept.</Typography>
+                {dimension === 'country' && d.groups.country.length > 0 && <WorldMap places={d.groups.country.map((g) => ({ key: g.key, label: originLabel('country', g.key), visitors: g.visitors }))} />}
                 <GroupTable dimension={dimension} rows={d.groups[dimension]} onPick={(key) => setFilters({ ...filters, [dimension]: key })} />
               </Stack>
             </Card>

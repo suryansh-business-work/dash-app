@@ -25,11 +25,12 @@ use serde_json::{Map, Value, json};
 pub const MODULE: &str = "deliveries";
 
 /// (portal, module) whose records request a send.
-pub const REQUESTS: [(&str, &str); 7] = [
+pub const REQUESTS: [(&str, &str); 8] = [
     ("communications", "messages"),
     ("workflows", "messages"),
     ("agents", "messages"),
     ("communications", "slack-messages"),
+    ("tech", "slack-messages"),
     ("communications", "otp-logs"),
     ("crm", "calls"),
     ("marketing", "posts"),
@@ -61,6 +62,7 @@ pub fn bindings() -> Vec<String> {
             crate::social::REMOVALS.to_owned(),
             crate::social_work::REQUESTS.to_owned(),
             crate::asks::REQUESTS.to_owned(),
+            crate::requests_in::REQUESTS.to_owned(),
             crate::inbound::SNAPSHOT.to_owned(),
         ])
         .collect()
@@ -242,9 +244,40 @@ fn rich(to: &str, body: &str, values: &Map<String, Value>) -> Result<Option<Outb
     }))
 }
 
+/// A message to a channel of the chat workspace.
+fn slack_plan(channel: &str, title: &str, body: String, link: String) -> Plan {
+    Plan {
+        channel: "slack",
+        slot: "chat",
+        summary: if title.is_empty() {
+            crate::http::truncate(&body, 80)
+        } else {
+            title.to_owned()
+        },
+        recipient: channel.to_owned(),
+        outbound: Outbound::Message {
+            to: channel.to_owned(),
+            subject: title.to_owned(),
+            body,
+            template: None,
+            params: Vec::new(),
+            options: Box::new(Options {
+                link,
+                ..Options::default()
+            }),
+        },
+    }
+}
+
 /// Reads a request record. An error is shown on the delivery and copied back to the request.
 pub fn plan(portal: &str, module: &str, values: &Map<String, Value>) -> Result<Plan, String> {
     match (portal, module) {
+        ("workflows", "messages") if s(values, "channel") == "slack" => Ok(slack_plan(
+            &s(values, "recipient"),
+            &s(values, "subject"),
+            s(values, "body"),
+            String::new(),
+        )),
         ("communications" | "workflows" | "agents", "messages") => {
             let channel = match s(values, "channel").as_str() {
                 "email" => "email",
@@ -310,31 +343,12 @@ pub fn plan(portal: &str, module: &str, values: &Map<String, Value>) -> Result<P
                 },
             })
         }
-        ("communications", "slack-messages") => {
-            let body = s(values, "text");
-            let channel = s(values, "channel");
-            Ok(Plan {
-                channel: "slack",
-                slot: "chat",
-                summary: if s(values, "title").is_empty() {
-                    crate::http::truncate(&body, 80)
-                } else {
-                    s(values, "title")
-                },
-                recipient: channel.clone(),
-                outbound: Outbound::Message {
-                    to: channel,
-                    subject: s(values, "title"),
-                    body,
-                    template: None,
-                    params: Vec::new(),
-                    options: Box::new(Options {
-                        link: s(values, "link"),
-                        ..Options::default()
-                    }),
-                },
-            })
-        }
+        ("communications" | "tech", "slack-messages") => Ok(slack_plan(
+            &s(values, "channel"),
+            &s(values, "title"),
+            s(values, "text"),
+            s(values, "link"),
+        )),
         ("communications", "otp-logs") => {
             let to = s(values, "identifier");
             if to.is_empty() {
@@ -459,7 +473,7 @@ pub async fn pick_named(
 }
 
 /// Is a connection switched on, working and shared with the portal? `what` names it in the reason it is not.
-fn usable(d: &Document, portal: &str, requester: &str, what: &str) -> Result<(), String> {
+pub fn usable(d: &Document, portal: &str, requester: &str, what: &str) -> Result<(), String> {
     let label = d.get_str("name").unwrap_or_default();
     if !d.get_bool("active").unwrap_or(true) {
         return Err(format!(
@@ -962,6 +976,21 @@ mod tests {
                 }),
             }
         );
+        let flow = plan(
+            "workflows",
+            "messages",
+            &v(json!({ "channel": "slack", "recipient": "#ops", "subject": "Deal won", "body": "Say thanks" })),
+        )
+        .unwrap();
+        assert_eq!(
+            (
+                flow.channel,
+                flow.slot,
+                flow.recipient.as_str(),
+                flow.summary.as_str()
+            ),
+            ("slack", "chat", "#ops", "Deal won")
+        );
         let mail = plan(
             "communications",
             "messages",
@@ -1023,6 +1052,6 @@ mod tests {
         assert_eq!((otp.channel, otp.slot), ("otp", "otp"));
         assert_eq!(otp.recipient, "+91 98765 43210");
         assert!(plan("communications", "otp-logs", &v(json!({}))).is_err());
-        assert_eq!(bindings().len(), 29);
+        assert_eq!(bindings().len(), 33);
     }
 }

@@ -6,6 +6,7 @@ use crate::tests::{ORG, World, world};
 use axum::body::{Body, to_bytes};
 use axum::http::{Method, StatusCode};
 use portal_engine::calendar::add_days;
+use portal_engine::events::Envelope;
 use portal_engine::testing::{said, sso};
 use serde_json::{Map, Value, json};
 
@@ -303,6 +304,78 @@ async fn a_failed_payment_is_checked_against_the_books() {
     assert_eq!(v["record"]["values"]["mode"], "not-refundable");
     let v = w.post(&path, body("captured", "Found it")).await;
     assert_eq!(v["record"]["values"]["mode"], "refundable");
+    w.h.drop().await;
+}
+
+#[tokio::test]
+async fn a_partners_own_commission_is_taken_from_what_it_earned() {
+    let w = world().await;
+    for (id, name, email, percent) in [
+        ("p1", "Asha", "asha@x.com", json!(20)),
+        ("p2", "Bela", "bela@x.com", Value::Null),
+    ] {
+        let data = json!({ "id": id, "title": name, "changed": [], "source": null, "values": { "email": email, "commissionPercent": percent } });
+        w.h.send(Envelope::new(
+            "admin.partners.created",
+            "admin",
+            ORG,
+            "meera@acme.com",
+            0,
+            data,
+        ))
+        .await;
+    }
+    let again = json!({ "id": "p1", "title": "Asha", "changed": ["commissionPercent"], "source": null, "values": { "email": "asha@x.com", "commissionPercent": 25 } });
+    w.h.send(Envelope::new(
+        "admin.partners.updated",
+        "admin",
+        ORG,
+        "meera@acme.com",
+        0,
+        again,
+    ))
+    .await;
+    assert_eq!(
+        w.rows("partner-rates").await.len(),
+        2,
+        "a change is not a second record"
+    );
+    let ask = json!({ "requestId": "rate", "title": "Partners", "rows": [
+        { "payee": "Asha", "payeeEmail": "ASHA@x.com", "amount": 1, "gross": 1000, "tax": 50 },
+        { "payee": "Bela", "payeeEmail": "bela@x.com", "amount": 900, "gross": 1000, "commission": 100 },
+        { "payee": "Cy", "payeeEmail": "cy@x.com", "amount": 1000, "gross": 1000 },
+        { "payee": "Asha again", "payeeEmail": "asha@x.com", "amount": 700, "gross": 1000, "commission": 250, "tax": 50 },
+    ] });
+    let (s, v) = w.ask(&w.dev, Method::POST, "/releases", ask).await;
+    assert_eq!(s, StatusCode::OK, "{v}");
+    let rows = w.rows("payouts").await;
+    let of = |who: &str| {
+        rows.iter()
+            .find(|r| r.values["payee"] == who)
+            .unwrap()
+            .values
+            .clone()
+    };
+    assert_eq!(
+        (&of("Asha")["commission"], &of("Asha")["amountRequested"]),
+        (&json!(250.0), &json!(700.0)),
+        "25% of 1000, less 50 tax"
+    );
+    assert_eq!(
+        of("Bela")["amountRequested"],
+        json!(900.0),
+        "no commission of its own: as asked"
+    );
+    assert_eq!(
+        of("Cy")["amountRequested"],
+        json!(1000.0),
+        "no such partner: as asked"
+    );
+    assert_eq!(
+        of("Asha again")["commission"],
+        json!(250.0),
+        "what the row says stays"
+    );
     w.h.drop().await;
 }
 

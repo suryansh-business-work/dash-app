@@ -10,6 +10,7 @@ mod import;
 mod index;
 mod library;
 mod model;
+mod organizer;
 mod routes;
 mod rules;
 mod share;

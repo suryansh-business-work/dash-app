@@ -6,7 +6,7 @@ import { moduleApi, recordApi, request, type PortalRecord } from '@dashapp/platf
 import { mePath, teamPath } from './api.ts';
 
 export type Person = { name: string | null; email: string; jobTitle: string | null };
-export type News = { id: string; title: string; body: string; date: string | null; author: string | null; pinned: boolean; audience: string | null };
+export type News = { id: string; title: string; body: string; date: string | null; author: string | null; pinned: boolean; audience: string | null; category?: string | null; until?: string };
 
 export type AttendanceMonth = {
   month: string;

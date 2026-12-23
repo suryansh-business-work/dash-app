@@ -16,7 +16,7 @@ const heat = (over: Partial<Heat> = {}): Heat => ({
   reach: [{ depth: 10, visits: 4, share: 100 }, { depth: 20, visits: 2, share: 50 }], ...over,
 });
 const nothing = heat({ clicks: 0, visits: 0, averageDepth: null, cells: [], reach: [] });
-const answer = (over: Partial<HeatmapAnswer> = {}): HeatmapAnswer => ({ window: window2, screens: ['/shop', '/cart'], screen: '/shop', columns: 10, rows: 20, heat: heat(), compared: null, difference: null, ...over });
+const answer = (over: Partial<HeatmapAnswer> = {}): HeatmapAnswer => ({ window: window2, screens: ['/shop', '/cart'], screen: '/shop', picture: null, columns: 10, rows: 20, heat: heat(), compared: null, difference: null, ...over });
 const choose = async (field: string, option: string) => {
   await userEvent.click(await screen.findByRole('combobox', { name: field }));
   await userEvent.click(await screen.findByRole('option', { name: option }));
@@ -73,6 +73,37 @@ describe('Heatmaps', () => {
     await userEvent.type(screen.getByLabelText('Other app version'), '2.1.0');
     await waitFor(() => expect(api.calls.at(-1)!.query.get('against')).toBe('2.1.0'));
     expect(await screen.findByText('Version 2.1.0: 0')).toBeInTheDocument();
+  });
+
+  it('lays the grid over the picture of the page and takes its shape', async () => {
+    const picture = { id: 'f1', url: '/api/o/acme/files/f1', platform: 'any', record: 'r1' };
+    mockApi({ [`GET ${URL}`]: answer({ picture, compared: heat(), difference: [] }) });
+    const { container } = page();
+    expect(await screen.findByText(/Behind the heatmap: the picture kept for this page/)).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Change the pictures' })).toHaveAttribute('href', '/o/acme/screen-pictures');
+    const pictures = await waitFor(() => {
+      const found = container.querySelectorAll<HTMLImageElement>('img[src="/api/o/acme/files/f1"]');
+      expect(found.length).toBeGreaterThan(0);
+      return found;
+    });
+    // Before the picture is known the parts keep their height; once it is, they take its shape.
+    const grid = screen.getAllByRole('img', { name: /where the page is clicked/ })[0]!;
+    expect(grid).toHaveStyle({ gridTemplateRows: '' });
+    // A picture that has not said its size yet changes nothing.
+    pictures[0]!.dispatchEvent(new Event('load'));
+    expect(grid).toHaveStyle({ gridTemplateRows: '' });
+    Object.defineProperty(pictures[0], 'naturalWidth', { value: 400 });
+    Object.defineProperty(pictures[0], 'naturalHeight', { value: 1600 });
+    pictures[0]!.dispatchEvent(new Event('load'));
+    await waitFor(() => expect(screen.getAllByRole('img', { name: /where the page is clicked/ })[0]).toHaveStyle({ gridTemplateRows: 'repeat(20, minmax(0, 1fr))' }));
+    expect(container.querySelectorAll('img[src="/api/o/acme/files/f1"]').length).toBe(pictures.length);
+  });
+
+  it('asks for a picture when the page has none', async () => {
+    mockApi({ [`GET ${URL}`]: answer() });
+    page();
+    expect(await screen.findByText(/The heatmap has no picture of the page behind it/)).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Add a picture of this page' })).toHaveAttribute('href', '/o/acme/screen-pictures');
   });
 
   it('says what is missing', async () => {

@@ -42,10 +42,12 @@ mod settings;
 mod stock;
 mod store;
 mod subscriptions;
+mod team;
 #[cfg(test)]
 mod tests;
 mod tx;
 mod util;
+mod vendors;
 mod warehouses;
 
 use mongodb::IndexModel;
@@ -150,6 +152,60 @@ async fn indexes(records: &Records) -> Result<(), mongodb::error::Error> {
             false,
         ),
         (warehouses::COLL, doc! { "orgId": 1, "key": 1 }, true),
+        (vendors::COLL, doc! { "orgId": 1, "key": 1 }, true),
+        (vendors::COLL, doc! { "orgId": 1, "status": 1 }, false),
+        (vendors::OWNS, doc! { "orgId": 1, "product": 1 }, true),
+        (vendors::OWNS, doc! { "orgId": 1, "vendor": 1 }, false),
+        (
+            vendors::listings::COLL,
+            doc! { "orgId": 1, "status": 1, "createdAt": 1 },
+            false,
+        ),
+        (
+            vendors::listings::COLL,
+            doc! { "orgId": 1, "vendor": 1 },
+            false,
+        ),
+        (
+            vendors::places::COLL,
+            doc! { "orgId": 1, "vendor": 1 },
+            false,
+        ),
+        (
+            vendors::places::COLL,
+            doc! { "orgId": 1, "status": 1 },
+            false,
+        ),
+        (
+            vendors::removal::COLL,
+            doc! { "orgId": 1, "status": 1, "dueAt": 1 },
+            false,
+        ),
+        (
+            vendors::orders::FULFIL,
+            doc! { "orgId": 1, "vendor": 1, "status": 1 },
+            false,
+        ),
+        (
+            vendors::payouts::COLL,
+            doc! { "orgId": 1, "status": 1, "createdAt": -1 },
+            false,
+        ),
+        (
+            vendors::payouts::COLL,
+            doc! { "orgId": 1, "vendor": 1, "createdAt": -1 },
+            false,
+        ),
+        (
+            vendors::payouts::SETTLED,
+            doc! { "orgId": 1, "vendor": 1, "order": 1 },
+            true,
+        ),
+        (
+            vendors::payouts::SETTLED,
+            doc! { "orgId": 1, "payout": 1 },
+            false,
+        ),
         (parcels::COLL, doc! { "orgId": 1, "orderId": 1 }, false),
         (parcels::COLL, doc! { "orgId": 1, "number": 1 }, true),
         (parcels::COLL, doc! { "orgId": 1, "status": 1 }, false),
@@ -174,6 +230,7 @@ async fn indexes(records: &Records) -> Result<(), mongodb::error::Error> {
         (carts::COLL, "token"),
         (subscriptions::COLL, "live"),
         (warehouses::COLL, "mainOf"),
+        (vendors::COLL, "users"),
     ] {
         let index = unique(key, doc! { key: { "$type": "string" } });
         records
@@ -206,6 +263,7 @@ async fn indexes(records: &Records) -> Result<(), mongodb::error::Error> {
             .create_index(index)
             .await?;
     }
+    vendors::bank::LINE.ensure_indexes(&records.db).await?;
     online::indexes(records).await
 }
 
@@ -220,6 +278,8 @@ impl Extension for Ecomm {
             .chain(&parcels::NEWS)
             .chain(&online::EVENTS)
             .chain(&phones::EVENTS)
+            .chain(&vendors::payouts::EVENTS)
+            .chain(&[portal_engine::asks::HEARD])
             .map(|k| (*k).to_owned())
             .collect()
     }
@@ -234,6 +294,10 @@ impl Extension for Ecomm {
             Box::pin(online::on_event(records, ev))
         } else if phones::EVENTS.contains(&kind) {
             Box::pin(phones::on_event(records, ev))
+        } else if vendors::payouts::EVENTS.contains(&kind) {
+            Box::pin(vendors::payouts::on_event(records, ev))
+        } else if kind == portal_engine::asks::HEARD {
+            Box::pin(vendors::bank::LINE.heard(records, ev))
         } else {
             Box::pin(parcels::on_event(records, ev))
         }
@@ -249,6 +313,8 @@ impl Extension for Ecomm {
 
     fn routes(self: Arc<Self>) -> axum::Router<portal_engine::http::AppState> {
         routes::router()
+            .merge(vendors::routes::router())
+            .merge(team::router())
     }
 
     fn public_routes(self: Arc<Self>) -> axum::Router<portal_engine::http::AppState> {
@@ -287,6 +353,11 @@ impl Extension for Ecomm {
                 giftcards::sweep,
             ),
             Schedule::every("ecomm.carts", Duration::from_secs(900), carts::sweep),
+            Schedule::every(
+                "ecomm.removals",
+                Duration::from_secs(900),
+                vendors::removal::sweep,
+            ),
             Schedule::every(
                 "ecomm.subscriptions",
                 Duration::from_secs(900),

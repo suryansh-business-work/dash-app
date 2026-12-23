@@ -21,12 +21,15 @@ function changedPortals(files, portals) {
 /**
  * @param {string[] | null} changed files changed since the last green commit; null when there is none (everything runs)
  * @param {string[]} portals every portal id
+ * @param {string[]} workers every worker id (core/platform/workers/<id>); their Rust units are "worker-<id>"
  */
-export function affected(changed, portals) {
+export function affected(changed, portals, workers = []) {
   const all = changed === null;
   const files = (changed ?? []).filter((f) => !IGNORED.some((p) => p.test(f)));
   const ci = all || any(CI, files);
   const own = changedPortals(files, portals);
+  const ownWorkers = workers.filter((id) => under(`core/platform/workers/${id}/`, files));
+  const units = (ids) => ids.map((id) => `worker-${id}`);
   const servers = all || any(ALL_SERVERS, files);
   const webs = all || any(ALL_WEBS, files);
   const catalog = any([/^core\/platform\/catalog\//], files);
@@ -35,8 +38,12 @@ export function affected(changed, portals) {
   const sso = all || catalog || under('core/portal/', files);
   const deploy = all || under('core/dashapp/deploy/', files);
   const client = all || own.includes('client') || any([/^core\/platform\/sdui\//], files);
+  const laundry = all || under('core/platform/portals/laundry/app/', files) || any([/^core\/platform\/sdui\//], files);
+  const tracker = all || under('core/platform/portals/tracker/app/', files) || any([/^core\/platform\/sdui\/kotlin\//], files);
 
   const images = servers || webs || any(ALL_IMAGES, files) ? [...portals] : own;
+  // A worker has no web app: only what its server is built from rebuilds it.
+  const workerImages = servers || any(ALL_IMAGES, files) ? [...workers] : ownWorkers;
 
   return {
     tests: {
@@ -44,8 +51,10 @@ export function affected(changed, portals) {
       website: ci || website,
       sso: ci || sso,
       client_app: ci || client,
+      laundry_app: ci || laundry,
+      tracker_app: ci || tracker,
       infra: ci || deploy || catalog || under('core/infra/', files),
-      rust: ci || servers ? ['engine', ...portals] : own,
+      rust: ci || servers ? ['engine', ...portals, ...units(workers)] : [...own, ...units(ownWorkers)],
       web: ci || webs ? ['ui', ...portals] : own,
     },
     images: {
@@ -53,6 +62,7 @@ export function affected(changed, portals) {
       website,
       sso,
       portals: images,
+      workers: workerImages,
     },
     e2e: ci || api || website || deploy,
     // In a browser: the portals with a new image, and every portal when the tests themselves changed.

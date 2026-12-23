@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>CFBundleDisplayName</key>
+	<string>$(LAUNDRY_DISPLAY_NAME)</string>
+	<!-- Which of the three apps this build is, and the laundry a customer build is made for (Config.xcconfig). -->
+	<key>LaundryFlavour</key>
+	<string>$(LAUNDRY_FLAVOUR)</string>
+	<key>LaundryOrg</key>
+	<string>$(LAUNDRY_ORG)</string>
+	<key>CADisableMinimumFrameDurationOnPhone</key>
+	<true/>
+	<key>ITSAppUsesNonExemptEncryption</key>
+	<false/>
+	<key>NSAppTransportSecurity</key>
+	<dict>
+		<!-- Only for the local development server; every other connection needs HTTPS. -->
+		<key>NSAllowsLocalNetworking</key>
+		<true/>
+	</dict>
+</dict>
+</plist>

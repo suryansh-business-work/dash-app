@@ -89,6 +89,21 @@ pub async fn seen(records: &Records, ev: &Envelope) -> ApiResult<()> {
     Ok(())
 }
 
+/// Who of the organization any portal saw in the last five minutes (team chat shows them as here).
+pub async fn here_now(
+    records: &Records,
+    org: &str,
+) -> ApiResult<std::collections::HashSet<String>> {
+    let since = DateTime::from_millis(DateTime::now().timestamp_millis() - NOW_MS);
+    let found = rows(records)
+        .distinct("email", doc! { "orgId": org, "at": { "$gte": since } })
+        .await?;
+    Ok(found
+        .iter()
+        .filter_map(|e| e.as_str().map(str::to_owned))
+        .collect())
+}
+
 /// Different people per value of `key` (an expression), among the rows that match.
 async fn people_by(
     records: &Records,
@@ -297,6 +312,16 @@ pub async fn look(records: &Records, org: &str, who: &Caller, at: &Look) -> ApiR
         }
     }
     let city = at.city.trim();
+    match (&who.place, city) {
+        (None, _) => {}
+        (Some(_), "") => who.must_see_all()?,
+        (Some(place), city) if !place.has_city(city) => {
+            return Err(ApiError::forbidden(
+                "You can only look at the cities of your own places.",
+            ));
+        }
+        _ => {}
+    }
     let only = match city {
         "" => None,
         city => Some(activity::people_in(records, org, city).await?),

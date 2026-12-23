@@ -131,9 +131,13 @@ async fn open(records: &Records, org: &str, who: &Caller, find: &str, id: &str) 
     let found = rows(records)
         .find_one(doc! { find: id, "orgId": org })
         .await?;
-    found
+    let d = found
         .filter(|d| d.person == who.email || who.must_manage().is_ok())
-        .ok_or_else(|| ApiError::not_found("That document does not exist."))
+        .ok_or_else(|| ApiError::not_found("That document does not exist."))?;
+    who.must_see(records, org, &d.person)
+        .await
+        .map_err(|_| ApiError::not_found("That document does not exist."))?;
+    Ok(d)
 }
 
 /// Writes it when nobody else did meanwhile.
@@ -233,6 +237,16 @@ async fn names(records: &Records, org: &str) -> ApiResult<HashMap<String, String
 pub async fn list(records: &Records, org: &str, who: &Caller, q: &Which) -> ApiResult<Value> {
     who.must_manage()?;
     let mut filter = doc! { "orgId": org };
+    // A limited admin reads the documents of the people of their places only.
+    let theirs = match &who.place {
+        Some(place) => {
+            Some(doc! { "person": { "$in": place.emails(records, org, &who.email).await? } })
+        }
+        None => None,
+    };
+    if let Some(theirs) = &theirs {
+        filter.insert("$and", vec![theirs.clone()]);
+    }
     let wanted: &[&str] = match q.state.as_str() {
         "todo" => &["sent"],
         "waiting" => &WAITS_FOR_THEM,
@@ -272,7 +286,10 @@ pub async fn list(records: &Records, org: &str, who: &Caller, q: &Which) -> ApiR
         line["name"] = json!(names.get(&d.person).map_or("", String::as_str));
         items.push(line);
     }
-    let waiting = doc! { "orgId": org, "status": "sent" };
+    let mut waiting = doc! { "orgId": org, "status": "sent" };
+    if let Some(theirs) = theirs {
+        waiting.extend(theirs);
+    }
     let todo = all.count_documents(waiting).await?;
     Ok(json!({ "items": items, "total": total, "pageSize": PAGE, "todo": todo }))
 }
@@ -407,6 +424,9 @@ pub async fn ask(records: &Records, org: &str, who: &Caller, input: &Ask) -> Api
     }
     if !wrong.is_empty() {
         return Err(invalid(wrong));
+    }
+    for person in &people {
+        who.must_change(records, org, person).await?;
     }
     let name = tenancy::org_name(&records.db, org).await?;
     let (mut asked, mut skipped) = (0, Vec::new());

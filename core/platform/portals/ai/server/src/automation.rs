@@ -88,6 +88,11 @@ impl Desk {
 
     /// A test run: walks the flow against a sample message and keeps the transcript as a test run record. Nothing is
     /// sent and no model is called.
+    /// What the flow builder offers in its lists: templates, numbers, mailboxes and library prompts.
+    pub async fn flow_options(&self) -> ApiResult<Value> {
+        crate::inbound::options(&self.records, &self.org).await
+    }
+
     pub async fn test_flow(&self, input: &TestInput) -> ApiResult<Value> {
         if input.text.trim().is_empty() {
             return Err(bad_field("text", "Write the test message."));

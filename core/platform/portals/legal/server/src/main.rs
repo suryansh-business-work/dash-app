@@ -6,6 +6,7 @@
 
 mod apikeys;
 mod apps;
+mod content_check;
 mod copies;
 mod from_employee;
 mod from_hr;
@@ -99,6 +100,10 @@ impl Extension for Legal {
 
     fn schedules(self: Arc<Self>) -> Vec<Schedule> {
         vec![work::schedule()]
+    }
+
+    fn ai_prompts(&self) -> Vec<portal_engine::ai::PromptDef> {
+        content_check::prompts()
     }
 
     fn mail_outbox(&self) -> Option<MailOutbox> {

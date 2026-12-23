@@ -312,6 +312,13 @@ args!(LearningArgs {
     /// The learning's id.
     learning: String,
 });
+args!(VersionsArgs {
+    /// The learning's id.
+    learning: String,
+    /// Every other language it is heard in: language (of the learnings' language list, not the video's own), url
+    /// (an https link to the video or sound file) and durationSec. An empty list takes them off.
+    versions: Vec<crate::versions::AudioVersion>,
+});
 args!(PublishArgs {
     /// The learning's id.
     learning: String,
@@ -482,6 +489,22 @@ fn ticket_tools() -> Vec<McpTool> {
             "People who wrote or called before, by a part of their name, email or phone number, latest first. Use it before opening a ticket.",
             |call: ToolCall, a: FindArgs| async move {
                 customers::find(&call.state.records, &call.org, &a.q).await
+            },
+        ),
+        McpTool::read(
+            "support_learning_languages",
+            "The other languages a learning's video is heard in: the same recording spoken in another language, as a video or a sound track, with its link (or the video sent for it) and its length. The public player switches between them at the playhead.",
+            |call: ToolCall, a: LearningArgs| async move {
+                let l = routes::live(&call.state.records, &call.org, "learnings", &a.learning).await?;
+                Ok(json!({ "language": text(&l.values, "language"), "versions": crate::versions::of(&l.values) }))
+            },
+        ),
+        McpTool::write(
+            "support_set_learning_languages",
+            "Sets the other languages of a learning's video, in place of the ones it has: one per language, never the video's own, at most 5, each an https link to a video or a sound file (mp3, m4a, aac, ogg, wav) at most 2 seconds longer or shorter than the video.",
+            |call: ToolCall, a: VersionsArgs| async move {
+                let saved = routes::set_versions(&call.state.records, &call.org, &a.learning, a.versions, &call.actor.email).await?;
+                Ok(json!({ "learning": routes::view(&saved) }))
             },
         ),
         McpTool::read(
@@ -696,6 +719,14 @@ fn upkeep_tools() -> Vec<McpTool> {
             "How the last alert of each alert rule went, by rule id: its status, and the error when it failed.",
             |call: ToolCall, _: NothingArgs| async move {
                 alerts::results(&call.state.records, &call.org).await
+            },
+        ),
+        McpTool::read(
+            "support_slack_channels",
+            "The channels of the Slack workspace, to point an alert rule at one: `id` goes in the rule's destination. Owners and admins only. Needs Slack connected in Integrations.",
+            |call: ToolCall, _: NothingArgs| async move {
+                let manager = call.person.as_ref().is_none_or(|p| p.manages());
+                alerts::slack_channels(&call.state.records, &call.org, manager, &call.actor.email).await
             },
         ),
         McpTool::write(

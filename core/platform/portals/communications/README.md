@@ -14,7 +14,7 @@ with status `queued`, Integrations sends it through the organization's connectio
 | Messaging | New message | custom (`compose`) | An email, SMS or WhatsApp message to up to 200 people, each with a message of their own: typed, from a template, or from a WhatsApp template the provider approved; copies, an answer address, files, a header picture, now or at a set time. The server checks it first: who gets it, who opted out, the cost and a preview. |
 | Messaging | Campaigns | custom (`campaigns`) | One message for a list of up to 10,000 people, pasted or read from a CSV whose columns fill its variables: checked first (who it reaches, who opted out, what is missing, the cost, how many days it takes), tested on one address, then sent now, at a set time or every few days; paused, resumed, cancelled, copied, and its failed messages sent again. More than 200 people needs an owner or admin. |
 | Messaging | Notices by email | custom (`notices`) | Which notices of the other portals are also emailed, a switch for each kind, with a preview. Admins change them. |
-| Messaging | Announcements, Outbox, All templates | module | Plain records; the Outbox is the `messages` module. |
+| Messaging | Announcements, Outbox, All templates | module | Plain records; the Outbox is the `messages` module. An announcement has a category (general, policy, event, reminder, urgent) and a "Shown until" day: the Employee portal lists it, and tells people of it, only until that day. |
 | Email | Email dashboard | custom (`email-dashboard`) | Attempts, recipients, sent, skipped and failed over 1, 7 or 30 days; why nothing went out; templates that did not deliver; addresses failing again and again; warnings about email that waits or fails. |
 | Email | Email templates | custom (`email-templates`) | Templates in HTML, or made of blocks (heading, text, button, picture, line, space, columns) that are dragged into place, with a header/footer fragment, footer note, variables with samples, live preview, save while typing, an AI writer, test send to one address, use counted from the log. Ready-made templates can be added and put back as they were. |
 | Email | Fragments | custom (`fragments`) | Reusable headers and footers, with a preview and the templates that use each (and a dialog to choose them). One in use cannot be deleted. |
@@ -33,6 +33,7 @@ with status `queued`, Integrations sends it through the organization's connectio
 | OTP | OTP analytics | custom (`otp-analytics`) | Asked for, verified, failed and expired per day over up to 31 days, and by channel. |
 | OTP | Code rules | custom (`code-rules`) | Digits, minutes, wait, wrong codes, resends, codes per person an hour and the WhatsApp template; owners and admins change them, here or beside the log. |
 | Calls | Calls dashboard | custom (`calls-dashboard`) | Each carrier's calls, answer rate, talk time and cost; the AI agent's latency (average and 95th percentile). |
+| Calls | Numbers, Call routing | module (`call-numbers`, `call-routes`) | The organization's phone numbers with what each is for, and the rules for who takes an incoming call: the first agent of a list, the agent who last spoke to the caller, or each agent in turn, with a fallback. A rule for one number comes before one for every number. |
 | Calls | All calls, Event log | custom (`calls`, `call-events`) | Calls in and out, by direction, carrier and number, with recording, searchable transcript and what happened step by step; a running call updates by itself. Placed calls are created by a reaction to Integrations' call deliveries, and each change of a call writes an event. |
 
 Every log page has tabs with counts, a time window, search, saved views, a column chooser and export. Owners and admins can
@@ -162,10 +163,18 @@ record with status `queued`; Integrations sends it, and the source portal's own 
 | `marketing.mails` (status queued) | email: `messages`, always hidden (authentication for the code of somebody who enters a contest, transactional for a winner); written by `notices::letter` too |
 | `crm.survey-mails` (status queued) | email: `messages` (kind code: authentication, hidden; kind copy: transactional) |
 | `analytics.alert-messages` (channel slack) | `slack-messages` |
+| `tests.alerts` (status queued) | `slack-messages`: the failure alert of an end to end run, to the channel the platform team chose |
 | `logs.alert-messages` | email, SMS, WhatsApp: `messages` (category internal); Slack: `slack-messages` |
 | `ai.limit-alerts` | an email in `messages` |
-| `crm.broadcast-messages` | `messages` on the broadcast's channel (category marketing, origin campaign) |
+| `crm.broadcast-messages` | `messages` on the broadcast's channel (category marketing, origin campaign); a WhatsApp template keeps its `template`, `templateLanguage`, `variables` and `mediaUrl` |
+| `ai.flow-messages` (status queued) | a WhatsApp `messages` record (category service, origin automation) with the flow's `body`, or its `template`, `templateLanguage` and `mediaUrl`; the result goes back to the flow through `communications.messages.updated` |
 | `marketing.tasks` (kind email or whatsapp, status queued: sequence steps) | `messages` to `toEmail` / `toPhone` (category marketing, origin automation); the result sets the task's status, `doneAt` and `note` |
+
+**Safety mode of the Tests portal.** `tests.safety-mode.created` and `tests.safety-mode.updated` (from `tests` only; `safety.rs`):
+while an end to end run is on and the mode holds messages or codes, every channel that is not paused yet is paused, with the
+reason "Safety mode: an end to end run is on", so real people get nothing (authentication codes are skipped while a channel
+is paused, as always). When it ends, if `purgeTestData` is set, the held messages to the test domain or phone number are
+cancelled, and only the channels it paused itself are un-paused; a pause someone else made stays.
 
 An event can arrive twice. The second one finds its message, and one that is no longer `queued` stays as it is, so nothing
 goes out twice.
@@ -267,7 +276,7 @@ unsubscribe of mail apps (opened in a browser, it shows the page instead).
 
 Reads: `search_message_log`, `get_message_delivery`, `get_messaging_dashboard`, `get_email_deliverability`,
 `get_email_template_usage`, `preview_email`, `get_sending_rules`, `list_starter_templates`, `get_person_preferences`,
-`get_preference_summary`, `get_otp_analytics`, `get_call_statistics`, `get_slack_summary`, `get_slack_workspace`,
+`get_preference_summary`, `get_otp_analytics`, `get_call_statistics`, `test_call_routing`, `get_slack_summary`, `get_slack_workspace`,
 `read_slack_channel`, `check_message`, `list_whatsapp_accounts`, `list_whatsapp_scenarios`, `preview_whatsapp_scenario`, `list_inboxes`,
 `list_provider_templates`, `get_code_rules`, `get_notice_rules`, `preview_notice`, `list_campaigns`, `get_campaign`, `check_campaign`.
 
@@ -290,3 +299,9 @@ One file per custom page with a `*.test.tsx` next to it; `schemas.ts` holds the 
 server uses), `api.ts` and `deskApi.ts` the calls, `LogTable.tsx` the table every log page shares, and
 `MessageFields.tsx` the fields of a message that New message and Campaigns share. Run the tests with `npx vitest run --root portals/communications/web` from
 `core/platform`.
+
+## Incoming calls and workflow lines
+
+No telephony runs in this portal. Integrations reports a ringing call as `integrations.inbound-calls.created` (`from`, `to`, `reference`, `provider`, optional `contact`); the portal writes the call once for each reference (direction inbound, status ringing), picks the agent from the routing rules (`inbound.rs`) and leaves a line in the call's timeline. The carrier hook that raises that event is Integrations' part.
+
+When a Workflows run ends (`workflows.runs.updated`) and names its call in `call` (the call's id, Integrations' id or the carrier reference), its outcome is added to that call's timeline as a `workflow` line (`workflow.rs`), once for each run and outcome. A workflow can also write a `call-events` line itself with a record action.

@@ -213,7 +213,9 @@ fn text_value(f: &Field, n: usize) -> String {
 fn sample(m: &Module, f: &Field, n: usize, ctx: &Ctx) -> Value {
     let pick = |opts: &[crate::def::FieldOption]| opts[n % opts.len()].value.clone();
     match f.kind {
-        FieldType::Boolean => json!(n % 2 == 1),
+        // A record marked secret is told to other portals without its words (see `events::without_secrets`), so the
+        // samples are never secret: which reaction gets an odd number would otherwise change when one is added.
+        FieldType::Boolean => json!(f.key != "secret" && n % 2 == 1),
         FieldType::Number => json!(n as i64 * 3 + 1),
         FieldType::Currency => json!(n as f64 * 100.0 + 0.5),
         FieldType::Date => json!(format!("2026-12-{:02}", 1 + n % 28)),

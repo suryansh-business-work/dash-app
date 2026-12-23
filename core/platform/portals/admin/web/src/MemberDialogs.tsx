@@ -6,10 +6,10 @@ import {
   FormAutocomplete, FormDialog, FormRecordInput, FormSelect, FormStaff, FormText, notifySuccess, recordSchema, useApi, usePortal, useSchemaForm, y, type RecordValues,
 } from '@dashapp/platform-ui';
 import { useState } from 'react';
-import { allPath, askChange, askPortals, cancelChange, files, saveMemberRoles, saveProfile, str, type Change, type Page, type Person, type PersonDetail } from './api.ts';
+import { allPath, askChange, askPortals, cancelChange, files, saveMemberPlaces, saveMemberRoles, saveProfile, str, type Change, type Page, type Person, type PersonDetail } from './api.ts';
 import { PortalsField, ReasonField } from './forms.tsx';
 import { nameOf, ROLE, useModule } from './people.tsx';
-import { accessSchema, askPortalsSchema, maybeReason, memberRolesSchema, reasonSchema } from './schemas.ts';
+import { accessSchema, askPortalsSchema, maybeReason, memberPlacesSchema, memberRolesSchema, reasonSchema } from './schemas.ts';
 
 type Done = Readonly<{ onClose: () => void; onDone: () => void }>;
 
@@ -131,6 +131,33 @@ export function RolesDialog({ person, onClose, onDone }: Done & Readonly<{ perso
     </FormDialog>
   );
 }
+
+/** An owner limits an admin to some places of the organization, or lifts the limit. */
+export function PlacesDialog({ person, onClose, onDone }: Done & Readonly<{ person: PersonDetail }>) {
+  const { org } = usePortal();
+  const all = useApi<Page>(allPath(org.slug, 'locations', 'name'));
+  const form = useSchemaForm(memberPlacesSchema, {
+    defaultValues: { places: placesOf(person), reason: '' },
+    onSubmit: async ({ places, reason }) => {
+      await saveMemberPlaces(org.slug, person.email, places, reason);
+      notifySuccess('The places are saved.');
+      onDone();
+    },
+  });
+  const options = (all.data?.items ?? []).map((l) => ({ value: l.id, label: str(l.values.name) }));
+  return (
+    <FormDialog title={`Places of ${nameOf(person)}`} description="An admin who is limited sees and changes only the people, waiting lists and documents of these places, and of their cities." form={form} onClose={onClose}>
+      <FormAutocomplete multiple name="places" label="Places" options={options} hint={all.error?.message ?? 'Leave empty to lift the limit.'} />
+      <ReasonField />
+    </FormDialog>
+  );
+}
+
+/** The ids of the places somebody is limited to. */
+export const placesOf = (person: PersonDetail): string[] => {
+  const v = person.profile?.values.placeScope;
+  return Array.isArray(v) ? v.filter((p): p is string => typeof p === 'string') : [];
+};
 
 /** A plain member asks for more portals; an owner or admin answers under Approvals. */
 export function AskPortalsDialog({ onClose, onDone }: Done) {

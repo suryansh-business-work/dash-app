@@ -11,6 +11,7 @@ A portal saves a request record with status `queued`. Integrations listens for t
 | Request | Channel | Connection picked |
 | --- | --- | --- |
 | `<portal>.messages` (communications, workflows, agents) | email, sms, whatsapp | The connection kept for the asking portal, else the slot's default. |
+| `workflows.messages` with `channel: slack` | slack | The Slack connection; the message's `recipient` is the channel. |
 | `communications.slack-messages` | slack | The Slack connection; the message's channel, else the connection's default channel. `title` and `link` make it an alert: in Slack a header and an **Open** button, elsewhere lines of text. |
 | `communications.otp-logs` | otp, else sms, whatsapp or email | The MSG91 OTP connection for a phone when there is one, else the ordinary connection of the channel with a code made here (`codes.rs`, below). WhatsApp needs the approved template named in the request. |
 | `crm.calls` | call | A calling connection: the agent's phone rings first, then the customer. It is recorded when the connection's **Record calls** is yes (Twilio, Plivo, Vobiz, Exotel); tell people that it is. |
@@ -307,11 +308,85 @@ Plivo (SMS), Exotel and Resend, once after two hours and once after a day (`reco
 AiSensy is asked too (`aisensy.rs`): it knows only who of a campaign got or read a message, so one is found by campaign (the
 delivery's `template`), number and time. Meta, Gupshup, WATI and Interakt have no way to ask later; there only the webhook tells.
 
+## Work through a connection (DNS, Slack channels, storage, analytics, data, MCP servers, Vobiz)
+
+Other portals never see a key. They ask with a record of their own module `connection-requests` (fields `status`, `kind`,
+`connection`, `args`, written by the portal) and hear the answer. The same work is done by this portal's pages, the routes
+`POST /api/o/{org}/connections/{id}/run` (owners, admins and the members named for the group) and the MCP tools below.
+
+**Ask**: `<portal>.connection-requests.created` with `values: { status: "queued", kind, connection?, args }`. `connection` is the id of a
+connection; without it the default of the kind's slot that the portal may use (DNS: Domain control, `storage.*`: File storage,
+`analytics.*`: Analytics, `slack.*`: Team chat). The media kinds take the connection the portal keeps for them, else the default among the
+connections whose provider makes that thing (an OpenAI connection in AI, ElevenLabs or Deepgram in Speech). Speech, pictures and
+transcripts take longer than 35 seconds at times: the request must be fresh when it is heard, the work itself may take minutes. `args` is an object or JSON text. A request older than 35 seconds is not done.
+
+**Answer**: `integrations.connection-answers.created`, `source` is `<portal>.connection-requests:<id>`, marked secret (only the asker hears it),
+values `{ kind, status: "completed" | "failed", data, error }`. Each request is done once, however often its event comes.
+
+| `kind` | `args` | `data` |
+| --- | --- | --- |
+| `slack.channels` (lookup `integrations.slack.channels`) | none | `{ team, defaultChannel, channels: [{ id, name, private, member }], more }`, kept 60 seconds per connection |
+| `dns.domains` | none | `{ domains: [{ id, name }] }`, the domains this connection reaches (Cloudflare, GoDaddy, DigitalOcean) |
+| `dns.records` | `{ domain }` | `{ domain, records: [{ id, type, name, content, ttl, proxied, priority }] }` |
+| `dns.save` | `{ domain, record: { id?, type, name, content, ttl?, proxied?, priority? }, dryRun? }` | `{ domain, record }`; with `dryRun: true` nothing is changed and `data` is `{ dryRun: true, action: "create" or "update", before, after }` |
+| `dns.delete` | `{ domain, id, dryRun? }` | `{ domain, deleted: true }`; with `dryRun` `{ dryRun: true, action: "delete", before }` |
+| `storage.upload` | `{ fileId, folder? }` (a file of the organization's files) | `{ url, path }` |
+| `analytics.track` | `{ name, params?, clientId? }` | `{ sent: true }` (Google Analytics, Mixpanel, PostHog, Amplitude) |
+| `mcp.tools`, `mcp.call` | `{}`; `{ tool, arguments }` | the tools with what each may do (`read`, `write`, `destructive`); a call's text, marked `untrusted` |
+| `data.databases`, `data.collections`, `data.find` | `{}`; `{ database }`; `{ database, collection, filter, limit }` | MongoDB reads only |
+| `vobiz.apps`, `vobiz.numbers`, `vobiz.app-save`, `vobiz.attach`, `vobiz.detach` | see `vobiz.rs` | Vobiz applications and numbers; changes need `confirm: true` |
+| `vobiz.browser-token`, `vobiz.presence` (`vobiz.rs`) | `{}`; `{ platform: web \| android \| ios, registered, error? }` | `{ token, identity, expiresAt, callerId }`: a Vobiz calling token of 4 hours, outgoing calls only, through the connection's **Browser calling application**, for the member who asks (their calling setting must be on); presence saves whether their browser or phone is registered |
+| `voice-agent.call`, `voice-agent.result` (`voice_agent.rs`) | `{ to, instructions, firstMessage?, language?, reference? }`; `{ id }` | `{ id, status }`; `{ id, status (queued, ringing, in-progress, completed, no-answer, busy, failed), seconds, cost, currency, recordingUrl, transcript, error }`: an AI voice agent (Vapi) calls from the connection's phone number with the given instructions |
+| `gmail.search`, `slack.history`, `github.repos`, `github.issues`, `github.readme` | see `sources.rs` | what Intel reads |
+| `github.workflow-dispatch` | `{ owner?, repo, workflow, ref, inputs? }` (`workflow` is the file name like `e2e.yml`; inputs are text, at most 25) | `{ dispatched: true, repository, workflow, ref }`: starts the workflow with the code connection's token. GitHub does not say which run it started, so the caller puts its own id in `inputs`. Written to the Deliveries as a "Setup change" |
+| `drive.status`, `drive.files`, `drive.drives`, `drive.permissions` (`drive.rs`) | `{}`; `{ search?, kind?, folder?, drive?, pageToken? }`; `{}`; `{ file }` | the account, its space and access; a page of files (`{ files, nextPageToken, incomplete }`); the shared drives; who a file is shared with. Browsing beyond what the connection made needs its access `read` or `manage` |
+| `drive.share`, `drive.unshare` | `{ file, type: user \| group \| domain \| anyone, role: reader \| commenter \| writer, email?, domain?, notify? }`; `{ file, permission }` | `{ permission }`; `{ removed }`: needs the access `manage`; written to the Deliveries as a "Setup change" |
+| `drive.fetch`, `drive.scan` | `{ file }`; `{ folder? }` | `{ file: { id, name, mime, size, data (base64) } }` for a picture, video, recording or PDF of at most 8 MB; `{ files, totalBytes, truncated, byKind, duplicates }` over at most 5,000 files, copies told by checksum and size |
+| `appstore.readiness` (`app_stores.rs`) | `{ bundleId }` | `{ store, found, appId, name, versions, open, live, build, contact, ageRating, privacyUrl, locales, territories }`: where an app stands in App Store Connect |
+| `appstore.availability-set` | `{ bundleId, all, territories? }` (three-letter codes) | `{ changed, already }`: the countries the app is sold in, set territory by territory |
+| `appstore.listing-save` | `{ bundleId, listings: [{ locale, texts: { name, subtitle, description, keywords, promotionalText, whatsNew }, screenshots?: [https] }] }` | `{ version, locales }`: the editable version's and the app info's localizations; screenshots that changed are replaced |
+| `appstore.assets-sync`, `googleplay.assets-sync` | `{ bundleId \| package, repo?, path? (fastlane), ref? (main) }` | the same as a listing save, from fastlane's files in the repository, read with the organization's GitHub connection |
+| `appstore.review-submit` | `{ bundleId, version, build, contact? }` | `{ status: submitted \| waiting \| failed, steps: [{ key, status, detail }] }`: version, build (attached once Apple has processed it), contact, submission |
+| `googleplay.readiness` (`play_store.rs`) | `{ package }` | `{ store, found, package, defaultLanguage, contactEmail, contactWebsite, listings, images, tracks, live, countries, restOfWorld }` read in an edit that is then dropped |
+| `googleplay.listing-save` | `{ package, listings: [{ locale, texts: { title, shortDescription, fullDescription }, screenshots?, icon?, featureGraphic? }] }` | `{ locales }`: one edit, committed once; pictures compared by their SHA-256 |
+| `tts.speak` (`media.rs`) | `{ text (at most 4096 characters), voice?, language?, speed?, model? }` | `{ file: { name, mime, size, data (base64) }, ms, voice, model, provider }`: speech as MP3. OpenAI (`gpt-4o-mini-tts` unless the connection or `model` names another, voice `alloy` unless named) or ElevenLabs (a voice id, `eleven_multilingual_v2`) |
+| `image.generate` (`media.rs`) | `{ prompt (at most 4000 characters), size?: 1024x1024 \| 1024x1536 \| 1536x1024 \| auto, quality?, model? }` | `{ file, width, height, model, revisedPrompt, provider }`: a picture (OpenAI `gpt-image-1` as JPEG, or a `dall-e` model, its sizes matched to the shape) |
+| `analytics.ga-report` (`reads.rs`) | `{ property, from, to, previousFrom, previousTo }` (days YYYY-MM-DD) | `{ totals, previous, days, pages, sources, countries, devices }`: a GA4 property read with the Data API, by the service account of the Google Analytics connection (Viewer of the property) |
+| `applestats.reviews`, `playstats.reviews` (`reads.rs`) | `{ appId }`; `{ package }` | `{ reviews: [{ rating, title, text, author, at, version, territory, reply }] }`: the newest 200 App Store reviews; Google Play keeps only the last week's |
+| `sonarqube.quality` (`reads.rs`) | `{ project, branch? }` | `{ gate, conditions, measures, issues, analysedAt }`: the quality gate, measures (bugs, vulnerabilities, hotspots, smells, coverage, duplication, debt, lines) and the 100 worst open issues |
+| `stt.transcribe` (`media.rs`) | `{ url (https, at most 25 MB), language?, prompt? }` | `{ text, language, seconds, segments: [{ start, end, text, speaker? }] (ms), vtt, provider, model }`: a timed transcript and its WebVTT. OpenAI `whisper-1`, Deepgram (speakers named) or ElevenLabs |
+
+**Who may ask what** (`requests_in::allowed`): Marketing asks `tts.speak` and `image.generate` (reel voiceovers and pictures) and `drive.*` (its Google Drive page); Website, Tech and Support `stt.transcribe` (captions, the transcription studio, calls); Tech asks `dns.*`, `slack.channels`, `appstore.*` and `googleplay.*` (`requests_in::STORE_WORK`); Communications `slack.channels` and `vobiz.*`; Finance, Support and Tests `slack.channels`; Tests alone `github.workflow-dispatch` (its end to end and stress runs);
+Intel `slack.channels`, `gmail.search`, `slack.history`, `github.*` and `mcp.*`; Analytics `analytics.ga-report`, `applestats.reviews`, `playstats.reviews` and `sonarqube.quality`; every portal `storage.upload` and `analytics.track`. Any other request is
+answered `failed` ("<portal> may not ask for this kind of work.") and nothing reaches the provider. The connection is looked up in the
+organization of the event only. An answer never holds a key: one that contains a secret of its connection is withheld and answered as a failure.
+
+**Calls for the CRM.** The CRM asks `vobiz.browser-token` and `vobiz.presence` (calling from the browser) and `voice-agent.call` and `voice-agent.result` (AI calls) and nothing else. The AI voice agent slot (`voice-agent`) holds Vapi: a private API key, the id of the phone number it calls from, the model and an optional voice; the connection test reads that phone number. A call costs at Vapi, and people should be told they talk with an AI.
+
+DNS names are the provider's: Cloudflare writes the whole name (`www.example.com`), the others relative names with `@` for the domain.
+Types are A, AAAA, CNAME, MX, TXT and NS; `ttl` 1 is automatic. A `dns.save` or `dns.delete` that is not a dry run is written to the
+Deliveries as a "Setup change" (who, what, result). A record that is already gone is an error, never a silent success.
+
+**App stores.** `appstore.*` uses the App Store Connect connection (issuer id, key id, private key: a JWT of 20 minutes signed with ES256),
+`googleplay.*` the Google Play one (a service account; its token is kept in the connection's secrets until it ends). Pictures are fetched
+over https only, PNG or JPEG, at most 8 MB each and 10 per language; at most 12 languages. Every change is written to the Deliveries as a
+"Setup change". Google Play lets no tool set the countries, so there is no `googleplay.availability-set`.
+
+**Posting to Slack** needs no new kind: a portal saves a record of its module `slack-messages` with `status: "queued"`,
+`channel` (an id from `slack.channels`), `text`, and optionally `title` and `link` (Communications and Tech may). It is sent through the
+Slack connection with retries, and a delivery row (`channel: slack`) says what came of it.
+
+**Status cards.** `integrations.slots.created` and `.updated` (all again on `platform.snapshot.requested`) carry one kind of connection each:
+`{ slot, name, state: working | attention | off | none, message, provider, connection, connections }`. Members can read the same with
+`GET /api/o/{org}/slots` and the MCP tool `get_connection_status`.
+
 ## Events for other portals
 
 | Event | When | Values |
 | --- | --- | --- |
-| `integrations.templates.created`, `.updated`, `.deleted` | The provider's WhatsApp templates changed; all again (as `.updated`) on `platform.snapshot.requested` from communications, marketing, workflows or agents | `name`, `templateId`, `language`, `category` (marketing, utility, authentication, other), `status` (approved, pending, rejected, paused, disabled, other), `reason`, `header` (none, text, image, video, document, location), `headerText`, `body`, `footer`, `buttons`, `variables` (how many), `variableNames`, `provider`, `connection`, `connectionName` |
+| `integrations.templates.created`, `.updated`, `.deleted` | The provider's WhatsApp templates changed; all again (as `.updated`) on `platform.snapshot.requested` from communications, marketing, workflows, agents, ai or crm | `name`, `templateId`, `language`, `category` (marketing, utility, authentication, other), `status` (approved, pending, rejected, paused, disabled, other), `reason`, `header` (none, text, image, video, document, location), `headerText`, `body`, `footer`, `buttons`, `variables` (how many), `variableNames`, `provider`, `connection`, `connectionName` |
+| `integrations.numbers.created`, `.updated`, `.deleted` | The organization's WhatsApp, SMS and calling numbers; all again (as `.updated`) on `platform.snapshot.requested` from agents or ai | `channel`, `number`, `label`, `connection`, `provider`, `active` |
+| `integrations.inbound-calls.created` | A call rings on the organization's number: Twilio, Plivo and Exotel post it to the connection's address ("Receive messages and reports"); the same carrier id is told once. Communications writes the call and routes it | `from` (the caller), `to` (the number called), `reference` (the carrier's call id), `provider`, `connection`, `contact` (the caller's name when the carrier knows it), `at` |
 | `integrations.alerts.created` (the module `alerts`, kept as a list) | A working connection stopped working or works again, its sign-in ends within days, or its credit is low | `kind`, `title`, `message`, `connection`, `connectionName`, `provider`, `slot`, `isDefault`, `link` |
 | `integrations.ai-models.created`, `.updated`, `.deleted` | The models the AI connections can use; all again for the AI portal on `platform.snapshot.requested` | The fields of the module `ai-models` |
 | `integrations.message-rates.*` | The organization's message prices; all again (as `.updated`) for marketing on `platform.snapshot.requested` | `name`, `category`, `countryCode`, `price` |
@@ -372,6 +447,12 @@ Reading connections and `attention` is open to members; everything else asks for
 | `GET, PUT /portals` | Which connection each portal uses (members may read); `{"portal", "slot", "connection"}`, empty for the default |
 | `POST /connections/export`, `/import` | The connections as a file, and back; `{"preview": true}` says what an import would do |
 | `POST /connections/{id}/code` | `resend` or `check` a sign-in code (MSG91 OTP) |
+| `POST /connections/{id}/run` | `{kind, args}`: the work of the table above, done now (owners, admins and the members named for the group); `{ok, data}` |
+| `GET /slots` | The status of each kind of connection (members) |
+| `GET /managers` | Who manages which group of connections, the members, and whether keys ask for a code |
+| `PUT /managers/delegates/{group}` | `{emails}`: the members who may manage that group (an empty list: owners and admins only) |
+| `PUT /managers/step-up`, `POST /managers/code` | `{on, code}` turns on or off the rule that a key change needs a code from the owner's email; the second sends that code. Export, import and every key change then take `code` |
+| `GET /calling/agents`, `PUT /calling/agents/{email}`, `POST /calling/presence`, `GET /calling/me` | Who may make and take calls, from which number, and how their apps stand; a member's own app reports itself |
 
 ## MCP tools
 
@@ -381,8 +462,12 @@ Reading connections and `attention` is open to members; everything else asks for
 `assign_portal_connection`, `get_slack_workspace`, `join_slack_channel`, `set_slack_default_channel`, `check_whatsapp_number`,
 `check_whatsapp_message`, `estimate_whatsapp_cost`, `list_ai_models`, `set_ai_model`, `list_ai_catalogue`, `sync_ai_models`,
 `set_ai_model_price`, `set_ai_default`, `set_ai_cost_limits`, `get_shipping_rates`, `track_shipment`, `get_shipping_label`,
-`cancel_shipment`, `read_mailbox`, `read_social_account`, `subscribe_social_webhooks`, `remove_published_post`, `search_stock_media`, `transcribe_recording`, `check_tax_number`,
-`upload_file_to_storage`, `get_gateway_payment` (what a gateway says of one payment now), `read_gateway_settlements` and
+`cancel_shipment`, `read_mailbox`, `read_social_account`, `subscribe_social_webhooks`, `remove_published_post`, `search_stock_media`, `transcribe_recording`, `speak_text`, `generate_image`,
+`transcribe_recording_timed` (the file made is kept in the organization's files and linked), `check_tax_number`,
+`upload_file_to_storage`, `get_connection_status`, `list_connection_managers`, `set_connection_managers`, `list_dns_domains`, `list_dns_records`,
+`save_dns_record` (`dry_run`), `delete_dns_record`, `list_slack_channels`, `list_mcp_server_tools`, `call_mcp_server_tool`, `list_database_collections`,
+`find_database_documents`, `track_analytics_event`, `list_vobiz_applications`, `list_vobiz_numbers`, `save_vobiz_application`, `attach_vobiz_number`,
+`detach_vobiz_number`, `search_gmail`, `get_gateway_payment` (what a gateway says of one payment now), `read_gateway_settlements` and
 `refresh_delivery_status`, for owners and admins. No tool takes or shows a key. Making another connection the default, switching one on or off, giving a portal another
 one, joining a channel, choosing a default channel or a model, cancelling a parcel, deleting a post and checking a tax number ask
 for a confirmation. Money moves only from Finance: its tools `send_to_gateway` and `refund_payment` do that.
@@ -401,7 +486,8 @@ provider's reason. Adapters run against a local mock in `mock_tests.rs`.
 
 Storage connections take uploads: **Upload** on the connection, or `upload_file_to_storage`. Google Drive is one too, in its own slot: files go
 into the connection's folder, stay private, and the link is their page in the Drive. Its permission (`drive.file`) covers only
-what was made through the connection.
+what was made through the connection, unless its **access** is `read` (`drive.readonly`, the whole Drive) or `manage` (`drive`,
+sharing too); both are restricted scopes Google has to verify, and the connection is authorized again after the change.
 
 ## Web (`web/src`)
 

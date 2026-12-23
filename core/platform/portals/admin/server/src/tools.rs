@@ -13,6 +13,8 @@ use crate::locations::{self, Place, Zone};
 use crate::onboarding::{self, Act, Settings, Which};
 use crate::partners::{self, Contact};
 use crate::people::{self, Ask, Caller, ProfileInput};
+use crate::place;
+use crate::plan_letters::{self, Tell};
 use crate::plans;
 use crate::rbac;
 use crate::roles;
@@ -111,6 +113,12 @@ args!(MemberRolesArgs {
     email: String,
     /// The keys of every custom role they hold from now on; an empty list takes all away.
     roles: Vec<String>,
+});
+args!(MemberPlacesArgs {
+    /// The admin's email.
+    email: String,
+    /// The ids of the records of the Locations module they are limited to from now on; an empty list lifts the limit.
+    places: Vec<String>,
 });
 args!(RoleArgs {
     /// The role to change; left out, a new one is made.
@@ -472,6 +480,17 @@ pub fn tools(ext: &Arc<Admin>) -> Vec<McpTool> {
                 Ok(json!({ "email": a.email, "roles": saved.values.get("roles") }))
             },
         ),
+        McpTool::write(
+            "set_member_places",
+            "Limit an admin to some places of the organization (or lift the limit with an empty list). They then see and change only people, \
+             waiting lists and documents of those places. Only an owner does it.",
+            |call: ToolCall, a: MemberPlacesArgs| async move {
+                let who = Caller::of_tool(&call).await?;
+                let records = &call.state.records;
+                let saved = place::save_scope(records, &call.org, &who, &a.email, &a.places, why(&call)).await?;
+                Ok(json!({ "email": a.email, "places": saved.values.get(place::FIELD) }))
+            },
+        ),
         McpTool::read(
             "list_roles",
             "The organization's custom roles and what each may do in every portal.",
@@ -831,6 +850,16 @@ pub fn tools(ext: &Arc<Admin>) -> Vec<McpTool> {
                 plans::interest(&call.state.records, &call.org, &who).await
             },
         ),
+        McpTool::write(
+            "tell_plan_subscribers",
+            "Email everybody who waits to hear about a plan and was not told yet, once each. It cannot be taken back: show \
+             the user the text and how many wait first (get_plan_interest says it as toTell).",
+            |call: ToolCall, a: Tell| async move {
+                let who = Caller::of_tool(&call).await?;
+                plan_letters::tell(&call.state.records, &call.org, &who, &a).await
+            },
+        )
+        .confirmed(),
         McpTool::read(
             "get_badge_progress",
             "Every badge with whether a person holds it and how far they are. A plain member sees only their own.",

@@ -10,6 +10,7 @@ import { useState, type ReactNode } from 'react';
 import { Link as RouterLink } from 'react-router-dom';
 import { memberStatsPath, type MemberStats } from './api.ts';
 import { Bars } from './Bars.tsx';
+import { CityMap } from './CityMap.tsx';
 import { Loading, Problem } from './common.tsx';
 
 const PERIODS = [{ value: 7, label: 'Last 7 days' }, { value: 30, label: 'Last 30 days' }, { value: 90, label: 'Last 90 days' }, { value: 365, label: 'Last year' }];
@@ -80,6 +81,7 @@ function Figures({ s, days }: Readonly<{ s: MemberStats; days: number }>) {
         </Box>
         <Bars title="Cities" bars={s.cities} total={s.members} empty="Nobody gave a city yet." />
       </Stack>
+      {s.map.length > 0 && <CityMap cities={s.map} />}
     </>
   );
 }

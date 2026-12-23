@@ -396,6 +396,11 @@
       "kind": "custom"
     },
     {
+      "id": "organizer",
+      "label": "Organizer",
+      "kind": "custom"
+    },
+    {
       "id": "rules",
       "label": "Upload rules",
       "kind": "custom",

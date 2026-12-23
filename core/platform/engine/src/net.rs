@@ -51,6 +51,19 @@ pub async fn public_addresses(host: &str) -> Result<Vec<SocketAddr>, String> {
     Ok(found)
 }
 
+/// A name of a domain as people write it: lower case, labels of letters, digits and hyphens.
+pub fn domain_ok(d: &str) -> bool {
+    d.len() <= 253
+        && d.contains('.')
+        && d.split('.').all(|l| {
+            (1..=63).contains(&l.len())
+                && !l.starts_with('-')
+                && !l.ends_with('-')
+                && l.chars()
+                    .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-')
+        })
+}
+
 #[cfg(test)]
 mod tests {
     use super::{public_addresses, public_ip};

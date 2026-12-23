@@ -1,4 +1,4 @@
-//! A yes for a ticket, the playbook, and alerts about surveys.
+//! A yes for a ticket, the playbook, and alerts about surveys, bookings and new partners.
 
 use crate::tests::{ORG, World, world_with};
 use axum::http::{Method, StatusCode};
@@ -250,5 +250,185 @@ async fn a_survey_answer_reaches_the_channel_and_the_log() {
     w.hear("communications.slack-messages.updated", ORG, data)
         .await;
     assert_eq!(w.all("outbox").await[0]["values"]["status"], "failed");
+    w.h.drop().await;
+}
+
+#[tokio::test]
+async fn bookings_and_new_partners_reach_the_channel() {
+    let w = world_with(true).await;
+    for (event, to) in [
+        ("booking-made", "#new"),
+        ("booking-cancelled", "#off"),
+        ("booking-result", "#met"),
+        ("partner-joined", "#partners"),
+        ("application-sent", "#applied"),
+    ] {
+        let rule = json!({ "name": to, "event": event, "channel": "slack", "destination": to, "active": true });
+        w.seed("alert-rules", rule).await;
+    }
+    let booking = json!({ "id": "b1", "values": { "what": "Intro call", "name": "Asha", "number": "B-1", "guests": 2, "startsAt": "2027-03-01T10:00:00Z", "status": "confirmed", "email": "asha@example.com" }, "changed": [] });
+    w.hear("bookings.bookings.created", ORG, booking.clone())
+        .await;
+    w.hear("bookings.bookings.created", "other", booking.clone())
+        .await;
+    // A change of the time is no news; the status turning to cancelled is, and only once it changes.
+    let mut moved = booking.clone();
+    moved["changed"] = json!(["startsAt"]);
+    w.hear("bookings.bookings.updated", ORG, moved).await;
+    let mut off = booking.clone();
+    off["changed"] = json!(["status"]);
+    off["values"]["status"] = json!("cancelled");
+    w.hear("bookings.bookings.updated", ORG, off).await;
+    let result = json!({ "id": "o1", "values": { "what": "Intro call", "name": "Asha", "result": "denied", "decidedBy": "boss@acme.com", "note": "Private words" } });
+    w.hear("bookings.outcomes.created", ORG, result).await;
+    let partner = json!({ "id": "p1", "values": { "name": "Blue Cafe", "contactName": "Asha" } });
+    w.hear("admin.partner-joined.created", ORG, partner).await;
+    let applied = json!({ "id": "a1", "values": { "name": "Rao Foods", "contactName": "Gita", "kind": "supplier", "email": "gita@rao.test", "phone": "+91 98" } });
+    w.hear("admin.partner-applications.created", ORG, applied.clone())
+        .await;
+    w.hear("admin.partner-applications.created", "other", applied)
+        .await;
+    w.hear("bookings.waitlist.created", ORG, booking).await;
+    let log = w.all("outbox").await;
+    let line = |at: &str| {
+        let hit = log.iter().find(|m| m["values"]["to"] == at);
+        hit.map(|m| {
+            (
+                m["values"]["subject"].clone(),
+                m["values"]["body"].as_str().unwrap().to_owned(),
+            )
+        })
+    };
+    assert_eq!(log.len(), 5, "{log:?}");
+    let (subject, body) = line("#new").unwrap();
+    assert_eq!(subject, json!("New booking: Intro call"));
+    assert!(body.contains("B-1") && body.contains("Asha") && !body.contains("asha@example.com"));
+    assert_eq!(
+        line("#off").unwrap().0,
+        json!("Booking cancelled: Intro call")
+    );
+    let (subject, body) = line("#met").unwrap();
+    assert_eq!(subject, json!("Meeting result: Intro call"));
+    assert!(body.contains("denied") && !body.contains("Private words"));
+    assert_eq!(
+        line("#partners").unwrap().0,
+        json!("New partner: Blue Cafe")
+    );
+    let (subject, body) = line("#applied").unwrap();
+    assert_eq!(subject, json!("New application: Rao Foods"));
+    assert!(body.contains("Gita") && body.contains("supplier"));
+    assert!(!body.contains("gita@rao.test") && !body.contains("+91 98"));
+    w.h.drop().await;
+}
+
+fn workspace() -> Value {
+    json!({ "team": "Acme", "channels": [
+        { "id": "C01SUPPORT", "name": "support", "private": false, "member": true },
+        { "id": "C02URGENT", "name": "urgent", "private": true, "member": false } ] })
+}
+
+fn slack(asked: &Value) -> Result<Value, String> {
+    match asked["kind"].as_str().unwrap_or_default() {
+        "slack.channels" => Ok(workspace()),
+        other => Err(format!("not asked: {other}")),
+    }
+}
+
+#[tokio::test]
+async fn an_admin_chooses_the_slack_channel_of_a_rule() {
+    use portal_engine::asks::serve;
+    let w = world_with(true).await;
+    let path = "/alert-rules/channels";
+    // The workspace is for owners and admins; nothing is asked for anybody else.
+    let ((s, _), asked) = serve(
+        &crate::slack::LINE,
+        &w.h,
+        ORG,
+        w.call(&w.agent, Method::GET, path, None),
+        slack,
+    )
+    .await;
+    assert_eq!((s, asked.len()), (StatusCode::FORBIDDEN, 0));
+    let ((s, v), asked) = serve(
+        &crate::slack::LINE,
+        &w.h,
+        ORG,
+        w.call(&w.owner, Method::GET, path, None),
+        slack,
+    )
+    .await;
+    assert_eq!(s, StatusCode::OK, "{v}");
+    assert_eq!(
+        (v["team"].as_str(), v["channels"][1]["name"].as_str()),
+        (Some("Acme"), Some("urgent"))
+    );
+    assert_eq!(
+        (asked[0]["kind"].as_str(), asked[0]["connection"].as_str()),
+        (Some("slack.channels"), Some(""))
+    );
+    // The id of the channel is a destination a rule accepts.
+    let rule = json!({ "name": "Urgent", "event": "sos-raised", "channel": "slack", "destination": "C02URGENT", "active": true });
+    let (s, v) =
+        w.h.call(
+            Method::POST,
+            &format!("/api/o/{ORG}/m/alert-rules"),
+            Some(json!({ "values": rule })),
+            Some(&w.owner),
+        )
+        .await;
+    assert!(s.is_success(), "{v}");
+    // What Integrations or Slack says is passed on.
+    let gone = |_: &Value| Err("Slack is not connected.".to_owned());
+    let ((s, v), _) = serve(
+        &crate::slack::LINE,
+        &w.h,
+        ORG,
+        w.call(&w.owner, Method::GET, path, None),
+        gone,
+    )
+    .await;
+    assert_eq!(
+        (s, v["error"].as_str()),
+        (StatusCode::BAD_GATEWAY, Some("Slack is not connected.")),
+        "{v}"
+    );
+    // The same for an AI client of an owner (the people who may use AI apps are owners and admins).
+    let mut mcp = w.h.mcp_as(ORG, "owner@acme.com", true).await;
+    let (said, _) = serve(
+        &crate::slack::LINE,
+        &w.h,
+        ORG,
+        mcp.call("support_slack_channels", json!({ "org": ORG })),
+        slack,
+    )
+    .await;
+    assert_eq!(said.unwrap()["channels"][0]["id"], "C01SUPPORT");
+    w.h.drop().await;
+}
+
+#[tokio::test]
+async fn nothing_is_asked_without_events_and_a_stranger_answer_changes_nothing() {
+    let w = world_with(false).await;
+    let (s, v) = w
+        .call(&w.owner, Method::GET, "/alert-rules/channels", None)
+        .await;
+    assert_eq!(s, StatusCode::BAD_GATEWAY, "{v}");
+    assert!(v["error"].as_str().unwrap().contains("without events"));
+    for source in [
+        "tech.connection-requests:x1",
+        "support.connection-requests:x1",
+        "support",
+    ] {
+        let data = json!({ "id": "e1", "title": "Answer", "values": { "status": "completed", "data": {} }, "changed": [], "source": source });
+        let ev = Envelope::new(
+            portal_engine::asks::HEARD,
+            "integrations",
+            ORG,
+            "i@events",
+            1,
+            data,
+        );
+        crate::slack::LINE.heard(&w.h.records, &ev).await.unwrap();
+    }
     w.h.drop().await;
 }

@@ -15,7 +15,7 @@ Engineering issues, releases and incidents, plus the technical records an organi
 | `runtime-errors` | Errors, crashes and warnings the apps report. |
 | `feature-flags` | Flags with a group (one level deep), rollout share, environments and email/domain targeting. |
 | `package-updates` | Declared dependency ranges (npm or crates.io) against the newest published version. |
-| `env-keys` | Configuration keys per service and environment, by name only. Values are never stored. |
+| `env-keys` | The important keys a platform needs to run (database, cache, queue, secrets file, public address, signing secrets, ports), per service and environment, by name only. Values are never stored. Keys of outside services (Slack, mail, payments, AI, storage, calling, social, DNS, GitHub...) are kept in Integrations: they are left out of the lists, imports and "missing" counts (`envkeys.rs`). |
 | `domains`, `dns-records`, `ssl-certificates` | Registrations, records (staging twins are named `staging.<host>`; a proxy target maps a host to a port), certificates. |
 | `rate-limit-rules`, `blocked-clients` | Limits per surface, app, operation or path; callers a rule blocked. |
 | `login-verifications` | Sign-ins the organization's apps report, with shortened addresses, and the exceptions people ask for when a check fails. Written by the extension; members see their own. |
@@ -94,8 +94,39 @@ Mobile apps keeps the apps (`tech_apps`), their builds (`tech_app_builds`), thei
 devices that checked in (`tech_installs`, forgotten when they do not come back). Before a release the server checks the
 build, its name, number, signing date, file and notes, that it was built for production, that the version is newer, went to
 testers, has no open error of its own, and that no other release of the app runs; one thing that stops it refuses the
-release, a warning has to be accepted. **Tech does not call the stores and sends no push message**: somebody sends the build
-and writes down where the release stands. An app that checks in hears whether it can or must update.
+release, a warning has to be accepted. Tech sends no push message: somebody sends the build and writes down where the release
+stands. An app that checks in hears whether it can or must update.
+
+### In the stores (`appstores.rs`, `storework.rs`, `store_mcp.rs`)
+
+Tech never holds a store key. It asks Integrations through the ask pattern (`tech.connection-requests.created`, kinds `appstore.*` and
+`googleplay.*`), which calls App Store Connect or the Google Play Developer API with the organization's own connection.
+
+- **Store status** (custom section `store-status`, `GET stores/status?refresh=`): one row per app and store with the newest build,
+  what the store says, the live version, the last release sent and what stops the next one. What a store said is kept 15 minutes
+  (`tech_store_reads`); `refresh=true` asks again.
+- **Checklist** (`GET apps/{id}/store`): each item is `pass`, `warn`, `stop` or `unknown` with what the store says and the exact fix:
+  the connection, the app in the store, then for iOS the editable version, its build, listing, screenshots, privacy policy, age rating,
+  App Review contact and demo account; for Android the default listing, icon, feature graphic, phone screenshots, contact email and a
+  production release; the countries against the ones chosen here; and a custom app guide (Apple Business Manager) for custom apps.
+- **Store settings** (`PUT apps/{id}/store`, owners and admins): countries (`all` or the territories named, App Store codes of three
+  letters, Google Play of two), distribution (`public` or `custom`, iOS only), the repository, folder and branch of the listing files,
+  and the App Review contact (all of it or none).
+- **Countries** (`POST apps/{id}/store/availability`): pushed to the App Store territory by territory. Google Play lets no tool change
+  them: the answer is 409 with the Play Console path.
+- **Store listing** (`PUT/DELETE apps/{id}/store/listings/{locale}`, `POST apps/{id}/store/listings/push`, `tech_store_listings`):
+  title, subtitle, short and full description, keywords, promotional text, what is new and screenshots per language (at most 12), with
+  each store's lengths; icon and feature graphic for Google Play. A push writes every language in one go (Google Play in one edit) and
+  replaces only the pictures that changed.
+- **Listing files** (`POST apps/{id}/store/assets-sync`): Integrations reads the repository through the organization's GitHub
+  connection (fastlane's `metadata/<locale>/` and `screenshots/<locale>/`, or `metadata/android/<locale>/` for Google Play) and
+  writes them to the store.
+- **App Review** (`POST/GET apps/{id}/store/review`, iOS, `tech_store_reviews`): a built production build is sent with its version;
+  Integrations makes or finds the version, attaches the build once Apple has processed it (else the answer is `waiting`), writes the
+  review contact and submits. Every step is kept as a log: `submitted`, `waiting` or `failed`.
+
+MCP: `store_status`, `store_checklist`, `save_store_settings`, `push_store_countries` (confirmed), `save_store_listing`,
+`push_store_listing`, `sync_store_files` and `send_to_app_review` (confirmed).
 
 ## Release notes
 
@@ -127,6 +158,60 @@ registry service `rdap.org` for the end of its registration. Only the domain nam
 With the same schedule every DNS record is looked up at `dns.google` (DNS over HTTPS; only the host name is sent).
 `tech_dns_checks` keeps the answer next to the record: as written, different, not there, behind a proxy or no answer.
 The usual names of a domain can be looked up to write down the records nobody did. Nothing is changed at the provider.
+
+## Slack messages about builds and releases
+
+Settings, tab "Build messages" (owners and admins): the Slack channel is **picked from the organization's workspace**, which Integrations reads
+(`slack.channels`); Tech holds no Slack key. Switches choose what is told: a build ready or failed, a release sent, rolling out,
+live or stopped in a store, a version deployed or rolled back. A second channel can take only the problems. Each message goes out
+as `tech.slack-messages.created` (Integrations sends it, retries, and writes its delivery row); what became of it is heard as
+`integrations.deliveries.*` and listed under "Messages sent" (`tech_build_posts`, 90 days). A test message can be sent at any time.
+Routes: `GET builds`, `GET builds/channels`, `POST builds/test`; MCP: `slack_channels`, `build_notifications`,
+`set_build_notifications`, `test_build_notification`.
+
+## Work through a connection
+
+`connect.rs` asks Integrations for work done with the organization's own connection: it publishes
+`tech.connection-requests.created` and hears `integrations.connection-answers.created` (`source` is
+`tech.connection-requests:<id>`; kept a day in `tech_connection_requests`). The engine tells the asker what was answered even when
+the answer is marked secret.
+
+## Transcription (`speech.rs`, `web/src/speech`)
+
+Recordings are written down by the speech service in Integrations: Tech holds no key. A recording (a sound or video
+file up to 25 MB) is kept as an engine blob and shared for an hour at `/api/public/speech/media/{token}`; Tech asks
+`stt.transcribe` through the connection line and keeps every line with its start, end and speaker in `_speech_jobs`.
+A job is `queued`, `transcribing`, `completed`, `failed` or `cancelled`; one still being written after 15 minutes
+shows as failed ("It took too long"). An answer for a job stopped meanwhile is dropped.
+
+- **Transcription** page: send a recording with the language spoken (or "Find it out"), the list with counts by status
+  (it looks again every 3 seconds while some are being written), and one recording: listen to it, stop it, try it
+  again, delete it, correct its lines (from, to, speaker, words; checked here and by the server, errors under the field)
+  and export it as text, text with times, SubRip, WebVTT or JSON.
+- **Live transcription** page: the microphone is recorded in 10-second pieces, each a whole file sent with the same
+  `session` and its `part`; the page puts the finished pieces' text together in order. A recording stops by itself
+  after 5 minutes.
+
+Routes (members): `GET|POST speech/jobs` (`?status=`, `?session=`; the body of a POST is the file itself, with
+`?name=&language=&session=&part=`), `GET|DELETE speech/jobs/{id}`, `POST speech/jobs/{id}/retry`,
+`POST speech/jobs/{id}/cancel`, `PUT speech/jobs/{id}/lines`, `GET speech/jobs/{id}/media`,
+`GET speech/jobs/{id}/export/{txt|timestamped|srt|vtt|json}`. MCP: `list_transcriptions`, `get_transcription`,
+`export_transcription`, `retry_transcription`, `cancel_transcription`, `edit_transcription`,
+`delete_transcription` (retry, edit and delete are confirmed first).
+
+## DNS records at the provider
+
+The page "DNS records" can add, change and delete records **at the provider** (Cloudflare, GoDaddy, DigitalOcean) through the DNS
+connection of Integrations (`dnsmanage.rs`; `dns.domains`, `dns.records`, `dns.save`, `dns.delete`). A change is previewed (a dry run at
+the provider), then needs a confirmation and a reason of 3 to 500 characters; it is written to `tech_dns_changes` (who, when, why, before,
+after, how it went), to the domain's trail and as `tech.dns-changes.created`, and the organization's `dns-records` list follows. A domain
+can only be changed when it is on the organization's own list, the organization's connection reaches it and no other organization listed
+it first. "Move to another provider" reads the records at one connection, shows what would be copied to another (the Cloudflare one, say),
+copies them after a confirmation and tells the person to change the name servers at the registrar; name servers are shown when the
+provider tells them. Routes: `GET dns/manage`, `GET dns/manage/{id}/records`, `POST dns/manage/{id}/preview`, `POST dns/manage/{id}/apply`,
+`GET dns/manage/{id}/history`, `POST dns/move/{id}/plan`, `POST dns/move/{id}/apply` (owners and admins); MCP: `dns_connection_domains`,
+`dns_provider_records`, `preview_dns_change`, `save_dns_record`, `delete_dns_record` (confirmed), `plan_dns_move`, `move_dns_records` (confirmed).
+The daily look-up of every record stays as it was.
 
 ## Rate limits at work
 
@@ -211,6 +296,7 @@ body (10 a minute per visitor) and answers the id the report names in `screensho
 | `GET releases/compare` | Errors three days before and after each release, and which errors began with it. |
 | `GET releases/{id}/notes`, `POST releases/{id}/notes/draft`, `POST releases/{id}/notes/send` | The notes of a release and who got them; a draft from commits (10 a minute); sending them (owners and admins). |
 | `GET/POST apps`, `GET/PUT/DELETE apps/{id}`, `POST apps/{id}/builds` | Apps in stores with their installs; one with its builds, releases and history; adding a build (any member). |
+| `GET stores/status`, `GET/PUT apps/{id}/store`, `POST apps/{id}/store/availability`, `PUT/DELETE apps/{id}/store/listings/{locale}`, `POST apps/{id}/store/listings/push`, `POST apps/{id}/store/assets-sync`, `GET/POST apps/{id}/store/review` | Apps in the stores: status, checklist, settings, countries, listing, listing files and App Review (changes by owners and admins). |
 | `POST apps/{id}/check`, `POST apps/{id}/releases`, `PUT apps/{id}/releases/{release}` | The checks of a build; a release (testers: any member; everyone: owners and admins, with the version typed again); where it stands. |
 | `GET portal-modes`, `PUT portal-modes/{portal}` | Platform admins: which portals are closed, with message and hours. |
 | `POST domains/check` | Looks every domain up now (once a minute). |

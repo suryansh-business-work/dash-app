@@ -9,6 +9,7 @@ mod people;
 mod prices;
 mod runs;
 mod scan;
+mod whatsapp;
 
 use crate::Ai;
 use axum::http::{Method, StatusCode};

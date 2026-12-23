@@ -2,6 +2,7 @@
 //! their history, and members asking for portals. The work is in [`crate::people`].
 
 use crate::people::{self, Ask, CHANGES, Caller, PROFILES, ProfileInput};
+use crate::place;
 use crate::routes::answer;
 use axum::extract::{Path, State};
 use axum::http::{HeaderMap, StatusCode};
@@ -18,6 +19,7 @@ pub fn router() -> Router<AppState> {
         .route("/o/{org}/admin/members/{email}", get(detail))
         .route("/o/{org}/admin/members/{email}/profile", put(save_profile))
         .route("/o/{org}/admin/members/{email}/roles", put(save_roles))
+        .route("/o/{org}/admin/members/{email}/places", put(save_places))
         .route("/o/{org}/admin/members/{email}/history", get(history))
         .route("/o/{org}/admin/member-changes", post(ask))
         .route("/o/{org}/admin/member-changes/{id}/cancel", post(cancel))
@@ -81,6 +83,24 @@ async fn save_roles(
     let who = Caller::signed_in(&state, &headers, &org).await?;
     let RolesInput { roles, reason } = input;
     let view = people::save_roles(&state.records, &org, &who, &email, &roles, &reason).await?;
+    Ok(Json(answer(&state.records, &org, PROFILES, view).await?))
+}
+
+#[derive(Deserialize)]
+struct PlacesInput {
+    places: Vec<String>,
+    reason: String,
+}
+
+async fn save_places(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Path((org, email)): Path<(String, String)>,
+    Json(input): Json<PlacesInput>,
+) -> ApiResult<Json<Value>> {
+    let who = Caller::signed_in(&state, &headers, &org).await?;
+    let PlacesInput { places, reason } = input;
+    let view = place::save_scope(&state.records, &org, &who, &email, &places, &reason).await?;
     Ok(Json(answer(&state.records, &org, PROFILES, view).await?))
 }
 

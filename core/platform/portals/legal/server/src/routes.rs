@@ -62,6 +62,10 @@ pub fn router(_ext: Arc<Legal>) -> Router<AppState> {
             "/o/{org}/legal/grievances/{id}/status",
             post(grievance_status),
         )
+        .route(
+            "/o/{org}/legal/content-check",
+            post(crate::content_check::staff),
+        )
         .route("/o/{org}/legal/appeals", post(create_appeal))
         .route("/o/{org}/legal/appeals/{id}/decide", post(decide))
         .route(

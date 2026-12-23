@@ -7,6 +7,7 @@ import catalog from '../../../../catalog/apps.json';
 import { createConnection, updateConnection } from './api.ts';
 import { ProviderIcon } from './ProviderIcon.tsx';
 import { connectionSchema } from './schemas.ts';
+import { CodeField, isStepUp } from './StepUpCode.tsx';
 import { StayDialog } from './StayDialog.tsx';
 import type { Connection, Provider, ProviderField, Slot } from './types.ts';
 
@@ -63,9 +64,10 @@ function inPlace(err: unknown): unknown {
 /** Adds or edits a connection: the provider's own fields, which portals may use it and whether it is the default. */
 export function ConnectDialog({ org, provider, slot, redirectUri, connection, onClose, onSaved }: Props) {
   const kept = connection?.secretKeys ?? [];
+  const [asking, setAsking] = useState(false);
   const form = useSchemaForm(connectionSchema(provider, kept), {
     defaultValues: {
-      name: connection?.name ?? provider.name, values: initialValues(provider, connection), portals: connection?.portals ?? [], isDefault: connection?.isDefault ?? false, notes: connection?.notes ?? '',
+      name: connection?.name ?? provider.name, values: initialValues(provider, connection), portals: connection?.portals ?? [], isDefault: connection?.isDefault ?? false, notes: connection?.notes ?? '', code: '',
     },
     onSubmit: async ({ values, ...rest }) => {
       // Blank secrets are left out, so the server keeps the saved ones.
@@ -74,6 +76,7 @@ export function ConnectDialog({ org, provider, slot, redirectUri, connection, on
       try {
         onSaved(await (connection ? updateConnection(org, connection.id, body) : createConnection(org, body)));
       } catch (err) {
+        if (isStepUp(err)) setAsking(true);
         throw inPlace(err);
       }
     },
@@ -91,6 +94,7 @@ export function ConnectDialog({ org, provider, slot, redirectUri, connection, on
         name="portals" label="Keep it for some portals" options={PORTALS}
         hint={ticked === 0 ? 'None ticked: every portal may use it, when it is the default.' : `The ${ticked} ticked send through it instead of the default; the others never do.`}
       />
+      {asking && <CodeField org={org} />}
       <FormText name="notes" label="Notes" multiline minRows={2} hint="For your team: who owns the account, when the key is changed. Never put a key here." />
     </StayDialog>
   );

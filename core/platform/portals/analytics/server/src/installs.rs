@@ -1,7 +1,8 @@
 //! App downloads: what the app stores counted, and what the apps told themselves. The two are never added up: a store
 //! counts downloads (also the ones nobody opened), an app tells its first start with an `app_install` event. Store
 //! numbers are one count per source, day, platform and country, sent with an ingestion key or read from a file; the
-//! same day sent again replaces what was there.
+//! same day sent again replaces what was there. Every time numbers come in, or are refused, a line of the log says how,
+//! when, from which source and what came of it.
 
 use crate::audit;
 use crate::boards::SIGN_UP;
@@ -23,18 +24,23 @@ use mongodb::bson::{DateTime, Document, doc};
 use portal_engine::error::{ApiError, ApiResult};
 use portal_engine::http::AppState;
 use portal_engine::mcp::schemars::{self, JsonSchema};
-use portal_engine::records::Records;
+use portal_engine::records::{RecordView, Records};
 use portal_engine::sheets::{self, find_column};
 use portal_engine::values::FieldErrors;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
+use std::time::Duration;
 
 /// The dashboard's name.
 pub const AREA: &str = "installs";
 /// The event an app sends when it starts for the first time.
 pub const INSTALL: &str = "app_install";
 const DAYS: &str = "_installs_days";
+const LOG: &str = "_installs_log";
+/// The log keeps a line a year and some days.
+const LOG_KEEP: Duration = Duration::from_secs(400 * 24 * 3600);
+const LOG_PAGE: i64 = 50;
 const PLATFORMS: [(&str, &str); 4] = [
     ("ios", "iPhone and iPad"),
     ("android", "Android"),
@@ -58,6 +64,7 @@ pub fn router() -> Router<AppState> {
     Router::new()
         .route("/o/{org}/analytics/installs/import", post(import))
         .route("/o/{org}/analytics/installs/missing", get(missing))
+        .route("/o/{org}/analytics/installs/log", get(log_view))
 }
 
 pub async fn ensure_indexes(db: &Database) -> Result<(), mongodb::error::Error> {
@@ -66,8 +73,137 @@ pub async fn ensure_indexes(db: &Database) -> Result<(), mongodb::error::Error> 
             doc! { "orgId": 1, "day": 1, "sourceId": 1, "platform": 1, "country": 1 },
             true,
         ))
+        .await?;
+    store::coll(db, LOG)
+        .create_indexes([
+            store::index(doc! { "orgId": 1, "at": -1 }, false),
+            store::gone_after("endsAt", Duration::ZERO),
+        ])
         .await
         .map(|_| ())
+}
+
+/// How numbers came in.
+#[derive(Debug, Clone, Copy)]
+pub enum Via {
+    /// A server of the organization, with an ingestion key.
+    Key,
+    /// A file somebody brought in.
+    File,
+    /// An assistant, with the rights of a person.
+    Assistant,
+}
+
+impl Via {
+    fn id(self) -> &'static str {
+        match self {
+            Self::Key => "key",
+            Self::File => "file",
+            Self::Assistant => "assistant",
+        }
+    }
+}
+
+/// One line of the log: what came in (or why it did not) from `source`, by `by` (an email, or the key's source).
+async fn log(
+    db: &Database,
+    org: &str,
+    via: Via,
+    source: &str,
+    by: &str,
+    came: Result<&[Sent], &str>,
+) {
+    let now = DateTime::now();
+    let mut line = doc! {
+        "orgId": org, "at": now, "endsAt": DateTime::from_millis(now.timestamp_millis() + LOG_KEEP.as_millis() as i64),
+        "via": via.id(), "sourceId": source, "by": by, "ok": came.is_ok(),
+    };
+    match came {
+        Ok(rows) => {
+            let days: BTreeSet<&str> = rows.iter().map(|r| r.day.as_str()).collect();
+            line.insert("days", days.len() as i64);
+            line.insert("first", days.first().copied().unwrap_or_default());
+            line.insert("last", days.last().copied().unwrap_or_default());
+            line.insert("installs", rows.iter().map(|r| r.installs).sum::<i64>());
+        }
+        Err(why) => {
+            line.insert("problem", why.chars().take(300).collect::<String>());
+        }
+    }
+    if let Err(e) = store::coll(db, LOG).insert_one(line).await {
+        tracing::warn!(error = %e, "writing the log of app downloads failed");
+    }
+}
+
+/// The newest lines of the log, with the names of the sources they were for.
+pub async fn log_of(records: &Records, org: &str, page: i64) -> ApiResult<Value> {
+    let page = page.max(1);
+    let all = doc! { "orgId": org };
+    let coll = store::coll(&records.db, LOG);
+    let total = coll.count_documents(all.clone()).await?;
+    let lines: Vec<Document> = coll
+        .find(all)
+        .sort(doc! { "at": -1, "_id": -1 })
+        .skip(((page - 1) * LOG_PAGE) as u64)
+        .limit(LOG_PAGE)
+        .await?
+        .try_collect()
+        .await?;
+    let ids: Vec<String> = lines
+        .iter()
+        .map(|d| s(d, "sourceId"))
+        .collect::<BTreeSet<_>>()
+        .into_iter()
+        .collect();
+    let found: Vec<Document> = records
+        .coll("sources")
+        .find(doc! { "orgId": org, "_id": { "$in": ids } })
+        .await?
+        .try_collect()
+        .await?;
+    let names: HashMap<String, String> = found
+        .iter()
+        .map(RecordView::from_doc)
+        .map(|r| (r.id, s_of(&r.values, "name")))
+        .collect();
+    let items: Vec<Value> = lines
+        .iter()
+        .map(|d| {
+            let at = ms(d, "at");
+            let source = s(d, "sourceId");
+            json!({
+                "at": crate::period::iso(at), "via": s(d, "via"), "by": s(d, "by"), "ok": d.get_bool("ok").unwrap_or(false),
+                "source": names.get(&source).cloned().unwrap_or_default(), "sourceId": source,
+                "days": d.get("days").map(|_| int(d, "days")), "first": s(d, "first"), "last": s(d, "last"),
+                "installs": d.get("installs").map(|_| int(d, "installs")), "problem": s(d, "problem"),
+            })
+        })
+        .collect();
+    Ok(json!({ "total": total, "page": page, "pageSize": LOG_PAGE, "items": items }))
+}
+
+fn s_of(values: &serde_json::Map<String, Value>, key: &str) -> String {
+    values
+        .get(key)
+        .and_then(Value::as_str)
+        .unwrap_or_default()
+        .to_owned()
+}
+
+#[derive(Debug, Default, Deserialize)]
+#[serde(default)]
+struct LogQuery {
+    page: i64,
+}
+
+async fn log_view(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Path(org): Path<String>,
+    axum::extract::Query(q): axum::extract::Query<LogQuery>,
+) -> ApiResult<Json<Value>> {
+    manager(&state, &headers, &org, "see how app downloads came in").await?;
+    Ok(Json(log_of(&state.records, &org, q.page).await?))
 }
 
 /// What one store counted on one day.
@@ -157,9 +293,20 @@ async fn receive(
             "Send store numbers with the key of an app or a server, not of a website.",
         ));
     }
+    let db = &state.records.db;
+    let (org, source, who) = (from.org.as_str(), from.source.as_str(), "ingestion key");
     let mut e = FieldErrors::new();
     if b.days.is_empty() || b.days.len() > MOST_SENT {
         e.insert("days".into(), format!("Send 1 to {MOST_SENT} days."));
+        log(
+            db,
+            org,
+            Via::Key,
+            source,
+            who,
+            Err(&format!("Send 1 to {MOST_SENT} days.")),
+        )
+        .await;
         return Err(ApiError::invalid(e));
     }
     let today = tomorrow(store::now());
@@ -173,9 +320,17 @@ async fn receive(
         }
     }
     if !e.is_empty() {
+        let first = e
+            .iter()
+            .next()
+            .map(|(f, w)| format!("{f}: {w}"))
+            .unwrap_or_default();
+        let told = format!("{} lines are wrong. {first}", e.len());
+        log(db, org, Via::Key, source, who, Err(&told)).await;
         return Err(ApiError::invalid(e));
     }
-    put(&state.records.db, &from.org, &from.source, &rows).await?;
+    put(db, org, source, &rows).await?;
+    log(db, org, Via::Key, source, who, Ok(&rows)).await;
     let body = json!({ "kept": rows.len() });
     Ok((StatusCode::ACCEPTED, Json(body)).into_response())
 }
@@ -310,14 +465,23 @@ pub async fn import_of(records: &Records, org: &str, by: &str, b: &ImportBody) -
     if b.preview {
         return Ok(out);
     }
-    if read.wrong > 0 {
-        return Err(bad("file", "Correct the lines that are wrong first."));
-    }
-    if read.rows.is_empty() {
-        return Err(bad("file", "The file has no lines."));
+    if read.wrong > 0 || read.rows.is_empty() {
+        let why = if read.wrong > 0 {
+            format!("{} lines of the file are wrong.", read.wrong)
+        } else {
+            "The file has no lines.".to_owned()
+        };
+        log(&records.db, org, Via::File, &b.source, by, Err(&why)).await;
+        let words = if read.wrong > 0 {
+            "Correct the lines that are wrong first."
+        } else {
+            "The file has no lines."
+        };
+        return Err(bad("file", words));
     }
     coll.delete_many(old).await?;
     put(&records.db, org, &b.source, &read.rows).await?;
+    log(&records.db, org, Via::File, &b.source, by, Ok(&read.rows)).await;
     out["done"] = json!(true);
     let told = json!({ "days": days.len(), "first": days.first(), "last": days.last(), "installs": out["installs"] });
     let about = (b.source.as_str(), "App downloads");
@@ -354,6 +518,7 @@ pub async fn record_of(
         rows.into_iter().map(|r| r.checked(&today)).collect();
     let rows = rows.map_err(|(field, words)| bad(field, &words))?;
     put(&records.db, org, source, &rows).await?;
+    log(&records.db, org, Via::Assistant, source, by, Ok(&rows)).await;
     let told =
         json!({ "days": rows.len(), "installs": rows.iter().map(|r| r.installs).sum::<i64>() });
     let about = (source, "App downloads");

@@ -872,3 +872,39 @@ async fn the_figures_count_what_came_and_the_tools_hide_phones_and_files() {
     );
     w.h.drop().await;
 }
+
+#[tokio::test]
+async fn an_application_is_told_once_when_it_is_sent() {
+    let w = world_with(true).await;
+    let applied = || w.h.told("admin.partner-applications.created");
+    w.told(ORG, "c1", 0, json!({})).await;
+    // The same news again, a change of it and a request that is no application do not tell again.
+    w.told(ORG, "c1", 0, json!({})).await;
+    w.told(ORG, "c1", 1, json!({ "status": "open" })).await;
+    w.told(
+        ORG,
+        "c2",
+        0,
+        json!({ "kind": "support", "number": "P-0002" }),
+    )
+    .await;
+    let told = applied().await;
+    assert_eq!(told.len(), 1, "{told:?}");
+    assert_eq!(
+        (
+            &told[0]["application"],
+            &told[0]["name"],
+            &told[0]["contactName"]
+        ),
+        (&json!("P-0001"), &json!("Rao Foods"), &json!("Gita Rao"))
+    );
+    assert_eq!(
+        (&told[0]["email"], &told[0]["kind"]),
+        (&json!("gita@rao.test"), &json!("supplier"))
+    );
+    assert!(told[0]["submittedAt"].is_string());
+    // Another organization's application is its own event.
+    w.told("globex", "c3", 0, json!({})).await;
+    assert_eq!(applied().await.len(), 2);
+    w.h.drop().await;
+}

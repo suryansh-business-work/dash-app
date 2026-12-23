@@ -25,13 +25,14 @@ describe('today', () => {
   it('shows who comes and what needs somebody', async () => {
     show(today({
       visits: [row({ guests: 2 }), row({ id: 'b2', name: 'Olaf', with: null })], events: [eventRow()], pending: [row({ id: 'b3', name: 'Zoe', status: 'pending' })], refunds: [row({ id: 'b4', name: 'Max', refundDue: 15, status: 'cancelled' })],
-      atRisk: [eventRow({ id: 'e2', title: 'Pilates' })], load: [{ id: 'r1', name: 'Ben', used: 10, open: 40 }, { id: 'r2', name: 'Studio', used: 0, open: 0 }],
+      atRisk: [eventRow({ id: 'e2', title: 'Pilates', held: 45 }), eventRow({ id: 'e3', title: 'Spin' })], heldAtRisk: 45, load: [{ id: 'r1', name: 'Ben', used: 10, open: 40 }, { id: 'r2', name: 'Studio', used: 0, open: 0 }],
     }));
     expect(await screen.findByText(/^10:00.am · Haircut · 2 people · with Ben$/i)).toBeInTheDocument();
     expect(screen.getByRole('progressbar', { name: 'Ben: 25% booked' })).toBeInTheDocument();
     expect(screen.getByRole('progressbar', { name: 'Studio: 0% booked' })).toBeInTheDocument();
     expect(screen.getByText(/15.* to give back$/)).toBeInTheDocument();
-    expect(screen.getByText(/^3 of 5 needed, decided/)).toBeInTheDocument();
+    expect(screen.getByText(/^3 of 5 needed \(2 more\), decided.* · .*45.* would go back$/)).toBeInTheDocument();
+    expect(screen.getByText('Paid for events with too few people')).toBeInTheDocument();
     click('Pilates');
     expect(here()).toBe('/events/e2');
     click('Ida Moe');

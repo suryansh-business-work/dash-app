@@ -2,6 +2,7 @@
 
 mod answers;
 mod booking;
+mod chat;
 mod event;
 mod money;
 mod page;

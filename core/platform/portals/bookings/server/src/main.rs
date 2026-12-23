@@ -5,6 +5,7 @@
 
 mod asks;
 mod bookings;
+mod chat;
 mod clock;
 mod cx;
 mod door;
@@ -126,7 +127,11 @@ impl Extension for Bookings {
     }
 
     fn bindings(&self) -> Vec<String> {
-        vec![clock::PAID.to_owned(), asks::ANSWERED.to_owned()]
+        vec![
+            clock::PAID.to_owned(),
+            asks::ANSWERED.to_owned(),
+            chat::ASKED.to_owned(),
+        ]
     }
 
     fn before_write<'a>(

@@ -85,7 +85,8 @@ export function Approvals({ title }: Readonly<{ title: string }>) {
               />
               {str(v.details) && <Typography variant="body2" sx={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>{str(v.details)}</Typography>}
               <Stack direction="row" spacing={1} useFlexGap sx={{ flexWrap: 'wrap' }}>
-                {manager && <Button variant="contained" size="small" onClick={() => setDeciding(a)}>Decide</Button>}
+                {manager && (!str(v.reviewer) || str(v.reviewer).toLowerCase() === session.user.email.toLowerCase()) && <Button variant="contained" size="small" onClick={() => setDeciding(a)}>Decide</Button>}
+                {manager && str(v.reviewer) && str(v.reviewer).toLowerCase() !== session.user.email.toLowerCase() && <Typography variant="body2" sx={{ alignSelf: 'center' }}>Only {str(v.reviewer)} decides this.</Typography>}
                 {look && <Button component={Link} to={sectionPath(org.slug, look[1]) + look[2]} size="small">{look[0]}</Button>}
                 {str(v.requestedBy).toLowerCase() === session.user.email.toLowerCase() && <Button size="small" color="inherit" disabled={busy} onClick={() => void takeBack(a)}>Take back</Button>}
               </Stack>

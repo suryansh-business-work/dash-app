@@ -23,9 +23,9 @@ use portal_engine::values::is_date;
 use serde::Deserialize;
 use serde_json::{Map, Value, json};
 
-const APPS: &str = "tech_apps";
-const BUILDS: &str = "tech_app_builds";
-const RELEASES: &str = "tech_app_releases";
+pub const APPS: &str = "tech_apps";
+pub const BUILDS: &str = "tech_app_builds";
+pub const RELEASES: &str = "tech_app_releases";
 const PLATFORMS: [&str; 3] = ["android", "ios", "desktop"];
 const MOST: u64 = 30;
 /// States of a release that is not over yet.
@@ -125,6 +125,8 @@ pub struct App {
     /// Older versions are told that they must update.
     pub minimum: Option<String>,
     pub notice: String,
+    /// What Tech knows of the app in its store (`appstores.rs`).
+    pub store: Document,
 }
 
 impl App {
@@ -139,6 +141,7 @@ impl App {
             store_url: some("storeUrl"),
             minimum: some("minimumVersion"),
             notice: word("notice"),
+            store: d.get_document("store").cloned().unwrap_or_default(),
         }
     }
 
@@ -156,7 +159,7 @@ impl App {
             "minimumVersion": self.minimum, "notice": self.notice })
     }
 
-    fn thing(&self) -> String {
+    pub fn thing(&self) -> String {
         format!("app:{}", self.id)
     }
 
@@ -174,7 +177,9 @@ impl App {
         v["app"] = json!(self.name);
         v["platform"] = json!(self.platform);
         let title = format!("{} {what}", self.name);
-        monitors::publish(records, org, kind, &title, v, by).await
+        monitors::publish(records, org, kind, &title, v.clone(), by).await?;
+        crate::builds::about_app(records, org, kind, &title, &v, by).await;
+        Ok(())
     }
 }
 
@@ -221,7 +226,7 @@ impl AppInput {
     }
 }
 
-async fn app(records: &Records, org: &str, id: &str) -> ApiResult<App> {
+pub async fn app(records: &Records, org: &str, id: &str) -> ApiResult<App> {
     let which = doc! { "_id": id, "orgId": org };
     let d = table(records, APPS).find_one(which).await?;
     let d = d.ok_or_else(|| ApiError::not_found("This app is gone."))?;
@@ -306,7 +311,10 @@ pub async fn save_app(
 /// Takes an app off the list with its builds, releases and devices.
 pub async fn remove_app(records: &Records, org: &str, id: &str, by: &str) -> ApiResult<()> {
     let gone = app(records, org, id).await?;
-    for name in [BUILDS, RELEASES, installs::INSTALLS] {
+    for name in [BUILDS, RELEASES, installs::INSTALLS]
+        .into_iter()
+        .chain(crate::appstores::TABLES)
+    {
         let of = doc! { "orgId": org, "app": id };
         table(records, name).delete_many(of).await?;
     }

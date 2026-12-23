@@ -80,6 +80,7 @@
         { "key": "manager", "label": "Manager", "type": "email" },
         { "key": "joinedOn", "label": "Joined on", "type": "date" },
         { "key": "roles", "label": "Custom roles", "type": "tags", "help": "Keys of the roles they hold, set on their page." },
+        { "key": "placeScope", "label": "Limited to places", "type": "tags", "help": "The ids of the locations an admin is limited to. An owner sets it on the person's page." },
         { "key": "status", "label": "Status", "type": "select", "required": true, "defaultValue": "active", "list": true, "filter": true, "options": [{ "value": "active", "label": "Active" }, { "value": "suspended", "label": "Suspended" }, { "value": "left", "label": "Left" }] },
         { "key": "heldRole", "label": "Access role", "type": "text", "help": "The role they have, or had before they were suspended or left." },
         { "key": "heldPortals", "label": "Portals", "type": "tags", "help": "The portals they open, or opened before." }
@@ -118,7 +119,7 @@
       "defaultSort": { "field": "createdAt", "dir": "desc" },
       "fields": [
         { "key": "email", "label": "Person", "type": "email", "required": true, "list": true, "search": true },
-        { "key": "action", "label": "Change", "type": "select", "required": true, "list": true, "filter": true, "options": [{ "value": "profile", "label": "Details" }, { "value": "roles", "label": "Custom roles" }, { "value": "invite", "label": "Invite" }, { "value": "access", "label": "Access" }, { "value": "remove", "label": "Remove" }, { "value": "suspend", "label": "Suspend" }, { "value": "restore", "label": "Restore" }] },
+        { "key": "action", "label": "Change", "type": "select", "required": true, "list": true, "filter": true, "options": [{ "value": "profile", "label": "Details" }, { "value": "roles", "label": "Custom roles" }, { "value": "places", "label": "Places" }, { "value": "invite", "label": "Invite" }, { "value": "access", "label": "Access" }, { "value": "remove", "label": "Remove" }, { "value": "suspend", "label": "Suspend" }, { "value": "restore", "label": "Restore" }] },
         { "key": "step", "label": "Step", "type": "select", "required": true, "list": true, "filter": true, "options": [{ "value": "saved", "label": "Saved" }, { "value": "asked", "label": "Asked" }, { "value": "done", "label": "Done" }, { "value": "refused", "label": "Refused" }, { "value": "cancelled", "label": "Cancelled" }] },
         { "key": "changes", "label": "Changes", "type": "longtext", "list": true, "help": "The old and new values, as the Member history page shows them." },
         { "key": "reason", "label": "Reason", "type": "longtext", "list": true, "search": true },
@@ -553,6 +554,8 @@
     { "id": "member-history", "label": "Member history", "kind": "custom", "module": "member-history", "group": "People" },
     { "id": "users-dashboard", "label": "Members dashboard", "kind": "custom", "group": "People" },
     { "id": "live", "label": "Live board", "kind": "custom", "group": "People" },
+    { "id": "team-chat", "label": "Team chat", "kind": "custom", "group": "People" },
+    { "id": "team-calls", "label": "Team calls", "kind": "custom", "group": "People" },
     { "id": "roles", "label": "Roles and permissions", "kind": "custom", "module": "roles", "group": "People" },
     { "id": "role-history", "label": "Role history", "kind": "custom", "module": "role-history", "group": "People" },
     { "id": "approvals", "label": "Approvals", "kind": "custom", "module": "approvals", "group": "People" },
@@ -575,5 +578,34 @@
     { "id": "app-settings", "label": "App settings", "kind": "custom", "module": "app-settings", "group": "Settings" },
     { "id": "upload-settings", "label": "Upload settings", "kind": "custom", "module": "upload-settings", "group": "Settings" },
     { "id": "lists", "label": "Lists", "kind": "lists", "group": "Settings" }
+  ],
+  "tours": [
+    {
+      "id": "people-and-access",
+      "title": "People and access",
+      "steps": [
+        { "section": "members", "target": "page", "title": "Everyone in one list", "text": "See each person with their role, the portals they open and what is missing about them. Open one to change their access or details." },
+        { "section": "access-changes", "target": "page", "title": "Changes that wait", "text": "An invite, a suspension or a new role waits here until the change is made. Take back one you asked for by mistake." },
+        { "section": "roles", "target": "page", "title": "Roles and permissions", "text": "Give each role a level for each portal: none, view, edit or manage. People with the role get that level." },
+        { "section": "approvals", "target": "page", "title": "Approvals", "text": "Requests from every portal arrive here. Approve, or deny with a reason." }
+      ]
+    },
+    {
+      "id": "grow-the-organization",
+      "title": "Places, plans and the waitlist",
+      "steps": [
+        { "section": "locations", "target": "page", "title": "Your places", "text": "Add each office, store or warehouse. A place that is only planned can take a waitlist." },
+        { "section": "waitlist", "target": "page", "title": "Launch waitlist", "text": "See who waits for a place to open and send them one email when it does." },
+        { "section": "plans", "target": "page", "title": "Membership plans", "text": "The plans your website shows in its price table." },
+        { "section": "subscribers", "target": "page", "title": "Who wants to hear", "text": "People who asked to hear about a plan. Tell them when it opens." }
+      ]
+    },
+    {
+      "id": "identity-checks",
+      "title": "Identity documents",
+      "steps": [
+        { "section": "identity", "target": "page", "title": "Ask, review, decide", "text": "Ask people for a document, compare what they send, then approve it, reject it with a reason or ask again. Every look is logged." }
+      ]
+    }
   ]
 }

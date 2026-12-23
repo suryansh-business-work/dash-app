@@ -6,7 +6,7 @@ use crate::agent_work::{self, Draft};
 use crate::common::{RUNS, conflict, fields, live, manager, save, viewer};
 use crate::runs::{self, Start, Work};
 use crate::store::{self, Kept, Row};
-use crate::util::{HOUR_MS, day_key, day_start, instant, now_ms, parse_instant};
+use crate::util::{HOUR_MS, day_key, day_start, instant, now_ms, parse_instant, text};
 use crate::{api_planner, asks, jobs, planner};
 use axum::extract::{Path, Query, State};
 use axum::http::HeaderMap;
@@ -220,6 +220,39 @@ pub async fn list(records: &Records, org: &str) -> ApiResult<Value> {
     Ok(json!({ "items": items }))
 }
 
+/// One lock for each agent, so two starts at the same moment cannot both pass the check for a run that is going. It
+/// ends when the run does, or after `HELD` if the server stopped on the way.
+const LOCKS: &str = "_agent_locks";
+const HELD: i64 = 15 * 60 * 1000;
+
+async fn lock(records: &Records, org: &str, id: &str) -> ApiResult<()> {
+    let free = doc! { "_id": format!("{org}:{id}"), "until": { "$lt": now_ms() } };
+    let taken = records
+        .db
+        .collection::<Document>(LOCKS)
+        .find_one_and_update(free, doc! { "$set": { "until": now_ms() + HELD } })
+        .upsert(true)
+        .await;
+    match taken {
+        Ok(_) => Ok(()),
+        // The lock exists and has not run out: the filter missed and the insert met the same id.
+        Err(e) if e.to_string().contains("E11000") => {
+            Err(conflict("This agent is at work already."))
+        }
+        Err(e) => Err(e.into()),
+    }
+}
+
+pub async fn unlock(records: &Records, org: &str, id: &str) {
+    let key = doc! { "_id": format!("{org}:{id}") };
+    let open = doc! { "$set": { "until": 0_i64 } };
+    let _ = records
+        .db
+        .collection::<Document>(LOCKS)
+        .update_one(key, open)
+        .await;
+}
+
 /// Starts a run and answers with its id; the work goes on by itself.
 pub async fn start(
     records: &Records,
@@ -230,11 +263,9 @@ pub async fn start(
     retry_of: &str,
 ) -> ApiResult<String> {
     let a = store::get::<Agent>(records, org, id).await?;
+    lock(records, org, id).await?;
     let busy = doc! { "orgId": org, "agent": id, "status": "running" };
     let all = records.db.collection::<Document>(RUNS);
-    if all.find_one(busy).await?.is_some() {
-        return Err(conflict("This agent is at work already."));
-    }
     let opened = Start {
         workflow: WORKFLOW,
         name: &a.data.name,
@@ -243,7 +274,18 @@ pub async fn start(
         agent: id,
         retry_of,
     };
-    let run = runs::open(records, org, &opened).await?;
+    let run = match all.find_one(busy).await {
+        Ok(None) => runs::open(records, org, &opened).await,
+        Ok(Some(_)) => Err(conflict("This agent is at work already.")),
+        Err(e) => Err(e.into()),
+    };
+    let run = match run {
+        Ok(run) => run,
+        Err(e) => {
+            unlock(records, org, id).await;
+            return Err(e);
+        }
+    };
     let (records, org, by) = (records.clone(), org.to_owned(), by.to_owned());
     tokio::spawn(async move {
         let here = Arc::new(Work::of_agent(&a.id));
@@ -251,6 +293,7 @@ pub async fn start(
         if let Err(e) = runs::within(here.clone(), job).await {
             tracing::warn!(org = %org, error = %e.message, "an agent stopped");
         }
+        unlock(&records, &org, &a.id).await;
     });
     Ok(run.to_hex())
 }
@@ -313,8 +356,22 @@ async fn edit(records: &Records, org: &str, id: &str, c: Change, by: &str) -> Ap
     if !bad.is_empty() {
         return Err(fields(&bad));
     }
-    let row = store::put(records, &row).await?;
+    let mut row = store::put(records, &row).await?;
     let ask = live(records, org, "approvals", &row.data.approval).await?;
+    if text(&ask.values, "status").as_deref() == Some("changes-requested") {
+        // Changed after somebody asked for changes: it goes back to the queue for a new decision.
+        let agent = store::get::<Agent>(records, org, &row.data.agent).await?;
+        let again = asks::Ask {
+            kind: agent_work::DRAFT,
+            title: format!("{}: {}", agent.data.name, row.data.title),
+            reviewer: &agent.data.reviewer,
+            details: row.data.details(),
+            about: vec![("work", row.id.clone())],
+        };
+        row.data.approval = asks::open(records, org, again, by).await?.id;
+        row.data.note.clear();
+        return Ok(store::put(records, &row).await?.json());
+    }
     let set = Map::from_iter([("details".to_owned(), json!(row.data.details()))]);
     save(records, org, "approvals", &ask, set, by).await?;
     Ok(row.json())

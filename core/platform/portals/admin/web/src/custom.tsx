@@ -6,6 +6,8 @@ import { BadgeAwards } from './BadgeAwards.tsx';
 import { Badges } from './Badges.tsx';
 import { Branding } from './Branding.tsx';
 import { Categories } from './Categories.tsx';
+import { TeamCalls } from './chat/TeamCalls.tsx';
+import { TeamChat } from './chat/TeamChat.tsx';
 import { EmailValidations } from './EmailValidations.tsx';
 import { Departments, Locations, Partners, Policies, Subscribers } from './Lists.tsx';
 import { Identity } from './identity/Identity.tsx';
@@ -27,6 +29,8 @@ export const custom: CustomSections = {
   'member-history': MemberHistory,
   'users-dashboard': UsersDashboard,
   live: LiveBoard,
+  'team-chat': TeamChat,
+  'team-calls': TeamCalls,
   roles: Roles,
   'role-history': RoleHistory,
   approvals: Approvals,

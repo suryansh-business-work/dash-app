@@ -1,6 +1,6 @@
 /**
  * DNS records: what is written down, next to what the internet answers today. The records a domain has that nobody
- * wrote down are found and added from here; the records at the provider are changed there.
+ * wrote down are found and added from here; the records at the provider are changed from here too (`DnsManage`).
  */
 import { Card, formatDateTime, notifyWarning, SectionHeader, useApi, usePortal } from '@dashapp/platform-ui';
 import Alert from '@mui/material/Alert';
@@ -13,6 +13,7 @@ import Typography from '@mui/material/Typography';
 import { useState } from 'react';
 import { addDns, checkDns, dnsLivePath, findDns, modulePage, str, type DnsFound, type DnsLive, type DnsSeen, type Page } from './api.ts';
 import { EmbeddedModule, Loaded, Rows, Stats, Status, useAct } from './common.tsx';
+import { DnsManage } from './DnsManage.tsx';
 
 const LIVE = ['dns-records', 'domains'];
 const isWrong = (i: DnsSeen) => ['differs', 'missing', 'unknown'].includes(i.state);
@@ -21,8 +22,9 @@ export function DnsRecords({ title }: Readonly<{ title: string }>) {
   const { org } = usePortal();
   return (
     <Stack spacing={2}>
-      <SectionHeader title={title} description="Every record is looked up once a day, so a change nobody wrote down shows here. Change a record at your DNS provider first, then here." />
+      <SectionHeader title={title} description="Every record is looked up once a day, so a change nobody wrote down shows here. Records can be changed at your DNS provider from here, once its connection is set up in Integrations." />
       <Loaded<DnsLive> path={dnsLivePath(org.slug)} live={LIVE}>{(d, reload) => <Seen live={d} reload={reload} />}</Loaded>
+      <DnsManage />
       <FindRecords />
       <EmbeddedModule module="dns-records" title="All records" />
     </Stack>

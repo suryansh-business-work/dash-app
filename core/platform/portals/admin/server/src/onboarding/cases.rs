@@ -21,6 +21,8 @@ const PAGE: i64 = 25;
 pub const DECIDED: [&str; 3] = ["approved", "declined", "withdrawn"];
 /// What waits for the team.
 pub const TO_DO: [&str; 2] = ["open", "in-review"];
+/// An application was sent.
+pub const SUBMITTED: &str = "admin.partner-applications.created";
 const DAY: i64 = 24 * 60 * 60 * 1000;
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
@@ -175,12 +177,31 @@ pub async fn hear(records: &Records, ev: &Envelope) -> ApiResult<()> {
         }
         merge(&mut case, values, at);
         if keep(records, &mut case).await? {
+            // The first time an application is heard of, the portals that follow the queue hear of it too.
+            if case.version == 1 && case.kind == "application" {
+                super::say(records, vec![submitted(&case)]).await?;
+            }
             return Ok(());
         }
     }
     Err(ApiError::bad_request("This request kept changing."))
 }
 
+/// An application was sent: for a portal that tells the team (Support's alert rules).
+fn submitted(case: &Case) -> Envelope {
+    let name = case.sent("company");
+    let name = if name.is_empty() {
+        case.sent("name")
+    } else {
+        name
+    };
+    let values = json!({
+        "application": case.sent("number"), "name": name, "contactName": case.sent("name"), "email": case.email,
+        "phone": case.sent("phone"), "kind": case.sent("about"), "submittedAt": stamp(case.created_at),
+    });
+    let data = json!({ "id": case.id, "title": name, "values": values });
+    Envelope::new(SUBMITTED, "admin", &case.org_id, "partners@admin", 0, data)
+}
 /// Takes over what the person did.
 fn merge(case: &mut Case, values: &Map<String, Value>, at: DateTime) {
     let first = case.version == 0;

@@ -1,4 +1,4 @@
-//! Versions of the desktop app. The platform team keeps the record (where the files are, what is new, the oldest version
+//! Versions of the desktop and phone apps. The platform team keeps the record (where the files are, what is new, the oldest version
 //! that may still record); every organization's people read it on the downloads page, and the app asks it for updates.
 
 use crate::refusal::{Answer, invalid};
@@ -12,7 +12,8 @@ use portal_engine::values::FieldErrors;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
-pub const PLATFORMS: [&str; 3] = ["win32", "darwin", "linux"];
+/// The systems the app runs on: the desktop app and the phone app (Android and iOS) speak the same device API.
+pub const PLATFORMS: [&str; 5] = ["win32", "darwin", "linux", "android", "ios"];
 const ARCHS: [&str; 3] = ["x64", "arm64", "universal"];
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
@@ -274,7 +275,10 @@ pub async fn update(
     version: &str,
 ) -> Answer<Value> {
     if !PLATFORMS.contains(&platform) {
-        return Err(invalid("platform", "Use win32, darwin or linux."));
+        return Err(invalid(
+            "platform",
+            "Use win32, darwin, linux, android or ios.",
+        ));
     }
     let found = newest(records, platform, arch).await?;
     let minimum = minimum(records, platform).await?;
@@ -327,6 +331,16 @@ mod tests {
             ..ReleaseInput::default()
         };
         assert!(good.problems().is_empty());
+        for phone in ["android", "ios"] {
+            let mut f = good.files[0].clone();
+            f.platform = phone.into();
+            f.arch = "universal".into();
+            let p = ReleaseInput {
+                files: vec![f],
+                ..good.clone()
+            };
+            assert!(p.problems().is_empty(), "{phone}");
+        }
         let odd = File {
             platform: "beos".into(),
             arch: "mips".into(),

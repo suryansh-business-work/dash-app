@@ -2,7 +2,8 @@
  * The call window: one for the whole CRM (it stays open while moving between pages, and a live call or a call being
  * set up comes back after a reload). Setup picks the connection, the number to call and your phone; the live view shows the status
  * (pushed over the org stream, polled as a fallback), the clock, End call and Call again. Closing during a live call
- * asks first. While the call is live its transcript lines show as they come, with a search box.
+ * asks first. While the call is live its transcript lines show as they come, with a search box. A call ringing the
+ * organization's number opens the incoming-call window wherever you are.
  */
 import {
   errorMessage, FloatingWindow, Form, FormAutocomplete, FormSelect, FormSubmit, FormText, Loading, notifyError, Problem, StatusChip, useApi, useConfirm, useOrgStream, usePolling,
@@ -19,6 +20,7 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useState, t
 import { callSchema } from '../../schemas.ts';
 import { activeCall, CALL_STATUS_LABEL, callsPath, callStatus, clock, controlCall, startCall, type CallSetup, type CommLog, type Segment } from './api.ts';
 import { STATUS_TONE } from './CommsTab.tsx';
+import { IncomingCalls } from './PhoneCalls.tsx';
 
 export type CallTarget = { leadId: string; leadName: string; to: string; contactName?: string; numbers: string[] };
 
@@ -200,6 +202,7 @@ export function CallProvider({ children }: Readonly<{ children: ReactNode }>) {
   return (
     <CallContext.Provider value={api}>
       {children}
+      <IncomingCalls />
       {target && (
         <FloatingWindow title={`Call · ${target.leadName}`} icon={<CallOutlined fontSize="small" />} onClose={() => void close()} width={400} height={560}>
           {log

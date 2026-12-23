@@ -674,22 +674,94 @@ async fn notify(c: &Ctx<'_>) -> Did {
             return Did::Failed { why, again };
         }
     }
-    let mail = |to: &String| Message {
-        channel: "email".into(),
-        to: to.clone(),
+    let (email, slack, app) = (c.input["email"] != json!(false), c.is("slack"), c.is("app"));
+    let channel = c.text("slackChannel");
+    if !email && !slack && !app {
+        return failed("Choose where to tell them: email, Slack or the app.");
+    }
+    if slack && channel.is_empty() {
+        return failed("Name the Slack channel.");
+    }
+    let said = |channel: &str, to: &str| Message {
+        channel: channel.into(),
+        to: to.into(),
         subject: c.text("subject"),
         body: c.text("message"),
         template: String::new(),
     };
     if !c.run.test {
-        for person in &to {
-            let source = format!("workflows.steps:{}-{}:{person}", c.step.id, c.step.attempt);
-            if let Err(e) = queue(c.records, c.run, &source, &mail(person)).await {
+        let step = format!("workflows.steps:{}-{}", c.step.id, c.step.attempt);
+        let mut written = Vec::new();
+        if email {
+            written.extend(to.iter().map(|p| (format!("{step}:{p}"), said("email", p))));
+        }
+        if slack {
+            written.push((format!("{step}:slack"), said("slack", &channel)));
+        }
+        for (source, m) in &written {
+            if let Err(e) = queue(c.records, c.run, source, m).await {
                 return try_again(e.message);
             }
         }
+        if app {
+            for person in &to {
+                let source = format!("{step}:app:{person}");
+                if let Err(e) =
+                    app_notice(c.records, c.run, &source, person, &said("app", person)).await
+                {
+                    return try_again(e.message);
+                }
+            }
+        }
     }
-    next(json!({ "to": to, "test": c.run.test }))
+    let ways: Vec<&str> = [(email, "email"), (slack, "slack"), (app, "app")]
+        .into_iter()
+        .filter_map(|(on, way)| on.then_some(way))
+        .collect();
+    next(json!({ "to": to, "test": c.run.test, "ways": ways }))
+}
+
+/// Writes one notice for the Employee portal, which shows it in the colleague's notices. The same step asked twice
+/// writes one.
+async fn app_notice(
+    records: &Records,
+    run: &Run,
+    source: &str,
+    person: &str,
+    m: &Message,
+) -> ApiResult<()> {
+    let org = &run.org_id;
+    if records
+        .find_by_source(org, "notices", source)
+        .await?
+        .is_some()
+    {
+        return Ok(());
+    }
+    let title = short(&m.subject, 300);
+    let mut values = Map::new();
+    for (key, value) in [
+        ("recipient", person),
+        ("title", title.as_str()),
+        ("text", m.body.as_str()),
+        ("workflow", run.name.as_str()),
+        ("run", run.id.as_str()),
+        ("person", run.person.as_str()),
+    ] {
+        if !value.is_empty() {
+            values.insert(key.into(), json!(value));
+        }
+    }
+    records
+        .create(
+            org,
+            "notices",
+            &values,
+            Some(source.to_owned()),
+            &actor(run),
+        )
+        .await?;
+    Ok(())
 }
 
 /// Why a message cannot go to its address.
@@ -731,12 +803,17 @@ async fn send_message(c: &Ctx<'_>) -> Did {
     }
 }
 
-/// A change of a record in another portal; without `record` a new one.
+/// What a step asks of a record in another portal: `create`, `update`, `delete`, `restore`, or (for an agent that
+/// looks things up) `get` and `find`.
 #[derive(Debug, Clone)]
 pub struct Change {
     pub portal: String,
     pub module: String,
+    pub action: String,
+    /// The record an update, delete, restore or get is about.
     pub record: Option<String>,
+    /// A `find`: words to search for. The `values` are fields it must have.
+    pub search: String,
     pub values: Map<String, Value>,
 }
 
@@ -747,9 +824,12 @@ impl Change {
 
     /// What a person is asked to allow.
     pub fn question(&self) -> String {
-        match &self.record {
-            None => format!("Create a record in {}?", self.target()),
-            Some(id) => format!("Change {} {id}?", self.target()),
+        let id = self.record.as_deref().unwrap_or_default();
+        match self.action.as_str() {
+            "create" => format!("Create a record in {}?", self.target()),
+            "delete" => format!("Delete {} {id}?", self.target()),
+            "restore" => format!("Bring back {} {id}?", self.target()),
+            _ => format!("Change {} {id}?", self.target()),
         }
     }
 
@@ -775,11 +855,6 @@ pub fn allow_or_refuse() -> Vec<Answer> {
 /// Asks the portal for the change and waits for its answer. `id` names the change: the same one is done once.
 /// `event` names this try of it.
 pub fn send_change(c: &Ctx<'_>, change: &Change, title: &str, id: &str, event: &str) -> Did {
-    let action = if change.record.is_some() {
-        "update"
-    } else {
-        "create"
-    };
     let mut ev = Envelope::new(
         "workflows.record-actions.created",
         "workflows",
@@ -787,8 +862,8 @@ pub fn send_change(c: &Ctx<'_>, change: &Change, title: &str, id: &str, event: &
         &c.run.person,
         c.actor().hops,
         json!({ "id": id, "title": short(title, 200), "changed": [], "source": null, "values": {
-            "status": "queued", "portal": change.portal, "module": change.module, "action": action,
-            "record": change.record, "values": change.values, "person": c.run.person,
+            "status": "queued", "portal": change.portal, "module": change.module, "action": change.action,
+            "record": change.record, "search": change.search, "values": change.values, "person": c.run.person,
             "platformAdmin": c.run.platform_admin, "run": c.run.id } }),
     );
     event.clone_into(&mut ev.id);
@@ -803,12 +878,12 @@ pub fn send_change(c: &Ctx<'_>, change: &Change, title: &str, id: &str, event: &
 async fn change_record(c: &Ctx<'_>) -> Made {
     let (portal, module) = (c.text("portal"), c.text("module"));
     let record = c.text("record");
-    let update = c.text("action") == "update";
+    let action = c.text("action");
     if closed(&c.settings.blocked, &portal, &module) {
         let why = format!("Settings do not let workflows change {portal}.{module}.");
         return failed(why).into();
     }
-    if update && record.is_empty() {
+    if action != "create" && record.is_empty() {
         return failed("The record's id is empty.").into();
     }
     let values = c.input["values"]
@@ -820,11 +895,13 @@ async fn change_record(c: &Ctx<'_>) -> Made {
     let change = Change {
         portal,
         module,
-        record: update.then_some(record),
+        record: (action != "create").then_some(record),
+        action,
+        search: String::new(),
         values,
     };
     if c.run.test {
-        let output = json!({ "test": true, "record": change.record, "after": change.values });
+        let output = json!({ "test": true, "record": change.record, "action": change.action, "after": change.values });
         return next(output).into();
     }
     if c.settings.ask_first.contains(&change.portal) && !c.step.allowed && !trust::trusted(c).await

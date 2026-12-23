@@ -17,7 +17,8 @@ async fn counts_who_is_here_now() {
     let (own, adm, mem) = ("owner@acme.com", "admin@acme.com", "member@acme.com");
     w.h.send(here("crm", ORG, &[own, adm, "root@dashapp.cloud"], 0))
         .await;
-    w.h.send(here("crm", ORG, &[own], 1)).await;
+    // At this moment too: a minute ago may be another half hour, and so another hour.
+    w.h.send(here("crm", ORG, &[own], 0)).await;
     w.h.send(here("hr", ORG, &[own], 0)).await;
     // An hour and a half ago is another hour, and nobody who is here now.
     w.h.send(here("hr", ORG, &[mem], 90)).await;

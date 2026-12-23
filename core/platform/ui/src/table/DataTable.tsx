@@ -1,13 +1,11 @@
 import FilterList from '@mui/icons-material/FilterList';
 import Refresh from '@mui/icons-material/Refresh';
-import Search from '@mui/icons-material/Search';
 import Alert from '@mui/material/Alert';
 import Box from '@mui/material/Box';
 import Button from '@mui/material/Button';
 import Checkbox from '@mui/material/Checkbox';
 import Chip from '@mui/material/Chip';
 import IconButton from '@mui/material/IconButton';
-import InputAdornment from '@mui/material/InputAdornment';
 import LinearProgress from '@mui/material/LinearProgress';
 import Link from '@mui/material/Link';
 import Stack from '@mui/material/Stack';
@@ -18,13 +16,12 @@ import TableHead from '@mui/material/TableHead';
 import TablePagination from '@mui/material/TablePagination';
 import TableRow from '@mui/material/TableRow';
 import TableSortLabel from '@mui/material/TableSortLabel';
-import TextField from '@mui/material/TextField';
 import Tooltip from '@mui/material/Tooltip';
 import Typography from '@mui/material/Typography';
 import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent, type MouseEvent, type MutableRefObject, type ReactNode } from 'react';
 import { msg, t } from '../i18n/texts.ts';
 import { errorMessage } from '../api.ts';
-import { asError } from '../engine/org.ts';
+import { asError, useOrgSlug } from '../engine/org.ts';
 import { useTableViews } from '../engine/views.ts';
 import { useConfirmOrNative } from '../feedback/confirm.tsx';
 import { notify } from '../feedback/notify.tsx';
@@ -35,11 +32,13 @@ import type { Sort } from '../types.ts';
 import { ColumnFilterPopover } from './ColumnFilterPopover.tsx';
 import {
   columnType, describeFilter, displayText, downloadBlob, exportFileName, fetchAllRows, isExportableColumn, isFilterableColumn,
-  isSortableColumn, isViewState, queryRows, TABLE_PAGE_SIZES, toCsv, toXlsx,
+  isSortableColumn, isViewState, printHtml, queryRows, TABLE_PAGE_SIZES, toCsv, toPrintHtml, toXlsx,
   type BulkAction, type ColumnFilter, type DataColumn, type FetchRows, type SavedView, type TablePage,
   type TableQuery, type TableSelection, type ViewState,
 } from './model.ts';
+import { mergeFilters, readSentence, searchSettingsOf, type TableSearchSettings } from './search.ts';
 import { ColumnsMenu, ExportMenu, SelectRowsDialog, ViewsMenu, type ExportFormat, type ExportScope } from './TableMenus.tsx';
+import { TableSearch } from './TableSearch.tsx';
 
 export type RowTone = 'bad' | 'warn' | 'good' | 'info';
 const ROW_TONE: Record<RowTone, string> = {
@@ -77,6 +76,8 @@ export type DataTableProps<T> = Readonly<{
   defaultPageSize?: number;
   searchable?: boolean;
   searchPlaceholder?: string;
+  /** Offer the AI search, which turns a sentence into the table's filters (default on inside an organization). */
+  aiSearch?: boolean;
   /** Filters from controls outside the table (tabs, a type select): not shown as chips, part of every query. */
   externalFilters?: readonly ColumnFilter[];
   /** The column filters it opens with; they win over the person's default view. */
@@ -87,15 +88,17 @@ export type DataTableProps<T> = Readonly<{
   onQueryChange?: (query: TableQuery, total: number) => void;
   /** Named views saved per person through the engine (default on). */
   savedViews?: boolean;
-  /** Export formats offered (default CSV and Excel); `[]` hides Export. */
+  /** Export formats offered (default CSV and Excel; `'pdf'` opens the Print dialog); `[]` hides Export. */
   exportFormats?: readonly ExportFormat[];
   /** File name base of exports (default the aria label). */
   exportName?: string;
+  /** Lines printed above the table of a PDF export, such as the totals of what is listed. */
+  exportNotes?: readonly string[];
   /** Most rows an "all matching" export reads (default 10 000). */
   maxExportRows?: number;
 }>;
 
-type LocalPrefs = { hidden?: string[]; pageSize?: number; compact?: boolean };
+type LocalPrefs = { hidden?: string[]; pageSize?: number; compact?: boolean; search?: TableSearchSettings };
 const LOCAL = 'dashapp.table.';
 function readLocal(tableId: string): LocalPrefs {
   try {
@@ -125,8 +128,8 @@ export function DataTable<T>(props: DataTableProps<T>) {
   const {
     tableId, ariaLabel, columns, rows, fetchRows, getRowId, rowLabel, onRowClick, rowTone, toolbarActions, bulkActions = [],
     onSelectionChange, emptyText = t('Nothing to show.'), defaultSort, defaultPageSize = 25, searchable = true,
-    searchPlaceholder = t('Search'), externalFilters, initialFilters = [], refetchRef, onQueryChange, savedViews = true,
-    exportFormats = ['csv', 'xlsx'], exportName, maxExportRows = 10_000,
+    searchPlaceholder = t('Search'), aiSearch = true, externalFilters, initialFilters = [], refetchRef, onQueryChange, savedViews = true,
+    exportFormats = ['csv', 'xlsx'], exportName, exportNotes, maxExportRows = 10_000,
   } = props;
   const selectable = props.selectable || bulkActions.length > 0;
   const confirm = useConfirmOrNative();
@@ -135,8 +138,17 @@ export function DataTable<T>(props: DataTableProps<T>) {
   columnsRef.current = columns;
 
   const defaultHidden = useMemo(() => columns.filter((c) => c.hidden).map((c) => c.field), [columns]);
+  const org = useOrgSlug();
+  const [searchSettings, setSearchSettings] = useState(() => searchSettingsOf(local.search));
+  const aiAvailable = aiSearch && org !== null;
+  const searching = aiAvailable ? searchSettings : { ...searchSettings, ai: false };
+  const instant = searching.mode === 'typing' && !searching.ai;
   const [search, setSearch] = useState('');
-  const debounced = useDebounced(search, 300);
+  const [applied, setApplied] = useState('');
+  const typed = useDebounced(search, searching.wait);
+  useEffect(() => { if (instant) setApplied(typed); }, [typed, instant]);
+  const [reading, setReading] = useState(false);
+  const [summary, setSummary] = useState<string | null>(null);
   const [filters, setFilters] = useState<ColumnFilter[]>([...initialFilters]);
   const [sort, setSort] = useState<Sort | null>(defaultSort ?? null);
   const [page, setPage] = useState(1);
@@ -145,17 +157,17 @@ export function DataTable<T>(props: DataTableProps<T>) {
   const [compact, setCompact] = useState(local.compact ?? false);
   const [filterFor, setFilterFor] = useState<{ column: DataColumn<T>; anchor: HTMLElement } | null>(null);
 
-  useEffect(() => writeLocal(tableId, { hidden: [...hidden], pageSize, compact }), [tableId, hidden, pageSize, compact]);
+  useEffect(() => writeLocal(tableId, { hidden: [...hidden], pageSize, compact, search: searchSettings }), [tableId, hidden, pageSize, compact, searchSettings]);
 
   // ---- The query and its rows ----
   const external = useMemo(() => [...(externalFilters ?? [])], [JSON.stringify(externalFilters ?? [])]);
-  const query = useMemo<TableQuery>(() => ({ search: debounced, page, pageSize, sort, filters: [...external, ...filters] }), [debounced, page, pageSize, sort, external, filters]);
-  const viewKey = JSON.stringify({ s: debounced, sort, f: query.filters });
+  const query = useMemo<TableQuery>(() => ({ search: applied, page, pageSize, sort, filters: [...external, ...filters] }), [applied, page, pageSize, sort, external, filters]);
+  const viewKey = JSON.stringify({ s: applied, sort, f: query.filters });
   const [tick, setTick] = useState(0);
   const reload = useCallback(() => setTick((t) => t + 1), []);
   if (refetchRef) refetchRef.current = reload;
 
-  useEffect(() => setPage(1), [debounced, JSON.stringify(external)]);
+  useEffect(() => setPage(1), [applied, JSON.stringify(external)]);
 
   const clientPage = useMemo<TablePage<T> | null>(() => (rows ? queryRows(rows, query, columnsRef.current) : null), [rows, query, tick]);
   const [serverPage, setServerPage] = useState<TablePage<T> | null>(null);
@@ -272,6 +284,7 @@ export function DataTable<T>(props: DataTableProps<T>) {
   const modified = active !== null && JSON.stringify({ ...active.state, hidden: [...active.state.hidden].sort() }) !== JSON.stringify(current);
   const applyState = (state: ViewState) => {
     setSearch(state.search);
+    setApplied(state.search);
     setSort(state.sort);
     setFilters(state.filters);
     setHidden(new Set(state.hidden));
@@ -316,11 +329,34 @@ export function DataTable<T>(props: DataTableProps<T>) {
       const cols = visible.filter(isExportableColumn);
       const base = exportName ?? ariaLabel;
       if (format === 'csv') downloadBlob(new Blob([toCsv(out, cols)], { type: 'text/csv;charset=utf-8' }), exportFileName(base, 'csv'));
+      else if (format === 'pdf') printHtml(toPrintHtml(out, cols, base, exportNotes));
       else downloadBlob(await toXlsx(out, cols, base), exportFileName(base, 'xlsx'));
     } catch (err) {
       notify(t('The export failed: {{message}}', { message: errorMessage(err) }), 'error');
     } finally {
       setExporting(false);
+    }
+  };
+
+  // ---- Search ----
+  // On Enter or the search button: the words as they are, or the AI's reading of the sentence.
+  const submitSearch = async () => {
+    const text = search.trim();
+    if (!searching.ai || text.length < 3) { setApplied(search); return; }
+    setReading(true);
+    try {
+      const read = await readSentence(org!, ariaLabel, text, columns);
+      if (read.filters.length === 0 && !read.search) throw new Error('nothing read');
+      setFilters((current) => mergeFilters(current, read.filters));
+      setSearch(read.search);
+      setApplied(read.search);
+      setSummary(read.summary || null);
+      setPage(1);
+    } catch {
+      setApplied(search);
+      notify(t('The AI search did not work, so the words were searched instead.'), 'warning');
+    } finally {
+      setReading(false);
     }
   };
 
@@ -354,12 +390,9 @@ export function DataTable<T>(props: DataTableProps<T>) {
       <Stack spacing={1} sx={{ p: 1.5, borderBottom: 1, borderColor: 'divider' }}>
         <Stack direction="row" sx={{ gap: 1, flexWrap: 'wrap', alignItems: 'center' }}>
           {searchable && (
-            <TextField
-              value={search}
-              onChange={(e) => { setSearch(e.target.value); }}
-              placeholder={searchPlaceholder}
-              slotProps={{ htmlInput: { 'aria-label': searchPlaceholder, type: 'search' }, input: { startAdornment: <InputAdornment position="start"><Search fontSize="small" /></InputAdornment> } }}
-              sx={{ flex: '8 1 220px', maxWidth: 360 }}
+            <TableSearch
+              value={search} placeholder={searchPlaceholder} settings={searching} aiAvailable={aiAvailable} busy={reading}
+              onChange={setSearch} onSubmit={() => void submitSearch()} onSettings={setSearchSettings}
             />
           )}
           <Box sx={{ flexGrow: 1 }} />
@@ -404,7 +437,8 @@ export function DataTable<T>(props: DataTableProps<T>) {
             {filters.map((f) => (
               <Chip key={f.field} label={describeFilter(f, columns)} onDelete={() => setFilter(f.field, null)} onClick={(e) => setFilterFor({ column: columns.find((c) => c.field === f.field)!, anchor: e.currentTarget })} />
             ))}
-            <Button size="small" color="inherit" onClick={() => { setFilters([]); setPage(1); }}>{t('Clear filters')}</Button>
+            <Button size="small" color="inherit" onClick={() => { setFilters([]); setSummary(null); setPage(1); }}>{t('Clear filters')}</Button>
+            {summary && <Typography variant="caption" color="text.secondary">{t('AI: {{summary}}', { summary })}</Typography>}
           </Stack>
         )}
         {selectable && selection && (
@@ -483,7 +517,7 @@ export function DataTable<T>(props: DataTableProps<T>) {
             {!error && data.rows.length === 0 && (
               <TableRow>
                 <TableCell colSpan={span}>
-                  <Typography variant="body2" color="text.secondary" sx={{ py: 3, textAlign: 'center' }}>{loading ? t('Loading…') : (filters.length || debounced ? t('No rows match the search and filters.') : emptyText)}</Typography>
+                  <Typography variant="body2" color="text.secondary" sx={{ py: 3, textAlign: 'center' }}>{loading ? t('Loading…') : (filters.length || applied ? t('No rows match the search and filters.') : emptyText)}</Typography>
                 </TableCell>
               </TableRow>
             )}

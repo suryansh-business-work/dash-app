@@ -296,6 +296,19 @@
       ]
     },
     {
+      "id": "partner-rates",
+      "name": "Partner commissions",
+      "singular": "Partner commission",
+      "description": "The commission each partner agreed with the organization, as the partner's record says it. A release asked for a partner with what was earned and no commission takes it from here; a partner with none is paid as asked.",
+      "titleField": "name", "writes": "extension",
+      "defaultSort": { "field": "name", "dir": "asc" },
+      "fields": [
+        { "key": "name", "label": "Partner", "type": "text", "required": true, "list": true, "search": true },
+        { "key": "email", "label": "Email", "type": "email", "list": true, "search": true, "help": "The partner's payee email: how a release finds its commission." },
+        { "key": "commissionPercent", "label": "Commission (%)", "type": "number", "list": true }
+      ]
+    },
+    {
       "id": "withdrawals",
       "name": "Withdrawals",
       "singular": "Withdrawal",
@@ -509,7 +522,8 @@
         { "key": "name", "label": "Name", "type": "text", "required": true, "list": true, "search": true },
         { "key": "event", "label": "When", "type": "select", "required": true, "list": true, "filter": true, "options": [{ "value": "withdrawal-requested", "label": "A withdrawal is requested" }, { "value": "withdrawal-failed", "label": "A withdrawal payout fails" }, { "value": "transfer-failed", "label": "A transfer fails" }, { "value": "payout-reversed", "label": "The bank reverses a payout" }, { "value": "release-submitted", "label": "A payment release is submitted" }, { "value": "payroll-approved", "label": "HR approves a payroll run" }, { "value": "payroll-payout-failed", "label": "A salary payout fails" }, { "value": "refund-stuck", "label": "A refund is stuck" }, { "value": "refund-refused", "label": "The gateway refuses a refund" }, { "value": "payment-claim", "label": "A customer claims a failed payment" }, { "value": "order-failed", "label": "A paid order fails" }, { "value": "cancellation-refund-due", "label": "A cancellation refund is due" }, { "value": "expense-claim", "label": "An employee submits an expense" }] },
         { "key": "channel", "label": "Channel", "type": "select", "required": true, "defaultValue": "email", "list": true, "filter": true, "options": [{ "value": "email", "label": "Email" }, { "value": "slack", "label": "Slack" }, { "value": "whatsapp", "label": "WhatsApp" }] },
-        { "key": "destination", "label": "Send to", "type": "text", "required": true, "list": true, "search": true, "help": "An email address, a Slack channel (#finance) or a WhatsApp number." },
+        { "key": "destination", "label": "Send to", "type": "text", "required": true, "list": true, "search": true, "help": "An email address, the id of a Slack channel (chosen from your workspace) or a WhatsApp number with its country code." },
+        { "key": "destinationName", "label": "Channel name", "type": "text", "help": "The name of the chosen Slack channel, for people to read." },
         { "key": "minAmount", "label": "Only from", "type": "currency", "currency": "INR", "help": "Skip events below this amount." },
         { "key": "enabled", "label": "On", "type": "boolean", "defaultValue": true, "list": true, "filter": true },
         { "key": "notes", "label": "Notes", "type": "longtext" }
@@ -571,6 +585,7 @@
     { "id": "trace", "label": "Find a payment", "kind": "custom", "module": "payments", "group": "Money in" },
     { "id": "reconcile", "label": "Reconcile", "kind": "custom", "module": "payments", "group": "Money in" },
     { "id": "payouts", "label": "Payment releases", "kind": "custom", "module": "payouts", "group": "Money out" },
+    { "id": "partner-rates", "label": "Partner commissions", "kind": "module", "module": "partner-rates", "group": "Money out" },
     { "id": "withdrawals", "label": "Withdrawals", "kind": "custom", "module": "withdrawals", "group": "Money out" },
     { "id": "payees", "label": "Payees and cycles", "kind": "custom", "module": "payouts", "group": "Money out" },
     { "id": "bank-checks", "label": "Bank account checks", "kind": "custom", "module": "withdrawals", "group": "Money out" },
@@ -593,6 +608,8 @@
     { "id": "lists", "label": "Lists", "kind": "lists", "group": "Settings" }
   ],
   "reactions": [
+    {"on":"admin.partners.created","action":"create","module":"partner-rates","set":{"name":"$title","email":"$values.email","commissionPercent":"$values.commissionPercent"}},
+    {"on":"admin.partners.updated","action":"create","module":"partner-rates","set":{"name":"$title","email":"$values.email","commissionPercent":"$values.commissionPercent"}},
     {"on":"communications.messages.updated","when":[{"field":"status","op":"in","value":["sent","failed"]}],"action":"update","module":"alert-messages","set":{"status":"$values.status","sentAt":"$values.sentAt","error":"$values.error"}},
     {"on":"communications.slack-messages.updated","when":[{"field":"status","op":"in","value":["sent","failed"]}],"action":"update","module":"alert-messages","set":{"status":"$values.status","sentAt":"$values.sentAt","error":"$values.error"}},
     {
@@ -649,6 +666,157 @@
         "net": "$values.net",
         "employer": "$values.employer",
         "approvedBy": "$values.approvedBy"
+      }
+    },
+    {
+      "on": "laundry.orders.created",
+      "when": [
+        {
+          "field": "status",
+          "op": "eq",
+          "value": "received"
+        },
+        {
+          "field": "payment",
+          "op": "ne",
+          "value": "package"
+        }
+      ],
+      "action": "create",
+      "module": "invoices",
+      "set": {
+        "customer": "$values.customerName",
+        "customerEmail": "$values.email",
+        "customerPhone": "$values.phone",
+        "amount": "$values.total",
+        "status": "draft",
+        "reference": "$title",
+        "notes": "Laundry order"
+      }
+    },
+    {
+      "on": "laundry.orders.updated",
+      "when": [
+        {
+          "field": "status",
+          "op": "changed"
+        },
+        {
+          "field": "status",
+          "op": "eq",
+          "value": "received"
+        },
+        {
+          "field": "payment",
+          "op": "ne",
+          "value": "package"
+        }
+      ],
+      "action": "create",
+      "module": "invoices",
+      "set": {
+        "customer": "$values.customerName",
+        "customerEmail": "$values.email",
+        "customerPhone": "$values.phone",
+        "amount": "$values.total",
+        "status": "draft",
+        "reference": "$title",
+        "notes": "Laundry order"
+      }
+    },
+    {
+      "on": "laundry.wages.updated",
+      "when": [
+        {
+          "field": "status",
+          "op": "changed"
+        },
+        {
+          "field": "status",
+          "op": "eq",
+          "value": "approved"
+        }
+      ],
+      "action": "create",
+      "module": "payouts",
+      "set": {
+        "payee": "$values.name",
+        "payeeEmail": "$values.person",
+        "kind": "contractor",
+        "description": "$title",
+        "periodStart": "$values.from",
+        "periodEnd": "$values.until",
+        "amountRequested": "$values.net",
+        "gross": "$values.amount",
+        "net": "$values.net",
+        "breakdown": "$values.breakdown",
+        "status": "pending"
+      }
+    },
+    {
+      "on": "pos.sales.created",
+      "when": [
+        {
+          "field": "status",
+          "op": "eq",
+          "value": "completed"
+        },
+        {
+          "field": "paymentType",
+          "op": "in",
+          "value": [
+            "cash",
+            "card",
+            "upi"
+          ]
+        }
+      ],
+      "action": "create",
+      "module": "payments",
+      "set": {
+        "reference": "$values.number",
+        "customer": "$values.customerName",
+        "method": "$values.paymentType",
+        "total": "$values.total",
+        "status": "success",
+        "paidAt": "$values.soldAt",
+        "notes": "Counter POS bill"
+      }
+    },
+    {
+      "on": "pos.sales.created",
+      "when": [
+        {
+          "field": "status",
+          "op": "eq",
+          "value": "completed"
+        },
+        {
+          "field": "paymentType",
+          "op": "ne",
+          "value": "cash"
+        },
+        {
+          "field": "paymentType",
+          "op": "ne",
+          "value": "card"
+        },
+        {
+          "field": "paymentType",
+          "op": "ne",
+          "value": "upi"
+        }
+      ],
+      "action": "create",
+      "module": "payments",
+      "set": {
+        "reference": "$values.number",
+        "customer": "$values.customerName",
+        "method": "other",
+        "total": "$values.total",
+        "status": "success",
+        "paidAt": "$values.soldAt",
+        "notes": "Counter POS bill"
       }
     }
   ]

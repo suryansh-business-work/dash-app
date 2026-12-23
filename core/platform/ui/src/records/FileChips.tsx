@@ -6,6 +6,7 @@ import Stack from '@mui/material/Stack';
 import { fileUrl } from '../api.ts';
 import { formatBytes } from '../format.ts';
 import type { FileValue } from '../types.ts';
+import { Gallery } from './Gallery.tsx';
 
 const stop = (event: { stopPropagation: () => void }) => event.stopPropagation();
 
@@ -22,8 +23,9 @@ export function FileThumb({ file, org, size = 24 }: Readonly<{ file: FileValue; 
 
 type Props = Readonly<{ files: readonly FileValue[]; org: string | null; onDelete?: (file: FileValue) => void }>;
 
-/** Files as chips with a thumbnail. Each opens (images, PDFs) or downloads the file; `onDelete` adds a remove button. */
+/** Files as chips with a thumbnail. Each opens (images, PDFs) or downloads the file; `onDelete` adds a remove button. Several photos also open in a gallery. */
 export function FileChips({ files, org, onDelete }: Props) {
+  const photos = files.filter(isImage);
   return (
     <Stack direction="row" sx={{ flexWrap: 'wrap', gap: 0.5, minWidth: 0 }}>
       {files.map((file) => {
@@ -39,6 +41,7 @@ export function FileChips({ files, org, onDelete }: Props) {
           />
         );
       })}
+      {org && !onDelete && photos.length > 1 && <Gallery photos={photos} org={org} />}
     </Stack>
   );
 }

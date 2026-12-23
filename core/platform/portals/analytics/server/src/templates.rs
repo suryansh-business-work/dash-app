@@ -553,6 +553,17 @@ const TEMPLATES: &[Template] = &[
                 "parts",
                 "ai.limit-alerts created about",
             ),
+            (
+                "Limits used up",
+                "line",
+                "ai.limit-alerts created about=used-up",
+            ),
+            (
+                "Limits used up, by who it counts",
+                "parts",
+                "ai.limit-alerts reached scope",
+            ),
+            ("Switched off", "number", "ai.limits reached blocked=yes"),
         ],
     },
     Template {
@@ -688,6 +699,16 @@ const TEMPLATES: &[Template] = &[
                 "number",
                 "employee.expense-claims average:amount",
             ),
+            (
+                "Claims without a bill",
+                "line",
+                "employee.expense-claims created bill=no",
+            ),
+            (
+                "Claims by bill attached",
+                "parts",
+                "employee.expense-claims created bill",
+            ),
         ],
     },
     Template {
@@ -723,6 +744,34 @@ const TEMPLATES: &[Template] = &[
                 "communications.otp-logs reached status",
             ),
             ("Requests blocked", "line", "logs.blocked-requests created"),
+        ],
+    },
+    Template {
+        key: "logs",
+        name: "Logs and errors",
+        description: "What the apps and servers write down: how many entries, how many are errors, where they come from, and the requests that were blocked.",
+        lines: &[
+            ("Log entries", "line", "logs.telemetry created"),
+            ("Errors", "line", "logs.telemetry created level=error"),
+            ("Warnings", "line", "logs.telemetry created level=warn"),
+            ("Entries by level", "parts", "logs.telemetry created level"),
+            ("By platform", "parts", "logs.telemetry created platform"),
+            (
+                "By environment",
+                "list",
+                "logs.telemetry created environment",
+            ),
+            ("Requests blocked", "line", "logs.blocked-requests created"),
+            (
+                "Blocked, by where",
+                "parts",
+                "logs.blocked-requests created surface",
+            ),
+            (
+                "Failed payments written down",
+                "number",
+                "logs.payment-logs reached status=failed",
+            ),
         ],
     },
     Template {
@@ -891,7 +940,7 @@ mod tests {
                 let module = find(&p["modules"], "id", &m.module).expect(&at);
                 for (key, kinds) in [
                     (&m.number, &["number", "currency"][..]),
-                    (&m.field, &["select", "boolean"][..]),
+                    (&m.field, &["select", "boolean", "file"][..]),
                 ] {
                     if key.is_empty() {
                         continue;
@@ -899,7 +948,9 @@ mod tests {
                     let f = find(&module["fields"], "key", key).expect(&at);
                     assert!(kinds.contains(&f["type"].as_str().unwrap()), "{at} {key}");
                     assert_ne!(f["private"], true, "{at} {key}");
-                    if key == &m.field && !m.value.is_empty() {
+                    if key == &m.field && !m.value.is_empty() && f["type"] != "select" {
+                        assert!(["yes", "no"].contains(&m.value.as_str()), "{at}");
+                    } else if key == &m.field && !m.value.is_empty() {
                         assert!(find(&f["options"], "value", &m.value).is_some(), "{at}");
                     }
                 }

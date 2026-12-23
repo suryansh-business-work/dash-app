@@ -207,3 +207,22 @@ export const decideSuggestion = (org: string, suggestion: string, body: { approv
   request<Suggestion>(`${suggestionsPath(org, '')}/${id(suggestion)}/decide`, { method: 'POST', body });
 export const withdrawSuggestion = (org: string, suggestion: string) => request<Suggestion>(`${suggestionsPath(org, '')}/${id(suggestion)}/withdraw`, { method: 'POST', body: {} });
 export const checkAudit = (org: string) => request<AuditCheck>(`${intelApi(org)}/audit/check`);
+
+export type OutsideKind = 'gmail' | 'slack' | 'github-issues' | 'github-readme' | 'mcp';
+export type OutsideStatus = 'idle' | 'waiting' | 'syncing' | 'done' | 'failed';
+export type OutsideRun = { at: number; count: number; error: string; seconds: number };
+export type OutsideSource = {
+  id: string; kind: OutsideKind; name: string; connection: string; target: string; arguments: string; everyHours: number; shared: 'admins' | 'everyone';
+  on: boolean; status: OutsideStatus; error: string; startedAt: number; doneAt: number; count: number; runs: OutsideRun[]; createdBy: string;
+};
+export type OutsideList = { sources: OutsideSource[]; kinds: Array<{ id: OutsideKind; label: string; hint: string }>; events: boolean };
+export type OutsideInput = Pick<OutsideSource, 'kind' | 'name' | 'connection' | 'target' | 'arguments' | 'everyHours' | 'shared'>;
+export type Channels = { channels: Array<{ id: string; name: string }>; team: string };
+
+export const outsidePath = (org: string) => `${intelApi(org)}/outside`;
+export const channelsPath = (org: string, connection: string) => withValues(`${outsidePath(org)}/channels`, { connection });
+export const saveOutside = (org: string, source: string | null, body: OutsideInput) =>
+  request<OutsideSource>(source ? `${outsidePath(org)}/${id(source)}` : outsidePath(org), { method: source ? 'PUT' : 'POST', body });
+export const deleteOutside = (org: string, source: string) => request<unknown>(`${outsidePath(org)}/${id(source)}`, { method: 'DELETE' });
+export const switchOutside = (org: string, source: string, on: boolean) => request<OutsideSource>(`${outsidePath(org)}/${id(source)}/switch`, { method: 'PUT', body: { on } });
+export const readOutside = (org: string, source: string) => request<OutsideSource>(`${outsidePath(org)}/${id(source)}/sync`, { method: 'POST', body: {} });

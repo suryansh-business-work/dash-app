@@ -153,6 +153,7 @@ pub async fn read(records: &Records, org: &str, who: &Caller, email: &str) -> Ap
     if email != who.email.to_lowercase() && !who.rank.manages() {
         return Err(missing());
     }
+    who.must_see(records, org, &email).await?;
     let members = tenancy::members(&records.db, org).await?;
     let here = members.iter().any(|m| m.email == email);
     if !here && people::profile_of(records, org, &email).await?.is_none() {
@@ -196,6 +197,7 @@ async fn may(records: &Records, org: &str, who: &Caller, email: &str) -> ApiResu
     who.must_manage()?;
     let email = email.trim().to_lowercase();
     let what = "change your own points";
+    who.must_change(records, org, &email).await?;
     tenancy::not_your_own(&records.db, org, &who.email, &email, what).await?;
     Ok(email)
 }

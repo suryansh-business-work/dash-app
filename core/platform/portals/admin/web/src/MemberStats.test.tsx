@@ -13,6 +13,7 @@ const stats = {
   previous: { joined: 1, left: 2, active: 3 },
   trend: { joined: [0, 2], left: [1, 0], active: [1, 3] },
   cities: [{ label: 'Pune', count: 2 }],
+  map: [{ label: 'Pune', count: 2, lat: 18.5, lon: 73.9 }, { label: 'Goa', count: 1, lat: null, lon: null }],
   targets: { members: 10, active: 75 },
 };
 const page = () => renderPage(<MemberTrends />, { session: owner });
@@ -36,6 +37,9 @@ describe('Who comes and goes', () => {
     expect(screen.getByText('75% of 75%: reached')).toBeInTheDocument();
     expect(screen.getByText(/^1 of 4 members have no/)).toBeInTheDocument();
     expect(screen.getByRole('progressbar', { name: 'Cities: Pune' })).toBeInTheDocument();
+    expect(screen.getByRole('img', { name: /dots on a map of the world/ })).toBeInTheDocument();
+    expect(screen.getByText('Pune: 2 members')).toBeInTheDocument();
+    expect(screen.getByText('Not on the map: Goa (1).')).toBeInTheDocument();
     expect(screen.getByRole('link', { name: 'App settings' })).toHaveAttribute('href', '/o/acme/app-settings');
     await userEvent.click(screen.getByRole('combobox', { name: 'Period' }));
     await userEvent.click(await screen.findByRole('option', { name: 'Last 90 days' }));
@@ -44,7 +48,7 @@ describe('Who comes and goes', () => {
   });
 
   it('says when there are no targets or cities, and when the figures fail', async () => {
-    const api = mockApi({ [PATH]: { ...stats, undated: 0, cities: [], targets: { members: null, active: null } } });
+    const api = mockApi({ [PATH]: { ...stats, undated: 0, cities: [], map: [], targets: { members: null, active: null } } });
     const { unmount } = page();
     expect(await screen.findByText(/^No targets yet/)).toBeInTheDocument();
     expect(screen.getByText('Nobody gave a city yet.')).toBeInTheDocument();

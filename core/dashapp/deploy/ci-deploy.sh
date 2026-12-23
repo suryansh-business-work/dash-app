@@ -61,7 +61,7 @@ printf 'IMAGE_TAG=%s\n' "$sha" > "$DIR/.env.new" && mv -f "$DIR/.env.new" "$DIR/
 echo "deploying $sha (previous: ${previous:-latest})"
 
 # The organization portals (core/platform/catalog/apps.json) answer /health on these ports.
-PLATFORM_PORTS="9101 9102 9103 9104 9116 9105 9106 9107 9108 9109 9110 9111 9112 9113 9114 9115 9117 9118 9119 9120 9121 9122 9123 9124 9125 9126 9127"
+PLATFORM_PORTS="9101 9102 9103 9104 9116 9105 9106 9107 9108 9109 9110 9111 9112 9113 9114 9115 9117 9118 9119 9120 9121 9122 9123 9124 9125 9126 9127 9128 9129 9130"
 platform_healthy() {
   for p in $PLATFORM_PORTS; do curl -fsS -m 5 -o /dev/null "http://127.0.0.1:$p/health" || return 1; done
 }
@@ -86,9 +86,9 @@ fi
 echo "deploy of $sha failed: restoring ${previous:-latest}" >&2
 printf 'IMAGE_TAG=%s\n' "${previous:-latest}" > "$DIR/.env"
 docker compose up -d portal-mongo api website portal >&2 || true
-# Portals that existed in the previous release go back to it; one that release did not have is removed.
+# Portals and workers that existed in the previous release go back to it; one that release did not have is removed.
 # portal-mongo is the portal's database, not an organization portal: it must never be removed here.
-for s in $(docker compose config --services | grep '^portal-' | grep -vx 'portal-mongo'); do
+for s in $(docker compose config --services | grep -E '^(portal|worker)-' | grep -vx 'portal-mongo'); do
   docker compose up -d --no-deps "$s" >/dev/null 2>&1 || docker compose rm -sf "$s" >/dev/null 2>&1 || true
 done
 exit 1

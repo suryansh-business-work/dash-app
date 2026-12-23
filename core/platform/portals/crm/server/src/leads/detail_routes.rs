@@ -24,6 +24,9 @@ pub fn router() -> Router<AppState> {
     Router::new()
         .route("/o/{org}/crm/leads/{id}/view", get(view))
         .route("/o/{org}/crm/leads/{id}/campaigns", get(campaigns))
+        .route("/o/{org}/crm/leads/{id}/visits", get(visits))
+        .route("/o/{org}/crm/leads/{id}/nearby", get(nearby))
+        .route("/o/{org}/crm/leads/{id}/nearby/{other}", put(shortlist))
         .route(
             "/o/{org}/crm/leads/{id}/notes",
             get(list_notes).post(add_note),
@@ -41,6 +44,7 @@ pub fn router() -> Router<AppState> {
             "/o/{org}/crm/comms/{log}/transcript",
             post(transcript).put(save_transcript),
         )
+        .route("/o/{org}/crm/comms/{log}/recording", put(set_recording))
         .route("/o/{org}/crm/comms/{log}/summary", post(summary))
         .route("/o/{org}/crm/calls", post(start_call))
         .route("/o/{org}/crm/calls/setup", get(call_setup))
@@ -75,6 +79,52 @@ async fn campaigns(
 ) -> Res {
     author(&state, &headers, &org).await?;
     Ok(Json(of_lead(&state.records, &org, &id, &q).await?))
+}
+
+async fn visits(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Path((org, id)): Path<(String, String)>,
+) -> Res {
+    author(&state, &headers, &org).await?;
+    Ok(Json(
+        crate::leads::visits::of_lead(&state.records, &org, &id).await?,
+    ))
+}
+
+async fn nearby(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Path((org, id)): Path<(String, String)>,
+    Query(ask): Query<crate::leads::nearby::Ask>,
+) -> Res {
+    author(&state, &headers, &org).await?;
+    Ok(Json(
+        crate::leads::nearby::around(&state.records, &org, &id, &ask).await?,
+    ))
+}
+
+#[derive(Deserialize)]
+struct Keep {
+    shortlisted: bool,
+}
+
+async fn shortlist(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Path((org, id, other)): Path<(String, String, String)>,
+    Json(k): Json<Keep>,
+) -> Res {
+    let who = author(&state, &headers, &org).await?;
+    let done = crate::leads::nearby::shortlist(
+        &state.records,
+        &org,
+        &id,
+        &other,
+        k.shortlisted,
+        &who.email,
+    );
+    Ok(Json(done.await?))
 }
 
 async fn list_notes(
@@ -196,6 +246,24 @@ async fn transcript(
 struct TranscriptBody {
     transcript: String,
     segments: Vec<comms::Segment>,
+}
+
+#[derive(Deserialize, Default)]
+#[serde(default)]
+struct RecordingBody {
+    url: String,
+}
+
+async fn set_recording(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Path((org, log)): Path<(String, String)>,
+    Json(b): Json<RecordingBody>,
+) -> Res {
+    author(&state, &headers, &org).await?;
+    Ok(Json(
+        comms::set_recording(&state.records, &org, &log, &b.url).await?,
+    ))
 }
 
 async fn save_transcript(

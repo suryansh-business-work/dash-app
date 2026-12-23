@@ -1,0 +1,48 @@
+/** Team chat and calls (`/api/o/:org/admin/chat/...`): the shapes the server answers with, and its paths. */
+import { request } from '@dashapp/platform-ui';
+import { adminApi } from '../api.ts';
+
+export type Person = { email: string; name: string; role: string; online: boolean };
+export type Thread = {
+  id: string; kind: 'channel' | 'direct'; name: string; topic: string; private: boolean; members: string[]; with: string;
+  joined: boolean; createdBy: string; archived: boolean; lastAt: string | null; lastText: string; unread: number;
+};
+export type Reaction = { by: string; emoji: string };
+export type Message = {
+  id: string; thread: string; from: string; text: string; replyTo: string | null; mentions: string[]; reactions: Reaction[];
+  at: string; editedAt: string | null; deletedAt: string | null; pinnedAt: string | null; pinnedBy: string | null; edits: number;
+};
+export type Overview = { me: string; manages: boolean; people: Person[]; threads: Thread[] };
+export type ThreadPage = { thread: Thread; messages: Message[]; pinned: Message[]; more: boolean };
+export type Call = {
+  id: string; thread: string; by: string; video: boolean; people: string[]; joined: string[]; declined: string[];
+  status: 'ringing' | 'live' | 'ended' | 'missed' | 'declined'; startedAt: string; answeredAt: string | null; endedAt: string | null; durationMs: number;
+};
+export type CallList = { items: Call[]; ice: RTCIceServer[] };
+
+/** What the live stream says of a thread (`admin.chat`). */
+export type ChatEvent = { type: 'thread' | 'message' | 'changed' | 'typing'; thread: string; by?: string; message?: Message };
+/** What the live stream says of a call (`admin.call`). */
+export type CallEvent =
+  | { type: 'ring' | 'joined' | 'declined' | 'left'; call: Call; email?: string }
+  | { type: 'signal'; callId: string; from: string; kind: 'offer' | 'answer' | 'candidate'; data: unknown };
+
+export const REACTIONS = ['👍', '❤️', '😂', '🎉', '😮', '😢', '🙏', '✅'] as const;
+
+export const chatApi = (org: string, path = '') => `${adminApi(org)}/chat${path}`;
+const id = (s: string) => encodeURIComponent(s);
+export const threadApi = (org: string, thread: string, rest = '') => chatApi(org, `/threads/${id(thread)}${rest}`);
+export const messageApi = (org: string, message: string, rest = '') => chatApi(org, `/messages/${id(message)}${rest}`);
+export const callApi = (org: string, call: string, rest: string) => chatApi(org, `/calls/${id(call)}${rest}`);
+
+export const post = <T>(path: string, body: unknown = {}) => request<T>(path, { method: 'POST', body });
+
+/** The name of someone, or the part of their email before the @. */
+export function nameOf(people: Person[], email: string): string {
+  return people.find((p) => p.email === email)?.name || email.split('@')[0]!;
+}
+
+/** What a thread is called on screen. */
+export function titleOf(t: Thread, people: Person[]): string {
+  return t.kind === 'channel' ? `# ${t.name}` : nameOf(people, t.with);
+}

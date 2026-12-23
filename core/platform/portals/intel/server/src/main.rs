@@ -11,6 +11,7 @@ mod index;
 mod known;
 mod mcp;
 mod notes;
+mod outside;
 mod reach;
 mod rules;
 mod search;
@@ -57,6 +58,7 @@ impl Extension for Intel {
             settings::ensure_indexes(db).await.map_err(fail)?;
             audit::ensure_indexes(db).await.map_err(fail)?;
             suggestions::ensure_indexes(db).await.map_err(fail)?;
+            outside::ensure_indexes(db).await.map_err(fail)?;
             renew(records);
             Ok(())
         })
@@ -81,6 +83,9 @@ impl Extension for Intel {
         Box::pin(async move {
             if ev.kind == "superadmin.org.deleted" {
                 let slug = ev.data["slug"].as_str().unwrap_or(&ev.org_id);
+                outside::forget_org(&records.db, slug)
+                    .await
+                    .map_err(|e| e.to_string())?;
                 return index::forget_org(&records.db, slug)
                     .await
                     .map_err(|e| e.to_string());
@@ -88,6 +93,9 @@ impl Extension for Intel {
             if ev.kind.ends_with(definitions::SUFFIX) {
                 renew(records);
                 return Ok(());
+            }
+            if ev.kind == outside::HEARD {
+                return outside::LINE.heard(records, ev).await;
             }
             index::on_event(records, ev).await
         })
@@ -101,6 +109,7 @@ impl Extension for Intel {
             .merge(settings::router())
             .merge(audit::router())
             .merge(suggestions::router())
+            .merge(outside::router())
     }
 
     fn mcp_tools(self: Arc<Self>) -> Vec<McpTool> {
@@ -112,11 +121,13 @@ impl Extension for Intel {
     }
 
     fn schedules(self: Arc<Self>) -> Vec<Schedule> {
-        vec![Schedule::every(
+        let mut all = vec![Schedule::every(
             "intel.tidy",
             Duration::from_secs(3600),
             index::tidy,
-        )]
+        )];
+        all.extend(outside::schedules());
+        all
     }
 
     fn ai_prompts(&self) -> Vec<PromptDef> {

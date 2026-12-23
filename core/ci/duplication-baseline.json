@@ -4,10 +4,9 @@
     "portal": 8,
     "portals/ai": 22,
     "portals/client": 22,
-    "portals/crm": 301,
-    "portals/employee": 46,
-    "portals/finance": 25,
-    "portals/hr": 15,
+    "portals/crm": 260,
+    "portals/employee": 17,
+    "portals/finance": 13,
     "portals/legal": 70,
     "portals/website": 19,
     "ui": 14

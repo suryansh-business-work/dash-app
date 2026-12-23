@@ -346,6 +346,15 @@ export type Refusal = {
 export type Models = { rangeDays: number; totals: Totals; allTime: { calls: number; totalTokens: number; costUsd: number }; daily: Day[]; byTask: Group[]; byModel: Group[]; unpricedModels: string[]; rates: PortalRecord[]; providerPrices: Record<string, { input: number; output: number }> };
 
 export type TestStep = { node: string; kind: string; exit: string | null; note: string; at?: string };
+/** What the flow builder offers in its lists. */
+export type FlowOptions = {
+  templates: Array<{ name: string; language: string; status: string; variables: number }>;
+  numbers: Array<{ id: string; label: string; number: string }>;
+  mailboxes: string[];
+  prompts: Array<{ id: string; title: string }>;
+};
+export const flowOptionsPath = (org: string) => `${api(org)}/flows/options`;
+
 export type TestRun = { status: string; steps: TestStep[]; vars: Record<string, string>; error: string | null };
 
 /** What people read where they upload pictures AI checks. */
@@ -429,8 +438,8 @@ export const setFlowStatus = (org: string, id: string, status: 'draft' | 'active
   request<PortalRecord>(`${api(org)}/flows/${encodeURIComponent(id)}/status`, { method: 'POST', body: { status } });
 export const testFlow = (org: string, id: string, body: { contactName: string; contactEmail: string; contactPhone: string; text: string; subject: string; replies: string[] }) =>
   request<{ run: TestRun; record: PortalRecord }>(`${api(org)}/flows/${encodeURIComponent(id)}/test`, { method: 'POST', body });
-/** Starts an email flow for one contact, for real. */
-export const runFlow = (org: string, id: string, body: { contactEmail: string; contactName: string; text: string }) =>
+/** Starts a flow for one contact, for real. */
+export const runFlow = (org: string, id: string, body: { contactEmail?: string; contactPhone?: string; contactName: string; text: string }) =>
   request<PortalRecord>(`${api(org)}/flows/${encodeURIComponent(id)}/run`, { method: 'POST', body });
 export const cancelRun = (org: string, id: string) => request<PortalRecord>(`${api(org)}/runs/${encodeURIComponent(id)}/cancel`, { method: 'POST', body: {} });
 export const getFlow = (org: string, id: string) => request<PortalRecord>(recordApi(org, 'flows', id));

@@ -9,6 +9,8 @@ export type ConnectionInput = {
   isDefault: boolean;
   notes?: string;
   version?: number;
+  /** The emailed code, when the organization asks for one before keys change. */
+  code?: string;
 };
 
 export type SendInput = {
@@ -133,10 +135,10 @@ export const codeStep = (org: string, id: string, body: { step: 'resend' | 'chec
   request<Result>(`${one(org, id)}/code`, { method: 'POST', body });
 
 /** The download file: the named connections (all when empty), with their secrets sealed by the passphrase if given. */
-export const exportConnections = (org: string, ids: string[], passphrase: string) =>
-  request<unknown>(`${base(org)}/export`, { method: 'POST', body: { ids, passphrase } });
-export const importConnections = (org: string, file: unknown, passphrase: string) =>
-  request<ImportResult>(`${base(org)}/import`, { method: 'POST', body: { file, passphrase } });
+export const exportConnections = (org: string, ids: string[], passphrase: string, code = '') =>
+  request<unknown>(`${base(org)}/export`, { method: 'POST', body: { ids, passphrase, code } });
+export const importConnections = (org: string, file: unknown, passphrase: string, code = '') =>
+  request<ImportResult>(`${base(org)}/import`, { method: 'POST', body: { file, passphrase, code } });
 export const previewImport = (org: string, file: unknown) =>
   request<ImportPreview>(`${base(org)}/import`, { method: 'POST', body: { file, preview: true } });
 
@@ -145,6 +147,20 @@ export async function uploadTo(org: string, id: string, file: File, folder: stri
   const stored = await uploadFile(org, file, null, onProgress);
   return request<Result & { url?: string | null; path?: string }>(`${one(org, id)}/upload`, { method: 'POST', body: { fileId: stored.id, folder } });
 }
+
+/** The groups' managers, and whether keys ask for an emailed code. */
+export const accessPath = (org: string) => `${orgApi(org)}/managers`;
+export const setManagers = (org: string, group: string, emails: string[]) => request<{ group: string; emails: string[] }>(`${accessPath(org)}/delegates/${encodeURIComponent(group)}`, { method: 'PUT', body: { emails } });
+export const setStepUp = (org: string, on: boolean, code: string) => request<{ stepUp: boolean }>(`${accessPath(org)}/step-up`, { method: 'PUT', body: { on, code } });
+/** Emails a code to the signed-in person; `sentTo` is the address with its name hidden. */
+export const askCode = (org: string) => request<{ sentTo: string; minutes: number }>(`${accessPath(org)}/code`, { method: 'POST', body: {} });
+
+/** One piece of work through a connection (DNS records, Vobiz applications and numbers ...), as `ops.rs` knows it. */
+export const runWork = async <T>(org: string, id: string, kind: string, args: Record<string, unknown> = {}) =>
+  (await request<{ ok: true; data: T }>(`${one(org, id)}/run`, { method: 'POST', body: { kind, args } })).data;
+
+export const agentsPath = (org: string) => `${orgApi(org)}/calling/agents`;
+export const setAgent = (org: string, email: string, body: { enabled: boolean; callerId: string }) => request<unknown>(`${agentsPath(org)}/${encodeURIComponent(email)}`, { method: 'PUT', body });
 
 export const requestIntegration = (org: string, body: IntegrationRequest) => request<unknown>(`${orgApi(org)}/requests`, { method: 'POST', body });
 

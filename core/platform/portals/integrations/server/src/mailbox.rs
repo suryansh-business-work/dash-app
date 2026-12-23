@@ -267,6 +267,21 @@ async fn list(ctx: &Ctx, conn: &Conn, token: &str, since: i64) -> Result<Vec<Str
     Ok(ids)
 }
 
+/// The ids of Gmail mails that fit a search written as in Gmail's own search box, newest first.
+pub async fn search(ctx: &Ctx, token: &str, q: &str, most: usize) -> Result<Vec<String>, String> {
+    let query = [
+        ("q", q.to_owned()),
+        ("maxResults", most.clamp(1, 100).to_string()),
+    ];
+    let v = get(ctx, GMAIL, token, &query).await?;
+    Ok(v["messages"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .map(|m| value_str(&m["id"]))
+        .collect())
+}
+
 /// Gmail's parts, the files and texts among them, whatever they are nested in.
 fn parts<'a>(p: &'a Value, out: &mut Vec<&'a Value>) {
     out.push(p);
@@ -385,7 +400,7 @@ fn from_graph(v: &Value, files: &Value) -> Option<Mail> {
 }
 
 /// One mail; nothing when it is not one that came in, or is gone already.
-async fn read(ctx: &Ctx, conn: &Conn, token: &str, id: &str) -> Result<Option<Mail>, String> {
+pub async fn read(ctx: &Ctx, conn: &Conn, token: &str, id: &str) -> Result<Option<Mail>, String> {
     let id = crate::storage::encode(id);
     let got = if conn.provider.id == "gmail" {
         let query = [("format", "full".to_owned())];

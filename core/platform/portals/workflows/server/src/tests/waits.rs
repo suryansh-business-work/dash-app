@@ -117,6 +117,39 @@ async fn colleagues_are_told_and_nobody_else() {
     w.h.drop().await;
 }
 
+#[tokio::test]
+async fn the_team_is_told_in_slack_and_in_the_app_too() {
+    let w = World::new().await;
+    let on = |extra: Value| {
+        let mut config = json!({ "to": [ASHA], "subject": "Hello", "message": "Look" });
+        config
+            .as_object_mut()
+            .unwrap()
+            .extend(extra.as_object().unwrap().clone());
+        single("notify", config)
+    };
+    let both = json!({ "email": false, "slack": true, "slackChannel": "#ops", "app": true });
+    let run = w.whole(&on(both), json!({})).await;
+    assert_eq!(
+        step(&run, "a")["output"]["ways"],
+        json!(["slack", "app"]),
+        "{run}"
+    );
+    let slack = w.sent("workflows.messages.created").await;
+    assert_eq!(slack.len(), 1, "no email, one Slack message");
+    assert_eq!(slack[0].data["values"]["channel"], "slack");
+    assert_eq!(slack[0].data["values"]["recipient"], "#ops");
+    let app = w.sent("workflows.notices.created").await;
+    assert_eq!(app.len(), 1);
+    assert_eq!(app[0].data["values"]["recipient"], ASHA);
+    assert_eq!(app[0].data["values"]["title"], "Hello");
+    let run = w.whole(&on(json!({ "slack": true })), json!({})).await;
+    says(&run, "Name the Slack channel");
+    let run = w.whole(&on(json!({ "email": false })), json!({})).await;
+    says(&run, "Choose where to tell them");
+    w.h.drop().await;
+}
+
 fn change(action: &str) -> Value {
     let record = if action == "update" { "lead-1" } else { "" };
     json!({ "portal": "crm", "module": "leads", "action": action, "record": record,
@@ -222,6 +255,74 @@ async fn a_refused_change_fails_the_run_and_only_its_portal_answers() {
     );
     says(&w.whole(&d, json!({})).await, "empty");
     assert_eq!(w.sent("workflows.record-actions.created").await.len(), 1);
+    w.h.drop().await;
+}
+
+#[tokio::test]
+async fn a_delete_is_brought_back_and_what_a_run_created_is_deleted_by_an_undo() {
+    let w = World::new().await;
+    let gone =
+        json!({ "portal": "crm", "module": "leads", "action": "delete", "record": "lead-9" });
+    let d = draw(
+        &[
+            ("a", "change_record", gone),
+            ("b", "change_record", change("create")),
+        ],
+        &["start>a", "a>b"],
+    );
+    let run = w.whole(&d, json!({})).await;
+    let id = text(&run["id"]);
+    let ask = w
+        .answer_action(
+            json!({ "status": "done", "record": "lead-9", "before": { "name": "Old" }, "after": null }),
+        )
+        .await;
+    assert_eq!(ask.data["values"]["action"], "delete");
+    assert_eq!(ask.data["values"]["record"], "lead-9");
+    w.after(&id).await;
+    let made =
+        json!({ "status": "done", "record": "lead-2", "before": null, "after": { "name": "Sam" } });
+    w.answer_action(made).await;
+    let run = w.after(&id).await;
+    assert_eq!(run["status"], "succeeded", "{run}");
+    assert_eq!(run["undo"]["updates"][0]["changed"], "crm.leads:lead-9");
+    assert_eq!(run["undo"]["created"][0]["record"], "lead-2");
+
+    // Without the tick the record it created stays; with it, it goes after the deleted one is back.
+    let path = format!("~/flow-runs/{id}/undo");
+    let undo = w.post(ADMIN, &path, json!({ "deleteCreated": true })).await;
+    let undo = text(&undo["id"]);
+    w.after(&undo).await;
+    let ask = w.answer_action(json!({ "status": "done", "record": "lead-9", "before": null, "after": { "name": "Old" } })).await;
+    assert_eq!(ask.data["values"]["action"], "restore");
+    assert_eq!(ask.data["values"]["record"], "lead-9");
+    assert_eq!(ask.data["values"]["person"], ADMIN);
+    w.after(&undo).await;
+    let ask = w
+        .answer_action(json!({ "status": "done", "record": "lead-2", "before": { "name": "Sam" }, "after": null }))
+        .await;
+    assert_eq!(ask.data["values"]["action"], "delete");
+    assert_eq!(ask.data["values"]["record"], "lead-2");
+    assert_eq!(w.after(&undo).await["status"], "succeeded");
+    w.h.drop().await;
+}
+
+#[tokio::test]
+async fn an_undo_without_the_tick_leaves_created_records_and_may_have_nothing_to_do() {
+    let w = World::new().await;
+    let run = w
+        .whole(&single("change_record", change("create")), json!({}))
+        .await;
+    let id = text(&run["id"]);
+    let made =
+        json!({ "status": "done", "record": "lead-2", "before": null, "after": { "name": "Sam" } });
+    w.answer_action(made).await;
+    w.after(&id).await;
+    let path = format!("~/flow-runs/{id}/undo");
+    let (s, said) = w.refused(ADMIN, Method::POST, &path, json!({})).await;
+    assert_eq!((s, said.contains("no record")), (409, true), "{said}");
+    let undo = w.post(ADMIN, &path, json!({ "deleteCreated": true })).await;
+    assert_eq!(undo["trigger"], "undo");
     w.h.drop().await;
 }
 

@@ -1184,8 +1184,24 @@ async fn the_pages_may_play_videos_from_elsewhere_and_nothing_else() {
             .await;
     let csp = res.headers()["content-security-policy"].to_str().unwrap();
     assert!(csp.contains("media-src 'self' https:"), "{csp}");
+    let directive = |name: &str| {
+        csp.split("; ")
+            .find(|d| d.starts_with(name))
+            .unwrap_or_default()
+    };
+    assert!(csp.contains("default-src 'self'"), "{csp}");
+    // Connections may go to the portals of this platform too, but only to named hosts and this page.
     assert!(
-        csp.contains("default-src 'self'") && csp.contains("connect-src 'self'"),
+        directive("connect-src")
+            .split(' ')
+            .all(|s| s == "connect-src"
+                || s == "'self'"
+                || s.starts_with("http://localhost:")
+                || s.starts_with("https://")),
+        "{csp}"
+    );
+    assert!(
+        directive("connect-src").contains("'self'") && !directive("connect-src").contains(" *"),
         "{csp}"
     );
     w.h.drop().await;

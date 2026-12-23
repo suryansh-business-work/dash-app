@@ -608,3 +608,28 @@ async fn credit_pays_open_orders_and_runs_out() {
     assert_ne!(s, OK);
     w.h.drop().await;
 }
+
+/// A shopper sees the returns of their own orders, and nobody else's.
+#[tokio::test]
+async fn shoppers_see_the_returns_of_their_own_orders() {
+    let w = shop_with_accounts().await;
+    let (asha, _) = w.signed("asha@example.com", json!({})).await;
+    let (bela, _) = w.signed("bela@example.com", json!({})).await;
+    let order = w.delivered(&[("MUG", 2)]).await;
+    let ask = json!({ "order": id_of(&order), "why": "damaged", "lines": [{ "variant": "MUG", "quantity": 1 }] });
+    w.done("/returns", ask).await;
+    let mine = w.shopper(&asha, "/account/returns", None).await;
+    let one = &mine["items"][0];
+    assert_eq!(
+        (&mine["total"], &one["orderNumber"], &one["status"]),
+        (
+            &json!(1),
+            &order["record"]["values"]["number"],
+            &json!("requested")
+        ),
+        "{mine}"
+    );
+    assert!(one["openedAt"].is_string(), "{one}");
+    assert_eq!(w.shopper(&bela, "/account/returns", None).await["total"], 0);
+    w.h.drop().await;
+}

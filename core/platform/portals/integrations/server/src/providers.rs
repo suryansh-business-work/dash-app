@@ -46,6 +46,8 @@ pub enum Category {
     Kyc,
     /// Payment gateways and bank payouts: payments, refunds, payouts and settlements.
     Payments,
+    /// Databases and MCP servers that are read from.
+    Data,
 }
 
 impl Category {
@@ -74,6 +76,7 @@ impl Category {
             Self::Stock => "stock",
             Self::Kyc => "kyc",
             Self::Payments => "payments",
+            Self::Data => "data",
         }
     }
 }

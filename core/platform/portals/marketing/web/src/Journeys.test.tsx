@@ -26,7 +26,7 @@ it('shows how far people got and what each did', async () => {
   expect(screen.getByText('Nothing known')).toBeInTheDocument();
   expect(screen.getByText('Asked not to be followed')).toBeInTheDocument();
   expect(screen.getByText(/Orders so far/)).toBeInTheDocument();
-  await userEvent.type(screen.getByLabelText(/Search/), 'Ordered');
+  await userEvent.type(screen.getByLabelText('Search'), 'Ordered');
   expect(api.to(path).at(-1)!.query.get('days')).toBe('7');
 });
 

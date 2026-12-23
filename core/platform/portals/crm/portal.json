@@ -1306,7 +1306,11 @@
             "image/*"
           ],
           "maxSizeMb": 25
-        }
+        },
+        { "key": "template", "label": "WhatsApp template", "type": "text", "help": "The approved template a WhatsApp chat message uses." },
+        { "key": "templateLanguage", "label": "Template language", "type": "text", "pattern": "^[a-z]{2,3}([_-][A-Za-z]{2,4})?$", "patternMessage": "A language code, for example en or en_US." },
+        { "key": "variables", "label": "Template values", "type": "longtext", "help": "The values of the template's placeholders, as a JSON list." },
+        { "key": "mediaUrl", "label": "Media", "type": "url", "help": "A picture, video or document sent with the message." }
       ]
     },
     {
@@ -2375,6 +2379,12 @@
       "group": "AI call prompts"
     },
     {
+      "id": "call-workflows",
+      "label": "Call workflows",
+      "kind": "custom",
+      "group": "AI call prompts"
+    },
+    {
       "id": "profile",
       "label": "My profile",
       "kind": "custom",
@@ -2526,6 +2536,18 @@
         "status": "$values.status",
         "error": "$values.error",
         "sentAt": "$values.sentAt"
+      }
+    },
+    {
+      "on": "laundry.customers.created",
+      "action": "create",
+      "module": "contacts",
+      "set": {
+        "name": "$title",
+        "email": "$values.email",
+        "phone": "$values.phone",
+        "type": "customer",
+        "notes": "Laundry customer"
       }
     }
   ]

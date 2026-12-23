@@ -2,8 +2,11 @@
 
 // Test code, judged inside src/ only (there is a portal called "tests"): tests.rs, ai_tests.rs, tests/..., it.rs, testing.rs.
 const TEST_FILE = /\/src\/(.*\/)?((\w+_)?tests|it|testing)(\.rs$|\/)/;
+// A portal's crate is its id, a worker's "worker-<id>" (core/platform/workers/<id>).
 const crateOf = (path) => {
   const p = path.replaceAll('\\', '/');
+  const worker = /\/core\/platform\/workers\/([^/]+)\/src\//.exec(p)?.[1];
+  if (worker) return `worker-${worker}`;
   return /\/core\/platform\/portals\/([^/]+)\/server\/src\//.exec(p)?.[1] ?? (/\/core\/platform\/engine\/src\//.test(p) ? 'engine' : null);
 };
 
@@ -26,8 +29,8 @@ export function testsPassed(log) {
   let crate = null;
   // cargo writes colours in CI.
   for (const line of log.replace(/\u001b\[[0-9;]*m/g, '').split('\n')) {
-    const bin = /Running .*[\\/]portal_(\w+?)-[0-9a-f]{16}/.exec(line);
-    if (bin) crate = bin[1];
+    const bin = /Running .*[\\/](?:portal_(\w+?)|(worker_\w+?))-[0-9a-f]{16}/.exec(line);
+    if (bin) crate = bin[1] ?? bin[2].replaceAll('_', '-');
     const passed = /^test result: \w+\. (\d+) passed/.exec(line);
     if (passed && crate) out[crate] = (out[crate] ?? 0) + Number(passed[1]);
   }

@@ -499,6 +499,34 @@ async fn announcements_reach_those_they_are_for_on_their_day() {
     w.h.drop().await;
 }
 
+#[tokio::test]
+async fn an_announcement_shows_until_its_last_day() {
+    let w = world().await;
+    let day = w.day().await;
+    let before = add_days(&day, -1);
+    let news = |title: &str, until: &str| json!({ "title": title, "body": "Read", "audience": "everyone", "status": "published", "publishDate": before, "category": "policy", "expiresOn": until });
+    let made = "communications.announcements.created";
+    w.hears(made, "e1", &[], news("Gone", &before)).await;
+    w.hears(made, "e2", &[], news("Last day", &day)).await;
+    w.hears(made, "e3", &[], news("Open ended", "")).await;
+    let page = w.see(&w.asha, "/me/announcements").await;
+    let titles: Vec<&str> = page["items"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|n| n["title"].as_str().unwrap())
+        .collect();
+    assert_eq!(titles, ["Last day", "Open ended"]);
+    assert_eq!(page["items"][0]["category"], "Policy");
+    assert_eq!(page["items"][0]["until"], json!(day));
+    assert_eq!(
+        w.says(ASHA, "Gone").await,
+        0,
+        "nobody is told of what is over"
+    );
+    w.h.drop().await;
+}
+
 /// Asha's request for a monitor, made on the Requests page; its id.
 async fn asked(w: &World) -> String {
     let values = json!({ "title": "A second monitor", "type": "it", "priority": "low", "status": "done", "employee": ASHA,

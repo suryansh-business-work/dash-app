@@ -80,6 +80,26 @@ fn platform_of(said: Option<&str>) -> ApiResult<&'static str> {
         .ok_or_else(|| ApiError::bad_request("platform has to be web, ios or android"))
 }
 
+/// Whether a pop-up or in-app message shows on this platform and kind of device right now.
+fn showing_now(v: &serde_json::Map<String, Value>, client: &str, device: &str, now: i64) -> bool {
+    let at = |key: &str| text(v, key).and_then(|s| parse_instant(&s));
+    let (kind, platform) = (text(v, "kind"), text(v, "platform"));
+    let target = text(v, "device");
+    rules::popup_shows(
+        &Popup {
+            kind: kind.as_deref().unwrap_or_default(),
+            enabled: v.get("enabled") != Some(&Value::Bool(false)),
+            start: at("startAt"),
+            end: at("endAt"),
+            platform: platform.as_deref().unwrap_or("all"),
+            device: target.as_deref().unwrap_or("any"),
+        },
+        client,
+        device,
+        now,
+    )
+}
+
 /// Whether the signed-in customer is in the audience of a message; nobody is in one that was deleted.
 async fn in_audience(
     records: &Records,
@@ -149,22 +169,7 @@ async fn popups(
     for n in every(records, &org, "notifications").await? {
         let v = &n.values;
         let at = |key: &str| text(v, key).and_then(|s| parse_instant(&s));
-        let (kind, platform) = (text(v, "kind"), text(v, "platform"));
-        let target = text(v, "device");
-        let shows = rules::popup_shows(
-            &Popup {
-                kind: kind.as_deref().unwrap_or_default(),
-                enabled: v.get("enabled") != Some(&Value::Bool(false)),
-                start: at("startAt"),
-                end: at("endAt"),
-                platform: platform.as_deref().unwrap_or("all"),
-                device: target.as_deref().unwrap_or("any"),
-            },
-            client,
-            device,
-            now,
-        );
-        if !shows || closed.contains(&n.id) {
+        if !showing_now(v, client, device, now) || closed.contains(&n.id) {
             continue;
         }
         let audience = text(v, "audience");
@@ -215,9 +220,10 @@ async fn note(
     let platform = platform_of(input.platform.as_deref())?;
     let device = device_of(input.device.as_deref(), platform, headers)?;
     let records = &state.records;
+    // Only what is on show for this kind of device now: nothing is counted for a pop-up that is off, over or not yet.
     let there = live(records, org, "notifications", id)
         .await
-        .is_ok_and(|n| text(&n.values, "kind").as_deref() != Some("push"));
+        .is_ok_and(|n| showing_now(&n.values, platform, device, now_ms()));
     if !there {
         return Err(ApiError::not_found("This pop-up does not exist."));
     }

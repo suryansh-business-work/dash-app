@@ -159,7 +159,7 @@ pub async fn ensure_indexes(db: &Database) -> Result<(), mongodb::error::Error> 
     Ok(())
 }
 
-async fn declare(channel: &Channel, queue: &str, keys: &[String]) -> lapin::Result<()> {
+pub(crate) async fn declare(channel: &Channel, queue: &str, keys: &[String]) -> lapin::Result<()> {
     let durable = ExchangeDeclareOptions {
         durable: true,
         ..Default::default()
@@ -228,7 +228,7 @@ fn properties(id: &str) -> BasicProperties {
         .with_message_id(id.into())
 }
 
-async fn publish(
+pub(crate) async fn publish(
     channel: &Channel,
     routing_key: &str,
     id: &str,
@@ -445,9 +445,18 @@ fn without_secrets(ev: &Envelope) -> Option<Envelope> {
     Some(ev)
 }
 
+/// Is the event the answer to a question of this portal (its `source` is `<portal>.<module>:<id>`)? The one who asked
+/// is told what was answered, even when the answer is marked secret.
+fn asked_by(me: &str, ev: &Envelope) -> bool {
+    ev.data["source"]
+        .as_str()
+        .and_then(|s| s.strip_prefix(me))
+        .is_some_and(|rest| rest.starts_with('.'))
+}
+
 pub async fn handle(records: &Records, ev: &Envelope) -> Result<(), String> {
     let me = records.def.id.as_str();
-    let hidden = (ev.source != me && !CARRIERS.contains(&me))
+    let hidden = (ev.source != me && !CARRIERS.contains(&me) && !asked_by(me, ev))
         .then(|| without_secrets(ev))
         .flatten();
     let mut ev = hidden.unwrap_or_else(|| ev.clone());
@@ -665,6 +674,31 @@ mod tests {
         assert_eq!(data["values"]["payee"], "Asha");
         assert!(!mask_accounts(&mut data));
         assert!(!mask_accounts(&mut json!({ "name": "Acme" })));
+    }
+
+    #[test]
+    fn an_answer_is_told_to_the_one_who_asked() {
+        let answer = |source: &str| {
+            Envelope::new(
+                "integrations.connection-answers.created",
+                "integrations",
+                "acme",
+                "i",
+                1,
+                json!({ "source": source, "values": { "secret": true } }),
+            )
+        };
+        assert!(asked_by("tech", &answer("tech.connection-requests:r1")));
+        assert!(!asked_by(
+            "tech",
+            &answer("technical.connection-requests:r1")
+        ));
+        assert!(!asked_by("tech", &answer("ecomm.connection-requests:r1")));
+        assert!(!asked_by("tech", &answer("tech")));
+        assert!(!asked_by(
+            "tech",
+            &Envelope::new("x.y.created", "x", "acme", "a", 0, json!({}))
+        ));
     }
 
     #[test]

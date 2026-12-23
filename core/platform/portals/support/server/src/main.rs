@@ -15,6 +15,9 @@ mod dashboard;
 #[cfg(test)]
 mod dashboard_tests;
 mod docx;
+mod feed;
+#[cfg(test)]
+mod feed_tests;
 #[cfg(test)]
 mod file_tests;
 mod help;
@@ -31,10 +34,12 @@ mod my_tickets;
 mod new_tests;
 mod payments;
 mod playbook;
+mod probe;
 mod rating;
 mod rich;
 mod routes;
 mod rules;
+mod slack;
 mod sos;
 mod subtitles;
 #[cfg(test)]
@@ -44,6 +49,12 @@ mod table;
 mod tests;
 mod transcripts;
 mod uploads;
+mod versions;
+#[cfg(test)]
+mod versions_tests;
+mod video;
+#[cfg(test)]
+mod video_tests;
 mod visitor_chat;
 
 use portal_engine::ai::PromptDef;
@@ -172,7 +183,13 @@ impl Extension for Support {
         Box::pin(async move {
             visitor_chat::init(records).await?;
             uploads::init(records).await?;
+            video::init(records).await?;
+            feed::init(records).await?;
             subtitles::init(records).await?;
+            slack::LINE
+                .ensure_indexes(&records.db)
+                .await
+                .map_err(|e| e.to_string())?;
             inbox::init(records).await
         })
     }
@@ -185,8 +202,10 @@ impl Extension for Support {
             HANDOVER_ANSWERED,
             approvals::ANSWERED,
             alerts::SURVEY,
+            portal_engine::asks::HEARD,
         ];
         all.extend(more.map(str::to_owned));
+        all.extend(alerts::NEWS.map(str::to_owned));
         all
     }
 
@@ -245,6 +264,13 @@ impl Extension for Support {
                     .await
                     .map_err(|e| e.message),
                 alerts::SURVEY => alerts::survey(records, ev).await.map_err(|e| e.message),
+                portal_engine::asks::HEARD => slack::LINE.heard(records, ev).await,
+                kind if kind.starts_with("bookings.")
+                    || kind == alerts::PARTNER
+                    || kind == alerts::APPLICATION =>
+                {
+                    alerts::news(records, ev).await.map_err(|e| e.message)
+                }
                 inbox::EVENT => inbox::arrived(records, ev).await.map_err(|e| e.message),
                 inbox::HEALTH => inbox::health(records, ev).await.map_err(|e| e.message),
                 "communications.messages.created" | "communications.messages.updated" => {
@@ -282,6 +308,7 @@ impl Extension for Support {
             .merge(sos::router())
             .merge(alerts::router())
             .merge(visitor_chat::router())
+            .merge(video::router())
     }
 
     fn public_routes(self: Arc<Self>) -> axum::Router<portal_engine::http::AppState> {
@@ -290,6 +317,7 @@ impl Extension for Support {
             .merge(my_tickets::public_router())
             .merge(sos::public_router())
             .merge(uploads::public_router())
+            .merge(feed::public_router())
             .merge(visitor_chat::public_router())
     }
 

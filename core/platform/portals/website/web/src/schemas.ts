@@ -213,3 +213,25 @@ export const designSchema = y.object({
 
 export const siteCodeSchema = y.object({ headHtml: code(htmlProblem), bodyEndHtml: code(htmlProblem), css: code(cssProblem), js: y.string().default('') });
 export const componentCodeSchema = y.object({ html: code(htmlProblem), css: code(cssProblem), js: y.string().default(''), live: y.boolean() });
+
+// ---- Captions of videos ----
+
+/** Lines a set of captions may have, and words a line (the server's captions.rs). */
+export const CAPTION_LIMITS = { lines: 2000, chars: 200 } as const;
+const seconds = y.number().typeError('Write the time in seconds, like 12.5').required('Write the time in seconds, like 12.5');
+
+export const captionsSchema = y.object({
+  cues: y.array(y.object({
+    start: seconds.min(0, 'Start at 0 or later'),
+    end: seconds.test('after', 'End after the start', function after(end) { return end > Number(this.parent.start); }),
+    text: rules.text(CAPTION_LIMITS.chars).required('Write what is said'),
+  })).max(CAPTION_LIMITS.lines, `Captions have at most ${CAPTION_LIMITS.lines} lines`)
+    .test('order', 'Lines follow each other', function order(cues) {
+      const at = (cues ?? []).findIndex((c, i) => i > 0 && Number(c.start) < Number(cues![i - 1]!.end));
+      return at < 0 || this.createError({ path: `${this.path}[${at}].start`, message: 'Start after the line before ends' });
+    }).required(),
+});
+
+export const makeCaptionsSchema = y.object({
+  language: y.string().required('Choose a language'),
+});

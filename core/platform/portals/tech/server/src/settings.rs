@@ -2,13 +2,13 @@
 //! how an account deletion goes, how long sign-ins are kept, and the backup schedule. Each section has defaults, so an organization that
 //! never opened the page still gets sensible answers; a save replaces one section and checks it the way the form does.
 
-use crate::clock::split_list;
+use crate::clock::{list, split_list};
 use crate::ratelimit::Global;
 use crate::schedule::{Schedule, parse_offset, parse_time_of_day};
 use portal_engine::values::FieldErrors;
 use serde_json::{Map, Value, json};
 
-pub const SECTIONS: [&str; 7] = [
+pub const SECTIONS: [&str; 8] = [
     "rate-limits",
     "authentication",
     "deletions",
@@ -16,6 +16,7 @@ pub const SECTIONS: [&str; 7] = [
     "backups",
     "status-page",
     "releases",
+    "builds",
 ];
 /// The sections about what dashapp runs for everyone: only its platform team sees and changes them.
 pub const PLATFORM: [&str; 3] = ["rate-limits", "authentication", "backups"];
@@ -74,6 +75,10 @@ pub fn defaults() -> Map<String, Value> {
     m.insert(
         "releases".into(),
         json!({ "recipients": [], "auto": false }),
+    );
+    m.insert(
+        "builds".into(),
+        json!({ "enabled": false, "channelId": "", "channelName": "", "problemChannelId": "", "problemChannelName": "", "events": crate::builds::USUAL }),
     );
     m
 }
@@ -347,6 +352,43 @@ pub fn check(section: &str, input: &Value) -> Result<Value, FieldErrors> {
                     .or_insert_with(|| "Choose who gets the notes first.".into());
             }
             json!({ "recipients": to, "auto": auto })
+        }
+        "builds" => {
+            let enabled = boolean(o, "enabled", &mut e);
+            let (id, name) = (string(o, "channelId"), string(o, "channelName"));
+            let (problem, problem_name) = (
+                string(o, "problemChannelId"),
+                string(o, "problemChannelName"),
+            );
+            for (key, id) in [("channelId", &id), ("problemChannelId", &problem)] {
+                if !id.is_empty() && !crate::builds::channel_ok(id) {
+                    e.insert(
+                        key.into(),
+                        "Pick a channel from the list of your Slack workspace.".into(),
+                    );
+                }
+            }
+            if enabled && id.is_empty() {
+                e.insert(
+                    "channelId".into(),
+                    "Pick the channel the messages go to.".into(),
+                );
+            }
+            let events = crate::builds::chosen(o);
+            if enabled && events.is_empty() {
+                e.insert("events".into(), "Choose at least one thing to tell.".into());
+            }
+            if let Some(bad) = list(o, "events")
+                .iter()
+                .find(|k| !crate::builds::event_ok(k))
+            {
+                e.insert(
+                    "events".into(),
+                    format!("\"{bad}\" is not something Tech tells."),
+                );
+            }
+            json!({ "enabled": enabled, "channelId": id, "channelName": name.chars().take(80).collect::<String>(),
+                "problemChannelId": problem, "problemChannelName": problem_name.chars().take(80).collect::<String>(), "events": events })
         }
         _ => {
             e.insert(

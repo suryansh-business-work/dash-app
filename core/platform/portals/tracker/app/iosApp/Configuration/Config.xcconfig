@@ -1,0 +1,7 @@
+// Defaults for local builds. A release workflow overrides PRODUCT_BUNDLE_IDENTIFIER, DEVELOPMENT_TEAM, MARKETING_VERSION
+// and CURRENT_PROJECT_VERSION on the xcodebuild command line (see app/README.md).
+TEAM_ID=
+PRODUCT_NAME=TimeTracker
+PRODUCT_BUNDLE_IDENTIFIER=cloud.dashapp.tracker
+MARKETING_VERSION=1.0.0
+CURRENT_PROJECT_VERSION=1

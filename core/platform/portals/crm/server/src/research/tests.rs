@@ -842,3 +842,296 @@ async fn discovery_searches_through_the_organizations_provider() {
     assert_eq!(d["job"]["stats"]["found"], 1, "{d}");
     w.h.drop().await;
 }
+
+#[tokio::test]
+async fn research_repeats_on_its_own() {
+    let w = world_with(Some("k")).await;
+    let base = mocks().await;
+    let crm = Crm::new(format!("{base}/dns")).with_providers(Providers {
+        serper_url: format!("{base}/places"),
+        serper_key: Some("k".into()),
+        search_url: format!("{base}/search"),
+        ..Providers::default()
+    });
+    let req = json!({ "leadType": "business", "city": "Pune", "category": "Cafe", "targetCount": 5, "aiEvidence": false });
+    let (s, r) = w
+        .call(
+            &w.member,
+            Method::POST,
+            "/research/repeats",
+            Some(json!({ "request": req, "everyDays": 3 })),
+        )
+        .await;
+    assert_eq!(
+        (s, r["fields"]["everyDays"].as_str()),
+        (
+            StatusCode::UNPROCESSABLE_ENTITY,
+            Some("Repeat every 7, 14, 30 or 90 days")
+        )
+    );
+    let (s, r) = w
+        .call(
+            &w.member,
+            Method::POST,
+            "/research/repeats",
+            Some(json!({ "request": { "city": "" }, "everyDays": 7 })),
+        )
+        .await;
+    assert_eq!(
+        (s, r["fields"]["city"].as_str()),
+        (
+            StatusCode::UNPROCESSABLE_ENTITY,
+            Some("Pick the city to search")
+        )
+    );
+    let (s, r) = w
+        .call(
+            &w.member,
+            Method::POST,
+            "/research/repeats",
+            Some(json!({ "request": req, "everyDays": 7 })),
+        )
+        .await;
+    assert_eq!(s, StatusCode::OK, "{r}");
+    assert_eq!(r["label"], "Discover 5 business leads in Pune");
+    assert!(r["nextRunAt"].is_string() && r["lastRunAt"].is_null());
+    let id = r["id"].as_str().unwrap().to_owned();
+    let (s, r) = w
+        .call(
+            &w.owner,
+            Method::POST,
+            "/research/repeats",
+            Some(json!({ "request": { "city": "Mumbai" }, "everyDays": 90 })),
+        )
+        .await;
+    assert_eq!(s, StatusCode::OK, "{r}");
+    let owners = r["id"].as_str().unwrap().to_owned();
+
+    // A member changes only their own; an owner any.
+    let (s, _) = w
+        .call(
+            &w.member,
+            Method::PUT,
+            &format!("/research/repeats/{owners}"),
+            Some(json!({ "paused": true })),
+        )
+        .await;
+    assert_eq!(s, StatusCode::FORBIDDEN);
+    let (s, r) = w
+        .call(
+            &w.owner,
+            Method::PUT,
+            &format!("/research/repeats/{id}"),
+            Some(json!({ "paused": true })),
+        )
+        .await;
+    assert_eq!(
+        (s, &r["paused"], &r["nextRunAt"]),
+        (StatusCode::OK, &json!(true), &Value::Null)
+    );
+    let (_, r) = w
+        .call(
+            &w.member,
+            Method::PUT,
+            &format!("/research/repeats/{id}"),
+            Some(json!({ "paused": false, "everyDays": 14 })),
+        )
+        .await;
+    assert_eq!(
+        (r["everyDays"].as_i64(), r["paused"].as_bool()),
+        (Some(14), Some(false))
+    );
+    let (s, _) = w
+        .call(
+            &w.member,
+            Method::PUT,
+            &format!("/research/repeats/{id}"),
+            Some(json!({ "everyDays": 5 })),
+        )
+        .await;
+    assert_eq!(s, StatusCode::UNPROCESSABLE_ENTITY);
+    let (s, r) = w
+        .call(
+            &w.member,
+            Method::PUT,
+            &format!("/research/repeats/{id}"),
+            Some(json!({})),
+        )
+        .await;
+    assert_eq!((s, r["id"].as_str()), (StatusCode::OK, Some(id.as_str())));
+    let (s, _) = w
+        .call(
+            &w.member,
+            Method::PUT,
+            "/research/repeats/nope",
+            Some(json!({})),
+        )
+        .await;
+    assert_eq!(s, StatusCode::NOT_FOUND);
+
+    // Nothing is due yet; fifteen days on, both of the member's and the owner's run is due only for the member's.
+    assert_eq!(
+        super::repeat::sweep(&crm, &w.h.records, crate::store::now_ms())
+            .await
+            .unwrap(),
+        0
+    );
+    let later = crate::store::now_ms() + 15 * 86_400_000;
+    assert_eq!(
+        super::repeat::sweep(&crm, &w.h.records, later)
+            .await
+            .unwrap(),
+        1
+    );
+    assert_eq!(
+        super::repeat::sweep(&crm, &w.h.records, later)
+            .await
+            .unwrap(),
+        0,
+        "never twice"
+    );
+    let (_, l) = w
+        .call(&w.member, Method::GET, "/research/repeats", None)
+        .await;
+    assert_eq!(l["everyDays"], json!([7, 14, 30, 90]));
+    let mine = l["repeats"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|x| x["id"] == id)
+        .unwrap()
+        .clone();
+    assert_eq!(mine["lastError"], "", "{mine}");
+    let job = mine["lastJob"].as_str().unwrap();
+    let (s, d) = w
+        .call(
+            &w.member,
+            Method::GET,
+            &format!("/research/discoveries/{job}"),
+            None,
+        )
+        .await;
+    assert_eq!(
+        (s, d["job"]["startedBy"].as_str()),
+        (StatusCode::OK, Some("sam@acme.com")),
+        "{d}"
+    );
+
+    // One set up by somebody who is no longer a member says why it did not start.
+    w.h.records
+        .db
+        .collection::<mongodb::bson::Document>(super::repeat::REPEATS)
+        .update_one(
+            doc! { "_id": mongodb::bson::oid::ObjectId::parse_str(&owners).unwrap() },
+            doc! { "$set": { "createdBy": "gone@acme.com" } },
+        )
+        .await
+        .unwrap();
+    let much_later = later + 100 * 86_400_000;
+    assert_eq!(
+        super::repeat::sweep(&crm, &w.h.records, much_later)
+            .await
+            .unwrap(),
+        2
+    );
+    let (_, l) = w
+        .call(&w.owner, Method::GET, "/research/repeats", None)
+        .await;
+    let gone = l["repeats"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|x| x["id"] == owners)
+        .unwrap()
+        .clone();
+    assert!(
+        gone["lastError"]
+            .as_str()
+            .unwrap()
+            .starts_with("The person who set this up can no longer open the CRM"),
+        "{gone}"
+    );
+
+    // Deleting: the member only their own.
+    let (s, _) = w
+        .call(
+            &w.member,
+            Method::DELETE,
+            &format!("/research/repeats/{owners}"),
+            None,
+        )
+        .await;
+    assert_eq!(s, StatusCode::FORBIDDEN);
+    let (s, r) = w
+        .call(
+            &w.member,
+            Method::DELETE,
+            &format!("/research/repeats/{id}"),
+            None,
+        )
+        .await;
+    assert_eq!((s, &r["deleted"]), (StatusCode::OK, &json!(true)));
+
+    // The tools: the operator lists, changes and deletes; it cannot set one up, since a repeat runs as a member.
+    let mut mcp = w.h.mcp().await;
+    let l = mcp
+        .call("list_research_repeats", json!({ "org": ORG }))
+        .await
+        .unwrap();
+    assert_eq!(l["repeats"].as_array().unwrap().len(), 1);
+    let err = mcp
+        .call(
+            "schedule_research_repeat",
+            json!({ "org": ORG, "reason": "Weekly leads", "city": "Pune", "every_days": 7 }),
+        )
+        .await
+        .unwrap_err();
+    assert!(err.contains("Only a member of the organization"), "{err}");
+    let c = mcp
+        .call(
+            "change_research_repeat",
+            json!({ "org": ORG, "reason": "Less often", "repeat_id": owners, "every_days": 30 }),
+        )
+        .await
+        .unwrap();
+    assert_eq!(c["everyDays"], 30);
+    let d = mcp
+        .call(
+            "delete_research_repeat",
+            json!({ "org": ORG, "reason": "Not needed", "repeat_id": owners, "confirm": true }),
+        )
+        .await
+        .unwrap();
+    assert_eq!(d["deleted"], true);
+}
+
+#[tokio::test]
+async fn at_most_twenty_repeats() {
+    let w = world_with(Some("k")).await;
+    for i in 0..20 {
+        let (s, r) = w
+            .call(
+                &w.member,
+                Method::POST,
+                "/research/repeats",
+                Some(json!({ "request": { "city": format!("City {i}") }, "everyDays": 30 })),
+            )
+            .await;
+        assert_eq!(s, StatusCode::OK, "{r}");
+    }
+    let (s, r) = w
+        .call(
+            &w.member,
+            Method::POST,
+            "/research/repeats",
+            Some(json!({ "request": { "city": "One more" }, "everyDays": 30 })),
+        )
+        .await;
+    assert_eq!(
+        (s, r["error"].as_str().unwrap()),
+        (
+            StatusCode::CONFLICT,
+            "An organization keeps at most 20 repeating researches. Delete one first."
+        )
+    );
+}

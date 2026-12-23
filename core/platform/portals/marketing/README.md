@@ -3,7 +3,7 @@
 Campaigns, content, social publishing, audiences, outreach and marketing analytics (marketing.dashapp.cloud, port 9106
 in development).
 
-- `portal.json`: the records (19 modules), KPIs, overview widgets, sections and reactions.
+- `portal.json`: the records (20 modules), KPIs, overview widgets, sections and reactions.
 - `server/`: the `portal-marketing` crate. The engine plus an extension (`Marketing`) for what the generic pages cannot
   do: sending campaigns and tracking them, public link redirects, audience rules, sequences, coupons, the calendar, approvals, the inbox, mail preferences,
   app pop-ups, customers' notifications and push devices, analytics, the MCP tools and the background jobs.
@@ -28,6 +28,7 @@ in development).
 | `push-devices` | Phones and browsers customers allowed notifications on; written by the server. |
 | `inbox` | Comments on the posts of the social accounts (they arrive by themselves), with what AI read in them and how a reply went. |
 | `media`, `banners` | Studio: the media library (folders, pictures and PDFs in a `file` field, videos by their `address`) and banners made in the editor (PNG in a `file` field, layout as JSON). |
+| `reels` | Reel projects of the reel studio: name, shape, network, caption, status, length, the version number, the timeline as JSON, and the post it went out as (below). |
 
 ## Reactions
 
@@ -79,6 +80,8 @@ portal's own origin. Public routes (`/r/...`, `/p/...`) need no session.
 | `GET media/library?folder&everywhere&kind&tag&q&page`, `GET media/:id/detail` | The folders with their number of files, and the files of one or of all; one file with its size in pixels and everything that uses it. |
 | `POST media/folders`, `media/folders/{move,remove}`, `media/{move,remove}` | Make, rename, move or take away a folder (its files go one level up); move up to 100 files or put them in the bin. |
 | `POST media/import` | A picture or PDF from a web address into the library, see "Media library". |
+| `POST banners/design` | AI: the words and the look of a banner from a short brief (headline, button, size and style from the lists the organization offers). Nothing is saved; the editor shows the suggestion. |
+| `POST profiles/lookup` | A public profile on a network (Instagram, Facebook, Threads, YouTube, LinkedIn, X) read from the public web pages that name it: profile, findings with the pages they come from, sources. Needs a web search in Integrations; cached for a day in `_profile_lookups`; "not found" is never cached. |
 | `GET banners/:id/detail` | One banner with the public address of its picture and the posts, links, campaigns and approvals that use it. |
 | `POST coupons/check`, `POST coupons/quote`, `POST coupons/redeem`, `GET coupons/:id/usage` | Check and price a code, redeem it once within its limits, usage. |
 | `GET calendar?from&to&tz`, `POST calendar/posts/:id/move` | The publishing calendar (posts, content, campaigns, app messages); move a post to a day or by an amount. |
@@ -92,7 +95,7 @@ portal's own origin. Public routes (`/r/...`, `/p/...`) need no session.
 | `GET/POST chats/reviews`, `DELETE chats/reviews/:id`, `GET chats/messages.csv?from&to&account` | AI's review of the messages of up to three months; the messages as a file. |
 | `GET mentions?kind&all&page`, `POST mentions/:id`, `GET/POST hashtags` | Where people name the brand; the top posts of a hashtag. |
 | `POST notifications/check` | Check an app message or pop-up before saving. |
-| `GET /p/:org/popups?platform&visitor`, `POST /p/:org/popups/:id/seen`, `GET /p/:org/popups/:id/image` | Pop-ups for an app or site, shown once per visitor. The first two are public routes (engine `Extension::public_routes`): any site's browser may call them (CORS, no `x-portal-request`); "seen" is limited to 60 a minute per address. |
+| `GET /p/:org/popups?platform&visitor`, `POST /p/:org/popups/:id/seen`, `GET /p/:org/popups/:id/image` | Pop-ups for an app or site, shown once per visitor. The first two are public routes (engine `Extension::public_routes`): any site's browser may call them (CORS, no `x-portal-request`); "seen" is limited to 60 a minute per address, the image to 120. "Seen" and clicks count only for a pop-up that is showing now for that platform and device; any other answers 404. |
 | `GET /p/:org/unsubscribe` | The signed preference page linked from every marketing message; changes only on confirm, with undo. |
 | `GET preferences/summary?days`, `POST preferences/set`, `GET preferences/link?email` | Opt-outs and returns by category and source; change one by hand (managers); a person's preference link. |
 | `GET/POST competitors`, `GET/PUT competitors/:id`, `POST competitors/:id/{remove,figures,refresh,analyse}`, `GET/PUT competitor-settings`, `competitor-candidates`, `competitor-suggestions` | Competitors: figures by day, pages a search found, AI's analysis, found businesses to add or dismiss, suggestions to accept, finish or dismiss. |
@@ -109,7 +112,8 @@ portal's own origin. Public routes (`/r/...`, `/p/...`) need no session.
 | `GET whatsapp/templates`, `GET/PUT whatsapp/price`, `GET/PUT whatsapp/media`, `GET campaigns/:id/cost` | The provider's templates; the organization's own price of a message; the picture, video and document a template header takes when a campaign names none; what a WhatsApp campaign costs, per country code. |
 | `GET/POST campaigns/:id/series`, `POST campaigns/:id/series/stop` | Repeat a campaign every few days, weeks or months (changes: managers). |
 | `POST sequences/draft` | AI writes one email or direct message of a sequence; nothing is saved (managers). |
-| `GET analytics?from&to&networks&tz`, `GET insights`, `GET runs?status&page` | Analytics (overview, funnel, content, social, contacts, automation, links), insights for the overview, automation runs. |
+| `GET analytics?from&to&networks&tz`, `GET insights`, `GET runs?status&page` | Analytics (overview, funnel, content, social, contacts, automation, links), insights for the overview, automation runs. The Automation tab also shows what AI cost (dollars, calls, tokens) in all and by agent and feature; questions to a model without a price in Integrations are counted apart. |
+| `GET analytics/funnel?from&to&tz&leadType&origin`, `POST links/page` | The funnel of one lead type, one source or both (the Funnel tab has a picker for each, and tables of every lead type and source with their share of customers); the title, text and picture a link's destination shows of itself, read by the server from public https pages only (every address of the host public, no redirect followed blindly, 30 reads a minute), which fills the card of a link. |
 
 ## Approvals
 
@@ -230,6 +234,8 @@ are counted here, AI only words them. A refresh runs by itself as often as the s
 
 ## Agents and found contacts
 
+Rules the server holds: an approval that names a reviewer is decided only by that person (the same name is compared without case); an agent works once at a time (a lock in `_agent_locks`, freed when the run ends or after 15 minutes); "changes requested" on an agent draft keeps it waiting with the note, and editing it opens a new approval; approving an idea picks the content format from the organization's list.
+
 Two pages of the web app, `web/src/Agents.tsx` and `web/src/Found.tsx`, sit on the routes of `server/src/agents.rs` and
 `server/src/found.rs` (their shapes and routes are in `web/src/agentApi.ts` and `web/src/foundApi.ts`). Every member
 reads both; the pages show no button somebody could not use.
@@ -280,6 +286,66 @@ An import opens an address a person typed, so it takes https only, without user 
 be public, the connection goes to exactly those, and no redirect is followed. At most 10 MB of PNG, JPEG, WebP, GIF or PDF, told by the
 bytes and not by what the site says. The address is kept in `cameFrom`.
 
+**Google Drive** (`server/src/media/drive.rs`, `web/src/media/Drive.tsx`, the "Google Drive" section). The Drive is connected in
+Integrations (provider `google-drive`); this portal holds no key and asks with `marketing.connection-requests.created` (kinds `drive.*`),
+answered by `integrations.connection-answers.created`. The connection's access says what it reaches: `own` only files made through it,
+`read` the whole Drive, `manage` the whole Drive and sharing. Members browse (search, kind, folder, shared drive, pages) and take up to 20
+pictures and PDFs of at most 8 MB at once into the library, through the same checks as an upload; `cameFrom` keeps the file's Drive address.
+Videos stay in the Drive and are kept by a public address. Owners and admins share a file (person, group, domain, anyone with the link;
+view, comment, edit) and take a share back; Integrations writes each in its log of changes. "Space and checks" shows the account, the
+space used and the checks (connected, can browse, can share, under 90% full); owners count what the Drive holds (at most 5,000 files) by kind,
+with the files that are there twice (same checksum and size) and the space their copies take.
+
+## Reel studio
+
+`server/src/reels/` and `web/src/reels/` (section "Reel studio"). A reel is a `reels` record whose `timeline` is JSON: tracks (video, audio, text), clips with
+start, length and trim (milliseconds), text overlays, subtitle cues and the voiceover script. Every save, AI plan, AI edit, voice change and restore
+keeps a version in `_reel_versions` (50 are kept); going back puts an old one on top as a new version, and a save from a stale `rev` is refused.
+A variant is a copy with its own versions, shape and network (`variantOf`). The modules limit is 20, so versions, export jobs and the
+mirror of the Uploads library (`_reel_library`) are collections of their own, not modules.
+
+- **Media.** The Uploads library comes in by events (`uploads.files.created|updated|deleted`, https files only); stock photos and videos
+  go through the `stock-photos` / `stock-videos` lookups of Integrations; a web address of a picture, video or sound can be added too.
+  A picture made by AI comes from a prompt and a shape (the reel's own, square, upright or wide): `POST /reels/{id}/picture` asks
+  Integrations for `image.generate` (`made.rs`), keeps the file in `_blobs` (served at `GET /reels/files/{file}` to members) and answers a source to add.
+- **Editor.** Tracks and clips are moved and trimmed by dragging or with the arrow keys, cut at the playhead, and changed in an inspector form; the
+  preview plays the media with the browser's own video and audio and draws the words and subtitles over it. Undo and redo go between saves.
+- **Voice.** The script makes subtitle cues timed to the words a minute (60 to 260). **Read aloud** (`POST /reels/{id}/voice/speak` with a voice,
+  a speed from 0.5 to 2 and the `rev`) asks Integrations for `tts.speak` in the script's language, keeps the MP3 in `_blobs`, puts it on the first
+  sound track from the start in place of the voice read before, spreads the subtitles over the time it takes, and saves a new version (`voice`).
+  Without a speech connection (OpenAI or ElevenLabs) the answer says so; a recording can still be added to the audio track.
+- **AI.** `reel-create` plans scenes, words and narration from a prompt (a new reel, or a new version of one); `reel-edit` answers a chat
+  message with a list of operations (`add_clip`, `update_clip`, `remove_clip`, `set_aspect`, `set_script`) that is shown as a diff and applied only on
+  accept, against the version it was made for.
+- **Checks.** Length against the network (Instagram, Facebook and YouTube 180, 90 and 180 seconds in 9:16; Threads 300, LinkedIn 600, X 140), a network
+  without reels, empty reel, missing media, media shorter than the clip, overlaps, subtitles, and the caption against the network's limit. Errors stop an export.
+- **Results.** A reel linked to a `posts` record shows that post's views, likes, comments and shares (kept up to date by the social insight events), the
+  reaction rate, and the average of the other linked reels.
+- **Export.** Asking for a file (mp4 or webm, 720p or 1080p, the subtitles burnt into the picture or not) stores a job with the timeline as it was
+  (`_reel_exports`), tells `marketing.reel-exports.created` (without the timeline), and answers again with the same job while one for that version and
+  those settings waits. The reel renderer (`core/platform/workers/reel-render`) hears it, reads the job with its timeline from
+  `GET /api/internal/reel-exports/{org}/{job}` (only the platform's own services, with `INTERNAL_TOKEN`; Nginx answers 404 from outside), makes the video
+  with FFmpeg, keeps it in Uploads and reports with `reel-render.exports.updated`: `rendering` with a percentage, then `done` with the file's address or
+  `failed` with why. This portal applies a report like an update; one that no longer fits its job (cancelled meanwhile) is only logged. A manager or tool can
+  still report with `update_reel_export` (`PUT /reels/exports/{job}`: queued, rendering, done with an https file, failed, cancelled), and
+  `marketing.reel-exports.updated` tells the rest of every change.
+
+Tools: `list_reels`, `get_reel`, `list_reel_library`, `make_reel_source_from_url`, `check_reel`, `get_reel_results` and `list_reel_exports` read;
+`create_reel`, `search_reel_stock` (it can cost money), `update_reel`, `save_reel_timeline`, `duplicate_reel_as_variant`, `restore_reel_version`, `write_reel_voiceover`, `read_reel_voiceover_aloud`, `make_reel_picture`, `create_reel_with_ai`,
+`suggest_reel_edit` (AI, nothing saved), `apply_reel_edit`, `export_reel` and `update_reel_export` write.
+
+
+## Who works on a social account
+
+An account (`channels`) has an owner and a team (emails). While "Only the team" is off, every member works on it. Once it is on, only its owner,
+its team and owners and admins of the organization write its posts and inbox messages, reply to or hide its comments, and change the account.
+A member of the team does not change who works on it: only its owner or an admin changes the owner, the team or the limit. The rule holds for the
+record form, MCP apps and workflows (`before_write`) and for the reply and moderate routes; MCP with the operator's token and reactions of other
+portals are not held back.
+
+The profile link of every active account is on its record (`profileUrl`, with `network`), so other portals read it from the `marketing.channels.*`
+events; the footer of Marketing's own emails made of blocks lists them (network name, linked) under the closing lines.
+
 ## Comments, direct messages and mentions
 
 `server/src/social/` and `web/src/social/`. Integrations alone talks to the networks: it reads the accounts (every 15 minutes, or at once
@@ -303,6 +369,19 @@ there (reply, hide, delete, send, look up, read now) is a `marketing.social-requ
 - **Direct messages** can be answered within 24 hours of the person's last message; with the Human Agent permission of Meta a person
   (never a rule) may for 7 days. Saved replies and rules fill in `{name}`, `{first_name}`, `{handle}` and `{business}`.
 - **Hashtags**: Instagram allows 30 different ones per account in 7 days; the portal counts them.
+
+### Followers
+
+`server/src/social/followers.rs` and `web/src/social/Followers.tsx`. Instagram and Facebook do not hand out the list of an account's
+followers, so the list is made of everybody who wrote to the account (taken from the chats, each time the list is read) and of follower files
+a person brings: the network's own download (JSON with `string_list_data`), a JSON list, a CSV with a username or handle column, or one
+handle a line, at most 20,000 people. A file can be the whole list: who was in an earlier file and is not in it is marked as left.
+Each person says whether they can be written to now (the 24-hour window of a direct message is open), by hand (the window closed, or they
+never wrote), or not at all (do not message, left, the account cannot send), with the reason. A message by hand is written in the network's
+app and noted here, so nobody writes again too soon. A message to many is off until a manager switches it on; it goes out one by one with a
+pause between two (`bulkGapSeconds`), at most `bulkMax` people, nobody twice within `personGapDays`, and at most `accountDailyLimit` a day
+per account. Each waiting message is checked again when it is due, and a manager can stop the rest of a send. Rows: `_social_followers`,
+`_social_follower_messages`, `_social_follower_reads`; settings kind `followers`.
 
 ## Clicks of links
 
@@ -336,7 +415,7 @@ Next to the generic tools of every module: `check_campaign_audience`, `preview_c
 `simulate_website_visit`, `list_website_issues`, `list_social_accounts`, `list_account_posts`, `get_comment_context`,
 `get_social_automation`, `list_auto_reply_rules`, `list_automatic_answers`, `get_chat_overview`, `list_chats`, `read_chat`, `list_saved_replies`, `list_mentions`, `list_hashtags`, `browse_media_library`, `get_media_file`, `get_banner`, `get_chat_person`, `list_chat_reviews`, `get_approval_rules`, `get_social_campaign`, `list_personal_fields`, `get_email_theme` and `preview_email_design` read; `write_captions`, `suggest_content_ideas`, `check_post_quality`, `analyse_post_results`,
 `ask_to_publish_by_hand`, `mark_post_published`, `get_media_address`, `remove_campaign_followup`, `set_campaign_people`, `submit_campaign_for_approval`, `submit_web_campaign_for_approval`, `withdraw_approval`, `duplicate_campaign`, `set_social_campaign_posts`, `plan_social_campaign`,
-`save_campaign_audience`, `save_competitor`, `record_competitor_figures`, `refresh_competitor`, `analyse_competitor`, `find_competitors`,
+`suggest_banner_design` (AI, nothing saved), `look_up_public_profile` (a web search that costs money, so it writes with a reason), `save_campaign_audience`, `save_competitor`, `record_competitor_figures`, `refresh_competitor`, `analyse_competitor`, `find_competitors`,
 `decide_found_competitor`, `update_competitor_suggestion`, `save_web_campaign`, `handle_web_lead`,
 `mark_marketing_alerts_seen`, `sync_social_account`, `read_comments_with_ai`, `update_chat`, `draft_chat_replies`, `save_saved_reply`, `mark_mention`, `look_up_hashtag`, `update_comments`, `judge_chat`, `review_chats`, `make_media_folder`, `move_media_folder`, `move_media_files`, `import_media`, `set_whatsapp_price`, `set_whatsapp_default_media` and `draft_sequence_step` write with a reason; `send_campaign_test`, `launch_campaign`, `change_campaign_run`,
 `update_campaign_settings`, `decide_approval`, `update_approval_rules`, `update_contact_fields`, `update_email_theme`, `send_customer_notification`, `compose_social_post`, `change_social_posts`, `delete_post_at_network`,
@@ -349,6 +428,12 @@ For contests and points: `list_contests`, `get_contest`, `list_contest_entries`,
 `submit_contest_results_for_approval`, `mark_contest_reward_given` and `save_contest_template` write with a reason;
 `change_contest`, `take_out_contest_entry`, `publish_contest_results`, `delete_contest_template`, `update_points_settings` and
 `give_points` also ask for a confirmation.
+
+For followers and the Google Drive: `list_followers`, `list_follower_imports`, `list_follower_messages`, `get_follower_settings`,
+`drive_status`, `browse_drive`, `list_drive_shared_drives`, `list_drive_file_sharing` and `count_drive` read; `import_followers`,
+`set_follower_do_not_message`, `note_follower_message_by_hand`, `cancel_follower_messages`, `save_follower_settings` and
+`import_from_drive` write with a reason; `message_follower`, `message_followers`, `share_drive_file` and `unshare_drive_file` also ask
+for a confirmation.
 
 ## Background jobs
 

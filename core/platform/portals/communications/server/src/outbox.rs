@@ -370,6 +370,16 @@ async fn queue(
     Ok(())
 }
 
+/// A message another portal asks for may carry the parts of a WhatsApp template while it goes out as email or text
+/// (a broadcast of one shape for every channel): those parts are left out, they are no mistake of the sender.
+pub fn leave_out_foreign_parts(draft: &mut Draft) {
+    if draft.via == Via::Reaction && text(&draft.values, "channel") != "whatsapp" {
+        for key in ["templateLanguage", "mediaUrl"] {
+            draft.values.remove(key);
+        }
+    }
+}
+
 /// Is this the event that asked for the message, once more? Events can arrive twice, and nothing else puts a message
 /// back to `queued` from outside, so one that went further stays as it is and is not sent again.
 pub fn comes_again(draft: &Draft) -> bool {

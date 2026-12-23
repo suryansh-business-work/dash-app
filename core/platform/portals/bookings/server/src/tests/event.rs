@@ -285,6 +285,10 @@ async fn too_few_people_call_it_off_by_itself() {
     ok(w.book("b@x.test", json!({ "event": fine })).await);
     let risk = w.get("bookings/today").await;
     assert_eq!(risk["atRisk"][0]["id"], json!(e));
+    assert_eq!(
+        (&risk["atRisk"][0]["missing"], &risk["atRisk"][0]["held"]),
+        (&json!(2), &json!(0.0))
+    );
     for id in [&e, &fine] {
         w.set("events", id, doc! { "values.closesAt": iso(now() - 1000) })
             .await;
@@ -657,5 +661,70 @@ async fn repeating_events_are_added_ahead() {
         )
         .await;
     assert!(field(&bad, "every").contains("options"));
+    w.h.drop().await;
+}
+
+#[tokio::test]
+async fn a_small_event_shows_the_money_that_would_go_back() {
+    let w = World::new().await;
+    let e = w
+        .open_event(json!({ "payment": "before", "price": 30, "minGuests": 3 }))
+        .await;
+    let mine = ok(w.book("a@x.test", json!({ "event": e })).await);
+    let id = booking_id(&w, &mine["number"]).await;
+    w.post(
+        &format!("bookings/bookings/{id}/pay"),
+        json!({ "amount": 30, "method": "cash" }),
+    )
+    .await;
+    ok(w.book("b@x.test", json!({ "event": e })).await);
+    let day = w.get("bookings/today").await;
+    let one = &day["atRisk"][0];
+    assert_eq!((&one["missing"], &one["held"]), (&json!(1), &json!(30.0)));
+    assert_eq!(day["heldAtRisk"], json!(30.0));
+    w.h.drop().await;
+}
+
+#[tokio::test]
+async fn an_event_that_opens_again_tells_whom_its_call_off_cancelled() {
+    let w = World::new().await;
+    let e = w.open_event(json!({ "minGuests": 0 })).await;
+    let gone = ok(w.book("gone@x.test", json!({ "event": e })).await);
+    ok(w.book("a@x.test", json!({ "event": e })).await);
+    // Whoever cancelled by themselves before the call-off is not asked to come back.
+    ok(w.visit(
+        Method::POST,
+        "/my/cancel",
+        json!({}),
+        gone["key"].as_str().unwrap(),
+    )
+    .await);
+    let off = w
+        .boss(
+            Method::POST,
+            &format!("bookings/events/{e}/cancel"),
+            json!({}),
+        )
+        .await;
+    ok(off);
+    assert!(w.mails("interest", "a@x.test").await.is_empty());
+    w.post(&format!("bookings/events/{e}/publish"), json!({}))
+        .await;
+    let back = w.mails("interest", "a@x.test").await;
+    assert_eq!(back.len(), 1);
+    assert!(back[0].s("subject").starts_with("Back on:"));
+    assert!(w.mails("interest", "gone@x.test").await.is_empty());
+    // Closing and opening it once more tells nobody twice.
+    let off = w
+        .boss(
+            Method::POST,
+            &format!("bookings/events/{e}/cancel"),
+            json!({}),
+        )
+        .await;
+    ok(off);
+    w.post(&format!("bookings/events/{e}/publish"), json!({}))
+        .await;
+    assert_eq!(w.mails("interest", "a@x.test").await.len(), 1);
     w.h.drop().await;
 }

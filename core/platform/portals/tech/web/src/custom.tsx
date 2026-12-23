@@ -20,6 +20,9 @@ import { Database, Server } from './Server.tsx';
 import { Settings } from './Settings.tsx';
 import { SignIns } from './SignIns.tsx';
 import { StatusPage } from './StatusPage.tsx';
+import { StoreStatus } from './Stores.tsx';
+import { LiveTranscription } from './speech/Live.tsx';
+import { Transcription } from './speech/Transcription.tsx';
 
 /** Pages for the `custom` sections in portal.json. */
 export const custom: CustomSections = {
@@ -36,6 +39,7 @@ export const custom: CustomSections = {
   'status-reports': Reports,
   'feature-flags': FeatureFlags,
   'mobile-apps': Apps,
+  'store-status': StoreStatus,
   'package-updates': PackageUpdates,
   environments: Environments,
   domains: Domains,
@@ -53,5 +57,7 @@ export const custom: CustomSections = {
   secrets: Secrets,
   payments: Payments,
   'api-keys': ApiKeys,
+  transcription: Transcription,
+  'live-transcription': LiveTranscription,
   settings: Settings,
 };

@@ -56,6 +56,18 @@ test('Rust coverage counts a crate by its own files, without its tests', () => {
   assert.deepEqual(testsPassed(log), { crm: 56 });
 });
 
+test('a worker of the platform is its own Rust unit, named worker-<id>', () => {
+  const file = (filename, covered, count) => ({ filename, summary: { lines: { covered, count } } });
+  const report = { data: [{ files: [
+    file('/w/core/platform/workers/reel-render/src/plan.rs', 9, 10),
+    file('/w/core/platform/workers/reel-render/src/tests.rs', 50, 50),
+    file('/w/core/platform/engine/src/workers.rs', 1, 10),
+  ] }] };
+  assert.deepEqual(rustUnits(report, ['worker-reel-render']), { 'rust/worker-reel-render': { covered: 9, total: 10 } });
+  const log = '     Running unittests src/main.rs (target/llvm-cov-target/debug/deps/worker_reel_render-0123456789abcdef)\ntest result: ok. 20 passed; 0 failed;\n';
+  assert.deepEqual(testsPassed(log), { 'worker-reel-render': 20 });
+});
+
 test('a message written in several rows is paid once', () => {
   const row = (out) => JSON.stringify({ type: 'assistant', timestamp: '2026-12-19T10:00:00Z', message: { id: 'm1', model: 'claude-opus-5-5', usage: { input_tokens: 10, output_tokens: out } } });
   const messages = collectMessages([row(5), row(100), '{"usage" broken'].join('\n'));

@@ -159,6 +159,15 @@ pub fn alert_of(kind: &str, data: &Value, currency: &str) -> Option<Alert> {
     })
 }
 
+/// A rule goes where it can: an email address, a chosen Slack channel, a WhatsApp number.
+pub fn check_rule(rule: &Map<String, Value>) -> ApiResult<()> {
+    let word = |k: &str| rule.get(k).and_then(Value::as_str).unwrap_or_default();
+    match crate::slack::destination_problem(word("channel"), word("destination")) {
+        Some(why) => Err(crate::routes::one_error("destination", why)),
+        None => Ok(()),
+    }
+}
+
 /// Does an alert rule (its values) take this alert?
 pub fn rule_takes(rule: &Map<String, Value>, alert: &Alert) -> bool {
     let enabled = rule.get("enabled").and_then(Value::as_bool).unwrap_or(true);

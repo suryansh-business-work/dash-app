@@ -226,6 +226,8 @@ pub async fn reply(
     who: &Viewer,
 ) -> ApiResult<RecordView> {
     let item = not_spam(records, org, id).await?;
+    let account = text(&item.values, "account").unwrap_or_default();
+    super::team::allow(records, org, &who.email, who.manager, &account).await?;
     let network = text(&item.values, "network").unwrap_or_default();
     if private {
         super::chats::check_text(&network, words, "").map_err(refuse)?;
@@ -297,6 +299,8 @@ pub async fn moderate(
         ));
     }
     let item = live(records, org, "inbox", id).await?;
+    let account = text(&item.values, "account").unwrap_or_default();
+    super::team::allow(records, org, &who.email, who.manager, &account).await?;
     let c = of_item(records, org, id)
         .await?
         .ok_or_else(|| refuse(Comment::GONE))?;

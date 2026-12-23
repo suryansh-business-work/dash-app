@@ -4,9 +4,16 @@
 
 pub mod activity;
 pub mod ai;
+pub mod ai_calls;
 pub mod audience;
 mod audience_routes;
 pub mod broadcasts;
+pub mod call_workflows;
+pub mod calling;
+mod calling_mcp;
+mod calling_routes;
+#[cfg(test)]
+mod calling_tests;
 pub mod calls;
 pub mod campaigns;
 pub mod chats;
@@ -29,6 +36,9 @@ pub mod joined;
 pub mod mcp;
 pub mod media;
 pub mod model;
+pub mod nearby;
+#[cfg(test)]
+mod nearby_tests;
 pub mod notes;
 pub mod open_surveys;
 #[cfg(test)]
@@ -54,8 +64,14 @@ mod tab_tests;
 pub mod table;
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod transcript_tests;
+pub mod visits;
 pub mod web;
 pub mod website;
+pub mod whatsapp;
+#[cfg(test)]
+mod whatsapp_tests;
 
 use axum::Router;
 use portal_engine::ai::PromptDef;
@@ -73,11 +89,13 @@ pub fn router() -> Router<AppState> {
     routes::router()
         .merge(detail_routes::router())
         .merge(tab_routes::router())
+        .merge(whatsapp::router())
         .merge(survey_routes::router())
         .merge(reports::router())
         .merge(activity::router())
         .merge(audience_routes::router())
         .merge(import::router())
+        .merge(calling_routes::router())
 }
 
 pub fn jobs() -> Vec<JobKind> {
@@ -117,7 +135,9 @@ pub fn senders() -> Vec<portal_engine::sender::SenderKind> {
 
 /// The minute sweep of running broadcasts (done, auto-pause).
 pub fn schedules() -> Vec<portal_engine::schedule::Schedule> {
-    broadcasts::schedules()
+    let mut all = broadcasts::schedules();
+    all.extend(ai_calls::schedules());
+    all
 }
 
 /// Leads carry a map point (`geo`) for "Nearby".

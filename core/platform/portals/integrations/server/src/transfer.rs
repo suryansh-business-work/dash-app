@@ -72,6 +72,8 @@ pub struct ExportBody {
     ids: Vec<String>,
     /// Include the secrets, sealed with this passphrase.
     passphrase: String,
+    /// The code sent by email, when the organization asks for one before keys leave (`access.rs`).
+    code: String,
 }
 
 pub async fn export(
@@ -81,10 +83,13 @@ pub async fn export(
     Path(org): Path<String>,
     Json(b): Json<ExportBody>,
 ) -> ApiResult<Json<Value>> {
-    manager(&state, &headers, &org).await?;
+    let (user, _) = manager(&state, &headers, &org).await?;
     let with_secrets = !b.passphrase.is_empty();
     if with_secrets && b.passphrase.chars().count() < MIN_PASSPHRASE {
         return Err(bad("Use a passphrase of at least 10 characters."));
+    }
+    if with_secrets {
+        crate::access::require_code(&ext, &state, &org, &user, &b.code).await?;
     }
     let mut filter = doc! { "org": &org };
     if !b.ids.is_empty() {
@@ -148,6 +153,8 @@ pub struct ImportBody {
     passphrase: String,
     /// Only say what an upload would add and replace; nothing is saved.
     preview: bool,
+    /// The code sent by email, when the organization asks for one before keys come in (`access.rs`).
+    code: String,
 }
 
 /// What one entry of the file says, checked.
@@ -249,6 +256,9 @@ pub async fn import(
 ) -> ApiResult<Json<Value>> {
     let (user, _) = manager(&state, &headers, &org).await?;
     let file = &b.file;
+    if !b.preview && !b.passphrase.is_empty() {
+        crate::access::require_code(&ext, &state, &org, &user, &b.code).await?;
+    }
     if file["format"] != FORMAT {
         return Err(bad(
             "This is not a connections file downloaded from Integrations.",

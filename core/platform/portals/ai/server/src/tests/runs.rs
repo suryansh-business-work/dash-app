@@ -35,7 +35,7 @@ impl World {
     }
 
     /// The run once it stands still.
-    async fn stands(&self, run: &Value) -> Value {
+    pub(super) async fn stands(&self, run: &Value) -> Value {
         let path = format!("/m/flow-runs/{}", run["id"].as_str().unwrap());
         for _ in 0..2400 {
             let (_, r) = self.get(&self.admin, &path).await;
@@ -47,7 +47,7 @@ impl World {
         panic!("the run never stood still: {run}");
     }
 
-    async fn flow_mails(&self) -> Vec<Value> {
+    pub(super) async fn flow_mails(&self) -> Vec<Value> {
         let all = self
             .get(&self.admin, "/m/limit-alerts?pageSize=100")
             .await
@@ -169,7 +169,7 @@ async fn says_why_a_run_failed() {
     let (_, run) = w.start(&id, "lena@shop.com").await;
     let failed = w.stands(&run).await;
     assert!(
-        failed["error"].as_str().unwrap().contains("10 emails"),
+        failed["error"].as_str().unwrap().contains("10 messages"),
         "{failed}"
     );
     assert_eq!(w.flow_mails().await.len(), 10);
@@ -198,7 +198,6 @@ async fn starts_only_what_can_run_and_for_whom_it_may() {
     }
     let template = GRAPH.replace(r#""subject": "Still there?", "text""#, r#""template""#);
     for (over, why) in [
-        (json!({ "channel": "whatsapp" }), "Only email flows"),
         (json!({ "status": "paused" }), "Switch the flow on"),
         (json!({ "graph": template }), "cannot run for real"),
         (json!({ "graph": "" }), "exactly one trigger"),

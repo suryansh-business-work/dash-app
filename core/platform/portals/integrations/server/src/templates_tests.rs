@@ -205,7 +205,7 @@ async fn portals_hear_what_changed() {
     assert_eq!(log["webhooks"][0]["kind"], "templates");
 
     // A portal that starts hears all of them; one that keeps none does not.
-    for (portal, more) in [("hr", 0), ("communications", 1)] {
+    for (portal, more) in [("hr", 0), ("communications", 1), ("ai", 1), ("crm", 1)] {
         let before = sent(&h, "integrations.templates.updated").await.len();
         let ev = Envelope::new(
             "platform.snapshot.requested",

@@ -20,6 +20,7 @@ Two kinds of files are listed together:
 | Upload | Many files at once with progress, folder and visibility; one that failed goes on from where it stopped. Pictures are made smaller first as the rules say, and can be cropped right after. Import from a public https link. |
 | Upload links | Links for people outside: what may be sent, how many files, how large, how long, when the last file came and which files they are. The link is shown once. |
 | Trash | Restore, or (admins) delete for good. |
+| Organizer | Owners and admins file the library's loose files into folders by a rule (kind, month, kind and month, or who uploaded them), for files in no folder or for every file, up to 1000 a run. A run is a preview first (nothing moves), then applied; files moved by someone since the preview are left alone. An applied run can be rolled back: files go to the folder they came from and the folders the run made are removed when empty. |
 | Upload rules, Crop presets | Settings (admins change them, everyone reads them). |
 
 The picture tools (turn, crop, resize, convert, compress) run in the browser and save a new version or a copy.
@@ -56,6 +57,13 @@ The type of a file is read from its bytes, not from its name. The rules of `port
 | `GET storage?days=` | The storage figures (7, 30, 90 or 365 days). |
 | `GET rules`, `PUT rules/:surface`, `POST presets`, `PUT`, `DELETE presets/:id` | Rules and crop presets (changes: admins). |
 | `POST sync` | Asks one portal, or all, to announce their files again (admins). |
+| `GET`, `POST organizer` | Admins. The runs with their counts and the ways to organize; plan a run (`rule`, `scope`, `dryRun`, default true: a preview). |
+| `GET organizer/:id?page=&pageSize=&status=` | One run with a page of its files (was in, goes to, state, why not). |
+| `POST organizer/:id/apply`, `rollback` | Moves what a preview planned; puts an applied run back. |
+
+The platform's own services (the reel renderer) start, send and finish uploads and read a file's content as the person they work for:
+`Authorization: Bearer <INTERNAL_TOKEN>` with `x-internal-service` and `x-internal-actor`. They get exactly that person's access here
+(`portal_engine::internal`), and a wrong token is refused.
 
 Without a session: `GET /api/t/:token` (an upload link's page), `POST /api/u/start` and `/api/u/:id/...` (sending through it, with the key the start gave in `x-upload-key`), `GET /api/f/:key` (a public file).
 
@@ -74,9 +82,9 @@ In:
 
 ## MCP tools
 
-- Read: `list_files`, `get_file`, `read_file` (up to 4 MB), `list_folders`, `storage_report`, `list_upload_links`, `get_upload_rules`.
-- Write: `upload_file`, `import_file_from_link`, `change_file`, `restore_file_version`, `restore_files`, `create_folder`, `change_folder`, `create_upload_link`, `stop_upload_link`, `save_crop_preset`, `sync_files`.
-- Write, asked again first: `delete_files`, `delete_files_for_good`, `delete_folder`, `save_upload_rules`, `delete_crop_preset`.
+- Read: `list_files`, `get_file`, `read_file` (up to 4 MB), `list_folders`, `storage_report`, `list_upload_links`, `get_upload_rules`, `list_organizer_runs`, `get_organizer_run`.
+- Write: `upload_file`, `import_file_from_link`, `change_file`, `restore_file_version`, `restore_files`, `create_folder`, `change_folder`, `create_upload_link`, `stop_upload_link`, `save_crop_preset`, `sync_files`, `organize_files` (only plans).
+- Write, asked again first: `apply_organizer_run`, `rollback_organizer_run`, `delete_files`, `delete_files_for_good`, `delete_folder`, `save_upload_rules`, `delete_crop_preset`.
 
 ## Tests
 

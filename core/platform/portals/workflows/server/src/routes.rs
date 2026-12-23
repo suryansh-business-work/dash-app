@@ -356,10 +356,12 @@ async fn one_run(State(s): State<AppState>, Path((org, id)): One, h: HeaderMap) 
 }
 
 #[derive(Deserialize, Default)]
-#[serde(default)]
+#[serde(default, rename_all = "camelCase")]
 struct Rating {
     stars: i32,
     comment: String,
+    /// For an undo: delete the records the run created too.
+    delete_created: bool,
 }
 
 async fn act(
@@ -370,9 +372,9 @@ async fn act(
 ) -> Answer {
     let who = Who::of(&s, &h, &org).await?;
     let r = &s.records;
+    let b = body.map(|Json(b)| b).unwrap_or_default();
     if action == "rate" {
         insights::visible(r, &org, &who, &id).await?;
-        let b = body.map(|Json(b)| b).unwrap_or_default();
         return Ok(Json(
             runs::rate(r, &org, &id, b.stars, &b.comment, &who.email).await?,
         ));
@@ -386,7 +388,7 @@ async fn act(
         "rerun" => runs::rerun(r, &org, &id, &who.email, who.platform)
             .await?
             .line(),
-        "undo" => runs::undo(r, &org, &id, &who.email, who.platform)
+        "undo" => runs::undo(r, &org, &id, &who.email, who.platform, b.delete_created)
             .await?
             .line(),
         _ => return Err(ApiError::not_found("There is no such action.")),

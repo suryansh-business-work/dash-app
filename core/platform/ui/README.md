@@ -18,6 +18,8 @@ node ../scripts/coverage.mjs ui   # the CI gate: 100% lines, statements, functio
 own detail pages and tabs (`/o/acme/leads/l42?tab=notes`). The first Tab stop of every page is "Skip to content". It mounts a `ConfirmProvider` and a `ToastHost` once, so
 `useConfirm()` and `notify()` work on every page.
 
+A file field with several photos shows a "Photo gallery" button beside its chips (`FileChips`, `Gallery`): the photos large, one at a time, with arrows and a row of small ones; not while the files are being edited.
+
 The frame also brings, without any code in a portal: the portal's background jobs in the header (`HeaderJobs`: a ring with
 the progress while one runs, Cancel, Retry, and Undo after deleting many records); guided tours (below); and, for owners
 and admins, "Who may do what" in the account menu (`AccessDrawer`: a member only reads, or opens only some pages). With
@@ -36,6 +38,9 @@ filters it opens with, also for `ModuleDataTable`), and "Arrange" lets each pers
 themselves. "TV view" and "Share" show it on a TV or behind a link (`core/platform/README.md`, "Boards"); `/tv/:org/:board`
 and `/shared/:token` are pages of `PortalApp`.
 
+The header's global search (`src/search`: `GlobalSearch`, `SearchPage`, `RecordOpener`) searches every portal of the organization and answers
+questions with the AI; see `core/platform/README.md`, "Global search". `Header` takes the `sections` it offers before anything is typed.
+
 ## Building blocks
 
 Every block is generic (no CRM words in it) and is used by passing data and callbacks. Blocks that talk to the engine
@@ -49,6 +54,7 @@ say so; the routes are in "Engine contract" below.
 | Toasts | `notify, notifySuccess, notifyError, notifyWarning, useNotify, ToastHost` | `notify('Saved', { action: { label: 'Undo', onClick: undo } })`; toasts queue and show one at a time |
 | Bell of the header | `NoticeBell, noticesChanged, useNoticesChanged` | `custom = { …pages, header: Bell }` puts a portal's own component in the header of every page; `Bell` returns `<NoticeBell path={…} read={(answer) => ({ items, unread })} onSeen={(answer) => markAll()} onOpen={(n) => markOne(n.id)} page="/o/acme/alerts" />`. It shows how many are new, opens a panel with the latest eight, and looks again every minute. The portal's page of notices calls `noticesChanged()` after marking some as read and `useNoticesChanged(reload)`, so both stay the same |
 | Error reports | `PortalApp errorsTo` | `<PortalApp definition={…} custom={…} errorsTo="own-errors" />`: a crashed panel and errors nobody caught go to `POST /api/o/:org/own-errors` `{ errors: [{ name, message, stack, component, page }] }` with the signed-in session; each once, ten a page at most, without emails, long numbers, ids or queries. Left out, they go to the engine's `screen-errors`, and from there to the Logs portal (`src/feedback/errorReports.ts`) |
+| Use of DashApp | `PortalApp usageTo` | Every portal tells how its pages are used (`src/feedback/usage.ts`): pages opened, clicks with the words of the element, scrolling, the pointer every quarter second and, once a second, the boxes of the page. Sent every ten seconds and when the page hides to `POST /api/o/:org/usage` (`usageTo`, default `usage`). A field is named by its label or placeholder, never its value; emails and long numbers are masked; an element marked `data-private` shows as dots. Analytics counts it and, where owners switch replays on, plays visits back |
 | Polling | `usePolling` | `usePolling(reload, { intervalMs: 5000, enabled: running })`: pauses while the tab is hidden |
 
 ### Data table

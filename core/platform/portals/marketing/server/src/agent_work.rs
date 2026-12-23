@@ -104,6 +104,8 @@ pub async fn work(
             break;
         }
     }
+    // Free the agent before the run is closed: a start in between still finds the run open and says so.
+    crate::agents::unlock(records, org, &a.id).await;
     runs::close(records, run).await
 }
 
@@ -462,6 +464,10 @@ pub async fn decided(
         };
     };
     note.trim().clone_into(&mut row.data.note);
+    if decision == "changes-requested" {
+        // It stays open for new words; sending it again asks for a new decision (see `agents::edit`).
+        return Ok(store::put(records, &row).await?.json());
+    }
     if !yes {
         row.data.status = "left".into();
         return Ok(store::put(records, &row).await?.json());
@@ -522,9 +528,18 @@ async fn make(records: &Records, org: &str, d: &Draft, by: &str) -> ApiResult<(S
                 "" => "website",
                 c => c,
             };
+            // The formats are the organization's own list: "other" when it has it, else the first it offers.
+            let formats = records.offered(org, "content", "format");
+            let format = formats
+                .iter()
+                .find(|(v, _)| v == "other")
+                .or(formats.first());
+            let Some((format, _)) = format else {
+                return Err(refuse("Add a content format in Content first."));
+            };
             (
                 "content",
-                json!({ "title": d.title, "brief": d.text, "channel": channel, "status": "idea" }),
+                json!({ "title": d.title, "brief": d.text, "channel": channel, "format": format, "status": "idea" }),
             )
         }
     };

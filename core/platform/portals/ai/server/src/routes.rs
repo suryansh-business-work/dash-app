@@ -24,7 +24,7 @@ type Answer = ApiResult<Json<Value>>;
 type Made = ApiResult<(StatusCode, Json<Value>)>;
 
 pub fn router() -> Router<AppState> {
-    let routes: [(&str, MethodRouter<AppState>); 45] = [
+    let routes: [(&str, MethodRouter<AppState>); 46] = [
         ("overview", get(overview)),
         ("features/dashboard", get(features_dashboard)),
         ("features/{id}", get(feature_detail)),
@@ -58,6 +58,7 @@ pub fn router() -> Router<AppState> {
         ("prompts/{id}/events", post(prompt_event)),
         ("prompts/{id}/analytics", get(prompt_analytics)),
         ("prompts/{id}/share", post(prompt_share)),
+        ("flows/options", get(flow_options)),
         ("flows/{id}/validate", post(flow_validate)),
         ("flows/{id}/graph", post(flow_graph)),
         ("flows/{id}/status", post(flow_status)),
@@ -253,6 +254,10 @@ async fn prompt_share(d: Desk, Json(input): Json<ShareInput>) -> Made {
 }
 
 /* --------------------------------- flows --------------------------------- */
+
+async fn flow_options(d: Desk) -> Answer {
+    Ok(Json(d.flow_options().await?))
+}
 
 async fn flow_validate(d: Desk) -> Answer {
     Ok(Json(d.check_flow().await?))

@@ -571,3 +571,209 @@ async fn who_becomes_a_partner_is_a_lead_that_was_won_once() {
     assert_eq!(stage(&w.one(&red).await), lost.as_str());
     w.h.drop().await;
 }
+
+impl World {
+    async fn met(&self, org: &str, email: &str, booking: &str, result: &str, note: &str) {
+        let values = json!({ "booking": booking, "what": "Intro call", "name": "Asha", "email": email, "result": result, "note": note, "decidedBy": "boss@acme.com" });
+        let data = json!({ "id": "o1", "title": "Intro call", "values": values });
+        let ev = Envelope::new(
+            "bookings.outcomes.created",
+            "bookings",
+            org,
+            "boss@acme.com",
+            0,
+            data,
+        );
+        self.h.send(ev).await;
+    }
+}
+
+#[tokio::test]
+async fn a_no_after_a_meeting_loses_the_open_lead_once() {
+    let w = world().await;
+    let row = |email: &str| json!({ "contacts": [{ "name": "Asha", "email": email }] });
+    let blue = w.lead("Blue Cafe", row("asha@blue.in")).await;
+    let red = w.lead("Red Cafe", row("ravi@red.in")).await;
+    let path = format!("/crm/leads/{red}/status");
+    let stages = w.ok(Method::GET, &path, None).await["stages"]
+        .as_array()
+        .unwrap()
+        .clone();
+    let of = |outcome: &str| {
+        stages.iter().find(|s| s["outcome"] == outcome).unwrap()["key"]
+            .as_str()
+            .unwrap()
+            .to_owned()
+    };
+    let stage = |v: &Value| v["lead"]["values"]["pipelineStage"].clone();
+
+    // A yes, another organization, a stranger and no address change nothing.
+    w.met(ORG, "asha@blue.in", "b1", "approved", "").await;
+    w.met("other", "asha@blue.in", "b2", "denied", "").await;
+    w.met(ORG, "new@else.in", "b3", "denied", "").await;
+    w.met(ORG, "", "b4", "denied", "").await;
+    let before = w.one(&blue).await;
+    assert_ne!(stage(&before), of("lost").as_str(), "{before}");
+    let lines = before["history"].as_array().unwrap().len();
+
+    w.met(ORG, "Asha@Blue.in", "b5", "denied", "Not a fit for us")
+        .await;
+    w.met(ORG, "asha@blue.in", "b5", "denied", "Not a fit for us")
+        .await;
+    let after = w.one(&blue).await;
+    assert_eq!(stage(&after), of("lost").as_str(), "{after}");
+    let history = after["history"].as_array().unwrap();
+    assert_eq!(history.len(), lines + 1);
+    assert_eq!(history[0]["why"], "Meeting result was no: Not a fit for us");
+    assert_eq!(history[0]["by"], "boss@acme.com");
+
+    // A lead that was won before stays won; the other lead is untouched.
+    let won = json!({ "stage": of("won") });
+    w.ok(Method::POST, &path, Some(won)).await;
+    w.met(ORG, "ravi@red.in", "b6", "denied", "").await;
+    assert_eq!(stage(&w.one(&red).await), of("won").as_str());
+    w.h.drop().await;
+}
+
+impl World {
+    async fn booked(
+        &self,
+        org: &str,
+        kind: &str,
+        id: &str,
+        email: &str,
+        starts: &str,
+        status: &str,
+    ) {
+        let values = json!({ "number": format!("B-{id}"), "what": "Intro call", "name": "Asha", "kind": "service", "email": email, "startsAt": starts, "status": status, "guests": 2 });
+        let data = json!({ "id": id, "title": "Intro call", "values": values });
+        let ev = Envelope::new(
+            &format!("bookings.bookings.{kind}"),
+            "bookings",
+            org,
+            "",
+            0,
+            data,
+        );
+        self.h.send(ev).await;
+    }
+}
+
+#[tokio::test]
+async fn the_lead_page_lists_the_meetings_booked_with_its_address() {
+    let w = world().await;
+    let row = |email: &str| json!({ "contacts": [{ "name": "Asha", "email": email }] });
+    let blue = w.lead("Blue Cafe", row("asha@blue.in")).await;
+    let nobody = w.lead("No Address", json!({})).await;
+    let of = |lead: &str| format!("/crm/leads/{lead}/visits");
+
+    w.booked(
+        ORG,
+        "created",
+        "b1",
+        "Asha@Blue.in",
+        "2999-01-01T10:00:00Z",
+        "confirmed",
+    )
+    .await;
+    w.booked(
+        ORG,
+        "created",
+        "b2",
+        "asha@blue.in",
+        "2020-01-01T10:00:00Z",
+        "completed",
+    )
+    .await;
+    w.booked(
+        ORG,
+        "created",
+        "b3",
+        "asha@blue.in",
+        "2999-02-01T10:00:00Z",
+        "cancelled",
+    )
+    .await;
+    w.booked(
+        ORG,
+        "created",
+        "b4",
+        "ravi@red.in",
+        "2999-01-01T10:00:00Z",
+        "confirmed",
+    )
+    .await;
+    w.booked(
+        "other",
+        "created",
+        "b5",
+        "asha@blue.in",
+        "2999-01-01T10:00:00Z",
+        "confirmed",
+    )
+    .await;
+    // A result is written to its booking: a note longer than the page needs is cut, other organizations are not touched.
+    let result = json!({ "booking": "b2", "result": "approved", "note": "n".repeat(400), "decidedBy": "boss@acme.com" });
+    let data = json!({ "id": "o1", "values": result });
+    w.h.send(Envelope::new(
+        "bookings.outcomes.created",
+        "bookings",
+        ORG,
+        "boss@acme.com",
+        0,
+        data,
+    ))
+    .await;
+    // Events without a booking or values say nothing.
+    w.h.send(Envelope::new(
+        "bookings.bookings.created",
+        "bookings",
+        ORG,
+        "",
+        0,
+        json!({}),
+    ))
+    .await;
+    w.h.send(Envelope::new(
+        "bookings.bookings.deleted",
+        "bookings",
+        ORG,
+        "",
+        0,
+        json!({ "id": "zz" }),
+    ))
+    .await;
+
+    let seen = w.ok(Method::GET, &of(&blue), None).await;
+    let ids: Vec<&str> = seen["items"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|i| i["id"].as_str().unwrap())
+        .collect();
+    assert_eq!(ids, ["b3", "b1", "b2"], "{seen}");
+    assert_eq!((&seen["total"], &seen["upcoming"]), (&json!(3), &json!(1)));
+    let old = &seen["items"][2];
+    assert_eq!(
+        (&old["result"], &old["decidedBy"], &old["number"]),
+        (&json!("approved"), &json!("boss@acme.com"), &json!("B-b2"))
+    );
+    assert_eq!(old["resultNote"].as_str().unwrap().len(), 300);
+    assert_eq!(seen["items"][1]["guests"], 2.0);
+
+    // A booking that was deleted goes; a lead without an address has nothing; another organization's lead is not found.
+    w.booked(ORG, "deleted", "b1", "asha@blue.in", "", "").await;
+    assert_eq!(w.ok(Method::GET, &of(&blue), None).await["total"], 2);
+    let none = w.ok(Method::GET, &of(&nobody), None).await;
+    assert_eq!((&none["total"], &none["upcoming"]), (&json!(0), &json!(0)));
+    let (status, _) =
+        w.h.call(
+            Method::GET,
+            &format!("/api/o/other/crm/leads/{blue}/visits"),
+            None,
+            Some(&sso("olga@other.com", false)),
+        )
+        .await;
+    assert_ne!(status, StatusCode::OK);
+    w.h.drop().await;
+}

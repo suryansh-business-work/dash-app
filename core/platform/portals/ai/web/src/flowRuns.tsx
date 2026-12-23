@@ -12,7 +12,7 @@ import { useState } from 'react';
 import { cancelRun, getFlow, num, runFlow, runsPath, saveRecord, str, type TestStep } from './api.ts';
 import { count, Loaded, Rows, RunChip, useAct, when } from './common.tsx';
 import { lines } from './flowKinds.tsx';
-import { runSchema, testModeSchema } from './schemas.ts';
+import { runChatSchema, runSchema, testModeSchema } from './schemas.ts';
 
 /** The steps a run took, in order, with what each one did. */
 export function Steps({ steps, label }: Readonly<{ steps: TestStep[]; label: string }>) {
@@ -41,7 +41,7 @@ function stepsOf(transcript: string): TestStep[] | null {
   }
 }
 
-/** Start an email flow for one contact: the emails are sent and the model is asked. */
+/** Start a flow for one contact: its emails and WhatsApp messages are sent and the model is asked. */
 export function RunDialog({ flow, onDone, onStuck, onClose }: Readonly<{
   flow: PortalRecord;
   onDone: () => void;
@@ -50,8 +50,9 @@ export function RunDialog({ flow, onDone, onStuck, onClose }: Readonly<{
   onClose: () => void;
 }>) {
   const { org } = usePortal();
-  const form = useSchemaForm(runSchema, {
-    defaultValues: { contactEmail: '', contactName: '', text: '' },
+  const email = flow.values.channel === 'email';
+  const form = useSchemaForm(email ? runSchema : runChatSchema, {
+    defaultValues: { contactEmail: '', contactPhone: '', contactName: '', text: '' },
     onSubmit: async (body) => {
       try {
         await runFlow(org.slug, flow.id, body);
@@ -65,13 +66,15 @@ export function RunDialog({ flow, onDone, onStuck, onClose }: Readonly<{
   return (
     <FormDialog
       title={`Run ${str(flow.values.name)}`}
-      description="This is a real run: its emails are sent to the contact, and its AI steps ask the model and count against your own allowance."
+      description={`This is a real run: its ${email ? 'emails are' : 'messages are'} sent to the contact, and its AI steps ask the model and count against your own allowance.`}
       submitLabel="Run now"
       busyLabel="Starting…"
       onClose={onClose}
       form={form}
     >
-      <FormText name="contactEmail" label="Contact email" type="email" required />
+      {email
+        ? <FormText name="contactEmail" label="Contact email" type="email" required />
+        : <FormText name="contactPhone" label="Contact WhatsApp number" hint="With the country code, for example 919800000000." required />}
       <FormText name="contactName" label="Contact name" />
       <FormText name="text" label="Message" hint="What the flow starts from. Steps use it as {{ message }}." multiline minRows={2} />
     </FormDialog>

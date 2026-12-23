@@ -152,7 +152,9 @@ export type SignInSettings = { keepDays: number; logDays: number; exceptionHours
 export type BackupSettings = { enabled: boolean; frequency: 'daily' | 'weekly'; timeOfDay: string; weekday: number; keepLast: number; utcOffset: string };
 export type StatusPageSettings = { title: string; intro: string; acceptReports: boolean; acceptSubscribers: boolean };
 export type ReleaseSettings = { recipients: string[]; auto: boolean };
+export type BuildSettings = { enabled: boolean; channelId: string; channelName: string; problemChannelId: string; problemChannelName: string; events: string[] };
 export type Settings = {
+  builds: BuildSettings;
   'rate-limits': RateLimitSettings;
   authentication: AuthSettings;
   deletions: DeletionSettings;
@@ -311,7 +313,7 @@ export const addDns = (org: string, domain: string, records: DnsFound[]) =>
 
 // ---- Environments ----
 
-export type EnvCell = { id: string; present: boolean; required: boolean; secret: boolean; rotatedOn: string | null };
+export type EnvCell = { id: string; present: boolean; required: boolean; managed?: boolean; secret: boolean; rotatedOn: string | null };
 export type EnvMatrix = {
   environments: string[];
   services: string[];
@@ -320,7 +322,7 @@ export type EnvMatrix = {
 };
 export const environmentsPath = (org: string) => at(org, '/environments');
 export const importKeys = (org: string, body: { service: string; environment: string; names: string[]; present: boolean }) =>
-  request<{ added: number; already: number }>(`${environmentsPath(org)}/names`, { method: 'POST', body });
+  request<{ added: number; already: number; managed?: number }>(`${environmentsPath(org)}/names`, { method: 'POST', body });
 export const compareKeys = (org: string, environment: string) =>
   request<{ added: number; nowSet: number; nowMissing: number }>(`${environmentsPath(org)}/server`, { method: 'POST', body: { environment } });
 
@@ -571,3 +573,70 @@ export type NotesDraft = { notes: string; by: string; why?: string };
 export const notesPath = (org: string, release: string) => at(org, `/releases/${id(release)}/notes`);
 export const draftNotes = (org: string, release: string, body: { commits: string; ai: boolean }) => request<NotesDraft>(`${notesPath(org, release)}/draft`, { method: 'POST', body });
 export const sendNotes = (org: string, release: string, body: object) => request<{ sent: number }>(`${notesPath(org, release)}/send`, { method: 'POST', body });
+
+// ---- Build and release messages to Slack ----
+
+export type SlackChannel = { id: string; name: string; private: boolean; member: boolean };
+export type BuildEvent = { key: string; label: string; problem: boolean };
+export type BuildPost = { id: string; event: string; title: string; channel: string; status: string; error: string | null; by: string; at: string };
+export type BuildsOverview = { settings: BuildSettings; events: BuildEvent[]; posts: BuildPost[] };
+export const buildsPath = (org: string) => at(org, '/builds');
+export const slackChannelsPath = (org: string) => at(org, '/builds/channels');
+export const testBuildMessage = (org: string) => request<{ sent: boolean }>(at(org, '/builds/test'), { method: 'POST' });
+
+// ---- DNS records at the provider, through the connection in Integrations ----
+
+export type ManagedDomain = { id: string; domain: string; reachable: boolean; allowed: boolean };
+export type ManagedDomains = { connected: boolean; message: string | null; domains: ManagedDomain[] };
+export type ProviderRecord = { id: string; type: string; name: string; relative: string; content: string; ttl: number | null; proxied: boolean | null; priority: number | null; listed: boolean };
+export type ProviderRecords = { domain: string; records: ProviderRecord[]; nameservers: string[] };
+export type RecordDraft = { id?: string; type: string; name: string; content: string; ttl?: number | null; proxied?: boolean | null; priority?: number | null };
+export type DnsChange = { action: 'save' | 'delete'; record?: RecordDraft; id?: string; confirm?: boolean; reason?: string };
+export type DnsPreview = { domain: string; action: string; before: Record<string, unknown> | null; after: Record<string, unknown> | null; warnings: string[] };
+export type DnsDone = { done: boolean; domain: string; action: string; before: Record<string, unknown> | null; after: Record<string, unknown> | null };
+export type DnsHistoryLine = { id: string; action: string; reason: string; by: string; via: string; ok: boolean; error: string | null; at: string; before: Record<string, unknown> | null; after: Record<string, unknown> | null };
+export const managedDnsPath = (org: string) => at(org, '/dns/manage');
+export const providerRecordsPath = (org: string, domain: string) => at(org, `/dns/manage/${id(domain)}/records`);
+export const dnsHistoryPath = (org: string, domain: string) => at(org, `/dns/manage/${id(domain)}/history`);
+export const previewDnsChange = (org: string, domain: string, body: DnsChange) => request<DnsPreview>(at(org, `/dns/manage/${id(domain)}/preview`), { method: 'POST', body });
+export const applyDnsChange = (org: string, domain: string, body: DnsChange) => request<DnsDone>(at(org, `/dns/manage/${id(domain)}/apply`), { method: 'POST', body });
+export type DnsMoveInput = { from: string; to: string; confirm?: boolean; reason?: string };
+export type DnsMovePlan = { domain: string; copy: Array<{ type: string; relative: string; content: string }>; left: Array<{ type: string; name: string; content: string; why: string }>; nameservers: string[]; steps: string[] };
+export type DnsMoved = { domain: string; copied: number; failed: Array<{ type: string; name: string; error: string }>; nameservers: string[]; steps: string[] };
+export const planDnsMove = (org: string, domain: string, body: DnsMoveInput) => request<DnsMovePlan>(at(org, `/dns/move/${id(domain)}/plan`), { method: 'POST', body });
+export const applyDnsMove = (org: string, domain: string, body: DnsMoveInput) => request<DnsMoved>(at(org, `/dns/move/${id(domain)}/apply`), { method: 'POST', body });
+
+// ---- Apps in the stores ----
+
+export type CheckItem = { key: string; label: string; state: string; detail: string; fix: string };
+export type StoreRow = {
+  id: string; name: string; platform: string; store: string; identifier: string; version: string | null; storeState: string; liveVersion: string;
+  lastSent: string | null; lastSentVersion: string | null; blockers: CheckItem[]; warnings: number; error: string; readAt: string;
+};
+export type StoreSettings = {
+  countries: string; territories: string[]; distribution: string; repo: string; path: string; ref: string;
+  contactFirstName: string; contactLastName: string; contactEmail: string; contactPhone: string;
+};
+export type StoreListing = {
+  locale: string; title: string; subtitle: string; shortDescription: string; description: string; keywords: string; promotionalText: string;
+  whatsNew: string; screenshots: string[]; icon: string; featureGraphic: string; by: string; at: string; pushedAt: string | null;
+};
+export type StoreReview = { id: string; version: string; build: number; status: string; steps: Array<{ key: string; status: string; detail: string }>; by: string; at: string };
+export type StoreDetail = {
+  app: { id: string; name: string; platform: string; identifier: string }; settings: StoreSettings; error: string; readAt: string;
+  checklist: CheckItem[]; listings: StoreListing[]; reviews: StoreReview[]; canManage: boolean;
+};
+type Said = { message: string };
+
+export const storeStatusPath = (org: string, refresh = false) => at(org, `/stores/status${refresh ? '?refresh=true' : ''}`);
+export const storePath = (org: string, app: string, refresh = false) => `${appPath(org, app)}/store${refresh ? '?refresh=true' : ''}`;
+export const saveStoreSettings = (org: string, app: string, body: object) => request<{ settings: StoreSettings }>(storePath(org, app), { method: 'PUT', body });
+export const pushCountries = (org: string, app: string) => request<Said>(`${storePath(org, app)}/availability`, { method: 'POST' });
+const listingPath = (org: string, app: string, locale: string) => `${storePath(org, app)}/listings/${id(locale)}`;
+export const saveListing = (org: string, app: string, locale: string, body: object) =>
+  request<{ listing: StoreListing }>(listingPath(org, app, locale), { method: 'PUT', body });
+export const removeListing = (org: string, app: string, locale: string) => request<null>(listingPath(org, app, locale), { method: 'DELETE' });
+export const pushListing = (org: string, app: string) => request<Said>(`${storePath(org, app)}/listings/push`, { method: 'POST' });
+export const syncFiles = (org: string, app: string) => request<Said>(`${storePath(org, app)}/assets-sync`, { method: 'POST' });
+export const sendToReview = (org: string, app: string, build: string) =>
+  request<Said & { review: StoreReview }>(`${storePath(org, app)}/review`, { method: 'POST', body: { build } });

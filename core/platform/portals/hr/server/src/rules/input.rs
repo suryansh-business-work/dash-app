@@ -116,24 +116,23 @@ impl Check {
 pub fn is_account_number(s: &str) -> bool {
     (6..=18).contains(&s.len()) && s.bytes().all(|b| b.is_ascii_digit())
 }
-pub fn is_ifsc(s: &str) -> bool {
+/// An ID of any country (IFSC, sort code, routing number, IBAN, PAN, SSN, VAT number, UAN): `min` to `max` letters
+/// and digits, which may be set apart by spaces, dots, slashes and hyphens.
+fn is_id(s: &str, min: usize, max: usize) -> bool {
     let b = s.as_bytes();
-    b.len() == 11
-        && b[..4].iter().all(u8::is_ascii_uppercase)
-        && b[4] == b'0'
-        && b[5..]
-            .iter()
-            .all(|c| c.is_ascii_uppercase() || c.is_ascii_digit())
+    (min..=max).contains(&b.len())
+        && b[0].is_ascii_alphanumeric()
+        && b.iter()
+            .all(|c| c.is_ascii_alphanumeric() || matches!(c, b' ' | b'.' | b'/' | b'-'))
 }
-pub fn is_pan(s: &str) -> bool {
-    let b = s.as_bytes();
-    b.len() == 10
-        && b[..5].iter().all(u8::is_ascii_uppercase)
-        && b[5..9].iter().all(u8::is_ascii_digit)
-        && b[9].is_ascii_uppercase()
+pub fn is_bank_code(s: &str) -> bool {
+    is_id(s, 4, 34)
 }
-pub fn is_uan(s: &str) -> bool {
-    s.len() == 12 && s.bytes().all(|b| b.is_ascii_digit())
+pub fn is_tax_id(s: &str) -> bool {
+    is_id(s, 4, 30)
+}
+pub fn is_social_id(s: &str) -> bool {
+    is_id(s, 4, 30)
 }
 /// A time of the day: 09:30.
 pub fn is_clock(s: &str) -> bool {
@@ -284,7 +283,16 @@ impl BankInput {
     pub fn pan(&self) -> Option<String> {
         clean(self.pan.as_ref()).map(|s| s.to_uppercase())
     }
+    pub fn uan(&self) -> Option<String> {
+        clean(self.uan.as_ref()).map(|s| s.to_uppercase())
+    }
 }
+
+pub const BANK_CODE_INVALID: &str =
+    "Enter a valid bank code (IFSC, sort code, routing number, SWIFT or IBAN)";
+const TAX_ID_INVALID: &str = "Enter a valid tax ID (4 to 30 letters or digits)";
+const SOCIAL_ID_INVALID: &str =
+    "Enter a valid social security or pension number (4 to 30 letters or digits)";
 
 pub fn check_bank(c: &mut Check, b: &BankInput) {
     c.opt_max("accountName", b.account_name.as_ref(), NAME_MAX * 2);
@@ -293,15 +301,15 @@ pub fn check_bank(c: &mut Check, b: &BankInput) {
     {
         c.fail("accountNumber", "Account number is 6 to 18 digits");
     }
-    if b.ifsc().is_some_and(|s| !is_ifsc(&s)) {
-        c.fail("ifsc", "Enter a valid IFSC (e.g. HDFC0001234)");
+    if b.ifsc().is_some_and(|s| !is_bank_code(&s)) {
+        c.fail("ifsc", BANK_CODE_INVALID);
     }
     c.opt_max("bankName", b.bank_name.as_ref(), BANK_NAME_MAX);
-    if b.pan().is_some_and(|s| !is_pan(&s)) {
-        c.fail("pan", "Enter a valid PAN (e.g. ABCDE1234F)");
+    if b.pan().is_some_and(|s| !is_tax_id(&s)) {
+        c.fail("pan", TAX_ID_INVALID);
     }
-    if clean(b.uan.as_ref()).is_some_and(|s| !is_uan(&s)) {
-        c.fail("uan", "UAN is 12 digits");
+    if b.uan().is_some_and(|s| !is_social_id(&s)) {
+        c.fail("uan", SOCIAL_ID_INVALID);
     }
 }
 
@@ -322,7 +330,7 @@ pub fn bank_values(b: &BankInput) -> Map<String, Value> {
     v.insert("ifsc".into(), b.ifsc().map_or(Value::Null, Value::String));
     v.insert("bankName".into(), text_value(b.bank_name.as_ref()));
     v.insert("pan".into(), b.pan().map_or(Value::Null, Value::String));
-    v.insert("uan".into(), text_value(b.uan.as_ref()));
+    v.insert("uan".into(), b.uan().map_or(Value::Null, Value::String));
     v
 }
 
@@ -662,9 +670,28 @@ mod tests {
     fn checks_identity_formats() {
         assert!(is_account_number("123456") && is_account_number("123456789012345678"));
         assert!(!is_account_number("12345") && !is_account_number("12345a"));
-        assert!(is_ifsc("HDFC0001234") && !is_ifsc("HDFC1001234") && !is_ifsc("hdfc0001234"));
-        assert!(is_pan("ABCDE1234F") && !is_pan("ABCD12345F"));
-        assert!(is_uan("100000000001") && !is_uan("1234"));
+        assert!(
+            is_bank_code("HDFC0001234")
+                && is_bank_code("12-34-56")
+                && is_bank_code("GB82 WEST 1234 5698 7654 32")
+        );
+        assert!(
+            !is_bank_code("bad")
+                && !is_bank_code("-1234")
+                && !is_bank_code("12_34")
+                && !is_bank_code(&"A".repeat(35))
+        );
+        assert!(
+            is_tax_id("ABCDE1234F")
+                && is_tax_id("123-45-6789")
+                && !is_tax_id("12")
+                && !is_tax_id("12 34 \u{e9}")
+        );
+        assert!(
+            is_social_id("100000000001")
+                && is_social_id("QQ 12 34 56 C")
+                && !is_social_id("1234 5678 9012 3456 7890 1234 5678 901")
+        );
         assert!(is_month("2026-11") && !is_month("2026-13") && !is_month("2026-1"));
     }
 
@@ -779,9 +806,9 @@ mod tests {
             },
         );
         assert_eq!(c.0["accountNumber"], "Account number is 6 to 18 digits");
-        assert_eq!(c.0["ifsc"], "Enter a valid IFSC (e.g. HDFC0001234)");
-        assert_eq!(c.0["pan"], "Enter a valid PAN (e.g. ABCDE1234F)");
-        assert_eq!(c.0["uan"], "UAN is 12 digits");
+        assert_eq!(c.0["ifsc"], BANK_CODE_INVALID);
+        assert_eq!(c.0["pan"], TAX_ID_INVALID);
+        assert_eq!(c.0["uan"], SOCIAL_ID_INVALID);
         let ok = BankInput {
             account_number: Some("123456789012".into()),
             ifsc: Some("hdfc0001234".into()),

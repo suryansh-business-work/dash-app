@@ -14,6 +14,7 @@ describe('flow step helpers', () => {
 
   it('names the exits of every step', () => {
     expect(exitsOf(node('wait_for_reply')).map((e) => e.label)).toEqual(['Reply', 'No reply']);
+    expect(exitsOf(node('book_meeting')).map((e) => e.id)).toEqual(['booked', 'none', 'failed']);
     expect(exitsOf(node('ai_classify', { labels: ['refund', ''] })).map((e) => e.label)).toEqual(['refund', 'Label 2', 'Other']);
     expect(exitsOf(node('keyword_router', { routes: 'price, cost\nhours' })).map((e) => e.id)).toEqual(['route:0', 'route:1', 'other']);
     expect(exitsOf(node('keyword_router', { routes: [''] })).map((e) => e.label)).toEqual(['Route 1', 'Other']);
@@ -37,6 +38,7 @@ describe('flow step helpers', () => {
     expect(summaryOf(node('set_variable', { name: 'plan' }))).toBe('plan');
     expect(summaryOf(node('http_request', { method: 'POST', url: 'https://x.test' }))).toBe('POST https://x.test');
     expect(summaryOf(node('handover'))).toBe('A person takes over');
+    expect(summaryOf(node('book_meeting', { service: 'Intro call' }))).toBe('Intro call');
     expect(summaryOf(node('mystery'))).toBe('');
   });
 
@@ -63,33 +65,76 @@ describe('step settings', () => {
       ['delay', ['Wait', 'Unit']],
       ['set_variable', ['Variable', 'Value']],
       ['http_request', ['Method', 'Address', 'Body', 'Save the result as']],
+      ['book_meeting', ['Service', 'Days ahead', 'Times to offer', 'Message before the times', 'Email to book with', 'Give up after (hours)']],
       ['handover', ['Note for the person']],
     ];
     for (const [kind, labels] of cases) {
-      const { unmount } = render(<Inspector node={node(kind)} trigger="manual" update={() => {}} />);
+      const { unmount } = render(<Inspector node={node(kind)} trigger="manual" options={null} update={() => {}} />);
       for (const l of labels) expect(screen.getByLabelText(new RegExp(`^${l.replace(/[()]/g, '\\$&')}`))).toBeInTheDocument();
       unmount();
     }
   });
 
   it('asks for the mailbox only when an email starts the flow', () => {
-    const { container, unmount } = render(<Inspector node={node('trigger')} trigger="manual" update={() => {}} />);
+    const { container, unmount } = render(<Inspector node={node('trigger')} trigger="manual" options={null} update={() => {}} />);
     expect(container).toBeEmptyDOMElement();
     unmount();
-    render(<Inspector node={node('trigger', { mailbox: 'help@acme.com' })} trigger="inbound-email" update={() => {}} />);
+    render(<Inspector node={node('trigger', { mailbox: 'help@acme.com' })} trigger="inbound-email" options={null} update={() => {}} />);
     expect(screen.getByLabelText(/Mailbox/)).toHaveValue('help@acme.com');
   });
 
   it('shows nothing for a step it does not know', () => {
-    const { container } = render(<Inspector node={node('mystery')} trigger="manual" update={() => {}} />);
+    const { container } = render(<Inspector node={node('mystery')} trigger="manual" options={null} update={() => {}} />);
     expect(container).toBeEmptyDOMElement();
   });
 
   it('passes each edit on with the other settings kept', () => {
     const update = vi.fn();
-    render(<Inspector node={node('set_variable', { name: 'plan', value: 1 })} trigger="manual" update={update} />);
+    render(<Inspector node={node('set_variable', { name: 'plan', value: 1 })} trigger="manual" options={null} update={update} />);
     expect(screen.getByLabelText('Value')).toHaveValue('1');
     fireEvent.change(screen.getByLabelText('Variable'), { target: { value: 'tier' } });
     expect(update).toHaveBeenCalledWith({ name: 'tier', value: 1 });
+  });
+});
+
+const OPTIONS = {
+  templates: [{ name: 'promo', language: 'en', status: 'approved', variables: 1 }],
+  numbers: [{ id: 'n1', label: 'Shop line', number: '919800000000' }, { id: 'n2', label: '', number: '919811111111' }],
+  mailboxes: ['help@acme.com'],
+  prompts: [{ id: 'p1', title: 'Be kind' }],
+};
+
+describe('step settings from what is connected', () => {
+  it('lets a person pick the number and words that start a WhatsApp flow', async () => {
+    const update = vi.fn();
+    render(<Inspector node={node('trigger', { connection: 'n2' })} trigger="inbound-message" options={OPTIONS} update={update} />);
+    expect(screen.getByLabelText('Only when it says')).toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText('Only when it says'), { target: { value: 'price, cost' } });
+    expect(update).toHaveBeenCalledWith({ connection: 'n2', keywords: 'price, cost' });
+    fireEvent.mouseDown(screen.getByLabelText('WhatsApp number'));
+    expect(await screen.findByRole('option', { name: 'Shop line' })).toBeInTheDocument();
+    expect(screen.getByRole('option', { name: '919811111111' })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('option', { name: 'Shop line' }));
+    expect(update).toHaveBeenCalledWith({ connection: 'n1' });
+  });
+
+  it('suggests mailboxes and templates, and still accepts what is typed', async () => {
+    const update = vi.fn();
+    const { unmount } = render(<Inspector node={node('trigger')} trigger="inbound-email" options={OPTIONS} update={update} />);
+    fireEvent.change(screen.getByLabelText('Mailbox'), { target: { value: 'sales@acme.com' } });
+    expect(update).toHaveBeenCalledWith({ mailbox: 'sales@acme.com' });
+    unmount();
+    render(<Inspector node={node('send_whatsapp')} trigger="manual" options={OPTIONS} update={update} />);
+    fireEvent.change(screen.getByLabelText('WhatsApp template'), { target: { value: 'pro' } });
+    expect(update).toHaveBeenCalledWith({ template: 'pro' });
+    for (const l of ['Template language', 'Template values', 'Header picture or file']) expect(screen.getByLabelText(l)).toBeInTheDocument();
+  });
+
+  it('offers the library prompts to AI steps', async () => {
+    const update = vi.fn();
+    render(<Inspector node={node('ai_compose', { promptId: 'p1' })} trigger="manual" options={OPTIONS} update={update} />);
+    fireEvent.mouseDown(screen.getByLabelText('Library prompt'));
+    fireEvent.click(await screen.findByRole('option', { name: 'None' }));
+    expect(update).toHaveBeenCalledWith({ promptId: '' });
   });
 });

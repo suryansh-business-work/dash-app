@@ -32,12 +32,16 @@ const COMMON: [&str; 8] = [
     "send_text",
 ];
 const EMAIL_ONLY: [&str; 1] = ["send_email"];
-const WHATSAPP_ONLY: [&str; 4] = [
+const WHATSAPP_ONLY: [&str; 5] = [
     "keyword_router",
     "wait_for_reply",
     "handover",
     "send_whatsapp",
+    "book_meeting",
 ];
+/// The days and the times a "Book a meeting" step may offer.
+pub const MAX_BOOK_DAYS: f64 = 30.0;
+pub const MAX_BOOK_TIMES: f64 = 9.0;
 
 pub const CONDITION_OPS: [&str; 6] = [
     "contains",
@@ -189,6 +193,7 @@ pub fn exits_of(node: &Node) -> Vec<String> {
     match node.kind.as_str() {
         "condition" => vec!["yes".into(), "no".into()],
         "wait_for_reply" => vec!["reply".into(), "timeout".into()],
+        "book_meeting" => vec!["booked".into(), "none".into(), "failed".into()],
         "ai_classify" => (0..items(&node.config, "labels").len())
             .map(|i| format!("label:{i}"))
             .chain(["other".to_owned()])
@@ -233,9 +238,8 @@ fn own_text(node: &Node) -> bool {
 pub fn live_issues(graph: &Graph) -> Vec<Issue> {
     let why = |node: &Node| match node.kind.as_str() {
         "send_email" if !own_text(node) => {
-            Some("Write a subject and a text: templates cannot be sent from a flow yet")
+            Some("Write a subject and a text: email templates cannot be sent from a flow yet")
         }
-        "http_request" => Some("Calling a web address cannot run for real yet"),
         _ => None,
     };
     let found = graph.nodes.iter().filter_map(|n| Some((n, why(n)?)));
@@ -317,6 +321,25 @@ fn check_node(channel: &str, trigger: &str, node: &Node) -> Vec<&'static str> {
         }
         "wait_for_reply" => {
             if !n(c, "timeoutHours").is_some_and(|h| (1.0..=MAX_WAIT_HOURS).contains(&h)) {
+                out.push("Give up after 1 to 720 hours");
+            }
+        }
+        "book_meeting" => {
+            let within = |key: &str, default: f64, most: f64| {
+                n(c, key)
+                    .or(c.get(key).is_none().then_some(default))
+                    .is_some_and(|x| x.fract() == 0.0 && (1.0..=most).contains(&x))
+            };
+            if s(c, "service").is_empty() {
+                out.push("Name the service as it is called in Bookings");
+            }
+            if !within("days", 7.0, MAX_BOOK_DAYS) {
+                out.push("Offer times of the next 1 to 30 days");
+            }
+            if !within("count", 5.0, MAX_BOOK_TIMES) {
+                out.push("Offer 1 to 9 times");
+            }
+            if !within("timeoutHours", 24.0, MAX_WAIT_HOURS) {
                 out.push("Give up after 1 to 720 hours");
             }
         }
@@ -633,6 +656,17 @@ pub fn simulate(graph: &Graph, input: &TestInput) -> TestRun {
                     return finish("waiting-reply", steps, vars, None);
                 }
             },
+            "book_meeting" => {
+                vars.insert("booking.when".into(), "[test time]".into());
+                (
+                    Some("booked".into()),
+                    format!(
+                        "Would offer up to {} free times of {} and book the one picked (test run)",
+                        n(c, "count").unwrap_or(5.0),
+                        r("service", &vars)
+                    ),
+                )
+            }
             "delay" => (
                 Some("next".into()),
                 format!(
@@ -980,7 +1014,7 @@ mod tests {
             "edges": [{ "from": "t", "exit": "next", "to": "own" }]
         }));
         let stuck: Vec<_> = live_issues(&g).into_iter().filter_map(|i| i.node).collect();
-        assert_eq!(stuck, ["tpl", "web"]);
+        assert_eq!(stuck, ["tpl"]);
         let input = TestInput {
             contact_name: "Ravi".into(),
             ..TestInput::default()
@@ -993,5 +1027,55 @@ mod tests {
         );
         assert_eq!(wait(json!({ "amount": 3, "unit": "hours" })), 3 * 3_600_000);
         assert_eq!(wait(json!({ "unit": "minutes" })), 60_000);
+    }
+
+    #[test]
+    fn a_booking_step_checks_its_settings_and_is_whatsapp_only() {
+        let g = |config: Value| {
+            graph(json!({
+                "nodes": [{ "id": "t", "kind": "trigger" }, { "id": "b", "kind": "book_meeting", "config": config }],
+                "edges": [{ "from": "t", "exit": "next", "to": "b" }]
+            }))
+        };
+        assert_eq!(
+            messages(
+                "whatsapp",
+                "inbound-message",
+                &g(json!({ "service": "Intro call" }))
+            ),
+            Vec::<String>::new()
+        );
+        assert_eq!(
+            messages(
+                "whatsapp",
+                "inbound-message",
+                &g(json!({ "days": 31, "count": "0", "timeoutHours": 0.5 }))
+            ),
+            [
+                "Name the service as it is called in Bookings",
+                "Offer times of the next 1 to 30 days",
+                "Offer 1 to 9 times",
+                "Give up after 1 to 720 hours"
+            ]
+        );
+        assert_eq!(
+            messages("email", "manual", &g(json!({ "service": "x" })))[0],
+            "This step is not available on an email flow"
+        );
+        let node = &g(json!({})).nodes[1];
+        assert_eq!(exits_of(node), ["booked", "none", "failed"]);
+        let run = simulate(
+            &g(json!({ "service": "Intro {{ contact.name }}", "count": 3 })),
+            &TestInput {
+                contact_name: "Ravi".into(),
+                ..TestInput::default()
+            },
+        );
+        assert_eq!(run.steps[1].exit.as_deref(), Some("booked"));
+        assert_eq!(
+            run.steps[1].note,
+            "Would offer up to 3 free times of Intro Ravi and book the one picked (test run)"
+        );
+        assert_eq!(run.vars["booking.when"], "[test time]");
     }
 }

@@ -466,6 +466,10 @@
             {
               "value": "failed",
               "label": "Failed"
+            },
+            {
+              "value": "skipped",
+              "label": "Skipped"
             }
           ]
         },
@@ -743,6 +747,431 @@
           "key": "notes",
           "label": "Notes",
           "type": "longtext"
+        }
+      ]
+    },
+    {
+      "id": "campaign-logs",
+      "name": "Campaign logs",
+      "singular": "Campaign log",
+      "description": "Every campaign of the Marketing and CRM portals, what became of it, and how many people it reached.",
+      "titleField": "name",
+      "writes": "extension",
+      "boardField": "status",
+      "defaultSort": {
+        "field": "createdAt",
+        "dir": "desc"
+      },
+      "fields": [
+        {
+          "key": "name",
+          "label": "Campaign",
+          "type": "text",
+          "required": true,
+          "list": true,
+          "search": true
+        },
+        {
+          "key": "origin",
+          "label": "From",
+          "type": "select",
+          "required": true,
+          "defaultValue": "marketing",
+          "list": true,
+          "filter": true,
+          "options": [
+            {
+              "value": "marketing",
+              "label": "Marketing"
+            },
+            {
+              "value": "crm",
+              "label": "CRM"
+            }
+          ]
+        },
+        {
+          "key": "key",
+          "label": "Campaign key",
+          "type": "text",
+          "required": true,
+          "help": "Joins the campaign to the log of each person it was sent to."
+        },
+        {
+          "key": "channel",
+          "label": "Channel",
+          "type": "select",
+          "defaultValue": "other",
+          "list": true,
+          "filter": true,
+          "options": [
+            {
+              "value": "email",
+              "label": "Email"
+            },
+            {
+              "value": "sms",
+              "label": "Sms"
+            },
+            {
+              "value": "whatsapp",
+              "label": "Whatsapp"
+            },
+            {
+              "value": "push",
+              "label": "Push"
+            },
+            {
+              "value": "social",
+              "label": "Social"
+            },
+            {
+              "value": "search-ads",
+              "label": "Search ads"
+            },
+            {
+              "value": "display-ads",
+              "label": "Display ads"
+            },
+            {
+              "value": "events",
+              "label": "Events"
+            },
+            {
+              "value": "content",
+              "label": "Content"
+            },
+            {
+              "value": "other",
+              "label": "Other"
+            }
+          ]
+        },
+        {
+          "key": "status",
+          "label": "Status",
+          "type": "select",
+          "defaultValue": "draft",
+          "list": true,
+          "filter": true,
+          "options": [
+            {
+              "value": "draft",
+              "label": "Draft"
+            },
+            {
+              "value": "planned",
+              "label": "Planned"
+            },
+            {
+              "value": "pending-approval",
+              "label": "Pending approval"
+            },
+            {
+              "value": "scheduled",
+              "label": "Scheduled"
+            },
+            {
+              "value": "queued",
+              "label": "Queued"
+            },
+            {
+              "value": "active",
+              "label": "Active"
+            },
+            {
+              "value": "running",
+              "label": "Running"
+            },
+            {
+              "value": "paused",
+              "label": "Paused"
+            },
+            {
+              "value": "completed",
+              "label": "Completed"
+            },
+            {
+              "value": "done",
+              "label": "Done"
+            },
+            {
+              "value": "failed",
+              "label": "Failed"
+            },
+            {
+              "value": "cancelled",
+              "label": "Cancelled"
+            }
+          ]
+        },
+        {
+          "key": "subject",
+          "label": "Subject",
+          "type": "text",
+          "search": true
+        },
+        {
+          "key": "template",
+          "label": "Template",
+          "type": "text"
+        },
+        {
+          "key": "recipients",
+          "label": "People",
+          "type": "number",
+          "list": true,
+          "help": "How many people the campaign is meant for."
+        },
+        {
+          "key": "queued",
+          "label": "Waiting",
+          "type": "number",
+          "help": "People whose message is waiting to be sent."
+        },
+        {
+          "key": "sent",
+          "label": "Sent",
+          "type": "number",
+          "list": true
+        },
+        {
+          "key": "delivered",
+          "label": "Delivered",
+          "type": "number",
+          "list": true
+        },
+        {
+          "key": "read",
+          "label": "Read",
+          "type": "number"
+        },
+        {
+          "key": "failed",
+          "label": "Failed",
+          "type": "number",
+          "list": true
+        },
+        {
+          "key": "skipped",
+          "label": "Skipped",
+          "type": "number"
+        },
+        {
+          "key": "opened",
+          "label": "Opened",
+          "type": "number"
+        },
+        {
+          "key": "clicked",
+          "label": "Clicked",
+          "type": "number"
+        },
+        {
+          "key": "unsubscribed",
+          "label": "Unsubscribed",
+          "type": "number"
+        },
+        {
+          "key": "replied",
+          "label": "Replied",
+          "type": "number"
+        },
+        {
+          "key": "optedOut",
+          "label": "Opted out",
+          "type": "number"
+        },
+        {
+          "key": "scheduledAt",
+          "label": "Planned for",
+          "type": "datetime"
+        },
+        {
+          "key": "startedAt",
+          "label": "Started",
+          "type": "datetime",
+          "list": true
+        },
+        {
+          "key": "finishedAt",
+          "label": "Finished",
+          "type": "datetime"
+        },
+        {
+          "key": "error",
+          "label": "Problem",
+          "type": "text"
+        }
+      ]
+    },
+    {
+      "id": "campaign-recipient-logs",
+      "name": "Campaign recipient logs",
+      "singular": "Campaign recipient log",
+      "description": "One row for each person a campaign was sent to, with the moments the message went on its way.",
+      "titleField": "summary",
+      "writes": "extension",
+      "boardField": "status",
+      "defaultSort": {
+        "field": "createdAt",
+        "dir": "desc"
+      },
+      "fields": [
+        {
+          "key": "summary",
+          "label": "Person",
+          "type": "text",
+          "required": true,
+          "list": true,
+          "search": true
+        },
+        {
+          "key": "campaign",
+          "label": "Campaign key",
+          "type": "text"
+        },
+        {
+          "key": "campaignName",
+          "label": "Campaign",
+          "type": "text",
+          "list": true,
+          "search": true
+        },
+        {
+          "key": "origin",
+          "label": "From",
+          "type": "select",
+          "required": true,
+          "defaultValue": "marketing",
+          "filter": true,
+          "options": [
+            {
+              "value": "marketing",
+              "label": "Marketing"
+            },
+            {
+              "value": "crm",
+              "label": "CRM"
+            }
+          ]
+        },
+        {
+          "key": "channel",
+          "label": "Channel",
+          "type": "select",
+          "defaultValue": "email",
+          "list": true,
+          "filter": true,
+          "options": [
+            {
+              "value": "email",
+              "label": "Email"
+            },
+            {
+              "value": "sms",
+              "label": "Sms"
+            },
+            {
+              "value": "whatsapp",
+              "label": "Whatsapp"
+            }
+          ]
+        },
+        {
+          "key": "recipient",
+          "label": "Address",
+          "type": "text",
+          "list": true,
+          "search": true
+        },
+        {
+          "key": "status",
+          "label": "Status",
+          "type": "select",
+          "required": true,
+          "defaultValue": "queued",
+          "list": true,
+          "filter": true,
+          "options": [
+            {
+              "value": "draft",
+              "label": "Draft"
+            },
+            {
+              "value": "pending",
+              "label": "Pending"
+            },
+            {
+              "value": "queued",
+              "label": "Queued"
+            },
+            {
+              "value": "sent",
+              "label": "Sent"
+            },
+            {
+              "value": "delivered",
+              "label": "Delivered"
+            },
+            {
+              "value": "read",
+              "label": "Read"
+            },
+            {
+              "value": "failed",
+              "label": "Failed"
+            },
+            {
+              "value": "skipped",
+              "label": "Skipped"
+            },
+            {
+              "value": "cancelled",
+              "label": "Cancelled"
+            }
+          ]
+        },
+        {
+          "key": "reason",
+          "label": "Why it did not go",
+          "type": "text"
+        },
+        {
+          "key": "queuedAt",
+          "label": "Queued",
+          "type": "datetime"
+        },
+        {
+          "key": "sentAt",
+          "label": "Sent",
+          "type": "datetime",
+          "list": true
+        },
+        {
+          "key": "deliveredAt",
+          "label": "Delivered",
+          "type": "datetime"
+        },
+        {
+          "key": "openedAt",
+          "label": "Opened",
+          "type": "datetime"
+        },
+        {
+          "key": "clickedAt",
+          "label": "Clicked",
+          "type": "datetime"
+        },
+        {
+          "key": "unsubscribedAt",
+          "label": "Unsubscribed",
+          "type": "datetime"
+        },
+        {
+          "key": "attempt",
+          "label": "Tries",
+          "type": "number"
         }
       ]
     },
@@ -1496,6 +1925,26 @@
       ]
     },
     {
+      "id": "campaign-logs",
+      "label": "Campaign logs",
+      "kind": "custom",
+      "module": "campaign-logs",
+      "group": "Messages and payments",
+      "paths": [
+        "POST logs/{module}/search"
+      ]
+    },
+    {
+      "id": "campaign-recipient-logs",
+      "label": "Campaign recipients",
+      "kind": "custom",
+      "module": "campaign-recipient-logs",
+      "group": "Messages and payments",
+      "paths": [
+        "POST logs/{module}/search"
+      ]
+    },
+    {
       "id": "events",
       "label": "Events",
       "kind": "events",
@@ -1579,7 +2028,8 @@
         "reference": "$values.reference",
         "requestedBy": "$values.requestedBy",
         "error": "$values.error",
-        "sentAt": "$values.sentAt"
+        "sentAt": "$values.sentAt",
+        "template": "$values.template"
       }
     },
     {
@@ -1622,11 +2072,65 @@
         "reference": "$values.reference",
         "requestedBy": "$values.requestedBy",
         "error": "$values.error",
-        "sentAt": "$values.sentAt"
+        "sentAt": "$values.sentAt",
+        "template": "$values.template"
       }
     },
     {
-      "on": "finance.invoices.updated",
+      "on": "communications.messages.created",
+      "when": [
+        {
+          "field": "status",
+          "op": "eq",
+          "value": "skipped"
+        }
+      ],
+      "action": "create",
+      "module": "message-logs",
+      "set": {
+        "summary": "$title",
+        "channel": "$values.channel",
+        "status": "skipped",
+        "recipient": "$values.recipient",
+        "subject": "$values.subject",
+        "template": "$values.template",
+        "requestedBy": "$actor",
+        "error": "$values.error"
+      }
+    },
+    {
+      "on": "communications.messages.created",
+      "when": [
+        {
+          "field": "status",
+          "op": "eq",
+          "value": "failed"
+        },
+        {
+          "field": "channel",
+          "op": "in",
+          "value": [
+            "email",
+            "sms",
+            "whatsapp"
+          ]
+        }
+      ],
+      "action": "create",
+      "module": "message-logs",
+      "set": {
+        "summary": "$title",
+        "channel": "$values.channel",
+        "status": "failed",
+        "recipient": "$values.recipient",
+        "subject": "$values.subject",
+        "template": "$values.template",
+        "requestedBy": "$actor",
+        "error": "$values.error"
+      }
+    },
+    {
+      "on": "communications.messages.updated",
       "when": [
         {
           "field": "status",
@@ -1635,18 +2139,20 @@
         {
           "field": "status",
           "op": "eq",
-          "value": "paid"
+          "value": "skipped"
         }
       ],
       "action": "create",
-      "module": "payment-logs",
+      "module": "message-logs",
       "set": {
         "summary": "$title",
-        "status": "captured",
-        "amount": "$values.amount",
-        "invoice": "$values.number",
-        "reference": "$values.reference",
-        "payerName": "$values.customer"
+        "channel": "$values.channel",
+        "status": "skipped",
+        "recipient": "$values.recipient",
+        "subject": "$values.subject",
+        "template": "$values.template",
+        "requestedBy": "$actor",
+        "error": "$values.error"
       }
     },
     {

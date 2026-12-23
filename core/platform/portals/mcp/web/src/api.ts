@@ -47,6 +47,8 @@ export type CoveredPortal = {
 };
 export type CoverageReport = { common: number; portals: CoveredPortal[] };
 
+export type Guard = { mode: 'block' | 'warn' | 'off'; version: number; savedBy: string | null; savedAt: string | null };
+
 export type Prices = { input: number | null; output: number | null; currency: string; version: number; savedBy: string | null; savedAt: string | null };
 
 export type Asking = {
@@ -65,6 +67,7 @@ export type NewToken = { name: string; portals: string[]; write: boolean; days: 
 export const makeToken = (org: string, body: NewToken) => request<{ connection: Connection; token: string }>(api(org, 'tokens'), { method: 'POST', body });
 export const saveRules = (org: string, body: Omit<Rules, 'savedBy' | 'savedAt'>) => request<Rules>(api(org, 'settings'), { method: 'PUT', body });
 export const savePrices = (org: string, body: Omit<Prices, 'savedBy' | 'savedAt'>) => request<Prices>(api(org, 'prices'), { method: 'PUT', body });
+export const saveGuard = (org: string, body: { mode: Guard['mode']; version: number }) => request<Guard>(api(org, 'guard'), { method: 'PUT', body });
 export const decide = (body: { request: Record<string, string>; allow: boolean; org: string; write: boolean }) => request<{ redirect: string }>('/api/oauth/decision', { method: 'POST', body });
 
 /** The name of a portal, or its id when the list does not have it. */

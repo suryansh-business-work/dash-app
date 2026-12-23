@@ -87,6 +87,36 @@ describe('Running a flow', () => {
   });
 });
 
+describe("Running a WhatsApp flow", () => {
+  it("starts a run for a WhatsApp number", async () => {
+    const chat = { ...flow, values: { ...flow.values, channel: "whatsapp", trigger: "inbound-message" } };
+    const api = await builder({ [`GET ${LIST}`]: pageOf([chat]), [`POST ${RUN}`]: live });
+    const dialog = await openDialog("Run now");
+    await userEvent.click(dialog.getByRole("button", { name: "Run now" }));
+    expect(await dialog.findByText("Enter the contact's WhatsApp number.")).toBeInTheDocument();
+    await userEvent.type(dialog.getByLabelText(/Contact WhatsApp number/), "919800000000");
+    await userEvent.type(dialog.getByLabelText("Message"), "Price?");
+    await userEvent.click(dialog.getByRole("button", { name: "Run now" }));
+    expect(await screen.findByText("The flow is running. Follow it under Latest runs.")).toBeInTheDocument();
+    expect(api.to(`POST ${RUN}`)[0]?.body).toEqual({ contactPhone: "919800000000", contactName: "", text: "Price?" });
+  });
+});
+
+describe('Running a WhatsApp flow', () => {
+  it('starts a run for a WhatsApp number', async () => {
+    const chat = { ...flow, values: { ...flow.values, channel: 'whatsapp', trigger: 'inbound-message' } };
+    const api = await builder({ [`GET ${LIST}`]: pageOf([chat]), [`POST ${RUN}`]: live });
+    const dialog = await openDialog('Run now');
+    await userEvent.click(dialog.getByRole('button', { name: 'Run now' }));
+    expect(await dialog.findByText("Enter the contact's WhatsApp number.")).toBeInTheDocument();
+    await userEvent.type(dialog.getByLabelText(/Contact WhatsApp number/), '919800000000');
+    await userEvent.type(dialog.getByLabelText('Message'), 'Price?');
+    await userEvent.click(dialog.getByRole('button', { name: 'Run now' }));
+    expect(await screen.findByText('The flow is running. Follow it under Latest runs.')).toBeInTheDocument();
+    expect(api.to(`POST ${RUN}`)[0]?.body).toEqual({ contactPhone: '919800000000', contactName: '', text: 'Price?' });
+  });
+});
+
 describe('Test mode', () => {
   it('changes who the flow may run for', async () => {
     const fresh = { ...flow, version: 7 };

@@ -73,9 +73,9 @@ dependencies = [
 
 [[package]]
 name = "ammonia"
-version = "4.2.6"
+version = "4.2.7"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "89ff51a816ac1c26ca15222a619c97b5a88a6b5ffc6884d3c4fdd72bb210b7be"
+checksum = "46e8e86c5554732f3adf61fa85d9e5acd628c3399fce7211147b32a724532156"
 dependencies = [
  "cssparser",
  "html5ever",
@@ -2907,6 +2907,7 @@ dependencies = [
  "axum",
  "mongodb",
  "portal-engine",
+ "reqwest",
  "serde",
  "serde_json",
  "tokio",
@@ -3167,6 +3168,25 @@ dependencies = [
 ]
 
 [[package]]
+name = "portal-laundry"
+version = "0.1.0"
+dependencies = [
+ "axum",
+ "dashapp-sdui",
+ "futures",
+ "mongodb",
+ "portal-engine",
+ "schemars",
+ "serde",
+ "serde_json",
+ "sha2 0.11.3",
+ "tokio",
+ "tower",
+ "tracing",
+ "uuid",
+]
+
+[[package]]
 name = "portal-legal"
 version = "0.1.0"
 dependencies = [
@@ -3243,6 +3263,8 @@ dependencies = [
  "http-body-util",
  "mongodb",
  "portal-engine",
+ "regex",
+ "reqwest",
  "schemars",
  "serde",
  "serde_json",
@@ -3251,6 +3273,39 @@ dependencies = [
  "tower",
  "tracing",
  "url",
+]
+
+[[package]]
+name = "portal-pos"
+version = "0.1.0"
+dependencies = [
+ "axum",
+ "mongodb",
+ "portal-engine",
+ "schemars",
+ "serde",
+ "serde_json",
+ "tokio",
+ "tower",
+ "tracing",
+ "uuid",
+]
+
+[[package]]
+name = "portal-realstate"
+version = "0.1.0"
+dependencies = [
+ "axum",
+ "futures",
+ "mongodb",
+ "portal-engine",
+ "schemars",
+ "serde",
+ "serde_json",
+ "tokio",
+ "tower",
+ "tracing",
+ "uuid",
 ]
 
 [[package]]
@@ -5383,6 +5438,22 @@ dependencies = [
  "group",
  "hybrid-array",
  "primefield",
+]
+
+[[package]]
+name = "worker-reel-render"
+version = "0.1.0"
+dependencies = [
+ "axum",
+ "portal-engine",
+ "reqwest",
+ "serde",
+ "serde_json",
+ "tokio",
+ "tracing",
+ "tracing-subscriber",
+ "url",
+ "uuid",
 ]
 
 [[package]]

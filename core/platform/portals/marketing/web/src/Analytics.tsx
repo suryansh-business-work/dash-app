@@ -4,6 +4,7 @@ import Alert from '@mui/material/Alert';
 import Box from '@mui/material/Box';
 import Chip from '@mui/material/Chip';
 import Link from '@mui/material/Link';
+import MenuItem from '@mui/material/MenuItem';
 import Stack from '@mui/material/Stack';
 import Tab from '@mui/material/Tab';
 import Table from '@mui/material/Table';
@@ -17,8 +18,8 @@ import ToggleButtonGroup from '@mui/material/ToggleButtonGroup';
 import TextField from '@mui/material/TextField';
 import Typography from '@mui/material/Typography';
 import { useState } from 'react';
-import { analyticsPath, insightsPath, type Analytics as Data, type Dashboard, type Tally } from './api.ts';
-import { addDays, Empty, Loading, NETWORKS, networkName, today } from './common.tsx';
+import { analyticsPath, funnelPath, insightsPath, type AiRow, type Analytics as Data, type Dashboard, type Funnel as FunnelData, type FunnelGroup, type Tally } from './api.ts';
+import { addDays, Empty, Loading, NETWORKS, networkName, today, usd } from './common.tsx';
 
 const TABS = ['Overview', 'Funnel', 'Content', 'Social', 'Contacts', 'Automation'] as const;
 type TabName = (typeof TABS)[number];
@@ -85,7 +86,7 @@ export function Analytics({ title }: Readonly<{ title: string }>) {
           </Tabs>
           {d.empty && <Empty>Nothing in this window yet. Pick a longer window or connect a social account.</Empty>}
           {!d.empty && tab === 'Overview' && <Overview d={d} />}
-          {!d.empty && tab === 'Funnel' && <Funnel d={d} />}
+          {!d.empty && tab === 'Funnel' && <Funnel d={d} from={from} to={to} />}
           {!d.empty && tab === 'Content' && <Content d={d} />}
           {!d.empty && tab === 'Social' && <Social d={d} />}
           {!d.empty && tab === 'Contacts' && <Contacts d={d} />}
@@ -163,14 +164,58 @@ function Overview({ d }: Readonly<{ d: Data }>) {
   );
 }
 
-function Funnel({ d }: Readonly<{ d: Data }>) {
-  const top = d.funnel.steps[0]?.reached ?? 0;
+/** A lead type or a source as the contacts carry it; "none" is the contacts without one. */
+const part = (k: string) => (k === 'none' ? 'Not set' : k);
+
+function GroupTable({ title, rows }: Readonly<{ title: string; rows: FunnelGroup[] }>) {
+  return (
+    <Card title={title}>
+      {rows.length === 0 ? <Empty>None yet.</Empty> : (
+        <ScrollBox label={title}>
+          <Table size="small" aria-label={title}>
+            <TableHead>
+              <TableRow><TableCell>Name</TableCell><TableCell align="right">Contacts</TableCell><TableCell align="right">Became customers</TableCell><TableCell align="right">Conversion</TableCell></TableRow>
+            </TableHead>
+            <TableBody>
+              {rows.map((r) => (
+                <TableRow key={r.key}><TableCell>{part(r.key)}</TableCell><TableCell align="right">{n(r.contacts)}</TableCell><TableCell align="right">{n(r.converted)}</TableCell><TableCell align="right">{pct(r.conversion)}</TableCell></TableRow>
+              ))}
+            </TableBody>
+          </Table>
+        </ScrollBox>
+      )}
+    </Card>
+  );
+}
+
+function Funnel({ d, from, to }: Readonly<{ d: Data; from: string; to: string }>) {
+  const { org } = usePortal();
+  const [leadType, setLeadType] = useState('');
+  const [origin, setOrigin] = useState('');
+  const found = useApi<FunnelData>(funnelPath(org.slug, from, to, leadType, origin));
+  const f = found.data;
+  const steps = f?.steps ?? d.funnel.steps;
+  const timeInStage = f?.timeInStage ?? d.funnel.timeInStage;
+  const top = steps[0]?.reached ?? 0;
+  const pick = (name: string, value: string, set: (v: string) => void, all: string[]) => (
+    <TextField select size="small" label={name} value={value} onChange={(e) => set(e.target.value)} sx={{ minWidth: 200 }}>
+      <MenuItem value="">All</MenuItem>
+      {all.map((k) => <MenuItem key={k} value={k}>{part(k)}</MenuItem>)}
+    </TextField>
+  );
   return (
     <Stack spacing={2}>
+      {f && (
+        <Stack direction={{ xs: 'column', md: 'row' }} spacing={2} sx={{ alignItems: { md: 'center' } }}>
+          {pick('Lead type', leadType, setLeadType, f.choices.leadTypes)}
+          {pick('Source', origin, setOrigin, f.choices.origins)}
+          <Typography variant="body2" color="text.secondary">{n(f.contacts)} contacts, {n(f.lost)} lost</Typography>
+        </Stack>
+      )}
       <Card title="From contact to customer">
-        {d.funnel.steps.length === 0 ? <Empty>No contacts in this window.</Empty> : (
+        {steps.length === 0 ? <Empty>No contacts in this window.</Empty> : (
           <Stack spacing={1}>
-            {d.funnel.steps.map((s, i) => (
+            {steps.map((s, i) => (
               <Box key={s.stage}>
                 <Stack direction="row" sx={{ justifyContent: 'space-between' }}>
                   <Typography variant="body2">{label(s.stage)}</Typography>
@@ -184,18 +229,24 @@ function Funnel({ d }: Readonly<{ d: Data }>) {
           </Stack>
         )}
       </Card>
-      {d.funnel.timeInStage.length > 0 && (
+      {timeInStage.length > 0 && (
         <Card title="Average time in each stage">
           <ScrollBox label="Average time in each stage">
             <Table size="small" aria-label="Average time in each stage">
               <TableBody>
-                {d.funnel.timeInStage.map((t) => (
+                {timeInStage.map((t) => (
                   <TableRow key={t.stage}><TableCell>{label(t.stage)}</TableCell><TableCell align="right">{t.hours >= 48 ? `${Math.round(t.hours / 24)} days` : `${Math.round(t.hours)} hours`}</TableCell></TableRow>
                 ))}
               </TableBody>
             </Table>
           </ScrollBox>
         </Card>
+      )}
+      {f && (
+        <Box sx={{ display: 'grid', gap: 2, gridTemplateColumns: { md: '1fr 1fr' } }}>
+          <GroupTable title="By lead type" rows={f.byType} />
+          <GroupTable title="By source" rows={f.bySource} />
+        </Box>
       )}
     </Stack>
   );
@@ -292,6 +343,32 @@ function Contacts({ d }: Readonly<{ d: Data }>) {
   );
 }
 
+function AiTable({ title, rows }: Readonly<{ title: string; rows: AiRow[] }>) {
+  return (
+    <Card title={title}>
+      {rows.length === 0 ? <Empty>None yet.</Empty> : (
+        <ScrollBox label={title}>
+          <Table size="small" aria-label={title}>
+            <TableHead>
+              <TableRow><TableCell>Name</TableCell><TableCell align="right">Calls</TableCell><TableCell align="right">Tokens</TableCell><TableCell align="right">Cost</TableCell></TableRow>
+            </TableHead>
+            <TableBody>
+              {rows.map((r) => (
+                <TableRow key={r.key}>
+                  <TableCell>{r.name || label(r.key)}</TableCell>
+                  <TableCell align="right">{n(r.calls)}</TableCell>
+                  <TableCell align="right">{n(r.tokens)}</TableCell>
+                  <TableCell align="right">{usd(r.usd)}{r.unpriced > 0 ? ` + ${n(r.unpriced)} without a price` : ''}</TableCell>
+                </TableRow>
+              ))}
+            </TableBody>
+          </Table>
+        </ScrollBox>
+      )}
+    </Card>
+  );
+}
+
 function Automation({ d }: Readonly<{ d: Data }>) {
   const a = d.automation;
   return (
@@ -300,11 +377,16 @@ function Automation({ d }: Readonly<{ d: Data }>) {
         <Stat label="Runs" value={n(a.runs)} />
         <Stat label="Succeeded" value={pct(a.successRate)} hint={`${n(a.completed)} completed, ${n(a.partial)} partly`} />
         <Stat label="Failed" value={n(a.failed)} />
+        <Stat label="AI cost" value={usd(a.ai.usd)} hint={`${n(a.ai.calls)} calls, ${n(a.ai.tokens)} tokens${a.ai.unpriced ? `, ${n(a.ai.unpriced)} without a price` : ''}`} />
       </Grid>
       <Box sx={{ display: 'grid', gap: 2, gridTemplateColumns: { md: '1fr 1fr 1fr' } }}>
         <TallyTable title="Runs by workflow" rows={a.byWorkflow} />
         <TallyTable title="Sequence enrollments" rows={a.enrollments} />
         <TallyTable title="Outreach tasks" rows={a.tasks} />
+      </Box>
+      <Box sx={{ display: 'grid', gap: 2, gridTemplateColumns: { md: '1fr 1fr' } }}>
+        <AiTable title="AI cost by agent" rows={a.ai.byAgent} />
+        <AiTable title="AI cost by feature" rows={a.ai.byFeature} />
       </Box>
     </Stack>
   );

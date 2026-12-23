@@ -1,6 +1,9 @@
 //! The Integrations portal (integrations.dashapp.cloud): each organization's WhatsApp, SMS, calling, email, social
 //! and maps providers. The engine runs records, sign-in and events; this crate adds connections and sending.
 
+mod access;
+#[cfg(test)]
+mod access_tests;
 mod adapters;
 mod ai;
 mod ai_catalogue;
@@ -15,6 +18,7 @@ mod ai_tests;
 mod ai_tools;
 mod aisensy;
 mod analytics;
+mod app_stores;
 mod asks;
 #[cfg(test)]
 mod asks_tests;
@@ -28,8 +32,15 @@ mod code;
 mod codes;
 #[cfg(test)]
 mod codes_tests;
+mod data;
+#[cfg(test)]
+mod data_tests;
 mod dispatch;
+mod dns;
 mod domains;
+mod drive;
+#[cfg(test)]
+mod drive_tests;
 mod email;
 #[cfg(test)]
 mod email_tests;
@@ -51,6 +62,9 @@ mod mailbox_work;
 #[cfg(test)]
 mod mailbox_work_tests;
 mod maps;
+mod media;
+#[cfg(test)]
+mod media_tests;
 mod messaging;
 #[cfg(test)]
 mod messaging_tests;
@@ -60,10 +74,15 @@ mod models;
 mod oauth;
 #[cfg(test)]
 mod oauth_tests;
+mod ops;
+#[cfg(test)]
+mod ops_tests;
+mod ops_tools;
 mod payments;
 #[cfg(test)]
 mod payments_tests;
 mod payments_tools;
+mod play_store;
 mod portals_map;
 #[cfg(test)]
 mod probe_tests;
@@ -72,11 +91,16 @@ mod push;
 #[cfg(test)]
 mod push_tests;
 mod razorpay;
+mod reads;
 mod receipts;
 #[cfg(test)]
 mod receipts_tests;
 mod reconcile;
 mod requests;
+mod requests_in;
+mod rings;
+#[cfg(test)]
+mod rings_tests;
 mod routes;
 #[cfg(test)]
 mod routes_tests;
@@ -95,6 +119,9 @@ mod shiprocket;
 mod signatures;
 mod slack;
 mod slack_work;
+mod slot_status;
+#[cfg(test)]
+mod slot_tests;
 mod social;
 mod social_read;
 mod social_sync;
@@ -103,8 +130,11 @@ mod social_sync_tests;
 #[cfg(test)]
 mod social_tests;
 mod social_work;
+mod sources;
 mod storage;
 mod store;
+#[cfg(test)]
+mod store_work_tests;
 mod stores;
 mod stripe;
 mod template_new;
@@ -117,12 +147,20 @@ mod transfer;
 #[cfg(test)]
 mod transfer_tests;
 mod vault;
+mod vobiz;
+#[cfg(test)]
+mod vobiz_tests;
 mod voice;
+mod voice_agent;
+#[cfg(test)]
+mod voice_agent_tests;
 mod webhooks;
 mod whatsapp;
 mod whatsapp_work;
 #[cfg(test)]
 mod whatsapp_work_tests;
+#[cfg(test)]
+mod workflow_tests;
 #[cfg(test)]
 mod workspace_tests;
 
@@ -172,6 +210,8 @@ impl Extension for Integrations {
             social_sync::init(db).await.map_err(|e| e.to_string())?;
             asks::init(db).await.map_err(|e| e.to_string())?;
             codes::init(db).await.map_err(|e| e.to_string())?;
+            access::init(db).await.map_err(|e| e.to_string())?;
+            requests_in::init(db).await.map_err(|e| e.to_string())?;
             sends::init(db).await.map_err(|e| e.to_string())
         })
     }
@@ -237,6 +277,16 @@ impl Extension for Integrations {
                 });
                 return Ok(());
             }
+            if requests_in::is_request(ev) {
+                // A provider may take a few calls to answer.
+                let (ext, records, ev) = (self.clone(), records.clone(), ev.clone());
+                tokio::spawn(async move {
+                    if let Err(e) = requests_in::on_request(&ext, &records, &ev).await {
+                        tracing::error!(org = %ev.org_id, request = %ev.id, error = %e, "answering a connection request failed");
+                    }
+                });
+                return Ok(());
+            }
             if ev.kind == asks::REQUESTS {
                 // A person waits for it, and Slack may take a few calls.
                 let (ext, records, ev) = (self.clone(), records.clone(), ev.clone());
@@ -293,6 +343,10 @@ impl Extension for Integrations {
             .merge(mailbox::routes(self.clone()))
             .merge(social_sync::routes(self.clone()))
             .merge(portals_map::routes())
+            .merge(access::routes(self.clone()))
+            .merge(slot_status::routes())
+            .merge(ops_tools::routes(self.clone()))
+            .merge(vobiz::routes())
             .merge(health::routes(self))
     }
 
@@ -328,6 +382,12 @@ impl Extension for Integrations {
                 let ext = sending.clone();
                 async move { sends::sweep(&ext, &records).await }
             }),
+            Schedule::every(
+                "slots.sync",
+                Duration::from_secs(60),
+                |records| async move { slot_status::sweep(&records).await },
+            )
+            .lease(Duration::from_secs(300)),
             Schedule::every(
                 "codes.expire",
                 Duration::from_secs(60),

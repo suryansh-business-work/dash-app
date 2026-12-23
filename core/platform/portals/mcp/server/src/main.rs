@@ -5,6 +5,8 @@
 mod calls;
 mod connections;
 mod coverage;
+mod gateway;
+mod guard;
 mod mcp;
 mod oauth;
 mod prices;
@@ -34,11 +36,22 @@ const GATHER: Duration = Duration::from_millis(if cfg!(test) { 300 } else { 2000
 #[derive(Default)]
 pub struct Mcp {
     signer: OnceLock<Signer>,
+    /// How the gateway reaches a portal; the network when there is none ([`gateway::web`]).
+    hop: Option<gateway::Hop>,
     /// An answer to portals that asked for everything is on its way.
     announcing: Arc<AtomicBool>,
 }
 
 impl Mcp {
+    /// With another way to reach the portals, for tests that run them in one process.
+    #[cfg(test)]
+    pub fn with_hop(hop: gateway::Hop) -> Self {
+        Self {
+            hop: Some(hop),
+            ..Self::default()
+        }
+    }
+
     /// The key access tokens are signed with; it is there once the portal has started.
     pub fn signer(&self) -> Result<&Signer, String> {
         self.signer
@@ -144,6 +157,7 @@ impl Extension for Mcp {
             .merge(calls::routes())
             .merge(prompts::routes())
             .merge(coverage::routes())
+            .merge(guard::routes())
             .merge(prices::routes())
     }
 
@@ -156,7 +170,7 @@ impl Extension for Mcp {
     }
 
     fn mcp_tools(self: Arc<Self>) -> Vec<McpTool> {
-        mcp::tools()
+        mcp::tools(self)
     }
 
     fn schedules(self: Arc<Self>) -> Vec<Schedule> {

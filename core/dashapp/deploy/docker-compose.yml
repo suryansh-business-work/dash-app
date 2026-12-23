@@ -390,6 +390,48 @@ services:
     ports:
       - "127.0.0.1:9127:8080"
 
+  portal-realstate:
+    <<: *portal
+    image: suryanshbusiness/dashapp-portal-realstate:${IMAGE_TAG:-latest}
+    env_file: platform/realstate.env
+    ports:
+      - "127.0.0.1:9128:8080"
+
+  portal-laundry:
+    <<: *portal
+    image: suryanshbusiness/dashapp-portal-laundry:${IMAGE_TAG:-latest}
+    env_file: platform/laundry.env
+    ports:
+      - "127.0.0.1:9129:8080"
+
+  portal-pos:
+    <<: *portal
+    image: suryanshbusiness/dashapp-portal-pos:${IMAGE_TAG:-latest}
+    env_file: platform/pos.env
+    ports:
+      - "127.0.0.1:9130:8080"
+
+  # Workers of the platform (core/platform/workers): no web page, no port, no host. The reel renderer hears Marketing's
+  # export jobs on RabbitMQ, reads them through Marketing's internal route, makes the videos with FFmpeg and keeps them
+  # in Uploads.
+  worker-reel-render:
+    restart: unless-stopped
+    logging: *logging
+    image: suryanshbusiness/dashapp-worker-reel-render:${IMAGE_TAG:-latest}
+    env_file: platform/reel-render.env
+    depends_on:
+      rabbitmq:
+        condition: service_healthy
+    networks: [platform]
+    mem_limit: 1g
+    cpus: 2
+    read_only: true
+    tmpfs:
+      - /tmp
+    volumes:
+      - reel-render-work:/work
+    security_opt: ["no-new-privileges:true"]
+
 networks:
   backend:
   frontend:
@@ -406,3 +448,4 @@ volumes:
   portal-repo:
   rabbitmq-data:
   platform-mongo-data:
+  reel-render-work:

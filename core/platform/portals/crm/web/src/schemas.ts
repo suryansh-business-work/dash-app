@@ -300,7 +300,18 @@ export const composeSchema = y.object({
   rich: y.string().default('').test('some', 'Write the message', (v, { parent }) => parent.mode !== 'rich' || plainTextOf(v) !== ''),
 });
 
+/** A WhatsApp message to a lead: free text, or an approved template with its values (one per line). */
+export const whatsappSchema = y.object({
+  to: plain().required('Pick a number.'),
+  mode: y.string().oneOf(['text', 'template']).required(),
+  text: plain().max(1000, 'Keep the message under 1000 characters.').when('mode', ([mode], s) => (mode === 'text' ? s.required('Write the message.') : s)),
+  template: plain().when('mode', ([mode], s) => (mode === 'template' ? s.required('Pick a template.') : s)),
+  variables: y.string().max(6000, 'Use shorter values.').default(''),
+  mediaUrl: rules.url(),
+});
+
 export const transcriptSchema = y.object({ transcript: plain().required('The transcript is empty.') });
+export const recordingSchema = y.object({ url: plain().required('Enter the link of the recording.').matches(/^https:\/\/\S+$/i, { message: 'Enter a full link starting with https://', excludeEmptyString: true }) });
 export const pagesSchema = ({ min, max }: { min: number; max: number }) => y.object({ limit: rules.whole(min, max, `Enter a number from ${min} to ${max}.`) });
 
 // ---- Lead settings ----
@@ -405,3 +416,8 @@ export const modelSchema = y.object({
   bands: y.array(y.object({ key: y.string().default(''), label: y.string().default(''), min: amount('The band start'), tone: y.string().default('warning') })).default([]),
   changeNote: plain(),
 });
+
+const often = 'Repeat every 7, 14, 30 or 90 days';
+const everyDays = y.number().typeError(often).required(often).oneOf([7, 14, 30, 90], often);
+export const repeatSchema = discoverySchema.concat(y.object({ everyDays }));
+export const repeatChangeSchema = y.object({ everyDays });

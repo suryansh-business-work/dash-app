@@ -49,7 +49,7 @@ function SettingsForm({ loaded }: Readonly<{ loaded: SettingsAnswer }>) {
   const [saved, setSaved] = useState(loaded);
   const s = loaded.settings;
   const form = useSchemaForm(settingsSchema, {
-    defaultValues: { ...s, alertEmails: s.alertEmails.join('\n') },
+    defaultValues: { ...s, alertEmails: s.alertEmails.join('\n'), blockedWords: s.blockedWords.join('\n'), allowedDomains: s.allowedDomains.join('\n') },
     onSubmit: async (settings) => {
       setSaved(await api.saveSettings(org.slug, settings, saved.version));
       notifySuccess('Settings saved.');
@@ -93,6 +93,16 @@ function SettingsForm({ loaded }: Readonly<{ loaded: SettingsAnswer }>) {
       </Card>
       <Card title="Reports of content">
         <FormCheckboxes name="detailsReasons" label="Reasons people must explain, besides “something else”" options={reasons} disabled={!manager} />
+      </Card>
+      <Card title="Checking listings">
+        <Stack spacing={2}>
+          <Typography variant="body2" color="text.secondary">
+            Your apps ask Legal to check the text of a listing before it is published. It finds phone numbers, email addresses, links, ways to pay outside the platform and bad words.
+          </Typography>
+          <FormText name="blockedWords" label="Words a listing may not hold" multiline minRows={3} disabled={!manager} hint="Besides the ones every check knows. One word or phrase on each line." />
+          <FormText name="allowedDomains" label="Sites a listing may link to" multiline minRows={2} disabled={!manager} hint="A link to one of these, or to anything under it, passes. One on each line, such as shop.example.com." />
+          <FormSwitch name="checkWithAi" label="Let the AI read listings too" hint="A second look for what the rules cannot see. It uses the AI connection of the organization." disabled={!manager} />
+        </Stack>
       </Card>
       {manager && <FormSubmit sx={{ alignSelf: 'flex-start' }}>Save settings</FormSubmit>}
     </Form>

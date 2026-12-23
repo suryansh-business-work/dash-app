@@ -15,6 +15,7 @@ use mongodb::Database;
 use mongodb::bson::{Bson, DateTime, Document, doc};
 use portal_engine::error::{ApiError, ApiResult};
 use portal_engine::http::AppState;
+use portal_engine::records::RecordView;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use std::collections::HashMap;
@@ -23,6 +24,8 @@ use std::collections::HashMap;
 pub const COLUMNS: i32 = 10;
 pub const ROWS: i32 = 20;
 const MAX_SCREENS: i64 = 200;
+/// The records that hold a picture of a screen.
+pub const PICTURES: &str = "screen-pictures";
 
 pub fn router() -> Router<AppState> {
     Router::new().route("/o/{org}/analytics/heatmap", get(heatmap))
@@ -242,6 +245,35 @@ async fn screens(
     Ok(rows.iter().map(|d| store::s(d, "_id")).collect())
 }
 
+/// The picture kept for a screen: the one for this platform, else the one for every platform. `null` when there is none.
+pub async fn picture_of(
+    db: &Database,
+    org: &str,
+    screen: &str,
+    platform: Option<&str>,
+) -> Result<Value, mongodb::error::Error> {
+    let wanted: Vec<&str> = platform.into_iter().chain(["any"]).collect();
+    let rows: Vec<Document> = store::coll(db, PICTURES)
+        .find(doc! { "orgId": org, "deletedAt": Bson::Null, "values.screen": screen, "values.platform": { "$in": &wanted } })
+        .await?
+        .try_collect()
+        .await?;
+    let rows: Vec<RecordView> = rows.iter().map(RecordView::from_doc).collect();
+    for platform in wanted {
+        let found = rows
+            .iter()
+            .find(|r| r.values.get("platform").and_then(Value::as_str) == Some(platform));
+        let Some(id) = found.and_then(|r| r.values.get("picture")?.get("id")?.as_str()) else {
+            continue;
+        };
+        return Ok(json!({
+            "id": id, "url": format!("/api/o/{org}/files/{id}"), "platform": platform,
+            "record": found.map(|r| r.id.clone()),
+        }));
+    }
+    Ok(Value::Null)
+}
+
 /// The heatmap of a screen (the one seen most when none is named), and of what it is laid beside.
 pub async fn heatmap_of(db: &Database, org: &str, q: &PeriodQuery, a: &Asked) -> ApiResult<Value> {
     let (w, narrow) = scope(db, org, q).await?;
@@ -288,8 +320,9 @@ pub async fn heatmap_of(db: &Database, org: &str, q: &PeriodQuery, a: &Asked) ->
         None => None,
         Some((when, narrow)) => Some(heat(db, org, &screen, when, &narrow).await?),
     };
+    let picture = picture_of(db, org, &screen, narrow.platform.as_deref()).await?;
     Ok(json!({
-        "window": window_json(&w), "screens": screens, "screen": screen, "columns": COLUMNS, "rows": ROWS,
+        "window": window_json(&w), "screens": screens, "screen": screen, "picture": picture, "columns": COLUMNS, "rows": ROWS,
         "difference": compared.as_ref().map(|c| difference(&here, c)), "heat": here, "compared": compared,
     }))
 }

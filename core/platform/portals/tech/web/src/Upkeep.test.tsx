@@ -64,6 +64,18 @@ describe('Keys from a file and from the server', () => {
     expect(screen.queryByText(/2 keys added/)).not.toBeInTheDocument();
   });
 
+  it('says when keys of outside services were left to Integrations', async () => {
+    mockApi({ ...routes, [`POST ${TECH}/environments/names`]: { added: 1, already: 0, managed: 2 } });
+    renderPage(<Environments title="Environments" />, options());
+    await screen.findByText('No keys recorded yet.');
+    await press(document.body, 'Add from a file');
+    const dialog = await screen.findByRole('dialog');
+    fill(dialog, 'Service *', 'api');
+    fill(dialog, 'Example file (.env) *', 'PORT=4000\nSLACK_BOT_TOKEN=x\nSMTP_PASSWORD=y\n');
+    await press(dialog, 'Add keys');
+    expect(await screen.findByText('1 keys added, 0 were listed already, 2 left out because Integrations keeps them.')).toBeInTheDocument();
+  });
+
   it('compares the list with the server', async () => {
     const api = mockApi({ ...routes, [`POST ${TECH}/environments/server`]: { added: 3, nowSet: 1, nowMissing: 2 } });
     renderPage(<Environments title="Environments" />, options());

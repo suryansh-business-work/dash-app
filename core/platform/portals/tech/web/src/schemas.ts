@@ -145,6 +145,13 @@ export const releaseSettingsSchema = y.object({
   auto: flag,
 });
 
+export const buildSettingsSchema = y.object({
+  enabled: flag,
+  channelId: text(40).test('channel', 'Pick the channel first.', (id, { parent }) => id !== '' || !parent.enabled),
+  problemChannelId: text(40),
+  events: list.test('events', 'Pick at least one thing to tell.', (events, { parent }) => events.length > 0 || !parent.enabled),
+});
+
 export const signInSettingsSchema = y.object({ keepDays: days(7, 730), logDays: days(30, 1825), exceptionHours: days(1, 720, 'hours') });
 
 export const backupSettingsSchema = y.object({
@@ -295,3 +302,78 @@ export const notesSchema = y.object({
   /** Typed one to a line. */
   to: people().test('someone', 'Choose who gets it.', (typed) => typed.trim() !== ''),
 });
+
+// ---- DNS records at the provider ----
+
+export const DNS_TYPES = ['A', 'AAAA', 'CNAME', 'MX', 'TXT', 'NS'] as const;
+const TTL = 'Use 1 (automatic) or 30 to 86400 seconds.';
+const PRIORITY = 'Use a whole number from 0 to 65535.';
+
+export const dnsRecordSchema = y.object({
+  type: y.string().required('Choose a type.').oneOf([...DNS_TYPES], 'Choose a type.'),
+  name: y.string().trim().required('Write a name such as @, www or api.').max(253, 'Use at most 253 characters.'),
+  content: y.string().trim().required('Write the value.').max(2000, 'Use at most 2000 characters.'),
+  ttl: y.number().typeError(TTL).integer(TTL).test('ttl', TTL, (t) => t === undefined || t === 1 || (t >= 30 && t <= 86_400)),
+  priority: y.number().typeError(PRIORITY).integer(PRIORITY).min(0, PRIORITY).max(65_535, PRIORITY)
+    .test('mail', 'A mail record needs a priority.', (p, { parent }) => parent.type !== 'MX' || p !== undefined),
+});
+
+export const dnsConfirmSchema = y.object({
+  reason: y.string().trim().required('Say why, in a few words.').min(3, 'Say why, in a few words.').max(500, tooLong(500)),
+  confirm: y.boolean().default(false).oneOf([true], 'Tick the box to go on.'),
+});
+
+export const dnsMoveSchema = y.object({
+  from: y.string().trim().required('Write the id of the connection the records are in now.').max(80, tooLong(80)),
+  to: y.string().trim().required('Write the id of the connection they go to.').max(80, tooLong(80)),
+});
+
+// ---- Apps in the stores ----
+
+const HTTPS = /^https:\/\/\S+$/;
+const PICTURE = 'Use a picture address that starts with https://.';
+const CODES = { ios: /^[A-Z]{3}$/, android: /^[A-Z]{2}$/ } as const;
+const PLAIN = /^[A-Za-z0-9._-]+(\/[A-Za-z0-9._-]+)*$/;
+const CONTACT = ['contactFirstName', 'contactLastName', 'contactEmail', 'contactPhone'] as const;
+const codes = (typed: string) => typed.split(/[\s,]+/).map((s) => s.trim().toUpperCase()).filter(Boolean);
+/** Every part of the App Review contact, or none of it. */
+const contactPart = () =>
+  text(100).test('whole', 'Fill in the whole App Review contact, or none of it.', (v, { parent }) => v !== '' || CONTACT.every((k) => parent[k] === ''));
+
+export const storeSettingsSchema = (platform: string) =>
+  y.object({
+    countries: y.string().oneOf(['all', 'only']).default('all'),
+    territories: y.string().default('')
+      .test('codes', 'Use the codes of this store, like USA or IND for the App Store and US or IN for Google Play.', (t) => codes(t).every((c) => (platform === 'ios' ? CODES.ios : CODES.android).test(c)))
+      .test('some', 'Choose at least one country.', (t, { parent }) => parent.countries === 'all' || codes(t).length > 0),
+    distribution: y.string().oneOf(['public', 'custom']).default('public'),
+    repo: y.string().trim().default('').matches(/^[A-Za-z0-9._-]+(\/[A-Za-z0-9._-]+)?$/, { message: 'Name the repository like owner/repository.', excludeEmptyString: true }),
+    path: y.string().trim().default('').matches(PLAIN, { message: 'Use a folder like fastlane or app/store.', excludeEmptyString: true }),
+    ref: y.string().trim().default('').matches(PLAIN, { message: 'Use a branch like main.', excludeEmptyString: true }),
+    contactFirstName: contactPart(),
+    contactLastName: contactPart(),
+    contactEmail: contactPart().matches(EMAIL, { message: ADDRESS, excludeEmptyString: true }),
+    contactPhone: contactPart().matches(/^\+[\d ()-]{7,20}$/, { message: 'Use a phone number with its country code, like +14155550100.', excludeEmptyString: true }),
+  });
+
+/** The countries typed into the settings, as the server takes them. */
+export const countryCodes = codes;
+
+const pictures = y.string().default('').test('pictures', PICTURE, (t) => t.split('\n').map((s) => s.trim()).filter(Boolean).every((s) => HTTPS.test(s)))
+  .test('ten', 'Use at most 10 screenshots.', (t) => t.split('\n').filter((s) => s.trim()).length <= 10);
+
+export const storeListingSchema = y.object({
+  locale: y.string().trim().required('Use a language like en-US.').matches(/^[a-z]{2,3}(-[A-Za-z0-9]{2,4}){0,2}$/, 'Use a language like en-US.'),
+  title: text(30),
+  subtitle: text(30),
+  shortDescription: text(80),
+  description: text(4000),
+  keywords: text(100),
+  promotionalText: text(170),
+  whatsNew: text(4000),
+  screenshots: pictures,
+  icon: y.string().trim().default('').matches(HTTPS, { message: PICTURE, excludeEmptyString: true }),
+  featureGraphic: y.string().trim().default('').matches(HTTPS, { message: PICTURE, excludeEmptyString: true }),
+});
+
+export const storeReviewSchema = y.object({ build: y.string().required('Choose a build.') });

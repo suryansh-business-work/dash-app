@@ -309,7 +309,7 @@
       "id": "messages",
       "name": "Messages",
       "singular": "Message",
-      "description": "Email, SMS and WhatsApp messages the workflows sent. Integrations delivers them through the organization's default connection and reports back here.",
+      "description": "Email, SMS, WhatsApp and Slack messages the workflows sent. Integrations delivers them through the organization's default connection and reports back here.",
       "titleField": "recipient",
       "boardField": "status",
       "defaultSort": {
@@ -325,7 +325,8 @@
           "type": "text",
           "required": true,
           "list": true,
-          "search": true
+          "search": true,
+          "help": "An address or number; for Slack, the channel."
         },
         {
           "key": "channel",
@@ -346,6 +347,10 @@
             {
               "value": "whatsapp",
               "label": "WhatsApp"
+            },
+            {
+              "value": "slack",
+              "label": "Slack"
             }
           ]
         },
@@ -437,6 +442,66 @@
           "key": "error",
           "label": "Error",
           "type": "text"
+        }
+      ]
+    },
+    {
+      "id": "notices",
+      "name": "App notices",
+      "singular": "App notice",
+      "description": "What the \"Tell the team\" step wrote to a colleague's notices in the Employee portal. That portal shows it.",
+      "titleField": "title",
+      "defaultSort": {
+        "field": "createdAt",
+        "dir": "desc"
+      },
+      "owner": "person",
+      "writes": "extension",
+      "fields": [
+        {
+          "key": "recipient",
+          "label": "To",
+          "type": "email",
+          "required": true,
+          "list": true,
+          "search": true
+        },
+        {
+          "key": "title",
+          "label": "Title",
+          "type": "text",
+          "required": true,
+          "list": true,
+          "search": true
+        },
+        {
+          "key": "text",
+          "label": "Message",
+          "type": "longtext"
+        },
+        {
+          "key": "link",
+          "label": "Link",
+          "type": "text"
+        },
+        {
+          "key": "workflow",
+          "label": "Workflow",
+          "type": "text",
+          "list": true,
+          "search": true
+        },
+        {
+          "key": "run",
+          "label": "Run",
+          "type": "text"
+        },
+        {
+          "key": "person",
+          "label": "For",
+          "type": "email",
+          "required": true,
+          "help": "Who the run acted for. Members see only their own."
         }
       ]
     }
@@ -674,6 +739,13 @@
       "label": "Messages",
       "kind": "module",
       "module": "messages",
+      "group": "Setup"
+    },
+    {
+      "id": "notices",
+      "label": "App notices",
+      "kind": "module",
+      "module": "notices",
       "group": "Setup"
     },
     {

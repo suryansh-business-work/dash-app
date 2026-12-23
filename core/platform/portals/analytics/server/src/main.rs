@@ -11,12 +11,14 @@ mod audit;
 mod boards;
 mod bulk;
 mod business;
+mod components;
 mod dashboards;
 mod departments;
 mod dept_buyers;
 mod dept_money;
 mod dept_people;
 mod dept_reach;
+mod dept_tests;
 mod erase;
 mod explain;
 mod explorer;
@@ -42,10 +44,13 @@ mod mcp;
 mod mcp_boards;
 mod mcp_control;
 mod mcp_data;
+mod mcp_own;
 mod mcp_plan;
 mod mcp_targets;
 mod metrics;
 mod notes;
+mod outside;
+mod own_use;
 mod paths;
 mod period;
 mod plan;
@@ -54,6 +59,8 @@ mod predictions;
 mod product;
 mod readers;
 mod readings;
+mod recordings;
+mod replays;
 mod reports;
 mod routes;
 mod rules;
@@ -113,6 +120,9 @@ async fn sweep(records: &Records) -> Result<String, String> {
             tracing::error!(error = %e, org, "deleting old tracking counts failed");
         }
     }
+    if let Err(e) = recordings::sweep(&records.db, store::now()).await {
+        tracing::error!(error = %e, "deleting old screen recordings failed");
+    }
     let told = format!("{} events and {} visits deleted.", gone.0, gone.1);
     if failed == 0 {
         Ok(told)
@@ -136,6 +146,15 @@ impl Extension for Analytics {
     fn init<'a>(&'a self, records: &'a Records) -> BoxFuture<'a, Result<(), String>> {
         Box::pin(async move {
             store::ensure_indexes(&records.db)
+                .await
+                .map_err(|e| e.to_string())?;
+            outside::ensure_indexes(&records.db)
+                .await
+                .map_err(|e| e.to_string())?;
+            own_use::ensure_indexes(&records.db)
+                .await
+                .map_err(|e| e.to_string())?;
+            recordings::ensure_indexes(&records.db)
                 .await
                 .map_err(|e| e.to_string())
         })
@@ -164,6 +183,8 @@ impl Extension for Analytics {
             link_clicks::hear(&records.db, ev)
                 .await
                 .map_err(|e| e.to_string())?;
+            outside::LINE.heard(records, ev).await?;
+            own_use::hear(records, ev).await?;
             activity::count(records, ev).await
         })
     }

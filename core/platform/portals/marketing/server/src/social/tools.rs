@@ -140,6 +140,7 @@ async fn my_comment(c: ToolCall, a: ReplyArgs) -> ApiResult<Value> {
 pub fn tools() -> Vec<McpTool> {
     let mut all = reads();
     all.extend(writes());
+    all.extend(super::followers::tools());
     all
 }
 

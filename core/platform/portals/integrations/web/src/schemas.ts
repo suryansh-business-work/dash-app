@@ -66,6 +66,7 @@ export const connectionSchema = (provider: Provider, saved: readonly string[]) =
     isDefault: y.boolean().required(),
     portals: y.array(y.string().required()).required(),
     notes: rules.text(1000),
+    code: rules.text(10),
   });
 
 export const requestSchema = y.object({
@@ -123,10 +124,36 @@ const PASSPHRASE = 'Use at least 10 characters.';
 export const exportSchema = y.object({
   withSecrets: y.boolean().required(),
   passphrase: y.string().default('').when('withSecrets', ([on], s) => (on ? s.required(PASSPHRASE).min(10, PASSPHRASE) : s)),
+  code: rules.text(10),
   again: y.string().default('').when(['withSecrets', 'passphrase'], ([on, passphrase], s) => (on ? s.oneOf([passphrase], 'The two passphrases differ.') : s)),
 });
 
-export const importSchema = y.object({ file: y.mixed<{ name: string; data: unknown }>().required('Choose a file.'), passphrase: y.string().default('') });
+export const importSchema = y.object({ file: y.mixed<{ name: string; data: unknown }>().required('Choose a file.'), passphrase: y.string().default(''), code: rules.text(10) });
+
+/** A DNS record, in the server's words (dns.rs). */
+export const dnsSchema = y.object({
+  type: y.string().required('Choose the type.'),
+  name: y.string().trim().required('Write the name: @ for the domain itself, or like www.').matches(/^[A-Za-z0-9_.*@-]+$/, 'Use letters, digits, - and _ only.').max(253),
+  content: y.string().trim().required('Write what it points to or says.').max(2048),
+  ttl: y.number().typeError('Use 1 for automatic, or 30 to 86400 seconds.').test('ttl', 'Use 1 for automatic, or 30 to 86400 seconds.', (v) => v === 1 || (Number(v) >= 30 && Number(v) <= 86_400)).required(),
+  priority: y.string().default('').when('type', ([type], s) => (type === 'MX' ? s.trim().required('Write the priority of the mail server, like 10.').matches(/^\d{1,5}$/, 'Use a whole number.') : s)),
+  proxied: y.boolean().required(),
+});
+
+/** A Vobiz application: only https addresses, never a key in them. */
+const https = (label: string, needed: boolean) => {
+  const s = rules.url().test('https', `The ${label} address has to start with https://.`, (v) => !v || v.startsWith('https://'));
+  return needed ? s.required(`Write the ${label} address.`) : s;
+};
+export const appSchema = y.object({
+  name: y.string().trim().required('Name the application.').matches(/^[A-Za-z0-9_-]+$/, 'The name may hold only letters, digits, - and _.').max(64),
+  answerUrl: https('answer', true),
+  hangupUrl: https('hangup', false),
+  fallbackUrl: https('fallback', false),
+});
+
+export const agentSchema = y.object({ enabled: y.boolean().required(), callerId: y.string().trim().default('').test('number', 'Write the number with its country code, like +919876543210.', (v) => !v || /^\+?\d{8,15}$/.test(v)) });
+export const codeOnlySchema = y.object({ code: y.string().trim().required('Enter the code from your email.').max(10) });
 export const uploadSchema = y.object({ file: y.mixed<File>().required('Choose a file.'), folder: rules.text() });
 
 const price = () => amount('A number, 0 or more.');

@@ -3,22 +3,23 @@
  * them. The server says what the viewer may do (`can`), and why not.
  */
 import {
-  ActionButton, Card, DetailHero, DetailPage, Empty, fileUrl, formatDate, formatDateTime, KeyValues, Loading, Problem, sectionPath, StatTile, useApi, usePortal, type TabItem,
+  ActionButton, Card, DetailHero, DetailPage, Empty, EmailStatusBadge, EmailStatusProvider, fileUrl, formatDate, formatDateTime, KeyValues, Loading, Problem, sectionPath, StatTile, useApi, usePortal, type TabItem,
 } from '@dashapp/platform-ui';
 import Alert from '@mui/material/Alert';
 import Button from '@mui/material/Button';
 import Stack from '@mui/material/Stack';
 import Typography from '@mui/material/Typography';
 import { useState } from 'react';
-import { LEVELS, memberHistoryPath, memberPath, str, type HistoryLine, type PersonDetail } from './api.ts';
+import { allPath, LEVELS, memberHistoryPath, memberPath, str, type HistoryLine, type Page, type PersonDetail } from './api.ts';
 import { YearOf } from './Activity.tsx';
 import { PersonBadges } from './BadgeAwards.tsx';
 import { useManager } from './common.tsx';
+import { useEmailChecks } from './emailChecks.tsx';
 import { PersonHealth } from './Health.tsx';
-import { AccessDialog, CancelDialog, ProfileDialog, RolesDialog, TakeDialog, type Take } from './MemberDialogs.tsx';
+import { AccessDialog, CancelDialog, PlacesDialog, placesOf, ProfileDialog, RolesDialog, TakeDialog, type Take } from './MemberDialogs.tsx';
 import { ACTION, issueText, Lines, Moves, nameOf, PersonChip, RoleChip, roleLabel, StepChip, useOpens, usePortalNames } from './people.tsx';
 
-type Open = 'profile' | 'access' | 'roles' | 'cancel' | Take;
+type Open = 'profile' | 'access' | 'roles' | 'places' | 'cancel' | Take;
 /** What the server only sends about people the viewer may see in full. */
 type Full = Required<PersonDetail>;
 
@@ -26,12 +27,13 @@ export function MemberDetail({ email }: Readonly<{ email: string }>) {
   const { org } = usePortal();
   const answer = useApi<PersonDetail>(memberPath(org.slug, email));
   const [open, setOpen] = useState<Open | null>(null);
+  const checks = useEmailChecks();
   const person = answer.data;
   const full = person?.full ? (person as Full) : null;
   const tabs: TabItem[] = full
     ? [
         { value: 'details', label: 'Details', content: <Details person={full} /> },
-        { value: 'access', label: 'Access', content: <Access person={full} onRoles={() => setOpen('roles')} /> },
+        { value: 'access', label: 'Access', content: <Access person={full} onRoles={() => setOpen('roles')} onPlaces={() => setOpen('places')} /> },
         { value: 'activity', label: 'Activity', content: <YearOf email={full.email} /> },
         { value: 'health', label: 'Health', content: <PersonHealth email={full.email} /> },
         { value: 'badges', label: 'Badges', content: <PersonBadges email={full.email} /> },
@@ -39,28 +41,30 @@ export function MemberDetail({ email }: Readonly<{ email: string }>) {
       ]
     : [];
   return (
-    <DetailPage
-      backTo={sectionPath(org.slug, 'members')}
-      backLabel="Members"
-      loading={answer.loading && !person}
-      error={person ? null : answer.error}
-      onRetry={answer.reload}
-      tabs={tabs}
-      tabsLabel="About this person"
-      hero={person && <Hero person={person} full={full} onOpen={setOpen} />}
-    >
-      {full && open && (
-        <Dialogs
-          person={full}
-          open={open}
-          onClose={() => setOpen(null)}
-          onDone={() => {
-            setOpen(null);
-            answer.reload();
-          }}
-        />
-      )}
-    </DetailPage>
+    <EmailStatusProvider store={checks}>
+      <DetailPage
+        backTo={sectionPath(org.slug, 'members')}
+        backLabel="Members"
+        loading={answer.loading && !person}
+        error={person ? null : answer.error}
+        onRetry={answer.reload}
+        tabs={tabs}
+        tabsLabel="About this person"
+        hero={person && <Hero person={person} full={full} onOpen={setOpen} />}
+      >
+        {full && open && (
+          <Dialogs
+            person={full}
+            open={open}
+            onClose={() => setOpen(null)}
+            onDone={() => {
+              setOpen(null);
+              answer.reload();
+            }}
+          />
+        )}
+      </DetailPage>
+    </EmailStatusProvider>
   );
 }
 
@@ -69,6 +73,7 @@ function Dialogs({ person, open, ...rest }: Readonly<{ person: Full; open: Open;
     case 'profile': return <ProfileDialog person={person} {...rest} />;
     case 'access': return <AccessDialog person={person} {...rest} />;
     case 'roles': return <RolesDialog person={person} {...rest} />;
+    case 'places': return <PlacesDialog person={person} {...rest} />;
     case 'cancel': return <CancelDialog change={person.waiting!} {...rest} />;
     default: return <TakeDialog person={person} action={open} {...rest} />;
   }
@@ -87,7 +92,7 @@ function Hero({ person, full, onOpen }: Readonly<{ person: PersonDetail; full: F
         title={nameOf(person)}
         subtitle={[person.jobTitle, person.department?.title, person.location?.title].filter(Boolean).join(' · ') || person.email}
         avatar={person.photo && fileUrl(org.slug, person.photo.id)}
-        chips={<><RoleChip role={person.role} /><PersonChip status={person.status} /></>}
+        chips={<><RoleChip role={person.role} /><PersonChip status={person.status} />{manager && <EmailStatusBadge email={person.email} />}</>}
         actions={full && (
           <>
             {full.can.contact && <Button color="inherit" variant="outlined" onClick={() => onOpen('profile')}>Edit details</Button>}
@@ -131,8 +136,13 @@ function Details({ person }: Readonly<{ person: Full }>) {
   );
 }
 
-function Access({ person, onRoles }: Readonly<{ person: Full; onRoles: () => void }>) {
+function Access({ person, onRoles, onPlaces }: Readonly<{ person: Full; onRoles: () => void; onPlaces: () => void }>) {
+  const { org, session } = usePortal();
   const manager = useManager();
+  const owner = session.user.admin || org.role === 'owner';
+  const places = useApi<Page>(allPath(org.slug, 'locations', 'name'));
+  const limited = placesOf(person);
+  const named = limited.map((id) => str(places.data?.items.find((l) => l.id === id)?.values.name) || 'A place that is gone');
   const names = usePortalNames();
   const opens = useOpens();
   const levels = Object.entries(person.access).map(([portal, level]): [string, string] => [names([portal]), LEVELS.find((l) => l.value === level)!.label]);
@@ -149,6 +159,11 @@ function Access({ person, onRoles }: Readonly<{ person: Full; onRoles: () => voi
           </Stack>
         )}
       </Card>
+      {manager && person.role === 'admin' && (
+        <Card title="Places" action={owner && <Button size="small" color="inherit" onClick={onPlaces}>Change places</Button>}>
+          {limited.length === 0 ? <Empty>Not limited: this admin sees every place.</Empty> : <Typography variant="body2">{`Limited to ${named.join(', ')}. They see and change only the people, waiting lists and documents of these places.`}</Typography>}
+        </Card>
+      )}
       {manager && (
         <Card title="Changes of access">
           {person.changes.length === 0 ? <Empty>Nobody asked for a change yet.</Empty> : (

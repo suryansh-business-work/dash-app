@@ -191,6 +191,17 @@ async fn the_dashboard_counts_who_joined_left_and_was_here() {
     assert_eq!(v["trend"]["active"], json!([0, 0, 0, 0, 0, 2, 1]));
     assert_eq!(v["trend"]["joined"], json!([0, 0, 0, 0, 1, 0, 0]));
     assert_eq!(v["cities"], json!([{ "label": "Pune", "count": 1 }]));
+    assert_eq!(
+        v["map"],
+        json!([{ "label": "Pune", "count": 1, "lat": null, "lon": null }])
+    );
+    let place = json!({ "name": "Pune office", "type": "branch-office", "city": " pune ", "latitude": 18.52, "longitude": 73.86 });
+    w.seed("locations", "owner@acme.com", place).await;
+    let v = w.ok(&w.owner, "/member-stats?days=1").await;
+    assert_eq!(
+        v["map"],
+        json!([{ "label": "Pune", "count": 1, "lat": 18.52, "lon": 73.86 }])
+    );
     assert_eq!(v["targets"], json!({ "members": 5, "active": 80 }));
 
     // Everyone sees their own year, and only owners and admins somebody else's.

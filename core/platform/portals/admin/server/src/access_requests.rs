@@ -109,13 +109,15 @@ async fn already(records: &Records, org: &str, v: &Map<String, Value>) -> ApiRes
 async fn approver(records: &Records, org: &str, email: &str) -> ApiResult<Option<Caller>> {
     let members = tenancy::members(&records.db, org).await?;
     let email = email.trim().to_lowercase();
-    Ok(members
+    let Some(m) = members
         .iter()
         .find(|m| m.email == email && m.role != "member")
-        .map(|m| Caller {
-            rank: access::Rank::of_role(&m.role),
-            email,
-        }))
+    else {
+        return Ok(None);
+    };
+    let rank = access::Rank::of_role(&m.role);
+    let place = Caller::limit(records, org, &email, rank).await?;
+    Ok(Some(Caller { rank, email, place }))
 }
 
 /// Checks that `who` may approve this change, and that it could be made. What to write with the decision.

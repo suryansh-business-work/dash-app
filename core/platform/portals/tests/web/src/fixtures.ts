@@ -2,7 +2,7 @@
 import type { PortalDefinition, PortalRecord } from '@dashapp/platform-ui';
 import { record, sessionAs } from '@dashapp/platform-ui/testing';
 import type {
-  AppError, Brief, CasePage, CaseResult, CiTokens, CodeReport, Comparison, DiffPart, FlakyRow, Front, HistoryAnswer, ManualRun, RunDetailAnswer, SavedSettings, ScreenRow, TestPage, TestRow, Verdict,
+  AppError, Brief, CasePage, CaseResult, CiTokens, CodeReport, Comparison, DiffPart, FlakyRow, Front, HistoryAnswer, ManualRun, RunDetailAnswer, E2eRuns, E2eSettingsData, Saved, SavedSettings, ScreenRow, StressLive, StressRuns, StressSettingsData, TestPage, TestRow, Verdict,
 } from './api.ts';
 import portal from '../../portal.json';
 
@@ -150,3 +150,38 @@ export const manualRun = (over: Partial<ManualRun> = {}, values: Record<string, 
   },
   ...over,
 });
+
+/* ---- End to end and stress tests ---- */
+
+export const e2eRun = (values: Record<string, unknown> = {}, id = 'e1') => record({
+  title: 'End to end on main', project: 'p1', status: 'passed', trigger: 'manual', ref: 'main', suites: ['checkout'], startedBy: 'root@dashapp.cloud', message: '', ...values,
+}, { id });
+export const safety = (values: Record<string, unknown> = {}) => record({ scope: 'org', active: true, until: '2026-12-10T12:00:00Z', reason: 'An end to end run is on.', ...values }, { id: 's1' });
+export const e2eRuns = (over: Partial<E2eRuns> = {}): E2eRuns => ({ items: [e2eRun()], ready: true, safety: null, suites: ['checkout'], ref: 'main', project: 'p1', ...over });
+
+export const e2eSettings: Saved<E2eSettingsData> = {
+  settings: {
+    project: 'p1', repo: 'acme/web', workflow: 'e2e.yml', ref: 'main', suites: ['checkout'], schedule: false, frequency: 'daily', timeOfDay: '02:00', weekday: 1,
+    muteMessages: true, holdOtp: true, purgeAfter: false, testDomain: 'test.example.com', testPhone: '', safetyMinutes: 90, alert: true, slackChannel: 'C01BUILDS', slackChannelName: 'builds',
+  },
+  version: 1, updatedBy: 'root@dashapp.cloud', updatedAt: '2026-12-01T10:00:00Z',
+};
+
+export const stressRun = (values: Record<string, unknown> = {}, id = 's1') => record({
+  title: 'Stress load · 20 users', project: 'p1', scenario: 'load', users: 20, status: 'running', startedBy: 'root@dashapp.cloud', target: 'https://api.staging.example.com/health',
+  requests: 500, errors: 5, errorRate: 1, rps: 80.5, p50Ms: 40, p95Ms: 220, p99Ms: 400, peakUsers: 20, message: '', ...values,
+}, { id });
+export const stressRuns = (over: Partial<StressRuns> = {}): StressRuns => ({
+  items: [stressRun()], enabled: true, allowedHost: 'staging.example.com', maxUsers: 50, maxDurationSeconds: 120, project: 'p1', ...over,
+});
+export const stressLive = (over: Partial<StressLive> = {}): StressLive => ({
+  run: stressRun(), live: true, now: '2026-12-10T10:00:10Z',
+  samples: [
+    { at: '2026-12-10T10:00:00Z', users: 5, rps: 60, requests: 100, errors: 1, p50Ms: 30, p95Ms: 200, p99Ms: 300 },
+    { at: '2026-12-10T10:00:05Z', users: 20, rps: 80.5, requests: 400, errors: 4, p50Ms: 40, p95Ms: 220, p99Ms: 400 },
+  ], ...over,
+});
+export const stressSettings: Saved<StressSettingsData> = {
+  settings: { enabled: true, project: 'p1', repo: 'acme/web', workflow: 'stress.yml', ref: 'main', allowedHost: 'staging.example.com', maxUsers: 50, maxDurationSeconds: 120, abortErrorPercent: 40 },
+  version: 2, updatedBy: 'root@dashapp.cloud', updatedAt: '2026-12-01T10:00:00Z',
+};

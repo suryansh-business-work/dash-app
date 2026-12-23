@@ -9,6 +9,7 @@ import { Settings } from './Settings.tsx';
 const settings: LegalSettings = {
   allowDraw: true, allowType: true, allowUpload: false, expiryDays: 30, reminderDays: 3, renewalDays: 30, alertEmails: ['legal@acme.com'], receipts: true,
   publicPages: false, publicGrievances: false, publicAppeals: false, publicRequests: false, publicReports: false, detailsReasons: ['fraud'],
+  blockedWords: [], allowedDomains: [], checkWithAi: false,
 };
 const KEYS = `${LEGAL}/api-keys`;
 const answer = { settings, version: 2, publicUrl: 'https://legal.example.com/p/acme' };
@@ -37,6 +38,17 @@ describe('Settings', () => {
     expect(screen.getByRole('link', { name: answer.publicUrl })).toHaveAttribute('href', answer.publicUrl);
     await userEvent.click(screen.getByRole('button', { name: 'Save settings' }));
     expect(api.to(`PUT ${AT}`)[1]?.body).toMatchObject({ version: 3 });
+  });
+
+  it('saves the words, sites and AI look that the check of listings uses', async () => {
+    const api = mockApi({ [`GET ${KEYS}`]: { keys: [] }, [`GET ${AT}`]: answer, [`PUT ${AT}`]: answer });
+    open();
+    fireEvent.change(await screen.findByLabelText('Words a listing may not hold'), { target: { value: 'Cash only\n\n  no refunds ' } });
+    fireEvent.change(screen.getByLabelText('Sites a listing may link to'), { target: { value: 'shop.example.com' } });
+    await userEvent.click(screen.getByLabelText('Let the AI read listings too'));
+    await userEvent.click(screen.getByRole('button', { name: 'Save settings' }));
+    expect(await screen.findByText('Settings saved.')).toBeInTheDocument();
+    expect(api.to(`PUT ${AT}`)[0]?.body).toMatchObject({ settings: { blockedWords: ['Cash only', 'no refunds'], allowedDomains: ['shop.example.com'], checkWithAi: true } });
   });
 
   it('puts an error on its field, and says when nothing was saved', async () => {

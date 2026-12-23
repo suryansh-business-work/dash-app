@@ -7,6 +7,7 @@
 //! The app answers for who its people are: keep the key on its server, never in a page or a phone.
 
 use crate::apikeys::{BLOCKS, POLICIES, REPORTS, caller};
+use crate::content_check::{self, CheckInput};
 use crate::intake::read_form;
 use crate::reports::{self, ReportInput};
 use crate::routes::{self, clash, field_error, having, outstanding, record_acceptance, wording};
@@ -33,6 +34,7 @@ pub fn router() -> Router<AppState> {
         .route("/legal/v1/reports/reasons", get(reasons))
         .route("/legal/v1/reports/verdicts", get(verdicts))
         .route("/legal/v1/reports", post(report))
+        .route("/legal/v1/content/check", post(content_check))
         .route("/legal/v1/blocks", post(block))
 }
 
@@ -132,6 +134,19 @@ async fn accept(
 async fn reasons(State(state): State<AppState>, headers: HeaderMap) -> ApiResult<Json<Value>> {
     let org = caller(&state, &headers, REPORTS).await?;
     Ok(Json(reports::choices(&state.records, &org).await?))
+}
+
+/// Checks the text of a listing before the app publishes it: what was found, so the app can warn the person.
+async fn content_check(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Json(body): Json<Value>,
+) -> ApiResult<Json<Value>> {
+    let org = caller(&state, &headers, REPORTS).await?;
+    let input: CheckInput = read_form(body)?;
+    Ok(Json(
+        content_check::check(&state.records, &org, APP, "app", &input).await?,
+    ))
 }
 
 async fn report(

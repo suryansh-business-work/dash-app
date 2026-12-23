@@ -111,3 +111,15 @@ export function discoveryError(e: unknown): string {
   if (/still running/i.test(message)) return 'That discovery is still running. Cancel it first or wait for it to finish.';
   return message || 'Something went wrong. Try again.';
 }
+
+export type Repeat = {
+  id: string; label: string; request: Partial<DiscoveryRequest> | null; everyDays: number; paused: boolean; nextRunAt: string | null; lastRunAt: string | null;
+  lastJob: string | null; lastError: string; createdBy: string; createdAt: string | null;
+};
+export type RepeatList = { repeats: Repeat[]; everyDays: number[]; most: number };
+export const EVERY_DAYS = [7, 14, 30, 90] as const;
+export const listRepeats = (org: string) => request<RepeatList>(`${base(org)}/repeats`);
+export const createRepeat = (org: string, r: DiscoveryRequest, everyDays: number) => request<Repeat>(`${base(org)}/repeats`, { method: 'POST', body: { request: r, everyDays } });
+export const changeRepeat = (org: string, id: string, change: { everyDays?: number; paused?: boolean }) =>
+  request<Repeat>(`${base(org)}/repeats/${encodeURIComponent(id)}`, { method: 'PUT', body: change });
+export const deleteRepeat = (org: string, id: string) => request<{ deleted: boolean }>(`${base(org)}/repeats/${encodeURIComponent(id)}`, { method: 'DELETE' });

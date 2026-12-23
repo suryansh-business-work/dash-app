@@ -14,6 +14,7 @@ use serde_json::{Value, json};
 use std::sync::Arc;
 
 mod files;
+mod outside;
 mod suggestions;
 
 const DEFINITION: &str = include_str!("../../portal.json");
