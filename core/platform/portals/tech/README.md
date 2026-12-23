@@ -176,6 +176,29 @@ Routes: `GET builds`, `GET builds/channels`, `POST builds/test`; MCP: `slack_cha
 `tech.connection-requests:<id>`; kept a day in `tech_connection_requests`). The engine tells the asker what was answered even when
 the answer is marked secret.
 
+## Transcription (`speech.rs`, `web/src/speech`)
+
+Recordings are written down by the speech service in Integrations: Tech holds no key. A recording (a sound or video
+file up to 25 MB) is kept as an engine blob and shared for an hour at `/api/public/speech/media/{token}`; Tech asks
+`stt.transcribe` through the connection line and keeps every line with its start, end and speaker in `_speech_jobs`.
+A job is `queued`, `transcribing`, `completed`, `failed` or `cancelled`; one still being written after 15 minutes
+shows as failed ("It took too long"). An answer for a job stopped meanwhile is dropped.
+
+- **Transcription** page: send a recording with the language spoken (or "Find it out"), the list with counts by status
+  (it looks again every 3 seconds while some are being written), and one recording: listen to it, stop it, try it
+  again, delete it, correct its lines (from, to, speaker, words; checked here and by the server, errors under the field)
+  and export it as text, text with times, SubRip, WebVTT or JSON.
+- **Live transcription** page: the microphone is recorded in 10-second pieces, each a whole file sent with the same
+  `session` and its `part`; the page puts the finished pieces' text together in order. A recording stops by itself
+  after 5 minutes.
+
+Routes (members): `GET|POST speech/jobs` (`?status=`, `?session=`; the body of a POST is the file itself, with
+`?name=&language=&session=&part=`), `GET|DELETE speech/jobs/{id}`, `POST speech/jobs/{id}/retry`,
+`POST speech/jobs/{id}/cancel`, `PUT speech/jobs/{id}/lines`, `GET speech/jobs/{id}/media`,
+`GET speech/jobs/{id}/export/{txt|timestamped|srt|vtt|json}`. MCP: `list_transcriptions`, `get_transcription`,
+`export_transcription`, `retry_transcription`, `cancel_transcription`, `edit_transcription`,
+`delete_transcription` (retry, edit and delete are confirmed first).
+
 ## DNS records at the provider
 
 The page "DNS records" can add, change and delete records **at the provider** (Cloudflare, GoDaddy, DigitalOcean) through the DNS

@@ -3282,6 +3282,20 @@
       "group": "Settings"
     },
     {
+      "id": "transcription",
+      "label": "Transcription",
+      "kind": "custom",
+      "group": "Engineering",
+      "paths": ["speech"]
+    },
+    {
+      "id": "live-transcription",
+      "label": "Live transcription",
+      "kind": "custom",
+      "group": "Engineering",
+      "paths": ["speech"]
+    },
+    {
       "id": "settings",
       "label": "Settings",
       "kind": "custom",
