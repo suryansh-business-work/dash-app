@@ -37,6 +37,7 @@ pub fn bindings() -> Vec<String> {
         "*.mcp-calls.created",
         "*.definition.snapshot",
         runs::MAIL_IN,
+        runs::book::ANSWER,
         SNAPSHOT,
     ]
     .map(str::to_owned)
@@ -63,6 +64,7 @@ pub async fn on_event(records: &Records, ev: &Envelope) -> Result<(), String> {
     let done = match ev.kind.as_str() {
         SNAPSHOT if ev.source == "integrations" => tell_rules(records).await,
         runs::MAIL_IN => runs::mail_in(records, ev, &values).await,
+        runs::book::ANSWER => runs::book::answered(records, ev).await,
         inbound::MESSAGE_IN => inbound::message_in(records, ev, &values).await,
         kind if kind.starts_with("integrations.templates.")
             || kind.starts_with("integrations.numbers.") =>

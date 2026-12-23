@@ -592,3 +592,177 @@ async fn ai_apps_start_a_whatsapp_flow_with_a_number() {
     assert_eq!(run["values"]["contactPhone"], "+919876543210");
     w.h.drop().await;
 }
+
+const BOOK: &str = r#"{
+  "nodes": [
+    { "id": "t", "kind": "trigger", "config": { "keywords": "book" } },
+    { "id": "b", "kind": "book_meeting", "config": { "service": "Intro call", "days": 5, "count": 2, "timeoutHours": 1, "email": "{{ contact.email }}" } },
+    { "id": "yes", "kind": "send_text", "config": { "text": "See you {{ booking.when }}" } },
+    { "id": "no", "kind": "send_text", "config": { "text": "Sorry: {{ booking.error }}" } },
+    { "id": "full", "kind": "send_text", "config": { "text": "Nothing free" } }
+  ],
+  "edges": [
+    { "from": "t", "exit": "next", "to": "b" }, { "from": "b", "exit": "booked", "to": "yes" },
+    { "from": "b", "exit": "failed", "to": "no" }, { "from": "b", "exit": "none", "to": "full" }
+  ]
+}"#;
+
+impl World {
+    /// The asks the flows sent to Bookings, oldest first.
+    async fn asks(&self) -> Vec<Value> {
+        let outbox = self
+            .h
+            .records
+            .db
+            .collection::<Document>(portal_engine::events::OUTBOX);
+        let mut rows = outbox
+            .find(doc! { "routingKey": crate::runs::book::ASK })
+            .sort(doc! { "createdAt": 1 })
+            .await
+            .unwrap();
+        let mut found: Vec<Document> = Vec::new();
+        while rows.advance().await.unwrap() {
+            found.push(rows.deserialize_current().unwrap());
+        }
+        found
+            .iter()
+            .map(|d| {
+                serde_json::from_str::<Value>(d.get_str("body").unwrap()).unwrap()["data"].clone()
+            })
+            .collect()
+    }
+
+    async fn answer(&self, data: Value) {
+        let ev = Envelope::new(
+            crate::runs::book::ANSWER,
+            "bookings",
+            ORG,
+            "visitor@bookings",
+            1,
+            data,
+        );
+        self.h.send(ev).await;
+    }
+}
+
+#[tokio::test]
+async fn a_chat_books_a_meeting_through_bookings() {
+    let w = world_with_events().await;
+    w.chat_flow(json!({ "name": "Book", "graph": BOOK })).await;
+    w.h.send(inbound("1", json!({ "text": "book a call" })))
+        .await;
+    let run = w.runs().await[0].clone();
+    assert_eq!(w.stands(&run).await["status"], "waiting-booking");
+    let asks = w.asks().await;
+    assert_eq!(asks.len(), 1, "{asks:?}");
+    let ask = asks[0].clone();
+    assert_eq!(
+        (&ask["kind"], &ask["service"], &ask["days"], &ask["count"]),
+        (&json!("slots"), &json!("Intro call"), &json!(5), &json!(2))
+    );
+
+    // An answer to nobody's ask changes nothing; the right one sends the times.
+    w.answer(json!({ "ask": "other", "kind": "slots", "slots": [] }))
+        .await;
+    w.answer(json!({ "ask": "" })).await;
+    let slots = json!([{ "start": "2027-01-04T04:00:00Z", "label": "Mon 4 Jan, 09:30" }, { "start": "2027-01-05T04:30:00Z", "label": "Tue 5 Jan, 10:00" }]);
+    w.answer(
+        json!({ "ask": ask["ask"], "kind": "slots", "service": "Intro call", "slots": slots }),
+    )
+    .await;
+    assert_eq!(w.run_now(&run).await["status"], "waiting-reply");
+    assert_eq!(
+        w.chats().await[0]["body"],
+        "Reply with the number of the time that suits you:\n1. Mon 4 Jan, 09:30\n2. Tue 5 Jan, 10:00"
+    );
+
+    // The contact picks the second; Bookings books it.
+    w.h.send(inbound("2", json!({ "text": "2" }))).await;
+    let asks = w.asks().await;
+    let book = asks[1].clone();
+    assert_eq!(
+        (&book["kind"], &book["start"], &book["name"], &book["phone"]),
+        (
+            &json!("book"),
+            &json!("2027-01-05T04:30:00Z"),
+            &json!("Ravi"),
+            &json!("+919876543210")
+        )
+    );
+    assert_eq!(w.run_now(&run).await["status"], "waiting-booking");
+    w.answer(
+        json!({ "ask": book["ask"], "kind": "book", "booking": "bk1", "when": "Tue 5 Jan, 10:00" }),
+    )
+    .await;
+    let done = w.run_now(&run).await;
+    assert_eq!(done["status"], "completed", "{done}");
+    assert_eq!(w.chats().await[1]["body"], "See you Tue 5 Jan, 10:00");
+    w.h.drop().await;
+}
+
+#[tokio::test]
+async fn a_booking_step_says_why_it_could_not_book() {
+    let w = world_with_events().await;
+    w.chat_flow(json!({ "name": "Book", "graph": BOOK })).await;
+    let reply =
+        |id: &str, from: &str, text: &str| inbound(id, json!({ "from": from, "text": text }));
+
+    // Bookings refuses.
+    w.h.send(reply("1", "919800000001", "book")).await;
+    let first = w.runs().await[0].clone();
+    w.stands(&first).await;
+    let ask = w.asks().await[0].clone();
+    w.answer(json!({ "ask": ask["ask"], "kind": "slots", "error": "No service called \"Intro call\" is on the booking page." })).await;
+    assert_eq!(w.run_now(&first).await["status"], "completed");
+    assert_eq!(
+        w.chats().await[0]["body"],
+        "Sorry: No service called \"Intro call\" is on the booking page."
+    );
+
+    // Nothing is free.
+    w.h.send(reply("2", "919800000002", "book")).await;
+    let second = w.runs().await[1].clone();
+    w.stands(&second).await;
+    let ask = w.asks().await[1].clone();
+    w.answer(json!({ "ask": ask["ask"], "kind": "slots", "service": "Intro call", "slots": [] }))
+        .await;
+    assert_eq!(w.chats().await[1]["body"], "Nothing free");
+
+    // A reply that is not one of the numbers.
+    w.h.send(reply("3", "919800000003", "book")).await;
+    let third = w.runs().await[2].clone();
+    w.stands(&third).await;
+    let ask = w.asks().await[2].clone();
+    w.answer(json!({ "ask": ask["ask"], "kind": "slots", "slots": [{ "start": "2027-01-04T04:00:00Z", "label": "Mon 4 Jan, 09:30" }] })).await;
+    w.h.send(reply("4", "919800000003", "tomorrow")).await;
+    assert_eq!(
+        w.chats().await[3]["body"],
+        "Sorry: The reply was not one of the numbers offered"
+    );
+
+    // Bookings never answers, or the contact never picks.
+    w.h.send(reply("5", "919800000005", "book")).await;
+    let fifth = w.runs().await[3].clone();
+    w.stands(&fifth).await;
+    w.h.send(reply("6", "919800000006", "book")).await;
+    let sixth = w.runs().await[4].clone();
+    w.stands(&sixth).await;
+    let ask = w.asks().await[4].clone();
+    w.answer(json!({ "ask": ask["ask"], "kind": "slots", "slots": [{ "start": "2027-01-04T04:00:00Z", "label": "Mon 4 Jan, 09:30" }] })).await;
+    let states = w.h.records.db.collection::<Document>(STATE);
+    states
+        .update_many(doc! {}, doc! { "$set": { "due": 1_i64 } })
+        .await
+        .unwrap();
+    resume(w.h.records.clone()).await.unwrap();
+    let bodies: Vec<Value> = w.chats().await.iter().map(|c| c["body"].clone()).collect();
+    assert!(
+        bodies.contains(&json!("Sorry: Bookings did not answer in time")),
+        "{bodies:?}"
+    );
+    assert!(
+        bodies.contains(&json!("Sorry: No reply in time")),
+        "{bodies:?}"
+    );
+    w.h.drop().await;
+}

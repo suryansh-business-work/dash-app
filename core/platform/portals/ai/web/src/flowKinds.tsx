@@ -22,6 +22,7 @@ const ALL: Array<FlowKind & { channels: Channel[] }> = [
   { kind: 'delay', label: 'Wait', description: 'Waits a while before the next step.', channels: ['whatsapp', 'email'] },
   { kind: 'set_variable', label: 'Set a variable', description: 'Keeps a value for later steps.', channels: ['whatsapp', 'email'] },
   { kind: 'http_request', label: 'Call a web address', description: 'Calls an https:// address, e.g. to save the contact elsewhere.', channels: ['whatsapp', 'email'] },
+  { kind: 'book_meeting', label: 'Book a meeting', description: 'Offers free times of a Bookings service as a numbered list and books the one the contact picks.', channels: ['whatsapp'] },
   { kind: 'handover', label: 'Hand over to a person', description: 'Ends the automation; a person answers from here.', channels: ['whatsapp'] },
 ];
 
@@ -50,6 +51,7 @@ export function exitsOf(node: FlowNode): FlowExit[] {
     case 'wait_for_reply': return [{ id: 'reply', label: 'Reply' }, { id: 'timeout', label: 'No reply' }];
     case 'ai_classify': return [...lines(c.labels).map((l, i) => ({ id: `label:${i}`, label: l || `Label ${i + 1}` })), { id: 'other', label: 'Other' }];
     case 'keyword_router': return [...lines(c.routes).map((r, i) => ({ id: `route:${i}`, label: r || `Route ${i + 1}` })), { id: 'other', label: 'Other' }];
+    case 'book_meeting': return [{ id: 'booked', label: 'Booked' }, { id: 'none', label: 'Nothing free' }, { id: 'failed', label: 'Not booked' }];
     case 'handover': return [];
     default: return [{ id: 'next', label: 'Next' }];
   }
@@ -71,6 +73,7 @@ export function summaryOf(node: FlowNode): string {
     case 'delay': return [text(c.amount), text(c.unit)].filter(Boolean).join(' ');
     case 'set_variable': return text(c.name);
     case 'http_request': return [text(c.method), text(c.url)].filter(Boolean).join(' ');
+    case 'book_meeting': return text(c.service);
     case 'handover': return 'A person takes over';
     default: return '';
   }
@@ -151,6 +154,14 @@ export function Inspector({ node, trigger, options, update }: Readonly<{ node: F
     delay: [field('amount', 'Wait'), field('unit', 'Unit', { select: [['minutes', 'Minutes'], ['hours', 'Hours'], ['days', 'Days']] })],
     set_variable: [field('name', 'Variable'), field('value', 'Value')],
     http_request: [field('method', 'Method', { select: [['GET', 'GET'], ['POST', 'POST'], ['PUT', 'PUT'], ['PATCH', 'PATCH'], ['DELETE', 'DELETE']] }), field('url', 'Address', { help: 'https:// only.' }), field('body', 'Body', { rows: 2, help: 'Sent with POST, PUT and PATCH. The answer is kept as {{ name }}, its status as {{ name.status }} and each plain value of a JSON answer as {{ name.key }}.' }), output],
+    book_meeting: [
+      field('service', 'Service', { help: 'As it is called in Bookings; it must be on the booking page.' }),
+      field('days', 'Days ahead', { help: 'Free times of the next 1 to 30 days (7 when empty).' }),
+      field('count', 'Times to offer', { help: '1 to 9 (5 when empty).' }),
+      field('intro', 'Message before the times', { rows: 2, help: 'The numbered times follow it. The contact answers with a number.' }),
+      field('email', 'Email to book with', { help: 'Bookings needs one, e.g. {{ contact.email }} or a variable a reply filled. When empty: {{ contact.email }}.' }),
+      field('timeoutHours', 'Give up after (hours)', { help: '1 to 720 (24 when empty). Then: {{ booking.when }}, {{ booking.id }} or {{ booking.error }}.' }),
+    ],
     handover: [field('note', 'Note for the person', { rows: 2 })],
   };
   const list = fields[node.kind] ?? [];

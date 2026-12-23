@@ -14,6 +14,7 @@ describe('flow step helpers', () => {
 
   it('names the exits of every step', () => {
     expect(exitsOf(node('wait_for_reply')).map((e) => e.label)).toEqual(['Reply', 'No reply']);
+    expect(exitsOf(node('book_meeting')).map((e) => e.id)).toEqual(['booked', 'none', 'failed']);
     expect(exitsOf(node('ai_classify', { labels: ['refund', ''] })).map((e) => e.label)).toEqual(['refund', 'Label 2', 'Other']);
     expect(exitsOf(node('keyword_router', { routes: 'price, cost\nhours' })).map((e) => e.id)).toEqual(['route:0', 'route:1', 'other']);
     expect(exitsOf(node('keyword_router', { routes: [''] })).map((e) => e.label)).toEqual(['Route 1', 'Other']);
@@ -37,6 +38,7 @@ describe('flow step helpers', () => {
     expect(summaryOf(node('set_variable', { name: 'plan' }))).toBe('plan');
     expect(summaryOf(node('http_request', { method: 'POST', url: 'https://x.test' }))).toBe('POST https://x.test');
     expect(summaryOf(node('handover'))).toBe('A person takes over');
+    expect(summaryOf(node('book_meeting', { service: 'Intro call' }))).toBe('Intro call');
     expect(summaryOf(node('mystery'))).toBe('');
   });
 
@@ -63,6 +65,7 @@ describe('step settings', () => {
       ['delay', ['Wait', 'Unit']],
       ['set_variable', ['Variable', 'Value']],
       ['http_request', ['Method', 'Address', 'Body', 'Save the result as']],
+      ['book_meeting', ['Service', 'Days ahead', 'Times to offer', 'Message before the times', 'Email to book with', 'Give up after (hours)']],
       ['handover', ['Note for the person']],
     ];
     for (const [kind, labels] of cases) {

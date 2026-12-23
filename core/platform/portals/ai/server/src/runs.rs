@@ -33,6 +33,9 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
 use std::collections::HashMap;
 
+#[path = "runs_book.rs"]
+pub mod book;
+
 pub const STATE: &str = "_flow_state";
 const WRITE: &str = "flows.write";
 const SORT: &str = "flows.sort";
@@ -114,6 +117,12 @@ struct State {
     /// The run stands at its wait for a reply; `due` is when it gives up.
     #[serde(default)]
     replying: bool,
+    /// Where a run stands in a "Book a meeting" step (`book::SLOTS`, `book::CHOOSE`, `book::BOOK`); empty elsewhere.
+    #[serde(default)]
+    phase: String,
+    /// The ask whose answer from Bookings the run waits for.
+    #[serde(default)]
+    asked: String,
 }
 
 /// What a step did: the exit it took, what to write down, and how long to wait before the next.
@@ -139,7 +148,11 @@ pub async fn ensure_indexes(records: &Records) -> Result<(), mongodb::error::Err
     let name = |n: &str| IndexOptions::builder().name(n.to_owned()).build();
     let by = |keys: Document, n: &str| IndexModel::builder().keys(keys).options(name(n)).build();
     states(records)
-        .create_indexes([by(doc! { "due": 1 }, "due"), by(doc! { "flow": 1 }, "flow")])
+        .create_indexes([
+            by(doc! { "due": 1 }, "due"),
+            by(doc! { "flow": 1 }, "flow"),
+            by(doc! { "asked": 1 }, "asked"),
+        ])
         .await?;
     Ok(())
 }
@@ -487,6 +500,8 @@ impl Desk {
             connection: began.connection,
             heard: began.heard,
             replying: false,
+            phase: String::new(),
+            asked: String::new(),
         };
         states(&self.records).insert_one(&state).await?;
         let runs = num(v, "runCount").unwrap_or(0.0) + 1.0;
@@ -583,6 +598,9 @@ impl Desk {
 
     /// The contact wrote while the run waited for it (the caller took the run).
     async fn hear(&self, mut s: State, text: &str, at: i64) -> ApiResult<()> {
+        if s.phase == book::CHOOSE {
+            return self.chose(s, text, at).await;
+        }
         let graph = Graph::parse(&s.graph).map_err(refuse)?;
         let mut vars: HashMap<String, String> = serde_json::from_str(&s.vars).unwrap_or_default();
         for name in ["reply", "message"] {
@@ -607,6 +625,10 @@ impl Desk {
         }
         let graph = Graph::parse(&s.graph).map_err(refuse)?;
         let mut vars: HashMap<String, String> = serde_json::from_str(&s.vars).unwrap_or_default();
+        if !s.phase.is_empty() {
+            // Bookings did not answer, or the contact did not pick a time, before the run was due.
+            return self.booking_timed_out(s, &graph, vars).await;
+        }
         if s.replying && !leave_wait(&mut s, &graph, "timeout", "No reply in time") {
             // Nobody wrote in time, and nothing follows the wait.
             return self.end_run(&s, "completed", None).await;
@@ -618,6 +640,12 @@ impl Desk {
             }
             if node.kind == "wait_for_reply" {
                 return self.wait_for(&mut s, node, &vars).await;
+            }
+            if node.kind == "book_meeting" {
+                let node = node.clone();
+                return self
+                    .ask_bookings(&mut s, &node, &vars, book::SLOTS, json!({}))
+                    .await;
             }
             let did = self.do_step(&s, node, &mut vars).await;
             let (exit, note) = match &did {
