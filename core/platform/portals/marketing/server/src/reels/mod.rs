@@ -29,10 +29,7 @@ pub fn bindings() -> Vec<String> {
 }
 
 /// Handles an event of the reel studio; false when it is not one.
-pub async fn on_event(
-    records: &Records,
-    ev: &portal_engine::events::Envelope,
-) -> ApiResult<bool> {
+pub async fn on_event(records: &Records, ev: &portal_engine::events::Envelope) -> ApiResult<bool> {
     if ev.kind == exports::RENDERED {
         exports::rendered(records, ev).await?;
         return Ok(true);
