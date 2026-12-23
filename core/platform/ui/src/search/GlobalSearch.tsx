@@ -364,7 +364,7 @@ export function GlobalSearch({ session, org, sections = [] }: Props) {
         <IconButton aria-label={label} aria-haspopup="dialog" onClick={() => setMode('search')} sx={{ display: { xs: 'inline-flex', md: 'none' } }}><Search fontSize="small" /></IconButton>
       </Tooltip>
       <Button
-        variant="outlined" color="inherit" aria-label={label} aria-keyshortcuts="Control+K Meta+K" aria-haspopup="dialog" onClick={() => setMode('search')} startIcon={<Search fontSize="small" />}
+        variant="outlined" color="inherit" aria-keyshortcuts="Control+K Meta+K" aria-haspopup="dialog" onClick={() => setMode('search')} startIcon={<Search fontSize="small" />}
         sx={{ display: { xs: 'none', md: 'flex' }, width: '100%', maxWidth: 460, justifyContent: 'flex-start', color: 'text.secondary', borderColor: 'divider', fontWeight: 400, textTransform: 'none' }}
       >
         <Box component="span" sx={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{label}</Box>
