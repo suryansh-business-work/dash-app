@@ -605,3 +605,38 @@ export type DnsMovePlan = { domain: string; copy: Array<{ type: string; relative
 export type DnsMoved = { domain: string; copied: number; failed: Array<{ type: string; name: string; error: string }>; nameservers: string[]; steps: string[] };
 export const planDnsMove = (org: string, domain: string, body: DnsMoveInput) => request<DnsMovePlan>(at(org, `/dns/move/${id(domain)}/plan`), { method: 'POST', body });
 export const applyDnsMove = (org: string, domain: string, body: DnsMoveInput) => request<DnsMoved>(at(org, `/dns/move/${id(domain)}/apply`), { method: 'POST', body });
+
+// ---- Apps in the stores ----
+
+export type CheckItem = { key: string; label: string; state: string; detail: string; fix: string };
+export type StoreRow = {
+  id: string; name: string; platform: string; store: string; identifier: string; version: string | null; storeState: string; liveVersion: string;
+  lastSent: string | null; lastSentVersion: string | null; blockers: CheckItem[]; warnings: number; error: string; readAt: string;
+};
+export type StoreSettings = {
+  countries: string; territories: string[]; distribution: string; repo: string; path: string; ref: string;
+  contactFirstName: string; contactLastName: string; contactEmail: string; contactPhone: string;
+};
+export type StoreListing = {
+  locale: string; title: string; subtitle: string; shortDescription: string; description: string; keywords: string; promotionalText: string;
+  whatsNew: string; screenshots: string[]; icon: string; featureGraphic: string; by: string; at: string; pushedAt: string | null;
+};
+export type StoreReview = { id: string; version: string; build: number; status: string; steps: Array<{ key: string; status: string; detail: string }>; by: string; at: string };
+export type StoreDetail = {
+  app: { id: string; name: string; platform: string; identifier: string }; settings: StoreSettings; error: string; readAt: string;
+  checklist: CheckItem[]; listings: StoreListing[]; reviews: StoreReview[]; canManage: boolean;
+};
+type Said = { message: string };
+
+export const storeStatusPath = (org: string, refresh = false) => at(org, `/stores/status${refresh ? '?refresh=true' : ''}`);
+export const storePath = (org: string, app: string, refresh = false) => `${appPath(org, app)}/store${refresh ? '?refresh=true' : ''}`;
+export const saveStoreSettings = (org: string, app: string, body: object) => request<{ settings: StoreSettings }>(storePath(org, app), { method: 'PUT', body });
+export const pushCountries = (org: string, app: string) => request<Said>(`${storePath(org, app)}/availability`, { method: 'POST' });
+const listingPath = (org: string, app: string, locale: string) => `${storePath(org, app)}/listings/${id(locale)}`;
+export const saveListing = (org: string, app: string, locale: string, body: object) =>
+  request<{ listing: StoreListing }>(listingPath(org, app, locale), { method: 'PUT', body });
+export const removeListing = (org: string, app: string, locale: string) => request<null>(listingPath(org, app, locale), { method: 'DELETE' });
+export const pushListing = (org: string, app: string) => request<Said>(`${storePath(org, app)}/listings/push`, { method: 'POST' });
+export const syncFiles = (org: string, app: string) => request<Said>(`${storePath(org, app)}/assets-sync`, { method: 'POST' });
+export const sendToReview = (org: string, app: string, build: string) =>
+  request<Said & { review: StoreReview }>(`${storePath(org, app)}/review`, { method: 'POST', body: { build } });

@@ -10,6 +10,7 @@ mod accounts;
 #[cfg(test)]
 mod app_tests;
 mod apps;
+mod appstores;
 mod builds;
 mod changelog;
 mod clock;
@@ -66,6 +67,10 @@ mod status;
 #[cfg(test)]
 mod status_tests;
 mod store;
+mod store_mcp;
+#[cfg(test)]
+mod store_tests;
+mod storework;
 mod subscribers;
 #[cfg(test)]
 mod tests;
@@ -118,6 +123,7 @@ impl Extension for Tech {
             holdings::ensure_indexes(db).await.map_err(said)?;
             subscribers::ensure_indexes(db).await.map_err(said)?;
             apps::ensure_indexes(db).await.map_err(said)?;
+            appstores::ensure_indexes(db).await.map_err(said)?;
             installs::ensure_indexes(db).await.map_err(said)?;
             own_errors::ensure_indexes(db).await.map_err(said)?;
             builds::ensure_indexes(db).await.map_err(said)?;
@@ -300,6 +306,8 @@ impl Extension for Tech {
             .merge(builds::router())
             .merge(dnsmanage::router())
             .merge(apps::router())
+            .merge(appstores::router())
+            .merge(storework::router())
             .merge(changelog::router())
             .merge(modes::router())
             .merge(unlock::router())

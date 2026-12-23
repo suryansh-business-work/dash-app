@@ -3152,6 +3152,12 @@
       "group": "Releases"
     },
     {
+      "id": "store-status",
+      "label": "Store status",
+      "kind": "custom",
+      "group": "Releases"
+    },
+    {
       "id": "package-updates",
       "label": "Package updates",
       "kind": "custom",

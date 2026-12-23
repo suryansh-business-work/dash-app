@@ -446,6 +446,7 @@ pub fn tools(net: &Net) -> Vec<McpTool> {
     all.extend(dns_manage_tools());
     all.extend(build_tools());
     all.extend(release_tools());
+    all.extend(crate::store_mcp::tools());
     all
 }
 

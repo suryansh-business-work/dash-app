@@ -20,6 +20,7 @@ import { Database, Server } from './Server.tsx';
 import { Settings } from './Settings.tsx';
 import { SignIns } from './SignIns.tsx';
 import { StatusPage } from './StatusPage.tsx';
+import { StoreStatus } from './Stores.tsx';
 
 /** Pages for the `custom` sections in portal.json. */
 export const custom: CustomSections = {
@@ -36,6 +37,7 @@ export const custom: CustomSections = {
   'status-reports': Reports,
   'feature-flags': FeatureFlags,
   'mobile-apps': Apps,
+  'store-status': StoreStatus,
   'package-updates': PackageUpdates,
   environments: Environments,
   domains: Domains,

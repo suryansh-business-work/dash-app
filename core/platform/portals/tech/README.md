@@ -94,8 +94,39 @@ Mobile apps keeps the apps (`tech_apps`), their builds (`tech_app_builds`), thei
 devices that checked in (`tech_installs`, forgotten when they do not come back). Before a release the server checks the
 build, its name, number, signing date, file and notes, that it was built for production, that the version is newer, went to
 testers, has no open error of its own, and that no other release of the app runs; one thing that stops it refuses the
-release, a warning has to be accepted. **Tech does not call the stores and sends no push message**: somebody sends the build
-and writes down where the release stands. An app that checks in hears whether it can or must update.
+release, a warning has to be accepted. Tech sends no push message: somebody sends the build and writes down where the release
+stands. An app that checks in hears whether it can or must update.
+
+### In the stores (`appstores.rs`, `storework.rs`, `store_mcp.rs`)
+
+Tech never holds a store key. It asks Integrations through the ask pattern (`tech.connection-requests.created`, kinds `appstore.*` and
+`googleplay.*`), which calls App Store Connect or the Google Play Developer API with the organization's own connection.
+
+- **Store status** (custom section `store-status`, `GET stores/status?refresh=`): one row per app and store with the newest build,
+  what the store says, the live version, the last release sent and what stops the next one. What a store said is kept 15 minutes
+  (`tech_store_reads`); `refresh=true` asks again.
+- **Checklist** (`GET apps/{id}/store`): each item is `pass`, `warn`, `stop` or `unknown` with what the store says and the exact fix:
+  the connection, the app in the store, then for iOS the editable version, its build, listing, screenshots, privacy policy, age rating,
+  App Review contact and demo account; for Android the default listing, icon, feature graphic, phone screenshots, contact email and a
+  production release; the countries against the ones chosen here; and a custom app guide (Apple Business Manager) for custom apps.
+- **Store settings** (`PUT apps/{id}/store`, owners and admins): countries (`all` or the territories named, App Store codes of three
+  letters, Google Play of two), distribution (`public` or `custom`, iOS only), the repository, folder and branch of the listing files,
+  and the App Review contact (all of it or none).
+- **Countries** (`POST apps/{id}/store/availability`): pushed to the App Store territory by territory. Google Play lets no tool change
+  them: the answer is 409 with the Play Console path.
+- **Store listing** (`PUT/DELETE apps/{id}/store/listings/{locale}`, `POST apps/{id}/store/listings/push`, `tech_store_listings`):
+  title, subtitle, short and full description, keywords, promotional text, what is new and screenshots per language (at most 12), with
+  each store's lengths; icon and feature graphic for Google Play. A push writes every language in one go (Google Play in one edit) and
+  replaces only the pictures that changed.
+- **Listing files** (`POST apps/{id}/store/assets-sync`): Integrations reads the repository through the organization's GitHub
+  connection (fastlane's `metadata/<locale>/` and `screenshots/<locale>/`, or `metadata/android/<locale>/` for Google Play) and
+  writes them to the store.
+- **App Review** (`POST/GET apps/{id}/store/review`, iOS, `tech_store_reviews`): a built production build is sent with its version;
+  Integrations makes or finds the version, attaches the build once Apple has processed it (else the answer is `waiting`), writes the
+  review contact and submits. Every step is kept as a log: `submitted`, `waiting` or `failed`.
+
+MCP: `store_status`, `store_checklist`, `save_store_settings`, `push_store_countries` (confirmed), `save_store_listing`,
+`push_store_listing`, `sync_store_files` and `send_to_app_review` (confirmed).
 
 ## Release notes
 
@@ -242,6 +273,7 @@ body (10 a minute per visitor) and answers the id the report names in `screensho
 | `GET releases/compare` | Errors three days before and after each release, and which errors began with it. |
 | `GET releases/{id}/notes`, `POST releases/{id}/notes/draft`, `POST releases/{id}/notes/send` | The notes of a release and who got them; a draft from commits (10 a minute); sending them (owners and admins). |
 | `GET/POST apps`, `GET/PUT/DELETE apps/{id}`, `POST apps/{id}/builds` | Apps in stores with their installs; one with its builds, releases and history; adding a build (any member). |
+| `GET stores/status`, `GET/PUT apps/{id}/store`, `POST apps/{id}/store/availability`, `PUT/DELETE apps/{id}/store/listings/{locale}`, `POST apps/{id}/store/listings/push`, `POST apps/{id}/store/assets-sync`, `GET/POST apps/{id}/store/review` | Apps in the stores: status, checklist, settings, countries, listing, listing files and App Review (changes by owners and admins). |
 | `POST apps/{id}/check`, `POST apps/{id}/releases`, `PUT apps/{id}/releases/{release}` | The checks of a build; a release (testers: any member; everyone: owners and admins, with the version typed again); where it stands. |
 | `GET portal-modes`, `PUT portal-modes/{portal}` | Platform admins: which portals are closed, with message and hours. |
 | `POST domains/check` | Looks every domain up now (once a minute). |
