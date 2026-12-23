@@ -85,7 +85,7 @@ pub async fn on_event(records: &Records, ev: &Envelope) -> Result<(), String> {
             keep_text(records, ev, ev.data["source"].as_str(), &answer).await
         }
         kind if kind.ends_with(".ai-requests.created")
-            && !text_or(&values, "feature").starts_with(ASSISTANT) =>
+            && !is_private(&text_or(&values, "feature")) =>
         {
             let source = ev.data["id"]
                 .as_str()
@@ -105,7 +105,12 @@ pub async fn on_event(records: &Records, ev: &Envelope) -> Result<(), String> {
 /// What people ask the assistant is theirs: its texts never go into the call log, whatever the organization keeps.
 const ASSISTANT: &str = "assistant.";
 
-/// Is this the answer to a call of the assistant?
+/// Whether the words of this feature are the person's own (the assistant's chats, a meeting's transcript).
+fn is_private(feature: &str) -> bool {
+    feature.starts_with(ASSISTANT) || crate::notetaker::is_private(feature)
+}
+
+/// Is this the answer to a call of the assistant or of the note taker?
 async fn about_assistant(records: &Records, ev: &Envelope) -> Result<bool, String> {
     let Some(id) = ev.data["source"]
         .as_str()
@@ -119,7 +124,7 @@ async fn about_assistant(records: &Records, ev: &Envelope) -> Result<bool, Strin
         .find_one(doc! { "_id": id })
         .await
         .map_err(|e| e.to_string())?;
-    Ok(asked.is_some_and(|d| d.get_str("key").is_ok_and(|k| k.starts_with(ASSISTANT))))
+    Ok(asked.is_some_and(|d| d.get_str("key").is_ok_and(is_private)))
 }
 
 /// Says every organization's switches and limits again, one event each.

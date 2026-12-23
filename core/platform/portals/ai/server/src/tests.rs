@@ -5,6 +5,7 @@
 mod assistant;
 mod library;
 mod log;
+mod notetaker;
 mod people;
 mod prices;
 mod runs;
