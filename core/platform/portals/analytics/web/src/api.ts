@@ -34,7 +34,7 @@ export type Board = { tiles: Tile[]; trends: Trend[]; breakdowns: Breakdown[]; t
 /** The dashboards of the platform itself, for its team only. */
 export type TechnicalArea = 'server' | 'database' | 'answers' | 'background' | 'keys';
 
-export type DepartmentArea = 'payments' | 'payouts' | 'support' | 'people' | 'staff' | 'legal' | 'forms' | 'links' | 'money' | 'customers' | 'messages' | 'campaigns' | 'content';
+export type DepartmentArea = 'payments' | 'payouts' | 'support' | 'people' | 'staff' | 'legal' | 'forms' | 'links' | 'money' | 'customers' | 'messages' | 'campaigns' | 'content' | 'manual';
 
 /** `since`: when Analytics first heard of the records behind a department's dashboard. */
 export type BoardAnswer = { window: Window; board: Board; since?: string | null };

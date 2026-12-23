@@ -3,7 +3,7 @@ import { Alerts } from './Alerts.tsx';
 import { AppDownloads } from './AppDownloads.tsx';
 import { Costs, Growth, Revenue, Testing, WorkingTime } from './Dashboards.tsx';
 import { DataAccess } from './DataAccess.tsx';
-import { Campaigns, Content, Customers, Forms, Legal, Links, Messages, Money, Payments, Payouts, People, Staff, Support } from './Departments.tsx';
+import { Campaigns, Content, Customers, Forms, Legal, Links, ManualTests, Messages, Money, Payments, Payouts, People, Staff, Support } from './Departments.tsx';
 import { Events } from './Events.tsx';
 import { Funnels } from './Funnels.tsx';
 import { Journeys } from './Journeys.tsx';
@@ -14,9 +14,13 @@ import { Jobs } from './Jobs.tsx';
 import { Live } from './Live.tsx';
 import { Mails } from './Mails.tsx';
 import { MyDashboards } from './MyDashboards.tsx';
+import { DashAppUse } from './OwnUse.tsx';
 import { Planner } from './Planner.tsx';
 import { Predictions } from './Predictions.tsx';
 import { ProductOverview } from './ProductOverview.tsx';
+import { CodeQuality, GoogleInsights, StoreInsights } from './Providers.tsx';
+import { Recordings } from './Recordings.tsx';
+import { Replays } from './Replays.tsx';
 import { Reports } from './Reports.tsx';
 import { Retention } from './Retention.tsx';
 import { Clickstream, Screens } from './Screens.tsx';
@@ -57,6 +61,7 @@ export const custom: CustomSections = {
   'tracking-rules': TrackingRules,
   'data-access': DataAccess,
   'stored-data': StoredData,
+  recordings: Recordings,
   'team-targets': TeamTargets,
   planner: Planner,
   growth: Growth,
@@ -78,6 +83,12 @@ export const custom: CustomSections = {
   campaigns: Campaigns,
   content: Content,
   testing: Testing,
+  'manual-tests': ManualTests,
+  'code-quality': CodeQuality,
+  'google-analytics': GoogleInsights,
+  'store-insights': StoreInsights,
+  'dashapp-use': DashAppUse,
+  replays: Replays,
   'server-use': ServerUse,
   'database-use': DatabaseUse,
   'answer-times': AnswerTimes,

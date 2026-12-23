@@ -73,6 +73,7 @@ pub fn public_router() -> Router<AppState> {
         .route("/analytics/ingest", post(intake::ingest_batch))
         .route("/analytics/site", get(google::site))
         .merge(installs::public_router())
+        .merge(crate::recordings::public_router())
 }
 
 pub fn router() -> Router<AppState> {
@@ -131,6 +132,9 @@ pub fn router() -> Router<AppState> {
         .merge(insights::router())
         .merge(explain::router())
         .merge(notes::router())
+        .merge(crate::outside::router())
+        .merge(crate::own_use::router())
+        .merge(crate::recordings::router())
 }
 
 pub fn can_manage(user: &User, access: &OrgAccess) -> bool {

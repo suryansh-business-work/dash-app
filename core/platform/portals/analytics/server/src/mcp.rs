@@ -127,7 +127,7 @@ struct PeopleArgs {
 #[serde(deny_unknown_fields)]
 struct BoardArgs {
     /// product, growth, revenue, costs, installs, payments, payouts, support, people, staff, legal, forms, links,
-    /// money, customers, messages, campaigns, content or tracker.
+    /// money, customers, messages, campaigns, content, tracker or manual (manual tests).
     dashboard: String,
     #[serde(default)]
     period: Span,
@@ -242,6 +242,7 @@ pub fn tools() -> Vec<McpTool> {
     all.extend(crate::mcp_plan::tools());
     all.extend(crate::mcp_boards::tools());
     all.extend(crate::mcp_targets::tools());
+    all.extend(crate::mcp_own::tools());
     all.extend(reports());
     all
 }

@@ -17,7 +17,7 @@ use serde_json::{Map, Value};
 use std::collections::{HashMap, HashSet};
 
 /// The dashboards, as alerts and mails name them.
-pub const AREAS: [(&str, &str); 20] = [
+pub const AREAS: [(&str, &str); 21] = [
     ("product", "Product"),
     ("growth", "Growth"),
     ("revenue", "Revenue"),
@@ -38,6 +38,7 @@ pub const AREAS: [(&str, &str); 20] = [
     ("campaigns", "Campaigns"),
     ("content", "Content"),
     (crate::installs::AREA, "App downloads"),
+    (crate::dept_tests::AREA, "Manual tests"),
 ];
 /// The dashboard of everybody's working time: only owners and admins open it.
 pub const WORK: &str = "tracker";

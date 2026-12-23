@@ -20,6 +20,7 @@ use tower::ServiceExt;
 
 mod components;
 mod control;
+mod dashapp;
 mod data;
 mod departments;
 mod own;

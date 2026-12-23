@@ -28,6 +28,7 @@ import { OrgSwitcher } from './shell/OrgSwitcher.tsx';
 import { ColorModeProvider } from './colorMode.tsx';
 import { ConfirmProvider } from './feedback/confirm.tsx';
 import { useErrorReports } from './feedback/errorReports.ts';
+import { useUsage } from './feedback/usage.ts';
 import { ToastHost } from './feedback/notify.tsx';
 import { translateDefinition } from './i18n/definition.ts';
 import { LanguageGate } from './i18n/LanguageGate.tsx';
@@ -222,10 +223,11 @@ function Entry(props: DefinitionProps) {
 /**
  * A whole portal web app, built from its definition (portal.json). `errorsTo` is the address under the organization's
  * API that takes errors of the pages (`feedback/errorReports.ts`): the engine's own, from where the Logs portal hears of
- * them, unless the portal has another.
+ * them, unless the portal has another. `usageTo` takes how the pages are used (`feedback/usage.ts`), for the Analytics portal.
  */
-export function PortalApp({ definition, custom, errorsTo = 'screen-errors' }: DefinitionProps & Readonly<{ errorsTo?: string }>) {
+export function PortalApp({ definition, custom, errorsTo = 'screen-errors', usageTo = 'usage' }: DefinitionProps & Readonly<{ errorsTo?: string; usageTo?: string }>) {
   useErrorReports(errorsTo);
+  useUsage(usageTo);
   return (
     <ColorModeProvider>
       <LanguageTheme>

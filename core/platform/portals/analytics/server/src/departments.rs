@@ -5,7 +5,7 @@
 use crate::business::{Board, Breakdown, Line, Slice, Table, Tile, Trend};
 use crate::facts::{self, Fact};
 use crate::period::{Window, day_key, series_from_days};
-use crate::{dept_buyers, dept_money, dept_people, dept_reach, installs, link_clicks};
+use crate::{dept_buyers, dept_money, dept_people, dept_reach, dept_tests, installs, link_clicks};
 use mongodb::Database;
 use std::collections::{BTreeMap, HashMap};
 
@@ -29,7 +29,7 @@ const fn of(
     }
 }
 
-pub const DEPARTMENTS: [Department; 13] = [
+pub const DEPARTMENTS: [Department; 14] = [
     of("payments", &["finance"], &[facts::PAYMENTS, facts::RETRIES]),
     of(
         "payouts",
@@ -64,6 +64,7 @@ pub const DEPARTMENTS: [Department; 13] = [
         &["marketing"],
         &[facts::LINKS, facts::COUPONS, facts::ORDERS],
     ),
+    of(dept_tests::AREA, &["tests"], &[facts::MANUAL_RUNS]),
 ];
 
 pub fn department(area: &str) -> Option<&'static Department> {
@@ -120,6 +121,7 @@ pub async fn load(
         "staff" => dept_people::staff(db, org, w, now).await?,
         "legal" => dept_people::legal(db, org, w).await?,
         "forms" => dept_people::forms(db, org, w).await?,
+        dept_tests::AREA => dept_tests::manual(db, org, w).await?,
         installs::AREA => return installs::board(db, org, w).await.map(Some),
         _ => return Ok(None),
     };

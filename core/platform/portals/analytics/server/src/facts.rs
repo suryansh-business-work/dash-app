@@ -39,6 +39,7 @@ pub const CAMPAIGNS: &str = "marketing.campaigns";
 pub const RECIPIENTS: &str = "marketing.campaign-recipients";
 pub const CONTENT: &str = "marketing.content";
 pub const POSTS: &str = "marketing.posts";
+pub const MANUAL_RUNS: &str = "tests.manual-runs";
 
 struct Kind {
     of: &'static str,
@@ -72,7 +73,7 @@ const fn stays(
     }
 }
 
-const KINDS: [Kind; 20] = [
+const KINDS: [Kind; 21] = [
     once(
         PAYMENTS,
         &[
@@ -205,6 +206,19 @@ const KINDS: [Kind; 20] = [
     once(
         ORDERS,
         &["discountCode", "discount", "total", "status", "test"],
+    ),
+    once(
+        MANUAL_RUNS,
+        &[
+            "status",
+            "environment",
+            "total",
+            "passed",
+            "failed",
+            "blocked",
+            "skipped",
+            "left",
+        ],
     ),
 ];
 

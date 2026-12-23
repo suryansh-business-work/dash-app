@@ -71,3 +71,8 @@ export const Content = page(
   'How much of the planned content and of the social posts gets published, where it stops on the way, and how long it takes. From the content plan and the posts in Marketing.',
   'No content was planned in this period.',
 );
+export const ManualTests = page(
+  'manual',
+  'Runs of test cases by hand: how many ran and finished, the pass rate, failed and blocked cases, what is still left, and per environment. From the manual runs in Tests.',
+  'No manual run was started in this period.',
+);

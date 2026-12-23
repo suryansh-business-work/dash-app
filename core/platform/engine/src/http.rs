@@ -194,6 +194,7 @@ pub fn router(state: AppState) -> Router {
         .merge(crate::media::routes())
         .merge(crate::setup::routes())
         .merge(crate::screen_errors::routes())
+        .merge(crate::usage::routes())
         .merge(crate::search::routes(state.clone()))
         .merge(crate::i18n::routes());
     // The page may also call the other portals (the header searches them with the person's sign-in).

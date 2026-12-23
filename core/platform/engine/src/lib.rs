@@ -62,6 +62,7 @@ pub(crate) mod testdata;
 #[cfg(any(test, feature = "testing"))]
 pub mod testing;
 mod tours;
+pub mod usage;
 pub mod values;
 pub mod vault;
 pub mod views;

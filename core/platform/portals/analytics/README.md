@@ -182,6 +182,7 @@ period is compared with the one before only when that was counted whole.
 | Campaigns | Marketing: campaigns and their recipients, without who they are | what a campaign's messages cost, unless it is written on the campaign as spent |
 | Content | Marketing: content plan and social posts | |
 | Links and coupons | Marketing: links, their clicks (`marketing.link-clicks.updated`) and coupons; shop orders; visits of your own tracking | clicks from before Analytics listened, and the visits of a link without campaign tags, which look like any other |
+| Manual tests | Tests: manual runs (`tests.manual-runs.*`) with their counts of passed, failed, blocked, skipped and left cases, per environment | cases run outside a manual run |
 
 ## The platform itself
 
@@ -383,6 +384,46 @@ register of every event name (at most 500 an organization) with the meaning owne
   copies sent or failed, `sentAt` and `error` back. Run state lives in `_alert_state` and
   `_mail_state`, so checks do not make new record versions.
 
+## Use of DashApp itself
+
+Every DashApp portal sends what its people do through the shared shell (ui `useUsage`) to the engine's `POST /o/{org}/usage`,
+which tells it as `<portal>.usage.created`: pages opened, clicks with the words of the element, scrolling, the pointer every
+quarter second and, once a second, the boxes of the page (where buttons, links, fields and headings are, with their words).
+What is typed is never sent: a field is named by its label or placeholder, never its value; numbers of six digits and
+emails in any text become `#` and `[email]`, and an element marked `data-private` shows as dots. The person is a hash of
+the organization and email.
+
+**DashApp use** (`GET dashapp-use`, owners and admins) counts people, visits, pages and clicks per portal and page, and
+the most clicked elements. `_own_views` and `_own_clicks` keep 400 days. A platform admin may read every organization
+together (`?all=true`). `PUT dashapp-use/settings` switches counting off or keeping visits as replays on (1 to 90 days).
+
+**Session replays** (`GET replays`): with replays on, `_replays` and `_replay_pieces` keep the steps of each visit until
+its days run out, and switching replays off deletes them all. Watching one (`POST replays/{id}/watch`) needs a reason,
+which goes to the audit trail with the person; the page plays the boxes, pointer, clicks and scrolling back at 1, 2, 4
+or 8 times, and every step can be jumped to. `DELETE replays/{id}` deletes one.
+
+## Screen recordings of your apps
+
+An app of yours may send what its screen shows, for people who agreed: `POST /api/analytics/recordings/frames` with its
+`x-analytics-key` (an app key, not a website key), a JPEG of at most 512 KB as the body, and `session`, `screen`,
+`platform`, `at` and `consent=true` in the query. Nothing is kept while recordings are off (the default) or without
+consent. Frames are kept as files for 1 to 30 days (7 by default) and deleted with their recording. Watching asks why
+and writes it to the audit trail, like replays.
+
+## From providers
+
+Three pages read a provider through Integrations, which keeps the keys: Analytics asks with
+`analytics.connection-requests.created` and reads the answer, and keeps it 10 minutes. Under "Choose what is read" an
+owner or admin writes what to read (`PUT outside`), and the id of a connection when it should not be the default one.
+
+| Page | Reads | Kind asked |
+| --- | --- | --- |
+| Google Analytics | Active and new users, sessions, page views, engagement rate and average session of a GA4 property, compared with the period before; sources, pages, countries and devices | `analytics.ga-report` (the Analytics connection, with a service account) |
+| Store ratings | Average rating, reviews, low ratings and stars per store, the newest reviews and whether they were answered. Google Play tells only the last week | `applestats.reviews`, `playstats.reviews` |
+| Code quality | The quality gate and its conditions, bugs, vulnerabilities, security hotspots, code smells, coverage, duplication, technical debt, lines of code and the 100 worst open issues | `sonarqube.quality` |
+
+Until the property, app or project is written, the page says so (400).
+
 ## AI tools (MCP)
 
 Reading: `get_visitors_report`, `get_live_visitors`, `get_product_overview`, `get_tracked_events`,
@@ -409,6 +450,11 @@ admins: `send_dashboard_mail` after a confirmation, `check_alert_now`,
 `describe_event_name`, `set_figure_target`, `save_tracking_rule`, `end_data_access`, and after a confirmation `update_tracking_settings`,
 `delete_tracking_rule`, `restore_tracking_version`, `reset_tracking_settings`, `import_tracking_settings`,
 `give_data_access`, `send_saved_report` and `delete_person_data`.
+
+Use of DashApp, recordings and providers: `get_dashapp_use`, `get_dashapp_use_settings`, `list_replays`, `list_screen_recordings`,
+`get_provider_settings`, `get_google_analytics_report`, `get_app_store_reviews`, `get_code_quality`; with a reason `watch_replay` and
+`watch_screen_recording`; `update_provider_settings`; after a confirmation `update_dashapp_use_settings`, `update_recording_settings`,
+`delete_replay` and `delete_screen_recording`.
 
 ## Cross-portal
 

@@ -363,6 +363,10 @@
             {
               "value": "content",
               "label": "Content"
+            },
+            {
+              "value": "manual",
+              "label": "Manual tests"
             }
           ]
         },
@@ -1288,6 +1292,14 @@
               "label": "Testing: line coverage (%)"
             },
             {
+              "value": "manual-pass-rate",
+              "label": "Manual tests: pass rate (%)"
+            },
+            {
+              "value": "manual-failed",
+              "label": "Manual tests: failed"
+            },
+            {
               "value": "testing-stress-error-rate",
               "label": "Testing: stress error rate (%)"
             },
@@ -1739,6 +1751,10 @@
             {
               "value": "content",
               "label": "Content"
+            },
+            {
+              "value": "manual",
+              "label": "Manual tests"
             },
             {
               "value": "testing",
@@ -2465,6 +2481,12 @@
       "group": "Product"
     },
     {
+      "id": "recordings",
+      "label": "Screen recordings",
+      "kind": "custom",
+      "group": "Product"
+    },
+    {
       "id": "growth",
       "label": "Growth funnel",
       "kind": "custom",
@@ -2582,6 +2604,18 @@
       "group": "Departments"
     },
     {
+      "id": "google-analytics",
+      "label": "Google Analytics",
+      "kind": "custom",
+      "group": "From providers"
+    },
+    {
+      "id": "store-insights",
+      "label": "Store ratings",
+      "kind": "custom",
+      "group": "From providers"
+    },
+    {
       "id": "team-targets",
       "label": "Team targets",
       "kind": "custom",
@@ -2600,6 +2634,18 @@
       "module": "test-runs",
       "group": "Testing",
       "admin": true
+    },
+    {
+      "id": "manual-tests",
+      "label": "Manual tests",
+      "kind": "custom",
+      "group": "Testing"
+    },
+    {
+      "id": "code-quality",
+      "label": "Code quality",
+      "kind": "custom",
+      "group": "Testing"
     },
     {
       "id": "server-use",
@@ -2635,6 +2681,18 @@
       "kind": "custom",
       "group": "Platform",
       "admin": true
+    },
+    {
+      "id": "dashapp-use",
+      "label": "DashApp use",
+      "kind": "custom",
+      "group": "Use of DashApp"
+    },
+    {
+      "id": "replays",
+      "label": "Session replays",
+      "kind": "custom",
+      "group": "Use of DashApp"
     },
     {
       "id": "activity",
