@@ -752,6 +752,72 @@
         "breakdown": "$values.breakdown",
         "status": "pending"
       }
+    },
+    {
+      "on": "pos.sales.created",
+      "when": [
+        {
+          "field": "status",
+          "op": "eq",
+          "value": "completed"
+        },
+        {
+          "field": "paymentType",
+          "op": "in",
+          "value": [
+            "cash",
+            "card",
+            "upi"
+          ]
+        }
+      ],
+      "action": "create",
+      "module": "payments",
+      "set": {
+        "reference": "$values.number",
+        "customer": "$values.customerName",
+        "method": "$values.paymentType",
+        "total": "$values.total",
+        "status": "success",
+        "paidAt": "$values.soldAt",
+        "notes": "Counter POS bill"
+      }
+    },
+    {
+      "on": "pos.sales.created",
+      "when": [
+        {
+          "field": "status",
+          "op": "eq",
+          "value": "completed"
+        },
+        {
+          "field": "paymentType",
+          "op": "ne",
+          "value": "cash"
+        },
+        {
+          "field": "paymentType",
+          "op": "ne",
+          "value": "card"
+        },
+        {
+          "field": "paymentType",
+          "op": "ne",
+          "value": "upi"
+        }
+      ],
+      "action": "create",
+      "module": "payments",
+      "set": {
+        "reference": "$values.number",
+        "customer": "$values.customerName",
+        "method": "other",
+        "total": "$values.total",
+        "status": "success",
+        "paidAt": "$values.soldAt",
+        "notes": "Counter POS bill"
+      }
     }
   ]
 }
