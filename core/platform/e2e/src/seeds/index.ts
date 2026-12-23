@@ -66,6 +66,29 @@ export const extraSeeds: Readonly<Record<string, ExtraSeed | undefined>> = {
       ids.set('bookings', bookings);
     },
   },
+  // Food orders, kitchen tickets, calls and visits are made only by the counter's table-service routes, with it switched on.
+  pos: {
+    covers: ['orders', 'tickets', 'requests', 'sessions'],
+    run: async ({ api, ids }) => {
+      const rules = await api.must<Record<string, unknown>>('GET', '/pos/settings');
+      await api.must('PUT', '/pos/settings', { ...rules, shopName: 'Corner Cafe', discountLimit: 10, orderLink: '', cashFloat: 0, tableService: true, qrOrdering: true, utcOffset: '' });
+      const item = (values: Record<string, unknown>) => api.must<{ id: string }>('POST', '/m/items', { values: { active: true, onMenu: true, ...values } });
+      const tea = (await item({ name: 'Masala tea', price: 30, station: 'drinks', variants: 'Small\nLarge | 20', modifiers: 'Honey | 5' })).id;
+      const pizza = (await item({ name: 'Margherita', price: 250, station: 'kitchen' })).id;
+      const table = (await api.must<{ id: string }>('POST', '/m/tables', { values: { name: 'Window 1', kind: 'table', seats: 4, status: 'free', active: true, x: 20, y: 30 } })).id;
+      const dineIn = await api.must<{ id: string }>('POST', '/pos/orders', {
+        kind: 'dine-in', table, guestName: 'Ida', guests: 2, lines: [{ item: tea, qty: 2, variant: 'Large', modifiers: ['Honey'], note: 'Less sugar' }, { item: pizza, qty: 1 }],
+      });
+      await api.must('POST', `/pos/orders/${dineIn.id}/send`, {});
+      const takeaway = await api.must<{ id: string }>('POST', '/pos/orders', { kind: 'takeaway', guestName: 'Sam', lines: [{ item: tea, qty: 1 }] });
+      ids.set('orders', [dineIn.id, takeaway.id]);
+      ids.set('requests', [(await api.must<{ id: string }>('POST', '/pos/requests', { table, kind: 'water', note: 'Two glasses' })).id]);
+      const board = await api.must<{ tickets: Array<{ id: string }> }>('GET', '/pos/kitchen');
+      ids.set('tickets', board.tickets.map((t) => t.id));
+      const visit = await api.must<{ items: Array<{ id: string }> }>('GET', '/m/sessions');
+      ids.set('sessions', visit.items.map((v) => v.id));
+    },
+  },
   // Mailboxes and WhatsApp numbers are kept by Integrations.
   communications: { run: async ({ db }) => answerForIntegrations(db) },
   // Goals, trainings and documents are only for people on record: organization B, where records.spec.ts works, has its owner.
