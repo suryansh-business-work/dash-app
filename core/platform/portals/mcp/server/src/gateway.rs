@@ -401,4 +401,56 @@ mod tests {
         assert!(named("nowhere").unwrap_err().message.contains("no portal"));
         assert_eq!(named("crm").unwrap(), "CRM");
     }
+    /// Over the network: a POST with the token, the protocol and both answer types; a redirect is not followed, and a
+    /// portal that cannot be reached says so without its address.
+    #[tokio::test]
+    async fn the_web_hop_posts_as_the_person_and_follows_no_redirect() {
+        use axum::http::HeaderMap;
+        use axum::routing::post;
+        let echo = |headers: HeaderMap, body: String| async move {
+            let h = |k: &str| headers[k].to_str().unwrap_or_default().to_owned();
+            let said = json!({ "auth": h("authorization"), "version": h("mcp-protocol-version"),
+                "accept": h("accept"), "body": body });
+            (StatusCode::ACCEPTED, said.to_string())
+        };
+        let moved = || async { (StatusCode::TEMPORARY_REDIRECT, [("location", "/mcp")], "") };
+        let app = axum::Router::new()
+            .route("/mcp", post(echo))
+            .route("/old", post(moved));
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let at = listener.local_addr().unwrap();
+        tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+        let hit = |path: &str| Hit {
+            url: format!("http://{at}{path}"),
+            token: "t-1".into(),
+            body: json!({ "jsonrpc": "2.0", "id": 1 }),
+        };
+        let hop = web();
+        let (status, text) = hop(hit("/mcp")).await.unwrap();
+        let said: Value = serde_json::from_str(&text).unwrap();
+        assert_eq!(status, 202);
+        assert_eq!(
+            (&said["auth"], &said["version"], &said["accept"]),
+            (
+                &json!("Bearer t-1"),
+                &json!(PROTOCOL),
+                &json!("application/json, text/event-stream")
+            )
+        );
+        let body: Value = serde_json::from_str(said["body"].as_str().unwrap()).unwrap();
+        assert_eq!(body, json!({ "jsonrpc": "2.0", "id": 1 }));
+        assert_eq!(hop(hit("/old")).await.unwrap(), (307, String::new()));
+
+        let closed = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let gone = closed.local_addr().unwrap();
+        drop(closed);
+        let e = hop(Hit {
+            url: format!("http://{gone}/mcp"),
+            token: "t-1".into(),
+            body: json!({}),
+        })
+        .await
+        .unwrap_err();
+        assert!(!e.is_empty() && !e.contains(&gone.to_string()), "{e}");
+    }
 }

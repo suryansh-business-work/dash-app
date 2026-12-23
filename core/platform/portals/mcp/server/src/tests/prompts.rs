@@ -159,6 +159,11 @@ async fn coverage_of_the_portals() {
 #[tokio::test]
 async fn prices_give_the_cost_of_calls() {
     let w = world().await;
+    let (s, v) = w.call(&w.member, Method::GET, PRICES, None).await;
+    assert_eq!(
+        (s, &v["version"], &v["currency"]),
+        (StatusCode::OK, &json!(0), &json!(""))
+    );
     let put = async |who: &str, body: Value| w.call(who, Method::PUT, PRICES, Some(body)).await;
     let usd = |input: f64, version: i64| json!({ "input": input, "output": 10, "currency": "USD", "version": version });
     let (s, _) = put(&w.member, usd(2.0, 0)).await;
@@ -184,6 +189,20 @@ async fn prices_give_the_cost_of_calls() {
     .await;
     assert_eq!(s, StatusCode::UNPROCESSABLE_ENTITY);
     assert!(v["fields"]["output"].is_string());
+    let (s, v) = w.call(&w.member, Method::GET, PRICES, None).await;
+    assert_eq!(
+        (s, &v["input"], &v["version"], &v["savedBy"]),
+        (StatusCode::OK, &json!(2.0), &json!(2), &json!(OWNER))
+    );
+    let root = sso("root@dashapp.cloud", true);
+    let other = w
+        .call(&root, Method::GET, "/api/o/globex/mcp/prices", None)
+        .await;
+    assert_eq!((other.0, &other.1["version"]), (StatusCode::OK, &json!(0)));
+    let (s, _) = w
+        .call(&w.owner, Method::GET, "/api/o/nowhere/mcp/prices", None)
+        .await;
+    assert!(s.is_client_error(), "{s}");
 
     let long = json!({ "askedChars": 400_000, "answerChars": 4_000_000 });
     w.h.send(call_event("1", "acme", OWNER, 0, long)).await;
