@@ -141,7 +141,7 @@ export function Studio({ id, onClose, onOpen }: Readonly<{ id: string; onClose: 
             {TABS.map((t) => <Tab key={t} value={t} label={t} />)}
           </Tabs>
           <Box sx={{ pt: 2 }}>
-            {tab === 'Sources' && <Sources onAdd={(s: Source) => pick(addSource(tl, s))} />}
+            {tab === 'Sources' && <Sources reelId={reel.id} onAdd={(s: Source) => pick(addSource(tl, s))} />}
             {tab === 'Clip' && <Inspector key={JSON.stringify(clip)} clip={clip} onApply={(patch) => change(changeClip(tl, clip!.id, patch))} />}
             {tab === 'Voice' && <Voice reel={reel} timeline={tl} locked={dirty} onSaved={adopt} />}
             {tab === 'AI' && <Assistant reel={reel} locked={dirty} onSaved={adopt} onPlanned={() => void reread()} />}

@@ -1,4 +1,4 @@
-/** Where a reel's media comes from: the Uploads library, stock photos and videos, or an address on the web. */
+/** Where a reel's media comes from: the Uploads library, stock photos and videos, an address on the web, or a picture made by AI. */
 import { Form, FormSelect, FormSubmit, FormText, SectionHeader, useApi, useDebounced, usePortal, useSchemaForm } from '@dashapp/platform-ui';
 import Alert from '@mui/material/Alert';
 import Box from '@mui/material/Box';
@@ -9,8 +9,8 @@ import TextField from '@mui/material/TextField';
 import Typography from '@mui/material/Typography';
 import { useState } from 'react';
 import { Empty, Loading, Problem } from '../common.tsx';
-import { libraryPath, searchStock, sourceFromUrl, type Library, type Source, type Stock } from './api.ts';
-import { stockSchema, urlSchema } from './schemas.ts';
+import { libraryPath, makePicture, searchStock, sourceFromUrl, type Library, type Picture, type Source, type Stock } from './api.ts';
+import { pictureSchema, stockSchema, urlSchema } from './schemas.ts';
 
 type Add = Readonly<{ onAdd: (source: Source) => void }>;
 const KINDS = [['', 'Everything'], ['video', 'Videos'], ['image', 'Pictures'], ['audio', 'Sound']] as const;
@@ -105,7 +105,29 @@ function FromUrl({ onAdd }: Add) {
   );
 }
 
-export function Sources({ onAdd }: Add) {
+const SHAPES = [{ value: '', label: "The reel's shape" }, { value: 'square', label: 'Square' }, { value: 'portrait', label: 'Upright' }, { value: 'landscape', label: 'Wide' }];
+
+function FromAi({ reelId, onAdd }: Add & Readonly<{ reelId: string }>) {
+  const { org } = usePortal();
+  const [made, setMade] = useState<Picture | null>(null);
+  const form = useSchemaForm(pictureSchema, {
+    defaultValues: { prompt: '', shape: '' },
+    onSubmit: async (v) => setMade(await makePicture(org.slug, reelId, v.prompt, v.shape)),
+  });
+  return (
+    <Stack spacing={2}>
+      <Form form={form} label="Made by AI">
+        <FormText name="prompt" label="What the picture shows" multiline minRows={2} />
+        <FormSelect name="shape" label="Shape" options={SHAPES} />
+        <div><FormSubmit busyLabel="Making the picture…">Make a picture</FormSubmit></div>
+      </Form>
+      {made && <Thumb source={made.source} label={made.source.name} onAdd={onAdd} />}
+      {made?.revisedPrompt && <Typography variant="caption" color="text.secondary">Made from: {made.revisedPrompt}</Typography>}
+    </Stack>
+  );
+}
+
+export function Sources({ onAdd, reelId }: Add & Readonly<{ reelId: string }>) {
   return (
     <Stack spacing={3}>
       <SectionHeader title="Your files" level={2} />
@@ -114,7 +136,9 @@ export function Sources({ onAdd }: Add) {
       <FromStock onAdd={onAdd} />
       <SectionHeader title="From an address" level={2} />
       <FromUrl onAdd={onAdd} />
-      <Alert severity="info">Pictures made by AI are not connected yet: no image service is set up in Integrations.</Alert>
+      <SectionHeader title="A picture made by AI" level={2} />
+      <Alert severity="info">The image service connected in Integrations makes it. It costs money.</Alert>
+      <FromAi reelId={reelId} onAdd={onAdd} />
     </Stack>
   );
 }

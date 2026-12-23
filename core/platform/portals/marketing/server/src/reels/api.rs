@@ -5,8 +5,8 @@ use super::ai::{self, Wish};
 use super::exports::{self, Progress};
 use super::timeline::{ASPECTS, Op, Timeline};
 use super::{
-    Begin, Reel, Saved, begin, checks, library, load, platform_ok, results, save_timeline, some,
-    variants, versions,
+    Begin, Reel, Saved, begin, checks, library, load, made, platform_ok, results, save_timeline,
+    some, variants, versions,
 };
 use crate::common::{fields, live, manager, save, viewer};
 use crate::store;
@@ -227,6 +227,9 @@ pub fn router() -> Router<AppState> {
             post(restore_route),
         )
         .route("/o/{org}/reels/{id}/voice", post(voice_route))
+        .route("/o/{org}/reels/{id}/voice/speak", post(speak_route))
+        .route("/o/{org}/reels/{id}/picture", post(picture_route))
+        .route("/o/{org}/reels/files/{file}", get(file_route))
         .route("/o/{org}/reels/{id}/chat", post(chat_route))
         .route("/o/{org}/reels/{id}/chat/accept", post(accept_route))
         .route("/o/{org}/reels/{id}/checks", get(checks_route))
@@ -237,7 +240,7 @@ pub fn router() -> Router<AppState> {
         )
 }
 
-fn out(reel: &Reel) -> Value {
+pub(super) fn out(reel: &Reel) -> Value {
     json!({ "reel": reel.rec.json(), "timeline": reel.timeline })
 }
 
@@ -391,7 +394,7 @@ async fn write_voice(
         by,
     };
     let mut v = out(&save_timeline(records, org, &reel, t, &s).await?);
-    v["voice"] = json!({ "audio": false, "note": "The voice itself is a recording on the audio track: no speech service reads a script aloud yet." });
+    v["voice"] = json!({ "audio": false, "note": "Have the script read aloud with read_reel_voiceover_aloud, or put a recording on the audio track." });
     Ok(v)
 }
 
@@ -653,6 +656,40 @@ async fn voice_route(
     ))
 }
 
+async fn speak_route(
+    State(st): State<AppState>,
+    h: HeaderMap,
+    Path((org, id)): Path<(String, String)>,
+    Json(a): Json<made::SpeakIn>,
+) -> Res {
+    let who = viewer(&st, &h, &org).await?;
+    Ok(Json(
+        made::speak(&st.records, &org, &id, &a, &who.email).await?,
+    ))
+}
+
+async fn picture_route(
+    State(st): State<AppState>,
+    h: HeaderMap,
+    Path((org, id)): Path<(String, String)>,
+    Json(a): Json<made::DrawIn>,
+) -> Res {
+    let who = viewer(&st, &h, &org).await?;
+    Ok(Json(
+        made::draw(&st.records, &org, &id, &a, &who.email).await?,
+    ))
+}
+
+async fn file_route(
+    State(st): State<AppState>,
+    h: HeaderMap,
+    Path((org, file)): Path<(String, String)>,
+) -> ApiResult<axum::response::Response> {
+    viewer(&st, &h, &org).await?;
+    let (b, bytes) = made::file(&st.records, &org, &file).await?;
+    Ok(portal_engine::blobs::respond(&b, bytes, &h))
+}
+
 async fn chat_route(
     State(st): State<AppState>,
     h: HeaderMap,
@@ -758,8 +795,12 @@ pub fn tools() -> Vec<McpTool> {
             |c: ToolCall, a: StockIn| async move { library::stock(&c.state.records, &c.org, &a.query, &a.kind, &c.actor.email).await }).for_members(),
         McpTool::read("make_reel_source_from_url", "Checks the https address of a picture, video or sound file and gives the `source` to put on a clip.",
             |_: ToolCall, a: UrlIn| async move { Ok(json!({ "source": library::from_url(&a.url, &a.name)? })) }).for_members(),
-        McpTool::write("write_reel_voiceover", "Sets the voiceover script of a reel and makes its subtitles from the script's timing. The voice itself is a recording on the audio track.",
+        McpTool::write("write_reel_voiceover", "Sets the voiceover script of a reel and makes its subtitles from the script's timing. read_reel_voiceover_aloud then has it read aloud.",
             |c: ToolCall, a: VoiceTool| async move { write_voice(&c.state.records, &c.org, &a.id, &a.body, &c.actor.email).await }).for_members(),
+        McpTool::write("read_reel_voiceover_aloud", "Has the organization's speech provider (through Integrations) read the reel's script aloud, puts the voice on the sound track in place of the last one and times the subtitles to it. A new version; it costs money.",
+            |c: ToolCall, a: SpeakTool| async move { made::speak(&c.state.records, &c.org, &a.id, &a.body, &c.actor.email).await }).for_members(),
+        McpTool::write("make_reel_picture", "Has the organization's image service (through Integrations) make a picture from words for a reel. The answer's `source` goes on a clip with save_reel_timeline or apply_reel_edit. It costs money.",
+            |c: ToolCall, a: DrawTool| async move { made::draw(&c.state.records, &c.org, &a.id, &a.body, &c.actor.email).await }).for_members(),
         McpTool::write("create_reel_with_ai", "Asks AI to plan a reel from a prompt: scenes, words on the screen, narration and subtitles. Makes a new reel, or a new version of `reel`. Scenes have no media yet.",
             |c: ToolCall, a: CreateIn| async move { ai_create(&c.state.records, &c.org, &a, &c.actor.email).await }).for_members(),
         McpTool::write("suggest_reel_edit", "Asks AI how to change a reel's timeline for a request. Nothing is saved: the answer lists the changes and the `ops` to pass to apply_reel_edit.",
@@ -805,6 +846,8 @@ macro_rules! with_id {
 with_id!(TimelineTool, TimelineIn);
 with_id!(VariantTool, VariantIn);
 with_id!(VoiceTool, VoiceIn);
+with_id!(SpeakTool, made::SpeakIn);
+with_id!(DrawTool, made::DrawIn);
 with_id!(ChatTool, ChatIn);
 with_id!(AcceptTool, AcceptIn);
 with_id!(ExportTool, ExportIn);

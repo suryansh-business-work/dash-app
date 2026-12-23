@@ -11,6 +11,7 @@ mod api;
 pub mod checks;
 mod exports;
 mod library;
+pub mod made;
 mod results;
 #[cfg(test)]
 mod tests;

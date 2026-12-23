@@ -1055,3 +1055,158 @@ async fn an_ai_client_works_a_reel_through_its_tools() {
     );
     w.h.drop().await;
 }
+
+#[tokio::test]
+async fn the_script_is_read_aloud_and_pictures_are_made_through_integrations() {
+    use super::made::LINE;
+    use portal_engine::asks::serve;
+    let w = crate::tests::world_of(true).await;
+    let a = id(&w.reel(json!({ "name": "Talk" })).await);
+    w.save(&a, timeline(20), json!(1)).await;
+    let speak = format!("/reels/{a}/voice/speak");
+    // Nothing to read yet.
+    let (s, v) = w
+        .call(&w.member, Method::POST, &speak, Some(json!({})))
+        .await;
+    assert_eq!(s, BAD, "{v}");
+    let script = "Fresh bread every morning. Come early.";
+    w.ok(
+        &w.member,
+        Method::POST,
+        &format!("/reels/{a}/voice"),
+        Some(json!({ "script": script })),
+    )
+    .await;
+    let (s, v) = w
+        .call(&w.member, Method::POST, &speak, Some(json!({ "speed": 3 })))
+        .await;
+    assert_eq!(s, BAD, "{v}");
+
+    let sound = json!({ "file": { "name": "speech.mp3", "mime": "audio/mpeg", "size": 5, "data": "c291bmQ=" },
+        "ms": 4200, "provider": "OpenAI" });
+    let body = json!({ "voice": "nova", "speed": 1.1, "rev": 3 });
+    let work = w.call(&w.member, Method::POST, &speak, Some(body));
+    let ((s, v), asked) = serve(&LINE, &w.h, ORG, work, |_| Ok(sound.clone())).await;
+    assert_eq!(s, StatusCode::OK, "{v}");
+    assert_eq!(asked[0]["kind"], "tts.speak");
+    assert_eq!(
+        asked[0]["args"],
+        json!({ "text": script, "voice": "nova", "language": "en", "speed": 1.1 })
+    );
+    assert_eq!(v["voice"]["ms"], 4200);
+    assert_eq!(v["timeline"]["voice"]["voice"], "nova");
+    let audio = v["timeline"]["tracks"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|t| t["kind"] == "audio")
+        .unwrap()["clips"]
+        .clone();
+    assert_eq!(audio.as_array().unwrap().len(), 1, "{audio}");
+    let src = &audio[0]["source"];
+    assert_eq!(
+        (&src["kind"], &audio[0]["duration"]),
+        (&json!("voice"), &json!(4200))
+    );
+    let url = src["url"].as_str().unwrap().to_owned();
+    assert!(url.starts_with("/api/o/acme/reels/files/"), "{url}");
+    let subs = v["timeline"]["subtitles"].as_array().unwrap();
+    assert_eq!(subs.last().unwrap()["end"], 4200);
+    // Members open the file; another organization does not.
+    let file = url.trim_start_matches("/api/o/acme");
+    let (s, _) = w.call(&w.member, Method::GET, file, None).await;
+    assert_eq!(s, StatusCode::OK);
+    let (s, _) = w
+        .call(&w.member, Method::GET, "/reels/files/nothing", None)
+        .await;
+    assert_eq!(s, GONE);
+    w.foreign(Method::GET, file, Value::Null).await;
+
+    // A second reading takes the place of the first; a stale version is refused.
+    let work = w.call(&w.member, Method::POST, &speak, Some(json!({})));
+    let ((s, v), asked) = serve(&LINE, &w.h, ORG, work, |_| {
+        Ok(json!({ "file": { "mime": "audio/mpeg", "data": "c291bmQ=" } }))
+    })
+    .await;
+    assert_eq!(s, StatusCode::OK, "{v}");
+    assert_eq!(asked[0]["args"]["voice"], "alloy");
+    // Without a length from the provider, the words at the script's speed decide it.
+    assert_eq!(v["voice"]["ms"], 6 * 60_000 / 150);
+    let tracks = v["timeline"]["tracks"].to_string();
+    assert_eq!(tracks.matches("\"voice\"").count(), 1, "{tracks}");
+    let work = w.call(&w.member, Method::POST, &speak, Some(json!({ "rev": 1 })));
+    let ((s, _), _) = serve(&LINE, &w.h, ORG, work, |_| Ok(sound.clone())).await;
+    assert_eq!(s, CLASH);
+    // What Integrations says goes to the person.
+    let work = w.call(&w.member, Method::POST, &speak, Some(json!({})));
+    let ((s, v), _) = serve(&LINE, &w.h, ORG, work, |_| {
+        Err("No connection makes a speech: add OpenAI (or ElevenLabs) in Integrations.".into())
+    })
+    .await;
+    assert_eq!(s, StatusCode::BAD_GATEWAY);
+    assert!(
+        v["error"]
+            .as_str()
+            .unwrap_or_default()
+            .contains("add OpenAI"),
+        "{v}"
+    );
+    let work = w.call(&w.member, Method::POST, &speak, Some(json!({})));
+    let ((s, _), _) = serve(&LINE, &w.h, ORG, work, |_| Ok(json!({ "file": {} }))).await;
+    assert_eq!(s, StatusCode::BAD_GATEWAY);
+
+    // A picture from words, in the reel's shape or the one asked for.
+    let picture = format!("/reels/{a}/picture");
+    let png = json!({ "file": { "name": "picture.png", "mime": "image/png", "data": "iVBORw0KGgo=" }, "revisedPrompt": "Bread" });
+    let work = w.call(
+        &w.member,
+        Method::POST,
+        &picture,
+        Some(json!({ "prompt": "Warm bread on a table" })),
+    );
+    let ((s, v), asked) = serve(&LINE, &w.h, ORG, work, |_| Ok(png.clone())).await;
+    assert_eq!(s, StatusCode::OK, "{v}");
+    assert_eq!(asked[0]["kind"], "image.generate");
+    assert_eq!(
+        asked[0]["args"],
+        json!({ "prompt": "Warm bread on a table", "size": "1024x1536" })
+    );
+    assert_eq!(
+        (&v["source"]["kind"], &v["source"]["mime"]),
+        (&json!("ai"), &json!("image/png"))
+    );
+    assert_eq!(v["source"]["thumb"], v["source"]["url"]);
+    assert_eq!(v["revisedPrompt"], "Bread");
+    let work = w.call(
+        &w.member,
+        Method::POST,
+        &picture,
+        Some(json!({ "prompt": "Bread", "shape": "landscape" })),
+    );
+    let ((_, _), asked) = serve(&LINE, &w.h, ORG, work, |_| Ok(png.clone())).await;
+    assert_eq!(asked[0]["args"]["size"], "1536x1024");
+    for body in [
+        json!({ "prompt": " " }),
+        json!({ "prompt": "Bread", "shape": "round" }),
+    ] {
+        let (s, v) = w.call(&w.member, Method::POST, &picture, Some(body)).await;
+        assert_eq!(s, BAD, "{v}");
+    }
+
+    // AI clients do the same through tools.
+    let mut mcp = w.h.mcp().await;
+    let tool = mcp.call(
+        "make_reel_picture",
+        json!({ "org": ORG, "id": a, "prompt": "Bread", "shape": "square", "reason": "A cover." }),
+    );
+    let (v, asked) = serve(&LINE, &w.h, ORG, tool, |_| Ok(png.clone())).await;
+    assert_eq!(v.unwrap()["source"]["kind"], "ai");
+    assert_eq!(asked[0]["args"]["size"], "1024x1024");
+    let tool = mcp.call(
+        "read_reel_voiceover_aloud",
+        json!({ "org": ORG, "id": a, "voice": "echo", "reason": "Voice it." }),
+    );
+    let (v, _) = serve(&LINE, &w.h, ORG, tool, |_| Ok(sound.clone())).await;
+    assert_eq!(v.unwrap()["timeline"]["voice"]["voice"], "echo");
+    w.h.drop().await;
+}

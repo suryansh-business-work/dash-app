@@ -1,14 +1,14 @@
 /** The reel studio on the server: reels, their timelines, versions, media, AI help, checks, results and exports. */
 import { orgApi, request, type PortalRecord } from '@dashapp/platform-ui';
 
-export type Source = { kind: 'upload' | 'stock' | 'url'; url: string; name: string; mime: string; thumb: string; ms: number };
+export type Source = { kind: 'upload' | 'stock' | 'url' | 'voice' | 'ai'; url: string; name: string; mime: string; thumb: string; ms: number };
 export type Clip = {
   id: string; kind: 'video' | 'image' | 'audio' | 'text'; label: string; source: Source | null; start: number; duration: number; trim: number;
   volume: number; text: string; x: number; y: number; size: number; color: string;
 };
 export type Track = { id: string; kind: 'video' | 'audio' | 'text'; name: string; clips: Clip[] };
 export type Cue = { start: number; end: number; text: string };
-export type Voice = { script: string; language: string; wpm: number };
+export type Voice = { script: string; language: string; wpm: number; voice?: string };
 export type Timeline = { version: number; aspect: string; tracks: Track[]; subtitles: Cue[]; voice: Voice };
 
 export type Reel = PortalRecord & { variants?: number };
@@ -57,6 +57,11 @@ export const saveTimeline = (org: string, id: string, timeline: Timeline, rev: n
 export const makeVariant = (org: string, id: string, body: { label: string; aspect?: string; platform?: string }) => send<Saved>(`${detailPath(org, id)}/variants`, body);
 export const restoreVersion = (org: string, id: string, version: string) => send<Saved>(`${detailPath(org, id)}/versions/${enc(version)}/restore`, {});
 export const writeVoice = (org: string, id: string, script: string, wpm: number) => send<Saved>(`${detailPath(org, id)}/voice`, { script, wpm });
+export type Speak = { voice: string; speed: number; rev: number };
+export type Spoken = Saved & { voice: { audio: boolean; ms: number; voice: string; provider: string | null } };
+export const speakVoice = (org: string, id: string, body: Speak) => send<Spoken>(`${detailPath(org, id)}/voice/speak`, body);
+export type Picture = { source: Source; revisedPrompt: string | null };
+export const makePicture = (org: string, id: string, prompt: string, shape: string) => send<Picture>(`${detailPath(org, id)}/picture`, { prompt, shape });
 export type Wish = { prompt: string; aspect: string; seconds: number; platform: string; reel?: string };
 export const aiCreate = (org: string, body: Wish) => send<Saved>(`${base(org)}/ai-create`, body);
 export const askChat = (org: string, id: string, message: string) => send<Proposal>(`${detailPath(org, id)}/chat`, { message });

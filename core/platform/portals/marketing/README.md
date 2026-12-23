@@ -296,11 +296,14 @@ mirror of the Uploads library (`_reel_library`) are collections of their own, no
 
 - **Media.** The Uploads library comes in by events (`uploads.files.created|updated|deleted`, https files only); stock photos and videos
   go through the `stock-photos` / `stock-videos` lookups of Integrations; a web address of a picture, video or sound can be added too.
-  Pictures made by AI are not there: Integrations has no image service yet.
+  A picture made by AI comes from a prompt and a shape (the reel's own, square, upright or wide): `POST /reels/{id}/picture` asks
+  Integrations for `image.generate` (`made.rs`), keeps the file in `_blobs` (served at `GET /reels/files/{file}` to members) and answers a source to add.
 - **Editor.** Tracks and clips are moved and trimmed by dragging or with the arrow keys, cut at the playhead, and changed in an inspector form; the
   preview plays the media with the browser's own video and audio and draws the words and subtitles over it. Undo and redo go between saves.
-- **Voice.** There is no speech service, so the script only makes subtitle cues timed to the words a minute (60 to 260); the voice itself is a
-  recording added to the audio track.
+- **Voice.** The script makes subtitle cues timed to the words a minute (60 to 260). **Read aloud** (`POST /reels/{id}/voice/speak` with a voice,
+  a speed from 0.5 to 2 and the `rev`) asks Integrations for `tts.speak` in the script's language, keeps the MP3 in `_blobs`, puts it on the first
+  sound track from the start in place of the voice read before, spreads the subtitles over the time it takes, and saves a new version (`voice`).
+  Without a speech connection (OpenAI or ElevenLabs) the answer says so; a recording can still be added to the audio track.
 - **AI.** `reel-create` plans scenes, words and narration from a prompt (a new reel, or a new version of one); `reel-edit` answers a chat
   message with a list of operations (`add_clip`, `update_clip`, `remove_clip`, `set_aspect`, `set_script`) that is shown as a diff and applied only on
   accept, against the version it was made for.
@@ -318,7 +321,7 @@ mirror of the Uploads library (`_reel_library`) are collections of their own, no
   `marketing.reel-exports.updated` tells the rest of every change.
 
 Tools: `list_reels`, `get_reel`, `list_reel_library`, `make_reel_source_from_url`, `check_reel`, `get_reel_results` and `list_reel_exports` read;
-`create_reel`, `search_reel_stock` (it can cost money), `update_reel`, `save_reel_timeline`, `duplicate_reel_as_variant`, `restore_reel_version`, `write_reel_voiceover`, `create_reel_with_ai`,
+`create_reel`, `search_reel_stock` (it can cost money), `update_reel`, `save_reel_timeline`, `duplicate_reel_as_variant`, `restore_reel_version`, `write_reel_voiceover`, `read_reel_voiceover_aloud`, `make_reel_picture`, `create_reel_with_ai`,
 `suggest_reel_edit` (AI, nothing saved), `apply_reel_edit`, `export_reel` and `update_reel_export` write.
 
 

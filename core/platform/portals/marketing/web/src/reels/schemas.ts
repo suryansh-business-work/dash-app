@@ -19,6 +19,11 @@ export const urlSchema = y.object({
 });
 export const stockSchema = y.object({ query: rules.text(200).required('Say what you look for'), kind: y.string().required('Pick photos or videos') });
 export const voiceSchema = y.object({ script: rules.text(5000).required('Write what the voice says'), wpm: rules.whole(60, 260) });
+export const speakSchema = y.object({
+  voice: y.string().required('Pick a voice'),
+  speed: y.number().typeError('Enter a speed from 0.5 to 2').min(0.5, 'From 0.5 to 2').max(2, 'From 0.5 to 2').required('Enter a speed'),
+});
+export const pictureSchema = y.object({ prompt: rules.text(4000).required('Say what the picture shows'), shape: y.string().default('') });
 export const chatSchema = y.object({ message: rules.text(2000).required('Say what to change') });
 export const exportSchema = y.object({
   format: y.string().required('Pick a file type'), resolution: y.string().required('Pick a size'), subtitles: y.boolean().default(true),

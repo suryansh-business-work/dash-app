@@ -338,6 +338,13 @@ impl Extension for Marketing {
             ensure_indexes(&records.db)
                 .await
                 .map_err(|e| e.to_string())?;
+            reels::made::LINE
+                .ensure_indexes(&records.db)
+                .await
+                .map_err(|e| e.to_string())?;
+            portal_engine::blobs::ensure_indexes(&records.db)
+                .await
+                .map_err(|e| e.to_string())?;
             if let Some(origin) = &self.origin {
                 tokio::spawn(jobs::run_forever(records.clone(), origin.clone()));
             }

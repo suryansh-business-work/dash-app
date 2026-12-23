@@ -18,8 +18,10 @@ pub const LIBRARY: &str = "_reel_library";
 const PAGE: i64 = 48;
 const WORDS: usize = 200;
 
-pub fn bindings() -> [String; 3] {
-    ["created", "updated", "deleted"].map(|a| format!("uploads.files.{a}"))
+pub fn bindings() -> [String; 4] {
+    let [a, b, c] = ["created", "updated", "deleted"].map(|a| format!("uploads.files.{a}"));
+    // Integrations' answers to what the studio asked it to make (`made.rs`).
+    [a, b, c, portal_engine::asks::HEARD.to_owned()]
 }
 
 fn key(org: &str, id: &str) -> String {
@@ -28,6 +30,13 @@ fn key(org: &str, id: &str) -> String {
 
 /// Keeps Uploads' word about a file. False when the event is not about the library.
 pub async fn on_event(records: &Records, ev: &Envelope) -> ApiResult<bool> {
+    if ev.kind == portal_engine::asks::HEARD {
+        super::made::LINE
+            .heard(records, ev)
+            .await
+            .map_err(|e| portal_engine::error::ApiError::internal(&e))?;
+        return Ok(true);
+    }
     let Some(action) = ev.kind.strip_prefix("uploads.files.") else {
         return Ok(false);
     };

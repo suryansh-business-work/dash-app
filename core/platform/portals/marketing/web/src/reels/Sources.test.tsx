@@ -18,7 +18,7 @@ const files = (more: Partial<Library> = {}): Library => ({
 const show = (routes: Record<string, unknown> = {}) => {
   const api = mockApi({ [`GET ${R}/library`]: files(), ...routes });
   const onAdd = vi.fn();
-  renderPage(<Sources onAdd={onAdd} />, { definition, session: member });
+  renderPage(<Sources reelId="r1" onAdd={onAdd} />, { definition, session: member });
   return { api, onAdd };
 };
 const press = async (name: string | RegExp) => userEvent.click(await screen.findByRole('button', { name }));
@@ -108,6 +108,26 @@ describe('Stock and addresses', () => {
     await waitFor(() => expect(onAdd).toHaveBeenCalledWith(made));
     expect(api.to(`POST ${R}/source-url`)[0]?.body).toEqual({ url: 'https://cdn.example/b.png', name: 'Banner' });
     await waitFor(() => expect(form.getByLabelText('Address of the file')).toHaveValue(''));
-    expect(screen.getByText(/Pictures made by AI are not connected yet/)).toBeInTheDocument();
+  });
+});
+
+describe('Pictures made by AI', () => {
+  it('makes a picture from words and adds it', async () => {
+    const made = { ...source('/api/o/acme/reels/files/b1', 'image/jpeg', 'Warm bread'), kind: 'ai' as const, thumb: '/api/o/acme/reels/files/b1' };
+    const { api, onAdd } = show({ [`POST ${R}/r1/picture`]: { source: made, revisedPrompt: 'Warm bread on oak' } });
+    const form = within(screen.getByRole('form', { name: 'Made by AI' }));
+    expect(screen.getByText(/The image service connected in Integrations makes it/)).toBeInTheDocument();
+    await userEvent.click(form.getByRole('button', { name: 'Make a picture' }));
+    expect(await form.findByText('Say what the picture shows')).toBeInTheDocument();
+    await userEvent.type(form.getByLabelText('What the picture shows'), 'Warm bread');
+    await choose('Shape', 'Wide', screen.getByRole('form', { name: 'Made by AI' }));
+    await userEvent.click(form.getByRole('button', { name: 'Make a picture' }));
+    expect(await screen.findByText('Made from: Warm bread on oak')).toBeInTheDocument();
+    expect(api.to(`POST ${R}/r1/picture`)[0]?.body).toEqual({ prompt: 'Warm bread', shape: 'landscape' });
+    await press('Add Warm bread');
+    expect(onAdd).toHaveBeenCalledWith(made);
+    api.set(`POST ${R}/r1/picture`, { source: made, revisedPrompt: null });
+    await userEvent.click(form.getByRole('button', { name: 'Make a picture' }));
+    await waitFor(() => expect(screen.queryByText(/^Made from:/)).toBeNull());
   });
 });

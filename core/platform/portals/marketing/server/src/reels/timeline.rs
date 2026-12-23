@@ -91,6 +91,8 @@ pub struct Cue {
 pub struct Voice {
     pub script: String,
     pub language: String,
+    /// The voice that read the script aloud, when one did.
+    pub voice: String,
     /// Words a minute the script is read at; the cues follow it.
     pub wpm: u32,
 }
@@ -100,6 +102,7 @@ impl Default for Voice {
         Self {
             script: String::new(),
             language: "en".into(),
+            voice: String::new(),
             wpm: 150,
         }
     }

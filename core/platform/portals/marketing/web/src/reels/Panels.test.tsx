@@ -83,6 +83,38 @@ describe('The voice', () => {
     expect(api.to(`POST ${R}/r1/voice`)[0]?.body).toEqual({ script: 'Hello and welcome.', wpm: 120 });
   });
 
+  it('reads the saved script aloud with the voice and speed chosen', async () => {
+    const spoken = { reel: reel('r1', { revision: 4 }), timeline: timeline({ voice: { script: 'Hi.', language: 'en', wpm: 150, voice: 'nova' } }), voice: { audio: true, ms: 900, voice: 'nova', provider: 'OpenAI' } };
+    const api = mockApi({ [`POST ${R}/r1/voice/speak`]: spoken });
+    const onSaved = vi.fn();
+    page(<Voice reel={reel('r1')} timeline={timeline({ voice: { script: 'Hi.', language: 'en', wpm: 150, voice: 'echo' } })} locked={false} onSaved={onSaved} />);
+    expect(screen.getByText('Last read aloud by Echo.')).toBeInTheDocument();
+    const form = screen.getByRole('form', { name: 'Read aloud' });
+    await choose('Voice', 'Nova', form);
+    await put('Speed', '3');
+    await press('Read the script aloud');
+    expect(await screen.findByText('From 0.5 to 2')).toBeInTheDocument();
+    await put('Speed', '1.5');
+    await press('Read the script aloud');
+    await waitFor(() => expect(onSaved).toHaveBeenCalledWith(spoken));
+    expect(api.to(`POST ${R}/r1/voice/speak`)[0]?.body).toEqual({ voice: 'nova', speed: 1.5, rev: 3 });
+  });
+
+  it('reads nothing without a script, and counts a reel without a version as the first', async () => {
+    const bare = reel('r1');
+    delete (bare.values as Record<string, unknown>).revision;
+    const { unmount } = page(<Voice reel={bare} timeline={timeline({ voice: { script: ' ', language: 'en', wpm: 150 } })} locked={false} onSaved={vi.fn()} />);
+    expect(screen.getByRole('button', { name: 'Read the script aloud' })).toBeDisabled();
+    expect(screen.queryByText(/^Last read aloud/)).toBeNull();
+    unmount();
+    const api = mockApi({ [`POST ${R}/r1/voice/speak`]: { reel: bare, timeline: timeline(), voice: { audio: true, ms: 1, voice: 'alloy', provider: null } } });
+    const onSaved = vi.fn();
+    page(<Voice reel={bare} timeline={timeline()} locked={false} onSaved={onSaved} />);
+    await press('Read the script aloud');
+    await waitFor(() => expect(onSaved).toHaveBeenCalled());
+    expect(api.to(`POST ${R}/r1/voice/speak`)[0]?.body).toEqual({ voice: 'alloy', speed: 1, rev: 0 });
+  });
+
   it('lists the subtitles it has, and waits for a save', () => {
     page(<Voice reel={reel('r1')} timeline={timeline()} locked onSaved={vi.fn()} />);
     expect(screen.getByRole('list', { name: 'Subtitles' })).toHaveTextContent('0:00.0 to 0:02.0: First line');
