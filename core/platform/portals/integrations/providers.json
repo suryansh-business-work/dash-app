@@ -40,6 +40,7 @@
         "otp",
         "whatsapp",
         "voice",
+        "voice-agent",
         "push",
         "web-push"
       ]
@@ -211,6 +212,11 @@
       "id": "voice",
       "name": "Calls",
       "summary": "Click-to-call: ring your agent, then the customer."
+    },
+    {
+      "id": "voice-agent",
+      "name": "AI voice agent",
+      "summary": "An AI agent that calls people and talks with them."
     },
     {
       "id": "push",
@@ -2152,6 +2158,13 @@
           "type": "phone"
         },
         {
+          "key": "browser_app",
+          "label": "Browser calling application",
+          "secret": false,
+          "required": false,
+          "help": "The id of the Vobiz application that calls from the browser go through. Empty: people call only through their phone."
+        },
+        {
           "key": "record_calls",
           "label": "Record calls",
           "secret": false,
@@ -2300,6 +2313,60 @@
       ],
       "setup": [
         "Integrations answers the call itself and connects the customer."
+      ]
+    },
+    {
+      "id": "vapi",
+      "name": "Vapi",
+      "category": "voice",
+      "slot": "voice-agent",
+      "color": "#14B8A6",
+      "icon": null,
+      "monogram": "VA",
+      "auth": "key",
+      "summary": "An AI agent calls a person, talks with them and writes down the call.",
+      "docs": "https://docs.vapi.ai/api-reference/calls/create",
+      "fields": [
+        {
+          "key": "api_key",
+          "label": "Private API key",
+          "secret": true,
+          "required": true,
+          "help": "dashboard.vapi.ai → Organization → API keys."
+        },
+        {
+          "key": "phone_number_id",
+          "label": "Phone number ID",
+          "secret": false,
+          "required": true,
+          "help": "The id of the Vapi phone number the agent calls from (Phone Numbers)."
+        },
+        {
+          "key": "model",
+          "label": "Model",
+          "secret": false,
+          "required": false,
+          "default": "gpt-4o-mini",
+          "help": "The OpenAI model the agent thinks with."
+        },
+        {
+          "key": "voice_provider",
+          "label": "Voice provider",
+          "secret": false,
+          "required": false,
+          "help": "Such as vapi, 11labs or azure. Empty: Vapi's own voices."
+        },
+        {
+          "key": "voice_id",
+          "label": "Voice",
+          "secret": false,
+          "required": false,
+          "help": "The voice id at the voice provider. Empty: the default voice."
+        }
+      ],
+      "setup": [
+        "The agent calls from the phone number set on Vapi; its calls are charged by Vapi.",
+        "Tell people that they talk with an AI and that the call is recorded where the law asks for it."
       ]
     },
     {

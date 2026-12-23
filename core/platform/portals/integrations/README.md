@@ -335,6 +335,8 @@ values `{ kind, status: "completed" | "failed", data, error }`. Each request is 
 | `mcp.tools`, `mcp.call` | `{}`; `{ tool, arguments }` | the tools with what each may do (`read`, `write`, `destructive`); a call's text, marked `untrusted` |
 | `data.databases`, `data.collections`, `data.find` | `{}`; `{ database }`; `{ database, collection, filter, limit }` | MongoDB reads only |
 | `vobiz.apps`, `vobiz.numbers`, `vobiz.app-save`, `vobiz.attach`, `vobiz.detach` | see `vobiz.rs` | Vobiz applications and numbers; changes need `confirm: true` |
+| `vobiz.browser-token`, `vobiz.presence` (`vobiz.rs`) | `{}`; `{ platform: web \| android \| ios, registered, error? }` | `{ token, identity, expiresAt, callerId }`: a Vobiz calling token of 4 hours, outgoing calls only, through the connection's **Browser calling application**, for the member who asks (their calling setting must be on); presence saves whether their browser or phone is registered |
+| `voice-agent.call`, `voice-agent.result` (`voice_agent.rs`) | `{ to, instructions, firstMessage?, language?, reference? }`; `{ id }` | `{ id, status }`; `{ id, status (queued, ringing, in-progress, completed, no-answer, busy, failed), seconds, cost, currency, recordingUrl, transcript, error }`: an AI voice agent (Vapi) calls from the connection's phone number with the given instructions |
 | `gmail.search`, `slack.history`, `github.repos`, `github.issues`, `github.readme` | see `sources.rs` | what Intel reads |
 | `github.workflow-dispatch` | `{ owner?, repo, workflow, ref, inputs? }` (`workflow` is the file name like `e2e.yml`; inputs are text, at most 25) | `{ dispatched: true, repository, workflow, ref }`: starts the workflow with the code connection's token. GitHub does not say which run it started, so the caller puts its own id in `inputs`. Written to the Deliveries as a "Setup change" |
 | `tts.speak` (`media.rs`) | `{ text (at most 4096 characters), voice?, language?, speed?, model? }` | `{ file: { name, mime, size, data (base64) }, ms, voice, model, provider }`: speech as MP3. OpenAI (`gpt-4o-mini-tts` unless the connection or `model` names another, voice `alloy` unless named) or ElevenLabs (a voice id, `eleven_multilingual_v2`) |
@@ -345,6 +347,8 @@ values `{ kind, status: "completed" | "failed", data, error }`. Each request is 
 Intel `slack.channels`, `gmail.search`, `slack.history`, `github.*` and `mcp.*`; every portal `storage.upload` and `analytics.track`. Any other request is
 answered `failed` ("<portal> may not ask for this kind of work.") and nothing reaches the provider. The connection is looked up in the
 organization of the event only. An answer never holds a key: one that contains a secret of its connection is withheld and answered as a failure.
+
+**Calls for the CRM.** The CRM asks `vobiz.browser-token` and `vobiz.presence` (calling from the browser) and `voice-agent.call` and `voice-agent.result` (AI calls) and nothing else. The AI voice agent slot (`voice-agent`) holds Vapi: a private API key, the id of the phone number it calls from, the model and an optional voice; the connection test reads that phone number. A call costs at Vapi, and people should be told they talk with an AI.
 
 DNS names are the provider's: Cloudflare writes the whole name (`www.example.com`), the others relative names with `@` for the domain.
 Types are A, AAAA, CNAME, MX, TXT and NS; `ttl` 1 is automatic. A `dns.save` or `dns.delete` that is not a dry run is written to the

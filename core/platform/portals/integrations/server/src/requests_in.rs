@@ -47,6 +47,14 @@ pub fn allowed(portal: &str, kind: &str) -> bool {
         "github.workflow-dispatch" => portal == "tests",
         _ => match portal {
             "communications" => kind.starts_with("vobiz."),
+            // The CRM's people call from their browser, and an AI agent calls leads.
+            "crm" => matches!(
+                kind,
+                "vobiz.browser-token"
+                    | "vobiz.presence"
+                    | "voice-agent.call"
+                    | "voice-agent.result"
+            ),
             "tech" => matches!(
                 kind,
                 "dns.domains" | "dns.records" | "dns.save" | "dns.delete"

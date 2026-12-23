@@ -248,6 +248,7 @@ pub async fn test(ctx: &Ctx, conn: &mut Conn) -> Result<String, String> {
             .await?;
             Ok(format!("Credits ${}.", value_str(&v["cash_credits"])))
         }
+        "vapi" => crate::voice_agent::test(ctx, c).await,
         "vobiz" => {
             let v = send_json(
                 ctx.http

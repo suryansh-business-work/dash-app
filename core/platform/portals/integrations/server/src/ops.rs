@@ -29,6 +29,7 @@ pub fn slot_for(kind: &str) -> Option<&'static str> {
         "gmail" => "email",
         "slack" => "chat",
         "github" => "code",
+        "voice-agent" => "voice-agent",
         _ => return None,
     })
 }
@@ -285,7 +286,13 @@ async fn work(
         _ if kind.starts_with("mcp.") || kind.starts_with("data.") => {
             data::work(ext, conn, kind, args).await
         }
+        "vobiz.browser-token" | "vobiz.presence" => {
+            vobiz::agent_work(ext, records, conn, by, kind, args).await
+        }
         _ if kind.starts_with("vobiz.") => vobiz::work(ext, records, conn, kind, args).await,
+        _ if kind.starts_with("voice-agent.") => {
+            crate::voice_agent::work(&ext.ctx, conn, kind, args).await
+        }
         _ => crate::sources::work(ext, conn, kind, args).await,
     }
 }

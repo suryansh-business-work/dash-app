@@ -4,8 +4,9 @@
 //! Applications and numbers are read from Vobiz each time; nothing is copied here. A change (`vobiz.app-save`,
 //! `vobiz.attach`, `vobiz.detach`) needs `confirm: true`, is written to the Deliveries, and an application is never
 //! deleted from here. The agents' side is the settings and the state each client last reported: who may call, from
-//! which number, and whether their client is signed in. Placing a call from the browser comes later; this is what it
-//! will read.
+//! which number, and whether their client is signed in. Portals ask for a member's calling token
+//! (`vobiz.browser-token`, outgoing calls through the connection's browser application) and report a client's
+//! presence (`vobiz.presence`) through `agent_work`.
 
 use crate::access;
 use crate::http::{Ctx, json_or_error, truncate};
@@ -472,17 +473,105 @@ async fn report(
     {
         return Err(ApiError::forbidden("Calling is not switched on for you."));
     }
-    let email = user.email.to_lowercase();
-    state
-        .records
+    save_presence(
+        &state.records,
+        &org,
+        &user.email,
+        &platform,
+        b.registered,
+        &b.error,
+    )
+    .await?;
+    Ok(Json(json!({ "ok": true })))
+}
+
+async fn save_presence(
+    records: &Records,
+    org: &str,
+    email: &str,
+    platform: &str,
+    registered: bool,
+    error: &str,
+) -> ApiResult<()> {
+    let email = email.to_lowercase();
+    records
         .db
         .collection::<Document>(PRESENCE)
         .update_one(
-            doc! { "_id": format!("{}|{platform}", key(&org, &email)) },
-            doc! { "$set": { "org": &org, "email": &email, "platform": &platform, "registered": b.registered,
-                "error": truncate(b.error.trim(), 200), "lastSeenAt": DateTime::now() } },
+            doc! { "_id": format!("{}|{platform}", key(org, &email)) },
+            doc! { "$set": { "org": org, "email": &email, "platform": platform, "registered": registered,
+                "error": truncate(error.trim(), 200), "lastSeenAt": DateTime::now() } },
         )
         .upsert(true)
         .await?;
-    Ok(Json(json!({ "ok": true })))
+    Ok(())
+}
+
+/// How long a browser calling token lasts (Vobiz takes 3 minutes to 24 hours); `nbf` sits a minute back for clocks
+/// that run slow.
+const TOKEN_SECONDS: i64 = 4 * 3600;
+
+/// Work a portal asks for one of its people (`by`): a short-lived token to call from their browser
+/// (`vobiz.browser-token`), and whether their browser is signed in (`vobiz.presence`). Both only when calling is
+/// switched on for them; a token only when the connection names the application browser calls go through.
+pub async fn agent_work(
+    ext: &Integrations,
+    records: &Records,
+    conn: &Conn,
+    by: &str,
+    kind: &str,
+    args: &Value,
+) -> Result<Value, String> {
+    if conn.provider.id != "vobiz" {
+        return Err(format!(
+            "{} does not offer calling from the browser.",
+            conn.provider.name
+        ));
+    }
+    let s = setting(records, &conn.org, by)
+        .await
+        .map_err(|e| e.message)?;
+    if !s.get_bool("enabled").unwrap_or(false) {
+        return Err("Calling is not switched on for you. An admin switches it on in Integrations › Calling.".into());
+    }
+    if kind == "vobiz.presence" {
+        let platform = ops::text(args, "platform").to_lowercase();
+        if !PLATFORMS.contains(&platform.as_str()) {
+            return Err("The platform is web, android or ios.".into());
+        }
+        let registered = args["registered"].as_bool().unwrap_or(false);
+        save_presence(
+            records,
+            &conn.org,
+            by,
+            &platform,
+            registered,
+            &ops::text(args, "error"),
+        )
+        .await
+        .map_err(|e| e.message)?;
+        return Ok(json!({ "ok": true }));
+    }
+    let app = conn.cfg("browser_app");
+    if app.is_empty() {
+        return Err("Calling from the browser needs the Vobiz application browser calls go through: set it on the connection in Integrations.".into());
+    }
+    let account = conn.cfg("auth_id");
+    let who = identity(&conn.org, by, &account);
+    let sub = who.split('_').next().unwrap_or_default().to_owned();
+    let now = DateTime::now().timestamp_millis() / 1000;
+    let exp = now + TOKEN_SECONDS;
+    let body = json!({ "iss": account, "sub": sub, "nbf": now - 60, "exp": exp,
+        "per": { "voice": { "incoming_allow": false, "outgoing_allow": true } }, "app": app });
+    let v = send(auth(&ext.ctx, conn, "/JWT/Token/", reqwest::Method::POST).json(&body)).await?;
+    let token = value_str(&v["token"]);
+    if token.is_empty() {
+        return Err("Vobiz did not issue a calling token.".into());
+    }
+    let caller = s.get_str("callerId").unwrap_or_default();
+    Ok(json!({
+        "token": token, "identity": who,
+        "expiresAt": DateTime::from_millis(exp * 1000).try_to_rfc3339_string().unwrap_or_default(),
+        "callerId": if caller.is_empty() { conn.cfg("from") } else { caller.to_owned() },
+    }))
 }

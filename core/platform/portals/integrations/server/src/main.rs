@@ -143,6 +143,9 @@ mod vobiz;
 #[cfg(test)]
 mod vobiz_tests;
 mod voice;
+mod voice_agent;
+#[cfg(test)]
+mod voice_agent_tests;
 mod webhooks;
 mod whatsapp;
 mod whatsapp_work;
