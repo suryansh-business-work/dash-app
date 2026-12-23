@@ -54,6 +54,7 @@ mod slack_tests;
 #[cfg(test)]
 mod tests;
 mod traffic;
+mod warmup;
 mod whatsapp;
 mod whatsapp_routes;
 #[cfg(test)]
@@ -85,7 +86,7 @@ pub struct Communications;
 
 impl Extension for Communications {
     fn routes(self: Arc<Self>) -> axum::Router<portal_engine::http::AppState> {
-        routes::router()
+        routes::router().merge(warmup::routes::router())
     }
 
     fn public_routes(self: Arc<Self>) -> axum::Router<portal_engine::http::AppState> {
@@ -98,7 +99,8 @@ impl Extension for Communications {
             scenarios::ensure(records).await?;
             envelope::ensure_indexes(records).await?;
             roster::ensure_indexes(records).await?;
-            secrets::ensure(records).await
+            secrets::ensure(records).await?;
+            warmup::ensure(records).await
         })
     }
 
@@ -239,7 +241,9 @@ impl Extension for Communications {
     }
 
     fn mcp_tools(self: Arc<Self>) -> Vec<portal_engine::mcp::McpTool> {
-        mcp::tools()
+        let mut tools = mcp::tools();
+        tools.extend(warmup::tools::tools());
+        tools
     }
 
     /// Scheduled messages go at their moment, messages on hold as soon as their channel runs and has room. The texts
@@ -281,11 +285,13 @@ impl Extension for Communications {
             |records| async move { slack::sweep(&records).await.map_err(|e| e.message) },
         )
         .lease(Duration::from_secs(1800));
-        vec![held, campaigns, workspaces]
+        vec![held, campaigns, workspaces, warmup::schedule()]
     }
 
     fn ai_prompts(&self) -> Vec<portal_engine::ai::PromptDef> {
-        library::prompts()
+        let mut all = library::prompts();
+        all.extend(warmup::prompts());
+        all
     }
 
     fn public_pages(self: Arc<Self>) -> Vec<portal_engine::links::PublicPage> {

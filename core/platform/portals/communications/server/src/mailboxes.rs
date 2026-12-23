@@ -85,13 +85,19 @@ pub struct New {
     pub name: String,
 }
 
-/// Another mailbox; the answer holds the address of the provider's sign-in page.
-pub async fn add(records: &Records, org: &str, new: &New, actor: &Actor) -> ApiResult<Value> {
-    let name = new.name.trim();
+/// A name for a new mailbox: 1 to 60 characters.
+pub fn name_of(name: &str) -> ApiResult<&str> {
+    let name = name.trim();
     if name.is_empty() || name.chars().count() > 60 {
         let why = "Give it a name of at most 60 characters".to_owned();
         return Err(crate::routes::invalid(&[("name", why)]));
     }
+    Ok(name)
+}
+
+/// Another mailbox; the answer holds the address of the provider's sign-in page.
+pub async fn add(records: &Records, org: &str, new: &New, actor: &Actor) -> ApiResult<Value> {
+    let name = name_of(&new.name)?;
     let args = json!({ "like": new.like, "name": name });
     asks::ask(records, org, "mailbox.add", args, actor).await
 }

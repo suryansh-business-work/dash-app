@@ -14,15 +14,9 @@ import Stack from '@mui/material/Stack';
 import Typography from '@mui/material/Typography';
 import { useEffect, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
-import { count, Empty, Loading, Problem } from './common.tsx';
+import { count, Empty, go, Loading, Problem } from './common.tsx';
 import { addMailbox, connectMailbox, disconnectMailbox, type Mailbox, type Mailboxes as All, mailboxesPath, readMailbox, type Rule, stopMailbox } from './mailboxApi.ts';
 import { newMailboxSchema } from './schemas.ts';
-
-/** On to the provider's page. Only an https address: it comes from another service. */
-function go(url: string) {
-  if (!/^https:\/\//i.test(url)) throw new Error('The address of the sign-in page is not safe.');
-  window.location.assign(url);
-}
 
 const OPENS: Record<Rule['opens'], string> = { support: 'A support ticket', problem: 'A reported problem' };
 function ruleLines(r: Rule): Array<[string, string]> {

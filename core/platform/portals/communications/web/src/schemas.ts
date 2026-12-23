@@ -125,3 +125,34 @@ export const scenarioSchema = y.object({
 });
 
 export const slackMessageSchema = y.object({ text: rules.text(4000).required('Write a message') });
+
+const CLOCK = /^([01]\d|2[0-3]):[0-5]\d$/;
+const clock = (message: string) => y.string().trim().required(message).matches(CLOCK, message);
+const minutesOf = (v: string) => Number(v.slice(0, 2)) * 60 + Number(v.slice(3));
+
+/** The warm-up plan: the same limits the server checks (server/src/warmup/settings.rs). */
+export const warmupPlanSchema = y.object({
+  startPerDay: rules.whole(1, 100, 'Start with 1 to 100 emails a day.'),
+  rampPerDay: rules.whole(0, 10, 'Add 0 to 10 emails a day.'),
+  maxPerDay: rules.whole(1, 100, 'Use 1 to 100 emails a day.').when('startPerDay', ([start], s) => s.min(Number(start) || 1, 'The most a day cannot be below the number to start with.')),
+  replyRate: rules.whole(0, 100, 'The reply rate is a percentage, 0 to 100.'),
+  weekdaysOnly: y.boolean().defined(),
+  windowStart: clock('Use a time like 09:00.'),
+  windowEnd: clock('Use a time like 19:00.').when('windowStart', ([start], s) => s.test('after', 'The window must end after it starts.', (v = '') => !CLOCK.test(start as string) || !CLOCK.test(v) || minutesOf(v) > minutesOf(start as string))),
+  timezone: y.string().trim().required('Choose a time zone.'),
+  label: y.string().trim().required('The Gmail label needs 2 to 40 characters.').min(2, 'The Gmail label needs 2 to 40 characters.').max(40, 'The Gmail label needs 2 to 40 characters.'),
+  languages: y.array(y.string().defined()).min(1, 'Choose at least one language.').defined(),
+  pauseFailureRate: rules.whole(1, 50, 'Pause between 1% and 50% failed sends.'),
+});
+
+/** A mailbox's own limits; empty follows the plan. */
+export const warmupLimitsSchema = y.object({
+  maxPerDay: rules.whole(0, 100, 'Use 0 to 100 emails a day, or leave it empty.').notRequired().nullable().default(null),
+  replyRate: rules.whole(0, 100, 'The reply rate is a percentage, 0 to 100.').notRequired().nullable().default(null),
+  languages: y.array(y.string().defined()).defined(),
+});
+
+export const warmupJoinSchema = y.object({
+  kind: y.string<'gmail' | 'smtp'>().oneOf(['gmail', 'smtp']).defined(),
+  connection: y.string().trim().required('Choose a mailbox.'),
+});

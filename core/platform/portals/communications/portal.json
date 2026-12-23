@@ -458,7 +458,35 @@
         { "key": "mediaUrl", "label": "Header media", "type": "url" },
         { "key": "numbers", "label": "Numbers", "type": "longtext", "help": "With the country code, separated by commas." }
       ]
+    },
+    {
+      "id": "warmup-mailboxes",
+      "name": "Warm-up mailboxes",
+      "singular": "Warm-up mailbox",
+      "writes": "extension",
+      "description": "The mailboxes that send each other mail to build a good name with the inbox providers: how warm each one is, its own limits and whether it is on. They are added and changed on the Warm-up page.",
+      "titleField": "email",
+      "unique": [["email"]],
+      "defaultSort": { "field": "email", "dir": "asc" },
+      "fields": [
+        { "key": "email", "label": "Mailbox", "type": "email", "required": true, "list": true, "search": true },
+        { "key": "kind", "label": "Kind", "type": "select", "required": true, "defaultValue": "gmail", "list": true, "filter": true, "help": "A Gmail mailbox sends and receives. A sender only sends.", "options": [{ "value": "gmail", "label": "Gmail mailbox" }, { "value": "smtp", "label": "Email sender" }] },
+        { "key": "enabled", "label": "Warm-up on", "type": "boolean", "defaultValue": false, "list": true, "filter": true },
+        { "key": "status", "label": "Status", "type": "select", "required": true, "defaultValue": "paused", "list": true, "filter": true, "options": [{ "value": "warming", "label": "Warming up" }, { "value": "ready", "label": "Ready" }, { "value": "needs-recovery", "label": "Needs recovery" }, { "value": "paused", "label": "Paused" }, { "value": "error", "label": "Needs sign-in" }] },
+        { "key": "health", "label": "Health (%)", "type": "number", "list": true, "help": "The share of the last 7 days' warm-up mail that did not land in spam. Empty until there are 5 mails to judge." },
+        { "key": "startedAt", "label": "Started", "type": "datetime", "help": "The first time warm-up was switched on. Day 1 of the ramp." },
+        { "key": "resumedAt", "label": "Switched on", "type": "datetime", "help": "The last time warm-up was switched on. Failures before it do not pause the mailbox again." },
+        { "key": "maxPerDay", "label": "Most mails a day", "type": "number", "help": "Its own limit. Empty follows the plan." },
+        { "key": "replyRate", "label": "Reply rate (%)", "type": "number", "help": "How many of the mails it receives it answers. Empty follows the plan." },
+        { "key": "languages", "label": "Languages", "type": "multiselect", "optionList": "warmup-languages", "help": "What its mails are written in. Empty follows the plan." },
+        { "key": "connection", "label": "Connection", "type": "text", "private": true, "help": "The connection in Integrations it sends and receives through." },
+        { "key": "lastError", "label": "Last problem", "type": "text" },
+        { "key": "lastErrorAt", "label": "Last problem at", "type": "datetime" }
+      ]
     }
+  ],
+  "optionLists": [
+    { "id": "warmup-languages", "name": "Warm-up languages", "description": "The languages the warm-up mails can be written in.", "options": [{ "value": "english", "label": "English" }, { "value": "hinglish", "label": "Hinglish (Hindi in English letters)" }, { "value": "hindi", "label": "Hindi (Devanagari script)" }] }
   ],
   "kpis": [
     { "id": "drafts", "label": "Draft announcements", "module": "announcements", "kind": "count", "where": [{ "field": "status", "op": "eq", "value": "draft" }], "format": "number", "hint": "Announcements waiting to be sent", "featured": true },
@@ -495,6 +523,7 @@
     { "id": "email-logs", "label": "Email logs", "kind": "custom", "group": "Email" },
     { "id": "mail-preferences", "label": "Mail preferences", "kind": "custom", "module": "preference-changes", "group": "Email" },
     { "id": "mailboxes", "label": "Mail automation", "kind": "custom", "module": "mailboxes", "group": "Email" },
+    { "id": "warmup", "label": "Warm-up", "kind": "custom", "module": "warmup-mailboxes", "group": "Email" },
     { "id": "whatsapp-dashboard", "label": "WhatsApp dashboard", "kind": "custom", "group": "WhatsApp" },
     { "id": "whatsapp-accounts", "label": "WhatsApp numbers", "kind": "custom", "group": "WhatsApp" },
     { "id": "whatsapp-templates", "label": "WhatsApp templates", "kind": "custom", "group": "WhatsApp" },
@@ -510,7 +539,8 @@
     { "id": "calls", "label": "All calls", "kind": "custom", "module": "calls", "group": "Calls" },
     { "id": "call-events", "label": "Event log", "kind": "custom", "module": "call-events", "group": "Calls" },
     { "id": "call-numbers", "label": "Numbers", "kind": "module", "module": "call-numbers", "group": "Calls" },
-    { "id": "call-routes", "label": "Call routing", "kind": "module", "module": "call-routes", "group": "Calls" }
+    { "id": "call-routes", "label": "Call routing", "kind": "module", "module": "call-routes", "group": "Calls" },
+    { "id": "lists", "label": "Lists", "kind": "lists", "group": "Settings" }
   ],
   "reactions": [
     {"on":"marketing.tasks.created","when":[{"field":"kind","op":"eq","value":"email"},{"field":"status","op":"eq","value":"queued"}],"action":"create","module":"messages","set":{"recipient":"$values.toEmail","channel":"email","category":"marketing","subject":"$values.subject","body":"$values.body","status":"queued","origin":"automation"}},

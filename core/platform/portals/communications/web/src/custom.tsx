@@ -15,6 +15,7 @@ import { ProviderTemplates } from './ProviderTemplates.tsx';
 import { SendingRules } from './SendingRules.tsx';
 import { SlackWorkspace } from './SlackWorkspace.tsx';
 import { Dashboard, WhatsappDashboard } from './Traffic.tsx';
+import { Warmup } from './Warmup.tsx';
 import { WhatsappAccounts } from './WhatsappAccounts.tsx';
 import { WhatsappScenarios } from './WhatsappScenarios.tsx';
 import { WhatsappTemplates } from './WhatsappTemplates.tsx';
@@ -32,6 +33,7 @@ export const custom: CustomSections = {
   'email-logs': EmailLogs,
   'mail-preferences': MailPreferences,
   mailboxes: Mailboxes,
+  warmup: Warmup,
   'whatsapp-dashboard': WhatsappDashboard,
   'whatsapp-accounts': WhatsappAccounts,
   'whatsapp-templates': WhatsappTemplates,
