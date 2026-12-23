@@ -1814,3 +1814,342 @@ async fn tools_run_the_sellers() {
     );
     w.h.drop().await;
 }
+
+/// Staff give a seller more logins and take them back; a seller always keeps one, and a login of another seller is not
+/// given away. A login that is taken back opens the shop's pages as before.
+#[tokio::test]
+async fn staff_add_and_take_away_the_logins_of_a_seller() {
+    let w = shop().await;
+    let (_, id) = w.seller(SOFIA, "Zed Ceramics").await;
+    w.seller("tom@acme.com", "Tom Tools").await;
+    let ivy = w.join("ivy@acme.com").await;
+    let logins = format!("/vendors/{id}/logins");
+    let add = |email: &str, add: bool| Some(json!({ "email": email, "add": add }));
+    assert_eq!(
+        w.call(&w.member, Method::POST, &logins, add("ivy@acme.com", true))
+            .await
+            .0,
+        FORBIDDEN
+    );
+    let (s, v) = w.owner_does(Method::POST, &logins, add("ivy", true)).await;
+    assert_eq!((s, v["fields"]["email"].is_string()), (INVALID, true));
+    let (s, v) = w
+        .owner_does(
+            Method::POST,
+            &logins,
+            Some(json!({ "email": "ivy@acme.com" })),
+        )
+        .await;
+    assert_eq!(s, BAD, "{v}");
+    assert!(v["error"].as_str().unwrap().contains("not right"), "{v}");
+    let (s, v) = w
+        .owner_does(Method::POST, &logins, add("tom@acme.com", true))
+        .await;
+    assert_eq!(
+        (s, &v["fields"]["email"]),
+        (INVALID, &json!("This person belongs to another seller."))
+    );
+
+    let v = w
+        .owner_ok(Method::POST, &logins, add(" Ivy@Acme.com ", true))
+        .await;
+    assert_eq!(v["users"], json!([SOFIA, "ivy@acme.com"]));
+    assert_eq!(v["history"][0]["text"], json!("Added ivy@acme.com."));
+    let (s, mine) = w.call(&ivy, Method::GET, "/seller", None).await;
+    assert_eq!((s, &mine["id"]), (OK, &json!(id)), "{mine}");
+    assert_eq!(
+        w.call(&ivy, Method::GET, "/vendors", None).await.0,
+        FORBIDDEN
+    );
+
+    let v = w
+        .owner_ok(Method::POST, &logins, add("ivy@acme.com", false))
+        .await;
+    assert_eq!(v["users"], json!([SOFIA]));
+    assert_eq!(v["history"][0]["text"], json!("Removed ivy@acme.com."));
+    assert_eq!(
+        w.call(&ivy, Method::GET, "/seller", None).await.0,
+        FORBIDDEN
+    );
+    assert_eq!(w.call(&ivy, Method::GET, "/vendors", None).await.0, OK);
+    let (s, v) = w.owner_does(Method::POST, &logins, add(SOFIA, false)).await;
+    assert_eq!(
+        (s, &v["error"]),
+        (CONFLICT, &json!("A seller needs at least one login."))
+    );
+    w.h.drop().await;
+}
+
+/// What a seller picks from on the product form, the rules staff read, and the places staff send back, refuse and
+/// approve; a place nothing lies in goes, with its warehouse.
+#[tokio::test]
+async fn staff_send_places_back_and_a_seller_picks_only_their_own() {
+    let w = shop().await;
+    let (cookie, _) = w.seller(SOFIA, "Zed Ceramics").await;
+    w.made("categories", json!({ "name": "Cups" })).await;
+    w.made("brands", json!({ "name": "Zed" })).await;
+    let rules = w.owner_ok(Method::GET, "/vendors/rules", None).await;
+    assert_eq!(
+        (&rules["noticeDays"], &rules["version"]),
+        (&json!(7), &json!(1))
+    );
+    let seller = async |method: Method, path: &str, body: Option<Value>| {
+        w.call(&cookie, method, path, body).await
+    };
+    let (s, v) = seller(Method::GET, "/seller/lookups", None).await;
+    assert_eq!(
+        (
+            s,
+            &v["categories"][0]["name"],
+            &v["brands"][0]["name"],
+            &v["places"]
+        ),
+        (OK, &json!("Cups"), &json!("Zed"), &json!([])),
+        "{v}"
+    );
+
+    let place = |name: &str| json!({ "name": name, "address": { "name": "Zed", "phone": "+91 98765 43210", "line1": "5 Kiln Road", "city": "Pune", "region": "MH", "postalCode": "411001", "country": "India" } });
+    for (change, field) in [
+        (json!({ "name": " " }), "name"),
+        (json!({ "email": "yard" }), "email"),
+        (json!({ "pincodes": ["4"] }), "pincodes"),
+    ] {
+        let mut bad = place("Yard");
+        bad.as_object_mut()
+            .unwrap()
+            .extend(change.as_object().unwrap().clone());
+        let (s, v) = seller(Method::POST, "/seller/places", Some(bad)).await;
+        assert_eq!((s, v["fields"][field].is_string()), (INVALID, true), "{v}");
+    }
+    for name in ["Yard", "Shed"] {
+        assert_eq!(
+            seller(Method::POST, "/seller/places", Some(place(name)))
+                .await
+                .0,
+            OK
+        );
+    }
+    let (s, mine) = seller(Method::GET, "/seller/places", None).await;
+    assert_eq!(s, OK, "{mine}");
+    let names: Vec<&str> = mine["items"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|p| p["name"].as_str().unwrap())
+        .collect();
+    assert_eq!(names, ["Yard", "Shed"]);
+    let (yard, shed) = (
+        mine["items"][0]["id"].as_str().unwrap().to_owned(),
+        mine["items"][1]["id"].as_str().unwrap().to_owned(),
+    );
+    let review = |id: &str| format!("/seller-places/{id}/review");
+    let say =
+        |decision: &str| Some(json!({ "decision": decision, "note": "Add the gate number." }));
+    assert_eq!(
+        w.owner_does(Method::POST, &review("nobody"), say("approve"))
+            .await
+            .0,
+        NOT_FOUND
+    );
+    let back = w
+        .owner_ok(Method::POST, &review(&yard), say("changes"))
+        .await;
+    assert_eq!(back["counts"]["changes"], json!(1), "{back}");
+    w.owner_ok(Method::POST, &review(&shed), say("reject"))
+        .await;
+    let (_, mine) = seller(Method::GET, "/seller/places", None).await;
+    assert_eq!(
+        (
+            &mine["items"][0]["status"],
+            &mine["items"][0]["note"],
+            &mine["items"][1]["status"]
+        ),
+        (
+            &json!("changes"),
+            &json!("Add the gate number."),
+            &json!("rejected")
+        )
+    );
+    assert_eq!(
+        w.owner_does(Method::POST, &review(&shed), say("approve"))
+            .await
+            .0,
+        CONFLICT
+    );
+    let path = format!("/seller/places/{yard}");
+    assert_eq!(seller(Method::PUT, &path, Some(place("Yard"))).await.0, OK);
+    w.owner_ok(Method::POST, &review(&yard), say("approve"))
+        .await;
+    let houses = w.owner_ok(Method::GET, "/warehouses", None).await;
+    let house = houses["items"][0]["id"].clone();
+    let (_, v) = seller(Method::GET, "/seller/lookups", None).await;
+    assert_eq!(v["places"], json!([{ "id": house, "name": "Yard" }]));
+
+    // A product asks for a place of the seller's own, and only an approved one.
+    let mut ask = request("Mug", "ZM", 5);
+    ask["input"]["warehouse"] = json!("elsewhere");
+    let (s, v) = seller(Method::POST, "/seller/listings", Some(ask)).await;
+    assert_eq!(
+        (s, &v["fields"]["warehouse"]),
+        (INVALID, &json!("Choose one of your approved places."))
+    );
+
+    // Nothing lies in the yard: it goes, and so does its warehouse.
+    let (s, v) = seller(Method::DELETE, &path, None).await;
+    assert_eq!(s, OK, "{v}");
+    assert_eq!(v["items"].as_array().unwrap().len(), 1);
+    assert!(
+        w.owner_ok(Method::GET, "/warehouses", None).await["items"]
+            .as_array()
+            .unwrap()
+            .is_empty()
+    );
+    assert_eq!(seller(Method::DELETE, &path, None).await.0, NOT_FOUND);
+    w.h.drop().await;
+}
+
+/// A product request is sent as an object with a name and a price; staff say why they send it back or refuse it.
+#[tokio::test]
+async fn product_requests_are_checked_and_refused_with_a_reason() {
+    let w = shop().await;
+    let (cookie, _) = w.seller(SOFIA, "Zed Ceramics").await;
+    let ask = async |input: Value| {
+        w.call(
+            &cookie,
+            Method::POST,
+            "/seller/listings",
+            Some(json!({ "input": input })),
+        )
+        .await
+    };
+    let (s, v) = ask(json!("a mug")).await;
+    assert_eq!(
+        (s, &v["error"]),
+        (BAD, &json!("Send the product as an object."))
+    );
+    let (s, v) =
+        ask(json!({ "values": { "name": " " }, "variants": [{ "sku": "ZM", "price": 5 }] })).await;
+    assert_eq!(
+        (s, &v["fields"]["values.name"]),
+        (INVALID, &json!("Name the product."))
+    );
+    let (s, v) = ask(json!({ "values": { "name": "Mug" }, "variants": "many" })).await;
+    assert_eq!(s, BAD, "{v}");
+    let (s, v) = ask(request("Mug", "ZM", 5)["input"].clone()).await;
+    assert_eq!(s, OK, "{v}");
+    let path = format!("/listings/{}/review", v["id"].as_str().unwrap());
+    assert_eq!(
+        w.owner_does(
+            Method::POST,
+            "/listings/nobody/review",
+            Some(json!({ "decision": "approve" }))
+        )
+        .await
+        .0,
+        NOT_FOUND
+    );
+    let (s, v) = w
+        .owner_does(Method::POST, &path, Some(json!({ "decision": "changes" })))
+        .await;
+    assert_eq!(
+        (s, &v["fields"]["note"]),
+        (INVALID, &json!("Tell the seller why."))
+    );
+    let (s, v) = w
+        .owner_does(
+            Method::POST,
+            &path,
+            Some(json!({ "decision": "approve", "commission": 1.234 })),
+        )
+        .await;
+    assert_eq!((s, v["fields"]["commission"].is_string()), (INVALID, true));
+    let v = w
+        .owner_ok(
+            Method::POST,
+            &path,
+            Some(json!({ "decision": "reject", "note": "We do not sell mugs." })),
+        )
+        .await;
+    assert_eq!(
+        (&v["status"], &v["note"], &v["product"]),
+        (
+            &json!("rejected"),
+            &json!("We do not sell mugs."),
+            &json!("")
+        )
+    );
+    assert_eq!(
+        w.owner_does(Method::POST, &path, Some(json!({ "decision": "approve" })))
+            .await
+            .0,
+        CONFLICT
+    );
+    w.h.drop().await;
+}
+
+/// A seller sees their own removal requests; staff, and only those who decide about sellers, call one off.
+#[tokio::test]
+async fn a_seller_follows_a_removal_that_staff_call_off() {
+    let w = shop().await;
+    let (cookie, _) = w.seller(SOFIA, "Zed Ceramics").await;
+    w.seller("tom@acme.com", "Tom Tools").await;
+    let tom = sso("tom@acme.com", false);
+    // A seller the shop has not approved yet asks for nothing.
+    let ivy = w.join("ivy@acme.com").await;
+    let added = json!({ "name": "Ivy Prints", "email": "ivy@acme.com" });
+    w.owner_ok(Method::POST, "/vendors", Some(added)).await;
+    let place = json!({ "name": "Yard", "address": { "name": "Ivy", "phone": "+91 98765 43210", "line1": "1 Road", "city": "Pune", "region": "MH", "postalCode": "411001", "country": "India" } });
+    for (path, body) in [
+        ("/seller/places", place),
+        ("/seller/removals", json!({ "reason": "Changed my mind." })),
+    ] {
+        let (s, v) = w.call(&ivy, Method::POST, path, Some(body)).await;
+        assert_eq!(s, CONFLICT, "{path}: {v}");
+    }
+    let (s, r) = w
+        .call(
+            &cookie,
+            Method::POST,
+            "/seller/removals",
+            Some(json!({ "reason": "We close the shop." })),
+        )
+        .await;
+    assert_eq!(s, OK, "{r}");
+    let (s, mine) = w.call(&cookie, Method::GET, "/seller/removals", None).await;
+    assert_eq!(
+        (s, &mine["total"], &mine["items"][0]["reason"]),
+        (OK, &json!(1), &json!("We close the shop.")),
+        "{mine}"
+    );
+    let (_, his) = w.call(&tom, Method::GET, "/seller/removals", None).await;
+    assert_eq!(his["total"], json!(0));
+    let (s, v) = w
+        .owner_does(Method::POST, "/removals/nobody/cancel", None)
+        .await;
+    assert_eq!(
+        (s, &v["error"]),
+        (
+            CONFLICT,
+            &json!("Only a removal that has not happened can be cancelled.")
+        )
+    );
+    let cancel = format!("/removals/{}/cancel", r["id"].as_str().unwrap());
+    assert_eq!(
+        w.call(&w.member, Method::POST, &cancel, None).await.0,
+        FORBIDDEN
+    );
+    let v = w.owner_ok(Method::POST, &cancel, None).await;
+    assert_eq!(v["status"], json!("cancelled"));
+    assert_eq!(
+        w.call(
+            &cookie,
+            Method::GET,
+            "/seller/removals?status=cancelled",
+            None
+        )
+        .await
+        .1["total"],
+        json!(1)
+    );
+    w.h.drop().await;
+}
