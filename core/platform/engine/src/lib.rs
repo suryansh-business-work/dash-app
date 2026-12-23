@@ -25,6 +25,7 @@ pub mod files;
 pub mod geo;
 pub mod http;
 pub mod i18n;
+pub mod internal;
 #[cfg(test)]
 mod it;
 pub mod jobs;
@@ -64,6 +65,7 @@ mod tours;
 pub mod values;
 pub mod vault;
 pub mod views;
+pub mod workers;
 pub mod writes;
 
 use auth::Auth;

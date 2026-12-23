@@ -159,7 +159,7 @@ pub async fn ensure_indexes(db: &Database) -> Result<(), mongodb::error::Error> 
     Ok(())
 }
 
-async fn declare(channel: &Channel, queue: &str, keys: &[String]) -> lapin::Result<()> {
+pub(crate) async fn declare(channel: &Channel, queue: &str, keys: &[String]) -> lapin::Result<()> {
     let durable = ExchangeDeclareOptions {
         durable: true,
         ..Default::default()
@@ -228,7 +228,7 @@ fn properties(id: &str) -> BasicProperties {
         .with_message_id(id.into())
 }
 
-async fn publish(
+pub(crate) async fn publish(
     channel: &Channel,
     routing_key: &str,
     id: &str,

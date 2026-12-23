@@ -1233,6 +1233,13 @@ Production ([core/dashapp/deploy](../dashapp/deploy/)) runs one `portal-<id>` co
 - requests one certificate, `platform.dashapp.cloud`, for all portal hosts once every one of them resolves to the
   server (and expands it when a portal is added), and only then enables `nginx/platform.conf`.
 
+Workers (`workers/<id>`, crate `worker-<id>`) are services of the platform with no web page and no host, such as the reel renderer. Each has
+its own `Dockerfile` (and `Dockerfile.ci` for a binary CI already built); `docker buildx bake workers` builds them and CI pushes
+`suryanshbusiness/dashapp-worker-<id>:<commit>`. Compose runs `worker-<id>` on the `platform` network without a port; `deploy.sh` writes
+`platform/<id>.env`, makes its RabbitMQ user (it may publish only `<id>.*`) and gives its `INTERNAL_TOKEN` to the portals it calls. A worker hears
+events with `portal_engine::workers::serve` and calls a portal's internal routes (`/api/internal/...`, or the routes that accept
+`portal_engine::internal::or_signed_in`) as the person it works for; Nginx answers 404 to `/api/internal/` from outside.
+
 So a new portal host goes live in two steps: add its DNS A record, then run the deploy workflow on `main`.
 Adding a portal: add it to `catalog/apps.json`, `portals/<id>/` (`npm run gen:web`, `node scripts/gen-servers.mjs`),
 the bake matrix, and `core/dashapp/deploy/tests/regression.sh` tells you every deploy file still to update.
