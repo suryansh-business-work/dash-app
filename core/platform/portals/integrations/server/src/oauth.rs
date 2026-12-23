@@ -42,6 +42,7 @@ pub fn authorize_url(
     let o = spec(conn)?;
     let mut scopes = o.scopes.clone();
     scopes.extend(crate::mailbox::scope(conn).map(str::to_owned));
+    scopes.extend(crate::warmup::scope(conn).map(str::to_owned));
     scopes.extend(crate::social::scopes(conn).iter().map(|s| (*s).to_owned()));
     scopes.extend(crate::drive::scope(conn).map(str::to_owned));
     let mut url = url::Url::parse(&with_tenant(&o.authorize, conn)).map_err(|e| e.to_string())?;
@@ -76,6 +77,8 @@ pub struct Start<'a> {
     pub redirect: &'a str,
     /// The portal it began in, when that is another one.
     pub from: &'a str,
+    /// The person agreed to email warm-up (the permission to change mail), which is kept once they consent.
+    pub warmup: bool,
 }
 
 /// Remembers the sign-in of a connection (only the hash of its state, and its verifier sealed) and gives the address
@@ -90,6 +93,9 @@ pub async fn begin(
     let verifier = spec(conn)?.pkce.then(|| vault::token(48));
     let url = authorize_url(conn, start.redirect, &state, verifier.as_deref())?;
     let mut pending = doc! { "state": hex::encode(Sha256::digest(state.as_bytes())), "by": start.by, "from": start.from, "at": store::now() };
+    if start.warmup {
+        pending.insert("warmup", true);
+    }
     if let Some(v) = verifier {
         let mut m = Map::new();
         m.insert("verifier".into(), json!(v));
@@ -159,6 +165,12 @@ fn keep_tokens(conn: &mut Conn, tok: &Value) -> Result<(), String> {
         None => conn.secrets.remove("expires_at"),
     };
     conn.secrets.insert("token_at".into(), json!(now_secs()));
+    // What Google says it granted: warm-up needs to know whether the permission to change mail is among it.
+    if conn.provider.id == "gmail"
+        && let Some(granted) = tok.get("scope").and_then(Value::as_str)
+    {
+        conn.account.insert("scope".into(), json!(granted));
+    }
     if let Some(uid) = tok.get("user_id") {
         let uid = match uid {
             Value::String(s) => s.clone(),

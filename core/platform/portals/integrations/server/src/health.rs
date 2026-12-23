@@ -441,6 +441,14 @@ pub async fn attention(ext: &Integrations, records: &Records, org: &str) -> ApiR
                 action,
             );
         }
+        if crate::warmup::state(conn) == Some("reauthorize") {
+            add(
+                2,
+                "warmup",
+                "Email warm-up is on, but Google has not given the permission to change mail yet: authorize it again and agree to it.".into(),
+                "authorize",
+            );
+        }
         let failed = d
             .get_document("templates")
             .ok()

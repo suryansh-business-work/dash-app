@@ -32,7 +32,8 @@ export type RowAction =
   | 'models'
   | 'rates'
   | 'mail'
-  | 'social';
+  | 'social'
+  | 'revoke';
 
 /** The menu's extra lines, each for providers that can do it. */
 const EXTRAS: { action: RowAction; label: string; needs: Ability[] }[] = [
@@ -100,6 +101,8 @@ export function ConnectionRow({ c, provider, canManage, busy, act }: Readonly<{ 
   const status = STATUS[c.status] ?? STATUS.error;
   const account = accountLabel(c);
   const needsAuth = provider.auth === 'oauth' && c.status !== 'connected';
+  // Warm-up is switched on, but Google has not given the permission to change mail yet.
+  const reauth = !needsAuth && !!c.warmup?.on && !c.warmup.granted;
   const primary = c.status === 'connected' ? primaryAction(provider) : null;
   const detail = c.statusMessage ?? c.lastTest?.message ?? null;
   const pick = (action: RowAction) => () => act(action);
@@ -127,6 +130,12 @@ export function ConnectionRow({ c, provider, canManage, busy, act }: Readonly<{ 
           {c.balance?.low && <Chip size="small" label="Low credit" color="warning" />}
           {c.status !== 'connected' && <Chip size="small" label={status.label} color={status.color} variant="outlined" />}
           {!c.active && <Chip size="small" label="Off" variant="outlined" />}
+          {reauth && (
+            <Tooltip describeChild title="Email warm-up is on, but Google has not given the permission to change mail. Press Authorize and agree to it.">
+              <Chip size="small" label="Warm-up: authorize again" color="warning" variant="outlined" />
+            </Tooltip>
+          )}
+          {c.warmup?.on && c.warmup.granted && <Chip size="small" label="Warm-up ready" color="success" variant="outlined" />}
         </Stack>
         <Typography variant="body2" color="text.secondary" noWrap title={detail ?? undefined}>
           {provider.name}
@@ -155,7 +164,7 @@ export function ConnectionRow({ c, provider, canManage, busy, act }: Readonly<{ 
               Make default
             </Button>
           )}
-          {needsAuth ? (
+          {needsAuth || reauth ? (
             <Button size="small" variant="contained" onClick={pick('authorize')} disabled={busy}>
               Authorize
             </Button>
@@ -183,6 +192,7 @@ export function ConnectionRow({ c, provider, canManage, busy, act }: Readonly<{ 
               </MenuItem>
             ))}
             {provider.auth === 'oauth' && !needsAuth && <MenuItem onClick={pick('authorize')}>Authorize again</MenuItem>}
+            {c.warmup?.granted && <MenuItem onClick={pick('revoke')}>Revoke Google access</MenuItem>}
             <MenuItem onClick={pick('diagnostics')}>Diagnostics</MenuItem>
             <MenuItem onClick={pick('log')}>Test log</MenuItem>
             <MenuItem onClick={pick('calls')}>Provider calls</MenuItem>

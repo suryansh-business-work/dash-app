@@ -28,6 +28,11 @@ const FLOWS = [
     how: 'Switch on Read incoming email on a Gmail or Microsoft 365 connection and authorize it again. Portals then hear of each new mail in its inbox.',
   },
   {
+    portal: 'Communications',
+    what: 'Email warm-up',
+    how: 'Switch on Email warm-up on a Gmail connection and authorize it again: Google asks for one more permission, to change mail. Email senders (SMTP and the sending services) join without it. Communications then sends, finds, moves and answers warm-up mail through them; Revoke Google access in the menu takes the permission back.',
+  },
+  {
     portal: 'Finance',
     what: 'Payments',
     how: 'A payment gateway posts each payment, refund and settlement, and Finance takes them in. Refunds, payouts and bank account checks go out only when Finance asks for them.',

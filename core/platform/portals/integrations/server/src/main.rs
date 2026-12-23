@@ -154,6 +154,9 @@ mod voice;
 mod voice_agent;
 #[cfg(test)]
 mod voice_agent_tests;
+mod warmup;
+#[cfg(test)]
+mod warmup_tests;
 mod webhooks;
 mod whatsapp;
 mod whatsapp_work;
@@ -341,6 +344,7 @@ impl Extension for Integrations {
             .merge(reconcile::routes(self.clone()))
             .merge(shipping::routes(self.clone()))
             .merge(mailbox::routes(self.clone()))
+            .merge(warmup::routes(self.clone()))
             .merge(social_sync::routes(self.clone()))
             .merge(portals_map::routes())
             .merge(access::routes(self.clone()))

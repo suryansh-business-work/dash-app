@@ -856,6 +856,7 @@ async fn authorize(
         by: &user.email,
         redirect: &redirect_uri(&state),
         from: "",
+        warmup: false,
     };
     let url = oauth::begin(&ext.vault, &state.records.db, &conn, &start)
         .await

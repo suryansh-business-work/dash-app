@@ -994,13 +994,27 @@
           ],
           "default": "no",
           "help": "New mail in the inbox is told to the portals that answer it. Press Authorize again after switching it on."
+        },
+        {
+          "key": "warmup",
+          "label": "Email warm-up",
+          "secret": false,
+          "required": false,
+          "type": "select",
+          "options": [
+            "no",
+            "yes"
+          ],
+          "default": "no",
+          "help": "Lets Communications send, find, move and answer warm-up mail in this mailbox. Google asks for one more permission, to change mail: press Authorize again after switching it on."
         }
       ],
       "setup": [
         "Create a Web application OAuth client and add the redirect URI below.",
         "Enable the Gmail API.",
         "gmail.send is a sensitive scope: while the consent screen is in Testing, refresh tokens expire after 7 days; publish and verify it for production.",
-        "To read incoming email, add the scope gmail.readonly to the consent screen. It is a restricted scope: Google checks apps that people outside your Workspace use."
+        "To read incoming email, add the scope gmail.readonly to the consent screen. It is a restricted scope: Google checks apps that people outside your Workspace use.",
+        "For email warm-up, add the scope gmail.modify to the consent screen. It is restricted too, and it covers reading and sending."
       ]
     },
     {

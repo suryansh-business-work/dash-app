@@ -87,6 +87,8 @@ export type Connection = {
   /** How its inbox was last read; nothing while reading is off. */
   mail?: { at: number | null; told: number | null; error: string | null } | null;
   social?: { at: number | null; told: number | null; error: string | null } | null;
+  /** Gmail only: whether email warm-up is switched on, and whether Google has given the permission to change mail. */
+  warmup?: { on: boolean; granted: boolean } | null;
   isDefault: boolean;
   /** Switched off, nothing sends through it, even as the default. */
   active: boolean;
