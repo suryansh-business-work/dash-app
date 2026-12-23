@@ -463,6 +463,41 @@ pub async fn serve(
     Ok(res)
 }
 
+/// The video sent for the version of a learning in `language` (`versions.rs`).
+pub async fn serve_version(
+    records: &Records,
+    org: &str,
+    values: &serde_json::Map<String, Value>,
+    language: &str,
+    range: Option<&str>,
+    private: bool,
+) -> ApiResult<Response> {
+    let none = || ApiError::not_found("There is no video in this language.");
+    let key = crate::versions::file_of(values, language).ok_or_else(none)?;
+    let meta = meta(records, org, &key).await?.ok_or_else(none)?;
+    serve(records, &meta, range, private).await
+}
+
+/// The video of one of the other languages, for members.
+async fn play_version(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Path((org, id, language)): Path<(String, String, String)>,
+) -> ApiResult<Response> {
+    person(&state, &headers, &org).await?;
+    let learning = crate::routes::live(&state.records, &org, "learnings", &id).await?;
+    let range = headers.get(header::RANGE).and_then(|v| v.to_str().ok());
+    serve_version(
+        &state.records,
+        &org,
+        &learning.values,
+        &language,
+        range,
+        true,
+    )
+    .await
+}
+
 /// The stored video of a learning, for people who may see the learning's page (a member of the organization).
 async fn play(
     State(state): State<AppState>,
@@ -486,6 +521,7 @@ pub fn router() -> Router<AppState> {
         .route(&at("/video/{key}/done"), post(done))
         .route(&at("/video/{key}/{n}"), post(part))
         .route(&at("/{id}/video"), get(play))
+        .route(&at("/{id}/video/{language}"), get(play_version))
 }
 
 #[cfg(test)]

@@ -3,6 +3,7 @@ import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
 import { agent, API, definition, lastQuery, M, page, rows, stubEvents, T } from './fixtures.ts';
+import { versionsOf } from './api.ts';
 import { Learnings } from './Learnings.tsx';
 
 const topic = record({ label: 'Basics', key: 'basics', active: true }, { id: 'tp1' });
@@ -71,7 +72,7 @@ describe('Learnings', () => {
     await userEvent.click(within(dialog).getByRole('button', { name: 'Add learning' }));
     expect(await within(dialog).findByText('Video format not allowed (allowed: mp4)')).toBeInTheDocument();
     expect(api.to(`POST ${API}/learnings`)[0]?.body).toEqual({
-      title: 'Getting started', description: '', topic: 'tp1', language: 'en', videoUrl: 'https://cdn.example.com/start.avi', videoFile: '', durationSec: 120, status: 'draft', sortOrder: 0, thumbnail: null,
+      title: 'Getting started', description: '', topic: 'tp1', language: 'en', videoUrl: 'https://cdn.example.com/start.avi', videoFile: '', durationSec: 120, status: 'draft', sortOrder: 0, thumbnail: null, audioVersions: [],
     });
   }, 20000);
 
@@ -102,7 +103,8 @@ describe('Learnings', () => {
     await userEvent.click(await screen.findByText('Loose clip'));
     const preview = within(await screen.findByRole('dialog', { name: 'Loose clip' }));
     expect(preview.getByText('0 seconds')).toBeInTheDocument();
-    expect(preview.getAllByText('—')).toHaveLength(2); // topic and status
+    expect(preview.getAllByText('—')).toHaveLength(3); // topic, status and other languages
+    expect(preview.getByText('fr')).toBeInTheDocument();
     const dialog = await edit();
     expect(within(dialog).getByLabelText('Length (seconds)')).toHaveValue(null);
     expect(within(dialog).getByRole('button', { name: 'Upload' })).toBeInTheDocument();
@@ -221,4 +223,79 @@ describe('One learning', () => {
     expect(await screen.findByText('Getting started')).toBeInTheDocument();
     vi.unstubAllGlobals();
   });
+});
+
+describe('Other languages', () => {
+  const at = `${API}/learnings/video`;
+  const heard = { ...learning, values: { ...learning.values, audioVersions: JSON.stringify([
+    { language: 'hi', url: 'https://cdn.example.com/hi.mp3', file: null, mime: null, durationSec: 121, kind: 'audio' },
+    { language: 'other', url: '', file: 'k2', mime: 'video/mp4', durationSec: 120, kind: 'video' },
+  ]) } };
+  const routes = {
+    [`GET ${M('learning-topics')}`]: page([topic]), [T('learnings')]: rows([heard]), [ONE('l1')]: heard, [`GET ${API}/learnings/l1/subtitles`]: { items: [], canListen: false },
+    [`PUT ${API}/learnings/l1`]: { learning: heard }, [`POST ${API}/learnings`]: { learning: heard },
+    [`POST ${at}`]: { upload: 'u1', partBytes: 8 }, [`POST ${at}/u1/0`]: {},
+    [`POST ${at}/u1/done`]: { video: { id: 'u1', name: 'hindi.mp4', mime: 'video/mp4', size: 8 }, durationSec: 119, width: null, height: null, vertical: null },
+  };
+
+  it('reads only a list of them', () => {
+    expect(versionsOf('not json')).toEqual([]);
+    expect(versionsOf('{}')).toEqual([]);
+    expect(versionsOf(null)).toEqual([]);
+  });
+
+  it('lists them and switches the player between them', async () => {
+    mockApi(routes);
+    render('/o/acme?learning=l1');
+    const dialog = within(await screen.findByRole('dialog', { name: 'Getting started' }));
+    expect(dialog.getByText('Hindi (sound), Other (video)')).toBeInTheDocument();
+    const video = dialog.getByLabelText('Video: Getting started');
+    await userEvent.click(dialog.getByRole('button', { name: 'Other' }));
+    expect(video).toHaveAttribute('src', `${API}/learnings/l1/video/other`);
+    await userEvent.click(dialog.getByRole('button', { name: 'Hindi' }));
+    expect(video).toHaveAttribute('src', 'https://cdn.example.com/start.mp4');
+    expect(dialog.getByLabelText('Sound: Hindi')).toHaveAttribute('src', 'https://cdn.example.com/hi.mp3');
+  });
+
+  it('are changed in the form, with a link or a sent video', async () => {
+    const api = mockApi(routes);
+    render('/o/acme?learning=l1');
+    const dialog = within(await edit());
+    const rows = () => dialog.getByRole('group', { name: 'Other languages' });
+    expect(within(rows()).getByText(/Video from your device: 120 seconds/)).toBeInTheDocument();
+    expect(within(rows()).getByDisplayValue('https://cdn.example.com/hi.mp3')).toBeInTheDocument();
+    await userEvent.click(dialog.getByRole('button', { name: 'Add a language' }));
+    await userEvent.click(dialog.getByRole('button', { name: 'Save' }));
+    expect(await dialog.findByText('Pick a language')).toBeInTheDocument();
+    expect(dialog.getByText('Add the link or send a video')).toBeInTheDocument();
+    await userEvent.upload(dialog.getByLabelText('Video file for language 3'), new File(['abcdefgh'], 'hindi.mp4', { type: 'video/mp4' }));
+    expect(await dialog.findByText(/hindi\.mp4: 119 seconds/)).toBeInTheDocument();
+    // Only the languages other than the video's own are offered.
+    const pickers = dialog.getAllByLabelText('Spoken in');
+    await userEvent.click(pickers[2]!);
+    expect(screen.queryByRole('option', { name: 'English' })).not.toBeInTheDocument();
+    await userEvent.click(screen.getByRole('option', { name: 'Hindi' }));
+    await userEvent.click(dialog.getByRole('button', { name: 'Save' }));
+    await vi.waitFor(() => expect(api.to(`PUT ${API}/learnings/l1`)).toHaveLength(1));
+    expect(api.to(`PUT ${API}/learnings/l1`)[0]?.body).toMatchObject({ audioVersions: [
+      { language: 'hi', url: 'https://cdn.example.com/hi.mp3', file: '', durationSec: 121 },
+      { language: 'other', url: '', file: 'k2', durationSec: 120 },
+      { language: 'hi', url: '', file: 'u1', durationSec: 119 },
+    ] });
+  }, 30000);
+
+  it('may not be the video\'s own language, and shows what the server refuses', async () => {
+    const api = mockApi({ ...routes, [`PUT ${API}/learnings/l1`]: { status: 422, body: { error: 'Check the highlighted fields.', fields: { 'audioVersions.0.url': 'Format not allowed (allowed: mp4)' } } } });
+    render('/o/acme?learning=l1');
+    const dialog = within(await edit());
+    await userEvent.click(dialog.getByLabelText('Language'));
+    await userEvent.click(screen.getByRole('option', { name: 'Hindi' }));
+    await userEvent.click(dialog.getByRole('button', { name: 'Save' }));
+    expect(await dialog.findByText('Pick a language other than the video\'s')).toBeInTheDocument();
+    expect(api.to(`PUT ${API}/learnings/l1`)).toHaveLength(0);
+    await userEvent.click(dialog.getByLabelText('Language'));
+    await userEvent.click(screen.getByRole('option', { name: 'English' }));
+    await userEvent.click(dialog.getByRole('button', { name: 'Save' }));
+    expect(await dialog.findByText('Format not allowed (allowed: mp4)')).toBeInTheDocument();
+  }, 30000);
 });

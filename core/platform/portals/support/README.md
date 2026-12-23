@@ -12,8 +12,8 @@ page, once it is turned on in Settings; with live chat, My tickets and urgent he
   customer history, `rating.rs`, `my_tickets.rs` and `help.rs` the public pages, `visitor_chat.rs` the customer's side of
   live chat, `sos.rs` urgent alerts, `payments.rs` the payment a ticket is about, `mail_rules.rs` word rules and incoming
   addresses, `mail_in.rs` what an arriving email does, `dashboard.rs` the dashboard, `rich.rs` the formatted text of replies, `uploads.rs` the files of
-  people who do not sign in, `subtitles.rs` the subtitles of learnings, `inbox.rs` the inboxes connected in Integrations, `alerts.rs` alert rules, `approvals.rs` what needs a yes from Admin, `playbook.rs` answers from the playbook, `ask.rs` the AI prompts, `mcp.rs` the MCP tools. End-to-end tests are in
-  `src/tests.rs`, `src/more_tests.rs`, `src/new_tests.rs`, `src/file_tests.rs`, `src/dashboard_tests.rs`, `src/inbox_tests.rs`, `src/answer_tests.rs` and `src/subtitles_tests.rs`.
+  people who do not sign in, `subtitles.rs` the subtitles of learnings, `versions.rs` a learning in other languages, `inbox.rs` the inboxes connected in Integrations, `alerts.rs` alert rules, `approvals.rs` what needs a yes from Admin, `playbook.rs` answers from the playbook, `ask.rs` the AI prompts, `mcp.rs` the MCP tools. End-to-end tests are in
+  `src/tests.rs`, `src/more_tests.rs`, `src/new_tests.rs`, `src/file_tests.rs`, `src/dashboard_tests.rs`, `src/inbox_tests.rs`, `src/answer_tests.rs`, `src/subtitles_tests.rs` and `src/versions_tests.rs`.
 - `web/`: the generated app plus pages of its own (`src/custom.tsx`), each with a vitest test next to it;
   `public/chat.js` is the chat button for other websites.
 
@@ -68,6 +68,7 @@ page, once it is turned on in Settings; with live chat, My tickets and urgent he
 | `POST problems` | Report a problem with the Settings categories and minimum length. |
 | `POST learnings`, `PUT learnings/:id`, `POST learnings/:id/activity`, `GET insights?from&to&learning` | Learnings checked against the Settings rules; activity counted; insights over at most 366 days. |
 | `POST learnings/video`, `POST learnings/video/:key/:n`, `POST learnings/video/:key/done`, `GET learnings/:id/video` | Sends a video from a device in 200 KB pieces (a request holds 256 KB). `done` reads the file itself (MP4/MOV `moov`, WebM EBML) for its length, size and whether it is vertical, and checks them against the Settings rules (formats, size, length, orientation). The learning takes the kept video with `videoFile`; `GET` streams it with byte ranges. Unused uploads expire after a day. |
+| `audioVersions` of `POST/PUT learnings`, `GET learnings/:id/video/:language` | The same recording in up to 5 other languages: each a language of the list other than the video's own (once), an https link to a video or a sound file (mp3, m4a, aac, ogg, wav), or a video sent like the main one (`file`), at most 2 seconds longer or shorter than the video. Kept as a JSON list with its kind (video or sound); a sent video streams with byte ranges and goes when its language does. |
 | `POST learnings/:id/status`, `DELETE learnings/:id` | Publishes a learning or takes it back to draft, with the same checks; deletes it. |
 | `GET learnings/:id/subtitles`, `PUT/DELETE .../:language` | The tracks of a learning; saves one from a WebVTT or SubRip file (200 KB) or from typed lines, or deletes it. `GET .../:language/file` is the track as WebVTT for the player. |
 | `POST learnings/:id/subtitles/:language/translate`, `.../listen` | AI translates a track line by line; a speech service of Integrations writes the first one. Both stay unchecked until a person saves them, and neither writes over a checked track. |
@@ -110,6 +111,9 @@ saved) under `/api/public/o/:org/support/learnings`: `GET` the list and the vide
 `POST :id/rate` (helpful or not), `POST :id/play`, `POST :id/share`, and `GET/POST :id/comments` with `DELETE :id/comments/:line`. A visitor is a
 random key the browser keeps; only its hash is stored. Comments, saving, sharing and rating follow the learning rules in Settings, and a
 shared link (`?learning=<id>&ref=share`) puts that video first and counts one link open per visitor and day (`linkClicks` in insights).
+Each item carries `languageLabel` and `audioVersions` (`language`, `label`, `url`, `kind`; a sent one plays from `:id/video/:language`). The player
+switches language at the playhead: a video takes the player's place where it was; a sound track plays over the silenced video, in step
+with its play, pause and seek. The Learnings page offers the same switch in its player and the rows of other languages in its form.
 MCP cannot send video bytes, so a video is added on the Learnings page; `support_publish_learning` and `support_delete_learning` work on it.
 
 ### The chat button
@@ -141,6 +145,7 @@ also need a person's yes.
 | `support_set_mail_words`, `support_list_inboxes`, `support_read_inbox`*, `support_alert_results`, `support_slack_channels`, `support_test_alert`* | Word rules of a mailbox and the connected inbox it reads (owners and admins), alert rules. |
 | `support_ask_playbook` | An answer from the playbook, with the entries it is from. |
 | `support_publish_learning`, `support_delete_learning`* | Learnings. |
+| `support_learning_languages`, `support_set_learning_languages` | The other languages a learning is heard in, as links. |
 | `support_list_subtitles`, `support_save_subtitles`, `support_translate_subtitles`, `support_write_subtitles_from_speech`, `support_delete_subtitles`* | The subtitles of a learning. |
 | `support_publish_question`, `support_ignore_question`, `support_report_problem` | Questions and problem reports. |
 

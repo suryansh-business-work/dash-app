@@ -227,6 +227,7 @@
         { "key": "videoBytes", "label": "Video size (bytes)", "type": "number" },
         { "key": "thumbnail", "label": "Thumbnail", "type": "file", "accept": ["image/*"], "maxSizeMb": 5 },
         { "key": "durationSec", "label": "Length (seconds)", "type": "number" },
+        { "key": "audioVersions", "label": "Other languages", "type": "longtext", "help": "The same recording in other languages, as JSON: language, link or sent video, length." },
         { "key": "status", "label": "Status", "type": "select", "required": true, "defaultValue": "draft", "list": true, "filter": true, "options": [{ "value": "draft", "label": "Draft" }, { "value": "published", "label": "Published" }] },
         { "key": "sortOrder", "label": "Order", "type": "number", "defaultValue": 0 },
         { "key": "views", "label": "Views", "type": "number", "list": true },

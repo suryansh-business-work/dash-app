@@ -1027,6 +1027,8 @@ pub struct LearningInput {
     pub duration_sec: Option<f64>,
     pub status: Option<String>,
     pub sort_order: Option<f64>,
+    /// The same recording in other languages (`versions.rs`).
+    pub audio_versions: Vec<crate::versions::AudioVersion>,
 }
 
 /// The file extension of a link's path, lower-cased; empty when it has none.

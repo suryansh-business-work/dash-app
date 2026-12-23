@@ -10,7 +10,7 @@
 use crate::help::{self, VISITOR};
 use crate::routes::{self, bump, create, field_error, live, remove};
 use crate::rules::{self, Settings, now_ms, number, text};
-use crate::{subtitles, video};
+use crate::{subtitles, versions, video};
 use axum::extract::{Path, Query, State};
 use axum::http::{HeaderMap, HeaderValue, StatusCode, header};
 use axum::response::{IntoResponse, Response};
@@ -144,6 +144,7 @@ fn item(
     topic: &str,
     tracks: &[String],
     seen: &HashMap<(String, String), Document>,
+    labels: &HashMap<String, String>,
 ) -> Value {
     let v = &l.values;
     let did = |kind: &str| seen.get(&(l.id.clone(), kind.to_owned()));
@@ -156,6 +157,8 @@ fn item(
         "videoUrl": if uploaded { json!(format!("{at}/video")) } else { json!(text(v, "videoUrl")) },
         "thumbnail": thumbnail_of(l).map(|_| format!("{at}/thumbnail")),
         "vertical": w.zip(h).map(|(w, h)| h > w), "subtitles": tracks,
+        "languageLabel": text(v, "language").map(|l| labels.get(&l).cloned().unwrap_or(l)),
+        "audioVersions": versions::public(v, &at, labels),
         "views": count(v, "views"), "likes": count(v, "likes"), "comments": count(v, "comments"),
         "helpful": count(v, "helpful"), "notHelpful": count(v, "notHelpful"),
         "liked": did("like").is_some(), "saved": did("save").is_some(),
@@ -262,6 +265,10 @@ async fn list(
         Some(w) => done_by(records, &org, w, &ids).await?,
         None => HashMap::new(),
     };
+    let labels: HashMap<String, String> = records
+        .choices(&org, "learnings", "language")
+        .into_iter()
+        .collect();
     let mut tracks: HashMap<String, Vec<String>> = HashMap::new();
     for t in records.all(&org, "learning-subtitles", &Map::new()).await? {
         let (of, language) = (text(&t.values, "learning"), text(&t.values, "language"));
@@ -278,6 +285,7 @@ async fn list(
                 &label(&text(&l.values, "topic").unwrap_or_default()),
                 tracks.get(&l.id).map_or(&[][..], Vec::as_slice),
                 &seen,
+                &labels,
             )
         })
         .collect();
@@ -696,6 +704,17 @@ async fn video_file(
     video::serve(&state.records, &meta, range, false).await
 }
 
+/// The video sent for one of the other languages of a learning.
+async fn version_file(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Path((org, id, language)): Path<(String, String, String)>,
+) -> ApiResult<Response> {
+    let l = media_start(&state, &headers, &org, &id).await?;
+    let range = headers.get(header::RANGE).and_then(|v| v.to_str().ok());
+    video::serve_version(&state.records, &org, &l.values, &language, range, false).await
+}
+
 async fn thumbnail(
     State(state): State<AppState>,
     headers: HeaderMap,
@@ -755,6 +774,7 @@ pub fn public_router() -> Router<AppState> {
     Router::new()
         .route(&at(""), get(list))
         .route(&at("/{id}/video"), get(video_file))
+        .route(&at("/{id}/video/{language}"), get(version_file))
         .route(&at("/{id}/thumbnail"), get(thumbnail))
         .route(&at("/{id}/subtitles/{language}"), get(subtitle_file))
         .route(&at("/{id}/comments"), get(comments).post(comment))

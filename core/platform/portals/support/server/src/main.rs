@@ -49,6 +49,9 @@ mod table;
 mod tests;
 mod transcripts;
 mod uploads;
+mod versions;
+#[cfg(test)]
+mod versions_tests;
 mod video;
 #[cfg(test)]
 mod video_tests;

@@ -14,11 +14,14 @@ import Stack from '@mui/material/Stack';
 import TextField from '@mui/material/TextField';
 import Typography from '@mui/material/Typography';
 import { useRef, useState } from 'react';
+import { type Heard, useHeard } from './Heard.tsx';
 import { commentSchema } from './schemas.ts';
 
 export type Item = {
   id: string; title: string; description: string | null; topic: string | null; topicLabel: string; language: string; durationSec: number;
   videoUrl: string | null; thumbnail: string | null; vertical: boolean | null; subtitles: string[];
+  /** The name of the language the video is in, and the other languages it is heard in. */
+  languageLabel: string; audioVersions: Heard[];
   views: number; likes: number; comments: number; helpful: number; notHelpful: number; liked: boolean; saved: boolean; rating: boolean | null;
 };
 type Rules = { comments: boolean; share: boolean; save: boolean; rating: boolean };
@@ -104,6 +107,7 @@ function VideoCard({ base, item: start, rules }: Readonly<{ base: string; item: 
   const [talk, setTalk] = useState(false);
   const [note, setNote] = useState<string | null>(null);
   const played = useRef(false);
+  const heard = useHeard(start.videoUrl ?? '', start.languageLabel, start.audioVersions);
   const at = `${base}/learnings/${encodeURIComponent(item.id)}`;
   const visitor = visitorKey();
   const post = async <T,>(path: string, body: object = {}): Promise<T | null> => {
@@ -145,13 +149,18 @@ function VideoCard({ base, item: start, rules }: Readonly<{ base: string; item: 
           </Box>
           {item.videoUrl && (
             <Box
-              component="video" controls playsInline preload="none" src={item.videoUrl} poster={item.thumbnail ?? undefined} aria-label={`Video: ${item.title}`}
-              onPlay={() => play(false)} onEnded={() => play(true)}
+              component="video" controls playsInline preload="none" {...heard.videoProps} poster={item.thumbnail ?? undefined} aria-label={`Video: ${item.title}`}
+              onPlay={() => {
+                play(false);
+                heard.videoProps.onPlay();
+              }}
+              onEnded={() => play(true)}
               sx={{ width: '100%', maxHeight: item.vertical ? 520 : 360, bgcolor: 'common.black', borderRadius: 1 }}
             >
               {item.subtitles.map((l) => <track key={l} kind="subtitles" srcLang={l} label={l} src={`${at}/subtitles/${encodeURIComponent(l)}`} />)}
             </Box>
           )}
+          {item.videoUrl && heard.switcher}
           {item.description && <Typography variant="body2" sx={{ whiteSpace: 'pre-wrap' }}>{item.description}</Typography>}
           <Stack direction="row" sx={{ flexWrap: 'wrap', gap: 1 }}>
             <Button size="small" variant={item.liked ? 'contained' : 'outlined'} color="inherit" aria-pressed={item.liked} onClick={() => void press('like')} sx={TAP}>Like · {item.likes}</Button>

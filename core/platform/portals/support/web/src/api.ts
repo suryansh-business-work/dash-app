@@ -200,7 +200,21 @@ export type LearningInput = {
   durationSec: number;
   status: string;
   sortOrder: number;
+  /** The same recording in other languages: a link to a video or sound file, or a sent video (`file`). */
+  audioVersions?: AudioVersion[];
 };
+export type AudioVersion = { language: string; url: string; file?: string; durationSec?: number | null };
+/** One other language as the learning keeps it; `kind` says whether it is a video or only a sound track. */
+export type KeptVersion = { language: string; url: string; file: string | null; durationSec: number; kind: 'video' | 'audio' };
+/** The other languages a learning keeps (a JSON list in its values). */
+export function versionsOf(value: unknown): KeptVersion[] {
+  try {
+    const list: unknown = JSON.parse(typeof value === 'string' ? value : '[]');
+    return Array.isArray(list) ? (list as KeptVersion[]) : [];
+  } catch {
+    return [];
+  }
+}
 export const createLearning = (org: string, body: LearningInput) => request<{ learning: PortalRecord }>(`${supportApi(org)}/learnings`, { method: 'POST', body });
 export const updateLearning = (org: string, learning: string, body: LearningInput & { version: number }) =>
   request<{ learning: PortalRecord }>(`${supportApi(org)}/learnings/${id(learning)}`, { method: 'PUT', body });
@@ -228,6 +242,8 @@ export async function sendVideo(org: string, file: File, progress: (done: number
 }
 /** Where a learning's sent video plays for members. */
 export const videoSrc = (org: string, learning: string) => `${learningPath(org, learning)}/video`;
+/** Where the video sent for one of its other languages plays for members. */
+export const versionSrc = (org: string, learning: string, language: string) => `${videoSrc(org, learning)}/${id(language)}`;
 
 /** One line of a track, in milliseconds. */
 export type SubtitleCue = { start: number; end: number; text: string };

@@ -10,7 +10,7 @@ const AT = `${BASE}/learnings/v1`;
 const rules = { comments: true, share: true, save: true, rating: true };
 const item = (over: Partial<Item> = {}): Item => ({
   id: 'v1', title: 'Getting started', description: 'A short tour.', topic: 't1', topicLabel: 'Basics', language: 'en', durationSec: 95,
-  videoUrl: `${AT}/video`, thumbnail: `${AT}/thumbnail`, vertical: false, subtitles: ['en'],
+  videoUrl: `${AT}/video`, thumbnail: `${AT}/thumbnail`, vertical: false, subtitles: ['en'], languageLabel: 'English', audioVersions: [],
   views: 3, likes: 2, comments: 1, helpful: 1, notHelpful: 0, liked: false, saved: false, rating: null, ...over,
 });
 const feed = (items: Item[], over: object = {}) => ({ items, total: items.length, hasMore: false, topics: [{ value: 't1', label: 'Basics' }], rules, ...over });
@@ -168,6 +168,19 @@ describe('The learning videos', () => {
     fireEvent.ended(video);
     await waitFor(() => expect(api.to(`POST ${AT}/play`)).toHaveLength(2));
     expect(api.to(`POST ${AT}/play`)[1]?.body).toEqual({ visitor: visitorKey(), completed: true });
+  });
+
+  it('plays the video in another language, with a sound track in step', async () => {
+    const play = vi.spyOn(HTMLMediaElement.prototype, 'play').mockResolvedValue(undefined);
+    const api = mockApi({ [LIST]: feed([item({ audioVersions: [{ language: 'hi', label: 'Hindi', url: `${AT}/video/hi`, kind: 'audio' }] })]), [`POST ${AT}/play`]: { status: 204, body: null } });
+    render(<LearningFeed base={BASE} />);
+    const video = await screen.findByLabelText('Video: Getting started');
+    await userEvent.click(screen.getByRole('button', { name: 'Hindi' }));
+    expect(screen.getByLabelText('Sound: Hindi')).toHaveAttribute('src', `${AT}/video/hi`);
+    fireEvent.play(video);
+    await waitFor(() => expect(api.to(`POST ${AT}/play`)).toHaveLength(1));
+    expect(play).toHaveBeenCalled();
+    play.mockRestore();
   });
 
   it('reads, writes and takes back comments', async () => {

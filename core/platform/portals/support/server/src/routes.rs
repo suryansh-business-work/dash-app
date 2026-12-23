@@ -2135,11 +2135,30 @@ async fn video_of(
     else {
         return Ok(None);
     };
-    let gone = || field_error("videoFile", "The video is no longer there. Send it again.");
+    let meta = kept_video(records, org, key, "videoFile", rules, learning).await?;
+    if let Ok(s) = meta.get_i64("seconds") {
+        #[allow(clippy::cast_precision_loss)]
+        let s = s as f64;
+        input.duration_sec = Some(s);
+    }
+    input.video_url = String::new();
+    Ok(Some(meta))
+}
+
+/// A video sent from a device, judged again against the Settings rules as they are now; a refusal names `field`.
+async fn kept_video(
+    records: &Records,
+    org: &str,
+    key: &str,
+    field: &str,
+    rules: &rules::LearningRules,
+    learning: Option<&str>,
+) -> ApiResult<Document> {
+    let gone = || field_error(field, "The video is no longer there. Send it again.");
     let meta = video::meta(records, org, key).await?.ok_or_else(gone)?;
     if meta.get_str("learning").is_ok_and(|l| Some(l) != learning) {
         return Err(field_error(
-            "videoFile",
+            field,
             "This video belongs to another learning.",
         ));
     }
@@ -2162,18 +2181,82 @@ async fn video_of(
         rules,
     );
     if let Some(why) = wrong.get("video") {
-        return Err(field_error("videoFile", why.clone()));
+        return Err(field_error(field, why.clone()));
     }
-    if let Some(s) = seconds {
-        #[allow(clippy::cast_precision_loss)]
-        let s = s as f64;
-        input.duration_sec = Some(s);
-    }
-    input.video_url = String::new();
-    Ok(Some(meta))
+    Ok(meta)
 }
 
-fn learning_values(input: &LearningInput, video: Option<&Document>) -> Values {
+/// The videos sent for the other languages, by key; each fills in its version's length.
+async fn versions_of(
+    records: &Records,
+    org: &str,
+    input: &mut LearningInput,
+    rules: &rules::LearningRules,
+    learning: Option<&str>,
+) -> ApiResult<HashMap<String, Document>> {
+    let mut metas = HashMap::new();
+    for (i, v) in input.audio_versions.iter_mut().enumerate() {
+        let Some(key) = v.file.clone().filter(|k| !k.trim().is_empty()) else {
+            continue;
+        };
+        let field = format!("audioVersions.{i}.file");
+        let meta = kept_video(records, org, key.trim(), &field, rules, learning).await?;
+        #[allow(clippy::cast_precision_loss)]
+        if let Ok(s) = meta.get_i64("seconds") {
+            v.duration_sec = Some(s as f64);
+        }
+        metas.insert(key.trim().to_owned(), meta);
+    }
+    Ok(metas)
+}
+
+/// Every check of a learning: the fixed ones, the Settings rules and its other languages.
+fn learning_problems(
+    records: &Records,
+    org: &str,
+    input: &LearningInput,
+    rules: &rules::LearningRules,
+    previous: Option<&str>,
+) -> ApiResult<()> {
+    let mut e = rules::check_learning(input, rules, previous);
+    e.extend(crate::versions::check(
+        input,
+        rules,
+        &languages_of(records, org),
+    ));
+    check(e)
+}
+
+/// The values of the learnings' language list.
+fn languages_of(records: &Records, org: &str) -> Vec<String> {
+    records
+        .choices(org, "learnings", "language")
+        .into_iter()
+        .map(|(v, _)| v)
+        .collect()
+}
+
+/// The sent videos of a learning that are no longer held go; the ones held stay for good.
+async fn keep_versions(
+    records: &Records,
+    id: &str,
+    before: &[String],
+    now: &HashMap<String, Document>,
+) -> ApiResult<()> {
+    for key in now.keys() {
+        video::attach(records, key, id).await?;
+    }
+    for old in before.iter().filter(|k| !now.contains_key(*k)) {
+        video::discard(records, old).await;
+    }
+    Ok(())
+}
+
+fn learning_values(
+    input: &LearningInput,
+    video: Option<&Document>,
+    metas: &HashMap<String, Document>,
+) -> Values {
     let mut v = obj(json!({
         "title": input.title.trim(), "description": input.description.trim(), "topic": input.topic.trim(),
         "language": input.language.clone().unwrap_or_else(|| "en".into()), "videoUrl": input.video_url.trim(),
@@ -2185,6 +2268,10 @@ fn learning_values(input: &LearningInput, video: Option<&Document>) -> Values {
         video::values,
     );
     v.extend(obj(held));
+    v.insert(
+        "audioVersions".into(),
+        crate::versions::stored(&input.audio_versions, metas),
+    );
     v.insert(
         "thumbnail".into(),
         match &input.thumbnail {
@@ -2206,8 +2293,9 @@ async fn create_learning(
     let records = &state.records;
     let s = settings(records, &org).await?;
     let video = video_of(records, &org, &mut input, &s.learning, None).await?;
-    check(rules::check_learning(&input, &s.learning, None))?;
-    let mut v = learning_values(&input, video.as_ref());
+    let metas = versions_of(records, &org, &mut input, &s.learning, None).await?;
+    learning_problems(records, &org, &input, &s.learning, None)?;
+    let mut v = learning_values(&input, video.as_ref(), &metas);
     for m in rules::METRICS {
         v.insert(m.into(), json!(0));
     }
@@ -2215,6 +2303,7 @@ async fn create_learning(
     if let Some(m) = &video {
         video::attach(records, m.get_str("_id").unwrap_or_default(), &made.id).await?;
     }
+    keep_versions(records, &made.id, &[], &metas).await?;
     Ok((
         StatusCode::CREATED,
         Json(json!({ "learning": view(&made) })),
@@ -2243,18 +2332,22 @@ async fn update_learning(
     let s = settings(records, &org).await?;
     let previous = text(&current.values, "videoUrl");
     let video = video_of(records, &org, &mut body.input, &s.learning, Some(&id)).await?;
-    check(rules::check_learning(
-        &body.input,
-        &s.learning,
-        previous.as_deref(),
-    ))?;
+    let metas = versions_of(records, &org, &mut body.input, &s.learning, Some(&id)).await?;
+    learning_problems(records, &org, &body.input, &s.learning, previous.as_deref())?;
     let saved = save(
         records,
         &org,
         "learnings",
         &current,
-        learning_values(&body.input, video.as_ref()),
+        learning_values(&body.input, video.as_ref(), &metas),
         &email,
+    )
+    .await?;
+    keep_versions(
+        records,
+        &id,
+        &crate::versions::files(&current.values),
+        &metas,
     )
     .await?;
     let kept = video.as_ref().and_then(|m| m.get_str("_id").ok());
@@ -2266,6 +2359,41 @@ async fn update_learning(
         _ => {}
     }
     Ok(Json(json!({ "learning": view(&saved) })))
+}
+
+/// Puts the other languages of a learning in place of the ones it has (`versions.rs`); an empty list takes them off.
+pub async fn set_versions(
+    records: &Records,
+    org: &str,
+    id: &str,
+    list: Vec<crate::versions::AudioVersion>,
+    email: &str,
+) -> ApiResult<RecordView> {
+    let current = live(records, org, "learnings", id).await?;
+    let s = settings(records, org).await?;
+    let mut input = LearningInput {
+        language: text(&current.values, "language"),
+        duration_sec: rules::number(&current.values, "durationSec"),
+        audio_versions: list,
+        ..LearningInput::default()
+    };
+    let metas = versions_of(records, org, &mut input, &s.learning, Some(id)).await?;
+    check(crate::versions::check(
+        &input,
+        &s.learning,
+        &languages_of(records, org),
+    ))?;
+    let set =
+        obj(json!({ "audioVersions": crate::versions::stored(&input.audio_versions, &metas) }));
+    let saved = save(records, org, "learnings", &current, set, email).await?;
+    keep_versions(
+        records,
+        id,
+        &crate::versions::files(&current.values),
+        &metas,
+    )
+    .await?;
+    Ok(saved)
 }
 
 /// Publishes a learning or takes it back to draft.
@@ -2329,6 +2457,9 @@ pub async fn remove_learning(records: &Records, org: &str, id: &str, email: &str
     let held = live(records, org, "learnings", id).await?;
     remove(records, org, "learnings", id, email).await?;
     if let Some(key) = text(&held.values, "videoFile") {
+        video::discard(records, &key).await;
+    }
+    for key in crate::versions::files(&held.values) {
         video::discard(records, &key).await;
     }
     crate::subtitles::delete_all(records, org, id, email).await

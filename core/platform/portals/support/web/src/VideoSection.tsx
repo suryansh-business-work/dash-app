@@ -24,11 +24,18 @@ export function describe(seconds: number, held: Held): string {
   return parts.join(' · ');
 }
 
-export function VideoSection({ held: start }: Readonly<{ held: Held | null }>) {
+/** The fields a video sits in and what they are called: the learning's own video, or one of its other languages. */
+export type Place = { file: string; url: string; length: string; link: string; hint: string; lengthLabel: string; send: string; picker: string };
+const OWN: Place = {
+  file: 'videoFile', url: 'videoUrl', length: 'durationSec', link: 'Video link', hint: 'An https link to the video file, or send one from your device.',
+  lengthLabel: 'Length (seconds)', send: 'Send a video', picker: 'Video file',
+};
+
+export function VideoSection({ held: start, place = OWN }: Readonly<{ held: Held | null; place?: Place }>) {
   const { org } = usePortal();
   const form = useFormScope();
-  const file = useFormField<string>('videoFile');
-  const length = useFormField<string>('durationSec');
+  const file = useFormField<string>(place.file);
+  const length = useFormField<string>(place.length);
   const [held, setHeld] = useState<Held>(start ?? {});
   const [progress, setProgress] = useState<number | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
@@ -41,9 +48,9 @@ export function VideoSection({ held: start }: Readonly<{ held: Held | null }>) {
     try {
       const sent = await sendVideo(org.slug, picked, setProgress);
       const next = { name: picked.name, bytes: sent.video.size, width: sent.width, height: sent.height };
-      form.setValue('videoFile', sent.video.id, { shouldDirty: true });
-      form.setValue('durationSec', String(sent.durationSec ?? ''), { shouldDirty: true });
-      form.clearErrors(['videoFile', 'videoUrl', 'durationSec']);
+      form.setValue(place.file, sent.video.id, { shouldDirty: true });
+      form.setValue(place.length, String(sent.durationSec ?? ''), { shouldDirty: true });
+      form.clearErrors([place.file, place.url, place.length]);
       setHeld(next);
     } catch (failure) {
       setProblem((failure instanceof ApiError && failure.fields.video) || errorMessage(failure));
@@ -53,7 +60,7 @@ export function VideoSection({ held: start }: Readonly<{ held: Held | null }>) {
     }
   };
   const takeOff = () => {
-    form.setValue('videoFile', '', { shouldDirty: true });
+    form.setValue(place.file, '', { shouldDirty: true });
     setHeld({});
   };
   return (
@@ -63,18 +70,18 @@ export function VideoSection({ held: start }: Readonly<{ held: Held | null }>) {
           {held.name ?? 'Video from your device'}: {describe(Number(length.value) || 0, held)}
         </Alert>
       ) : (
-        <FormText name="videoUrl" label="Video link" size="small" hint="An https link to the video file, or send one from your device." />
+        <FormText name={place.url} label={place.link} size="small" hint={place.hint} />
       )}
       {file.error && <Typography color="error" variant="caption">{file.error}</Typography>}
       <Box>
-        <input ref={input} type="file" accept="video/mp4,video/quicktime,video/webm,.mp4,.mov,.m4v,.webm" hidden aria-label="Video file" onChange={(e) => void pick(e.target.files?.[0])} />
+        <input ref={input} type="file" accept="video/mp4,video/quicktime,video/webm,.mp4,.mov,.m4v,.webm" hidden aria-label={place.picker} onChange={(e) => void pick(e.target.files?.[0])} />
         <Button variant="outlined" color="inherit" size="small" disabled={progress !== null} onClick={() => input.current!.click()} sx={{ minHeight: 44 }}>
-          {file.value ? 'Send another video' : 'Send a video'}
+          {file.value ? 'Send another video' : place.send}
         </Button>
       </Box>
       {progress !== null && <LinearProgress variant="determinate" value={Math.round(progress * 100)} aria-label="Sending the video" />}
       {problem && <Alert severity="error">{problem}</Alert>}
-      <FormNumber name="durationSec" label="Length (seconds)" size="small" disabled={Boolean(file.value)} hint={file.value ? 'Read from the video.' : undefined} />
+      <FormNumber name={place.length} label={place.lengthLabel} size="small" disabled={Boolean(file.value)} hint={file.value ? 'Read from the video.' : undefined} />
     </Stack>
   );
 }
