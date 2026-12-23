@@ -55,7 +55,7 @@ export function Staff({ title }: Readonly<{ title: string }>) {
   const desk = useDesk();
   const [adding, setAdding] = useState(false);
   const [setting, setSetting] = useState<{ id: string; name: string } | null>(null);
-  const list = useApi<RecordPage>(withQuery(moduleApi(org.slug, 'staff'), listQuery({ filters: {}, pageSize: 200 })));
+  const list = useApi<RecordPage>(withQuery(moduleApi(org.slug, 'staff'), listQuery({ filters: {}, pageSize: 100 })));
   return (
     <Page title={title} description={desk.boss ? 'Add people, then set their PIN. Managers approve big discounts, voids and refunds with theirs.' : 'Only owners and admins set PINs.'}>
       {desk.boss && <Button onClick={() => setAdding(true)}>Add a person</Button>}

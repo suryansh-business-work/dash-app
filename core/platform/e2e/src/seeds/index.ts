@@ -69,7 +69,7 @@ export const extraSeeds: Readonly<Record<string, ExtraSeed | undefined>> = {
   // Food orders, kitchen tickets, calls and visits are made only by the counter's table-service routes, with it switched on.
   pos: {
     covers: ['orders', 'tickets', 'requests', 'sessions'],
-    run: async ({ api, ids }) => {
+    run: async ({ api, db, ids }) => {
       const rules = await api.must<Record<string, unknown>>('GET', '/pos/settings');
       await api.must('PUT', '/pos/settings', { ...rules, shopName: 'Corner Cafe', discountLimit: 10, orderLink: '', cashFloat: 0, tableService: true, qrOrdering: true, utcOffset: '' });
       const item = (values: Record<string, unknown>) => api.must<{ id: string }>('POST', '/m/items', { values: { active: true, onMenu: true, ...values } });
@@ -87,6 +87,8 @@ export const extraSeeds: Readonly<Record<string, ExtraSeed | undefined>> = {
       ids.set('tickets', board.tickets.map((t) => t.id));
       const visit = await api.must<{ items: Array<{ id: string }> }>('GET', '/m/sessions');
       ids.set('sessions', visit.items.map((v) => v.id));
+      // A bill keeps its lines and payments beside its values (the counter writes them); the sample bills have none yet.
+      await db.collection('sales').updateMany({}, { $set: { detail: { lines: [], payments: [], change: 0, warnings: [] } } });
     },
   },
   // Mailboxes and WhatsApp numbers are kept by Integrations.

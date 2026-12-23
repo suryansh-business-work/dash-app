@@ -30,6 +30,6 @@ export const named = (options: FormOption[], value: string): string => options.f
 /** Records of a module as choices, named by their `label` field. Nothing is asked until `on`. */
 export function useOptions(module: string, label = 'name', on = true): FormOption[] {
   const { org } = usePortal();
-  const { data } = useApi<RecordPage>(on ? withQuery(moduleApi(org.slug, module), listQuery({ filters: {}, pageSize: 200 })) : null);
+  const { data } = useApi<RecordPage>(on ? withQuery(moduleApi(org.slug, module), listQuery({ filters: {}, pageSize: 100 })) : null);
   return (data?.items ?? []).map((r) => ({ value: r.id, label: String(r.values[label]) }));
 }

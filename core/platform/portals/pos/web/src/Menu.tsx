@@ -82,7 +82,7 @@ export function MenuPage({ title }: Readonly<{ title: string }>) {
   const categories = useChoices('items', 'category').options;
   const stations = useChoices('items', 'station').options;
   const [editing, setEditing] = useState<PortalRecord | 'new' | null>(null);
-  const list = useApi<RecordPage>(withQuery(moduleApi(org.slug, 'items'), listQuery({ filters: {}, pageSize: 200, sort: { field: 'name', dir: 'asc' } })));
+  const list = useApi<RecordPage>(withQuery(moduleApi(org.slug, 'items'), listQuery({ filters: {}, pageSize: 100, sort: { field: 'name', dir: 'asc' } })));
   const flip = async (r: PortalRecord) => {
     await request(recordApi(org.slug, 'items', r.id), { method: 'PUT', body: { values: { ...r.values, onMenu: r.values.onMenu !== true }, version: r.version } });
     list.reload();
