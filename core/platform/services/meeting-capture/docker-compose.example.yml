@@ -1,0 +1,56 @@
+# An example of the meeting capture worker with its speech sidecar. Copy what you need into the stack's compose file;
+# nothing in the repo uses this file. Build context paths are relative to this folder.
+#
+# The AI portal needs, in its environment:
+#   MEETING_WORKER_URL=http://meeting-capture:2070
+#   MEETING_WORKER_SECRET=${MEETING_WORKER_SECRET}      # the same value as below, 24+ characters
+#   PUBLIC_ORIGIN=https://ai.example.com                # the portal's public address, no path
+# and it must share a network with `meeting-capture` (here: `internal`).
+
+services:
+  meeting-capture:
+    build: .
+    image: dashapp-worker-meeting-capture
+    restart: unless-stopped
+    environment:
+      MEETING_WORKER_SECRET: ${MEETING_WORKER_SECRET:?set a shared secret of 24 or more characters}
+      CALLBACK_ALLOWED_HOSTS: ai.example.com
+      MAX_SESSIONS: "2"
+      MIN_FREE_MB: "4096"
+      # Speech to text: the sidecar below (default), or an OpenAI-compatible service:
+      STT_ENGINE: whisper
+      STT_URL: http://whisper:8000/v1
+      # STT_ENGINE: openai
+      # STT_URL: https://api.openai.com/v1
+      # STT_API_KEY: ${STT_API_KEY}
+    volumes:
+      - capture-work:/work
+    shm_size: 1gb             # Chromium needs more than the default 64 MB
+    stop_grace_period: 60s    # longer than SHUTDOWN_GRACE_SECONDS (45)
+    mem_limit: 5g             # about 2 GB for every meeting at the same time, plus a little
+    cpus: 3
+    networks: [internal]
+    depends_on:
+      - whisper
+    # No `ports`: only the portal calls the worker, over the internal network.
+
+  whisper:
+    build: ./whisper-sidecar
+    image: dashapp-whisper
+    restart: unless-stopped
+    environment:
+      WHISPER_MODEL: small
+      WHISPER_COMPUTE_TYPE: int8
+      # WHISPER_API_KEY: ${WHISPER_API_KEY}   # then set STT_API_KEY on the worker to the same value
+    volumes:
+      - whisper-models:/models
+    mem_limit: 3g
+    networks: [internal]
+
+volumes:
+  capture-work:
+  whisper-models:
+
+networks:
+  # `internal: true` would stop the worker from reaching Google Meet and the portal; keep it a normal network and publish nothing.
+  internal:

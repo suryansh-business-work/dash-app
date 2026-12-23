@@ -1,0 +1,9 @@
+node_modules
+dist
+coverage
+test
+whisper-sidecar
+docker-compose.example.yml
+vitest.config.ts
+*.md
+.git
