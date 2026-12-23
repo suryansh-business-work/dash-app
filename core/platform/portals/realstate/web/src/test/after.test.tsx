@@ -83,7 +83,8 @@ describe('bookings', () => {
     type(/^Keys handed to/, 'Asha Rao');
     fireEvent.click((await dialog()).getByRole('button', { name: 'Hand over the keys' }));
     await waitFor(() => expect(api.to(`POST ${B}/handover`)[0]!.body).toMatchObject({ keysTo: 'Asha Rao' }));
-    click('Brokerage paid');
+    // The hand-over dialog is still closing here, and hides the page from the roles until it is gone.
+    await press('Brokerage paid');
     await waitFor(() => expect(api.to(`POST ${B}/brokerage-paid`)).toHaveLength(1));
     expect(screen.getByText('Prime')).toBeInTheDocument();
   });
