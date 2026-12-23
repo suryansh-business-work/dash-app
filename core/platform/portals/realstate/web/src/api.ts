@@ -1,4 +1,4 @@
-/** What the Estate portal's own API answers (`../../server/src/routes.rs`). Amounts are whole rupees, days `YYYY-MM-DD`. */
+/** What the Realstate portal's own API answers (`../../server/src/routes.rs`). Amounts are whole rupees, days `YYYY-MM-DD`. */
 import type { PortalRecord } from '@dashapp/platform-ui';
 
 export type UnitCard = {

@@ -1,5 +1,5 @@
 //! Leads from property portals (99acres, Magicbricks, Housing.com and others) and the organization's own website:
-//! `POST /public/estate/{org}/leads` with the organization's key in `x-estate-key`. A buyer already known by phone or
+//! `POST /public/realstate/{org}/leads` with the organization's key in `x-realstate-key`. A buyer already known by phone or
 //! email gets a note instead of a second record; the listing the lead came from counts it.
 
 use crate::kit::{Cx, Read, iso, now_ms, values};
@@ -17,7 +17,7 @@ use portal_engine::values::is_email;
 use serde::Deserialize;
 use serde_json::{Value, json};
 
-pub const VIA: &str = "leads@estate";
+pub const VIA: &str = "leads@realstate";
 const PORTALS: [&str; 7] = [
     "99acres",
     "magicbricks",
@@ -29,7 +29,7 @@ const PORTALS: [&str; 7] = [
 ];
 
 pub fn router() -> Router<AppState> {
-    Router::new().route("/public/estate/{org}/leads", post(take))
+    Router::new().route("/public/realstate/{org}/leads", post(take))
 }
 
 /// One lead as a portal sends it.
@@ -179,7 +179,7 @@ async fn take(
     Json(l): Json<Lead>,
 ) -> ApiResult<Json<Value>> {
     st.limiter.check(
-        "estate.leads",
+        "realstate.leads",
         client_ip(&h).as_deref(),
         &org,
         Limit::per_minute(30, 600),
@@ -191,7 +191,7 @@ async fn take(
         boss: true,
     };
     let key = h
-        .get("x-estate-key")
+        .get("x-realstate-key")
         .and_then(|v| v.to_str().ok())
         .unwrap_or_default();
     if !Settings::load(&cx).await?.takes(key) {

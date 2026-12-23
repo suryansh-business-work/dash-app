@@ -7,7 +7,7 @@ variable "TAG" { default = "latest" }
 variable "REPO" { default = "suryanshbusiness/dashapp-portal" }
 variable "DOCKERFILE" { default = "Dockerfile" }
 variable "PORTALS" {
-  default = "[\"admin\", \"analytics\", \"logs\", \"ai\", \"crm\", \"marketing\", \"website\", \"communications\", \"finance\", \"legal\", \"support\", \"tech\", \"developers\", \"employee\", \"hr\", \"integrations\", \"client\", \"ecomm\", \"uploads\", \"workflows\", \"agents\", \"intel\", \"localization\", \"mcp\", \"tests\", \"tracker\", \"bookings\", \"estate\", \"laundry\", \"pos\"]"
+  default = "[\"admin\", \"analytics\", \"logs\", \"ai\", \"crm\", \"marketing\", \"website\", \"communications\", \"finance\", \"legal\", \"support\", \"tech\", \"developers\", \"employee\", \"hr\", \"integrations\", \"client\", \"ecomm\", \"uploads\", \"workflows\", \"agents\", \"intel\", \"localization\", \"mcp\", \"tests\", \"tracker\", \"bookings\", \"realstate\", \"laundry\", \"pos\"]"
 }
 
 variable "WORKER_REPO" { default = "suryanshbusiness/dashapp-worker" }

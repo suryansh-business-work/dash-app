@@ -8,7 +8,7 @@ use portal_engine::error::{ApiError, ApiResult};
 use portal_engine::links::token_hash;
 use serde::{Deserialize, Serialize};
 
-const COLL: &str = "_estate_settings";
+const COLL: &str = "_realstate_settings";
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 #[serde(default, rename_all = "camelCase")]

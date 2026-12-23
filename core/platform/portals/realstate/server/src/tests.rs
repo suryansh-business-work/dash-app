@@ -1,7 +1,7 @@
 //! The portal as the sales team, accounts, partners and portals use it, against a real MongoDB.
 
 use crate::kit::{Read, Values};
-use crate::{DEFINITION, Estate};
+use crate::{DEFINITION, Realstate};
 use axum::http::{Method, StatusCode};
 use portal_engine::testing::{Harness, member_event, org_event, sso};
 use serde_json::{Value, json};
@@ -26,11 +26,11 @@ struct World {
 
 impl World {
     async fn new() -> Self {
-        let h = Harness::with_ext(DEFINITION, true, true, Some(Arc::new(Estate))).await;
+        let h = Harness::with_ext(DEFINITION, true, true, Some(Arc::new(Realstate))).await;
         h.send(org_event(ORG, 1, "Skyline Homes")).await;
-        h.send(member_event(ORG, BOSS, "owner", &["estate"], 1))
+        h.send(member_event(ORG, BOSS, "owner", &["realstate"], 1))
             .await;
-        h.send(member_event(ORG, HAND, "member", &["estate"], 1))
+        h.send(member_event(ORG, HAND, "member", &["realstate"], 1))
             .await;
         Self {
             h,
@@ -94,7 +94,7 @@ impl World {
             .await;
         let made = self
             .post(
-                "estate/units/generate",
+                "realstate/units/generate",
                 json!({
                     "project": project, "tower": "A", "floorFrom": 1, "floorTo": 2,
                     "positions": [
@@ -124,7 +124,7 @@ impl World {
             .add("buyers", json!({ "name": "Asha Rao", "phone": "9876543210", "email": "asha@buyer.test", "stage": "new", "budgetMin": 8_000_000, "budgetMax": 12_000_000, "configurations": ["2bhk"], "locations": ["Pune"] }))
             .await;
         let units = self
-            .get(&format!("estate/inventory?project={project}"))
+            .get(&format!("realstate/inventory?project={project}"))
             .await;
         let unit = units["towers"][0]["floors"]
             .as_array()
@@ -148,13 +148,13 @@ impl World {
     async fn book(&self, s: &Site) -> Value {
         let q = self
             .post(
-                "estate/quotes",
+                "realstate/quotes",
                 json!({ "unit": s.unit, "buyer": s.buyer, "plan": s.plan }),
             )
             .await;
         let token = json!({ "amount": 500_000, "receivedOn": today(), "mode": "neft", "reference": "UTR1", "account": "collection" });
         self.post(
-            "estate/book",
+            "realstate/book",
             json!({ "quote": q["record"]["id"], "token": token }),
         )
         .await
@@ -187,7 +187,7 @@ async fn a_unit_is_held_for_one_buyer_and_booked_once() {
     let held = ok(w
         .hand(
             Method::POST,
-            &format!("estate/units/{}/hold", s.unit),
+            &format!("realstate/units/{}/hold", s.unit),
             json!({ "buyer": s.buyer, "hours": 24 }),
         )
         .await);
@@ -200,7 +200,7 @@ async fn a_unit_is_held_for_one_buyer_and_booked_once() {
         )
         .await;
     let second = w
-        .get(&format!("estate/inventory?project={}", s.project))
+        .get(&format!("realstate/inventory?project={}", s.project))
         .await;
     let a202 = second["towers"][0]["floors"][1]["units"][1]["id"]
         .as_str()
@@ -209,7 +209,7 @@ async fn a_unit_is_held_for_one_buyer_and_booked_once() {
     let long = w
         .hand(
             Method::POST,
-            &format!("estate/units/{a202}/hold"),
+            &format!("realstate/units/{a202}/hold"),
             json!({ "buyer": other, "hours": 500 }),
         )
         .await;
@@ -217,7 +217,7 @@ async fn a_unit_is_held_for_one_buyer_and_booked_once() {
     // Somebody else cannot quote it to book it.
     let q = w
         .post(
-            "estate/quotes",
+            "realstate/quotes",
             json!({ "unit": s.unit, "buyer": other, "plan": s.plan }),
         )
         .await;
@@ -225,7 +225,7 @@ async fn a_unit_is_held_for_one_buyer_and_booked_once() {
     let taken = w
         .hand(
             Method::POST,
-            "estate/book",
+            "realstate/book",
             json!({ "quote": id(&q), "token": token }),
         )
         .await;
@@ -238,7 +238,7 @@ async fn a_unit_is_held_for_one_buyer_and_booked_once() {
     let again = w
         .boss(
             Method::POST,
-            "estate/quotes",
+            "realstate/quotes",
             json!({ "unit": s.unit, "buyer": s.buyer, "plan": s.plan }),
         )
         .await;
@@ -251,30 +251,30 @@ async fn cost_sheets_add_up_and_big_discounts_wait_for_an_owner() {
     let s = w.site().await;
     let p = w
         .post(
-            "estate/quotes/preview",
+            "realstate/quotes/preview",
             json!({ "unit": s.unit, "buyer": s.buyer, "plan": s.plan }),
         )
         .await;
     // 800 sq ft × (10 000 + 50 floor rise) = 80 40 000 base; parking 3 00 000.
     assert_eq!(p["agreementValue"].as_f64(), Some(8_340_000.0), "{p}");
-    let big = ok(w.hand(Method::POST, "estate/quotes", json!({ "unit": s.unit, "buyer": s.buyer, "plan": s.plan, "discount": 500_000, "discountReason": "Festival" })).await);
+    let big = ok(w.hand(Method::POST, "realstate/quotes", json!({ "unit": s.unit, "buyer": s.buyer, "plan": s.plan, "discount": 500_000, "discountReason": "Festival" })).await);
     assert_eq!(big["record"]["values"]["status"], "approval");
     let no = w
         .hand(
             Method::POST,
-            &format!("estate/quotes/{}/approve", id(&big)),
+            &format!("realstate/quotes/{}/approve", id(&big)),
             json!({}),
         )
         .await;
     assert_eq!(no.0, 403, "{}", no.1);
     let yes = w
-        .post(&format!("estate/quotes/{}/approve", id(&big)), json!({}))
+        .post(&format!("realstate/quotes/{}/approve", id(&big)), json!({}))
         .await;
     assert_eq!(yes["record"]["values"]["status"], "approved");
     let pdf =
         w.h.raw(
             Method::GET,
-            &format!("/api/o/{ORG}/estate/quotes/{}/pdf", id(&big)),
+            &format!("/api/o/{ORG}/realstate/quotes/{}/pdf", id(&big)),
             axum::body::Body::empty(),
             None,
             Some(&w.boss),
@@ -295,19 +295,22 @@ async fn money_pays_the_oldest_dues_and_a_bounce_takes_it_back() {
     assert!(total > 8_000_000.0);
     assert_eq!(b["record"]["values"]["collected"].as_f64(), Some(500_000.0));
     let cheque = w
-        .post("estate/receipts", json!({ "booking": booking, "amount": 1_000_000, "receivedOn": today(), "mode": "cheque", "reference": "000123", "bank": "HDFC" }))
+        .post("realstate/receipts", json!({ "booking": booking, "amount": 1_000_000, "receivedOn": today(), "mode": "cheque", "reference": "000123", "bank": "HDFC" }))
         .await;
-    let now = w.get(&format!("estate/bookings/{booking}")).await;
+    let now = w.get(&format!("realstate/bookings/{booking}")).await;
     assert_eq!(
         now["record"]["values"]["collected"].as_f64(),
         Some(1_500_000.0)
     );
     w.post(
-        &format!("estate/receipts/{}/bounce", cheque["id"].as_str().unwrap()),
+        &format!(
+            "realstate/receipts/{}/bounce",
+            cheque["id"].as_str().unwrap()
+        ),
         json!({}),
     )
     .await;
-    let after = w.get(&format!("estate/bookings/{booking}")).await;
+    let after = w.get(&format!("realstate/bookings/{booking}")).await;
     assert_eq!(
         after["record"]["values"]["collected"].as_f64(),
         Some(500_000.0)
@@ -321,7 +324,7 @@ async fn money_pays_the_oldest_dues_and_a_bounce_takes_it_back() {
         .unwrap();
     let sent = w
         .post(
-            &format!("estate/dues/{}/demand", next["id"].as_str().unwrap()),
+            &format!("realstate/dues/{}/demand", next["id"].as_str().unwrap()),
             json!({}),
         )
         .await;
@@ -331,7 +334,7 @@ async fn money_pays_the_oldest_dues_and_a_bounce_takes_it_back() {
             .unwrap()
             .starts_with("DL-SKY-")
     );
-    let c = w.get("estate/collections").await;
+    let c = w.get("realstate/collections").await;
     assert!(c["dueNow"].as_f64().unwrap() > 0.0, "{c}");
 }
 
@@ -343,7 +346,7 @@ async fn a_booking_moves_to_keys_and_a_cancelled_one_gives_money_back() {
     let booking = id(&b);
     let allot = w
         .post(
-            &format!("estate/bookings/{booking}/allot"),
+            &format!("realstate/bookings/{booking}/allot"),
             json!({ "number": "AL-1" }),
         )
         .await;
@@ -351,7 +354,7 @@ async fn a_booking_moves_to_keys_and_a_cancelled_one_gives_money_back() {
     let pdf =
         w.h.raw(
             Method::GET,
-            &format!("/api/o/{ORG}/estate/bookings/{booking}/allotment.pdf"),
+            &format!("/api/o/{ORG}/realstate/bookings/{booking}/allotment.pdf"),
             axum::body::Body::empty(),
             None,
             Some(&w.boss),
@@ -362,14 +365,14 @@ async fn a_booking_moves_to_keys_and_a_cancelled_one_gives_money_back() {
     let no = w
         .hand(
             Method::POST,
-            &format!("estate/bookings/{booking}/cancel"),
+            &format!("realstate/bookings/{booking}/cancel"),
             json!({ "reason": "Changed mind" }),
         )
         .await;
     assert_eq!(no.0, 403, "{}", no.1);
     let off = w
         .post(
-            &format!("estate/bookings/{booking}/cancel"),
+            &format!("realstate/bookings/{booking}/cancel"),
             json!({ "reason": "Changed mind", "forfeitPercent": 1 }),
         )
         .await;
@@ -379,7 +382,7 @@ async fn a_booking_moves_to_keys_and_a_cancelled_one_gives_money_back() {
     assert!(due > 0.0 && due < 500_000.0, "{off}");
     let back = w
         .post(
-            &format!("estate/bookings/{booking}/refund"),
+            &format!("realstate/bookings/{booking}/refund"),
             json!({ "amount": due, "receivedOn": today(), "mode": "neft", "reference": "R1" }),
         )
         .await;
@@ -428,11 +431,11 @@ async fn partners_own_their_buyers_and_matching_ranks_units() {
         )
         .await;
     assert_eq!(twice.0, 409, "{}", twice.1);
-    let m = w.get(&format!("estate/match/buyer/{}", s.buyer)).await;
+    let m = w.get(&format!("realstate/match/buyer/{}", s.buyer)).await;
     let first = &m["matches"][0];
     assert_eq!(first["number"].as_str().unwrap().len(), 5, "{m}");
     assert!(first["score"].as_i64().unwrap() >= 60, "{m}");
-    let u = w.get(&format!("estate/match/unit/{}", s.unit)).await;
+    let u = w.get(&format!("realstate/match/unit/{}", s.unit)).await;
     assert!(
         u["matches"]
             .as_array()
@@ -446,19 +449,19 @@ async fn partners_own_their_buyers_and_matching_ranks_units() {
 #[tokio::test]
 async fn portals_send_leads_with_the_key() {
     let w = World::new().await;
-    let key = w.post("estate/settings/lead-key", json!({})).await["key"]
+    let key = w.post("realstate/settings/lead-key", json!({})).await["key"]
         .as_str()
         .unwrap()
         .to_owned();
     let lead = json!({ "name": "Meera", "phone": "+91 99999 00000", "portal": "99acres", "listing": "L-1", "message": "Call me" });
-    let path = format!("/api/public/estate/{ORG}/leads");
+    let path = format!("/api/public/realstate/{ORG}/leads");
     let wrong =
         w.h.call_with(
             Method::POST,
             &path,
             Some(lead.clone()),
             None,
-            &[("x-estate-key", "nope")],
+            &[("x-realstate-key", "nope")],
         )
         .await;
     assert_eq!(wrong.0, 401, "{}", wrong.1);
@@ -469,7 +472,7 @@ async fn portals_send_leads_with_the_key() {
             &path,
             Some(lead.clone()),
             None,
-            &[("x-estate-key", &key)],
+            &[("x-realstate-key", &key)],
         )
         .await);
     assert_eq!(first["new"], true);
@@ -480,7 +483,7 @@ async fn portals_send_leads_with_the_key() {
             &path,
             Some(lead),
             None,
-            &[("x-estate-key", &key)],
+            &[("x-realstate-key", &key)],
         )
         .await);
     assert_eq!(second["new"], false);
@@ -488,7 +491,7 @@ async fn portals_send_leads_with_the_key() {
     let buyer = w.values("buyers", first["buyer"].as_str().unwrap()).await;
     assert_eq!(buyer.s("origin"), "property-portal");
     assert!(buyer.s("notes").contains("Call me"));
-    let settings = w.get("estate/settings").await;
+    let settings = w.get("realstate/settings").await;
     assert_eq!(settings["leadKeySet"], true);
     assert!(settings.get("leadKey").is_none());
 }
@@ -511,9 +514,11 @@ async fn materials_come_in_on_orders_and_go_out_from_stock() {
         .await;
     assert_eq!(too_much.0, 422, "{}", too_much.1);
     w.add("purchases", json!({ "title": "Use", "kind": "issue", "project": s.project, "items": "Cement | 20 | bag" })).await;
-    let stock = w.get(&format!("estate/stock?project={}", s.project)).await;
+    let stock = w
+        .get(&format!("realstate/stock?project={}", s.project))
+        .await;
     assert!(stock.to_string().contains("40"), "{stock}");
-    let ran = w.post("estate/clock/run", json!({})).await;
+    let ran = w.post("realstate/clock/run", json!({})).await;
     assert_eq!(ran["ordersSettled"], 1, "{ran}");
     assert_eq!(
         w.values("purchases", &order).await.s("status"),
@@ -532,7 +537,7 @@ async fn mcp_offers_the_desk() {
         .map(|t| t["name"].as_str().unwrap_or_default().to_owned())
         .collect();
     for n in [
-        "estate_inventory",
+        "realstate_inventory",
         "book_unit",
         "record_receipt",
         "cancel_booking",

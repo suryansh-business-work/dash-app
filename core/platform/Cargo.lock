@@ -3093,23 +3093,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "portal-estate"
-version = "0.1.0"
-dependencies = [
- "axum",
- "futures",
- "mongodb",
- "portal-engine",
- "schemars",
- "serde",
- "serde_json",
- "tokio",
- "tower",
- "tracing",
- "uuid",
-]
-
-[[package]]
 name = "portal-finance"
 version = "0.1.0"
 dependencies = [
@@ -3297,6 +3280,23 @@ name = "portal-pos"
 version = "0.1.0"
 dependencies = [
  "axum",
+ "mongodb",
+ "portal-engine",
+ "schemars",
+ "serde",
+ "serde_json",
+ "tokio",
+ "tower",
+ "tracing",
+ "uuid",
+]
+
+[[package]]
+name = "portal-realstate"
+version = "0.1.0"
+dependencies = [
+ "axum",
+ "futures",
  "mongodb",
  "portal-engine",
  "schemars",

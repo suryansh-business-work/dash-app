@@ -13,7 +13,7 @@ use portal_engine::records::{Actor, RecordView, Records};
 use portal_engine::schedule::orgs;
 use serde_json::{Value, json};
 
-pub const CLOCK: &str = "clock@estate";
+pub const CLOCK: &str = "clock@realstate";
 
 pub async fn round(records: Records) -> Result<(), String> {
     for org in orgs(&records).await? {
@@ -24,7 +24,7 @@ pub async fn round(records: Records) -> Result<(), String> {
             boss: true,
         };
         if let Err(e) = run(&cx).await {
-            tracing::warn!(org = %org, error = %e.message, "estate clock");
+            tracing::warn!(org = %org, error = %e.message, "realstate clock");
         }
     }
     Ok(())
@@ -195,7 +195,7 @@ pub async fn filings(cx: &Cx<'_>) -> ApiResult<usize> {
         let name = p.values.s("name");
         let q = quarter_end(&now);
         let mut wanted = vec![(
-            format!("estate.qpr:{}:{q}", p.id),
+            format!("realstate.qpr:{}:{q}", p.id),
             values(
                 json!({ "title": format!("RERA quarterly update of {name}, quarter to {q}"), "kind": "quarterly-update", "dueOn": add_days(&q, 15) }),
             ),
@@ -207,13 +207,13 @@ pub async fn filings(cx: &Cx<'_>) -> ApiResult<usize> {
             format!("{}-03-31", year - 1)
         };
         wanted.push((
-            format!("estate.audit:{}:{fy_end}", p.id),
+            format!("realstate.audit:{}:{fy_end}", p.id),
             values(json!({ "title": format!("RERA annual audit of {name}, year to {fy_end}"), "kind": "annual-audit", "dueOn": add_days(&fy_end, 183) })),
         ));
         let until = p.values.s("reraValidUntil");
         if !until.is_empty() && add_days(&now, 90).as_str() >= until {
             wanted.push((
-                format!("estate.extend:{}:{until}", p.id),
+                format!("realstate.extend:{}:{until}", p.id),
                 values(json!({ "title": format!("Extend the RERA registration of {name}"), "kind": "rera-extension", "dueOn": add_days(until, -30), "reference": p.values.s("reraNumber") })),
             ));
         }
@@ -279,7 +279,7 @@ pub async fn rent(cx: &Cx<'_>, s: &Settings) -> ApiResult<usize> {
             if amount <= 0 {
                 continue;
             }
-            let source = format!("estate.{kind}:{}:{month}", l.id);
+            let source = format!("realstate.{kind}:{}:{month}", l.id);
             if cx.r.find_by_source(cx.org, DUES, &source).await?.is_some() {
                 continue;
             }

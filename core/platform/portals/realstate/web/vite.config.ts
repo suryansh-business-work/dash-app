@@ -1,7 +1,7 @@
 import react from '@vitejs/plugin-react';
 import { defineConfig } from 'vite';
 
-// Real Estate portal. In development, the API runs with `cargo run -p portal-estate` on port 9128.
+// Real Estate portal. In development, the API runs with `cargo run -p portal-realstate` on port 9128.
 const api = 'http://localhost:9128';
 
 export default defineConfig({

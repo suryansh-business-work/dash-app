@@ -1,5 +1,5 @@
 {
-  "id": "estate",
+  "id": "realstate",
   "name": "Real Estate",
   "description": "Projects, towers and units with live inventory locking, buyers and site visits, matching, cost sheets, bookings, channel partners, payment plans, demands and collections, RERA, home loans, property portals, land, construction, purchases, rentals and handover.",
   "modules": [
@@ -4296,8 +4296,8 @@
       "module": "units",
       "group": "Sales",
       "paths": [
-        "estate/inventory",
-        "estate/units"
+        "realstate/inventory",
+        "realstate/units"
       ]
     },
     {
@@ -4313,7 +4313,7 @@
       "kind": "custom",
       "group": "Sales",
       "paths": [
-        "estate/match"
+        "realstate/match"
       ]
     },
     {
@@ -4330,7 +4330,7 @@
       "module": "quotes",
       "group": "Sales",
       "paths": [
-        "estate/quotes"
+        "realstate/quotes"
       ]
     },
     {
@@ -4340,8 +4340,8 @@
       "module": "bookings",
       "group": "Sales",
       "paths": [
-        "estate/bookings",
-        "estate/book"
+        "realstate/bookings",
+        "realstate/book"
       ]
     },
     {
@@ -4364,9 +4364,9 @@
       "kind": "custom",
       "group": "After sales",
       "paths": [
-        "estate/collections",
-        "estate/receipts",
-        "estate/dues"
+        "realstate/collections",
+        "realstate/receipts",
+        "realstate/dues"
       ]
     },
     {
@@ -4389,7 +4389,7 @@
       "kind": "custom",
       "group": "After sales",
       "paths": [
-        "estate/loans"
+        "realstate/loans"
       ]
     },
     {
@@ -4398,7 +4398,7 @@
       "kind": "custom",
       "group": "After sales",
       "paths": [
-        "estate/handover"
+        "realstate/handover"
       ]
     },
     {
@@ -4477,7 +4477,7 @@
       "kind": "custom",
       "group": "Construction",
       "paths": [
-        "estate/stock"
+        "realstate/stock"
       ]
     },
     {

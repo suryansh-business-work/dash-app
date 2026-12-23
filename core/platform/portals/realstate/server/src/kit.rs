@@ -128,7 +128,7 @@ pub struct Cx<'a> {
     pub boss: bool,
 }
 
-const COUNTERS: &str = "_estate_counters";
+const COUNTERS: &str = "_realstate_counters";
 
 impl Cx<'_> {
     pub fn email(&self) -> &str {
@@ -194,7 +194,7 @@ impl Cx<'_> {
         self.r.create(self.org, module, &v, None, &self.who).await
     }
 
-    /// A record made once for a source (`estate.qpr:<project>:<quarter>`): the one made before when there is one.
+    /// A record made once for a source (`realstate.qpr:<project>:<quarter>`): the one made before when there is one.
     pub async fn once(&self, module: &str, source: &str, v: Values) -> ApiResult<RecordView> {
         if let Some(made) = self.r.find_by_source(self.org, module, source).await? {
             return Ok(made);

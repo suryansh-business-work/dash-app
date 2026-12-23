@@ -1,4 +1,4 @@
-//! The Estate portal (estate.dashapp.cloud): a real estate developer's sales and after-sales desk. Projects, towers and
+//! The Realstate portal (realstate.dashapp.cloud): a real estate developer's sales and after-sales desk. Projects, towers and
 //! units with a lock on every unit, buyers matched to units, cost sheets, bookings with payment plans, dues, receipts,
 //! demand letters and reminders, channel partners and their brokerage, home loans, RERA records, land, construction
 //! work, purchases and stock, rentals and the handover of keys. The definition (`../portal.json`) holds the records;
@@ -41,7 +41,7 @@ use std::time::Duration;
 /// The module of messages Communications sends.
 pub const NOTICES: &str = "notices";
 
-pub struct Estate;
+pub struct Realstate;
 
 async fn indexes(records: &Records) -> Result<(), mongodb::error::Error> {
     let keys: [(&str, Document); 9] = [
@@ -75,7 +75,7 @@ async fn indexes(records: &Records) -> Result<(), mongodb::error::Error> {
     Ok(())
 }
 
-impl Extension for Estate {
+impl Extension for Realstate {
     fn init<'a>(&'a self, records: &'a Records) -> BoxFuture<'a, Result<(), String>> {
         Box::pin(async move { indexes(records).await.map_err(|e| e.to_string()) })
     }
@@ -102,7 +102,7 @@ impl Extension for Estate {
 
     fn schedules(self: Arc<Self>) -> Vec<Schedule> {
         vec![Schedule::every(
-            "estate.clock",
+            "realstate.clock",
             Duration::from_secs(300),
             clock::round,
         )]
@@ -112,5 +112,5 @@ impl Extension for Estate {
 const DEFINITION: &str = include_str!("../../portal.json");
 
 fn main() -> ExitCode {
-    portal_engine::run_with(DEFINITION, Some(Arc::new(Estate)))
+    portal_engine::run_with(DEFINITION, Some(Arc::new(Realstate)))
 }

@@ -12,7 +12,7 @@ const acme = session.orgs[0]!;
 const many: SessionApp[] = [
   ['crm', 'CRM', 'growth', 'Contacts and deals'], ['marketing', 'Marketing', 'growth', 'Campaigns'],
   ['laundry', 'Laundry', 'operations', 'Ironing and dry cleaning'], ['finance', 'Finance', 'operations', 'Invoices'],
-  ['estate', 'Real estate', 'operations', 'Projects and units'], ['hr', 'HR', 'people', 'People and payroll'],
+  ['realstate', 'Real estate', 'operations', 'Projects and units'], ['hr', 'HR', 'people', 'People and payroll'],
   ['tracker', 'Tracker', 'people', 'Hours'], ['employee', 'Employee', 'people', 'Self service'],
   ['support', 'Support', 'operations', 'Tickets'], ['fleet', 'Fleet', 'operations', 'Vehicles'],
 ].map(([id, name, group, summary]) => ({ id: id!, name: name!, group: group!, summary: summary!, url: `https://${id}.dashapp.cloud` }));

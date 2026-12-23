@@ -39,7 +39,7 @@ const ICONS: Record<string, SvgIconComponent> = {
   crm: Groups, marketing: Campaign, website: Web, communications: ChatBubble, finance: AccountBalance, legal: Gavel,
   support: HeadsetMic, tech: ViewInAr, developers: Code, hr: Badge, employee: Person, client: Handshake,
   ecomm: Storefront, uploads: CloudUpload, workflows: AccountTree, agents: SmartToy, intel: Insights,
-  localization: Translate, mcp: Hub, tests: FactCheck, tracker: Timer, bookings: EventAvailable, estate: Apartment, laundry: LocalLaundryService, pos: PointOfSale,
+  localization: Translate, mcp: Hub, tests: FactCheck, tracker: Timer, bookings: EventAvailable, realstate: Apartment, laundry: LocalLaundryService, pos: PointOfSale,
 };
 
 export function appIconFor(icon: string): SvgIconComponent {

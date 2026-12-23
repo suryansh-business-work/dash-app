@@ -1,4 +1,4 @@
-/** What the pages of the Estate portal share: where their calls go, records to choose from, and small pieces of a page. */
+/** What the pages of the Realstate portal share: where their calls go, records to choose from, and small pieces of a page. */
 import {
   canManage, formatMoney, listQuery, moduleApi, orgApi, request, sectionPath, StatusChip,
   useApi, useChoices, usePortal, withQuery, type FormOption, type RecordPage, type Tone,
@@ -20,7 +20,7 @@ export function useDesk(section: string) {
   return {
     org: org.slug,
     boss: canManage(session, org),
-    api: (path: string, query: Query = {}) => withQuery(`${orgApi(org.slug)}/estate/${path}`, new URLSearchParams(Object.entries(query).filter(([, v]) => v !== '')).toString()),
+    api: (path: string, query: Query = {}) => withQuery(`${orgApi(org.slug)}/realstate/${path}`, new URLSearchParams(Object.entries(query).filter(([, v]) => v !== '')).toString()),
     /** `/o/acme/bookings/b1` gives `['b1']`. */
     parts: pathname.slice(home.length).split('/').filter(Boolean),
     query: new URLSearchParams(search),

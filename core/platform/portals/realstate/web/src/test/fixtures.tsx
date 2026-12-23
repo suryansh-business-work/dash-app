@@ -1,4 +1,4 @@
-/** Sample answers of the Estate server, a visit to a page of the portal, and helpers the page tests share. */
+/** Sample answers of the Realstate server, a visit to a page of the portal, and helpers the page tests share. */
 import type { PortalDefinition, PortalRecord } from '@dashapp/platform-ui';
 import { mockApi, renderPage, sessionAs } from '@dashapp/platform-ui/testing';
 import { fireEvent, screen, within } from '@testing-library/react';
@@ -10,7 +10,7 @@ import type { Booking, Collections, Inventory, Quote, Settings, UnitCard } from 
 
 vi.setConfig({ testTimeout: 60_000 });
 
-export const API = '/api/o/acme/estate';
+export const API = '/api/o/acme/realstate';
 export const M = '/api/o/acme/m';
 
 export const record = (id: string, values: Record<string, unknown>): PortalRecord => ({
@@ -87,7 +87,7 @@ export const here = () => place;
 /** Opens a section's page at `path` (`bookings/bk1`) as an admin, or as a member. */
 export function open(Page: ComponentType<{ title: string }>, path: string, routes: Record<string, unknown> = {}, role: 'admin' | 'member' = 'admin') {
   const api = mockApi({ ...CHOICES, ...routes });
-  const view = renderPage(<><Page title="Page" /><Where /></>, { definition: portal as PortalDefinition, session: sessionAs('estate', role), path: `/o/acme/${path}` });
+  const view = renderPage(<><Page title="Page" /><Where /></>, { definition: portal as PortalDefinition, session: sessionAs('realstate', role), path: `/o/acme/${path}` });
   return { ...view, api };
 }
 

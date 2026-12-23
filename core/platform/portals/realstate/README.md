@@ -1,6 +1,6 @@
-# Estate portal
+# Realstate portal
 
-`estate.dashapp.cloud`: the sales and after-sales desk of a real estate developer, from the first enquiry to the keys,
+`realstate.dashapp.cloud`: the sales and after-sales desk of a real estate developer, from the first enquiry to the keys,
 for flats, villas, plots, shops and offices. It also covers the land, construction, purchases and rentals behind them.
 Server in Rust on `portal-engine` (`server/`), pages in React (`web/`). Unit types, configurations, facings, lead sources,
 reasons a buyer is lost, banks, property portals and snag areas are option lists that each organization edits under Lists.
@@ -34,26 +34,26 @@ reasons a buyer is lost, banks, property portals and snag areas are option lists
 - **Money adds up.** Amounts are summed in whole paise. The parts of a payment plan always add up to the price, and a
   receipt is set against the dues in order. Bookings, cost sheets, dues, receipts and messages change only through this
   crate (`writes: "extension"`, or the guard), never through the plain record API.
-- **The clock** (`estate.clock`, every 5 minutes, or *Run now* on Collections) frees holds that ran out, expires cost
+- **The clock** (`realstate.clock`, every 5 minutes, or *Run now* on Collections) frees holds that ran out, expires cost
   sheets, raises the demands that are due (by days, by finished construction stages), sends reminders and adds interest,
   makes RERA filings due, raises monthly rent and settles purchase orders.
-- **Leads from portals**: `POST /api/public/estate/{org}/leads` with the header `x-estate-key` (made in Settings, shown once,
+- **Leads from portals**: `POST /api/public/realstate/{org}/leads` with the header `x-realstate-key` (made in Settings, shown once,
   only its hash is kept). Takes `name, phone, email, portal, listing, message, budgetMax, configuration, location`. A buyer
   already known by phone or email gets a note instead of a second record. Limited per address and per organization.
-- **Emails** are records of `notices`. Communications sends them (`estate.notices.created`) and reports back whether they
+- **Emails** are records of `notices`. Communications sends them (`realstate.notices.created`) and reports back whether they
   were sent or failed.
 
 ## MCP
 
-`estate_inventory`, `match_units_for_buyer`, `match_buyers_for_unit`, `cost_sheet_preview`, `make_cost_sheet`, `unit_lock`,
+`realstate_inventory`, `match_units_for_buyer`, `match_buyers_for_unit`, `cost_sheet_preview`, `make_cost_sheet`, `unit_lock`,
 `book_unit` (asks to confirm), `get_booking`, `booking_step`, `cancel_booking` (asks to confirm; owners and admins),
-`record_receipt`, `raise_demand`, `estate_collections`, `estate_loans`, `estate_handover`.
+`record_receipt`, `raise_demand`, `realstate_collections`, `realstate_loans`, `realstate_handover`.
 
 ## Running
 
 ```sh
-cargo run -p portal-estate                       # API on :9128
-npm run dev -w @dashapp/web-estate               # pages on :10128
-cargo test -p portal-estate                      # needs TEST_MONGODB_URI (a replica set)
-node scripts/coverage.mjs estate                 # web tests, 100% coverage
+cargo run -p portal-realstate                       # API on :9128
+npm run dev -w @dashapp/web-realstate               # pages on :10128
+cargo test -p portal-realstate                      # needs TEST_MONGODB_URI (a replica set)
+node scripts/coverage.mjs realstate                 # web tests, 100% coverage
 ```

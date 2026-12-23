@@ -175,7 +175,7 @@ async fn booking_step(c: &ToolCall, id: &str, step: &str, a: &Act) -> ApiResult<
 
 pub fn tools() -> Vec<McpTool> {
     vec![
-        McpTool::read("estate_inventory", "Every unit of a project floor by floor with its status (available, held, reserved, booked, sold, handed over, blocked), counts and worth.", |c: ToolCall, a: Project| async move {
+        McpTool::read("realstate_inventory", "Every unit of a project floor by floor with its status (available, held, reserved, booked, sold, handed over, blocked), counts and worth.", |c: ToolCall, a: Project| async move {
             inventory::page(&cx(&c), &a.project).await
         }),
         McpTool::read("match_units_for_buyer", "Units that suit a buyer's budget, configuration, location, area and facing, best first with reasons.", |c: ToolCall, a: One| async move {
@@ -224,13 +224,13 @@ pub fn tools() -> Vec<McpTool> {
             let s = Settings::load(&cx).await?;
             Ok(view(&ledger::demand(&cx, &due, &s).await?))
         }),
-        McpTool::read("estate_collections", "Money due now, overdue by age, due in 30 days, collected this month, escrow per project and the biggest defaulters.", |c: ToolCall, a: Project| async move {
+        McpTool::read("realstate_collections", "Money due now, overdue by age, due in 30 days, collected this month, escrow per project and the biggest defaulters.", |c: ToolCall, a: Project| async move {
             ledger::collections(&cx(&c), &a.project).await
         }),
-        McpTool::read("estate_loans", "Home loans of bookings by status and bank, with what is sanctioned and disbursed.", |c: ToolCall, _: Project| async move {
+        McpTool::read("realstate_loans", "Home loans of bookings by status and bank, with what is sanctioned and disbursed.", |c: ToolCall, _: Project| async move {
             sales::loans(&cx(&c)).await
         }),
-        McpTool::read("estate_handover", "Units ready for possession: balance left, open snags and keys handed over.", |c: ToolCall, a: Project| async move {
+        McpTool::read("realstate_handover", "Units ready for possession: balance left, open snags and keys handed over.", |c: ToolCall, a: Project| async move {
             sales::handovers(&cx(&c), &a.project).await
         }),
     ]

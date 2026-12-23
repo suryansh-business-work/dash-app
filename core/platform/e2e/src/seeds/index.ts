@@ -51,7 +51,7 @@ export const extraSeeds: Readonly<Record<string, ExtraSeed | undefined>> = {
     },
   },
   // Payment plans are written as stage lines, and a booking is only made from a cost sheet with its token.
-  estate: {
+  realstate: {
     covers: ['plans', 'bookings'],
     run: async ({ api, ids }) => {
       const stages = 'On booking | 10 | booking\nWithin 30 days | 40 | days 30\nOn possession | 50 | possession';
@@ -59,9 +59,9 @@ export const extraSeeds: Readonly<Record<string, ExtraSeed | undefined>> = {
       ids.set('plans', [plan]);
       const bookings: string[] = [];
       for (const n of [0, 1]) {
-        const quote = await api.must<{ record: { id: string } }>('POST', '/estate/quotes', { unit: ids.get('units')![n], buyer: ids.get('buyers')![n], plan });
+        const quote = await api.must<{ record: { id: string } }>('POST', '/realstate/quotes', { unit: ids.get('units')![n], buyer: ids.get('buyers')![n], plan });
         const token = { amount: 100000, receivedOn: new Date().toISOString().slice(0, 10), mode: 'neft', reference: `UTR${n}`, account: 'collection' };
-        bookings.push((await api.must<{ record: { id: string } }>('POST', '/estate/book', { quote: quote.record.id, token })).record.id);
+        bookings.push((await api.must<{ record: { id: string } }>('POST', '/realstate/book', { quote: quote.record.id, token })).record.id);
       }
       ids.set('bookings', bookings);
     },

@@ -1,4 +1,4 @@
-//! What the team's pages call, under `/o/{org}/estate/`. Everybody in the organization sells, holds units and records
+//! What the team's pages call, under `/o/{org}/realstate/`. Everybody in the organization sells, holds units and records
 //! money; owners and admins approve big discounts, cancel bookings, give money back, waive dues and change settings.
 
 use crate::inventory::{self, Generate, Lock};
@@ -23,7 +23,7 @@ use serde_json::{Value, json};
 type Answer = ApiResult<Json<Value>>;
 
 pub fn router() -> Router<AppState> {
-    let at = |path: &str| format!("/o/{{org}}/estate/{path}");
+    let at = |path: &str| format!("/o/{{org}}/realstate/{path}");
     Router::new()
         .route(&at("settings"), get(settings).put(save_settings))
         .route(&at("settings/lead-key"), post(lead_key))

@@ -39,7 +39,7 @@ const PICTURES = new Map<string, SvgIconComponent>([
   ['crm', GroupsRounded], ['marketing', CampaignRounded], ['website', WebRounded], ['communications', ChatBubbleRounded],
   ['ecomm', StorefrontRounded], ['agents', SmartToyRounded], ['bookings', EventAvailableRounded],
   ['finance', AccountBalanceRounded], ['legal', GavelRounded], ['support', HeadsetMicRounded], ['client', HandshakeRounded],
-  ['estate', ApartmentRounded], ['laundry', LocalLaundryServiceRounded], ['pos', PointOfSaleRounded],
+  ['realstate', ApartmentRounded], ['laundry', LocalLaundryServiceRounded], ['pos', PointOfSaleRounded],
   ['tech', ViewInArRounded], ['developers', CodeRounded], ['localization', TranslateRounded], ['mcp', HubRounded],
   ['tests', FactCheckRounded], ['hr', BadgeRounded], ['employee', PersonRounded], ['tracker', TimerRounded],
 ]);
