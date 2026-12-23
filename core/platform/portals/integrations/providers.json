@@ -569,12 +569,27 @@
           "required": false,
           "help": "Files go into this folder at the top of the Drive. It is made when it is not there.",
           "default": "DashApp"
+        },
+        {
+          "key": "access",
+          "label": "What the portals may reach",
+          "secret": false,
+          "required": false,
+          "type": "select",
+          "options": [
+            "own",
+            "read",
+            "manage"
+          ],
+          "default": "own",
+          "help": "own: only files made through this connection. read: browse the whole Drive and take files into a library. manage: also share files. Press Authorize again after changing it."
         }
       ],
       "setup": [
         "Create a Web application OAuth client and add the redirect URI below.",
         "Enable the Google Drive API.",
-        "The permission drive.file covers only files and folders made through this connection: nothing else in the Drive can be read."
+        "The permission drive.file covers only files and folders made through this connection: nothing else in the Drive can be read.",
+        "To browse the whole Drive (access read or manage), add the scope drive.readonly or drive to the consent screen. They are restricted scopes: Google checks apps that people outside your Workspace use."
       ]
     },
     {
@@ -3172,10 +3187,19 @@
           ],
           "default": "global",
           "help": "eu sends to Google's EU endpoint."
+        },
+        {
+          "key": "service_account_json",
+          "label": "Service account key (JSON), to read reports",
+          "secret": true,
+          "required": false,
+          "type": "json",
+          "help": "Only for the reports Analytics shows: Google Cloud → IAM → Service accounts → Keys → Add key → JSON, with the Google Analytics Data API on. Add the account's email as a Viewer of the property."
         }
       ],
       "setup": [
-        "Google never confirms an API secret: the test checks the ID and the event format. Look for events in Realtime once they arrive."
+        "Google never confirms an API secret: the test checks the ID and the event format. Look for events in Realtime once they arrive.",
+        "For reports in Analytics, paste a service account key and give that account Viewer access in the property (Admin → Property access management)."
       ]
     },
     {

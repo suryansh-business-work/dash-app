@@ -276,6 +276,7 @@ pub async fn work(
         "gmail.search" => gmail(ext, conn, args).await,
         "github.repos" | "github.issues" | "github.readme" => github(ctx, conn, kind, args).await,
         "github.workflow-dispatch" => workflow_dispatch(ctx, conn, args).await,
+        _ if crate::drive::is_drive(kind) => crate::drive::work(ctx, conn, kind, args).await,
         _ => Err("Integrations does not know this kind of work.".into()),
     }
 }

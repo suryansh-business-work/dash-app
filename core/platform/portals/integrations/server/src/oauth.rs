@@ -43,6 +43,7 @@ pub fn authorize_url(
     let mut scopes = o.scopes.clone();
     scopes.extend(crate::mailbox::scope(conn).map(str::to_owned));
     scopes.extend(crate::social::scopes(conn).iter().map(|s| (*s).to_owned()));
+    scopes.extend(crate::drive::scope(conn).map(str::to_owned));
     let mut url = url::Url::parse(&with_tenant(&o.authorize, conn)).map_err(|e| e.to_string())?;
     {
         let mut q = url.query_pairs_mut();

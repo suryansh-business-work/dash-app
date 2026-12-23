@@ -29,7 +29,13 @@ pub fn slot_for(kind: &str) -> Option<&'static str> {
         "gmail" => "email",
         "slack" => "chat",
         "github" => "code",
+        "sonarqube" => "monitoring",
+        "applestats" => "app-store",
+        "playstats" => "play-store",
         "voice-agent" => "voice-agent",
+        "drive" => "drive",
+        "appstore" => "app-store",
+        "googleplay" => "play-store",
         _ => return None,
     })
 }
@@ -45,6 +51,14 @@ pub fn changes(kind: &str) -> bool {
             | "vobiz.detach"
             | "mcp.call"
             | "github.workflow-dispatch"
+            | "drive.share"
+            | "drive.unshare"
+            | "appstore.availability-set"
+            | "appstore.listing-save"
+            | "appstore.assets-sync"
+            | "appstore.review-submit"
+            | "googleplay.listing-save"
+            | "googleplay.assets-sync"
     )
 }
 
@@ -90,6 +104,12 @@ async fn note(
         "dns.delete" => format!("DNS: delete a record of {}", text(args, "domain")),
         "mcp.call" => format!("Tool {}", text(args, "tool")),
         "github.workflow-dispatch" => format!("Workflow {}", text(args, "workflow")),
+        _ if kind.starts_with("appstore.") => {
+            format!("App Store: {} of {}", &kind[9..], text(args, "bundleId"))
+        }
+        _ if kind.starts_with("googleplay.") => {
+            format!("Google Play: {} of {}", &kind[11..], text(args, "package"))
+        }
         other => other.replace('.', ": "),
     };
     let mut v = Map::new();
@@ -282,9 +302,13 @@ async fn work(
             }
         }
         "analytics.track" => crate::analytics::track(ctx, conn, args).await,
+        _ if crate::reads::is_read(kind) => crate::reads::work(ctx, conn, kind, args).await,
         _ if crate::media::is_media(kind) => crate::media::work(ctx, conn, kind, args).await,
         _ if kind.starts_with("mcp.") || kind.starts_with("data.") => {
             data::work(ext, conn, kind, args).await
+        }
+        _ if kind.starts_with("appstore.") || kind.starts_with("googleplay.") => {
+            crate::app_stores::work(ext, records, conn, by, kind, args).await
         }
         "vobiz.browser-token" | "vobiz.presence" => {
             vobiz::agent_work(ext, records, conn, by, kind, args).await

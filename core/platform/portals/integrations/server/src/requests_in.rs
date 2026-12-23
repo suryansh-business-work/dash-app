@@ -45,6 +45,8 @@ pub fn allowed(portal: &str, kind: &str) -> bool {
         "stt.transcribe" => ["website", "tech", "support"].contains(&portal),
         // Only Tests starts a workflow of the code host: the end to end and stress runs of its CI.
         "github.workflow-dispatch" => portal == "tests",
+        // Marketing browses the Drive, shares its files and takes them into the media library.
+        k if crate::drive::is_drive(k) => portal == "marketing",
         _ => match portal {
             "communications" => kind.starts_with("vobiz."),
             // The CRM's people call from their browser, and an AI agent calls leads.
@@ -55,10 +57,13 @@ pub fn allowed(portal: &str, kind: &str) -> bool {
                     | "voice-agent.call"
                     | "voice-agent.result"
             ),
-            "tech" => matches!(
-                kind,
-                "dns.domains" | "dns.records" | "dns.save" | "dns.delete"
-            ),
+            // Tech works on DNS and on its apps in the stores.
+            "tech" => {
+                matches!(
+                    kind,
+                    "dns.domains" | "dns.records" | "dns.save" | "dns.delete"
+                ) || STORE_WORK.contains(&kind)
+            }
             "intel" => matches!(
                 kind,
                 "gmail.search"
@@ -69,10 +74,24 @@ pub fn allowed(portal: &str, kind: &str) -> bool {
                     | "mcp.tools"
                     | "mcp.call"
             ),
+            // Analytics reads figures: a GA4 report, store reviews, code quality.
+            "analytics" => crate::reads::is_read(kind),
             _ => false,
         },
     }
 }
+
+/// What Tech may ask of the app stores (`app_stores.rs`).
+pub const STORE_WORK: [&str; 8] = [
+    "appstore.readiness",
+    "appstore.availability-set",
+    "appstore.listing-save",
+    "appstore.assets-sync",
+    "appstore.review-submit",
+    "googleplay.readiness",
+    "googleplay.listing-save",
+    "googleplay.assets-sync",
+];
 
 pub fn is_request(ev: &Envelope) -> bool {
     ev.kind == format!("{}.{MODULE}.created", ev.source) && ev.source != "integrations"

@@ -339,12 +339,25 @@ values `{ kind, status: "completed" | "failed", data, error }`. Each request is 
 | `voice-agent.call`, `voice-agent.result` (`voice_agent.rs`) | `{ to, instructions, firstMessage?, language?, reference? }`; `{ id }` | `{ id, status }`; `{ id, status (queued, ringing, in-progress, completed, no-answer, busy, failed), seconds, cost, currency, recordingUrl, transcript, error }`: an AI voice agent (Vapi) calls from the connection's phone number with the given instructions |
 | `gmail.search`, `slack.history`, `github.repos`, `github.issues`, `github.readme` | see `sources.rs` | what Intel reads |
 | `github.workflow-dispatch` | `{ owner?, repo, workflow, ref, inputs? }` (`workflow` is the file name like `e2e.yml`; inputs are text, at most 25) | `{ dispatched: true, repository, workflow, ref }`: starts the workflow with the code connection's token. GitHub does not say which run it started, so the caller puts its own id in `inputs`. Written to the Deliveries as a "Setup change" |
+| `drive.status`, `drive.files`, `drive.drives`, `drive.permissions` (`drive.rs`) | `{}`; `{ search?, kind?, folder?, drive?, pageToken? }`; `{}`; `{ file }` | the account, its space and access; a page of files (`{ files, nextPageToken, incomplete }`); the shared drives; who a file is shared with. Browsing beyond what the connection made needs its access `read` or `manage` |
+| `drive.share`, `drive.unshare` | `{ file, type: user \| group \| domain \| anyone, role: reader \| commenter \| writer, email?, domain?, notify? }`; `{ file, permission }` | `{ permission }`; `{ removed }`: needs the access `manage`; written to the Deliveries as a "Setup change" |
+| `drive.fetch`, `drive.scan` | `{ file }`; `{ folder? }` | `{ file: { id, name, mime, size, data (base64) } }` for a picture, video, recording or PDF of at most 8 MB; `{ files, totalBytes, truncated, byKind, duplicates }` over at most 5,000 files, copies told by checksum and size |
+| `appstore.readiness` (`app_stores.rs`) | `{ bundleId }` | `{ store, found, appId, name, versions, open, live, build, contact, ageRating, privacyUrl, locales, territories }`: where an app stands in App Store Connect |
+| `appstore.availability-set` | `{ bundleId, all, territories? }` (three-letter codes) | `{ changed, already }`: the countries the app is sold in, set territory by territory |
+| `appstore.listing-save` | `{ bundleId, listings: [{ locale, texts: { name, subtitle, description, keywords, promotionalText, whatsNew }, screenshots?: [https] }] }` | `{ version, locales }`: the editable version's and the app info's localizations; screenshots that changed are replaced |
+| `appstore.assets-sync`, `googleplay.assets-sync` | `{ bundleId \| package, repo?, path? (fastlane), ref? (main) }` | the same as a listing save, from fastlane's files in the repository, read with the organization's GitHub connection |
+| `appstore.review-submit` | `{ bundleId, version, build, contact? }` | `{ status: submitted \| waiting \| failed, steps: [{ key, status, detail }] }`: version, build (attached once Apple has processed it), contact, submission |
+| `googleplay.readiness` (`play_store.rs`) | `{ package }` | `{ store, found, package, defaultLanguage, contactEmail, contactWebsite, listings, images, tracks, live, countries, restOfWorld }` read in an edit that is then dropped |
+| `googleplay.listing-save` | `{ package, listings: [{ locale, texts: { title, shortDescription, fullDescription }, screenshots?, icon?, featureGraphic? }] }` | `{ locales }`: one edit, committed once; pictures compared by their SHA-256 |
 | `tts.speak` (`media.rs`) | `{ text (at most 4096 characters), voice?, language?, speed?, model? }` | `{ file: { name, mime, size, data (base64) }, ms, voice, model, provider }`: speech as MP3. OpenAI (`gpt-4o-mini-tts` unless the connection or `model` names another, voice `alloy` unless named) or ElevenLabs (a voice id, `eleven_multilingual_v2`) |
 | `image.generate` (`media.rs`) | `{ prompt (at most 4000 characters), size?: 1024x1024 \| 1024x1536 \| 1536x1024 \| auto, quality?, model? }` | `{ file, width, height, model, revisedPrompt, provider }`: a picture (OpenAI `gpt-image-1` as JPEG, or a `dall-e` model, its sizes matched to the shape) |
+| `analytics.ga-report` (`reads.rs`) | `{ property, from, to, previousFrom, previousTo }` (days YYYY-MM-DD) | `{ totals, previous, days, pages, sources, countries, devices }`: a GA4 property read with the Data API, by the service account of the Google Analytics connection (Viewer of the property) |
+| `applestats.reviews`, `playstats.reviews` (`reads.rs`) | `{ appId }`; `{ package }` | `{ reviews: [{ rating, title, text, author, at, version, territory, reply }] }`: the newest 200 App Store reviews; Google Play keeps only the last week's |
+| `sonarqube.quality` (`reads.rs`) | `{ project, branch? }` | `{ gate, conditions, measures, issues, analysedAt }`: the quality gate, measures (bugs, vulnerabilities, hotspots, smells, coverage, duplication, debt, lines) and the 100 worst open issues |
 | `stt.transcribe` (`media.rs`) | `{ url (https, at most 25 MB), language?, prompt? }` | `{ text, language, seconds, segments: [{ start, end, text, speaker? }] (ms), vtt, provider, model }`: a timed transcript and its WebVTT. OpenAI `whisper-1`, Deepgram (speakers named) or ElevenLabs |
 
-**Who may ask what** (`requests_in::allowed`): Marketing asks `tts.speak` and `image.generate` (reel voiceovers and pictures); Website, Tech and Support `stt.transcribe` (captions, the transcription studio, calls); Tech asks `dns.*` and `slack.channels`; Communications `slack.channels` and `vobiz.*`; Finance, Support and Tests `slack.channels`; Tests alone `github.workflow-dispatch` (its end to end and stress runs);
-Intel `slack.channels`, `gmail.search`, `slack.history`, `github.*` and `mcp.*`; every portal `storage.upload` and `analytics.track`. Any other request is
+**Who may ask what** (`requests_in::allowed`): Marketing asks `tts.speak` and `image.generate` (reel voiceovers and pictures) and `drive.*` (its Google Drive page); Website, Tech and Support `stt.transcribe` (captions, the transcription studio, calls); Tech asks `dns.*`, `slack.channels`, `appstore.*` and `googleplay.*` (`requests_in::STORE_WORK`); Communications `slack.channels` and `vobiz.*`; Finance, Support and Tests `slack.channels`; Tests alone `github.workflow-dispatch` (its end to end and stress runs);
+Intel `slack.channels`, `gmail.search`, `slack.history`, `github.*` and `mcp.*`; Analytics `analytics.ga-report`, `applestats.reviews`, `playstats.reviews` and `sonarqube.quality`; every portal `storage.upload` and `analytics.track`. Any other request is
 answered `failed` ("<portal> may not ask for this kind of work.") and nothing reaches the provider. The connection is looked up in the
 organization of the event only. An answer never holds a key: one that contains a secret of its connection is withheld and answered as a failure.
 
@@ -353,6 +366,11 @@ organization of the event only. An answer never holds a key: one that contains a
 DNS names are the provider's: Cloudflare writes the whole name (`www.example.com`), the others relative names with `@` for the domain.
 Types are A, AAAA, CNAME, MX, TXT and NS; `ttl` 1 is automatic. A `dns.save` or `dns.delete` that is not a dry run is written to the
 Deliveries as a "Setup change" (who, what, result). A record that is already gone is an error, never a silent success.
+
+**App stores.** `appstore.*` uses the App Store Connect connection (issuer id, key id, private key: a JWT of 20 minutes signed with ES256),
+`googleplay.*` the Google Play one (a service account; its token is kept in the connection's secrets until it ends). Pictures are fetched
+over https only, PNG or JPEG, at most 8 MB each and 10 per language; at most 12 languages. Every change is written to the Deliveries as a
+"Setup change". Google Play lets no tool set the countries, so there is no `googleplay.availability-set`.
 
 **Posting to Slack** needs no new kind: a portal saves a record of its module `slack-messages` with `status: "queued"`,
 `channel` (an id from `slack.channels`), `text`, and optionally `title` and `link` (Communications and Tech may). It is sent through the
@@ -468,7 +486,8 @@ provider's reason. Adapters run against a local mock in `mock_tests.rs`.
 
 Storage connections take uploads: **Upload** on the connection, or `upload_file_to_storage`. Google Drive is one too, in its own slot: files go
 into the connection's folder, stay private, and the link is their page in the Drive. Its permission (`drive.file`) covers only
-what was made through the connection.
+what was made through the connection, unless its **access** is `read` (`drive.readonly`, the whole Drive) or `manage` (`drive`,
+sharing too); both are restricted scopes Google has to verify, and the connection is authorized again after the change.
 
 ## Web (`web/src`)
 

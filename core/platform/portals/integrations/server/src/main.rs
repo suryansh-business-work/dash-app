@@ -18,6 +18,7 @@ mod ai_tests;
 mod ai_tools;
 mod aisensy;
 mod analytics;
+mod app_stores;
 mod asks;
 #[cfg(test)]
 mod asks_tests;
@@ -37,6 +38,9 @@ mod data_tests;
 mod dispatch;
 mod dns;
 mod domains;
+mod drive;
+#[cfg(test)]
+mod drive_tests;
 mod email;
 #[cfg(test)]
 mod email_tests;
@@ -78,6 +82,7 @@ mod payments;
 #[cfg(test)]
 mod payments_tests;
 mod payments_tools;
+mod play_store;
 mod portals_map;
 #[cfg(test)]
 mod probe_tests;
@@ -86,6 +91,7 @@ mod push;
 #[cfg(test)]
 mod push_tests;
 mod razorpay;
+mod reads;
 mod receipts;
 #[cfg(test)]
 mod receipts_tests;
@@ -127,6 +133,8 @@ mod social_work;
 mod sources;
 mod storage;
 mod store;
+#[cfg(test)]
+mod store_work_tests;
 mod stores;
 mod stripe;
 mod template_new;
