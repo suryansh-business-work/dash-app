@@ -3,6 +3,7 @@ import {
   FormDialog, FormMoney, FormSelect, FormText, listQuery, moduleApi, notifySuccess, rules, StatusChip, useApi, useChoices, usePortal, useSchemaForm, withQuery, y,
   type InferType, type RecordPage, type Tone,
 } from '@dashapp/platform-ui';
+import Alert from '@mui/material/Alert';
 import Button from '@mui/material/Button';
 import { useState } from 'react';
 import { Line, Lines, Loaded, money, named, Page, send, useDesk } from './common.tsx';
@@ -71,15 +72,21 @@ export function Offers({ title }: Readonly<{ title: string }>) {
   const kinds = useChoices('offers', 'kind').options;
   const [adding, setAdding] = useState(false);
   const [asking, setAsking] = useState<Asking | null>(null);
+  const [sent, setSent] = useState('');
   const list = useApi<RecordPage>(withQuery(moduleApi(org.slug, 'offers'), listQuery({ filters: {}, pageSize: 100 })));
   const act = async (id: string, what: 'accept' | 'decline') => {
     await send('POST', desk.url(`offers/${id}/${what}`));
     notifySuccess(what === 'accept' ? 'Accepted. The agreement is ready.' : 'Declined.');
     list.reload();
   };
+  const email = async (id: string) => {
+    const made = await send<{ url: string }>('POST', desk.url(`offers/${id}/send`));
+    setSent(made.url);
+  };
   return (
     <Page title={title} description="Put a price to somebody, record their counter-offer, and print the agreement when you agree.">
       <Button onClick={() => setAdding(true)}>New offer</Button>
+      {sent && <Alert severity="success" onClose={() => setSent('')}>Sent. Their answer link, good for one answer: {sent}</Alert>}
       <Loaded state={list}>
         {(page) => (
           <Lines title="Offers" empty="No offer yet.">
@@ -96,6 +103,7 @@ export function Offers({ title }: Readonly<{ title: string }>) {
                       <StatusChip label={status} tone={TONE[status]} />
                       {live && <Button onClick={() => setAsking({ id: o.id, what: 'counter', title: name })}>Their counter</Button>}
                       {status === 'countered' && <Button onClick={() => setAsking({ id: o.id, what: 'revise', title: name })}>Our new price</Button>}
+                      {live && Boolean(o.values.partyEmail) && <Button onClick={() => void email(o.id)}>Send by email</Button>}
                       {live && <Button onClick={() => void act(o.id, 'accept')}>Accept</Button>}
                       {live && <Button onClick={() => void act(o.id, 'decline')}>Decline</Button>}
                       {status === 'accepted' && <Button component="a" href={desk.url(`offers/${o.id}/agreement.pdf`)} download>Agreement PDF</Button>}

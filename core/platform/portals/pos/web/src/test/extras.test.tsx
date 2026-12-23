@@ -24,9 +24,10 @@ describe('devices', () => {
     await press('Pair a device');
     type(/^Name/, 'Back tablet');
     await pick(/^Register/, 'Till 1');
+    await pick(/^Kitchen station/, 'Drinks');
     fireEvent.click((await dialog()).getByRole('button', { name: 'Get the code' }));
     expect(await screen.findByText('12345678')).toBeInTheDocument();
-    expect(api.to(`POST ${API}/devices`)[0]!.body).toEqual({ name: 'Back tablet', kind: 'counter', register: 'r1' });
+    expect(api.to(`POST ${API}/devices`)[0]!.body).toEqual({ name: 'Back tablet', kind: 'counter', register: 'r1', station: 'drinks' });
     fireEvent.click(screen.getByRole('button', { name: /close/i }));
     await waitFor(() => expect(screen.queryByText('12345678')).toBeNull());
     expect(screen.getAllByRole('button', { name: 'Revoke' })).toHaveLength(2);

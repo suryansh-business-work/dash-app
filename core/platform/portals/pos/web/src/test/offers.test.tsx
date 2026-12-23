@@ -41,6 +41,16 @@ describe('offers', () => {
     expect(screen.getByText(/agreed/)).toBeInTheDocument();
   });
 
+  it('are sent by email with a link that is answered once', async () => {
+    const { api } = open(Offers, 'offers', { [`GET ${M}/offers`]: list(offer('o1', 'draft', { partyEmail: 'buy@dairy.example' }), offer('o2', 'draft')), [`POST ${API}/offers/o1/send`]: { url: 'https://pos.example/s/abc', expiresAt: '' } });
+    fireEvent.click(await screen.findByRole('button', { name: 'Send by email' }));
+    expect(await screen.findByText(/https:\/\/pos.example\/s\/abc/)).toBeInTheDocument();
+    expect(screen.getAllByRole('button', { name: 'Send by email' })).toHaveLength(1);
+    fireEvent.click(screen.getByRole('button', { name: 'Close' }));
+    await waitFor(() => expect(screen.queryByText(/pos.example/)).not.toBeInTheDocument());
+    expect(api.to(`POST ${API}/offers/o1/send`)).toHaveLength(1);
+  });
+
   it('say when there is none', async () => {
     open(Offers, 'offers', { [`GET ${M}/offers`]: list() });
     expect(await screen.findByText('No offer yet.')).toBeInTheDocument();

@@ -756,7 +756,7 @@ async fn a_kitchen_screen_pairs_and_bumps_its_station() {
     let code = w
         .post(
             "pos/devices",
-            json!({ "name": "Kitchen screen", "kind": "kitchen" }),
+            json!({ "name": "Kitchen screen", "kind": "kitchen", "station": "kitchen" }),
         )
         .await;
     let paired = ok(w.pair(code["code"].as_str().unwrap()).await);
@@ -768,7 +768,7 @@ async fn a_kitchen_screen_pairs_and_bumps_its_station() {
         .device(
             &tok,
             Method::GET,
-            "device/kitchen?station=kitchen",
+            "device/kitchen?station=drinks",
             Value::Null,
         )
         .await);

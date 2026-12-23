@@ -3,7 +3,7 @@ import { fireEvent, screen, waitFor } from '@testing-library/react';
 import { vi } from 'vitest';
 import { Sales, undoSchema } from '../Sales.tsx';
 import { Settings, settingsSchema } from '../Settings.tsx';
-import { closeSchema, Shifts } from '../Shifts.tsx';
+import { checksSchema, closeSchema, Shifts } from '../Shifts.tsx';
 import { personSchema, pinSchema, Staff } from '../Staff.tsx';
 import { API, catalog, click, dialog, here, list, M, open, pick, press, record, rules, sale, shift, type } from './fixtures.tsx';
 
@@ -21,7 +21,10 @@ describe('what the pages check', () => {
     expect(checkForm(pinSchema, { pin: 'abc' }).errors).toEqual({ pin: 'A PIN is 4 to 8 digits.' });
     expect(checkForm(pinSchema, { pin: '' }).errors).toEqual({ pin: 'Enter a PIN.' });
     expect(checkForm(personSchema, { name: '', email: 'x', role: '' }).errors).toEqual({ name: 'Enter the name.', email: 'Use an email address.', role: 'Choose a role.' });
-    const base = { shopName: 'Cafe', address: '', phone: '', taxNumber: '', defaultTax: '', discountLimit: '10', requireShift: true, receiptFooter: '', orderLink: '' };
+    const base = { shopName: 'Cafe', address: '', phone: '', taxNumber: '', defaultTax: '', discountLimit: '10', requireShift: true, receiptFooter: '', orderLink: '',
+      tableService: true, qrOrdering: false, payOnline: false, tellGuests: false, utcOffset: '', cashFloat: '0', printer: '' };
+    expect(checkForm(settingsSchema, { ...base, utcOffset: '5:30', cashFloat: '-1' }).errors).toEqual({ utcOffset: 'Use an offset like +05:30 or -04:00.', cashFloat: 'Use 0 or more' });
+    expect(checkForm(settingsSchema, { ...base, utcOffset: '-04:00' }).errors).toEqual({});
     expect(checkForm(settingsSchema, { ...base, shopName: '', discountLimit: '120', orderLink: 'ftp://x' }).errors).toEqual({
       shopName: 'Write the name that goes on the bill.', discountLimit: 'Use 0 to 100', orderLink: 'Use an address that starts with https://',
     });
@@ -92,6 +95,22 @@ describe('shifts', () => {
     expect(await screen.findByText(/is over by/)).toBeInTheDocument();
   });
 
+  it('are checked before one opens', async () => {
+    expect(checkForm(checksSchema, { register: '', cash: '' }).errors).toEqual({ register: 'Choose the register.', cash: 'Count the cash in the drawer.' });
+    const checks = [{ id: 'device', label: 'A paired device', ok: true, problem: '' }, { id: 'cash', label: 'Cash in the drawer', ok: false, problem: 'It should hold 100.' }];
+    const { api } = open(Shifts, 'shifts', {
+      [`GET ${M}/shifts`]: list(), [`GET ${M}/registers`]: list(record('r1', { name: 'Till 1' })), [`GET ${API}/shifts/checks`]: { checks, summary: '1 of 5 not OK: Cash in the drawer' },
+    });
+    await pick(/^Register/, 'Till 1');
+    type(/^Cash in the drawer/, '80');
+    click('Run the checks');
+    expect(await screen.findByText('1 of 5 not OK: Cash in the drawer')).toBeInTheDocument();
+    expect(screen.getByText('It should hold 100.')).toBeInTheDocument();
+    expect(screen.getByText('Not OK')).toBeInTheDocument();
+    const q = api.to(`GET ${API}/shifts/checks`)[0]!.query;
+    expect([q.get('register'), q.get('cash')]).toEqual(['r1', '80']);
+  });
+
   it('say so when none was opened', async () => {
     open(Shifts, 'shifts', { [`GET ${M}/shifts`]: list() });
     expect(await screen.findByText('No shift has been opened yet.')).toBeInTheDocument();
@@ -135,7 +154,7 @@ describe('settings', () => {
     type(/^Name/, 'Corner Cafe 2');
     click('Save');
     await waitFor(() => expect(api.to(`PUT ${API}/settings`)).toHaveLength(1));
-    expect(api.to(`PUT ${API}/settings`)[0]!.body).toMatchObject({ shopName: 'Corner Cafe 2', discountLimit: 10, version: 1 });
+    expect(api.to(`PUT ${API}/settings`)[0]!.body).toMatchObject({ shopName: 'Corner Cafe 2', discountLimit: 10, version: 1, tableService: true, utcOffset: '+05:30', cashFloat: 100 });
   });
 
   it('cannot be saved by a member', async () => {

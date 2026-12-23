@@ -1930,6 +1930,10 @@
         {
           "value": "gst-18",
           "label": "GST 18%"
+        },
+        {
+          "value": "gst-28",
+          "label": "GST 28%"
         }
       ]
     },

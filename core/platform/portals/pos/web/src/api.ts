@@ -6,6 +6,7 @@ export type Register = { id: string; name: string; outlet: string };
 export type Rules = {
   shopName: string; address: string; phone: string; taxNumber: string; defaultTax: string; discountLimit: number; requireShift: boolean;
   receiptFooter: string; orderLink: string; version: number;
+  tableService: boolean; qrOrdering: boolean; payOnline: boolean; tellGuests: boolean; utcOffset: string; cashFloat: number; printer: string;
 };
 export type Catalog = { items: Item[]; taxes: Tax[]; registers: Register[]; paymentTypes: string[]; rules: Rules; currency: string };
 
@@ -39,3 +40,45 @@ export type Bill = {
   discount?: { kind: 'percent' | 'amount'; value: number }; coupon: string; payments: Pay[];
   customer: { name: string; phone: string; email: string }; approval?: { staff: string; pin: string }; offline?: boolean; soldAt?: string;
 };
+
+/** A choice of the organization's list: its value and its name. */
+export type Choice = { value: string; label: string };
+
+/** One table or room on the floor (`../../server/src/service.rs`); `x` and `y` are percent of the plan. */
+export type FloorTable = {
+  id: string; version: number; name: string; area: string; kind: string; seats: number; x: number; y: number; status: string;
+  orders: Array<{ id: string; number: string; status: string; total: number }>; due: number; since: string;
+  calls: Array<{ id: string; kind: string; title: string; note: string }>;
+};
+export type Floor = { areas: Choice[]; tables: FloorTable[] };
+
+/** A line of a food order (`../../server/src/orders.rs`): sent once it has a ticket, billed once it has a sale. */
+export type OrderLine = { id: string; item: string; name: string; variant: string; modifiers: string[]; qty: number; price: number; note: string; station: string; ticket: string; sale: string };
+export type OrderValues = {
+  number: string; kind: string; table?: string; status: string; origin: string; guestName?: string; guestPhone?: string; guests?: number; address?: string;
+  note?: string; items?: string; total: number; payment: string; sale?: string; rating?: number; ratingNote?: string; placedAt: string;
+};
+export type Order = { id: string; version: number; values: OrderValues; lines: OrderLine[]; pay: { status: string; url: string; amount: number } | null };
+
+/** An item as the menu shows it (`../../server/src/menu.rs`). */
+export type MenuItem = {
+  id: string; name: string; description: string; price: number; category: string; station: string; onMenu: boolean; photo: string;
+  variants: Array<{ name: string; price: number }>; modifiers: Array<{ name: string; price: number }>; from: string; to: string; now: boolean;
+};
+export type Menu = { categories: Choice[]; items: MenuItem[]; currency: string };
+
+/** A kitchen ticket on the screen (`../../server/src/kitchen.rs`). */
+export type Ticket = { id: string; number: string; order: string; station: string; status: string; items: string[]; note: string; recalled: boolean; sentAt: string; minutes: number; table: string };
+export type Board = { tickets: Ticket[]; done: Ticket[]; stations: Choice[]; device?: { name: string; station: string } };
+
+/** Today's orders (`orders::today`). */
+export type Today = { orders: number; open: number; byStatus: Record<string, number>; byKind: Record<string, number>; takings: number; kitchenMinutes: number | null; rating: number | null; rated: number };
+
+/** The live desk (`../../server/src/live.rs`). */
+export type Live = {
+  from: string; tables: { busy: FloorTable[]; count: number }; sales: { bills: number; takings: number; byHour: Array<{ hour: number; takings: number }> };
+  kitchen: Ticket[]; calls: Array<{ id: string; kind: string; title: string; note: string; table: string }>; orders: Today;
+};
+
+/** One check before a shift opens (`../../server/src/checks.rs`). */
+export type Check = { id: string; label: string; ok: boolean; problem: string };

@@ -107,6 +107,9 @@ struct Pair {
     /// The register it sells at (id); empty to let it choose.
     #[serde(default)]
     register: String,
+    /// The kitchen station a kitchen display shows, from the organization's list; empty lets the screen choose.
+    #[serde(default)]
+    station: String,
 }
 
 #[derive(Deserialize, JsonSchema)]
@@ -182,7 +185,7 @@ pub fn tools() -> Vec<McpTool> {
         })
         .confirmed(),
         McpTool::write("pos_pair_device", "Start pairing a tablet or phone: answers a one-time code to type on the device. The code is shown once.", |c: ToolCall, a: Pair| async move {
-            devices::start(&desk(&c), &a.name, &a.kind, &a.register).await
+            devices::start(&desk(&c), &a.name, &a.kind, &a.register, &a.station).await
         })
         .confirmed(),
         McpTool::write("pos_revoke_device", "Revoke a paired device: its token stops working at once.", |c: ToolCall, a: One| async move {

@@ -23,7 +23,14 @@ fn digits() -> String {
 }
 
 /// Starts pairing: a record waiting for its code. The code is shown once and never again.
-pub async fn start(d: &Desk<'_>, name: &str, kind: &str, register: &str) -> ApiResult<Value> {
+/// A kitchen display may be tied to one `station`.
+pub async fn start(
+    d: &Desk<'_>,
+    name: &str,
+    kind: &str,
+    register: &str,
+    station: &str,
+) -> ApiResult<Value> {
     d.boss_only("pair a device")?;
     if name.trim().is_empty() {
         return Err(bad("name", "Name the device so you know it again."));
@@ -33,7 +40,7 @@ pub async fn start(d: &Desk<'_>, name: &str, kind: &str, register: &str) -> ApiR
     }
     let code = digits();
     let v = values(
-        json!({ "name": name.trim(), "kind": if kind.is_empty() { "counter" } else { kind }, "register": register, "status": "waiting" }),
+        json!({ "name": name.trim(), "kind": if kind.is_empty() { "counter" } else { kind }, "register": register, "status": "waiting", "station": station }),
     );
     let rec = d.make(MODULE, &v, None).await?;
     let held = doc! { "codeHash": code_hash(d.org, &code), "codeUntil": now_ms() + CODE_MS };

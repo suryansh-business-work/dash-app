@@ -1,8 +1,44 @@
 /** Shifts: who is at which register, and the closing of one with the cash counted. */
-import { Card, Form, FormMoney, FormSubmit, FormText, notifySuccess, StatusChip, useApi, useSchemaForm, listQuery, moduleApi, usePortal, rules, withQuery, y, type InferType, type RecordPage } from '@dashapp/platform-ui';
+import {
+  Card, Form, FormMoney, FormSelect, FormSubmit, FormText, notifySuccess, request, StatusChip, useApi, useSchemaForm, listQuery, moduleApi, usePortal, rules, withQuery, y,
+  type InferType, type RecordPage,
+} from '@dashapp/platform-ui';
 import Box from '@mui/material/Box';
-import type { Shift } from './api.ts';
-import { Line, Lines, Loaded, money, Page, send, useDesk } from './common.tsx';
+import { useState } from 'react';
+import type { Check, Shift } from './api.ts';
+import { Line, Lines, Loaded, money, Page, send, useDesk, useOptions } from './common.tsx';
+
+export const checksSchema = y.object({
+  register: y.string().required('Choose the register.'),
+  cash: rules.money().typeError('Enter a number').min(0, 'Use 0 or more').required('Count the cash in the drawer.'),
+});
+
+/** The checks before a shift opens: a paired device, the printer, the cash in the drawer and the settings. */
+function OpeningChecks() {
+  const desk = useDesk();
+  const registers = useOptions('registers');
+  const [found, setFound] = useState<{ checks: Check[]; summary: string } | null>(null);
+  const form = useSchemaForm(checksSchema, {
+    defaultValues: { register: '', cash: '' },
+    onSubmit: async (v: InferType<typeof checksSchema>) => {
+      setFound(await request(`${desk.url('shifts/checks')}?${new URLSearchParams({ register: v.register, cash: String(v.cash) }).toString()}`));
+    },
+  });
+  return (
+    <Card title="Before a shift opens">
+      <Form form={form} label="Opening checks">
+        <FormSelect name="register" label="Register" options={registers} required />
+        <FormMoney name="cash" label="Cash in the drawer" required />
+        <Box><FormSubmit>Run the checks</FormSubmit></Box>
+      </Form>
+      {found && (
+        <Lines title={found.summary} empty="">
+          {found.checks.map((c) => <Line key={c.id} main={c.label} detail={c.problem || undefined} end={<StatusChip label={c.ok ? 'OK' : 'Not OK'} tone={c.ok ? 'good' : 'bad'} />} />)}
+        </Lines>
+      )}
+    </Card>
+  );
+}
 
 export const closeSchema = y.object({
   closingCash: rules.money().typeError('Enter a number').required('Count the cash in the drawer.'),
@@ -41,6 +77,7 @@ export function Shifts({ title }: Readonly<{ title: string }>) {
       <Loaded state={list}>
         {(page) => (
           <>
+            <OpeningChecks />
             {open.map((s) => <OpenShift key={s.id} id={s.id} url={desk.url(`shifts/${s.id}`)} done={list.reload} />)}
             <Lines title="Shifts" empty="No shift has been opened yet.">
               {page.items.map((s) => (

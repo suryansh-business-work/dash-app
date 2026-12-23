@@ -305,6 +305,7 @@ struct NewDevice {
     name: String,
     kind: String,
     register: String,
+    station: String,
 }
 
 /// Starts pairing a tablet or phone: answers the one-time code, once.
@@ -316,7 +317,7 @@ async fn pair_start(
 ) -> Answer {
     let d = who(&st, &h, &org).await?.at(&st, &org);
     Ok(Json(
-        devices::start(&d, &n.name, &n.kind, &n.register).await?,
+        devices::start(&d, &n.name, &n.kind, &n.register, &n.station).await?,
     ))
 }
 

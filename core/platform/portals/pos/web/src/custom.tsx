@@ -2,12 +2,21 @@
 import type { CustomSections } from '@dashapp/platform-ui';
 import { Counter } from './Counter.tsx';
 import { Devices } from './Devices.tsx';
+import { FloorPage } from './Floor.tsx';
+import { Kitchen } from './Kitchen.tsx';
+import { Live } from './Live.tsx';
+import { MenuPage } from './Menu.tsx';
 import { Offers } from './Offers.tsx';
+import { Orders } from './Orders.tsx';
 import { Poster } from './Poster.tsx';
 import { ReportPage } from './Report.tsx';
+import { Requests } from './Requests.tsx';
 import { Sales } from './Sales.tsx';
 import { Settings } from './Settings.tsx';
 import { Shifts } from './Shifts.tsx';
 import { Staff } from './Staff.tsx';
 
-export const custom: CustomSections = { counter: Counter, devices: Devices, offers: Offers, poster: Poster, report: ReportPage, sales: Sales, shifts: Shifts, staff: Staff, settings: Settings };
+export const custom: CustomSections = {
+  counter: Counter, devices: Devices, floor: FloorPage, kitchen: Kitchen, live: Live, menu: MenuPage, offers: Offers, orders: Orders, poster: Poster,
+  report: ReportPage, requests: Requests, sales: Sales, shifts: Shifts, staff: Staff, settings: Settings,
+};
