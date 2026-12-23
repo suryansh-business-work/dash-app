@@ -23,6 +23,7 @@ import {
 } from './api.ts';
 import { EmbeddedModule, Empty, Loaded, Loading, message, Problem, Rows, Stats, Status } from './common.tsx';
 import { OwnErrors } from './OwnErrors.tsx';
+import { ScheduledJobs } from './ScheduledJobs.tsx';
 import { ENVIRONMENT_LABELS } from './schemas.ts';
 import { CompareKeys, DriftCard, ImportKeys, ImportPackages } from './Upkeep.tsx';
 
@@ -106,6 +107,7 @@ export function RuntimeHealth({ title }: Readonly<{ title: string }>) {
         <Failures title="Failing operations" hours={hours} of="operation" rows={r.operations.map((x) => ({ name: x.operation, ...x }))} />
       </Box>
       {session.user.admin && <OwnErrors org={org.slug} />}
+      {session.user.admin && <ScheduledJobs org={org.slug} />}
       <EmbeddedModule module="runtime-errors" title="All reports" />
     </Stack>
   );

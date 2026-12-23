@@ -37,9 +37,10 @@ describe('Runtime health', () => {
 
 describe('Runtime health for the platform team', () => {
   it('adds what goes wrong inside the portals themselves', async () => {
-    mockApi({ [`GET ${TECH}/runtime`]: runtime(24), [`GET ${M}/runtime-errors`]: emptyPage, [`GET ${TECH}/runtime/own`]: { total: 0, days: [], portals: [], top: [] } });
+    mockApi({ [`GET ${TECH}/runtime`]: runtime(24), [`GET ${M}/runtime-errors`]: emptyPage, [`GET ${TECH}/runtime/own`]: { total: 0, days: [], portals: [], top: [] }, [`GET ${TECH}/runtime/jobs`]: { days: 7, problems: 0, jobs: [] } });
     renderPage(<RuntimeHealth title="Runtime health" />, options(sessionAs('tech', 'member', 'root@dashapp.cloud', true)));
     expect(await screen.findByText('No portal reported an error in these days.')).toBeInTheDocument();
+    expect(await screen.findByText('No job is known yet.')).toBeInTheDocument();
   });
 });
 

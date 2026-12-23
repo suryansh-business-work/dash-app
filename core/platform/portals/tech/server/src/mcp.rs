@@ -1,5 +1,5 @@
 //! MCP tools of Tech: what its pages do, through the same functions. Writes need a reason; what cannot be taken back
-//! (a new status page address, revoking a key) also needs `confirm: true`. Nothing of dashapp's platform team is here.
+//! (a new status page address, revoking a key) also needs `confirm: true`. Only the job health of dashapp's own portals is for its platform team.
 
 use crate::accounts::Closing;
 use crate::deletions::RequestInput;
@@ -17,6 +17,7 @@ use crate::signins::{self, Decision, Search};
 use crate::{
     accounts, apps, builds, changelog, lookups, monitors, selfservice, status, subscribers,
 };
+use portal_engine::error::ApiError;
 use portal_engine::mcp::{McpTool, ToolCall, schemars};
 use serde::Deserialize;
 use serde_json::{Value, json};
@@ -87,6 +88,11 @@ args!(NoteArgs {
     /// A note the team reads with it.
     #[serde(default)]
     note: Option<String>,
+});
+args!(JobsArgs {
+    /// How many days of failures to count, 1 to 30; 7 when left out.
+    #[serde(default)]
+    days: Option<i64>,
 });
 args!(DayArgs {
     /// The request's id.
@@ -303,6 +309,16 @@ args!(AdvanceArgs {
 pub fn tools(net: &Net) -> Vec<McpTool> {
     let (check_net, domain_net) = (net.clone(), net.clone());
     let mut all = vec![
+        McpTool::read(
+            "tech_scheduled_jobs",
+            "How the scheduled jobs of DashApp's own portals are doing, for its platform team: per job the failures in the last days, the last error without emails or secrets, and for Tech's own jobs also runs, when it last worked, runs failed in a row, how long the last run took and whether it is running, stalled or overdue. Other portals tell only of failed runs",
+            |c: ToolCall, a: JobsArgs| async move {
+                if c.person.as_ref().is_some_and(|p| !p.user.admin) {
+                    return Err(ApiError::forbidden("This is for dashapp's platform team."));
+                }
+                crate::jobs::overview(&c.state.records, a.days.unwrap_or(7)).await
+            },
+        ),
         McpTool::read(
             "status_page",
             "The status page as its visitors see it, its link, and the open incidents with every update",

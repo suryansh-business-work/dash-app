@@ -59,6 +59,7 @@ pub fn router(live: Live) -> Router<AppState> {
         .route(&format!("{t}/runtime"), get(runtime_health))
         .route(&format!("{t}/runtime/failures"), get(route_failures))
         .route(&format!("{t}/runtime/own"), get(own_errors))
+        .route(&format!("{t}/runtime/jobs"), get(scheduled_jobs))
         .route(&format!("{t}/packages"), get(package_report))
         .route(&format!("{t}/packages/check"), post(check_package))
         .route(&format!("{t}/environments"), get(environments))
@@ -1047,6 +1048,18 @@ async fn own_errors(
     let days = q.get("days").and_then(|d| d.parse().ok()).unwrap_or(7);
     let v = crate::own_errors::overview(&state.records, days).await?;
     Ok(Json(v))
+}
+
+/// How the scheduled jobs of DashApp's own portals are doing.
+async fn scheduled_jobs(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Path(org): Path<String>,
+    Query(q): Query<HashMap<String, String>>,
+) -> ApiResult<Json<Value>> {
+    platform(&state, &headers, &org).await?;
+    let days = q.get("days").and_then(|d| d.parse().ok()).unwrap_or(7);
+    Ok(Json(crate::jobs::overview(&state.records, days).await?))
 }
 
 async fn runtime_health(

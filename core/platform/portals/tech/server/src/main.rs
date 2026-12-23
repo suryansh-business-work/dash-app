@@ -27,6 +27,9 @@ mod flags;
 mod holdings;
 mod incidents;
 mod installs;
+#[cfg(test)]
+mod job_tests;
+mod jobs;
 mod keys;
 #[cfg(test)]
 mod limit_tests;
@@ -268,6 +271,11 @@ impl Extension for Tech {
                 "tech.deletions",
                 Duration::from_secs(3600),
                 |records| async move { accounts::sweep(&records).await },
+            ),
+            Schedule::every(
+                "tech.job-health",
+                Duration::from_secs(60),
+                |records| async move { jobs::snapshot(&records).await },
             ),
             Schedule::every("tech.sign-ins", day, |records| async move {
                 signins::sweep(&records).await

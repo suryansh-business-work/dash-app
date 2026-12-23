@@ -64,12 +64,16 @@ pub async fn heard(records: &Records, ev: &Envelope) -> ApiResult<()> {
             text.chars().take(max).collect()
         };
         let (name, message, page) = (cut("name", 120), cut("message", 300), cut("page", 200));
+        let component = cut("component", 120);
         if name.is_empty() && message.is_empty() {
             continue;
         }
-        let print = token_hash(&format!("{}|{side}|{name}|{message}|{page}", ev.source));
+        let print = token_hash(&format!(
+            "{}|{side}|{name}|{message}|{page}|{component}",
+            ev.source
+        ));
         let start = DateTime::from_millis(day_start(&day).unwrap_or_default());
-        let first = doc! { "portal": &ev.source, "side": side, "name": name, "message": message, "page": page, "print": &print, "day": &day, "start": start };
+        let first = doc! { "portal": &ev.source, "side": side, "name": name, "message": message, "page": page, "component": component, "print": &print, "day": &day, "start": start };
         let last = doc! { "release": cut("release", 80), "last": DateTime::from_millis(at) };
         table(records)
             .update_one(
