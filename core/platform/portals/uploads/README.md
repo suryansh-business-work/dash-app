@@ -61,6 +61,10 @@ The type of a file is read from its bytes, not from its name. The rules of `port
 | `GET organizer/:id?page=&pageSize=&status=` | One run with a page of its files (was in, goes to, state, why not). |
 | `POST organizer/:id/apply`, `rollback` | Moves what a preview planned; puts an applied run back. |
 
+The platform's own services (the reel renderer) start, send and finish uploads and read a file's content as the person they work for:
+`Authorization: Bearer <INTERNAL_TOKEN>` with `x-internal-service` and `x-internal-actor`. They get exactly that person's access here
+(`portal_engine::internal`), and a wrong token is refused.
+
 Without a session: `GET /api/t/:token` (an upload link's page), `POST /api/u/start` and `/api/u/:id/...` (sending through it, with the key the start gave in `x-upload-key`), `GET /api/f/:key` (a public file).
 
 ## Events

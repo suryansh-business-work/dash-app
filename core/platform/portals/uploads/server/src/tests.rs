@@ -2567,3 +2567,56 @@ async fn the_organizer_has_tools() {
     drop(mcp);
     w.h.drop().await;
 }
+
+/// One of the platform's own services working for a person (the reel renderer keeping a video): it uploads and reads
+/// what that person may, and nothing without the token or for somebody outside the organization.
+#[tokio::test]
+async fn a_service_of_the_platform_uploads_as_the_person_it_works_for() {
+    use portal_engine::internal::{ACTOR, SERVICE, TEST_TOKEN};
+    let w = world().await;
+    let bearer = format!("Bearer {TEST_TOKEN}");
+    let as_service = |actor: &str, method: Method, path: &str, body: Body, kind: &str| {
+        Request::builder()
+            .method(method)
+            .uri(format!("/api/o/{ORG}/library{path}"))
+            .header("x-portal-request", "1")
+            .header("content-type", kind)
+            .header("authorization", &bearer)
+            .header(SERVICE, "reel-render")
+            .header(ACTOR, actor)
+            .body(body)
+            .unwrap()
+    };
+    let send = |req: Request<Body>| async {
+        let res = w.h.app.clone().oneshot(req).await.unwrap();
+        let s = res.status();
+        let b = axum::body::to_bytes(res.into_body(), usize::MAX).await.unwrap();
+        (s, b.to_vec())
+    };
+    let json_of = |b: &[u8]| serde_json::from_slice::<Value>(b).unwrap_or(Value::Null);
+    let video = b"\x00\x00\x00\x18ftypmp42\x00\x00\x00\x00mp42isom".repeat(20);
+    let start = json!({ "name": "Spring sale v2.mp4", "size": video.len(), "visibility": "team" }).to_string();
+    let json = "application/json";
+    let (s, b) = send(as_service("max@acme.com", Method::POST, "/uploads", Body::from(start.clone()), json)).await;
+    assert_eq!(s, StatusCode::CREATED, "{}", String::from_utf8_lossy(&b));
+    let id = json_of(&b)["id"].as_str().unwrap().to_owned();
+    let raw = "application/octet-stream";
+    let (s, _) = send(as_service("max@acme.com", Method::PUT, &format!("/uploads/{id}/parts/0"), Body::from(video.clone()), raw)).await;
+    assert_eq!(s, StatusCode::NO_CONTENT);
+    let (s, b) = send(as_service("max@acme.com", Method::GET, &format!("/uploads/{id}"), Body::empty(), json)).await;
+    assert_eq!((s, json_of(&b)["missing"].clone()), (StatusCode::OK, json!([])));
+    let (s, b) = send(as_service("max@acme.com", Method::POST, &format!("/uploads/{id}/finish"), Body::from("{}"), json)).await;
+    assert_eq!(s, StatusCode::OK, "{}", String::from_utf8_lossy(&b));
+    let file = json_of(&b);
+    assert_eq!((file["owner"].clone(), file["visibility"].clone()), (json!("max@acme.com"), json!("team")));
+    let fid = file["id"].as_str().unwrap();
+    let (s, got) = send(as_service("mia@acme.com", Method::GET, &format!("/files/{fid}/content"), Body::empty(), json)).await;
+    assert_eq!((s, got), (StatusCode::OK, video.clone()));
+    let (s, b) = send(as_service("gus@globex.com", Method::POST, "/uploads", Body::from(start.clone()), json)).await;
+    assert_eq!(s, StatusCode::FORBIDDEN, "{}", String::from_utf8_lossy(&b));
+    let mut forged = as_service("max@acme.com", Method::POST, "/uploads", Body::from(start), json);
+    forged.headers_mut().insert("authorization", "Bearer not-the-platform-token".parse().unwrap());
+    assert_eq!(send(forged).await.0, StatusCode::UNAUTHORIZED);
+    assert_eq!(w.content(&w.max, fid, "").await.1, video, "people read it as usual");
+    w.h.drop().await;
+}

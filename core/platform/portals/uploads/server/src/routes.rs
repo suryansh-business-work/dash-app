@@ -19,6 +19,7 @@ use axum::routing::{get, post, put};
 use axum::{Json, Router};
 use portal_engine::error::{ApiError, ApiResult};
 use portal_engine::http::{AppState, limited};
+use portal_engine::internal;
 use portal_engine::ratelimit::{Limit, client_ip};
 use serde::{Deserialize, Deserializer};
 use serde_json::{Map, Value, json};
@@ -90,6 +91,16 @@ pub fn router(importer: Importer) -> Router<AppState> {
 
 async fn viewer(s: &AppState, headers: &HeaderMap, org: &str) -> ApiResult<Viewer> {
     let (user, access) = s.org(headers, org).await?;
+    Ok(Viewer {
+        admin: !limited(&user, &access),
+        email: user.email,
+    })
+}
+
+/// The signed-in person, or one of the platform's own services working for a person (`portal_engine::internal`): the
+/// reel renderer keeps the videos it makes here and reads a reel's media. A service gets exactly what its person has.
+async fn uploader(s: &AppState, headers: &HeaderMap, org: &str) -> ApiResult<Viewer> {
+    let (user, access) = internal::or_signed_in(s, headers, org).await?;
     Ok(Viewer {
         admin: !limited(&user, &access),
         email: user.email,
@@ -185,7 +196,7 @@ async fn open(
     Path((org, id)): Path<(String, String)>,
     Query(q): Query<OpenQuery>,
 ) -> ApiResult<Response> {
-    let who = viewer(&s, &headers, &org).await?;
+    let who = uploader(&s, &headers, &org).await?;
     let how = Open {
         version: q.v,
         range: asked(&headers),
@@ -416,7 +427,7 @@ async fn start(
     Path(org): Path<String>,
     Json(b): Json<StartBody>,
 ) -> ApiResult<(StatusCode, Json<Value>)> {
-    let who = viewer(&s, &headers, &org).await?;
+    let who = uploader(&s, &headers, &org).await?;
     let new = NewUpload {
         name: b.name,
         size: b.size,
@@ -436,7 +447,7 @@ async fn part(
     Path((org, id, n)): Path<(String, String, i64)>,
     bytes: Bytes,
 ) -> ApiResult<StatusCode> {
-    let who = viewer(&s, &headers, &org).await?;
+    let who = uploader(&s, &headers, &org).await?;
     let session = upload::mine(&s.records, &org, &id, &who).await?;
     upload::part(&s.records, &session, n, &bytes).await?;
     Ok(StatusCode::NO_CONTENT)
@@ -447,7 +458,7 @@ async fn progress(
     headers: HeaderMap,
     Path((org, id)): Path<(String, String)>,
 ) -> ApiResult<Json<Value>> {
-    let who = viewer(&s, &headers, &org).await?;
+    let who = uploader(&s, &headers, &org).await?;
     let session = upload::mine(&s.records, &org, &id, &who).await?;
     Ok(Json(upload::progress(&s.records, &session).await?))
 }
@@ -457,7 +468,7 @@ async fn finish(
     headers: HeaderMap,
     Path((org, id)): Path<(String, String)>,
 ) -> ApiResult<Json<Value>> {
-    let who = viewer(&s, &headers, &org).await?;
+    let who = uploader(&s, &headers, &org).await?;
     let session = upload::mine(&s.records, &org, &id, &who).await?;
     let f = upload::finish(&s.records, &session, &who).await?;
     Ok(Json(upload::answer(&s.records, &f, &who).await?))
