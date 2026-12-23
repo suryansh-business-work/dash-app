@@ -771,6 +771,77 @@ async fn an_export_is_queued_once_and_a_renderer_reports_on_it() {
     w.h.drop().await;
 }
 
+/// The reel renderer's side: the internal route it reads a job from, and its reports by event.
+#[tokio::test]
+async fn the_renderer_reads_a_job_inside_and_reports_by_event() {
+    use portal_engine::internal::{ACTOR, SERVICE, TEST_TOKEN};
+    let w = world_of(true).await;
+    let a = id(&w.reel(json!({ "name": "Spring sale" })).await);
+    w.save(&a, timeline(4), json!(1)).await;
+    let path = format!("/reels/{a}/exports");
+    let job = w
+        .ok(&w.member, Method::POST, &path, Some(json!({ "subtitles": false })))
+        .await;
+    assert_eq!(job["subtitles"], false);
+    let with = w.ok(&w.member, Method::POST, &path, Some(json!({}))).await;
+    assert_ne!(with["id"], job["id"], "with subtitles is another job");
+    assert_eq!(with["subtitles"], true);
+    let j = job["id"].as_str().unwrap().to_owned();
+    let told = w.h.told("marketing.reel-exports.created").await;
+    assert!(told[0]["timeline"].is_null(), "the bus does not carry timelines");
+    assert_eq!(told[0]["status"], "queued");
+
+    let inside = format!("/api/internal/reel-exports/{ORG}/{j}");
+    let bearer = format!("Bearer {TEST_TOKEN}");
+    let call = |path: String, headers: Vec<(&'static str, String)>| {
+        let h = &w.h;
+        async move {
+            let pairs: Vec<(&str, &str)> = headers.iter().map(|(k, v)| (*k, v.as_str())).collect();
+            h.call_with(Method::GET, &path, None, None, &pairs).await
+        }
+    };
+    let signed = || {
+        vec![
+            ("authorization", bearer.clone()),
+            (SERVICE, "reel-render".to_owned()),
+            (ACTOR, "sam@acme.com".to_owned()),
+        ]
+    };
+    let (s, v) = call(inside.clone(), signed()).await;
+    assert_eq!(s, StatusCode::OK, "{v}");
+    assert_eq!(
+        (v["title"].clone(), v["status"].clone(), v["aspect"].clone(), v["subtitles"].clone()),
+        (json!("Spring sale"), json!("queued"), json!("9:16"), json!(false))
+    );
+    let t: Value = serde_json::from_str(v["timeline"].as_str().unwrap()).unwrap();
+    assert_eq!(t["tracks"][0]["clips"][0]["source"]["url"], MOVIE);
+    let (s, _) = call(inside.clone(), vec![]).await;
+    assert_eq!(s, GONE, "not there for anyone else");
+    let mut forged = signed();
+    forged[0].1 = "Bearer not-the-token-of-the-platform".into();
+    assert_eq!(call(inside.clone(), forged).await.0, StatusCode::UNAUTHORIZED);
+    let (s, _) = call(format!("/api/internal/reel-exports/{ORG}/nope"), signed()).await;
+    assert_eq!(s, GONE);
+
+    let report = |data: Value| Envelope::new("reel-render.exports.updated", "reel-render", ORG, "sam@acme.com", 1, data);
+    w.h.send(report(json!({ "id": j, "status": "rendering", "progress": 30 }))).await;
+    let r = w.ok(&w.member, Method::GET, &path, None).await;
+    let mine = r["items"].as_array().unwrap().iter().find(|x| x["id"] == j.as_str()).unwrap().clone();
+    assert_eq!((mine["status"].clone(), mine["progress"].clone()), (json!("rendering"), json!(30)));
+    // Reports that no longer fit are noted, not failed: a done job stays done, an unknown one is ignored.
+    let file = "https://uploads.dashapp.cloud/api/o/acme/library/files/f1/content";
+    w.h.send(report(json!({ "id": j, "status": "done", "progress": 100, "fileUrl": file }))).await;
+    w.h.send(report(json!({ "id": j, "status": "failed", "error": "late" }))).await;
+    w.h.send(report(json!({ "id": "nope", "status": "failed" }))).await;
+    let (_, v) = call(inside, signed()).await;
+    assert_eq!((v["status"].clone(), v["fileUrl"].clone()), (json!("done"), json!(file)));
+    assert_eq!(w.open(&a).await["reel"]["values"]["status"], "exported");
+    let updated = w.h.told("marketing.reel-exports.updated").await;
+    assert_eq!(updated.len(), 2);
+    assert!(updated.iter().all(|u| u["timeline"].is_null()));
+    w.h.drop().await;
+}
+
 #[tokio::test]
 async fn another_organization_cannot_reach_a_reel() {
     let w = world().await;

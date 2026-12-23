@@ -308,10 +308,14 @@ mirror of the Uploads library (`_reel_library`) are collections of their own, no
   without reels, empty reel, missing media, media shorter than the clip, overlaps, subtitles, and the caption against the network's limit. Errors stop an export.
 - **Results.** A reel linked to a `posts` record shows that post's views, likes, comments and shares (kept up to date by the social insight events), the
   reaction rate, and the average of the other linked reels.
-- **Export.** Asking for a file (mp4 or webm, 720p or 1080p) stores a job with the timeline as it was (`_reel_exports`), tells `marketing.reel-exports.created`,
-  and answers again with the same job while one for that version waits. The server has no video encoder: a renderer reads the jobs and reports back with
-  `update_reel_export` (`PUT /reels/exports/{job}`, managers only: queued, rendering, done with an https file, failed, cancelled; `marketing.reel-exports.updated`).
-  Until one does, jobs stay queued.
+- **Export.** Asking for a file (mp4 or webm, 720p or 1080p, the subtitles burnt into the picture or not) stores a job with the timeline as it was
+  (`_reel_exports`), tells `marketing.reel-exports.created` (without the timeline), and answers again with the same job while one for that version and
+  those settings waits. The reel renderer (`core/platform/workers/reel-render`) hears it, reads the job with its timeline from
+  `GET /api/internal/reel-exports/{org}/{job}` (only the platform's own services, with `INTERNAL_TOKEN`; Nginx answers 404 from outside), makes the video
+  with FFmpeg, keeps it in Uploads and reports with `reel-render.exports.updated`: `rendering` with a percentage, then `done` with the file's address or
+  `failed` with why. This portal applies a report like an update; one that no longer fits its job (cancelled meanwhile) is only logged. A manager or tool can
+  still report with `update_reel_export` (`PUT /reels/exports/{job}`: queued, rendering, done with an https file, failed, cancelled), and
+  `marketing.reel-exports.updated` tells the rest of every change.
 
 Tools: `list_reels`, `get_reel`, `list_reel_library`, `make_reel_source_from_url`, `check_reel`, `get_reel_results` and `list_reel_exports` read;
 `create_reel`, `search_reel_stock` (it can cost money), `update_reel`, `save_reel_timeline`, `duplicate_reel_as_variant`, `restore_reel_version`, `write_reel_voiceover`, `create_reel_with_ai`,

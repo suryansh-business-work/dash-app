@@ -16,6 +16,7 @@ use axum::http::HeaderMap;
 use axum::{Json, Router, routing::get, routing::post, routing::put};
 use portal_engine::error::{ApiError, ApiResult};
 use portal_engine::http::AppState;
+use portal_engine::internal;
 use portal_engine::mcp::schemars::JsonSchema;
 use portal_engine::mcp::{McpTool, ToolCall};
 use portal_engine::records::Records;
@@ -139,6 +140,9 @@ pub struct ExportIn {
     /// 720p or 1080p (the default).
     #[serde(default)]
     pub resolution: Option<String>,
+    /// Burn the subtitle cues into the picture (the default), or leave them out.
+    #[serde(default)]
+    pub subtitles: Option<bool>,
 }
 
 #[derive(Deserialize, JsonSchema)]
@@ -214,6 +218,7 @@ pub fn router() -> Router<AppState> {
         .route("/o/{org}/reels/results", get(results_route))
         .route("/o/{org}/reels/ai-create", post(ai_create_route))
         .route("/o/{org}/reels/exports/{job}", put(job_route))
+        .route("/internal/reel-exports/{org}/{job}", get(renderer_route))
         .route("/o/{org}/reels/{id}", get(detail_route).put(meta_route))
         .route("/o/{org}/reels/{id}/timeline", put(timeline_route))
         .route("/o/{org}/reels/{id}/variants", post(variant_route))
@@ -432,7 +437,8 @@ async fn run_export(
         return Err(fields(&[("resolution", "Pick 720p or 1080p")]));
     }
     let reel = load(records, org, id).await?;
-    exports::ask(records, org, &reel, f, s, by).await
+    let subtitles = a.subtitles.unwrap_or(true);
+    exports::ask(records, org, &reel, f, s, subtitles, by).await
 }
 
 pub async fn check(records: &Records, org: &str, id: &str) -> ApiResult<Value> {
@@ -714,6 +720,20 @@ async fn export_route(
     ))
 }
 
+/// The reel renderer reads a job with its timeline (`portal_engine::internal`: only the platform's own services, never
+/// from outside).
+async fn renderer_route(
+    State(st): State<AppState>,
+    h: HeaderMap,
+    Path((org, job)): Path<(String, String)>,
+) -> Res {
+    internal::only(&st, &h)?;
+    store::seek::<super::Export>(&st.records, &org, &job)
+        .await?
+        .ok_or_else(|| bad_job(&job, &org))?;
+    Ok(Json(exports::for_renderer(&st.records, &org, &job).await?))
+}
+
 // ---- Tools ----
 
 pub fn tools() -> Vec<McpTool> {
@@ -753,7 +773,7 @@ pub fn tools() -> Vec<McpTool> {
                 let reel = load(&c.state.records, &c.org, &a.id).await?;
                 results::of_one(&c.state.records, &c.org, &reel).await
             }).for_members(),
-        McpTool::write("export_reel", "Asks for a video file of a reel (mp4 or webm, 720p or 1080p). The job waits for a renderer; a reel with errors in its check is refused.",
+        McpTool::write("export_reel", "Asks for a video file of a reel (mp4 or webm, 720p or 1080p, subtitles burnt in or not). The reel renderer makes it and keeps it in Uploads; a reel with errors in its check is refused.",
             |c: ToolCall, a: ExportTool| async move { run_export(&c.state.records, &c.org, &a.id, &a.body, &c.actor.email).await }).for_members(),
         McpTool::read("list_reel_exports", "The export jobs of a reel, newest first, with their status.",
             |c: ToolCall, a: Id| async move { Ok(json!({ "items": exports::list(&c.state.records, &c.org, &a.id).await? })) }).for_members(),

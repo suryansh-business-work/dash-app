@@ -19,7 +19,26 @@ pub mod voice;
 
 pub use ai::prompts;
 pub use api::{router, tools};
-pub use library::{LIBRARY, bindings, on_event};
+pub use library::LIBRARY;
+
+/// The events the reel studio hears: Uploads' files, and the reel renderer's reports.
+pub fn bindings() -> Vec<String> {
+    let mut keys = library::bindings().to_vec();
+    keys.push(exports::RENDERED.to_owned());
+    keys
+}
+
+/// Handles an event of the reel studio; false when it is not one.
+pub async fn on_event(
+    records: &Records,
+    ev: &portal_engine::events::Envelope,
+) -> ApiResult<bool> {
+    if ev.kind == exports::RENDERED {
+        exports::rendered(records, ev).await?;
+        return Ok(true);
+    }
+    library::on_event(records, ev).await
+}
 
 use crate::common::{conflict, fields, live, refuse, save};
 use crate::store::{self, Kept};
@@ -73,6 +92,13 @@ pub struct Export {
     /// The timeline as it was when the export was asked for.
     pub timeline: String,
     pub finished_at: String,
+    /// Whether the subtitle cues are burnt into the picture. Jobs from before it was asked had them.
+    #[serde(default = "yes")]
+    pub subtitles: bool,
+}
+
+fn yes() -> bool {
+    true
 }
 
 impl Kept for Export {

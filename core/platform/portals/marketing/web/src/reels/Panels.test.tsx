@@ -231,7 +231,7 @@ describe('Export', () => {
   it('queues a file, and shows how the jobs are', async () => {
     const jobs = [
       job('j1', { status: 'rendering', progress: 40 }), job('j2', { status: 'done', fileUrl: 'https://out.example/a.mp4' }),
-      job('j3', { status: 'failed', error: 'No encoder', format: 'webm', resolution: '720p' }),
+      job('j3', { status: 'failed', error: 'No encoder', format: 'webm', resolution: '720p', subtitles: false }),
     ];
     const api = mockApi({ [`GET ${R}/r1/exports`]: { items: [] }, [`POST ${R}/r1/exports`]: job('j4') });
     const reload = vi.fn();
@@ -240,13 +240,17 @@ describe('Export', () => {
     api.set(`GET ${R}/r1/exports`, { items: jobs });
     await press('Export');
     await waitFor(() => expect(reload).toHaveBeenCalled());
-    expect(api.to(`POST ${R}/r1/exports`)[0]?.body).toEqual({ format: 'mp4', resolution: '1080p' });
+    expect(api.to(`POST ${R}/r1/exports`)[0]?.body).toEqual({ format: 'mp4', resolution: '1080p', subtitles: true });
     const list = await screen.findByRole('list', { name: 'Exports' });
     expect(within(list).getAllByRole('listitem')).toHaveLength(3);
     expect(list).toHaveTextContent('40%');
     expect(within(list).getByRole('link', { name: 'Download' })).toHaveAttribute('href', 'https://out.example/a.mp4');
     expect(list).toHaveTextContent('No encoder');
-    expect(list).toHaveTextContent('WEBM 720p');
+    expect(list).toHaveTextContent('WEBM 720p without subtitles');
+    expect(list).toHaveTextContent('MP4 1080p, version');
+    await userEvent.click(screen.getByRole('switch', { name: 'Burn the subtitles into the picture' }));
+    await press('Export');
+    await waitFor(() => expect(api.to(`POST ${R}/r1/exports`)[1]?.body).toEqual({ format: 'mp4', resolution: '1080p', subtitles: false }));
   });
 
   it('waits for a save', () => {

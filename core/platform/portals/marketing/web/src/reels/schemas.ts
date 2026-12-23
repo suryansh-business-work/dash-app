@@ -20,7 +20,9 @@ export const urlSchema = y.object({
 export const stockSchema = y.object({ query: rules.text(200).required('Say what you look for'), kind: y.string().required('Pick photos or videos') });
 export const voiceSchema = y.object({ script: rules.text(5000).required('Write what the voice says'), wpm: rules.whole(60, 260) });
 export const chatSchema = y.object({ message: rules.text(2000).required('Say what to change') });
-export const exportSchema = y.object({ format: y.string().required('Pick a file type'), resolution: y.string().required('Pick a size') });
+export const exportSchema = y.object({
+  format: y.string().required('Pick a file type'), resolution: y.string().required('Pick a size'), subtitles: y.boolean().default(true),
+});
 export const variantSchema = y.object({ label: rules.text(60), aspect: shape(), platform: rules.text(20) });
 
 /** A clip as the inspector edits it: seconds, percent and words, as text in the inputs. */

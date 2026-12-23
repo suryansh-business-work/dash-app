@@ -15,7 +15,7 @@ export type Reel = PortalRecord & { variants?: number };
 export type VersionRow = { id: string; number: number; origin: string; note: string; durationMs: number; at: string; by: string };
 export type Job = {
   id: string; reel: string; format: string; resolution: string; status: string; progress: number; fileUrl: string; error: string;
-  versionNumber: number; durationMs: number; createdAt: string; finishedAt: string;
+  versionNumber: number; durationMs: number; createdAt: string; finishedAt: string; subtitles?: boolean;
 };
 export type Variant = { id: string; name: string; aspect: string; platform: string | null; status: string; variantLabel: string | null };
 export type Detail = {
@@ -63,5 +63,6 @@ export const askChat = (org: string, id: string, message: string) => send<Propos
 export const acceptChat = (org: string, id: string, ops: Op[], rev: number) => send<Saved & { changes: Change[] }>(`${detailPath(org, id)}/chat/accept`, { ops, rev });
 export const searchStock = (org: string, query: string, kind: string) => send<Stock>(`${base(org)}/stock`, { query, kind });
 export const sourceFromUrl = (org: string, url: string, name: string) => send<{ source: Source }>(`${base(org)}/source-url`, { url, name });
-export const startExport = (org: string, id: string, format: string, resolution: string) => send<Job>(`${detailPath(org, id)}/exports`, { format, resolution });
+export const startExport = (org: string, id: string, format: string, resolution: string, subtitles: boolean) =>
+  send<Job>(`${detailPath(org, id)}/exports`, { format, resolution, subtitles });
 export const exportsPath = (org: string, id: string) => `${detailPath(org, id)}/exports`;

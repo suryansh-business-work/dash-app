@@ -189,6 +189,8 @@ impl Timeline {
             .unwrap_or(0)
     }
 
+    /// The clip with this id, on any track.
+    #[cfg(test)]
     pub fn clip(&self, id: &str) -> Option<&Clip> {
         self.tracks
             .iter()

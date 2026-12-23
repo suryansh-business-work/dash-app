@@ -1,7 +1,9 @@
 //! Export jobs: a reel asked to be made into a video file. The job keeps the timeline as it was when it was asked for,
-//! so the reel can go on changing, and tells every portal (`marketing.reel-exports.created`). Turning a timeline into a
-//! video needs a renderer with a video encoder, which this portal does not have: whatever renders reports back
-//! through `update` (`marketing.reel-exports.updated` tells the rest), and until then a job stays queued.
+//! so the reel can go on changing, and tells every portal (`marketing.reel-exports.created`, without the timeline).
+//! The reel renderer (`core/platform/workers/reel-render`) hears that, reads the job with its timeline through the
+//! internal route ([`for_renderer`]), makes the video with FFmpeg, keeps it in Uploads and reports back with
+//! `reel-render.exports.updated` ([`rendered`]). A person or tool may report through `update` too
+//! (`marketing.reel-exports.updated` tells the rest); until somebody does, a job stays queued.
 
 use super::checks;
 use super::{Export, Reel, version_of};
@@ -10,6 +12,7 @@ use crate::store::{self, Row};
 use crate::util::{instant, now_ms, text};
 use mongodb::bson::doc;
 use portal_engine::error::ApiResult;
+use portal_engine::events::Envelope;
 use portal_engine::mcp::schemars::JsonSchema;
 use portal_engine::records::Records;
 use serde::Deserialize;
@@ -18,6 +21,9 @@ use serde_json::{Value, json};
 const OPEN: [&str; 2] = ["queued", "rendering"];
 pub const CREATED: &str = "marketing.reel-exports.created";
 pub const UPDATED: &str = "marketing.reel-exports.updated";
+/// What the reel renderer reports of a job.
+pub const RENDERED: &str = "reel-render.exports.updated";
+const RENDERER: &str = "reel-render";
 
 pub fn row(r: &Row<Export>) -> Value {
     let mut v = r.json();
@@ -35,8 +41,8 @@ async fn told(
     r: &Row<Export>,
     by: &str,
 ) -> ApiResult<()> {
-    let mut values = r.json();
-    values["status"] = json!(r.data.status);
+    // The renderer reads the timeline from the job: the bus and the logs do not need it.
+    let values = row(r);
     let data =
         json!({ "id": r.id, "title": title, "values": values, "changed": [], "source": null });
     tell(records, org, kind, by, data).await
@@ -50,6 +56,7 @@ pub async fn ask(
     reel: &Reel,
     format: &str,
     resolution: &str,
+    subtitles: bool,
     by: &str,
 ) -> ApiResult<Value> {
     let v = &reel.rec.values;
@@ -71,7 +78,7 @@ pub async fn ask(
         )));
     }
     let number = version_of(&reel.rec);
-    let mine = doc! { "data.reel": &reel.rec.id, "data.status": { "$in": OPEN.to_vec() }, "data.format": format, "data.resolution": resolution, "data.versionNumber": number };
+    let mine = doc! { "data.reel": &reel.rec.id, "data.status": { "$in": OPEN.to_vec() }, "data.format": format, "data.resolution": resolution, "data.versionNumber": number, "data.subtitles": subtitles };
     if let Some(waiting) = store::find::<Export>(records, org, mine).await?.first() {
         return Ok(row(waiting));
     }
@@ -88,6 +95,7 @@ pub async fn ask(
         aspect: reel.timeline.aspect.clone(),
         timeline: reel.timeline.json(),
         finished_at: String::new(),
+        subtitles,
     };
     let made = store::add(records, org, data, by).await?;
     let title = text(v, "name").unwrap_or_default();
@@ -183,4 +191,31 @@ pub async fn update(
     .unwrap_or_default();
     told(records, org, UPDATED, &title, &saved, by).await?;
     Ok(row(&saved))
+}
+
+/// The job as the renderer needs it: with the timeline it was asked with, and the reel's name.
+pub async fn for_renderer(records: &Records, org: &str, id: &str) -> ApiResult<Value> {
+    let job = store::get::<Export>(records, org, id).await?;
+    let reel = crate::common::live(records, org, super::REELS, &job.data.reel).await;
+    let mut v = job.json();
+    v["title"] = json!(
+        reel.ok()
+            .and_then(|r| text(&r.values, "name"))
+            .unwrap_or_default()
+    );
+    Ok(v)
+}
+
+/// Applies what the reel renderer reports. A report that no longer fits its job (cancelled meanwhile, or gone) is only
+/// noted: the renderer can do nothing about it, and the event must not wait in the dead-letter queue.
+pub async fn rendered(records: &Records, ev: &Envelope) -> ApiResult<()> {
+    let id = ev.data["id"].as_str().unwrap_or_default();
+    let p: Progress = serde_json::from_value(ev.data.clone()).unwrap_or_default();
+    match update(records, &ev.org_id, id, &p, RENDERER).await {
+        Err(e) if e.status.is_client_error() => {
+            tracing::warn!(org = %ev.org_id, job = id, error = %e.message, "a renderer's report does not fit its job");
+            Ok(())
+        }
+        other => other.map(|_| ()),
+    }
 }
