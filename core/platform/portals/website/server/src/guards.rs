@@ -4,7 +4,7 @@
 //! submission is assigned only to a colleague.
 
 use crate::rules::{self, Errors, text};
-use crate::{live, store, usage};
+use crate::{banners, consent, live, store, usage};
 use axum::http::StatusCode;
 use portal_engine::error::{ApiError, ApiResult};
 use portal_engine::extension::{Draft, WriteKind};
@@ -24,7 +24,7 @@ pub async fn check(records: &Records, d: &mut Draft) -> ApiResult<()> {
             visibility(d, now)?;
             content(d, now)
         }
-        "offers" => offer(d),
+        "offers" => offer(records, d).await,
         "videos" => video(d),
         "submissions" => submission(records, d).await,
         "subscribers" => {
@@ -155,6 +155,9 @@ async fn site(records: &Records, d: &mut Draft) -> ApiResult<()> {
             "blockedPaths".into(),
             format!("“{bad}” is not a path. Start with /, like /thank-you."),
         );
+    }
+    for (field, message) in consent::problems(&d.values) {
+        e.insert(field, message);
     }
     for (field, kind) in [("headerFragment", "header"), ("footerFragment", "footer")] {
         let id = d.text(field).to_owned();
@@ -352,10 +355,17 @@ fn content(d: &mut Draft, now: i64) -> ApiResult<()> {
     finish(e)
 }
 
-/// An offer's button goes somewhere, and it ends after it starts.
-fn offer(d: &Draft) -> ApiResult<()> {
+/// An offer's button goes somewhere, and it ends after it starts. A top strip or page banner has the rules of its own.
+async fn offer(records: &Records, d: &mut Draft) -> ApiResult<()> {
     if !saves(d) {
         return Ok(());
+    }
+    let was = d
+        .current
+        .as_ref()
+        .map_or("offer", |c| banners::kind_of(&c.values));
+    if banners::kind_of(&d.values) != "offer" || was != "offer" {
+        return banners::check(records, d).await;
     }
     let mut e = Errors::new();
     let to = d.text("buttonUrl").trim();

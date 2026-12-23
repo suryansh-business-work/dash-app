@@ -90,7 +90,11 @@
         { "key": "keywords", "label": "Keywords", "type": "text" },
         { "key": "jsonLd", "label": "Structured data (JSON)", "type": "longtext" },
         { "key": "hideFromSearch", "label": "Hide the whole site from search engines", "type": "boolean", "defaultValue": false, "filter": true, "help": "For a site that is not ready yet: robots.txt asks every search engine to stay away." },
-        { "key": "blockedPaths", "label": "Addresses search engines skip", "type": "tags", "help": "Paths like /thank-you, added to robots.txt." }
+        { "key": "blockedPaths", "label": "Addresses search engines skip", "type": "tags", "help": "Paths like /thank-you, added to robots.txt." },
+        { "key": "consentBanner", "label": "Ask visitors about cookies and tracking", "type": "boolean", "defaultValue": false, "filter": true, "help": "Shows Accept all, Reject all and Customise. Analytics and marketing stay off until a visitor allows them." },
+        { "key": "consentPolicyUrl", "label": "Privacy policy link", "type": "text", "help": "A page of the site like /privacy, or a full web address." },
+        { "key": "consentCookieDomain", "label": "Share the choice with subdomains of", "type": "text", "help": "Like example.com: one choice then holds on www.example.com, shop.example.com and the rest. Blank keeps it to this address." },
+        { "key": "consentMessage", "label": "Words above the choices", "type": "longtext", "maxLength": 400, "help": "Blank uses the standard words." }
       ]
     },
     {
@@ -309,9 +313,9 @@
     },
     {
       "id": "offers",
-      "name": "Offers",
-      "singular": "Offer",
-      "description": "Offers and announcements for the website. An Offers block on a page shows those that run now, and drops one when it ends.",
+      "name": "Offers and banners",
+      "singular": "Offer or banner",
+      "description": "Offers, top strips and page banners for the website. An Offers block on a page shows the offers that run now and drops one when it ends. A top strip runs above every page, a page banner sits on the pages you choose; both can be on several sites, stack by priority, and are counted when visitors allow analytics.",
       "titleField": "title",
       "defaultSort": { "field": "sortOrder", "dir": "asc" },
       "fields": [
@@ -319,14 +323,32 @@
         { "key": "active", "label": "On", "type": "boolean", "defaultValue": true, "list": true, "filter": true },
         { "key": "site", "label": "Site", "type": "ref", "module": "sites", "list": true, "filter": true, "help": "Blank shows it on every site." },
         { "key": "badge", "label": "Label", "type": "text", "help": "A few words above the title, like New or 20% off." },
-        { "key": "text", "label": "Text", "type": "longtext", "search": true },
-        { "key": "imageUrl", "label": "Image", "type": "url" },
+        { "key": "text", "label": "Text", "type": "longtext", "search": true, "help": "A top strip: the one line visitors read (160 characters at most). A page banner with a picture: leave it blank." },
+        { "key": "imageUrl", "label": "Image", "type": "url", "help": "A page banner with a picture: the one for wide screens." },
         { "key": "code", "label": "Code", "type": "text", "list": true, "help": "What people type at checkout." },
-        { "key": "buttonLabel", "label": "Button label", "type": "text" },
-        { "key": "buttonUrl", "label": "Button link", "type": "text", "help": "A page of the site like /pricing, or a full web address." },
+        { "key": "buttonLabel", "label": "Button label", "type": "text", "help": "A page banner needs it for its button. A top strip without it makes the whole text the link." },
+        { "key": "buttonUrl", "label": "Button link", "type": "text", "help": "A page of the site like /pricing, or a full web address. On a banner it carries the banner's tracking id." },
         { "key": "startsAt", "label": "Starts", "type": "datetime", "list": true, "help": "Blank: at once." },
         { "key": "endsAt", "label": "Ends", "type": "datetime", "list": true, "help": "Blank: until it is turned off." },
-        { "key": "sortOrder", "label": "Sort order", "type": "number" }
+        { "key": "sortOrder", "label": "Sort order", "type": "number" },
+        { "key": "placement", "label": "Kind", "type": "select", "defaultValue": "offer", "list": true, "filter": true, "options": [{ "value": "offer", "label": "Offer in a block" }, { "value": "strip", "label": "Top strip" }, { "value": "page", "label": "Page banner" }], "help": "An offer shows where an Offers block is. A top strip runs above every page. A page banner sits on the pages you choose. The kind cannot change once saved." },
+        { "key": "alsoOn", "label": "Also on these sites", "type": "tags", "help": "Site keys, like main or partners. The banner shows on the site above and on these. Leave both blank to show it on every site. Strips and page banners only." },
+        { "key": "priority", "label": "Priority", "type": "number", "list": true, "help": "0 to 9999. The higher one comes first when several show together. Strips and page banners only." },
+        { "key": "trackingId", "label": "Tracking id", "type": "text", "list": true, "help": "Made for you when you save. The counts of the banner are kept under it." },
+        { "key": "icon", "label": "Icon (strip)", "type": "select", "defaultValue": "none", "options": [{ "value": "none", "label": "No icon" }, { "value": "gift", "label": "Gift" }, { "value": "offer", "label": "Offer tag" }, { "value": "megaphone", "label": "Megaphone" }, { "value": "star", "label": "Star" }, { "value": "bolt", "label": "Bolt" }, { "value": "celebration", "label": "Party" }, { "value": "percent", "label": "Percent" }, { "value": "rocket", "label": "Rocket" }, { "value": "info", "label": "Info" }] },
+        { "key": "theme", "label": "Colours", "type": "select", "defaultValue": "brand", "options": [{ "value": "brand", "label": "Brand red" }, { "value": "sunset", "label": "Sunset" }, { "value": "royal", "label": "Royal" }, { "value": "ocean", "label": "Ocean" }, { "value": "forest", "label": "Forest" }, { "value": "gold", "label": "Gold" }, { "value": "midnight", "label": "Midnight" }, { "value": "site", "label": "Site colour" }] },
+        { "key": "animation", "label": "Movement (strip)", "type": "select", "defaultValue": "none", "options": [{ "value": "none", "label": "None" }, { "value": "marquee", "label": "Scrolling text" }, { "value": "pulse", "label": "Pulse" }, { "value": "shine", "label": "Shine" }, { "value": "bounce", "label": "Bounce" }] },
+        { "key": "marqueeSpeed", "label": "Scroll speed", "type": "select", "defaultValue": "normal", "options": [{ "value": "slow", "label": "Slow" }, { "value": "normal", "label": "Normal" }, { "value": "fast", "label": "Fast" }] },
+        { "key": "marqueeDirection", "label": "Scroll direction", "type": "select", "defaultValue": "left", "options": [{ "value": "left", "label": "Towards the left" }, { "value": "right", "label": "Towards the right" }] },
+        { "key": "dismissible", "label": "Visitors can close it", "type": "boolean", "defaultValue": true, "help": "A closed banner stays away from that visitor for a day." },
+        { "key": "termsUrl", "label": "Terms link (strip)", "type": "text", "help": "A page of the site like /terms, or a full web address. Needs the terms words." },
+        { "key": "termsLabel", "label": "Terms words (strip)", "type": "text", "help": "Like T&C apply." },
+        { "key": "pages", "label": "Pages (page banner)", "type": "tags", "help": "Paths like / or /pricing. /blog/* means every page under /blog. Leave blank for every page." },
+        { "key": "position", "label": "Where on the page (page banner)", "type": "select", "defaultValue": "top", "options": [{ "value": "top", "label": "Top, under the header" }, { "value": "middle", "label": "In the middle" }, { "value": "bottom", "label": "Bottom, above the footer" }] },
+        { "key": "style", "label": "Look (page banner)", "type": "select", "defaultValue": "plain", "options": [{ "value": "plain", "label": "Heading, text and button" }, { "value": "image", "label": "Picture" }] },
+        { "key": "heading", "label": "Heading (page banner)", "type": "text", "help": "Needed for the plain look." },
+        { "key": "imageMobileUrl", "label": "Picture for phones", "type": "url", "help": "Page banner with a picture. Left blank, the picture above is used on phones too." },
+        { "key": "imageAlt", "label": "What the picture says", "type": "text", "help": "Needed with a picture: it is what screen readers read out." }
       ]
     },
     {
@@ -609,7 +631,8 @@
     { "id": "newsroom", "label": "Newsroom", "kind": "custom", "module": "press-releases", "group": "Content", "paths": [] },
     { "id": "solutions", "label": "Solutions", "kind": "custom", "module": "solutions", "group": "Content", "paths": [] },
     { "id": "products", "label": "Products", "kind": "custom", "module": "products", "group": "Content", "paths": [] },
-    { "id": "offers", "label": "Offers", "kind": "module", "module": "offers", "group": "Content" },
+    { "id": "offers", "label": "Offers and banners", "kind": "module", "module": "offers", "group": "Content" },
+    { "id": "banner-results", "label": "Banner results", "kind": "custom", "module": "offers", "group": "Content", "paths": ["banners","consent"] },
     { "id": "videos", "label": "Videos", "kind": "module", "module": "videos", "group": "Content" },
     { "id": "captions", "label": "Captions", "kind": "custom", "module": "videos", "group": "Content", "paths": ["videos"] },
     { "id": "images", "label": "Images", "kind": "custom", "module": "images", "group": "Content", "paths": [] },

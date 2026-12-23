@@ -146,13 +146,13 @@ fn word<'a>(item: &'a Value, key: &str) -> Option<&'a str> {
 
 // ---- Small parts ----
 
-fn href(url: &str) -> String {
+pub fn href(url: &str) -> String {
     let url = url.trim();
     escape(if rules::is_nav_url(url) { url } else { "#" })
 }
 
 /// A picture's address, when a page may load it.
-fn source(url: Option<&str>) -> Option<String> {
+pub fn source(url: Option<&str>) -> Option<String> {
     url.filter(|u| rules::is_https_or_site_path(u) || rules::is_own_file(u))
         .map(escape)
 }
@@ -331,6 +331,12 @@ fn for_site(r: &RecordView, site: Option<&RecordView>) -> bool {
     text(&r.values, "site").is_none_or(|s| site.is_some_and(|x| x.id == s))
 }
 
+/// Whether the record's own dates (`startsAt`, `endsAt`) let it run at `now`.
+pub fn runs_at(r: &RecordView, now: i64) -> bool {
+    let at = |key: &str| text(&r.values, key).and_then(|t| rules::instant(&t));
+    at("startsAt").is_none_or(|t| t <= now) && at("endsAt").is_none_or(|t| t > now)
+}
+
 /// The offers that run now on `site`, in their order.
 pub async fn running(
     records: &Records,
@@ -344,11 +350,9 @@ pub async fn running(
         .all(org, "offers", &on)
         .await?
         .into_iter()
+        .filter(|r| !crate::banners::is_banner(r))
         .filter(|r| for_site(r, site))
-        .filter(|r| {
-            let at = |key: &str| text(&r.values, key).and_then(|t| rules::instant(&t));
-            at("startsAt").is_none_or(|t| t <= now) && at("endsAt").is_none_or(|t| t > now)
-        })
+        .filter(|r| runs_at(r, now))
         .collect();
     let order = |r: &RecordView| rules::number(&r.values, "sortOrder").unwrap_or(f64::MAX);
     list.sort_by(|a, b| order(a).total_cmp(&order(b)));

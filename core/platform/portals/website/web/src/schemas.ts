@@ -160,6 +160,14 @@ export const siteSchema = y.object({
   ...shareShape,
 });
 
+/** The cookie box of a site: the same limits as the server's (consent.rs). */
+export const consentSchema = y.object({
+  enabled: y.boolean(),
+  policyUrl: rules.textOrNull(1000).matches(NAV_URL, { message: 'Use a page of the site like /privacy, or a full web address', excludeEmptyString: true }),
+  cookieDomain: rules.textOrNull(120).lowercase().matches(/^[a-z0-9.-]+\.[a-z]{2,}$/, { message: 'Use a domain like example.com', excludeEmptyString: true }),
+  message: rules.textOrNull(400),
+});
+
 export const componentSchema = y.object({
   name: rules.text().required('Name the component'), key: key('A key is lowercase letters, digits and hyphens'), kind: y.string(),
   category: rules.textOrNull(), description: rules.textOrNull(10_000),

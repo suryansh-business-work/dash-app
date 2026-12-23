@@ -5,8 +5,10 @@
 //! gigs and the freelancers who take them, careers rules (a job's standing, applying, counts), the website's pictures, and the public API the organization's
 //! live site reads and posts to.
 
+mod banners;
 mod captions;
 mod careers;
+mod consent;
 mod content;
 mod domains;
 mod fonts;
@@ -29,6 +31,8 @@ mod settings;
 mod store;
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod tests_banners;
 #[cfg(test)]
 mod tests_captions;
 #[cfg(test)]
@@ -75,6 +79,8 @@ impl Extension for Website {
                 links::ensure_indexes(&records.db).await?;
                 gigs::ensure_indexes(&records.db).await?;
                 captions::ensure_indexes(&records.db).await?;
+                banners::ensure_indexes(&records.db).await?;
+                consent::ensure_indexes(&records.db).await?;
                 forms::ensure_indexes(&records.db).await
             };
             made.await.map_err(|e| e.to_string())
@@ -151,6 +157,8 @@ impl Extension for Website {
             .into_iter()
             .chain(gigs::tools())
             .chain(captions::tools())
+            .chain(banners::tools())
+            .chain(consent::tools())
             .collect()
     }
 

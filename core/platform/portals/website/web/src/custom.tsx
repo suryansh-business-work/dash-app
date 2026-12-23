@@ -2,6 +2,7 @@ import type { CustomSections } from '@dashapp/platform-ui';
 import { FormSettings } from './audience/FormSettings.tsx';
 import { Newsletter } from './audience/Newsletter.tsx';
 import { Submissions } from './audience/Submissions.tsx';
+import { BannerResults } from './banners/BannerResults.tsx';
 import { Applications } from './careers/Applications.tsx';
 import { Careers } from './careers/Careers.tsx';
 import { CareerSettings } from './careers/CareerSettings.tsx';
@@ -27,6 +28,7 @@ export const custom: CustomSections = {
   products: Products,
   images: Images,
   captions: Captions,
+  'banner-results': BannerResults,
   careers: Careers,
   applications: Applications,
   'career-settings': CareerSettings,

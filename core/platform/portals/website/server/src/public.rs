@@ -49,6 +49,8 @@ pub fn limit(
 pub fn router(_ext: Arc<Website>) -> Router<AppState> {
     crate::gigs::public_routes()
         .merge(crate::captions::public_routes())
+        .merge(crate::banners::public_routes())
+        .merge(crate::consent::public_routes())
         .route("/public/o/{org}/jobs", get(jobs))
         .route("/public/o/{org}/jobs/{slug}", get(job))
         .route("/public/o/{org}/jobs/{slug}/view", post(viewed))
