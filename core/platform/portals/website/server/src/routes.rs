@@ -28,6 +28,7 @@ use std::sync::Arc;
 pub fn router(_ext: Arc<Website>) -> Router<AppState> {
     careers::routes()
         .merge(crate::gigs::routes())
+        .merge(crate::captions::routes())
         .route(
             "/o/{org}/careers/settings",
             get(settings).put(save_settings),

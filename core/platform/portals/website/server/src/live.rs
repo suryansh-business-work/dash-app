@@ -506,12 +506,14 @@ impl Plays {
     }
 }
 
+/// `captions` is the player's `data-cms-captions` attribute, or nothing (`captions::attribute`).
 fn video_html(
     url: &str,
     title: &str,
     poster: Option<&str>,
     upright: bool,
     plays: Plays,
+    captions: &str,
 ) -> Option<String> {
     let shape = if upright {
         "cms-video cms-upright"
@@ -529,7 +531,7 @@ fn video_html(
                 .map(|p| format!(" poster=\"{p}\""))
                 .unwrap_or_default();
             format!(
-                "<div class=\"{shape}\"><video src=\"{}\" title=\"{title}\" controls playsinline preload=\"metadata\"{}{poster}></video></div>",
+                "<div class=\"{shape}\"><video src=\"{}\" title=\"{title}\" controls playsinline preload=\"metadata\"{}{poster}{captions}></video></div>",
                 escape(&src),
                 plays.file()
             )
@@ -547,6 +549,7 @@ fn video(o: &Options) -> String {
         poster.as_deref(),
         upright,
         Plays::of(o),
+        "",
     )
     .unwrap_or_default()
 }
@@ -557,18 +560,24 @@ async fn videos(p: &Place<'_>, o: &Options) -> ApiResult<String> {
     let plays = Plays::of(o);
     let list = published(p.records, p.org, "videos", Map::new()).await?;
     let mut out = String::new();
-    let chosen = list
+    let chosen: Vec<&RecordView> = list
         .iter()
         .filter(|r| for_site(r, p.site))
         .filter(|r| text(&r.values, "kind").as_deref() == Some(kind.as_str()))
         .filter(|r| topic.is_none() || text(&r.values, "topic") == topic)
-        .take(count(o, "count", 6, 24));
+        .take(count(o, "count", 6, 24))
+        .collect();
+    let ids: Vec<String> = chosen.iter().map(|r| r.id.clone()).collect();
+    let mut said = crate::captions::ready(p.records, p.org, &ids).await?;
     for r in chosen {
         let v = &r.values;
         let title = text(v, "title").unwrap_or_default();
         let url = text(v, "url").unwrap_or_default();
         let poster = text(v, "posterUrl");
-        let Some(player) = video_html(&url, &title, poster.as_deref(), kind == "reel", plays)
+        let langs = said.remove(&r.id).unwrap_or_default();
+        let captions = crate::captions::attribute(p.org, &r.id, &langs);
+        let upright = kind == "reel";
+        let Some(player) = video_html(&url, &title, poster.as_deref(), upright, plays, &captions)
         else {
             continue;
         };
@@ -1100,15 +1109,24 @@ pub async fn public_videos(
     site: Option<&RecordView>,
 ) -> ApiResult<Vec<Value>> {
     let list = published(records, org, "videos", Map::new()).await?;
-    Ok(list
-        .iter()
-        .filter(|r| for_site(r, site))
+    let shown: Vec<&RecordView> = list.iter().filter(|r| for_site(r, site)).collect();
+    let ids: Vec<String> = shown.iter().map(|r| r.id.clone()).collect();
+    let mut said = crate::captions::ready(records, org, &ids).await?;
+    Ok(shown
+        .into_iter()
         .map(|r| {
             let v = &r.values;
+            let captions: Vec<Value> = said
+                .remove(&r.id)
+                .unwrap_or_default()
+                .iter()
+                .map(|l| json!({ "language": l, "label": crate::captions::label(l), "vtt": crate::captions::address(org, &r.id, l, "vtt") }))
+                .collect();
             json!({
                 "id": r.id, "title": text(v, "title"), "kind": text(v, "kind"), "url": text(v, "url"),
                 "poster": text(v, "posterUrl"), "summary": text(v, "summary"), "topic": text(v, "topic"),
                 "topicLabel": text(v, "topic").map(|t| label(records, org, "videos", "topic", &t)),
+                "captions": captions,
             })
         })
         .collect())
