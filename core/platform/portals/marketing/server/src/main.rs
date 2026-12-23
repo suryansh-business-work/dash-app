@@ -345,6 +345,10 @@ impl Extension for Marketing {
             portal_engine::blobs::ensure_indexes(&records.db)
                 .await
                 .map_err(|e| e.to_string())?;
+            media::drive::LINE
+                .ensure_indexes(&records.db)
+                .await
+                .map_err(|e| e.to_string())?;
             if let Some(origin) = &self.origin {
                 tokio::spawn(jobs::run_forever(records.clone(), origin.clone()));
             }
@@ -367,6 +371,7 @@ impl Extension for Marketing {
         bindings.extend(social::bindings());
         bindings.extend(contests::bindings());
         bindings.extend(reels::bindings());
+        bindings.extend(media::drive::bindings());
         bindings
     }
 
@@ -523,6 +528,12 @@ impl Extension for Marketing {
                     .map_err(|e| e.message);
             }
             if reels::on_event(records, ev).await.map_err(|e| e.message)? {
+                return Ok(());
+            }
+            if media::drive::on_event(records, ev)
+                .await
+                .map_err(|e| e.message)?
+            {
                 return Ok(());
             }
             spend::on_event(records, ev).await.map_err(|e| e.message)?;

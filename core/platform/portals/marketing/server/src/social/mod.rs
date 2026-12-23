@@ -10,6 +10,7 @@ mod api;
 mod automation;
 mod chats;
 pub mod comments;
+pub mod followers;
 mod mentions;
 pub mod people;
 mod queue;
@@ -59,7 +60,7 @@ pub fn prompts() -> Vec<PromptDef> {
 }
 
 pub fn indexes() -> Vec<(&'static str, Vec<Document>)> {
-    vec![
+    let mut all = vec![
         (accounts::ACCOUNTS, vec![doc! { "orgId": 1 }]),
         (
             accounts::POSTS,
@@ -97,7 +98,9 @@ pub fn indexes() -> Vec<(&'static str, Vec<Document>)> {
             vec![doc! { "orgId": 1, "data.chat": 1, "at": -1 }],
         ),
         (review::REVIEWS, vec![doc! { "orgId": 1, "at": -1 }]),
-    ]
+    ];
+    all.extend(followers::indexes());
+    all
 }
 
 /// Is it about social accounts? Everything here may come twice, late and in any order.
@@ -136,7 +139,8 @@ pub async fn run(records: &Records, org: &str, now: i64) -> ApiResult<()> {
     let s = automation::load(records, org).await?;
     triage::sweep(records, org, &s, now).await?;
     automation::choose(records, org, &s, now).await?;
-    queue::send_due(records, org, &s, now).await
+    queue::send_due(records, org, &s, now).await?;
+    followers::send_due(records, org, now).await
 }
 
 /// An owner or admin decided about an answer of a member.

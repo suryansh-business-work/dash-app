@@ -54,6 +54,7 @@ pub fn router() -> Router<AppState> {
         .route("/o/{org}/media/remove", post(bin_route))
         .route("/o/{org}/media/import", post(import_route))
         .route("/o/{org}/media/{id}/detail", get(detail_route))
+        .merge(super::drive::router())
 }
 
 async fn library_route(
@@ -148,7 +149,7 @@ struct FileId {
 }
 
 pub fn tools() -> Vec<McpTool> {
-    vec![
+    let mut all = vec![
         McpTool::read(
             "browse_media_library",
             "The media library's folders, and the files of one folder or of all of them, 48 a page, with how often each is used.",
@@ -196,5 +197,7 @@ pub fn tools() -> Vec<McpTool> {
                 import::import(&c.state.records, &c.org, &a, &c.actor.email).await
             },
         ),
-    ]
+    ];
+    all.extend(super::drive::tools());
+    all
 }

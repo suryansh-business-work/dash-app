@@ -16,6 +16,7 @@ import { Enrollments } from './Enrollments.tsx';
 import { Found } from './Found.tsx';
 import { Inbox } from './Inbox.tsx';
 import { Links } from './Links.tsx';
+import { Drive } from './media/Drive.tsx';
 import { Media } from './media/Media.tsx';
 import { Reels } from './reels/Reels.tsx';
 import { Notifications } from './Notifications.tsx';
@@ -26,6 +27,7 @@ import { PushDevices } from './PushDevices.tsx';
 import { Sequences } from './Sequences.tsx';
 import { Automation } from './social/Automation.tsx';
 import { Chats } from './social/Chats.tsx';
+import { Followers } from './social/Followers.tsx';
 import { Mentions } from './social/Mentions.tsx';
 import { Tasks } from './Tasks.tsx';
 import { Website } from './website/Website.tsx';
@@ -49,6 +51,7 @@ export const custom: CustomSections = {
   posts: Posts,
   inbox: Inbox,
   chats: Chats,
+  followers: Followers,
   mentions: Mentions,
   'social-automation': Automation,
   notifications: Notifications,
@@ -56,6 +59,7 @@ export const custom: CustomSections = {
   'push-devices': PushDevices,
   banners: Banners,
   media: Media,
+  drive: Drive,
   reels: Reels,
   website: Website,
   contests: Contests,

@@ -24,7 +24,7 @@ const TYPES: [&str; 5] = [
     "image/gif",
     "application/pdf",
 ];
-const KINDS: [&str; 5] = ["logo", "background", "photo", "sticker", "document"];
+pub const KINDS: [&str; 5] = ["logo", "background", "photo", "sticker", "document"];
 
 #[derive(Debug, Clone, Default, Deserialize, JsonSchema)]
 #[schemars(crate = "portal_engine::mcp::schemars")]

@@ -286,6 +286,16 @@ An import opens an address a person typed, so it takes https only, without user 
 be public, the connection goes to exactly those, and no redirect is followed. At most 10 MB of PNG, JPEG, WebP, GIF or PDF, told by the
 bytes and not by what the site says. The address is kept in `cameFrom`.
 
+**Google Drive** (`server/src/media/drive.rs`, `web/src/media/Drive.tsx`, the "Google Drive" section). The Drive is connected in
+Integrations (provider `google-drive`); this portal holds no key and asks with `marketing.connection-requests.created` (kinds `drive.*`),
+answered by `integrations.connection-answers.created`. The connection's access says what it reaches: `own` only files made through it,
+`read` the whole Drive, `manage` the whole Drive and sharing. Members browse (search, kind, folder, shared drive, pages) and take up to 20
+pictures and PDFs of at most 8 MB at once into the library, through the same checks as an upload; `cameFrom` keeps the file's Drive address.
+Videos stay in the Drive and are kept by a public address. Owners and admins share a file (person, group, domain, anyone with the link;
+view, comment, edit) and take a share back; Integrations writes each in its log of changes. "Space and checks" shows the account, the
+space used and the checks (connected, can browse, can share, under 90% full); owners count what the Drive holds (at most 5,000 files) by kind,
+with the files that are there twice (same checksum and size) and the space their copies take.
+
 ## Reel studio
 
 `server/src/reels/` and `web/src/reels/` (section "Reel studio"). A reel is a `reels` record whose `timeline` is JSON: tracks (video, audio, text), clips with
@@ -360,6 +370,19 @@ there (reply, hide, delete, send, look up, read now) is a `marketing.social-requ
   (never a rule) may for 7 days. Saved replies and rules fill in `{name}`, `{first_name}`, `{handle}` and `{business}`.
 - **Hashtags**: Instagram allows 30 different ones per account in 7 days; the portal counts them.
 
+### Followers
+
+`server/src/social/followers.rs` and `web/src/social/Followers.tsx`. Instagram and Facebook do not hand out the list of an account's
+followers, so the list is made of everybody who wrote to the account (taken from the chats, each time the list is read) and of follower files
+a person brings: the network's own download (JSON with `string_list_data`), a JSON list, a CSV with a username or handle column, or one
+handle a line, at most 20,000 people. A file can be the whole list: who was in an earlier file and is not in it is marked as left.
+Each person says whether they can be written to now (the 24-hour window of a direct message is open), by hand (the window closed, or they
+never wrote), or not at all (do not message, left, the account cannot send), with the reason. A message by hand is written in the network's
+app and noted here, so nobody writes again too soon. A message to many is off until a manager switches it on; it goes out one by one with a
+pause between two (`bulkGapSeconds`), at most `bulkMax` people, nobody twice within `personGapDays`, and at most `accountDailyLimit` a day
+per account. Each waiting message is checked again when it is due, and a manager can stop the rest of a send. Rows: `_social_followers`,
+`_social_follower_messages`, `_social_follower_reads`; settings kind `followers`.
+
 ## Clicks of links
 
 `marketing.link-clicks.updated` tells that a short link was opened. Clicks are collected: at most one event per link and minute. `data` is
@@ -405,6 +428,12 @@ For contests and points: `list_contests`, `get_contest`, `list_contest_entries`,
 `submit_contest_results_for_approval`, `mark_contest_reward_given` and `save_contest_template` write with a reason;
 `change_contest`, `take_out_contest_entry`, `publish_contest_results`, `delete_contest_template`, `update_points_settings` and
 `give_points` also ask for a confirmation.
+
+For followers and the Google Drive: `list_followers`, `list_follower_imports`, `list_follower_messages`, `get_follower_settings`,
+`drive_status`, `browse_drive`, `list_drive_shared_drives`, `list_drive_file_sharing` and `count_drive` read; `import_followers`,
+`set_follower_do_not_message`, `note_follower_message_by_hand`, `cancel_follower_messages`, `save_follower_settings` and
+`import_from_drive` write with a reason; `message_follower`, `message_followers`, `share_drive_file` and `unshare_drive_file` also ask
+for a confirmation.
 
 ## Background jobs
 

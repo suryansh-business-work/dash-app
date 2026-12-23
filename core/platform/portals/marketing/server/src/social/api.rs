@@ -32,6 +32,7 @@ type At = Path<(String, String)>;
 
 pub fn router() -> Router<AppState> {
     Router::new()
+        .merge(super::followers::router())
         .route("/o/{org}/social/accounts", get(accounts_route))
         .route("/o/{org}/social/accounts/{id}/sync", post(sync_route))
         .route("/o/{org}/social/accounts/{id}/posts", get(posts_route))

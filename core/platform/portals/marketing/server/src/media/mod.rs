@@ -5,6 +5,9 @@
 //! one stays; a folder that only a file names is one too.
 
 mod api;
+pub mod drive;
+#[cfg(test)]
+mod drive_tests;
 pub mod import;
 #[cfg(test)]
 pub mod tests;
