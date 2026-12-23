@@ -17,6 +17,7 @@ use std::sync::Arc;
 mod access_requests;
 mod areas;
 mod awards;
+mod chat;
 mod health;
 mod identity;
 mod live;

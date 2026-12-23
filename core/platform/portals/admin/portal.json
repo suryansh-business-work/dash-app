@@ -554,6 +554,8 @@
     { "id": "member-history", "label": "Member history", "kind": "custom", "module": "member-history", "group": "People" },
     { "id": "users-dashboard", "label": "Members dashboard", "kind": "custom", "group": "People" },
     { "id": "live", "label": "Live board", "kind": "custom", "group": "People" },
+    { "id": "team-chat", "label": "Team chat", "kind": "custom", "group": "People" },
+    { "id": "team-calls", "label": "Team calls", "kind": "custom", "group": "People" },
     { "id": "roles", "label": "Roles and permissions", "kind": "custom", "module": "roles", "group": "People" },
     { "id": "role-history", "label": "Role history", "kind": "custom", "module": "role-history", "group": "People" },
     { "id": "approvals", "label": "Approvals", "kind": "custom", "module": "approvals", "group": "People" },

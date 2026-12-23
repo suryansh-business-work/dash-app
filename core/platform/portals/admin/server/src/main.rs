@@ -4,7 +4,8 @@
 //! rules, the category tree's levels and cascade delete, the zones a place serves, the badges people hold, the public
 //! list of plans, the people who wait for a place to open, who was here on which day and who is here now (the live board), the points of an account, the people
 //! of partner companies, approval requests of other portals and the changes of access they ask for, the identity
-//! documents people send and their review, and email validation (DNS and SMTP checks, kept as a log).
+//! documents people send and their review, email validation (DNS and SMTP checks, kept as a log), and team chat with
+//! audio and video calls between the people of the organization.
 
 mod access;
 mod access_requests;
@@ -12,7 +13,10 @@ mod activity;
 mod approvals;
 mod awards;
 mod brand;
+mod calls;
 mod categories;
+mod chat;
+mod chat_tools;
 mod email;
 mod email_reports;
 mod health;
@@ -61,6 +65,8 @@ impl Extension for Admin {
         Box::pin(async move {
             activity::ensure(records).await.map_err(|e| e.to_string())?;
             live::ensure(records).await.map_err(|e| e.to_string())?;
+            chat::ensure(records).await.map_err(|e| e.to_string())?;
+            calls::ensure(records).await.map_err(|e| e.to_string())?;
             health::ensure(records).await.map_err(|e| e.to_string())?;
             waitlist::ensure(records).await.map_err(|e| e.message)?;
             plan_letters::ensure(records).await.map_err(|e| e.message)?;
@@ -70,7 +76,7 @@ impl Extension for Admin {
     }
 
     fn routes(self: Arc<Self>) -> axum::Router<portal_engine::http::AppState> {
-        routes::router(self)
+        routes::router(self).merge(chat::router())
     }
 
     /// What anybody asks without signing in: the plans, the list to hear about them, whether a PIN code is served, and
@@ -166,6 +172,7 @@ impl Extension for Admin {
     fn mcp_tools(self: Arc<Self>) -> Vec<McpTool> {
         let mut all = tools::tools(&self);
         all.extend(identity::tools());
+        all.extend(chat_tools::tools());
         all
     }
 
