@@ -328,7 +328,7 @@ async fn return_view(call: &ToolCall, r: &tx::Stored) -> ApiResult<Value> {
 }
 
 /// What the shop's staff (plain members) may use, as in the portal; the other tools are for owners and admins.
-const STAFF: [&str; 59] = [
+const STAFF: [&str; 61] = [
     "list_subscriptions",
     "get_subscription",
     "change_subscription",
@@ -382,6 +382,8 @@ const STAFF: [&str; 59] = [
     "list_store_credit",
     "list_gift_cards",
     "get_gift_card",
+    "list_gift_card_orders",
+    "get_gift_card_order",
     "record_gift_card_payment",
     "get_referral_report",
     "list_carts",
@@ -973,6 +975,28 @@ fn program_tools() -> Vec<McpTool> {
                 giftcards::list(&c.state.records, &c.org, &a).await
             },
         ),
+        McpTool::read(
+            "list_gift_card_orders",
+            "Gift card orders: the cards bought, given or printed together, with the buyer, the amount, whether it is paid, how the cards go out (email or print) and where that stands: waiting (for the money), scheduled, sent, printed, sold, cancelled or mixed. `counts` has how many each status has.",
+            |c: ToolCall, a: Find| async move {
+                giftcards::desk::list(&c.state.records, &c.org, &a).await
+            },
+        ),
+        McpTool::read(
+            "get_gift_card_order",
+            "One gift card order (its purchase number, like GIFT-1001) with every card, how each goes out and its history.",
+            |c: ToolCall, a: Id| async move {
+                giftcards::desk::view(&c.state.records, &c.org, &a.id).await
+            },
+        ),
+        McpTool::write(
+            "resend_gift_card_order",
+            "Emails every card of a gift card order again that was sent and can still be used, each with a new code; the old codes stop working.",
+            |c: ToolCall, a: Id| async move {
+                giftcards::desk::resend(&c.state.records, &c.org, &a.id, &c.actor).await
+            },
+        )
+        .confirmed(),
         McpTool::read(
             "get_gift_card",
             "A gift card with its history and the other cards of the same purchase.",

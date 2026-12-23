@@ -101,7 +101,7 @@ describe('sellers', () => {
     type(/^Commission in percent/, '8', box);
     click('Save', box);
     await waitFor(() => expect(api.to(`PUT ${SHOP}/vendors/s1`)).toHaveLength(2));
-    expect(api.to(`PUT ${SHOP}/vendors/s1`)[1]!.body).toEqual({ name: 'Zed Pottery', commission: 8, visible: true, staffNote: '' });
+    expect(api.to(`PUT ${SHOP}/vendors/s1`)[1]!.body).toEqual({ name: 'Zed Pottery', commission: 8, visible: true, logo: '', about: '', staffNote: '' });
     click('Logins', await dialog());
     box = await dialog();
     type(/^Email of a member/, 'tara@acme.com', box);

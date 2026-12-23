@@ -19,7 +19,7 @@ const address = y.object({
 });
 const schema = y.object({
   name: rules.text().required('Name your business.'),
-  profile: y.object({ legalName: rules.text().required('Enter the name on your papers.'), taxId: rules.text(), website: rules.text(), about: rules.text(2000).test('about', 'Say in a few words what you sell (at least 20 characters).', (v) => String(v).length >= 20) }),
+  profile: y.object({ legalName: rules.text().required('Enter the name on your papers.'), taxId: rules.text(), website: rules.text(), logo: rules.text(500).test('logo', 'Use an address that starts with https://.', (v) => !v || /^https:\/\/\S+$/.test(String(v))), about: rules.text(2000).test('about', 'Say in a few words what you sell (at least 20 characters).', (v) => String(v).length >= 20) }),
   address, papers: y.array().of(paper).defined(), accept: y.boolean().oneOf([true], 'Agree to the terms to send the application.').defined(),
 });
 
@@ -29,7 +29,7 @@ function Application({ me, reload }: Readonly<{ me: Mine; reload: () => void }>)
   const rows = Math.max(me.rules.papersNeeded, me.papers.length);
   const form = useSchemaForm(schema, {
     defaultValues: {
-      name: me.name, profile: me.profile, address: me.address, accept: false,
+      name: me.name, profile: { logo: '', ...me.profile }, address: me.address, accept: false,
       papers: Array.from({ length: rows }, (_, i) => me.papers[i] ?? { kind: '', number: '', note: '' }),
     },
     onSubmit: async ({ accept, ...values }) => {
@@ -56,6 +56,7 @@ function Application({ me, reload }: Readonly<{ me: Mine; reload: () => void }>)
               <FormText name="profile.taxId" label="Tax or company number" size="small" />
               <FormText name="profile.website" label="Website" size="small" />
             </Row>
+            <FormText name="profile.logo" label="Address of your logo" size="small" hint="A picture on the web, starting with https://. It stands on your page of the shop." />
             <FormText name="profile.about" label="What you sell" size="small" multiline minRows={3} hint="A few lines, at least 20 characters." required />
           </Stack>
         ) },

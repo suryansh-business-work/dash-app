@@ -5,9 +5,11 @@
 //! (`removal`). The shop's commission on what a seller sells is a percent of the sold lines, from the seller, the product
 //! or an offer (`offers`).
 
+pub mod bank;
 pub mod listings;
 pub mod offers;
 pub mod orders;
+pub mod payouts;
 pub mod places;
 pub mod removal;
 pub mod routes;
@@ -159,6 +161,8 @@ pub struct Profile {
     pub website: String,
     /// What the seller sells, in a few lines.
     pub about: String,
+    /// The https address of the seller's logo, shown on their page in the shop.
+    pub logo: String,
 }
 
 /// A paper the seller sends: what it is and its number. The shop looks at the papers themselves outside this portal.
@@ -580,11 +584,25 @@ impl Application {
                 tax_id: clean(&p.tax_id, 40, "profile.taxId")?,
                 website: clean(&p.website, 200, "profile.website")?,
                 about: clean(&p.about, 1000, "profile.about")?,
+                logo: logo(&p.logo)?,
             },
             address: self.address.cleaned("address")?,
             papers,
             step: self.step.clamp(1, 4),
         })
+    }
+}
+
+/// A logo is the address of a picture on the web, or nothing.
+fn logo(url: &str) -> ApiResult<String> {
+    let url = clean(url, 500, "profile.logo")?;
+    if url.is_empty() || (url.starts_with("https://") && !url.contains(char::is_whitespace)) {
+        Ok(url)
+    } else {
+        Err(bad_field(
+            "profile.logo",
+            "Use an address that starts with https://.",
+        ))
     }
 }
 
@@ -814,9 +832,13 @@ pub struct Change {
     /// On the shop page or not.
     pub visible: Option<bool>,
     pub staff_note: Option<String>,
+    /// The https address of the seller's logo; empty takes it away.
+    pub logo: Option<String>,
+    /// The words on the seller's page.
+    pub about: Option<String>,
 }
 
-/// Staff change the commission, the name, whether the shop shows the seller, or their own note.
+/// Staff change the commission, the name, whether the shop shows the seller, the logo and words of their page, or their own note.
 pub async fn change(
     records: &Records,
     org: &str,
@@ -837,6 +859,12 @@ pub async fn change(
         .staff_note
         .as_deref()
         .map(|n| clean(n, 2000, "staffNote"))
+        .transpose()?;
+    let picture = input.logo.as_deref().map(logo).transpose()?;
+    let about = input
+        .about
+        .as_deref()
+        .map(|a| clean(a, 1000, "about"))
         .transpose()?;
     let shown = in_tx!(records, org, actor, |tx| {
         let mut v = load(tx, id).await?;
@@ -859,6 +887,12 @@ pub async fn change(
         }
         if let Some(n) = &note {
             v.staff_note.clone_from(n);
+        }
+        if let Some(l) = &picture {
+            v.profile.logo.clone_from(l);
+        }
+        if let Some(a) = &about {
+            v.profile.about.clone_from(a);
         }
         let before = v.visible;
         if let Some(show) = input.visible {

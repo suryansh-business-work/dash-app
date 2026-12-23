@@ -56,9 +56,13 @@ describe('the application', () => {
     type(/^How you are called/, 'Tom Tools');
     type(/^Name on your papers/, 'Tom Tools LLP');
     type(/^What you sell/, 'Hammers, saws and other tools');
+    type(/^Address of your logo/, 'http://tom.example/logo.png');
+    click('Next');
+    expect(await screen.findByText('Use an address that starts with https://.')).toBeInTheDocument();
+    type(/^Address of your logo/, 'https://tom.example/logo.png');
     click('Save for later');
     await waitFor(() => expect(api.to(PUT)).toHaveLength(1));
-    expect(api.to(PUT)[0]!.body).toMatchObject({ name: 'Tom Tools', profile: { legalName: 'Tom Tools LLP' }, step: 1 });
+    expect(api.to(PUT)[0]!.body).toMatchObject({ name: 'Tom Tools', profile: { legalName: 'Tom Tools LLP', logo: 'https://tom.example/logo.png' }, step: 1 });
     click('Next');
     expect(await screen.findByRole('group', { name: 'Where you are' })).toBeInTheDocument();
     click('Next');

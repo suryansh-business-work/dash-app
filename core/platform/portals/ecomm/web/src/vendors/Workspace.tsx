@@ -11,6 +11,8 @@ import { amount, count, fitted, fits } from '../checks.ts';
 import { AnswerList, plain, Tiles } from '../programs/Answers.tsx';
 import { Heading, label, LINK_STATUS, PLACE_STATUS, REMOVAL_STATUS, REQUEST_STATUS, send, StatusTabs, sure, View, when } from './parts.tsx';
 import { OrderList } from './Orders.tsx';
+import { BankAccount } from './Bank.tsx';
+import { PayoutList } from './Payouts.tsx';
 import type { Dashboard, Link, Lookups, Place, Removal, Request, Seller, SellerProduct } from './types.ts';
 
 // ---- Overview ----
@@ -310,7 +312,7 @@ function Removals() {
 
 const TABS = [
   { value: 'overview', label: 'Overview' }, { value: 'orders', label: 'Orders' }, { value: 'products', label: 'Products' }, { value: 'places', label: 'Places' },
-  { value: 'connect', label: 'Courier and gateway' }, { value: 'leave', label: 'Leaving' },
+  { value: 'payouts', label: 'Payouts' }, { value: 'connect', label: 'Courier and gateway' }, { value: 'leave', label: 'Leaving' },
 ];
 
 export function Workspace() {
@@ -320,6 +322,7 @@ export function Workspace() {
         if (tab === 'orders') return <OrderList base="seller/orders" seller />;
         if (tab === 'products') return <Products />;
         if (tab === 'places') return <Places />;
+        if (tab === 'payouts') return <Stack spacing={2}><Heading>Bank account for payouts</Heading><BankAccount path="seller/bank" can /><Heading>Payouts</Heading><PayoutList staff={false} /></Stack>;
         if (tab === 'connect') return <Connect />;
         if (tab === 'leave') return <Removals />;
         return <Overview />;

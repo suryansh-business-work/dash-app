@@ -8,6 +8,8 @@ import { AddressText, AskDialog, useShop, type Ask } from '../common.tsx';
 import { AnswerList, plain } from '../programs/Answers.tsx';
 import { OfferList, Terms } from './Offers.tsx';
 import { OrderList } from './Orders.tsx';
+import { BankAccount } from './Bank.tsx';
+import { PayDialog, PayoutList } from './Payouts.tsx';
 import { PlaceList, RemovalList, RequestList } from './Queues.tsx';
 import { Heading, History, LINK_STATUS, label, SELLER_STATUS, send, StatusTabs, View, when } from './parts.tsx';
 import type { Link, Seller } from './types.ts';
@@ -29,6 +31,8 @@ const EDIT: readonly Ask[] = [
   { key: 'name', label: 'Name', required: true },
   { key: 'commission', label: 'Commission in percent', required: true },
   { key: 'visible', label: 'Show the seller and their products on the shop page', kind: 'switch' },
+  { key: 'logo', label: 'Address of the logo (https)', help: 'Shown on the seller\'s page of the shop.' },
+  { key: 'about', label: 'What the seller\'s page says', kind: 'long' },
   { key: 'staffNote', label: 'Your own note, the seller never sees it', kind: 'long' },
 ];
 const LOGIN: readonly Ask[] = [{ key: 'email', label: 'Email of a member of the organization', required: true }, { key: 'add', label: 'Let them open the seller pages', kind: 'switch' }];
@@ -57,6 +61,7 @@ function SellerView({ id, onChanged, onClose }: Readonly<{ id: string; onChanged
   const found = useApi<Seller>(`${api}/vendors/${id}`);
   const [ask, setAsk] = useState<{ title: string; asks: readonly Ask[]; start?: Record<string, string | boolean>; run: (v: Record<string, string | boolean>) => Promise<unknown>; label?: string } | null>(null);
   const [orders, setOrders] = useState(false);
+  const [pay, setPay] = useState(false);
   const s = found.data;
   if (found.error) return <Problem error={found.error} retry={found.reload} />;
   if (!s) return <Loading />;
@@ -66,6 +71,7 @@ function SellerView({ id, onChanged, onClose }: Readonly<{ id: string; onChanged
     run: async (v) => { await send(`${api}/vendors/${id}/review`, { decision: a.decision, note: v.note, ...(v.commission ? { commission: Number(v.commission) } : {}) }); done('Saved.'); },
   });
   if (ask) return <AskDialog title={ask.title} asks={ask.asks} start={ask.start} submitLabel={ask.label ?? 'Save'} onSubmit={ask.run} onClose={() => setAsk(null)} />;
+  if (pay) return <PayDialog seller={id} name={s.name} onDone={() => { found.reload(); onChanged(); }} onClose={() => setPay(false)} />;
   if (orders) return <View title={`Orders of ${s.name}`} onClose={() => setOrders(false)}><OrderList base={`vendors/${id}/orders`} seller={false} /></View>;
   const acts = manager ? ACTIONS.filter((a) => a.when === s.status) : [];
   const answer = (which: string) => setAsk({
@@ -75,13 +81,14 @@ function SellerView({ id, onChanged, onClose }: Readonly<{ id: string; onChanged
   return (
     <View title={s.name} onClose={onClose} actions={<>
       <Button color="inherit" onClick={() => setOrders(true)}>Orders</Button>
+      {manager && <Button color="inherit" onClick={() => setPay(true)}>Pay out</Button>}
       {manager && <Button color="inherit" onClick={() => setAsk({
         title: `Logins of ${s.name}`, asks: LOGIN, start: { add: true }, label: 'Save',
         run: async (v) => { await send(`${api}/vendors/${id}/logins`, v); done('Saved.'); },
       })}>Logins</Button>}
       {manager && <Button color="inherit" onClick={() => setAsk({
-        title: `Change ${s.name}`, asks: EDIT, label: 'Save', start: { name: s.name, commission: String(s.commission), visible: s.visible, staffNote: s.staffNote as string },
-        run: async (v) => { await send(`${api}/vendors/${id}`, { name: v.name, commission: Number(v.commission), visible: v.visible, staffNote: v.staffNote }, 'PUT'); done('Saved.'); },
+        title: `Change ${s.name}`, asks: EDIT, label: 'Save', start: { name: s.name, commission: String(s.commission), visible: s.visible, logo: s.profile.logo ?? '', about: s.profile.about, staffNote: s.staffNote as string },
+        run: async (v) => { await send(`${api}/vendors/${id}`, { name: v.name, commission: Number(v.commission), visible: v.visible, logo: v.logo, about: v.about, staffNote: v.staffNote }, 'PUT'); done('Saved.'); },
       })}>Change</Button>}
       {acts.map((a) => <Button key={a.decision} variant="contained" color="inherit" onClick={() => decide(a)}>{a.label}</Button>)}
     </>}>
@@ -102,6 +109,8 @@ function SellerView({ id, onChanged, onClose }: Readonly<{ id: string; onChanged
       <Heading>Own courier and gateway</Heading>
       <Connection which="courier" link={s.connect.courier} onAnswer={answer} />
       <Connection which="gateway" link={s.connect.gateway} onAnswer={answer} />
+      <Heading>Bank account for payouts</Heading>
+      <BankAccount path={`vendors/${id}/bank`} can={manager} />
       <Heading>What happened</Heading>
       <History seller={s} />
     </View>
@@ -144,11 +153,13 @@ function SellerList() {
   );
 }
 
+const StaffPayouts = () => <PayoutList staff />;
+
 const TABS = [
   { value: 'sellers', label: 'Sellers' }, { value: 'requests', label: 'Product requests' }, { value: 'places', label: 'Places' },
-  { value: 'removals', label: 'Removals' }, { value: 'offers', label: 'Commission offers' }, { value: 'terms', label: 'Terms' },
+  { value: 'removals', label: 'Removals' }, { value: 'payouts', label: 'Payouts' }, { value: 'offers', label: 'Commission offers' }, { value: 'terms', label: 'Terms' },
 ];
-const PANELS: Record<string, () => React.JSX.Element> = { sellers: SellerList, requests: RequestList, places: PlaceList, removals: RemovalList, offers: OfferList, terms: Terms };
+const PANELS: Record<string, () => React.JSX.Element> = { sellers: SellerList, requests: RequestList, places: PlaceList, removals: RemovalList, payouts: StaffPayouts, offers: OfferList, terms: Terms };
 
 export function SellersPage({ title }: Readonly<{ title: string }>) {
   return (

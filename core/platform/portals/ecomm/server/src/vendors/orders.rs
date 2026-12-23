@@ -224,6 +224,75 @@ async fn share(records: &Records, org: &str, vendor: &str) -> ApiResult<Share> {
     })
 }
 
+impl Share {
+    /// The money of a seller's lines and the shop's commission on them, at the rates of the day `at` they were ordered.
+    fn cut(&self, vendor: &str, lines: &[&Line], at: i64) -> (i64, i64) {
+        let (mut sales, mut commission) = (0, 0);
+        for l in lines {
+            let own = self
+                .owned
+                .get(&l.product)
+                .copied()
+                .flatten()
+                .unwrap_or(self.usual);
+            sales += l.total;
+            commission +=
+                money::mul_div(l.total, offers::rate(own, &self.offers, vendor, at), 10_000);
+        }
+        (sales, commission)
+    }
+}
+
+/// A delivered order a seller is owed for: the money of their lines and the shop's commission on them.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Owed {
+    pub id: String,
+    pub number: String,
+    pub at: i64,
+    pub sales: i64,
+    pub commission: i64,
+}
+
+/// The delivered orders with the seller's products, ordered until `until`, that no payout holds (`paid`), oldest first.
+pub async fn owed(
+    records: &Records,
+    org: &str,
+    vendor: &str,
+    until: i64,
+    paid: &HashSet<String>,
+) -> ApiResult<Vec<Owed>> {
+    let share = share(records, org, vendor).await?;
+    let ids: Vec<&String> = share.owned.keys().collect();
+    let mut m = live_orders(org, None);
+    m.insert("values.status", "delivered");
+    m.insert("detail.lines.product", doc! { "$in": ids });
+    m.insert("createdAt", doc! { "$lte": DateTime::from_millis(until) });
+    let mut out = Vec::new();
+    for d in own::some(records, ORDERS, m, 5000).await? {
+        let o = Stored::new(d);
+        if paid.contains(o.id()) {
+            continue;
+        }
+        let det: Detail = o.detail()?;
+        let mine: Vec<&Line> = det
+            .lines
+            .iter()
+            .filter(|l| share.owned.contains_key(&l.product))
+            .collect();
+        let at = millis(&o.view.created_at).unwrap_or(0);
+        let (sales, commission) = share.cut(vendor, &mine, at);
+        out.push(Owed {
+            id: o.id().to_owned(),
+            number: s(o.values(), "number").to_owned(),
+            at,
+            sales,
+            commission,
+        });
+    }
+    out.sort_by_key(|o| o.at);
+    Ok(out)
+}
+
 /// One order as its seller sees it: their lines, their share and where they stand with it.
 async fn present(
     records: &Records,
@@ -241,21 +310,7 @@ async fn present(
         .filter(|l| share.owned.contains_key(&l.product))
         .collect();
     let at = millis(&o.view.created_at).unwrap_or(0);
-    let (mut sales, mut commission) = (0, 0);
-    for l in &mine {
-        let own = share
-            .owned
-            .get(&l.product)
-            .copied()
-            .flatten()
-            .unwrap_or(share.usual);
-        sales += l.total;
-        commission += money::mul_div(
-            l.total,
-            offers::rate(own, &share.offers, vendor, at),
-            10_000,
-        );
-    }
+    let (sales, commission) = share.cut(vendor, &mine, at);
     let f = fulfilment(records, org, o.id(), vendor).await?;
     let mut row = json!({
         "id": o.id(), "number": s(o.values(), "number"), "status": s(o.values(), "status"), "createdAt": o.view.created_at,

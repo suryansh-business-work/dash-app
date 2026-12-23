@@ -186,6 +186,26 @@ async fn indexes(records: &Records) -> Result<(), mongodb::error::Error> {
             doc! { "orgId": 1, "vendor": 1, "status": 1 },
             false,
         ),
+        (
+            vendors::payouts::COLL,
+            doc! { "orgId": 1, "status": 1, "createdAt": -1 },
+            false,
+        ),
+        (
+            vendors::payouts::COLL,
+            doc! { "orgId": 1, "vendor": 1, "createdAt": -1 },
+            false,
+        ),
+        (
+            vendors::payouts::SETTLED,
+            doc! { "orgId": 1, "vendor": 1, "order": 1 },
+            true,
+        ),
+        (
+            vendors::payouts::SETTLED,
+            doc! { "orgId": 1, "payout": 1 },
+            false,
+        ),
         (parcels::COLL, doc! { "orgId": 1, "orderId": 1 }, false),
         (parcels::COLL, doc! { "orgId": 1, "number": 1 }, true),
         (parcels::COLL, doc! { "orgId": 1, "status": 1 }, false),
@@ -243,6 +263,7 @@ async fn indexes(records: &Records) -> Result<(), mongodb::error::Error> {
             .create_index(index)
             .await?;
     }
+    vendors::bank::LINE.ensure_indexes(&records.db).await?;
     online::indexes(records).await
 }
 
@@ -257,6 +278,8 @@ impl Extension for Ecomm {
             .chain(&parcels::NEWS)
             .chain(&online::EVENTS)
             .chain(&phones::EVENTS)
+            .chain(&vendors::payouts::EVENTS)
+            .chain(&[portal_engine::asks::HEARD])
             .map(|k| (*k).to_owned())
             .collect()
     }
@@ -271,6 +294,10 @@ impl Extension for Ecomm {
             Box::pin(online::on_event(records, ev))
         } else if phones::EVENTS.contains(&kind) {
             Box::pin(phones::on_event(records, ev))
+        } else if vendors::payouts::EVENTS.contains(&kind) {
+            Box::pin(vendors::payouts::on_event(records, ev))
+        } else if kind == portal_engine::asks::HEARD {
+            Box::pin(vendors::bank::LINE.heard(records, ev))
         } else {
             Box::pin(parcels::on_event(records, ev))
         }

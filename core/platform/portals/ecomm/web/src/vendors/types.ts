@@ -2,7 +2,7 @@
 import type { Address } from '../api.ts';
 
 export type Paper = { kind: string; number: string; note: string };
-export type Profile = { legalName: string; taxId: string; website: string; about: string };
+export type Profile = { legalName: string; taxId: string; website: string; about: string; logo?: string };
 export type Link = { mode: string; name: string; trackingUrl: string; note: string; status: string; answer: string; at: string | null };
 export type Rules = { agreement: string; version: number; papersNeeded: number; noticeDays: number };
 export type SellerFigures = { orders: number; units: number; sales: number; commission: number; payout: number; open: number };
@@ -45,3 +45,11 @@ export type SellerProduct = { id: string; name: string; status: string; sku: str
 export type Lookups = { categories: Array<{ id: string; name: string }>; brands: Array<{ id: string; name: string }>; places: Array<{ id: string; name: string }> };
 /** A person of the organization, for the store managers page. `seller`: the name of the seller they belong to, or null. */
 export type Member = { email: string; name: string; role: string; storeManager: boolean; seller: string | null };
+
+export type PayoutLine = { id: string; number: string; at: string | null; sales: number; commission: number; payout: number };
+export type Owed = { orders: PayoutLine[]; count: number; sales: number; commission: number; net: number };
+export type Payout = {
+  id: string; number: string; vendor: string; vendorName: string; payeeEmail: string; orders: PayoutLine[]; count: number; sales: number; commission: number; fee: number; net: number;
+  currency: string; from: string | null; until: string | null; status: string; reference: string; note: string; createdBy: string; createdAt: string | null; paidAt: string | null; finance: string;
+  history: Array<{ at: string; by: string; kind: string; text: string }>;
+};

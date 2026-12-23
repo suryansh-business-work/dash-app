@@ -3,7 +3,7 @@
 
 use super::{
     Application, Change, LinkAnswer, LinkInput, NewSeller, Review, RulesInput, Submit, Vendor,
-    listings, offers, orders, places, removal,
+    bank, listings, offers, orders, payouts, places, removal,
 };
 use crate::own::Find;
 use crate::routes::Staff;
@@ -80,6 +80,25 @@ pub fn router() -> Router<AppState> {
             put(answer_connect),
         )
         .route("/o/{org}/shop/vendors/{id}/orders", get(vendor_orders))
+        .route("/o/{org}/shop/vendors/{id}/owed", get(vendor_owed))
+        .route(
+            "/o/{org}/shop/vendors/{id}/bank",
+            get(vendor_bank).put(check_vendor_bank),
+        )
+        .route(
+            "/o/{org}/shop/seller/bank",
+            get(seller_bank).put(check_seller_bank),
+        )
+        .route("/o/{org}/shop/vendors/{id}/payouts", post(pay_vendor))
+        .route("/o/{org}/shop/vendor-payouts", get(all_payouts))
+        .route("/o/{org}/shop/vendor-payouts/{id}", get(payout))
+        .route(
+            "/o/{org}/shop/vendor-payouts/{id}/status",
+            post(mark_payout),
+        )
+        .route("/o/{org}/shop/seller/owed", get(seller_owed))
+        .route("/o/{org}/shop/seller/payouts", get(seller_payouts))
+        .route("/o/{org}/shop/seller/payouts/{id}", get(seller_payout))
         .route("/o/{org}/shop/listings", get(all_listings))
         .route("/o/{org}/shop/listings/{id}", get(listing))
         .route("/o/{org}/shop/listings/{id}/review", post(review_listing))
@@ -683,4 +702,128 @@ async fn delete_offer(State(st): State<AppState>, Path((org, id)): One, h: Heade
     let w = Staff::of(&st, &h, &org).await?;
     w.must_manage("change the commission offers")?;
     Ok(Json(offers::delete(&w.records, &org, &id, &w.actor).await?))
+}
+
+/* ------------------------------------ payouts ------------------------------ */
+
+#[derive(Deserialize, Default)]
+#[serde(default)]
+struct Until {
+    until: String,
+}
+
+async fn vendor_owed(
+    State(st): State<AppState>,
+    Path((org, id)): One,
+    Query(q): Query<Until>,
+    h: HeaderMap,
+) -> Answer {
+    let w = Staff::of(&st, &h, &org).await?;
+    Ok(Json(payouts::owed(&w.records, &org, &id, &q.until).await?))
+}
+
+async fn pay_vendor(
+    State(st): State<AppState>,
+    Path((org, id)): One,
+    h: HeaderMap,
+    Json(body): Json<Value>,
+) -> Answer {
+    let w = Staff::of(&st, &h, &org).await?;
+    w.must_manage(SELLERS)?;
+    Ok(Json(
+        payouts::create(&w.records, &org, &id, &read(body)?, &w.actor).await?,
+    ))
+}
+
+async fn all_payouts(
+    State(st): State<AppState>,
+    Path(org): Path<String>,
+    Query(q): Query<Find>,
+    h: HeaderMap,
+) -> Answer {
+    let w = Staff::of(&st, &h, &org).await?;
+    Ok(Json(payouts::list(&w.records, &org, &q, None).await?))
+}
+
+async fn payout(State(st): State<AppState>, Path((org, id)): One, h: HeaderMap) -> Answer {
+    let w = Staff::of(&st, &h, &org).await?;
+    Ok(Json(payouts::show(&w.records, &org, &id, None).await?))
+}
+
+async fn mark_payout(
+    State(st): State<AppState>,
+    Path((org, id)): One,
+    h: HeaderMap,
+    Json(body): Json<Value>,
+) -> Answer {
+    let w = Staff::of(&st, &h, &org).await?;
+    w.must_manage(SELLERS)?;
+    Ok(Json(
+        payouts::mark(&w.records, &org, &id, &read(body)?, &w.actor).await?,
+    ))
+}
+
+async fn seller_owed(State(st): State<AppState>, Path(org): Path<String>, h: HeaderMap) -> Answer {
+    let s = Seller::of(&st, &h, &org).await?;
+    Ok(Json(
+        payouts::owed(&s.records, &org, &s.vendor.id, "").await?,
+    ))
+}
+
+async fn seller_payouts(
+    State(st): State<AppState>,
+    Path(org): Path<String>,
+    Query(q): Query<Find>,
+    h: HeaderMap,
+) -> Answer {
+    let s = Seller::of(&st, &h, &org).await?;
+    Ok(Json(
+        payouts::list(&s.records, &org, &q, Some(&s.vendor.id)).await?,
+    ))
+}
+
+async fn seller_payout(State(st): State<AppState>, Path((org, id)): One, h: HeaderMap) -> Answer {
+    let s = Seller::of(&st, &h, &org).await?;
+    Ok(Json(
+        payouts::show(&s.records, &org, &id, Some(&s.vendor.id)).await?,
+    ))
+}
+
+async fn vendor_bank(State(st): State<AppState>, Path((org, id)): One, h: HeaderMap) -> Answer {
+    let w = Staff::of(&st, &h, &org).await?;
+    super::view(&w.records, &org, &id).await?;
+    Ok(Json(bank::show(&w.records, &org, &id).await?))
+}
+
+async fn check_vendor_bank(
+    State(st): State<AppState>,
+    Path((org, id)): One,
+    h: HeaderMap,
+    Json(body): Json<Value>,
+) -> Answer {
+    let w = Staff::of(&st, &h, &org).await?;
+    w.must_manage(SELLERS)?;
+    super::view(&w.records, &org, &id).await?;
+    let input: bank::NewBank = read(body)?;
+    Ok(Json(
+        bank::save(&w.records, &org, &id, &input, &w.actor.email).await?,
+    ))
+}
+
+async fn seller_bank(State(st): State<AppState>, Path(org): Path<String>, h: HeaderMap) -> Answer {
+    let s = Seller::of(&st, &h, &org).await?;
+    Ok(Json(bank::show(&s.records, &org, &s.vendor.id).await?))
+}
+
+async fn check_seller_bank(
+    State(st): State<AppState>,
+    Path(org): Path<String>,
+    h: HeaderMap,
+    Json(body): Json<Value>,
+) -> Answer {
+    let s = Seller::of(&st, &h, &org).await?;
+    let input: bank::NewBank = read(body)?;
+    Ok(Json(
+        bank::save(&s.records, &org, &s.vendor.id, &input, &s.actor.email).await?,
+    ))
 }

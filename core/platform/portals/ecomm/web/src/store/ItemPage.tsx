@@ -134,6 +134,7 @@ function Buy({ item }: Readonly<{ item: Item }>) {
       <Gallery key={variant.image} images={images} name={item.name} />
       <Stack spacing={2}>
         {item.brand && <Typography variant="body2"><To to={`/shop?brand=${encodeURIComponent(item.brand.slug)}`}>{item.brand.name}</To></Typography>}
+        {item.seller && <Typography variant="body2">Sold by <To to={`/sellers/${encodeURIComponent(item.seller.slug)}`}>{item.seller.name}</To></Typography>}
         <Title text={item.shortDescription}>{item.name}</Title>
         {item.badge && <Box><StatusChip label={item.badge} tone="info" /></Box>}
         <Stars rating={item.rating} count={item.reviewCount} />

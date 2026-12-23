@@ -273,6 +273,22 @@ async fn head(
         ["deals"] => plain("Deals"),
         ["gift-cards"] if settings.gifts.on => plain("Gift cards"),
         ["item", slug] => item(records, org, slug).await?,
+        ["sellers", slug] => {
+            let v = super::sellers::by_slug(records, org, slug).await?;
+            let logo = Some(v.profile.logo.clone()).filter(|l| !l.is_empty());
+            let about = json!({ "about": v.profile.about });
+            let text = about
+                .as_object()
+                .map(|a| summary(a, &["about"]))
+                .unwrap_or_default();
+            Head {
+                title: v.name.clone(),
+                text,
+                image: logo,
+                at: format!("/sellers/{slug}"),
+                ..Head::default()
+            }
+        }
         ["pages", slug] => {
             let all = active(records, org, "pages").await?;
             let p = all.iter().find(|p| s(&p.values, "slug") == slug);
@@ -462,6 +478,14 @@ async fn sitemap(
                 let at = format!("{path}{}", s(&r.values, "slug"));
                 entry(&mut out, &page_url(&org, &at), &r.updated_at, &[]);
             }
+        }
+        for (slug, _) in super::sellers::shown(records, &org).await? {
+            entry(
+                &mut out,
+                &page_url(&org, &format!("/sellers/{slug}")),
+                "",
+                &[],
+            );
         }
         let on = catalogue::on_sale(&org);
         let mut found = records

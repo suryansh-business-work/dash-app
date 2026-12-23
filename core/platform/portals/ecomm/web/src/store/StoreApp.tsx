@@ -20,6 +20,7 @@ import { ListPage } from './ListPage.tsx';
 import { Nudge } from './Nudge.tsx';
 import { Effect } from './Occasion.tsx';
 import { Nothing } from './parts.tsx';
+import { SellerShopPage } from './SellerShopPage.tsx';
 import { PayPage } from './PayPage.tsx';
 import { useStored } from './stored.ts';
 import { TrackPage } from './TrackPage.tsx';
@@ -83,6 +84,7 @@ function Open({ org, api, facts }: Readonly<{ org: string; api: string; facts: F
               <Route path="/track" element={<TrackPage />} />
               <Route path="/saved" element={<SavedPage />} />
               <Route path="/pages/:slug" element={<TextPage />} />
+              <Route path="/sellers/:slug" element={<SellerShopPage />} />
               <Route path="*" element={<Nothing title="Page not found" text="There is nothing at this address." />} />
             </Routes>
           </Box>

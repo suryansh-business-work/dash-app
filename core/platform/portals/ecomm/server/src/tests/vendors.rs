@@ -45,7 +45,7 @@ impl World {
     }
 
     /// A seller that applied and was approved: their cookie and their id.
-    async fn seller(&self, email: &str, name: &str) -> (String, String) {
+    pub(super) async fn seller(&self, email: &str, name: &str) -> (String, String) {
         let cookie = self.join(email).await;
         let added = self
             .owner_ok(
@@ -83,7 +83,7 @@ impl World {
     }
 
     /// A product of a seller, approved and on sale: its id.
-    async fn listed(&self, cookie: &str, name: &str, sku: &str, price: i64) -> String {
+    pub(super) async fn listed(&self, cookie: &str, name: &str, sku: &str, price: i64) -> String {
         let (s, v) = self
             .call(
                 cookie,
@@ -105,7 +105,7 @@ impl World {
     }
 }
 
-fn num(v: &Value) -> f64 {
+pub(super) fn num(v: &Value) -> f64 {
     v.as_f64().unwrap_or(f64::NAN)
 }
 

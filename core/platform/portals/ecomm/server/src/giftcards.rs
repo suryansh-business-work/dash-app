@@ -1,7 +1,9 @@
 //! Gift cards. A digital card has a code only from the moment it is emailed; one to print has it from the start, shown
 //! once, and works only after it was sold. The shop keeps the code's hash and its last four characters, so nobody here
 //! can read it again. A card is redeemed as a whole, into the store credit of whoever
-//! signed in with it, once.
+//! signed in with it, once. The cards bought, given or printed together are one order of the desk ([`desk`]).
+
+pub mod desk;
 
 use crate::money::{self, Money};
 use crate::notices::{Letter, page_url};

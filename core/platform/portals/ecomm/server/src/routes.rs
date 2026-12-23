@@ -155,6 +155,12 @@ pub fn router() -> Router<AppState> {
         .route("/o/{org}/shop/gift-cards/{id}/payment", post(pay_card))
         .route("/o/{org}/shop/gift-cards/{id}/send", post(resend_card))
         .route("/o/{org}/shop/gift-cards/{id}/cancel", post(cancel_card))
+        .route("/o/{org}/shop/gift-card-orders", get(gift_orders))
+        .route("/o/{org}/shop/gift-card-orders/{id}", get(gift_order))
+        .route(
+            "/o/{org}/shop/gift-card-orders/{id}/resend",
+            post(resend_gift_order),
+        )
         .route("/o/{org}/shop/referrals", get(referral_report))
         .route("/o/{org}/shop/coupons/{id}", get(coupon).put(save_coupon))
         .route("/o/{org}/shop/subscriptions", get(all_subscriptions))
@@ -1290,4 +1296,31 @@ async fn clear_tests(State(st): State<AppState>, Path(org): Path<String>, h: Hea
     w.must_manage("delete test orders")?;
     let deleted = orders::clear_tests(&w.records, &org, &w.actor).await?;
     Ok(Json(json!({ "deleted": deleted })))
+}
+
+async fn gift_orders(
+    State(st): State<AppState>,
+    Path(org): Path<String>,
+    Query(q): Query<Find>,
+    h: HeaderMap,
+) -> Answer {
+    let w = Staff::of(&st, &h, &org).await?;
+    Ok(Json(giftcards::desk::list(&w.records, &org, &q).await?))
+}
+
+async fn gift_order(State(st): State<AppState>, Path((org, id)): One, h: HeaderMap) -> Answer {
+    let w = Staff::of(&st, &h, &org).await?;
+    Ok(Json(giftcards::desk::view(&w.records, &org, &id).await?))
+}
+
+async fn resend_gift_order(
+    State(st): State<AppState>,
+    Path((org, id)): One,
+    h: HeaderMap,
+) -> Answer {
+    let w = Staff::of(&st, &h, &org).await?;
+    w.must_manage("send gift cards again")?;
+    Ok(Json(
+        giftcards::desk::resend(&w.records, &org, &id, &w.actor).await?,
+    ))
 }

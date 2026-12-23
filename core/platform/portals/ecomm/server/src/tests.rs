@@ -2,17 +2,21 @@
 //! of another one, signed in with cookies.
 
 mod accounts;
+mod bank;
 mod catalogue;
 mod desk;
 mod found;
+mod gift_orders;
 mod giftcards;
 mod online;
 mod orders;
 mod parcels;
+mod payouts;
 mod people;
 mod programs;
 mod returns;
 mod sections;
+mod seller_page;
 mod shelves;
 mod store;
 mod subscriptions;

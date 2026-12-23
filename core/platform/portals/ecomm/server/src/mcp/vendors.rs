@@ -5,15 +5,19 @@ use super::{Id, Nothing};
 use crate::own::Find;
 use crate::team;
 use crate::vendors::{
-    self, Change, LinkAnswer, NewSeller, Review, RulesInput, listings, offers, orders, places,
-    removal,
+    self, Change, LinkAnswer, NewSeller, Review, RulesInput, bank, listings, offers, orders,
+    payouts, places, removal,
 };
 use portal_engine::mcp::{McpTool, ToolCall};
 use schemars::JsonSchema;
 use serde::Deserialize;
 
 /// The tools every member of the shop's staff may use.
-pub const STAFF: [&str; 10] = [
+pub const STAFF: [&str; 14] = [
+    "get_seller_bank",
+    "list_seller_payouts",
+    "get_seller_payout",
+    "get_seller_owed",
     "list_sellers",
     "get_seller",
     "list_seller_orders",
@@ -80,8 +84,71 @@ struct Manager {
     manager: bool,
 }
 
+#[derive(Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+struct Owed {
+    /// The seller's id.
+    id: String,
+    /// Only orders placed until the end of this day (`YYYY-MM-DD`); left out, every delivered order.
+    #[serde(default)]
+    until: String,
+}
+
+#[derive(Deserialize, JsonSchema)]
+struct Payouts {
+    /// Only this seller's payouts (an id); left out, every seller's.
+    #[serde(default)]
+    seller: Option<String>,
+    #[serde(flatten)]
+    find: Find,
+}
+
 pub fn tools() -> Vec<McpTool> {
     vec![
+        McpTool::read(
+            "list_seller_payouts",
+            "What the shop paid or pays its sellers, newest first: the orders each payout holds, the sales, the commission, the fee, what is paid (net) and its status (pending, processing, paid, failed, cancelled). `counts` has how many each status has.",
+            |c: ToolCall, a: Payouts| async move { payouts::list(&c.state.records, &c.org, &a.find, a.seller.as_deref()).await },
+        ),
+        McpTool::read(
+            "get_seller_payout",
+            "One seller payout with every order in it, its money and what happened to it.",
+            |c: ToolCall, a: Id| async move { payouts::show(&c.state.records, &c.org, &a.id, None).await },
+        ),
+        McpTool::read(
+            "get_seller_owed",
+            "What a seller is owed now: the delivered orders no payout holds yet, with the sales, the commission and what is left to pay.",
+            |c: ToolCall, a: Owed| async move { payouts::owed(&c.state.records, &c.org, &a.id, &a.until).await },
+        ),
+        McpTool::read(
+            "get_seller_bank",
+            "The bank account a seller is paid into: holder, bank, code, the last four characters of the number and how its check went (verified, mismatch with the name the bank has, or unchecked with the reason). Null when none was given.",
+            |c: ToolCall, a: Id| async move {
+                vendors::view(&c.state.records, &c.org, &a.id).await?;
+                bank::show(&c.state.records, &c.org, &a.id).await
+            },
+        ),
+        McpTool::write(
+            "check_seller_bank",
+            "Gives the bank account a seller is paid into and has Integrations check it with the payout connection. Only the last four characters of the number are kept.",
+            |c: ToolCall, a: Of<bank::NewBank>| async move {
+                vendors::view(&c.state.records, &c.org, &a.id).await?;
+                bank::save(&c.state.records, &c.org, &a.id, &a.body, &c.actor.email).await
+            },
+        )
+        .confirmed(),
+        McpTool::write(
+            "create_seller_payout",
+            "Pays a seller what is owed: every delivered order no payout holds yet (until a day, when given), less the commission and the fee. Finance is told so it can pay.",
+            |c: ToolCall, a: Of<payouts::NewPayout>| async move { payouts::create(&c.state.records, &c.org, &a.id, &a.body, &c.actor).await },
+        )
+        .confirmed(),
+        McpTool::write(
+            "set_seller_payout_status",
+            "Writes down what became of a seller payout: processing, paid (with the bank's reference), failed or cancelled (its orders are owed again).",
+            |c: ToolCall, a: Of<payouts::Mark>| async move { payouts::mark(&c.state.records, &c.org, &a.id, &a.body, &c.actor).await },
+        )
+        .confirmed(),
         McpTool::read(
             "list_sellers",
             "Sellers with their status (draft, pending, changes, approved, rejected, suspended, removed), commission in percent, products and what they sold. `counts` has how many sellers each status has. Use status `pending` for the applications that wait for a decision.",
@@ -148,7 +215,7 @@ pub fn tools() -> Vec<McpTool> {
         .confirmed(),
         McpTool::write(
             "change_seller",
-            "Changes a seller's name, the commission in percent, whether the shop shows them (off hides every product they have) or the note staff keep to themselves.",
+            "Changes a seller's name, the commission in percent, whether the shop shows them (off hides every product they have), the logo (an https address) and the words (`about`) of their page on the shop, or the note staff keep to themselves.",
             |c: ToolCall, a: Of<Change>| async move { vendors::change(&c.state.records, &c.org, &a.id, &a.body, &c.actor).await },
         )
         .confirmed(),

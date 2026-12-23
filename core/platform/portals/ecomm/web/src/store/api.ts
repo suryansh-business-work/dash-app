@@ -75,6 +75,12 @@ export type Item = {
   structured: unknown[];
   /** How often (in weeks) it can come again, and whole percent off. */
   subscribe: { weeks: number[]; percent: number } | null;
+  /** Who sells it, when not the shop itself. */
+  seller?: { name: string; slug: string } | null;
+};
+/** A seller's page on the shop. */
+export type SellerPage = {
+  name: string; slug: string; logo: string | null; about: string; website: string | null; since: string; rating: number | null; reviewCount: number; products: ProductCard[];
 };
 export type Reviews = {
   items: Array<{ id: string; name: string; rating: number; comment: string | null; verified: boolean; reply: string | null; at: string }>;
