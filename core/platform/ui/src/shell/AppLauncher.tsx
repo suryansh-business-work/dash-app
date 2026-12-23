@@ -60,7 +60,7 @@ export function AppLauncher({ apps, org, currentId }: Props) {
         <IconButton aria-label={t('Open apps')} aria-haspopup="dialog" onClick={(event) => setAnchor(event.currentTarget)}><Apps /></IconButton>
       </Tooltip>
       <Popover open={!!anchor} anchorEl={anchor} onClose={close} slotProps={{ paper: { variant: 'outlined', role: 'dialog', 'aria-label': t('Apps') } }} anchorOrigin={{ vertical: 'bottom', horizontal: 'right' }} transformOrigin={{ vertical: 'top', horizontal: 'right' }}>
-        <Box sx={{ width: 448, maxWidth: 'calc(100vw - 32px)', maxHeight: '75vh', display: 'flex', flexDirection: 'column' }}>
+        <Box sx={{ width: 448, maxWidth: 'calc(100vw - 34px)', maxHeight: '75vh', display: 'flex', flexDirection: 'column' }}>
           {count >= SEARCH_FROM && (
             <Box sx={{ p: 2, pb: 1 }}>
               <TextField

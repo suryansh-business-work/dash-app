@@ -25,7 +25,7 @@ test('a manager says what a coupon counts for', async () => {
   expect(within(box).getByLabelText(/Takes off at most/)).toHaveValue('15');
   api.set(`GET ${M('brands')}`, page([record({ name: 'Indigo' }, { id: 'b1' })]));
   await pick('Brands', 'ind', 'Indigo', box);
-  expect(api.to(`GET ${M('brands')}`).at(-1)!.query.get('pageSize')).toBe('20');
+  expect(api.to(`GET ${M('brands')}`).at(-1)!.query.get('pageSize')).toBe('25');
   api.set(`GET ${M('collections')}`, { status: 500, body: { error: 'Broken.' } });
   search('Collections', 'x', box);
   fireEvent.mouseDown(within(box).getByRole('combobox', { name: 'Collections' }));

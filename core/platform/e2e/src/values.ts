@@ -36,6 +36,8 @@ function text(field: Field, n: number, title: boolean): string {
   return `${field.label} ${n}`;
 }
 
+/** What a special value answers when the field is not the one it is for: the usual value is made. */
+const KEEP = Symbol('keep');
 /** Fields with a meaning of their own, which the portal's server checks or its page reads: `module.field`. */
 const SPECIAL: Readonly<Record<string, (n: number, module: Module) => unknown>> = {
   // Where an alert goes depends on its channel, and the portals list their channels in their own order. A WhatsApp number is digits only.
@@ -45,6 +47,8 @@ const SPECIAL: Readonly<Record<string, (n: number, module: Module) => unknown>> 
     if (channel === 'email') return `person${n}@customer.example`;
     return channel === 'slack' ? '#support' : '+919876543213';
   },
+  // The video a learning was sent from a device is kept by the Learnings page, which has none here: a made-up key would lead to a video that is not there.
+  'learnings.videoFile': () => undefined,
   // A reel's shape is one of the four the studio knows.
   'reels.aspect': (n) => ['9:16', '1:1', '4:5', '16:9'][(n - 1) % 4],
   // Goals, trainings, documents and attendance are the owner's, and HR takes them only for a person on record.
@@ -69,7 +73,8 @@ const SPECIAL: Readonly<Record<string, (n: number, module: Module) => unknown>> 
   'tables.x': (n) => 5 + ((n - 1) % 3) * 30,
   'tables.y': (n) => 15 + Math.floor((n - 1) / 3) * 30,
   // The stages of a payment plan add up to 100 percent.
-  'plans.stages': () => 'On booking | 20 | booking\nWithin 45 days | 30 | days 45\nOn possession | 50 | possession',
+  // (The test plans of the Tests portal have a list of stages too, which is a choice: it keeps what is made for it.)
+  'plans.stages': (_n, module) => (module.fields.find((f) => f.key === 'stages')!.type === 'longtext' ? 'On booking | 20 | booking\nWithin 45 days | 30 | days 45\nOn possession | 50 | possession' : KEEP),
 };
 /** A long text that holds JSON for the portal's own screens, as its help says: left out. */
 const isJson = (field: Field) => field.type === 'longtext' && /\bJSON\b/.test(field.help ?? '');
@@ -108,8 +113,9 @@ export function recordValues(module: Module, n: number, refs: ReadonlyMap<string
   for (const field of module.fields) {
     if (options.only === 'required' && !field.required) continue;
     const special = SPECIAL[`${module.id}.${field.key}`];
-    if (special) values[field.key] = special(n, module);
-    if (special || isJson(field)) continue;
+    const made = special ? special(n, module) : KEEP;
+    if (made !== KEEP) values[field.key] = made;
+    if (made !== KEEP || isJson(field)) continue;
     const owner = field.key === module.owner && (n === 1 || !ownsOne) ? options.owner : undefined;
     const title = field.key === module.titleField && field.type === 'text' && !field.pattern;
     const value = title ? text(field, n, true) : valueFor(field, n, refs, owner);

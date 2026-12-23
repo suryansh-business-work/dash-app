@@ -430,7 +430,7 @@ export const saveRecord = (org: string, module: string, values: Record<string, u
 
 export const deleteRecord = (org: string, module: string, id: string) => request<unknown>(recordApi(org, module, id), { method: 'DELETE' });
 /** The latest runs of one flow. */
-export const runsPath = (org: string, flow: string) => query(moduleApi(org, 'flow-runs'), { pageSize: 20, 'f.flow': flow });
+export const runsPath = (org: string, flow: string) => query(moduleApi(org, 'flow-runs'), { pageSize: 25, 'f.flow': flow });
 
 export const saveGraph = (org: string, id: string, graph: FlowGraph, trigger?: string) =>
   request<{ flow: PortalRecord; issues: FlowIssue[] }>(`${api(org)}/flows/${encodeURIComponent(id)}/graph`, { method: 'POST', body: { graph, trigger } });

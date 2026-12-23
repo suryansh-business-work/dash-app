@@ -257,7 +257,7 @@ export function FormRecords({ name, module, label, hint }: Readonly<{ name: stri
   const [typed, setTyped] = useState('');
   const [open, setOpen] = useState(false);
   const q = useDebounced(typed, 250);
-  const found = useApi<RecordPage>(open ? withQuery(moduleApi(org, module), listQuery({ q, page: 1, pageSize: 20 })) : null);
+  const found = useApi<RecordPage>(open ? withQuery(moduleApi(org, module), listQuery({ q, page: 1, pageSize: 25 })) : null);
   return (
     <FormField<Named[]> name={name}>
       {({ value, onChange, error, inputRef, onBlur }) => (
