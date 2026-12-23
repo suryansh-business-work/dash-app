@@ -6,7 +6,7 @@
  */
 import {
   ActionButton, createEmailStatusStore, DetailHero, DetailPage, EmailStatusProvider, formatDate, ScoreRing, StatTile, StatusChip,
-  ShiftingDrawer, useApi, usePortal, type TabItem,
+  notifySuccess, ShiftingDrawer, useApi, usePortal, type TabItem,
 } from '@dashapp/platform-ui';
 import AutoAwesomeOutlined from '@mui/icons-material/AutoAwesomeOutlined';
 import ArrowDropDown from '@mui/icons-material/ArrowDropDown';
@@ -40,6 +40,7 @@ import { CommsTab } from './CommsTab.tsx';
 import { ComposeWindow, type ComposeTarget } from './ComposeWindow.tsx';
 import { ManualLogsTab, UserDetailsDialog } from './ManualLogs.tsx';
 import { NearbyTab } from './NearbyTab.tsx';
+import { AiCallDialog, PhoneCallDialog } from './PhoneCalls.tsx';
 import { MediaTab } from './MediaTab.tsx';
 import { ContactsTab, mapQuery, OverviewTab, ServicesTab, SocialTab } from './ProfileTabs.tsx';
 import { FormResponsesTab, SocialChatsTab } from './SocialTabs.tsx';
@@ -76,7 +77,9 @@ export function firstWith(contacts: readonly Contact[], key: 'phone' | 'whatsapp
   return contacts.find((c) => c[key].trim() !== '') ?? null;
 }
 
-function CallButton({ phone, onCall }: Readonly<{ phone: string; onCall: () => void }>) {
+type CallPick = 'phone' | 'ai';
+
+function CallButton({ phone, onCall, onPick }: Readonly<{ phone: string; onCall: () => void; onPick: (how: CallPick) => void }>) {
   const [anchor, setAnchor] = useState<HTMLElement | null>(null);
   const reason = phone ? null : 'No phone number on file';
   const group = (
@@ -90,9 +93,8 @@ function CallButton({ phone, onCall }: Readonly<{ phone: string; onCall: () => v
       <Tooltip title={reason ?? `Call ${phone}`}><span>{group}</span></Tooltip>
       <Menu open={Boolean(anchor)} anchorEl={anchor} onClose={() => setAnchor(null)}>
         <MenuItem onClick={() => { setAnchor(null); onCall(); }}>Call</MenuItem>
-        <Tooltip title="AI calls need a voice agent connection, which Integrations does not offer yet." placement="left">
-          <span><MenuItem disabled>AI Call</MenuItem></span>
-        </Tooltip>
+        <MenuItem onClick={() => { setAnchor(null); onPick('phone'); }}>Call on my phone</MenuItem>
+        <MenuItem onClick={() => { setAnchor(null); onPick('ai'); }}>AI Call</MenuItem>
       </Menu>
     </>
   );
@@ -107,6 +109,7 @@ export function LeadView({ id, sectionPath, onEdit }: Readonly<{ id: string; sec
   const [user, setUser] = useState<string | null>(null);
   const [sent, setSent] = useState(0);
   const [asking, setAsking] = useState(false);
+  const [calling, setCalling] = useState<CallPick | null>(null);
   const [moving, setMoving] = useState(false);
   const [aiKey, setAiKey] = useState(0);
   const [remindersKey, setRemindersKey] = useState(0);
@@ -154,7 +157,7 @@ export function LeadView({ id, sectionPath, onEdit }: Readonly<{ id: string; sec
       tags={values.tags.map((t) => t.replace(/^#/, ''))}
       actions={(
         <>
-          <CallButton phone={values.doNotContact ? '' : phone?.phone ?? ''} onCall={() => phone && callContact(phone)} />
+          <CallButton phone={values.doNotContact ? '' : phone?.phone ?? ''} onCall={() => phone && callContact(phone)} onPick={setCalling} />
           <ActionButton
             label="WhatsApp"
             icon={<WhatsApp />}
@@ -282,6 +285,20 @@ export function LeadView({ id, sectionPath, onEdit }: Readonly<{ id: string; sec
       )}
       {compose && <ComposeWindow target={compose} onClose={() => setCompose(null)} onSent={reload} />}
       {user && <UserDetailsDialog email={user} onClose={() => setUser(null)} />}
+      {calling === 'phone' && phone && (
+        <PhoneCallDialog
+          target={{ leadId: id, leadName: name, to: phone.phone, contactName: phone.name }}
+          onClose={() => setCalling(null)}
+          onLogged={() => { setCalling(null); notifySuccess('Call saved on the timeline'); reload(); }}
+        />
+      )}
+      {calling === 'ai' && phone && (
+        <AiCallDialog
+          target={{ leadId: id, leadName: name, to: phone.phone, contactName: phone.name }}
+          onClose={() => setCalling(null)}
+          onStarted={() => { setCalling(null); notifySuccess('AI call started'); reload(); }}
+        />
+      )}
     </EmailStatusProvider>
   );
 }

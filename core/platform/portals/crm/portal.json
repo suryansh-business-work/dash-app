@@ -2379,6 +2379,12 @@
       "group": "AI call prompts"
     },
     {
+      "id": "call-workflows",
+      "label": "Call workflows",
+      "kind": "custom",
+      "group": "AI call prompts"
+    },
+    {
       "id": "profile",
       "label": "My profile",
       "kind": "custom",

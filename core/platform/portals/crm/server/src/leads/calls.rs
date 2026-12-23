@@ -64,7 +64,8 @@ pub async fn setup(records: &Records, org: &str, by: &str) -> ApiResult<Value> {
         "agentNumber": agent,
         "recordingEnabled": false,
         "liveTranscription": false,
-        "note": "Calls go through the organization's default call connection in Integrations: your phone rings first, then the contact.",
+        "talkFrom": ["PHONE", "BROWSER"],
+        "note": "Calls go through the organization's default call connection in Integrations: your phone rings first, then the contact. Talking from the browser needs calling switched on for you in Integrations.",
     }))
 }
 
@@ -82,6 +83,15 @@ pub struct StartCall {
     pub agent_phone: String,
     /// A call script's id to show during the call.
     pub script: Option<String>,
+    /// PHONE (the default: the agent's phone rings first) or BROWSER (the agent talks from the browser, which dials).
+    pub talk_from: Option<String>,
+}
+
+fn busy() -> ApiError {
+    ApiError::new(
+        axum::http::StatusCode::CONFLICT,
+        "Finish your current call before starting another.",
+    )
 }
 
 /// Places a call: refused for a lead marked "do not contact", without numbers, or while the person is on another call.
@@ -96,7 +106,22 @@ pub async fn start(records: &Records, org: &str, input: &StartCall, by: &str) ->
     if to.is_empty() || !valid_phone(to) {
         return Err(field_error("to", "Enter a valid number"));
     }
+    let browser = input
+        .talk_from
+        .as_deref()
+        .is_some_and(|t| t.eq_ignore_ascii_case("BROWSER"));
     let agent = input.agent_phone.trim();
+    if browser {
+        if comms::active_call(records, org, by).await?.is_some() {
+            return Err(busy());
+        }
+        let name = if input.contact_name.trim().is_empty() {
+            text(&l.values, "name").unwrap_or_default()
+        } else {
+            input.contact_name.trim().to_owned()
+        };
+        return crate::leads::calling::start_browser(records, org, &l, to, name, by).await;
+    }
     if agent.is_empty() {
         return Err(field_error(
             "agentPhone",
@@ -107,10 +132,7 @@ pub async fn start(records: &Records, org: &str, input: &StartCall, by: &str) ->
         return Err(field_error("agentPhone", "Enter a valid number"));
     }
     if comms::active_call(records, org, by).await?.is_some() {
-        return Err(ApiError::new(
-            axum::http::StatusCode::CONFLICT,
-            "Finish your current call before starting another.",
-        ));
+        return Err(busy());
     }
     let name = if input.contact_name.trim().is_empty() {
         text(&l.values, "name").unwrap_or_default()

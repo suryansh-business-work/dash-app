@@ -221,6 +221,7 @@ pub fn view(d: &Document) -> Value {
         "id": s(d, "_id"),
         "type": s(d, "type"),
         "direction": d.get_str("direction").unwrap_or("OUTBOUND"),
+        "mode": s(d, "mode"),
         "lead": s(d, "lead"),
         "contact": s(d, "contact"),
         "attachments": strings(d, "attachments"),
@@ -273,19 +274,51 @@ pub struct NewLog {
     pub record: Option<String>,
     pub from_number: String,
     pub by: String,
+    /// OUTBOUND (the default) or INBOUND.
+    pub direction: String,
+    /// How a call was made: empty for click-to-call, BROWSER, DEVICE (the agent's own phone) or AI.
+    pub mode: String,
 }
 
 /// Writes a log (and the lead's EMAIL / CALL activity entry) and tells the lead page.
 pub async fn create(records: &Records, org: &str, n: NewLog) -> ApiResult<Value> {
     let d = document(org, &n);
     coll(records).insert_one(d.clone()).await?;
-    let what = if n.kind == "EMAIL" {
-        format!("Email to {}: {}", n.contact_value, n.subject)
-    } else {
-        format!("Call to {}", n.contact_value)
-    };
-    written(records, org, &n, &d, &what).await?;
+    written(records, org, &n, &d, &line(&n)).await?;
     Ok(view(&d))
+}
+
+/// What the lead's activity says of a new log.
+fn line(n: &NewLog) -> String {
+    match (n.kind.as_str(), n.direction.as_str()) {
+        ("EMAIL", _) => format!("Email to {}: {}", n.contact_value, n.subject),
+        (_, "INBOUND") => format!("Call from {}", n.contact_value),
+        _ => format!("Call to {}", n.contact_value),
+    }
+}
+
+/// Writes a log once for `key` (a call the carrier or a phone reports again is the same log): the log, and whether
+/// it is new.
+pub async fn create_once(
+    records: &Records,
+    org: &str,
+    n: NewLog,
+    key: &str,
+) -> ApiResult<(Value, bool)> {
+    let id = portal_engine::links::token_hash(&format!("{org}|{key}|{}", n.lead));
+    let mut d = document(org, &n);
+    d.remove("_id");
+    let first = coll(records)
+        .update_one(doc! { "_id": &id }, doc! { "$setOnInsert": d })
+        .upsert(true)
+        .await?
+        .upserted_id
+        .is_some();
+    let d = get_doc(records, org, &id).await?;
+    if first {
+        written(records, org, &n, &d, &line(&n)).await?;
+    }
+    Ok((view(&d), first))
 }
 
 /// Writes an email somebody sent on their lead's log, once.
@@ -325,7 +358,8 @@ async fn written(
 fn document(org: &str, n: &NewLog) -> Document {
     let now = DateTime::now();
     doc! {
-        "_id": uuid::Uuid::new_v4().simple().to_string(), "org": org, "lead": &n.lead, "type": &n.kind, "direction": "OUTBOUND",
+        "_id": uuid::Uuid::new_v4().simple().to_string(), "org": org, "lead": &n.lead, "type": &n.kind,
+        "direction": if n.direction.is_empty() { "OUTBOUND" } else { n.direction.as_str() }, "mode": &n.mode,
         "contactName": &n.contact_name, "contactValue": &n.contact_value, "subject": &n.subject, "body": &n.body,
         "status": if n.status.is_empty() { "QUEUED" } else { n.status.as_str() }, "error": &n.error,
         "providerName": &n.provider, "callProvider": &n.call_provider,

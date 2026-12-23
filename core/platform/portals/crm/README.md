@@ -224,6 +224,28 @@ Incoming messages come from Integrations (`integrations.inbound-messages.created
 
 When a call has a recording link and a transcript service is connected in Integrations (lookup kind `transcript`), asking for the transcript reads the recording and keeps the text. Without a connection the call says so (`FAILED`) and the transcript can still be pasted or tried again after a link is added.
 
+## More ways to call
+
+Besides click-to-call, the Call button's menu on the lead page has **Call on my phone** and **AI Call**, and a call ringing the organization's number opens an incoming-call window anywhere in the CRM. Every one of them lands on the lead's timeline (the communication log, `mode` `DEVICE`, `BROWSER`, `AI` or empty) with its direction, length, recording link and AI summary. Call connections stay in Integrations; the CRM asks for what it needs with `crm.connection-requests.created` (kinds `vobiz.browser-token`, `vobiz.presence`, `voice-agent.call`, `voice-agent.result`) and reads the answers from `integrations.connection-answers.created`.
+
+- **Call on my phone**: the phone dials (`tel:` link), then the person says who called, how it went, the minutes and a note. One call is saved once (`clientCallId` per person), and only for a number a lead has (404 "No lead has this number" otherwise). The same route takes calls logged by a phone app.
+- **Caller ID**: `calls/lookup?number=` gives up to five leads with the number (name, stage, city, type, who owns it, do-not-contact).
+- **Incoming calls**: Integrations' `integrations.inbound-calls.created` for a number a lead has writes one `RINGING` inbound entry per call (`ring:<reference>`) and pushes `crm.incoming-call` to the lead's assignee and owner (to everyone when nobody has it). An unknown number is pushed to everyone and nothing is written. Answered or Missed closes it (`COMPLETED` with who answered, or `NO_ANSWER`).
+- **Calling from the browser**: `calls/browser/token` asks the default Vobiz connection for a short calling token (4 hours, outgoing only) when the member's calling setting is on and the connection names a browser application; `calls/browser/presence` reports whether the browser phone is registered; `POST calls {talkFrom: "BROWSER"}` starts a browser call entry and `calls/:log/browser` moves it (`RINGING`, `IN_PROGRESS`, then an end state, with the talk time). The browser's audio SDK is not in the CRM web yet, so the page still places calls through the agent's phone.
+- **AI calls**: `POST ai-calls` `{lead, to, prompt?, workflow?, goal?, firstMessage?}` asks the AI voice agent connection (Vapi) to call, with the call prompt's text, the active call workflows (or the one picked, at most 10) and the lead's data. Refused for a do-not-contact lead, a bad number and a call with neither goal nor prompt. The schedule `crm.ai-calls` (every minute, at most 50 calls of the last 3 hours) and `ai-calls/:log/refresh` read the result: status, length, cost, the recording link (https only) and the transcript, which is kept and summarized by the AI portal like any call.
+- **Call workflows** (Settings › AI call prompts › Call workflows, `crm_call_workflows`): steps `start`, `say`, `ask`, `data` (lead profile, previous calls, stage, notes), `condition`, `action` (move the lead to a stage, schedule a call back, add a note) and `end`, each with where it goes next and when; at most 60 steps and 150 branches. They are turned into plain instructions for the agent; Preview shows them for one lead. Only an owner or admin changes them; a stale `version` is refused (409). The agent is told about the actions; it does not carry them out on the CRM.
+
+| Route | What |
+| --- | --- |
+| `GET calls/lookup?number=` | Caller ID. |
+| `POST calls/device` | `{clientCallId, number, direction, outcome, durationSeconds, lead?, contactName?, note?}`; `fields` per field on 422. |
+| `POST calls/:log/incoming` | `{outcome: ANSWERED or MISSED}` for a ringing inbound call. |
+| `GET calls/browser/token`, `POST calls/browser/presence`, `POST calls/:log/browser` | Browser calling (above); the token answer is `{available, token, expiresAt, identity, callerId, reason}`. |
+| `POST ai-calls`, `POST ai-calls/:log/refresh` | Start an AI call; read its result now. |
+| `GET/POST call-workflows`, `GET/PUT/DELETE call-workflows/:id`, `GET call-workflows/:id/preview?lead=` | The workflows. |
+
+MCP: `crm_caller_lookup`, `crm_browser_calling` (the token left out), `crm_call_workflows`, `crm_preview_call_workflow` (read); `crm_log_phone_call`, `crm_incoming_call_outcome`, `crm_refresh_ai_call`, `crm_save_call_workflow` (write); `crm_start_ai_call` and `crm_delete_call_workflow` (need a yes).
+
 ## What people send by themselves
 
 - **Emails** to an inbox connected in Integrations (`integrations.inbound-emails.created`) go to the communication log of

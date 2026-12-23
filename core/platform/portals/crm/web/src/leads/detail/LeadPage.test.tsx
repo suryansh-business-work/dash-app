@@ -64,6 +64,10 @@ describe('lead hero', () => {
       }, { services: [{ service: 'Catering', customName: '', description: '' }] }),
       {
         [`GET ${CRM}/calls/setup`]: { configured: true, provider: 'DEFAULT', fromNumber: null, agentNumber: null, recordingEnabled: false, liveTranscription: false, note: '', providers: [] },
+        [`POST ${CRM}/calls/device`]: { id: 'k1', status: 'COMPLETED' },
+        [`POST ${CRM}/call-prompts/table`]: { rows: [], total: 0 },
+        [`GET ${CRM}/call-workflows`]: { workflows: [] },
+        [`POST ${CRM}/ai-calls`]: { id: 'k2', status: 'RINGING', errorMessage: '' },
       },
     );
     expect(await screen.findByRole('heading', { name: 'Blue Cafe', level: 1 })).toBeInTheDocument();
@@ -78,9 +82,25 @@ describe('lead hero', () => {
     expect(onEdit).toHaveBeenCalled();
 
     await userEvent.click(screen.getByRole('button', { name: 'More call options' }));
-    expect(await screen.findByRole('menuitem', { name: 'AI Call' })).toHaveAttribute('aria-disabled', 'true');
+    await userEvent.click(await screen.findByRole('menuitem', { name: 'Call on my phone' }));
+    await userEvent.click(await screen.findByRole('button', { name: 'Log call' }));
+    expect(await screen.findByText('Call saved on the timeline')).toBeInTheDocument();
+    await userEvent.click(await screen.findByRole('button', { name: 'More call options' }));
+    await userEvent.click(await screen.findByRole('menuitem', { name: 'AI Call' }));
+    await userEvent.type(await screen.findByLabelText(/Goal of the call/), 'Book a visit');
+    await userEvent.click(screen.getByRole('button', { name: 'Start AI call' }));
+    expect(await screen.findByText('AI call started')).toBeInTheDocument();
+    await userEvent.click(await screen.findByRole('button', { name: 'More call options' }));
+    await userEvent.click(await screen.findByRole('menuitem', { name: 'AI Call' }));
+    await userEvent.click(await screen.findByRole('button', { name: 'Cancel' }));
+    await waitFor(() => expect(screen.queryByText('AI Call · Blue Cafe')).not.toBeInTheDocument());
+    await userEvent.click(await screen.findByRole('button', { name: 'More call options' }));
+    await userEvent.click(await screen.findByRole('menuitem', { name: 'Call on my phone' }));
+    await userEvent.click(await screen.findByRole('button', { name: 'Cancel' }));
+    await waitFor(() => expect(screen.queryByText('Call on my phone · Blue Cafe')).not.toBeInTheDocument());
+    await userEvent.click(await screen.findByRole('button', { name: 'More call options' }));
     await userEvent.keyboard('{Escape}');
-    await waitFor(() => expect(screen.queryByRole('menu')).not.toBeInTheDocument());
+    await waitFor(() => expect(screen.queryByRole('menuitem', { name: 'AI Call' })).not.toBeInTheDocument());
     await userEvent.click(await screen.findByRole('button', { name: 'More call options' }));
     await userEvent.click(await screen.findByRole('menuitem', { name: 'Call' }));
     expect(await screen.findByText('Call · Blue Cafe')).toBeInTheDocument();

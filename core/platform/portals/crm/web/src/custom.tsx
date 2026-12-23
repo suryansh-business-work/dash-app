@@ -1,6 +1,7 @@
 import type { CustomSections } from '@dashapp/platform-ui';
 import { CustomFields } from './CustomFields.tsx';
 import { CallPrompts } from './data/CallPrompts.tsx';
+import { CallWorkflows } from './data/CallWorkflows.tsx';
 import { OptionLists } from './data/OptionLists.tsx';
 import { ServicesOffered } from './data/ServicesOffered.tsx';
 import { EmailVerifier } from './EmailVerifier.tsx';
@@ -48,6 +49,7 @@ const pages: CustomSections = {
   'email-templates': TemplatesPage,
   'email-settings': EmailTemplateSettings,
   'call-scripts': CallPrompts,
+  'call-workflows': CallWorkflows,
   'services-offered': ServicesOffered,
   'option-lists': OptionLists,
   'lead-locations': LocationsPage,

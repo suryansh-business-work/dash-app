@@ -4,9 +4,16 @@
 
 pub mod activity;
 pub mod ai;
+pub mod ai_calls;
 pub mod audience;
 mod audience_routes;
 pub mod broadcasts;
+pub mod call_workflows;
+pub mod calling;
+mod calling_mcp;
+mod calling_routes;
+#[cfg(test)]
+mod calling_tests;
 pub mod calls;
 pub mod campaigns;
 pub mod chats;
@@ -88,6 +95,7 @@ pub fn router() -> Router<AppState> {
         .merge(activity::router())
         .merge(audience_routes::router())
         .merge(import::router())
+        .merge(calling_routes::router())
 }
 
 pub fn jobs() -> Vec<JobKind> {
@@ -127,7 +135,9 @@ pub fn senders() -> Vec<portal_engine::sender::SenderKind> {
 
 /// The minute sweep of running broadcasts (done, auto-pause).
 pub fn schedules() -> Vec<portal_engine::schedule::Schedule> {
-    broadcasts::schedules()
+    let mut all = broadcasts::schedules();
+    all.extend(ai_calls::schedules());
+    all
 }
 
 /// Leads carry a map point (`geo`) for "Nearby".
