@@ -1,5 +1,5 @@
 import { mockApi, record, renderPage } from '@dashapp/platform-ui/testing';
-import { screen, within } from '@testing-library/react';
+import { fireEvent, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { Caption, VideoCaptions } from '../api.ts';
@@ -100,7 +100,7 @@ describe('Captions', () => {
     await userEvent.upload(input, new File(['1\n00:00:01,000 --> 00:00:02,000\nHello\n'], 'x.srt'));
     expect(await screen.findByText('1 lines read. Save to keep them.')).toBeInTheDocument();
     expect(screen.getAllByLabelText('Words')).toHaveLength(1);
-    await userEvent.upload(input, []);
+    fireEvent.change(input, { target: { files: [] } });
 
     // Captions being written; another language.
     await userEvent.click(screen.getByRole('tab', { name: 'SW' }));

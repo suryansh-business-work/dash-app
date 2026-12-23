@@ -1,6 +1,6 @@
 import { checkForm } from '@dashapp/platform-ui/testing';
 import { describe, expect, it } from 'vitest';
-import { designSchema, jobForm, jobSchema, linesOf, navSchema, pageSchema, pageSettingsSchema, settingsSchema, siteCodeSchema, siteSchema, slugify } from './schemas.ts';
+import { captionsSchema, designSchema, jobForm, jobSchema, linesOf, navSchema, pageSchema, pageSettingsSchema, settingsSchema, siteCodeSchema, siteSchema, slugify } from './schemas.ts';
 
 const moreSite = { ogImageUrl: '', ogTitle: '', ogDescription: '', twitterCard: '', keywords: '', jsonLd: '', headerFragment: '', footerFragment: '', hideFromSearch: false, blockedPaths: '', collections: [] };
 const emptyJob = jobForm(null);
@@ -156,5 +156,12 @@ describe('the rest of the rules', () => {
     expect(checkForm(siteCodeSchema, { headHtml: '<script>', bodyEndHtml: '', css: 'a{', js: '' }).errors).toEqual({
       headHtml: 'Line 1: <script> is never closed', css: 'Line 1: the { opened here is never closed',
     });
+  });
+});
+
+describe('captionsSchema', () => {
+  it('needs the lines', () => {
+    expect(() => captionsSchema.validateSync({})).toThrow();
+    expect(captionsSchema.isValidSync({ cues: [] })).toBe(true);
   });
 });
