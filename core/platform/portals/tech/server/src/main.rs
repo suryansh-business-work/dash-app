@@ -63,6 +63,9 @@ mod selfservice;
 mod server;
 mod settings;
 mod signins;
+mod speech;
+#[cfg(test)]
+mod speech_tests;
 mod status;
 #[cfg(test)]
 mod status_tests;
@@ -129,6 +132,7 @@ impl Extension for Tech {
             builds::ensure_indexes(db).await.map_err(said)?;
             dnsmanage::ensure_indexes(db).await.map_err(said)?;
             connect::LINE.ensure_indexes(db).await.map_err(said)?;
+            speech::ensure_indexes(db).await.map_err(said)?;
             signins::ensure_indexes(db).await.map_err(said)
         })
     }
@@ -277,7 +281,9 @@ impl Extension for Tech {
     }
 
     fn mcp_tools(self: Arc<Self>) -> Vec<McpTool> {
-        mcp::tools(&self.net)
+        let mut all = mcp::tools(&self.net);
+        all.extend(speech::tools());
+        all
     }
 
     fn public_routes(self: Arc<Self>) -> axum::Router<portal_engine::http::AppState> {
@@ -287,6 +293,7 @@ impl Extension for Tech {
             .merge(reports::public_router())
             .merge(apps::public_router())
             .merge(installs::public_router())
+            .merge(speech::public_router())
     }
 
     fn routes(self: Arc<Self>) -> axum::Router<portal_engine::http::AppState> {
@@ -313,6 +320,7 @@ impl Extension for Tech {
             .merge(unlock::router())
             .merge(signins::router())
             .merge(reports::router())
+            .merge(speech::router())
     }
 }
 
