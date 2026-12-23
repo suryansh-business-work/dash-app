@@ -20,7 +20,7 @@ use portal_engine::records::{Actor, RecordView, Records};
 use serde_json::{Map, Value, json};
 
 /// What other portals say about money customers paid.
-pub const EVENTS: [&str; 9] = [
+pub const EVENTS: [&str; 10] = [
     "client.invoices.created",
     "client.invoices.updated",
     "client.payments.created",
@@ -30,6 +30,7 @@ pub const EVENTS: [&str; 9] = [
     "ecomm.payments.created",
     "ecomm.returns.created",
     "ecomm.returns.updated",
+    "ecomm.vendor-payouts.created",
 ];
 /// Who a payment belongs to, as its invoice or order says: a payment's own event carries only the id of it.
 const ABOUT: &str = "_intake_about";
@@ -58,6 +59,7 @@ pub async fn take(records: &Records, ev: &Envelope) -> ApiResult<()> {
             shop_refund(records, ev, id, v).await
         }
         "ecomm.payments.created" => shop_payment(records, ev, id, v).await,
+        "ecomm.vendor-payouts.created" => seller_payout(records, ev, id, v).await,
         _ => {
             remember(records, ev, id, v).await?;
             if ev.source != "ecomm" {
@@ -245,6 +247,42 @@ async fn shop_payment(
         "status": "success", "paidAt": ev.occurred_at, "notes": text(v, "note"),
     }));
     put(records, org, &format!("ecomm.payments:{id}"), values).await
+}
+
+/// A payout the shop owes one of its sellers: a payout record waiting for review, once however often it is told. The
+/// shop hears what becomes of it from this record's own events, whose source names the shop's payout.
+async fn seller_payout(
+    records: &Records,
+    ev: &Envelope,
+    id: &str,
+    v: &Map<String, Value>,
+) -> ApiResult<()> {
+    let org = &ev.org_id;
+    let source = format!("ecomm.vendor-payouts:{id}");
+    if records
+        .find_by_source(org, "payouts", &source)
+        .await?
+        .is_some()
+    {
+        return Ok(());
+    }
+    let seq = text(v, "number").unwrap_or_default();
+    let values = obj(json!({
+        "payee": text(v, "payee").unwrap_or_else(|| "Seller".into()), "payeeEmail": text(v, "payeeEmail"), "kind": "partner",
+        "description": text(v, "description"), "periodStart": text(v, "periodStart"), "periodEnd": text(v, "periodEnd"),
+        "collected": number_of(v, "gross"), "gross": number_of(v, "gross"), "commission": major(minor(number(v, "commission")) + minor(number(v, "fee"))),
+        "amountRequested": number_of(v, "amount"), "status": "pending", "request": seq, "requestTitle": format!("Shop seller payout {seq}").trim(),
+    }));
+    let values = crate::rules::stamped("payouts", values, None);
+    records
+        .create(org, "payouts", &values, Some(source), &Actor::person(BY))
+        .await?;
+    Ok(())
+}
+
+/// A sum as Finance keeps it: whole cents.
+fn number_of(v: &Map<String, Value>, key: &str) -> f64 {
+    major(minor(number(v, key)))
 }
 
 /// Finishes the refunds Finance asked for on the order, as far as the shop's refund pays them, and answers what is

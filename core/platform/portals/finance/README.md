@@ -198,7 +198,7 @@ Up to 200 salaries move in one request, each checked on its own; nobody marks th
 order becomes a refund here too. Money Finance already gave back is never overwritten by a later event.
 
 `ecomm.orders.*` and `ecomm.returns.*` leave one small copy per order and return (`_shop_orders`, `_shop_returns`) for the order
-refunds, the cancellations and the reconciling. A refund the shop made finishes the one asked for here, so it counts once.
+refunds, the cancellations and the reconciling. A refund the shop made finishes the one asked for here, so it counts once. `ecomm.vendor-payouts.created` (the shop pays a seller) makes one partner payout record (`source` `ecomm.vendor-payouts:<id>`): the gross, the commission with the transfer fee, the amount and the shop's number; what becomes of that record goes back to the shop as `finance.payouts.updated`.
 Steps of a payment are kept in `_payment_steps`, one per event; notes on differences in `_reconcile_notes`; payout cycles in
 `_payee_cycles`; account checks in `_bank_checks`; own figures in `_finance_metrics`; read-only people in `_finance_readers`.
 

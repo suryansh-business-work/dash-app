@@ -52,6 +52,8 @@ mod tests_money;
 #[cfg(test)]
 mod tests_rentals;
 #[cfg(test)]
+mod tests_seller_payouts;
+#[cfg(test)]
 mod tests_slack;
 #[cfg(test)]
 mod tests_wallets;
