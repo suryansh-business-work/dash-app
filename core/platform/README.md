@@ -259,6 +259,7 @@ JSON bodies are limited to 256 KB and uploads to 25 MB (413 beyond). A value alr
 | PUT | `/api/o/:org/access/:email` `{ readOnly, pages }` (admin) | the saved limits (Read-only members and pages) |
 | PUT | `/api/tours/:id` | 204: the signed-in person took this tour or put it away |
 | POST | `/api/o/:org/screen-errors` `{ errors: [{ name, message, stack, component, page, release }] }` | 202: what broke on a page (DashApp's own errors) |
+| POST | `/api/o/:org/usage` `{ session, steps }` | 202: how the pages are used (Use of DashApp itself) |
 | GET | `/api/o/:org/members` (admin) | `{ items: [{ email, role, portals }] }` |
 | GET | `/api/o/:org/lists` (admin) | `{ items: [{ id, name, description, options: [{ value, label, hidden, builtIn, used }], fields, version, updatedAt, updatedBy }] }` |
 | PUT | `/api/o/:org/lists/:list` `{ options: [{ value?, label, hidden? }], version }` (admin) | the list; 409 on a stale version, 422 when an option is missing, repeated or in use |
@@ -428,6 +429,7 @@ guard, `:org` access); "admins" means the organization's owners and admins and p
 | Read-only members and pages | `access.rs` | always; custom pages by `paths` in `portal.json` | `/api/o/:org/access…` |
 | Guided tours | `tours.rs` | always; a portal's own by `tours` in `portal.json` | `/api/tours/:id` |
 | DashApp's own errors | `screen_errors.rs` | always | `/api/o/:org/screen-errors` |
+| Use of DashApp itself | `usage.rs` | always | `/api/o/:org/usage` |
 | Rate limits on DashApp's own requests | `limits/` | always (the rules come from Tech) | none |
 | Portals that are closed for a while | `modes.rs` | always, but never the Tech portal (Tech says who is closed) | none |
 | Live push (server-sent events) | `live.rs` | always | `/api/o/:org/live` |
@@ -466,6 +468,16 @@ What breaks in DashApp itself reaches the Logs portal by events, from every port
 They are about the software, so they travel under the organization `platform`, and only platform admins see them in Logs.
 A person is only a hash. Bodies, queries and headers are never sent, and the text of an error goes without quoted
 values, emails, tokens and long numbers.
+
+### Use of DashApp itself
+
+The shared UI (`ui/src/feedback/usage.ts`) sends what a signed-in person does on a portal's pages to `POST /api/o/:org/usage`
+`{ session, steps: [{ k, t, ... }] }` every ten seconds and when the page is left: the page and section opened, the element
+clicked and where, how far the page was scrolled, that a field was changed (never what was typed), the pointer a few times a
+second and, on each page, a picture of it as boxes (no text of fields, no text inside `data-private`). The portal tells it
+as `<portal>.usage.created` under the organization (30 calls a minute from one address, 300 steps a call, short texts with
+emails and long numbers masked, the person only as a hash). The Analytics portal counts it and, where the organization
+switched it on, keeps a visit as a replay.
 
 ### Rate limits
 
@@ -1095,6 +1107,7 @@ automations) hears of it with the texts replaced by "(hidden)".
 | `<portal>.definition.snapshot` | every portal at start, and as the answer below | `{ id, name, hash, since, modules: [{ id, name, singular, titleField, owner?, adminOnly, section?, fields: [{ key, label, type, private, options?, currency?, module? }] }] }` (Definitions) |
 | `<portal>.definition-requests.created` | a portal that keeps definitions, at start | `{}`: every portal tells its definition again |
 | `<portal>.screen-errors.created`, `<portal>.server-errors.created` | every portal, when something broke | `{ title, values: { errors: [{ name, message, stack, component, page, release }], person } }`, organization `platform` (DashApp's own errors) |
+| `<portal>.usage.created` | every portal, as its pages are used | `{ title, values: { session, person, steps } }`, under the organization (Use of DashApp itself) |
 | `tech.traffic-rules.snapshot` | Tech, after a change of the rules and when a portal starts | the rules that count for DashApp's own requests (Rate limits) |
 | `tech.portal-modes.snapshot` | Tech, after a change and when a portal starts | which portals are closed now (Portals that are closed) |
 | `<portal>.blocked-requests.created`, `<portal>.traffic.snapshot` | every portal | a caller who went over a limit; the counts of a minute |
