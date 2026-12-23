@@ -15,6 +15,20 @@ fn late() -> i64 {
     (now() / DAY + 1) * DAY + 23 * 3_600_000
 }
 
+/// A pool of two Gmail boxes that has just sent two mails, late in the day.
+async fn two_sent(reply_rate: i64) -> (Pool, i64, Vec<Box2>) {
+    let p = pool().await;
+    p.open_plan(reply_rate).await;
+    let b = p.gmail(2).await;
+    one_a_day(&p, &b).await;
+    for m in &b {
+        p.on(m).await;
+    }
+    let at = late();
+    assert_eq!(p.with_ai(2, p.tick(at)).await.sent, 2);
+    (p, at, b)
+}
+
 /// Noon of the next day of the week (0 is Sunday) at least a day away.
 fn noon_on(weekday: i64) -> i64 {
     let today = now() / DAY;
@@ -190,15 +204,7 @@ async fn the_time_zone_of_the_plan_decides_what_hour_it_is() {
 
 #[tokio::test]
 async fn mail_is_found_and_filed_by_where_it_landed_and_spam_is_rescued() {
-    let p = pool().await;
-    p.open_plan(0).await;
-    let b = p.gmail(2).await;
-    one_a_day(&p, &b).await;
-    for m in &b {
-        p.on(m).await;
-    }
-    let at = late();
-    assert_eq!(p.with_ai(2, p.tick(at)).await.sent, 2);
+    let (p, at, _) = two_sent(0).await;
     p.fake.label("ravi@acme.com", &["INBOX"]);
     p.fake.label("meera@acme.com", &["SPAM"]);
     // A mail sent a moment ago has not arrived yet.
@@ -233,15 +239,7 @@ async fn mail_is_found_and_filed_by_where_it_landed_and_spam_is_rescued() {
 
 #[tokio::test]
 async fn promotions_and_other_tabs_are_told_apart_from_the_inbox() {
-    let p = pool().await;
-    p.open_plan(0).await;
-    let b = p.gmail(2).await;
-    one_a_day(&p, &b).await;
-    for m in &b {
-        p.on(m).await;
-    }
-    let at = late();
-    assert_eq!(p.with_ai(2, p.tick(at)).await.sent, 2);
+    let (p, at, _) = two_sent(0).await;
     p.fake
         .label("ravi@acme.com", &["CATEGORY_PROMOTIONS", "INBOX"]);
     p.fake
@@ -374,15 +372,7 @@ async fn a_mailbox_answers_at_its_own_rate_and_the_plan_rate_is_the_default() {
 
 #[tokio::test]
 async fn an_answer_the_ai_cannot_write_is_logged_as_skipped() {
-    let p = pool().await;
-    p.open_plan(100).await;
-    let b = p.gmail(2).await;
-    one_a_day(&p, &b).await;
-    for m in &b {
-        p.on(m).await;
-    }
-    let at = late();
-    assert_eq!(p.with_ai(2, p.tick(at)).await.sent, 2);
+    let (p, at, _) = two_sent(100).await;
     let fails = async {
         for _ in 0..2 {
             p.w.h.ai_reply(ORG, Err("The model is down."), 0).await;
@@ -460,15 +450,7 @@ async fn a_send_the_provider_refuses_is_logged_as_failed() {
 
 #[tokio::test]
 async fn a_mailbox_that_must_sign_in_again_stops_with_a_note() {
-    let p = pool().await;
-    p.open_plan(0).await;
-    let b = p.gmail(2).await;
-    one_a_day(&p, &b).await;
-    for m in &b {
-        p.on(m).await;
-    }
-    let at = late();
-    assert_eq!(p.with_ai(2, p.tick(at)).await.sent, 2);
+    let (p, at, b) = two_sent(0).await;
     // Reading fails because Gmail says the sign-in is over: both stop, and say why.
     *p.fake.find_fails.lock().unwrap() =
         Some("invalid_grant: Token has been expired or revoked.".to_owned());
@@ -512,15 +494,7 @@ async fn a_sign_in_that_fails_while_sending_stops_the_mailbox() {
 
 #[tokio::test]
 async fn a_failed_filing_or_reading_is_noted_on_the_row() {
-    let p = pool().await;
-    p.open_plan(100).await;
-    let b = p.gmail(2).await;
-    one_a_day(&p, &b).await;
-    for m in &b {
-        p.on(m).await;
-    }
-    let at = late();
-    assert_eq!(p.with_ai(2, p.tick(at)).await.sent, 2);
+    let (p, at, _) = two_sent(100).await;
     *p.fake.rescue_fails.lock().unwrap() = Some("Gmail said no.".to_owned());
     *p.fake.read_fails.lock().unwrap() = Some("Cannot read it.".to_owned());
     let report = p.tick(at + 60_000).await;
@@ -542,15 +516,7 @@ async fn a_failed_filing_or_reading_is_noted_on_the_row() {
 
 #[tokio::test]
 async fn an_answer_the_provider_refuses_is_logged_as_failed() {
-    let p = pool().await;
-    p.open_plan(100).await;
-    let b = p.gmail(2).await;
-    one_a_day(&p, &b).await;
-    for m in &b {
-        p.on(m).await;
-    }
-    let at = late();
-    assert_eq!(p.with_ai(2, p.tick(at)).await.sent, 2);
+    let (p, at, _) = two_sent(100).await;
     *p.fake.reply_fails.lock().unwrap() = Some("Rate limit.".to_owned());
     let report = p.with_ai(2, p.tick(at + 60_000)).await;
     assert_eq!((report.replies, report.failed), (0, 2));

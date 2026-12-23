@@ -11,7 +11,6 @@ use axum::routing::{get, post, put};
 use axum::{Json, Router};
 use futures::TryStreamExt;
 use mongodb::bson::{Bson, DateTime, Document, doc};
-use mongodb::options::IndexOptions;
 use mongodb::{Collection, Database, IndexModel};
 use portal_engine::error::{ApiError, ApiResult};
 use portal_engine::http::AppState;
@@ -19,7 +18,6 @@ use portal_engine::records::{Actor, Outcome, RecordView, Records};
 use serde::Deserialize;
 use serde_json::{Map, Value, json};
 use std::collections::HashMap;
-use std::time::Duration;
 
 const PICTURES: &str = "_job_pictures";
 const DAYS: &str = "_job_days";
@@ -43,14 +41,7 @@ pub fn routes() -> Router<AppState> {
 
 pub async fn ensure_indexes(db: &Database) -> Result<(), mongodb::error::Error> {
     let days = db.collection::<Document>(DAYS);
-    let gone = IndexOptions::builder().expire_after(Duration::from_secs(0));
-    days.create_index(
-        IndexModel::builder()
-            .keys(doc! { "expireAt": 1 })
-            .options(gone.build())
-            .build(),
-    )
-    .await?;
+    crate::banners::expire_by_date(&days).await?;
     days.create_index(
         IndexModel::builder()
             .keys(doc! { "org": 1, "job": 1 })

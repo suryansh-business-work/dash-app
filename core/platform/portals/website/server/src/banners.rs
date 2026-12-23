@@ -15,7 +15,7 @@ use axum::{Json, Router};
 use futures::TryStreamExt;
 use mongodb::bson::{DateTime, Document, doc};
 use mongodb::options::IndexOptions;
-use mongodb::{Database, IndexModel};
+use mongodb::{Collection, Database, IndexModel};
 use portal_engine::config::portal_url;
 use portal_engine::error::{ApiError, ApiResult};
 use portal_engine::extension::{Draft, Via, WriteKind};
@@ -73,8 +73,8 @@ pub fn public_routes() -> Router<AppState> {
     Router::new().route("/public/o/{org}/banners/{id}/count", post(count))
 }
 
-pub async fn ensure_indexes(db: &Database) -> Result<(), mongodb::error::Error> {
-    let days = db.collection::<Document>(DAYS);
+/// Counts of a day go by themselves once their `expireAt` has passed.
+pub async fn expire_by_date(days: &Collection<Document>) -> Result<(), mongodb::error::Error> {
     let gone = IndexOptions::builder().expire_after(Duration::from_secs(0));
     days.create_index(
         IndexModel::builder()
@@ -83,6 +83,12 @@ pub async fn ensure_indexes(db: &Database) -> Result<(), mongodb::error::Error> 
             .build(),
     )
     .await?;
+    Ok(())
+}
+
+pub async fn ensure_indexes(db: &Database) -> Result<(), mongodb::error::Error> {
+    let days = db.collection::<Document>(DAYS);
+    crate::banners::expire_by_date(&days).await?;
     days.create_index(
         IndexModel::builder()
             .keys(doc! { "org": 1, "day": 1 })
