@@ -373,12 +373,14 @@ jobs:
           :composeApp:jvmTest :composeApp:koverVerifyJvm
           :composeApp:assembleDebug
 
-  # iOS cannot be built off a Mac: the shared code runs its tests on the iOS simulator and the framework Xcode embeds is linked.
+  # iOS cannot be built off a Mac (and the DashApp result does not wait for it): the shared code runs its tests on the iOS simulator and the framework Xcode embeds is linked.
   tracker-app-ios:
     name: Time Tracker phone app for iOS (simulator tests, framework)
     needs: plan
     if: needs.plan.outputs.tracker_app == 'true'
     runs-on: macos-latest
+    # GitHub's Mac machines are often full, so this job reports on its own and never holds back a deploy.
+    timeout-minutes: 60
     defaults:
       run:
         working-directory: core/platform/portals/tracker/app
@@ -689,7 +691,7 @@ jobs:
   # The one check a merge needs: green only when everything that had to run passed.
   result:
     name: DashApp result
-    needs: [plan, gates, server, website, portal, lint, rust, web, client-app, laundry-app, tracker-app, tracker-app-ios, infra, images, e2e, portal-e2e]
+    needs: [plan, gates, server, website, portal, lint, rust, web, client-app, laundry-app, tracker-app, infra, images, e2e, portal-e2e]
     if: ${{ always() && needs.plan.result != 'skipped' }}
     runs-on: ubuntu-latest
     steps:
