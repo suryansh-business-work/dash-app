@@ -22,6 +22,7 @@ pub const KNOWN_TYPES: &[&str] = &[
     "list",
     "textField",
     "select",
+    "capture",
     "button",
     "tabs",
     "chat",
@@ -107,6 +108,7 @@ impl Checker {
             self.refs(params, &format!("{here}.source"));
         }
         for url in [
+            n.get("url"),
             n.get("source").and_then(|s| s.get("url")),
             n.get("send").and_then(|s| s.get("url")),
         ]

@@ -150,6 +150,18 @@ pub fn select(
         .set("field", field)
 }
 
+/// A picture taken here: `mode` is photo or signature. It is sent to `url` as the form part `file`, and the answer
+/// (`{ id, name, mime, size }`) goes to `bind`.
+pub fn capture(mode: &str, bind: &str, label: &str, url: &str, errors: &str, field: &str) -> Node {
+    Node::new("capture")
+        .set("mode", mode)
+        .set("bind", bind)
+        .set("label", label)
+        .set("url", url)
+        .set("errors", errors)
+        .set("field", field)
+}
+
 /// `variant`: primary, secondary, danger or text.
 pub fn button(label: &str, variant: &str, on_click: Vec<Action>) -> Node {
     Node::new("button")

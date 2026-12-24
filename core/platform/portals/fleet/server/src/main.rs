@@ -10,6 +10,7 @@ mod notify;
 mod price;
 mod public;
 mod ride;
+mod screens;
 mod settings;
 #[cfg(test)]
 mod tests;
@@ -109,7 +110,7 @@ impl Extension for Fleet {
     }
 
     fn routes(self: Arc<Self>) -> axum::Router<AppState> {
-        desk::router()
+        desk::router().merge(screens::router())
     }
 
     fn public_routes(self: Arc<Self>) -> axum::Router<AppState> {

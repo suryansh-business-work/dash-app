@@ -3187,6 +3187,7 @@ name = "portal-dine"
 version = "0.1.0"
 dependencies = [
  "axum",
+ "dashapp-sdui",
  "mongodb",
  "portal-engine",
  "schemars",
@@ -3283,6 +3284,7 @@ name = "portal-fleet"
 version = "0.1.0"
 dependencies = [
  "axum",
+ "dashapp-sdui",
  "mongodb",
  "portal-engine",
  "schemars",
@@ -3527,6 +3529,7 @@ name = "portal-salon"
 version = "0.1.0"
 dependencies = [
  "axum",
+ "dashapp-sdui",
  "mongodb",
  "portal-engine",
  "schemars",

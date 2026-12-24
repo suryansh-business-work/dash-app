@@ -575,7 +575,7 @@ async fn what_goes_wrong_on_the_way() {
         let png = [
             0x89, b'P', b'N', b'G', 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 0x0d, b'I', b'H', b'D', b'R',
         ];
-        let sso = sso(RAVI, false);
+        let sso = format!("{}={}", portal_engine::auth::COOKIE, sso(RAVI, false));
         let up = format!("/api/o/{ORG}/files");
         let file = ok(w.h.upload(&up, "door.png", &png, Some(&sso)).await);
         let mut proof = json!({ "status": "done" });
@@ -889,5 +889,110 @@ async fn ai_apps_dispatch() {
         .await
         .unwrap();
     assert_eq!(made["values"]["earned"], 40.0);
+    w.h.drop().await;
+}
+
+/// The `onClick` of the button with this label, wherever it is in a screen.
+fn press<'a>(node: &'a Value, label: &str) -> Option<&'a Value> {
+    if node["label"] == label && node["type"] == "button" {
+        return node["onClick"].get(0);
+    }
+    let children = node["children"].as_array()?;
+    children.iter().find_map(|c| press(c, label))
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn the_app_shows_a_rider_their_day_in_their_language() {
+    let w = World::new().await;
+    let show = async |who: &str, route: &str| w.get(who, &format!("screens/{route}")).await;
+    let nobody = show(HAND, "home").await;
+    assert_eq!(nobody["root"]["title"], "You are no rider yet");
+
+    let home = show(RAVI, "home").await;
+    let start = press(&home["root"], "Start duty").unwrap();
+    assert_eq!(start["body"], json!({ "on": true }));
+    w.on_duty().await;
+    ok(w.post(HAND, "jobs", round()).await);
+    let home = show(RAVI, "home").await;
+    let yes = press(&home["root"], "Accept").unwrap();
+    assert!(home["root"].to_string().contains("Cash to collect"));
+    let url = yes["url"].as_str().unwrap().replace("/api/o/acme/", "");
+    ok(w.call(RAVI, Method::POST, &url, yes["body"].clone()).await);
+
+    // The pick-up has a map and no phone; the door asks for the money and the code.
+    let jobs = show(RAVI, "jobs").await;
+    let go = press(&jobs["root"], "Open the next stop").unwrap()["route"].clone();
+    let stop = show(RAVI, go.as_str().unwrap()).await;
+    assert!(press(&stop["root"], "Call").is_none());
+    let map = press(&stop["root"], "Map").unwrap()["url"]
+        .as_str()
+        .unwrap();
+    assert!(map.ends_with("destination=26.85,80.95"), "{map}");
+    let have = press(&stop["root"], "I have the goods").unwrap();
+    let url = have["url"].as_str().unwrap().replace("/api/o/acme/", "");
+    ok(w.call(RAVI, Method::POST, &url, have["body"].clone()).await);
+    let over = show(RAVI, go.as_str().unwrap()).await;
+    assert!(over["root"].to_string().contains("This stop is finished."));
+
+    let jobs = show(RAVI, "jobs").await;
+    let door = press(&jobs["root"], "Open the next stop").unwrap()["route"].clone();
+    let door = door.as_str().unwrap();
+    let stop = show(RAVI, door).await;
+    let call = press(&stop["root"], "Call").unwrap();
+    assert_eq!(call["url"], "tel:+919876543210");
+    let done = press(&stop["root"], "Delivered").unwrap();
+    assert_eq!(
+        (&done["body"]["collected"], &done["body"]["code"]),
+        (&json!(250.0), &json!("$signal:stop.code"))
+    );
+    let asha = w
+        .call(
+            ASHA,
+            Method::GET,
+            &format!("fleet/screens/{door}"),
+            json!({}),
+        )
+        .await;
+    assert_eq!(asha.0, 403);
+
+    // Another way to prove it asks for that instead.
+    for (proof, mode) in [("photo", "photo"), ("signature", "signature")] {
+        w.rules(json!({ "proof": proof })).await;
+        let text = show(RAVI, door).await.to_string();
+        assert!(text.contains(&format!("\"mode\":\"{mode}\"")), "{text}");
+        assert!(text.contains(&format!("files?module=stops&field={mode}")));
+    }
+    w.rules(json!({ "proof": "none" })).await;
+    let url = format!("fleet/ride/stops/{}", door.split('/').next_back().unwrap());
+    let body = json!({ "status": "done", "collected": 250, "method": "cash" });
+    ok(w.call(RAVI, Method::POST, &url, body).await);
+    assert_eq!(show(RAVI, "jobs").await["root"]["title"], "No jobs");
+    let earned = show(RAVI, "earnings").await["root"].to_string();
+    assert!(
+        earned.contains("Last jobs") && earned.contains("₹250"),
+        "{earned}"
+    );
+    ok(w.post(
+        BOSS,
+        &format!("riders/{}/settle", w.ravi),
+        json!({ "cashIn": 250 }),
+    )
+    .await);
+    let earned = show(RAVI, "earnings").await["root"].to_string();
+    assert!(earned.contains("\"Paid\""), "{earned}");
+
+    // A phone in Hindi reads Hindi.
+    let sso = format!("{}={}", portal_engine::auth::COOKIE, sso(RAVI, false));
+    let headers = [("cookie", sso.as_str()), ("accept-language", "hi-IN")];
+    let at = "/api/o/acme/fleet/screens/home";
+    let (status, bytes) =
+        w.h.with_headers(Method::GET, at, axum::body::Body::empty(), &headers)
+            .await;
+    assert_eq!(status, 200);
+    assert!(String::from_utf8(bytes).unwrap().contains("ड्यूटी ख़त्म करें"));
+    let gone = w
+        .call(RAVI, Method::GET, "fleet/screens/nothing", json!({}))
+        .await;
+    assert_eq!(gone.0, 404);
     w.h.drop().await;
 }

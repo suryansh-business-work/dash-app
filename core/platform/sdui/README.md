@@ -45,6 +45,7 @@ nothing, so an older app keeps working when the server adds a component.
 | `list` | `source { url, params }` answering `{ items, total, page, pageSize }`, `pageSize`, `empty`, `refreshOn`, `search { bind, placeholder }`, `filters [{ bind, label, options }]` |
 | `textField` | `bind`, `label`, `errors` (signal), `field`, `multiline?`, `inputType?` text, number, date, email |
 | `select` | `bind`, `label`, `options [{ value, label }]`, `errors`, `field` |
+| `capture` | A picture taken here: `mode` photo or signature, `bind` (gets the upload's `{ id, name, mime, size }`), `label`, `url` (takes the form part `file`), `errors`, `field` |
 | `button` | `label`, `variant` primary, secondary, text or danger, `onClick`, `busy?` (signal) |
 | `tabs` | `bind`, `tabs [{ id, label }]`; panels use `visibleWhen: { signal, op: "eq", value }` |
 | `chat` | `source { url }` answering `{ messages, canSend }`, `send { url, bind, busy }`, `refreshOn`, `placeholder` |
@@ -80,5 +81,5 @@ repeat clicks; a 422 answer's `fields` go to the `errors` signal; another failur
 
 ## Tests
 
-`cargo test -p dashapp-sdui`; `npx vitest run --root sdui/web` (from `core/platform`); in `portals/client/app`,
-`./gradlew :sdui-core:jvmTest :sdui-compose:jvmTest`.
+`cargo test -p dashapp-sdui`; `npx vitest run --root sdui/web` (from `core/platform`); in `mobile`,
+`bash gradlew :sdui-core:jvmTest :sdui-compose:jvmTest`.

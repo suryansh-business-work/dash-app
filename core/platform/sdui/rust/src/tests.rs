@@ -161,6 +161,14 @@ fn every_builder_makes_a_known_component() {
         list("l", "/api/x", json!({}), "Nothing yet", &["x.changed"]),
         text_field("a", "A", "e", "a"),
         select("a", "A", &[("x", "X")], "e", "a"),
+        capture(
+            "photo",
+            "a.photo",
+            "Take a photo",
+            "/api/o/acme/files",
+            "a.errors",
+            "photo",
+        ),
         button("Go", "secondary", vec![]),
         tabs("tab", &[("a", "A")]),
         chat("/api/c", None, &["c".into()]),
@@ -176,7 +184,7 @@ fn every_builder_makes_a_known_component() {
         Some(&json!(1.0)),
         "progress is clamped"
     );
-    assert_eq!(nodes[18].get("send"), None);
+    assert_eq!(nodes[19].get("send"), None);
     assert_eq!(
         chat("/api/c", Some(("/api/c/send", "msg")), &[]).get("send"),
         Some(&json!({ "url": "/api/c/send", "bind": "msg", "busy": "msg.busy" }))
@@ -307,4 +315,28 @@ fn list_pages_and_items_use_the_shared_field_names() {
     assert_eq!(page["items"][0]["onClick"][0]["route"], "project/p1");
     assert!(page["items"][0].get("subtitle").is_none());
     assert!(page["items"][0].get("meta").is_none());
+}
+
+#[test]
+fn a_form_declares_what_its_request_uses() {
+    let go = Action::send(
+        "POST",
+        "/api/go",
+        json!({ "a": signal("f.a") }),
+        "f",
+        vec![Action::Reload],
+    );
+    let root = || button("Go", "primary", vec![go.clone()]);
+    let s = Screen::new("f", "F", root()).form("f", &[("a", json!(1))]);
+    let sent = s.checked().unwrap();
+    assert_eq!(
+        sent["state"],
+        json!({ "f.a": 1, "f.busy": false, "f.errors": {} })
+    );
+    assert_eq!(sent["root"]["onClick"][0]["busy"], "f.busy");
+    let wrong = Screen::new("f", "F", root()).checked().unwrap_err();
+    assert!(
+        wrong.starts_with("screen f is invalid") && wrong.contains("`f.a`"),
+        "{wrong}"
+    );
 }

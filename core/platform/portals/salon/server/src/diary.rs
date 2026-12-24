@@ -350,6 +350,18 @@ pub struct From<'a> {
 }
 
 pub async fn book(records: &Records, org: &str, b: &Book, who: &Actor) -> ApiResult<Value> {
+    let by = if b.walk_in { "walk-in" } else { "phone" };
+    book_by(records, org, b, by, who).await
+}
+
+/// Books an appointment made at the desk, by phone or in the app (`by`: walk-in, phone or online).
+pub async fn book_by(
+    records: &Records,
+    org: &str,
+    b: &Book,
+    by: &str,
+    who: &Actor,
+) -> ApiResult<Value> {
     wanted(&b.services)?;
     let start = if b.walk_in && b.starts_at.is_empty() {
         now_ms()
@@ -370,7 +382,7 @@ pub async fn book(records: &Records, org: &str, b: &Book, who: &Actor) -> ApiRes
         let placed = place(&shop, &duties, &b.branch, start, &b.services, b.walk_in)?;
         let client = client_of(records, org, &b.client, b.new_client.as_ref(), who).await?;
         let from = From {
-            booked_by: if b.walk_in { "walk-in" } else { "phone" },
+            booked_by: by,
             booking: "",
         };
         write(

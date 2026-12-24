@@ -2,7 +2,7 @@
  * The React (MUI) renderer of SDUI screens, in the website theme of @dashapp/platform-ui (light and dark). One
  * component per node type, in a registry a portal can extend; unknown types render nothing.
  */
-import { formatValue, Loading, Problem, TrendChart, tokens } from '@dashapp/platform-ui';
+import { errorMessage, formatValue, Loading, Problem, TrendChart, tokens, uploadTo } from '@dashapp/platform-ui';
 import Alert from '@mui/material/Alert';
 import Box from '@mui/material/Box';
 import Button from '@mui/material/Button';
@@ -355,6 +355,37 @@ function SelectNode({ node }: NodeProps) {
   );
 }
 
+/** A picture for a `capture` node: a phone's browser opens the camera, a computer asks for a file. */
+function CaptureNode({ node }: NodeProps) {
+  const { store } = useSdui();
+  const bind = str(node.bind);
+  const done = isObject(useSignal(store, bind));
+  const refusal = useFieldError(node);
+  const [busy, setBusy] = useState(false);
+  const [problem, setProblem] = useState('');
+  const send = async (file: File) => {
+    setBusy(true);
+    setProblem('');
+    try {
+      store.set(bind, await uploadTo(str(node.url), file));
+    } catch (e) {
+      setProblem(errorMessage(e));
+    } finally {
+      setBusy(false);
+    }
+  };
+  const error = problem || (done ? '' : refusal);
+  return (
+    <Box>
+      <Button component="label" variant="outlined" disabled={busy} startIcon={done ? <CheckCircleIcon /> : undefined}>
+        {str(node.label)}
+        <input type="file" accept="image/*" capture="environment" hidden onChange={(e) => { const file = e.target.files?.[0]; e.target.value = ''; if (file) void send(file); }} />
+      </Button>
+      {error && <Typography role="alert" variant="body2" color="error" sx={{ mt: 0.5 }}>{error}</Typography>}
+    </Box>
+  );
+}
+
 function ButtonNode({ node }: NodeProps) {
   const { store, run } = useSdui();
   const busy = useSignal(store, typeof node.busy === 'string' ? node.busy : undefined) === true;
@@ -631,6 +662,7 @@ export const defaultRegistry: Registry = {
   list: ListNode,
   textField: TextFieldNode,
   select: SelectNode,
+  capture: CaptureNode,
   button: ButtonNode,
   tabs: TabsNode,
   chat: Chat,

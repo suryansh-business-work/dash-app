@@ -22,6 +22,24 @@ pub fn weekday(key: &str) -> Option<u32> {
     day_number(key).map(|n| u32::try_from((n + 4).rem_euclid(7)).unwrap_or(0))
 }
 
+/// A day as people say it: "Fri 25 Dec". Empty when it is no date.
+pub fn day_label(key: &str) -> String {
+    const DAYS: [&str; 7] = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
+    const MONTHS: [&str; 12] = [
+        "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec",
+    ];
+    let month = key.get(5..7).and_then(|m| m.parse::<usize>().ok());
+    let day = key.get(8..10).and_then(|d| d.parse::<u32>().ok());
+    match (
+        weekday(key),
+        month.and_then(|m| MONTHS.get(m.wrapping_sub(1))),
+        day,
+    ) {
+        (Some(w), Some(month), Some(day)) => format!("{} {day} {month}", DAYS[w as usize]),
+        _ => String::new(),
+    }
+}
+
 /// Every day key from `from` to `to`, both included (at most [`MAX_WALK_DAYS`]). Empty when `to` is before `from`.
 pub fn each_day(from: &str, to: &str) -> Vec<String> {
     let (Some(a), Some(b)) = (day_number(from), day_number(to)) else {
@@ -177,6 +195,13 @@ pub fn total_days(days: &[(String, f64)]) -> f64 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_day_has_a_short_name() {
+        assert_eq!(day_label("2026-12-25"), "Fri 25 Dec");
+        assert_eq!(day_label("2027-01-03"), "Sun 3 Jan");
+        assert_eq!(day_label("soon"), "");
+    }
 
     #[test]
     fn counts_working_days_without_offs_and_holidays() {

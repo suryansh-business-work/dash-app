@@ -1,9 +1,11 @@
-import { palettes } from '@dashapp/platform-ui';
+import { palettes, uploadTo } from '@dashapp/platform-ui';
 import { act, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
 import { defaultRegistry, SduiNode, ToneBadge, toneColor, useSdui, type NodeProps } from './render.tsx';
 import { showNode } from './test/show.tsx';
+
+vi.mock('@dashapp/platform-ui', async (original) => ({ ...(await original<typeof import('@dashapp/platform-ui')>()), uploadTo: vi.fn() }));
 
 const text = (t: string, more: object = {}) => ({ type: 'text', text: t, ...more });
 const go = (route: string) => [{ type: 'navigate', route }];
@@ -270,6 +272,21 @@ describe('input', () => {
     await waitFor(() => expect(save).toBeEnabled());
     expect(save).not.toHaveAttribute('aria-busy');
     expect(fetcher.mock.calls.filter(([m]) => m === 'POST')).toHaveLength(1);
+  });
+
+  it('sends a picture as soon as it is chosen, and says what is wrong with one', async () => {
+    const sent = vi.mocked(uploadTo).mockRejectedValueOnce(new Error('Too large.')).mockResolvedValueOnce({ id: 'f1', name: 'door.png', mime: 'image/png', size: 3 });
+    const node = { type: 'capture', mode: 'photo', bind: 'photo', label: 'Take a photo', url: '/api/o/acme/files', errors: 'errors', field: 'photo' };
+    const { view } = showNode({ type: 'column', children: [node, text('Sent', { visibleWhen: { signal: 'photo' } })] }, { photo: null, errors: { photo: 'Take a photo of the delivery.' } });
+    expect(await screen.findByRole('alert')).toHaveTextContent('Take a photo of the delivery.');
+    const input = view.container.querySelector('input[type=file]') as HTMLInputElement;
+    const file = new File(['abc'], 'door.png', { type: 'image/png' });
+    await userEvent.upload(input, file);
+    expect(await screen.findByText('Too large.')).toBeInTheDocument();
+    await userEvent.upload(input, file);
+    expect(await screen.findByText('Sent')).toBeInTheDocument();
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    expect(sent).toHaveBeenLastCalledWith('/api/o/acme/files', file);
   });
 
   it('moves between tabs with the arrow keys; an unknown tab selects none', async () => {

@@ -6,9 +6,11 @@
 //! Other portals do the rest: Bookings takes online bookings ([`online`]), Communications sends the messages
 //! (`salon.notices.*`), Finance makes invoices of visits and pays approved commission.
 
+mod app;
 mod commission;
 mod desk;
 mod diary;
+mod mine;
 mod notify;
 mod online;
 mod plans;
@@ -150,7 +152,16 @@ impl Extension for Salon {
     }
 
     fn routes(self: Arc<Self>) -> axum::Router<AppState> {
-        desk::router()
+        desk::router().merge(app::router())
+    }
+
+    /// People sign in to the salon's app with their phone; the Customers portal says who they are.
+    fn customers(&self) -> bool {
+        true
+    }
+
+    fn public_routes(self: Arc<Self>) -> axum::Router<AppState> {
+        mine::router()
     }
 
     fn mcp_tools(self: Arc<Self>) -> Vec<McpTool> {

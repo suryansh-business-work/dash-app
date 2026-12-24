@@ -177,6 +177,16 @@ fn there(file: &Value) -> bool {
     file.is_object() || file.as_str().is_some_and(|id| !id.is_empty())
 }
 
+/// The proof a drop needs: code, photo, signature or none.
+pub async fn wanted(records: &Records, org: &str, stop: &RecordView) -> ApiResult<String> {
+    let wanted = settings::load(records, org).await?.proof;
+    // Nobody could be sent a code: a photo stands in for it.
+    if wanted == "code" && stop.s("phone").is_empty() {
+        return Ok("photo".into());
+    }
+    Ok(wanted)
+}
+
 /// Checks the proof of a drop and says which one it was.
 async fn proven(
     records: &Records,
@@ -184,12 +194,7 @@ async fn proven(
     stop: &RecordView,
     p: &Proof,
 ) -> ApiResult<&'static str> {
-    let mut wanted = settings::load(records, org).await?.proof;
-    // Nobody could be sent a code: a photo stands in for it.
-    if wanted == "code" && stop.s("phone").is_empty() {
-        "photo".clone_into(&mut wanted);
-    }
-    match wanted.as_str() {
+    match wanted(records, org, stop).await?.as_str() {
         "code" => {
             let codes = records.db.collection::<Document>(CODES);
             // Counted before it is compared, so that two at once are two tries.

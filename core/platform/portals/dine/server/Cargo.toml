@@ -7,6 +7,7 @@ description = "dashapp.cloud Dine portal: menu, tables, kitchen tickets, reserva
 
 [dependencies]
 axum = "0.8.9"
+dashapp-sdui = { path = "../../../sdui/rust" }
 mongodb = { version = "3.11.0", default-features = false, features = ["compat-3-0-0", "rustls-tls"] }
 portal-engine = { path = "../../../engine" }
 schemars = "1.2.3"
