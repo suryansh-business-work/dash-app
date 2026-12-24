@@ -311,6 +311,8 @@ body (10 a minute per visitor) and answers the id the report names in `screensho
 | `GET monitors`, `GET monitors/{id}`, `POST monitors/{id}/check` | State, uptime and 90 days per monitor; one with its last checks and incidents; a check now (20 a minute). |
 | `GET/POST incidents/{id}/updates`, `PUT/DELETE incidents/{id}/updates/{update}` | The updates of an incident; posting one also moves the incident. |
 | `GET errors/summary`, `GET/PUT errors/{id}`, `POST errors/{id}/issue`, `POST errors/{id}/bug` | Errors per day and what is new; one error with its days; assigning, resolving, ignoring; an issue or a bug from it. |
+| `GET/POST meetings` | The team's meetings a note taker joined (`?about=incidents:{id}` for those about one record) with the note takers asked for and their answers; asking for one (`title`, `meetUrl`, `consent`, optional `scheduledAt`, `language`, `use`, `about: {module, id}` for an incident, release or issue). Any member; 409 for the same meeting and time twice. |
+| `GET meetings/{id}`, `POST meetings/{id}/actions/{index}`, `POST meetings/{id}/actions/{index}/issue` | One meeting with its notes; ticking an action item (`done`; 409 when the notes changed); making an issue of one (once). |
 | `GET releases/compare` | Errors three days before and after each release, and which errors began with it. |
 | `GET releases/{id}/notes`, `POST releases/{id}/notes/draft`, `POST releases/{id}/notes/send` | The notes of a release and who got them; a draft from commits (10 a minute); sending them (owners and admins). |
 | `GET/POST apps`, `GET/PUT/DELETE apps/{id}`, `POST apps/{id}/builds` | Apps in stores with their installs; one with its builds, releases and history; adding a build (any member). |
@@ -359,7 +361,13 @@ Besides the engine's record tools: `tech_scheduled_jobs` (platform admins), `sta
 `write_down_dns_records`, `status_subscribers`, `remove_status_subscriber`, `deletion_page`,
 `publish_deletion_page`, `apps_in_stores`, `app_in_stores`, `add_app_build`, `check_app_release`,
 `record_app_release`, `move_app_release`, `draft_release_notes`, `email_release_notes` (those that change something are confirmed), `api_keys`, `create_api_key` and `revoke_api_key` (both
-confirmed). Each asks for the same rights as its page.
+confirmed). `list_tech_meetings`, `get_tech_meeting`, `send_tech_note_taker` (confirmed), `tick_tech_meeting_action` and `make_issue_from_meeting_action` are for every member. Each asks for the same rights as its page.
+
+## Meetings (`meetings.rs`, `meetings_api.rs`, `web/src/Meetings.tsx`)
+
+The Note Taker is the AI portal's. This portal asks it to join a Google Meet (`tech.meeting-requests.created`: `title`, `meetUrl`, `scheduledAt`, `language`, `use`, `consent`, `requestedBy`, `link` `{portal, module, id, label}`) and keeps its own copy of what the AI portal says back (`tech_meetings`, `tech_meeting_requests`) from `ai.meetings.created|updated|deleted`, `ai.meeting-notes.created` and `ai.meeting-requests.answered`; it never reads the AI portal's data. Only meetings linked to this portal are kept (an incident, a release, an issue, or itself: module `meetings`). A link opens the whole meeting at `{ai url}/o/{org}/notetaker?meeting={id}`.
+
+Every member of the portal reads every one of them. The Incidents page has a "Post-mortem notes" card, a release has "Meeting notes" in its drawer, and the Meetings page lists all. Any member ticks an action item (a tick stays through a new version of the notes) or makes an issue (a to-do task reported by that member) of one, once.
 
 ## Server keys
 

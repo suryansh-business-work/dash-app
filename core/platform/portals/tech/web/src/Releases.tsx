@@ -4,6 +4,7 @@ import Button from '@mui/material/Button';
 import Stack from '@mui/material/Stack';
 import { comparePath, type ReleaseRow } from './api.ts';
 import { EmbeddedModule, Loaded, Rows, Status } from './common.tsx';
+import { AboutMeetings } from './Meetings.tsx';
 import { ReleaseNotes } from './ReleaseNotes.tsx';
 import { ENVIRONMENT_LABELS } from './schemas.ts';
 
@@ -34,7 +35,12 @@ export function Releases({ title }: Readonly<{ title: string }>) {
               />
             </Card>
             <DetailDrawer open={opened !== null} onClose={() => setOpened(null)} title={`Release ${items.find((r) => r.id === opened)?.release ?? ''}`} width="md">
-              {opened && <ReleaseNotes id={opened} />}
+              {opened && (
+                <Stack spacing={2}>
+                  <ReleaseNotes id={opened} />
+                  <AboutMeetings key={opened} module="releases" id={opened} title="Meeting notes" />
+                </Stack>
+              )}
             </DetailDrawer>
           </>
         )}

@@ -3,7 +3,7 @@ import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it } from 'vitest';
 import type { MonitorRow, MonitorState } from './api.ts';
-import { emptyPage, M, options, TECH } from './fixtures.ts';
+import { emptyPage, M, noMeetings, options, TECH } from './fixtures.ts';
 import { Incidents } from './Incidents.tsx';
 import { Monitors } from './Monitors.tsx';
 
@@ -77,6 +77,7 @@ describe('Incidents', () => {
     [`GET ${M}/incidents`]: { ...emptyPage, items: [quiet, broken], total: 2 },
     [`GET ${UPDATES}`]: { incident: broken, updates: [update] },
     [`GET ${TECH}/incidents/i2/updates`]: { incident: quiet, updates: [] },
+    [`GET ${TECH}/meetings`]: noMeetings,
     [`GET ${TECH}/status/mails/i1`]: { items: [{ id: 'm1', to: 'ana@example.com', subject: 'Shop is down', status: 'failed', error: 'The address does not exist.', by: 'olga@acme.com', at }] },
     [`GET ${TECH}/status/mails/i2`]: { items: [] },
   };

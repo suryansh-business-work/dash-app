@@ -12,6 +12,8 @@ export const member = sessionAs('tech', 'member', 'dev@acme.com');
 export const TECH = '/api/o/acme/tech';
 export const M = '/api/o/acme/m';
 export const emptyPage = { items: [], total: 0, page: 1, pageSize: 25 };
+/** What the meetings of a record answer when none was held. */
+export const noMeetings = { items: [], requests: [], openItems: 0 };
 export const options = (session = owner) => ({ session, definition });
 
 /** A clipboard that remembers what was copied. */

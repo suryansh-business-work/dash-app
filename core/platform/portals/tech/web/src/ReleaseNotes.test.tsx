@@ -3,7 +3,7 @@ import { screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it } from 'vitest';
 import type { ReleaseNotes as Notes } from './api.ts';
-import { emptyPage, fill, gone, M, options, press, TECH } from './fixtures.ts';
+import { emptyPage, fill, gone, M, noMeetings, options, press, TECH } from './fixtures.ts';
 import { Releases } from './Releases.tsx';
 
 const NOTES = `${TECH}/releases/r1/notes`;
@@ -12,7 +12,7 @@ const notes: Notes = {
   release: record({ release: '1.4.0', notes: 'You can pay later.' }, { id: 'r1' }), recipients: ['ana@example.com'], canManage: true,
   mails: [{ id: 'm1', to: 'bo@example.com', subject: 'What is new in 1.4.0', status: 'queued', error: null, by: 'olga@acme.com', at: '2026-12-15T10:00:00Z' }],
 };
-const routes = { [`GET ${TECH}/releases/compare`]: { days: 3, items: [row] }, [`GET ${M}/releases`]: emptyPage };
+const routes = { [`GET ${TECH}/releases/compare`]: { days: 3, items: [row] }, [`GET ${M}/releases`]: emptyPage, [`GET ${TECH}/meetings`]: noMeetings };
 
 async function open() {
   renderPage(<Releases title="Releases" />, options());

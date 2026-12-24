@@ -38,6 +38,10 @@ mod lookups;
 mod mails;
 mod manifest;
 mod mcp;
+mod meetings;
+mod meetings_api;
+#[cfg(test)]
+mod meetings_tests;
 mod modes;
 mod monitors;
 #[cfg(test)]
@@ -119,6 +123,7 @@ impl Extension for Tech {
             let said = |e: mongodb::error::Error| e.to_string();
             monitors::ensure_indexes(db).await.map_err(said)?;
             incidents::ensure_indexes(db).await.map_err(said)?;
+            meetings::ensure_indexes(db).await.map_err(said)?;
             errors::ensure_indexes(db).await.map_err(said)?;
             keys::ensure_indexes(db).await.map_err(said)?;
             limits::ensure_indexes(db).await.map_err(said)?;
@@ -152,6 +157,7 @@ impl Extension for Tech {
         all.extend(mails::HEARD.map(str::to_owned));
         all.extend(builds::HEARD.map(str::to_owned));
         all.extend(builds::RELEASES.map(str::to_owned));
+        all.extend(meetings::HEARD.map(str::to_owned));
         all.push(portal_engine::asks::HEARD.to_owned());
         all.extend(own_errors::BINDINGS.map(str::to_owned));
         all
@@ -179,6 +185,9 @@ impl Extension for Tech {
             }
             if builds::HEARD.contains(&ev.kind.as_str()) {
                 builds::heard(records, ev).await.map_err(|e| e.message)?;
+            }
+            if meetings::HEARD.contains(&ev.kind.as_str()) {
+                meetings::heard(records, ev).await.map_err(|e| e.message)?;
             }
             if builds::RELEASES.contains(&ev.kind.as_str()) && ev.source == "tech" {
                 builds::about_release(records, ev).await;
@@ -291,6 +300,7 @@ impl Extension for Tech {
     fn mcp_tools(self: Arc<Self>) -> Vec<McpTool> {
         let mut all = mcp::tools(&self.net);
         all.extend(speech::tools());
+        all.extend(meetings_api::tools());
         all
     }
 
@@ -328,6 +338,7 @@ impl Extension for Tech {
             .merge(unlock::router())
             .merge(signins::router())
             .merge(reports::router())
+            .merge(meetings_api::router())
             .merge(speech::router())
     }
 }

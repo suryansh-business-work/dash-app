@@ -7,6 +7,7 @@ import { DnsRecords } from './Dns.tsx';
 import { Errors } from './Errors.tsx';
 import { FeatureFlags } from './FeatureFlags.tsx';
 import { Incidents } from './Incidents.tsx';
+import { Meetings } from './Meetings.tsx';
 import { Monitors } from './Monitors.tsx';
 import { Environments, PackageUpdates, PortalHealth, RuntimeHealth } from './Operations.tsx';
 import { BlockedClients, RateLimits, Systems } from './RateLimits.tsx';
@@ -36,6 +37,7 @@ export const custom: CustomSections = {
   'status-page': StatusPage,
   monitors: Monitors,
   incidents: Incidents,
+  meetings: Meetings,
   'status-reports': Reports,
   'feature-flags': FeatureFlags,
   'mobile-apps': Apps,
