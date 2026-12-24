@@ -1,0 +1,30 @@
+{
+  "screen": [],
+  "message": [
+    "Choose 1 to 5.",
+    "Choose from the list.",
+    "Choose used or cancelled.",
+    "Enter a full phone number.",
+    "Enter the points to give or take.",
+    "Enter your phone number.",
+    "Give a phone number or an email.",
+    "No such customer.",
+    "No such screen.",
+    "No voucher has this code.",
+    "Say why, in up to 200 letters.",
+    "Tell us your name.",
+    "The customer does not have so many points.",
+    "This cannot be changed here.",
+    "This code was used already. Ask for a new one.",
+    "This is the same customer.",
+    "This reward is no longer offered.",
+    "This voucher is used, cancelled or too old.",
+    "Use 0 to 100000.",
+    "Use 0 to 3650.",
+    "Use 0.01 to 1000000.",
+    "Use up to 1000 letters.",
+    "Write a message of up to 1000 letters.",
+    "Write a subject of up to 150 letters.",
+    "Write up to 200 letters."
+  ]
+}

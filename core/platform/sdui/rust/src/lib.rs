@@ -9,12 +9,8 @@ mod check;
 mod forms;
 pub mod ui;
 
-<<<<<<< HEAD
-pub use check::{KNOWN_TYPES, check};
-pub use forms::{entry, pairs};
-=======
 pub use check::{KNOWN_TYPES, QR_MAX, check};
->>>>>>> 739ed3b (feat(sdui): pictures and QR codes on screens)
+pub use forms::{entry, pairs};
 
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
