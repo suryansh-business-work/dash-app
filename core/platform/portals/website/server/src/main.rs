@@ -12,6 +12,7 @@ mod careers;
 mod consent;
 mod content;
 mod domains;
+mod films;
 mod fonts;
 mod forms;
 mod gigs;
@@ -211,6 +212,7 @@ impl Extension for Website {
         Router::new()
             .route("/media/{org}/{id}", get(images::show))
             .route("/media/{org}/fonts/{file}", get(fonts::show))
+            .route("/media/{org}/video/{file}", get(films::show))
             .route("/site", get(domains::serve_page))
             .route("/site/{*path}", get(domains::serve_page))
     }

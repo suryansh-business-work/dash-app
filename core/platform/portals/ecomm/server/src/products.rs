@@ -21,7 +21,7 @@ pub const MODULE: &str = "products";
 pub const MISSING: &str = "No such product.";
 
 /// Fields people fill in; the rest of the module is worked out here.
-pub const EDITABLE: [&str; 22] = [
+pub const EDITABLE: [&str; 23] = [
     "name",
     "slug",
     "status",
@@ -42,6 +42,7 @@ pub const EDITABLE: [&str; 22] = [
     "returnable",
     "noCod",
     "video",
+    "videoFile",
     "seoTitle",
     "seoDescription",
 ];

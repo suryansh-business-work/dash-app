@@ -227,7 +227,15 @@
           "key": "video",
           "label": "Video",
           "type": "url",
-          "help": "A YouTube or Vimeo link, or the address of an MP4 file."
+          "help": "A YouTube or Vimeo link, or the address of an MP4 file. A file uploaded below is shown instead."
+        },
+        {
+          "key": "videoFile",
+          "label": "Video file",
+          "type": "file",
+          "accept": ["video/mp4", "video/webm", "video/quicktime"],
+          "maxSizeMb": 25,
+          "help": "An MP4 plays everywhere."
         },
         {
           "key": "sold",

@@ -469,7 +469,8 @@ pub fn player(url: &str) -> Option<Player> {
     let plays = [".mp4", ".webm", ".m4v", ".mov"]
         .iter()
         .any(|end| name.ends_with(end));
-    (file.scheme() == "https" && plays).then(|| Player::File(url.to_owned()))
+    let own = rules::is_own_file(url);
+    ((file.scheme() == "https" || own) && plays).then(|| Player::File(url.to_owned()))
 }
 
 /// How a video block plays. One that starts by itself is silent, as browsers allow only that.

@@ -252,6 +252,7 @@ At the door that number needs no other code.
 | `GET home`, `GET products`, `GET suggest?q=` | Sections of the first page, or its usual rows; products by category, collection, brand, type, filters, price, sale, stock and search, with counts and an order, or by `slugs`; suggestions. |
 | `GET products/:slug`, `GET products/:slug/reviews` | A product with its variants, related products and the facts of schema.org; its reviews and stars. |
 | `POST delivery`, `POST cart` | Does the shop deliver there and for how much; the sums of a cart with a coupon, and what is missing for free delivery. `points: true` pays with the points of whoever is signed in, as far as the shop allows it; `pointsMost` says how many that are. `POST orders` takes the same. |
+| `GET videos/{file}` | The uploaded video of a product on sale (its Video file field, up to 25 MB), in the parts a player asks for. |
 | `POST orders` | Places an order with the browser's own random `key`, paid online, on delivery or afterwards. `pay: true` in the answer: it waits for its online payment. |
 | `POST orders/pay`, `orders/pay/state`, `orders/pay/stop` | Opens the page to pay an own order on; how the payment stands (`back: true` asks the gateway first); does not pay, which cancels the order. All take `{ proof }`. |
 | `POST phone`, `phone/state` | `{ key, phone }` sends a code; `{ key, id }` says whether it was typed in, and on which page. |

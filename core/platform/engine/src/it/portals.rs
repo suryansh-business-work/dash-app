@@ -34,6 +34,7 @@ const OLE: &[u8] = &[0xD0, 0xCF, 0x11, 0xE0, 0xA1, 0xB1, 0x1A, 0xE1, 0, 0, 0, 0]
 /// A small file of each supported kind, by name (the name decides only where the bytes cannot).
 const SAMPLES: &[(&str, &[u8])] = &[
     ("dot.png", PNG),
+    ("film.mp4", b"\0\0\0\x18ftypisom\0\0\0\0isom"),
     ("doc.pdf", PDF),
     ("rows.csv", b"name,amount\nAcme,10\n"),
     ("notes.txt", b"Plain notes.\n"),

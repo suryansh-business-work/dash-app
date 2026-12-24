@@ -55,6 +55,7 @@ pub fn router() -> Router<AppState> {
         .route("/public/shop/{org}/logo", get(logo))
         .route("/public/shop/{org}/texts/{locale}", get(texts))
         .route("/public/shop/{org}/images/{id}", get(image))
+        .route("/public/shop/{org}/videos/{file}", get(video::show))
         .route("/public/shop/{org}/pages/{slug}", get(page))
         .route("/public/shop/{org}/home", get(catalogue::home))
         .route("/public/shop/{org}/products", get(catalogue::list))

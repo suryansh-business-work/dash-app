@@ -413,6 +413,50 @@ async fn products_offers_and_videos_are_shown_while_they_should() {
 }
 
 #[tokio::test]
+async fn an_uploaded_video_plays_from_its_own_address() {
+    let w = world().await;
+    let film = b"\0\0\0\x18ftypisom\0\0 and what is in it";
+    let to = format!("/api/o/{ORG}/files?module=videos&field=file");
+    let (st, f) = w.h.upload(&to, "tip.mp4", film, Some(&w.member)).await;
+    assert!(st.is_success(), "{f}");
+    let v = json!({ "title": "Tip", "kind": "reel", "file": f, "status": "published" });
+    let (st, made) = w.make("videos", v).await;
+    assert_eq!(st, CREATED, "{made}");
+    let url = made["values"]["url"].as_str().unwrap().to_owned();
+    assert!(url.ends_with(&format!(
+        "/media/{ORG}/video/{}.mp4",
+        f["id"].as_str().unwrap()
+    )));
+    let html = crate::live::player(&url);
+    assert_eq!(html, Some(crate::live::Player::File(url.clone())));
+    let path = &url[url.find("/media/").unwrap()..];
+    let res = w.raw_get(path).await;
+    assert_eq!(res.status(), OK);
+    let h = res.headers();
+    assert_eq!(h["content-type"], "video/mp4");
+    assert_eq!(h["accept-ranges"], "bytes");
+    assert_eq!(h["cross-origin-resource-policy"], "cross-origin");
+    let part = [("range", "bytes=4-7")];
+    let nothing = Body::empty();
+    let (st, some) = w.h.with_headers(Method::GET, path, nothing, &part).await;
+    assert_eq!((st, &some[..]), (StatusCode::PARTIAL_CONTENT, &b"ftyp"[..]));
+
+    // Without the file its address plays nothing any more.
+    let id = made["id"].as_str().unwrap();
+    let change = json!({ "version": made["version"], "values": { "file": null } });
+    let to = format!("/api/o/{ORG}/m/videos/{id}");
+    let (st, b) =
+        w.h.call(Method::PUT, &to, Some(change), Some(&w.member))
+            .await;
+    assert_eq!((st, b["fields"]["url"].is_string()), (REFUSED, true), "{b}");
+    assert!(w.delete("videos", id).await.0.is_success());
+    for gone in [path, "/media/acme/video/nope.mp4"] {
+        assert_eq!(w.raw_get(gone).await.status(), MISSING, "{gone}");
+    }
+    w.h.drop().await;
+}
+
+#[tokio::test]
 async fn fonts_of_the_organization_are_public_files() {
     let w = world().await;
     let site = w.site().await;

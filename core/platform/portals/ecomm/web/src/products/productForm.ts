@@ -7,7 +7,7 @@ import { formValues, type Values } from '../values.ts';
 /** The plain fields of the form, card by card. */
 export const CARDS: Array<[string, string[]]> = [
   ['Basics', ['name', 'slug', 'status', 'productType', 'category', 'brand', 'tags', 'badge', 'featured']],
-  ['Photos', ['images', 'video']],
+  ['Photos', ['images', 'video', 'videoFile']],
   ['Texts', ['shortDescription', 'description']],
   ['Stock and tax', ['trackStock', 'allowBackorder', 'lowStockAt', 'returnable', 'noCod', 'taxRate', 'taxCode']],
   ['Search engines', ['seoTitle', 'seoDescription']],
