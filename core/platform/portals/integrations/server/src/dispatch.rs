@@ -14,7 +14,7 @@ use crate::providers;
 use crate::push;
 use crate::store::{self, Status};
 use crate::template_shape::given;
-use crate::{sends, services, services_tools};
+use crate::{sends, services, services_tools, truecaller};
 use mongodb::bson::{Document, doc};
 use portal_engine::catalog::catalog;
 use portal_engine::events::{Envelope, OUTBOX};
@@ -852,6 +852,10 @@ pub async fn look_up(ext: &Integrations, records: &Records, ev: &Envelope) -> Re
         let doc = pick(records, org, &ev.source, &requester, slot).await?;
         let conn = store::open(&ext.vault, &doc)?;
         via = (conn.provider.name.clone(), conn.name.clone());
+        if kind == truecaller::KIND {
+            let (db, query) = (&records.db, s(&values, "query"));
+            return truecaller::answer(&ext.ctx, &ext.vault, db, &conn, &query).await;
+        }
         let limit = values.get("limit").and_then(Value::as_u64).unwrap_or(10);
         lookups::run(
             &ext.ctx,
@@ -891,7 +895,14 @@ pub async fn look_up(ext: &Integrations, records: &Records, ev: &Envelope) -> Re
             json!({ "channel": "lookup", "status": "failed", "error": why, "http": f.http })
         }
     };
+    // A page asks every few seconds while somebody looks at their phone: only how it ended is worth a line.
+    let waits = kind == truecaller::KIND
+        && back["data"]["status"].is_string()
+        && back["data"]["status"] != "done";
     reply(records, ev, LOOKUP_ANSWER, &source, name, back).await?;
+    if waits {
+        return Ok(());
+    }
     let actor = Actor {
         email: "integrations@events".into(),
         hops: ev.hops + 1,

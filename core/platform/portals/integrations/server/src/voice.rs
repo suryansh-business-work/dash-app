@@ -84,31 +84,45 @@ pub fn valid(d: &Dial, exp: i64, sig: &str) -> bool {
         .is_some_and(|s| same(&sign(&s.key, d, exp), sig) && exp >= now())
 }
 
+/// An address of ours that is good for one thing only: `id` with a key nobody else can make.
+fn address(at: &str, what: &str, id: &str) -> Option<String> {
+    let s = SIGNER.get()?;
+    let key = mac(&s.key, &[what, id]);
+    Some(format!("{}/api/{at}/{id}/{key}", s.origin))
+}
+
+fn ours(what: &str, id: &str, key: &str) -> bool {
+    SIGNER
+        .get()
+        .is_some_and(|s| same(&mac(&s.key, &[what, id]), key))
+}
+
 /// The address the browser calls of one connection ask what to do. It stays the same, so it can be set at the
 /// carrier once.
 pub fn browser_url(connection: &str) -> Option<String> {
-    let s = SIGNER.get()?;
-    let key = mac(&s.key, &["browser", connection]);
-    Some(format!("{}/api/voice/browser/{connection}/{key}", s.origin))
+    address("voice/browser", "browser", connection)
 }
 
 pub fn browser_valid(connection: &str, key: &str) -> bool {
-    SIGNER
-        .get()
-        .is_some_and(|s| same(&mac(&s.key, &["browser", connection]), key))
+    ours("browser", connection, key)
 }
 
 /// Where the recording of one call can be heard (`recordings.rs`).
 pub fn recording_url(delivery: &str) -> Option<String> {
-    let s = SIGNER.get()?;
-    let key = mac(&s.key, &["recording", delivery]);
-    Some(format!("{}/api/voice/recording/{delivery}/{key}", s.origin))
+    address("voice/recording", "recording", delivery)
 }
 
 pub fn recording_valid(delivery: &str, key: &str) -> bool {
-    SIGNER
-        .get()
-        .is_some_and(|s| same(&mac(&s.key, &["recording", delivery]), key))
+    ours("recording", delivery, key)
+}
+
+/// Where Truecaller tells who said yes (`truecaller.rs`).
+pub fn truecaller_url(connection: &str) -> Option<String> {
+    address("truecaller", "truecaller", connection)
+}
+
+pub fn truecaller_valid(connection: &str, key: &str) -> bool {
+    ours("truecaller", connection, key)
 }
 
 /// The call XML that rings the customer. `reference` is the carrier's id of the agent's leg.

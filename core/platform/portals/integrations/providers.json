@@ -124,6 +124,7 @@
         "login-google",
         "login-apple",
         "login-facebook",
+        "login-truecaller",
         "kyc"
       ]
     },
@@ -319,9 +320,14 @@
       "summary": "Visitors sign in with their Facebook account."
     },
     {
+      "id": "login-truecaller",
+      "name": "Sign-in with Truecaller",
+      "summary": "Visitors on Android sign in with one tap in Truecaller."
+    },
+    {
       "id": "kyc",
-      "name": "Tax number checks",
-      "summary": "Checks a PAN or GSTIN and whose it is."
+      "name": "Identity checks",
+      "summary": "Checks a PAN, GSTIN or Aadhaar and whose it is."
     },
     {
       "id": "speech",
@@ -4055,6 +4061,39 @@
       ]
     },
     {
+      "id": "truecaller-login",
+      "name": "Truecaller sign-in",
+      "category": "login",
+      "slot": "login-truecaller",
+      "color": "#0087FF",
+      "icon": null,
+      "monogram": "TC",
+      "auth": "key",
+      "summary": "Visitors on Android sign in with one tap and a proven phone number.",
+      "docs": "https://docs.truecaller.com/truecaller-sdk/mobile-websites/integrating-with-your-mobile-website",
+      "fields": [
+        {
+          "key": "client_id",
+          "label": "App key",
+          "secret": false,
+          "required": true,
+          "help": "developer.truecaller.com → your app for mobile websites → App key."
+        },
+        {
+          "key": "app_name",
+          "label": "App name",
+          "secret": false,
+          "required": true,
+          "help": "The name people see in Truecaller's window."
+        }
+      ],
+      "setup": [
+        "Make an app for mobile websites at developer.truecaller.com, with the address of the page that shows the button.",
+        "Press Test here: it gives the callback address. Enter it for the app at Truecaller.",
+        "It works in browsers on Android phones that have Truecaller. Everyone else signs in another way."
+      ]
+    },
+    {
       "id": "surepass",
       "name": "Surepass",
       "category": "kyc",
@@ -4062,7 +4101,7 @@
       "icon": null,
       "monogram": "SP",
       "auth": "key",
-      "summary": "Checks an Indian PAN or GSTIN.",
+      "summary": "Checks an Indian PAN, GSTIN or Aadhaar.",
       "docs": "https://surepass.io/",
       "fields": [
         {
@@ -4098,7 +4137,7 @@
       "icon": null,
       "monogram": "CF",
       "auth": "key",
-      "summary": "Checks an Indian PAN or GSTIN.",
+      "summary": "Checks an Indian PAN, GSTIN or Aadhaar.",
       "docs": "https://www.cashfree.com/docs/secure-id",
       "fields": [
         {
@@ -4131,6 +4170,50 @@
       ],
       "setup": [
         "Add the address of this server to the IP whitelist there.",
+        "Each check costs money and needs the consent of the person or business."
+      ]
+    },
+    {
+      "id": "sandbox",
+      "name": "Sandbox",
+      "category": "kyc",
+      "color": "#1F2937",
+      "icon": null,
+      "monogram": "SB",
+      "auth": "key",
+      "summary": "Checks an Indian PAN, GSTIN or Aadhaar.",
+      "docs": "https://developer.sandbox.co.in/",
+      "fields": [
+        {
+          "key": "api_key",
+          "label": "API key",
+          "secret": true,
+          "required": true,
+          "help": "sandbox.co.in → Console → API keys. Live and test keys differ."
+        },
+        {
+          "key": "api_secret",
+          "label": "API secret",
+          "secret": true,
+          "required": true,
+          "help": "Shown with the key."
+        },
+        {
+          "key": "mode",
+          "label": "Mode",
+          "secret": false,
+          "required": false,
+          "help": "Test uses the test server, with its own keys.",
+          "type": "select",
+          "options": [
+            "live",
+            "test"
+          ],
+          "default": "live"
+        }
+      ],
+      "setup": [
+        "It checks a PAN together with the name and the date of birth.",
         "Each check costs money and needs the consent of the person or business."
       ]
     },

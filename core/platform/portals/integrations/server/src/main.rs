@@ -56,6 +56,7 @@ mod imap_tests;
 mod inbound;
 #[cfg(test)]
 mod inbound_tests;
+mod kyc;
 mod live_calls;
 #[cfg(test)]
 mod live_calls_tests;
@@ -154,6 +155,7 @@ mod tools;
 mod transfer;
 #[cfg(test)]
 mod transfer_tests;
+mod truecaller;
 mod vault;
 mod vobiz;
 #[cfg(test)]
@@ -216,6 +218,7 @@ impl Extension for Integrations {
             ai_limits::init(db).await.map_err(|e| e.to_string())?;
             reconcile::init(db).await.map_err(|e| e.to_string())?;
             call_costs::init(db).await.map_err(|e| e.to_string())?;
+            truecaller::init(db).await.map_err(|e| e.to_string())?;
             shipping::init(db).await.map_err(|e| e.to_string())?;
             payments::init(db).await.map_err(|e| e.to_string())?;
             mailbox::init(db).await.map_err(|e| e.to_string())?;
@@ -367,6 +370,7 @@ impl Extension for Integrations {
     fn public_routes(self: Arc<Self>) -> axum::Router<portal_engine::http::AppState> {
         webhooks::public_routes(self.clone())
             .merge(recordings::routes(self.clone()))
+            .merge(truecaller::routes(self.clone()))
             .merge(live_calls::routes(self))
     }
 

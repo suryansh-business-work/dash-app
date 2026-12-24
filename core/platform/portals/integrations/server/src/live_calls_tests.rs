@@ -455,10 +455,12 @@ async fn the_recording_of_a_call_can_be_heard_through_a_link_of_ours() {
     answer(&replies, SOUND, ok(json!("sound")));
     let (s, sound) = outside(&h, Method::GET, path(&url), "", None).await;
     assert_eq!((s, sound.contains("sound")), (StatusCode::OK, true));
-    let asked = seen.lock().unwrap();
-    let last = asked.iter().rfind(|s| s.path == SOUND).unwrap();
-    assert_eq!(last.headers["x-auth-token"], "tk-secret");
-    drop(asked);
+    let keys: Vec<String> = {
+        let seen = seen.lock().unwrap();
+        let sound = seen.iter().filter(|s| s.path == SOUND);
+        sound.map(|s| s.header("x-auth-token").to_owned()).collect()
+    };
+    assert_eq!(keys, ["tk-secret"]);
 
     let forged = format!("/api/voice/recording/{made}/nope");
     let (s, _) = outside(&h, Method::GET, &forged, "", None).await;

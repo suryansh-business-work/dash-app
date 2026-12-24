@@ -40,7 +40,10 @@ ended, never what was looked up. The kind `status` says which lookups the portal
 | `sign-in-google`, `sign-in-apple`, `sign-in-facebook` | JSON `{ code, redirectUri, verifier }` from the provider's page | `{ provider, id, email, emailVerified, name, nonce }`; compare `nonce` with yours. Tokens stay here | the same |
 | `transcript` | https address of a recording the provider can open | `{ text, language, seconds }` | Deepgram, ElevenLabs |
 | `stock-photos`, `stock-videos`, `stock-music` | words | `items: [{ title, link, url, thumb, width, height, seconds, author, authorLink, license, source }]` | Pexels, Pixabay, Unsplash (photos); Jamendo (music) |
-| `kyc-pan`, `kyc-gstin` | the number | `{ valid, name, tradeName, state, reason }` | Surepass, Cashfree Secure ID |
+| `sign-in-truecaller` | `{ requestId }`, the number the page made up (16 to 64 characters); asked every few seconds | `{ status }` (`waiting`, `started`, `rejected`), then once `{ status: "done", provider, id, phone, name, email }` | Truecaller, Android browsers only (`truecaller.rs`) |
+| `kyc-pan`, `kyc-gstin` | the number; for a PAN also JSON `{ number, name?, dateOfBirth? }` | `{ valid, name, tradeName, state, reason }`, and `nameMatches`, `birthDateMatches` for what was given | Surepass, Cashfree Secure ID, Sandbox |
+| `kyc-aadhaar-otp` | the Aadhaar number, with the person's consent | `{ reference }`; they get a code on their phone | the same |
+| `kyc-aadhaar` | `{ reference, code, name?, dateOfBirth? }` | `{ valid, name, birthDate, gender, address, reason }` and the comparisons | the same |
 
 A number that is not written like a PAN or GSTIN is refused before anybody is paid. The number is in the asking portal's own
 event, so ask only with the person's consent, and never store it there.

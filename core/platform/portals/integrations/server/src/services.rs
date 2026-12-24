@@ -7,13 +7,14 @@
 //! - `transcript`: the https address of a recording; `{ text, language, seconds }`.
 //! - `stock-photos`, `stock-videos`, `stock-music`: words to look for; `{ items: [{ title, link, url, thumb, width,
 //!   height, seconds, author, authorLink, license, source }] }`.
-//! - `kyc-pan`, `kyc-gstin`: the number; `{ valid, name, tradeName, state, reason }`.
+//! - `kyc-pan`, `kyc-gstin`, `kyc-aadhaar-otp`, `kyc-aadhaar`: `kyc.rs`.
+//! - `sign-in-truecaller`: `truecaller.rs`.
 
 use crate::http::{Ctx, Req, truncate};
 use crate::lookups::{Fault, read};
 use crate::oauth::value_str;
 use crate::store::Conn;
-use crate::{storage, stores};
+use crate::{kyc, storage, stores};
 use base64::Engine;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use jsonwebtoken::{Algorithm, EncodingKey, Header, encode};
@@ -21,7 +22,7 @@ use serde_json::{Value, json};
 use std::time::Duration;
 
 /// Every kind with the slot that answers it and its name in the log.
-pub const KINDS: [(&str, &str, &str); 9] = [
+pub const KINDS: [(&str, &str, &str); 12] = [
     ("sign-in-google", "login-google", "Sign-in with Google"),
     ("sign-in-apple", "login-apple", "Sign-in with Apple"),
     (
@@ -29,12 +30,19 @@ pub const KINDS: [(&str, &str, &str); 9] = [
         "login-facebook",
         "Sign-in with Facebook",
     ),
+    (
+        crate::truecaller::KIND,
+        "login-truecaller",
+        "Sign-in with Truecaller",
+    ),
     ("transcript", "speech", "Recording to text"),
     ("stock-photos", "stock-media", "Stock photos"),
     ("stock-videos", "stock-media", "Stock videos"),
     ("stock-music", "stock-music", "Stock music"),
     ("kyc-pan", "kyc", "PAN check"),
     ("kyc-gstin", "kyc", "GSTIN check"),
+    (kyc::AADHAAR_OTP, "kyc", "Aadhaar code"),
+    (kyc::AADHAAR, "kyc", "Aadhaar check"),
 ];
 /// Asked for the sign-in buttons to show: `{ items: [{ provider, clientId }] }`.
 pub const SIGN_IN_OPTIONS: &str = "sign-in-options";
@@ -56,14 +64,15 @@ pub fn answers(provider: &str, kind: &str) -> bool {
         "pexels" | "pixabay" => matches!(kind, "stock-photos" | "stock-videos"),
         "unsplash" => kind == "stock-photos",
         "jamendo" => kind == "stock-music",
-        "surepass" | "cashfree" => matches!(kind, "kyc-pan" | "kyc-gstin"),
+        "truecaller-login" => kind == crate::truecaller::KIND,
+        "surepass" | "cashfree" | "sandbox" => kind.starts_with("kyc-"),
         // It speaks, and writes down short clips only: `media.rs`.
         "sarvam" => false,
         _ => true,
     }
 }
 
-fn no(message: impl Into<String>) -> Fault {
+pub fn no(message: impl Into<String>) -> Fault {
     Fault {
         http: None,
         message: message.into(),
@@ -83,7 +92,9 @@ pub async fn run(
     match kind {
         "sign-in-google" | "sign-in-apple" | "sign-in-facebook" => sign_in(ctx, conn, query).await,
         "transcript" => listen(ctx, conn, query).await,
-        "kyc-pan" | "kyc-gstin" => tax_number(ctx, conn, kind, query).await,
+        "kyc-pan" | "kyc-gstin" => kyc::tax_number(ctx, conn, kind, query).await,
+        kyc::AADHAAR_OTP => kyc::send_code(ctx, conn, query).await,
+        kyc::AADHAAR => kyc::check_code(ctx, conn, query).await,
         _ => stock(ctx, conn, kind, query, limit).await,
     }
 }
@@ -460,115 +471,6 @@ fn jamendo_said(v: &Value) -> Result<(), Fault> {
     })
 }
 
-/* ----------------------------------- KYC ------------------------------------ */
-
-/// Is it written like a number of its kind? Nothing is paid for a typing mistake.
-fn written(kind: &str, number: &str) -> bool {
-    let b = number.as_bytes();
-    let pan = |b: &[u8]| {
-        b.len() == 10
-            && b[..5].iter().all(u8::is_ascii_uppercase)
-            && b[5..9].iter().all(u8::is_ascii_digit)
-            && b[9].is_ascii_uppercase()
-    };
-    if kind == "kyc-pan" {
-        pan(b)
-    } else {
-        b.len() == 15
-            && b[..2].iter().all(u8::is_ascii_digit)
-            && pan(&b[2..12])
-            && b[12..]
-                .iter()
-                .all(|c| c.is_ascii_digit() || c.is_ascii_uppercase())
-    }
-}
-
-fn kyc(ctx: &Ctx, conn: &Conn, kind: &str, number: &str) -> Req {
-    let live = conn.cfg("mode") != "test";
-    let pan = kind == "kyc-pan";
-    if conn.provider.id == "surepass" {
-        let host = if live {
-            "https://kyc-api.surepass.io"
-        } else {
-            "https://sandbox.surepass.io"
-        };
-        let path = if pan { "pan/pan" } else { "corporate/gstin" };
-        return ctx
-            .http
-            .post(ctx.url(&format!("{host}/api/v1/{path}")))
-            .bearer_auth(conn.secret("api_token"))
-            .json(&json!({ "id_number": number }));
-    }
-    let host = if live {
-        "https://api.cashfree.com"
-    } else {
-        "https://sandbox.cashfree.com"
-    };
-    let (path, body) = if pan {
-        ("pan", json!({ "pan": number }))
-    } else {
-        ("gstin", json!({ "GSTIN": number }))
-    };
-    ctx.http
-        .post(ctx.url(&format!("{host}/verification/{path}")))
-        .header("x-client-id", conn.cfg("client_id"))
-        .header("x-client-secret", conn.secret("client_secret"))
-        .json(&body)
-}
-
-async fn tax_number(ctx: &Ctx, conn: &Conn, kind: &str, query: &str) -> Result<Value, Fault> {
-    let number = query.replace([' ', '-'], "").to_ascii_uppercase();
-    if !written(kind, &number) {
-        return Err(no(if kind == "kyc-pan" {
-            "A PAN has five letters, four digits and a letter."
-        } else {
-            "A GSTIN has 15 letters and digits."
-        }));
-    }
-    // A provider may repeat the number in what it says: that goes neither into the log nor back.
-    let quiet = |s: &str| truncate(&s.replace(&number, "the number"), 200);
-    let v = match read(&conn.provider.name, kyc(ctx, conn, kind, &number)).await {
-        Ok(v) => v,
-        // "No such number" is an answer.
-        Err(f) if matches!(f.http, Some(404 | 422)) => {
-            return Ok(
-                json!({ "valid": false, "name": null, "tradeName": null, "state": null, "reason": quiet(&f.message) }),
-            );
-        }
-        Err(mut f) => {
-            f.message = quiet(&f.message);
-            return Err(f);
-        }
-    };
-    let surepass = conn.provider.id == "surepass";
-    let (valid, d) = if surepass {
-        (v["success"] == true, &v["data"])
-    } else {
-        (v["valid"] == true, &v)
-    };
-    let first = |keys: [&str; 2]| {
-        let all = keys.iter().map(|k| value_str(&d[*k]));
-        all.into_iter().find(|w| valid && !w.is_empty())
-    };
-    let (name, trade, state) = if surepass {
-        (
-            first(["full_name", "legal_name"]),
-            first(["business_name", "trade_name"]),
-            first(["gstin_status", "pan_status"]),
-        )
-    } else {
-        (
-            first(["registered_name", "legal_name_of_business"]),
-            first(["trade_name_of_business", "trade_name"]),
-            first(["gst_in_status", "pan_status"]),
-        )
-    };
-    let reason = (!valid).then(|| quiet(&value_str(&v["message"])));
-    Ok(
-        json!({ "valid": valid, "name": name, "tradeName": trade, "state": state, "reason": reason }),
-    )
-}
-
 /* ----------------------------------- test ----------------------------------- */
 
 /// Proof that the keys work, asked as cheaply as each provider allows.
@@ -594,17 +496,8 @@ pub async fn test(ctx: &Ctx, conn: &Conn) -> Result<String, String> {
             let word = json!({ "text": "Namaste", "language": "hi" });
             crate::media::work(ctx, conn, "tts.speak", &word).await?;
         }
-        "surepass" | "cashfree" => {
-            // A number that cannot exist is refused for what it is only after the keys are accepted.
-            return match read(name, kyc(ctx, conn, "kyc-pan", "TEST")).await {
-                Err(f) if !matches!(f.http, Some(400 | 404 | 422)) => Err(if f.http == Some(403) {
-                    format!("{} Is this server's address allowed there?", f.message)
-                } else {
-                    f.message
-                }),
-                _ => Ok("The keys work.".into()),
-            };
-        }
+        "surepass" | "cashfree" | "sandbox" => return kyc::test(ctx, conn).await,
+        "truecaller-login" => return crate::truecaller::test(conn),
         "jamendo" => {
             stock(ctx, conn, "stock-music", "piano", 1)
                 .await
