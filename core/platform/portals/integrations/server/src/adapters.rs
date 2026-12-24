@@ -195,6 +195,13 @@ async fn get(ctx: &Ctx, url: &str, token: &str) -> Result<Value, String> {
     .await
 }
 
+/// A company Page at LinkedIn: its names and address there.
+pub async fn linkedin_page(ctx: &Ctx, conn: &Conn, token: &str, id: &str) -> Result<Value, String> {
+    let url = ctx.url(&format!("https://api.linkedin.com/rest/organizations/{id}"));
+    let ask = crate::social::linked(conn, ctx.http.get(url), token);
+    json_or_error(ask.send().await.map_err(|e| e.to_string())?).await
+}
+
 /// Who the OAuth connection belongs to.
 pub async fn identify(ctx: &Ctx, conn: &mut Conn) -> Result<(), String> {
     let (token, _) = oauth::access_token(ctx, conn).await?;
@@ -228,6 +235,11 @@ pub async fn identify(ctx: &Ctx, conn: &mut Conn) -> Result<(), String> {
             let me = get(ctx, url, &token).await?;
             let mail = value_str(&me["user"]["emailAddress"]);
             (mail.clone(), mail)
+        }
+        "linkedin" if conn.account("kind") == "page" => {
+            let id = conn.account("id");
+            let page = linkedin_page(ctx, conn, &token, &id).await?;
+            (id, value_str(&page["localizedName"]))
         }
         "linkedin" => {
             let me = get(ctx, "https://api.linkedin.com/v2/userinfo", &token).await?;

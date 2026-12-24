@@ -103,6 +103,11 @@ Comments (Facebook, Instagram, Threads) and deleting (Threads, YouTube) need mor
 the side, as the network reads them for minutes. When only the first comment fails, or X and LinkedIn leave a picture or video
 out, the delivery is `published` and `error` says so.
 
+**Which Page (`pages.rs`).** One sign-in at Facebook or LinkedIn may reach several Pages. The connection posts as the one in its
+field Page ID, else the first; **Choose the Page** in its menu (or `social.pages` and `social.choose-page` below) changes it without
+signing in again. A LinkedIn connection posts as the member who signs in, or as a company Page with **Post as** set to page: that
+needs an app of its own with the Community Management API, whose permissions replace those of a member. Not tried on a live account.
+
 ### Taking a post down
 
 `marketing.post-removals.created` with `{ "status": "queued", "post": "<id of the marketing.posts record>" }` deletes the post at
@@ -119,12 +124,13 @@ Three switches of a connection say what it tells of; each asks for its own permi
 
 | Switch | Networks | What comes |
 | --- | --- | --- |
-| Read figures and comments | Facebook, Instagram, Threads, YouTube, X | Followers, the latest 25 posts with their figures, new comments |
+| Read figures and comments | Facebook, Instagram, Threads, YouTube, X, a LinkedIn Page | Followers, the latest 25 posts with their figures, new comments |
 | Direct messages | Facebook, Instagram | Chats: what people write and what is answered, also from Meta's own inbox |
 | Mentions and tags | Facebook (with the Instagram account linked to the Page), Threads; X tells them with its replies | Posts that name or tag the account, and the top posts of a hashtag |
 
 Accounts are read every 15 minutes (X every 6 hours, as it bills each read; **Read the account now** does it at once). The first time
-the last seven days are read. LinkedIn opens neither figures nor comments of a person's profile to apps, so nothing is read there.
+the last seven days are read. LinkedIn opens neither figures nor comments of a member's profile to apps, so there only a company Page is read, and it does not say
+who wrote a comment ("A LinkedIn member").
 Facebook and Instagram also post news at once to the connection's address (**Receive comments and chats**): the signature is checked
 with the app secret, a post without a right one is refused, and an entry about an account the organization does not have is left
 alone. Reading and webhooks make the same event of the same comment or message, with an id that never changes.
@@ -386,6 +392,7 @@ values `{ kind, status: "completed" | "failed", data, error }`. Each request is 
 | `github.workflow-dispatch` | `{ owner?, repo, workflow, ref, inputs? }` (`workflow` is the file name like `e2e.yml`; inputs are text, at most 25) | `{ dispatched: true, repository, workflow, ref }`: starts the workflow with the code connection's token. GitHub does not say which run it started, so the caller puts its own id in `inputs`. Written to the Deliveries as a "Setup change" |
 | `drive.status`, `drive.files`, `drive.drives`, `drive.permissions` (`drive.rs`) | `{}`; `{ search?, kind?, folder?, drive?, pageToken? }`; `{}`; `{ file }` | the account, its space and access; a page of files (`{ files, nextPageToken, incomplete }`); the shared drives; who a file is shared with. Browsing beyond what the connection made needs its access `read` or `manage` |
 | `drive.share`, `drive.unshare` | `{ file, type: user \| group \| domain \| anyone, role: reader \| commenter \| writer, email?, domain?, notify? }`; `{ file, permission }` | `{ permission }`; `{ removed }`: needs the access `manage`; written to the Deliveries as a "Setup change" |
+| `social.pages`, `social.choose-page` (`pages.rs`) | `{}`; `{ page }`, the connection named | `{ pages: [{ id, name, chosen }] }`; `{ id, name }`: the Facebook or LinkedIn Page the connection posts as from now on; written to the Deliveries as a "Setup change" |
 | `calendar.accounts`, `calendar.events` (`calendar.rs`) | `{}`; `{ from, to }` (RFC 3339) | `{ accounts: [{ id, name, account, by, problem }] }`: the connected calendars, whose account each is and what is wrong with it; `{ events: [{ id, title, start, end, link, organizer, people }] }` of one calendar, without whole days, cancelled and declined events; each time of a repeating meeting is an event |
 | `drive.fetch`, `drive.scan` | `{ file }`; `{ folder? }` | `{ file: { id, name, mime, size, data (base64) } }` for a picture, video, recording or PDF of at most 8 MB; `{ files, totalBytes, truncated, byKind, duplicates }` over at most 5,000 files, copies told by checksum and size |
 | `appstore.readiness` (`app_stores.rs`) | `{ bundleId }` | `{ store, found, appId, name, versions, open, live, build, contact, ageRating, privacyUrl, locales, territories }`: where an app stands in App Store Connect |
@@ -409,7 +416,7 @@ recording of each finished call (after 2 and 10 minutes, an hour and a day) at T
 hears the sound, fetched from the carrier with the connection's keys each time. Nothing is stored here, and a connection that is
 switched off or removed ends its links.
 
-**Who may ask what** (`requests_in::allowed`): AI asks `calendar.*` (the note taker joins the meetings of the connected calendars); Marketing asks `tts.speak` and `image.generate` (reel voiceovers and pictures) and `drive.*` (its Google Drive page); Website, Tech and Support `stt.transcribe` (captions, the transcription studio, calls); Tech asks `dns.*`, `slack.channels`, `appstore.*` and `googleplay.*` (`requests_in::STORE_WORK`); Communications `slack.channels` and `vobiz.*`; the CRM `maps.distance` and its calling kinds; Finance, Support and Tests `slack.channels`; Tests and Mobile Apps `github.workflow-dispatch` (end to end and stress runs; builds and releases of apps);
+**Who may ask what** (`requests_in::allowed`): AI asks `calendar.*` (the note taker joins the meetings of the connected calendars); Marketing asks `social.pages` and `social.choose-page`, `tts.speak` and `image.generate` (reel voiceovers and pictures) and `drive.*` (its Google Drive page); Website, Tech and Support `stt.transcribe` (captions, the transcription studio, calls); Tech asks `dns.*`, `slack.channels`, `appstore.*` and `googleplay.*` (`requests_in::STORE_WORK`); Communications `slack.channels` and `vobiz.*`; the CRM `maps.distance` and its calling kinds; Finance, Support and Tests `slack.channels`; Tests and Mobile Apps `github.workflow-dispatch` (end to end and stress runs; builds and releases of apps);
 Intel `slack.channels`, `gmail.search`, `slack.history`, `github.*` and `mcp.*`; Analytics `analytics.ga-report`, `applestats.reviews`, `playstats.reviews` and `sonarqube.quality`; every portal `storage.upload` and `analytics.track`. Any other request is
 answered `failed` ("<portal> may not ask for this kind of work.") and nothing reaches the provider. The connection is looked up in the
 organization of the event only. An answer never holds a key: one that contains a secret of its connection is withheld and answered as a failure.

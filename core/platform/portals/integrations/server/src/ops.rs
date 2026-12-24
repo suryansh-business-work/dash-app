@@ -11,7 +11,7 @@
 
 use crate::oauth::value_str;
 use crate::store::{self, Conn};
-use crate::{Integrations, calendar, calls, data, dispatch, dns, live_calls, vobiz};
+use crate::{Integrations, calendar, calls, data, dispatch, dns, live_calls, pages, vobiz};
 use mongodb::bson::Document;
 use portal_engine::records::{Actor, Records};
 use serde_json::{Map, Value, json};
@@ -56,6 +56,7 @@ pub fn changes(kind: &str) -> bool {
             | "github.workflow-dispatch"
             | "drive.share"
             | "drive.unshare"
+            | pages::CHOOSE
             | "appstore.availability-set"
             | "appstore.listing-save"
             | "appstore.assets-sync"
@@ -105,6 +106,7 @@ async fn note(
             text(&args["record"], "name")
         ),
         "dns.delete" => format!("DNS: delete a record of {}", text(args, "domain")),
+        pages::CHOOSE => format!("Page {}", text(args, "page")),
         "mcp.call" => format!("Tool {}", text(args, "tool")),
         "github.workflow-dispatch" => format!("Workflow {}", text(args, "workflow")),
         _ if kind.starts_with("appstore.") => {
@@ -164,6 +166,11 @@ pub async fn run(
     if kind == calendar::ACCOUNTS {
         return calendar::accounts(records, org, portal).await;
     }
+    if kind.starts_with("social.") {
+        let slot = pages::slot(records, org, id).await?;
+        let found = dispatch::pick_named(records, org, portal, by, &slot, id).await?;
+        return run_on(ext, records, &found, by, kind, args).await;
+    }
     // A call ends where it was started, whatever the default is by now.
     let going = match kind {
         "call.end" => Some(live_calls::going(records, org, portal, &text(args, "record")).await?),
@@ -189,6 +196,8 @@ pub async fn run_on(
     let slot = crate::routes::slot_of(found);
     let fits = if crate::media::is_media(kind) {
         crate::media::serves(found.get_str("provider").unwrap_or_default(), kind)
+    } else if kind.starts_with("social.") {
+        pages::fits(&slot)
     } else {
         slot_for(kind) == Some(slot.as_str())
     };
@@ -340,6 +349,7 @@ async fn work(
         "vobiz.browser-token" | "vobiz.presence" => {
             vobiz::agent_work(ext, records, conn, by, kind, args).await
         }
+        pages::LIST | pages::CHOOSE => pages::work(ext, records, conn, kind, args).await,
         calendar::EVENTS => calendar::work(ctx, conn, kind, args).await,
         "call.end" => live_calls::end(ctx, conn, &text(args, "call")).await,
         _ if kind.starts_with("vobiz.") => vobiz::work(ext, records, conn, kind, args).await,

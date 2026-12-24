@@ -2,6 +2,7 @@
 //! provider needs after the exchange (Facebook Page token, long-lived Instagram/Threads tokens, account ids).
 
 use crate::http::{Ctx, json_or_error};
+use crate::pages;
 use crate::providers::{self, OAuth, TokenAuth};
 use crate::store::{self, Conn};
 use crate::vault::{self, Vault};
@@ -40,7 +41,7 @@ pub fn authorize_url(
     verifier: Option<&str>,
 ) -> Result<String, String> {
     let o = spec(conn)?;
-    let mut scopes = o.scopes.clone();
+    let mut scopes = pages::scopes(conn).unwrap_or_else(|| o.scopes.clone());
     scopes.extend(crate::mailbox::scope(conn).map(str::to_owned));
     scopes.extend(crate::warmup::scope(conn).map(str::to_owned));
     scopes.extend(crate::social::scopes(conn).iter().map(|s| (*s).to_owned()));
@@ -233,28 +234,7 @@ async fn finish(ctx: &Ctx, conn: &mut Conn) -> Result<(), String> {
             )
             .await?;
             keep_tokens(conn, &long)?;
-            let user = conn.secret("access_token");
-            let pages = get_json(ctx, &format!("https://graph.facebook.com/{META}/me/accounts?fields=id,name,access_token,tasks"), &user).await?;
-            let wanted = conn.cfg("page_id");
-            let page = pages
-                .get("data")
-                .and_then(Value::as_array)
-                .and_then(|list| {
-                    list.iter().find(|p| {
-                        let id_ok = wanted.is_empty()
-                            || p.get("id").and_then(Value::as_str) == Some(wanted.as_str());
-                        let can_post = p
-                            .get("tasks")
-                            .and_then(Value::as_array)
-                            .is_none_or(|t| t.iter().any(|x| x == "CREATE_CONTENT"));
-                        id_ok && can_post
-                    })
-                })
-                .ok_or("No Facebook Page you can post to was shared with the app.")?;
-            conn.secrets
-                .insert("page_token".into(), page["access_token"].clone());
-            conn.account.insert("id".into(), page["id"].clone());
-            conn.account.insert("name".into(), page["name"].clone());
+            pages::settle(ctx, conn).await?;
             conn.secrets.remove("expires_at"); // Page tokens from a long-lived user token do not expire.
         }
         "instagram" => {
@@ -309,6 +289,7 @@ async fn finish(ctx: &Ctx, conn: &mut Conn) -> Result<(), String> {
                 .insert("id".into(), json!(value_str(&me["id"])));
             conn.account.insert("name".into(), me["username"].clone());
         }
+        "linkedin" if pages::company(conn) => pages::settle(ctx, conn).await?,
         _ => {
             crate::adapters::identify(ctx, conn).await?;
         }

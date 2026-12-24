@@ -31,6 +31,7 @@ import { creditText, type RowAction } from './ConnectionRow.tsx';
 import { CallRecordsDialog, CallsDialog, DiagnosticsDialog, WebhookLogDialog } from './LogDialogs.tsx';
 import { MapPreview } from './MapPreview.tsx';
 import { Overview } from './Overview.tsx';
+import { PagesDialog } from './PagesDialog.tsx';
 import { RatesDialog } from './RatesDialog.tsx';
 import { ReceiveDialog } from './ReceiveDialog.tsx';
 import { RequestDialog } from './RequestDialog.tsx';
@@ -56,6 +57,7 @@ const LISTS = {
   costs: CostDialog,
   models: ModelsDialog,
   rates: RatesDialog,
+  pages: PagesDialog,
 };
 
 type Dialogs =
@@ -272,6 +274,7 @@ export function Connections({ title }: Readonly<{ title: string }>) {
       case 'costs':
       case 'models':
       case 'rates':
+      case 'pages':
         return setDialog({ kind: action, connection: c });
       case 'download':
         return setDialog({ kind: 'export', only: c });

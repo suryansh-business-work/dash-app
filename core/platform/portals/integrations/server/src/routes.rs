@@ -167,6 +167,7 @@ fn can(id: &str) -> Vec<&'static str> {
         ),
         ("mail", crate::mailbox::supported(id)),
         ("social", crate::social_read::supported(id)),
+        ("pages", crate::pages::fits(id)),
         ("hooks", crate::social_sync::posts(id)),
         (
             "rates",

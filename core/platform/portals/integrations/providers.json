@@ -2964,7 +2964,7 @@
       "icon": null,
       "monogram": "in",
       "auth": "oauth",
-      "summary": "Share texts and pictures as a LinkedIn member.",
+      "summary": "Share texts and pictures as a LinkedIn member or a company Page.",
       "docs": "https://learn.microsoft.com/en-us/linkedin/marketing/community-management/shares/posts-api",
       "oauth": {
         "authorize": "https://www.linkedin.com/oauth/v2/authorization",
@@ -2995,6 +2995,52 @@
           "help": "Auth tab."
         },
         {
+          "key": "post_as",
+          "label": "Post as",
+          "secret": false,
+          "required": false,
+          "type": "select",
+          "options": [
+            "member",
+            "page"
+          ],
+          "default": "member",
+          "help": "A member: the person who signs in. A page: a company Page that person manages. Press Authorize again after changing it."
+        },
+        {
+          "key": "page_id",
+          "label": "Page ID",
+          "secret": false,
+          "required": false,
+          "help": "Only for a Page. Leave it empty to use the first Page you can post to, or pick one later with Choose the Page."
+        },
+        {
+          "key": "manage_posts",
+          "label": "Comment, reply and delete",
+          "secret": false,
+          "required": false,
+          "type": "select",
+          "options": [
+            "no",
+            "yes"
+          ],
+          "default": "no",
+          "help": "Only for a Page. For replies to comments and deleting them. Asks for w_organization_social_feed. Press Authorize again after switching it on."
+        },
+        {
+          "key": "read_social",
+          "label": "Read figures and comments",
+          "secret": false,
+          "required": false,
+          "type": "select",
+          "options": [
+            "no",
+            "yes"
+          ],
+          "default": "no",
+          "help": "Only for a Page. Followers, posts and new comments reach Marketing every 15 minutes. Asks for r_organization_social and r_organization_social_feed. Press Authorize again after switching it on."
+        },
+        {
           "key": "linkedin_version",
           "label": "API version (YYYYMM)",
           "secret": false,
@@ -3003,7 +3049,8 @@
         }
       ],
       "setup": [
-        "Tokens last 60 days and cannot be refreshed: reconnect before they expire."
+        "Tokens last 60 days and cannot be refreshed: reconnect before they expire.",
+        "For a company Page, make an app with the product Community Management API and nothing else (LinkedIn reviews it), verify the app with the Page, and sign in as an admin of that Page."
       ]
     },
     {

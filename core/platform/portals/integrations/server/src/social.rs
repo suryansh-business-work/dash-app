@@ -7,6 +7,7 @@ use crate::adapters::{Outbound, PostExtra, Sent};
 use crate::dispatch::MODULE;
 use crate::http::{Ctx, json_or_error, truncate};
 use crate::oauth::{self, META, value_str};
+use crate::pages::{author, company};
 use crate::providers::Category;
 use crate::store::{self, Conn};
 use crate::{Integrations, calls, dispatch};
@@ -53,6 +54,8 @@ pub fn scopes(conn: &Conn) -> Vec<&'static str> {
             ("threads", READ) => &["threads_read_replies", "threads_manage_insights"],
             ("threads", MENTIONS) => &["threads_manage_mentions"],
             ("youtube", SETTING | READ) => &["https://www.googleapis.com/auth/youtube.force-ssl"],
+            ("linkedin", SETTING) => &["w_organization_social_feed"],
+            ("linkedin", READ) => &["r_organization_social", "r_organization_social_feed"],
             ("x", SETTING) => &["tweet.moderate.write"],
             _ => &[],
         };
@@ -65,9 +68,10 @@ pub fn scopes(conn: &Conn) -> Vec<&'static str> {
     all
 }
 
-/// Is one of these settings switched on, and does the provider have it?
+/// Is one of these settings switched on, and does the provider have it? LinkedIn has them for a Page only.
 pub fn on(conn: &Conn, setting: &str) -> bool {
-    conn.provider.field(setting).is_some() && conn.cfg(setting) == "yes"
+    let has = conn.provider.id != "linkedin" || company(conn);
+    has && conn.provider.field(setting).is_some() && conn.cfg(setting) == "yes"
 }
 
 /* ----------------------------------- calls --------------------------------- */
@@ -596,7 +600,7 @@ async fn linkedin_picture(
             return Err("The picture is larger than 10 MB.".into());
         }
     }
-    let ask = json!({ "initializeUploadRequest": { "owner": format!("urn:li:person:{}", conn.account("id")) } });
+    let ask = json!({ "initializeUploadRequest": { "owner": author(conn) } });
     let url = ctx.url("https://api.linkedin.com/rest/images?action=initializeUpload");
     let v = sent(linked(conn, ctx.http.post(url), token).json(&ask)).await?;
     let to = value_str(&v["value"]["uploadUrl"]);
@@ -626,7 +630,7 @@ fn described(id: String, alt: Option<(&'static str, String)>) -> Value {
 async fn linkedin(ctx: &Ctx, conn: &mut Conn, p: &Post<'_>) -> Result<Sent, String> {
     let (token, _) = oauth::access_token(ctx, conn).await?;
     let mut body = json!({
-        "author": format!("urn:li:person:{}", conn.account("id")), "commentary": p.words(), "visibility": "PUBLIC",
+        "author": author(conn), "commentary": p.words(), "visibility": "PUBLIC",
         "distribution": { "feedDistribution": "MAIN_FEED", "targetEntities": [], "thirdPartyDistributionChannels": [] },
         "lifecycleState": "PUBLISHED", "isReshareDisabledByAuthor": false
     });
@@ -745,7 +749,8 @@ async fn say_first(ctx: &Ctx, conn: &mut Conn, post: &str, text: &str) -> Result
                 "https://api.linkedin.com/rest/socialActions/{}/comments",
                 crate::storage::encode(post)
             );
-            let body = json!({ "actor": format!("urn:li:person:{}", conn.account("id")), "object": post, "message": { "text": text } });
+            let body =
+                json!({ "actor": author(conn), "object": post, "message": { "text": text } });
             sent(linked(conn, ctx.http.post(ctx.url(&url)), &token).json(&body)).await?;
         }
         "x" => {

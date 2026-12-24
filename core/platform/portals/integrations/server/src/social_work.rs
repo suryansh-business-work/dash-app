@@ -7,6 +7,7 @@
 
 use crate::http::{Ctx, truncate};
 use crate::oauth::value_str;
+use crate::pages::{author, company};
 use crate::social::{MENTIONS, MESSAGES, SETTING, THREADS, form, linked, on, sent, thread, tweet};
 use crate::social_read::{self as read, graph, insta};
 use crate::store::{self, Conn, Status};
@@ -54,7 +55,8 @@ fn allowed(conn: &Conn, kind: &str) -> Result<(), String> {
     if on(conn, setting) {
         return Ok(());
     }
-    if conn.provider.field(setting).is_none() {
+    let member = conn.provider.id == "linkedin" && !company(conn);
+    if member || conn.provider.field(setting).is_none() {
         return Err(format!(
             "{} does not allow this from outside: use its app.",
             conn.provider.name
@@ -90,7 +92,7 @@ async fn reply(ctx: &Ctx, conn: &mut Conn, token: &str, w: &Work) -> Done {
             let url = ctx.url(&format!(
                 "https://api.linkedin.com/rest/socialActions/{at}/comments"
             ));
-            let body = json!({ "actor": format!("urn:li:person:{}", conn.account("id")), "object": w.post,
+            let body = json!({ "actor": author(conn), "object": w.post,
                 "parentComment": id, "message": { "text": w.text } });
             sent(linked(conn, ctx.http.post(url), token).json(&body)).await?
         }
@@ -164,12 +166,28 @@ async fn moderate(ctx: &Ctx, token: &str, id: &str, status: &str) -> Result<Valu
     .await
 }
 
-async fn remove(ctx: &Ctx, conn: &Conn, token: &str, id: &str) -> Result<(), String> {
+async fn remove(ctx: &Ctx, conn: &Conn, token: &str, w: &Work) -> Result<(), String> {
+    let id = w.target.as_str();
     let at = match conn.provider.id.as_str() {
         "facebook" => graph(id),
         "instagram" => insta(id),
         // Only who wrote a comment can delete it there; refused, nobody sees it any more.
         "youtube" => return moderate(ctx, token, id, "rejected").await.map(|_| ()),
+        "linkedin" => {
+            // Its comments are named "urn:li:comment:(<post>,<number>)".
+            let number = id
+                .trim_end_matches(')')
+                .rsplit(',')
+                .next()
+                .unwrap_or_default();
+            let at = crate::storage::encode(&w.post);
+            let url = format!("https://api.linkedin.com/rest/socialActions/{at}/comments/{number}");
+            let ask = ctx
+                .http
+                .delete(ctx.url(&url))
+                .query(&[("actor", author(conn))]);
+            return gone(sent(linked(conn, ask, token)).await);
+        }
         _ => {
             return Err(format!(
                 "{} deletes no comments from outside: hide it instead, or use its app.",
@@ -177,8 +195,12 @@ async fn remove(ctx: &Ctx, conn: &Conn, token: &str, id: &str) -> Result<(), Str
             ));
         }
     };
-    match sent(ctx.http.delete(ctx.url(&at)).bearer_auth(token)).await {
-        // Gone already.
+    gone(sent(ctx.http.delete(ctx.url(&at)).bearer_auth(token)).await)
+}
+
+/// A comment that is not there any more counts as deleted.
+fn gone(said: Result<Value, String>) -> Result<(), String> {
+    match said {
         Err(e) if !e.starts_with("404 ") => Err(e),
         _ => Ok(()),
     }
@@ -234,7 +256,7 @@ async fn act(ext: &Integrations, records: &Records, conn: &mut Conn, w: &Work) -
         "hide" | "unhide" => hide(ctx, conn, &token, &w.target, w.kind == "hide")
             .await
             .map(|()| (w.target.clone(), Value::Null)),
-        "delete" => remove(ctx, conn, &token, &w.target)
+        "delete" => remove(ctx, conn, &token, w)
             .await
             .map(|()| (w.target.clone(), Value::Null)),
         "message" | "private-reply" => write(ctx, conn, &token, w).await,

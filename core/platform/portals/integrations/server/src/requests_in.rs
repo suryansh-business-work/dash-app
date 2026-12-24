@@ -45,6 +45,8 @@ pub fn allowed(portal: &str, kind: &str) -> bool {
         "stt.transcribe" => ["website", "tech", "support"].contains(&portal),
         // Workflows of the code host: the end to end and stress runs of Tests, the builds and releases of Mobile Apps.
         "github.workflow-dispatch" => ["tests", "mobile"].contains(&portal),
+        // Marketing chooses the Page an account posts as.
+        crate::pages::LIST | crate::pages::CHOOSE => portal == "marketing",
         // The note taker joins the meetings of the calendars.
         crate::calendar::ACCOUNTS | crate::calendar::EVENTS => portal == "ai",
         // Marketing browses the Drive, shares its files and takes them into the media library.

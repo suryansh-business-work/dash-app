@@ -656,7 +656,7 @@ async fn answered(h: &Harness, id: &str) -> Value {
     panic!("no answer to {id}");
 }
 
-async fn ask(h: &Harness, id: &str, values: Value) -> Value {
+pub async fn ask(h: &Harness, id: &str, values: Value) -> Value {
     h.send(please(id, "demo", values)).await;
     answered(h, id).await
 }
