@@ -21,6 +21,7 @@ with status `queued`, Integrations sends it through the organization's connectio
 | Email | Email logs | custom (`email-logs`) | Every email by status, with its steps, how long it took to go out, what a failure means and what to do, its HTML and values; failed, skipped and cancelled ones can be queued again, and those that did not go out yet cancelled, one or many. |
 | Email | Mail preferences | custom (`mail-preferences`) | Opt-outs by category and source, one person's preferences today, a change recorded by hand, the change log. |
 | Email | Mail automation | custom (`mailboxes`) | The inboxes that are read for new emails: connected or not, when last read, the last error, and what Support does with their mails. Owners and admins connect one by signing in at Google or Microsoft, add another, read one now, stop reading and disconnect. |
+| Email | Warm-up | custom (`warmup`) | A pool of up to 100 mailboxes (a connected Gmail mailbox, or an email sender that only sends) that send each other short, different, AI-written mails and answer some of them, a little more each day, so mail providers learn to trust them. Tabs: a dashboard (health, statuses, where mail landed, a chart per day, sending domains), the mailboxes (switch on or off, own daily limit, reply rate and languages, **Run now**, remove), the log (search, kind, status and where it landed), the sending domains (SPF, DKIM, DMARC, MX and three blocklists, score out of 100, what to fix, check again) and the plan. Owners and admins only. |
 | WhatsApp | WhatsApp dashboard | custom (`whatsapp-dashboard`) | The same dashboard for WhatsApp alone. |
 | WhatsApp | WhatsApp templates | custom (`whatsapp-templates`) | Header, message, footer and buttons with samples, seen as a phone shows them in light and dark; a test to one number. **Send for approval** hands one to WhatsApp through a connection, and the template follows what WhatsApp decides, with the reason of a refusal. |
 | WhatsApp | WhatsApp numbers | custom (`whatsapp-accounts`) | Each connection: the number, its quality, how many new people it may write to a day, the credit left and what is wrong with it. Owners and admins check one now, ask what became of messages without news, and read its templates again. |
@@ -122,6 +123,38 @@ A mailbox connected here goes with it; one connected in Integrations keeps its a
 `support.mailboxes.created`, `.updated`, `.deleted` and `.restored` keep a copy of Support's rule for each address in the module
 `mailboxes` (`"writes": "extension"`: rules are changed in Support). A rule saved before this copy existed appears when Support
 saves it again.
+
+## Email warm-up (`warmup/`)
+
+A mailbox that is new, or has not sent for long, is not trusted: mail from it lands in spam. The warm-up makes a pool of
+mailboxes write each other natural mails, find them, rescue what landed in spam and answer some of them, with a few more each
+day. Every route and MCP tool of it is for owners and admins; nothing is checked for a plain member.
+
+| Part | What it does |
+| --- | --- |
+| Pool | The module `warmup-mailboxes` (`"writes": "extension"`, one record per address, at most 100). A mailbox joins from an account of Integrations (`kind` gmail or smtp) and starts switched off. Each has on or off, its own most a day (0 sends nothing), reply rate and languages (empty follows the plan), a status, a health score and the last problem. |
+| Plan | `_warmup_plan`, one document per organization: mails on the first day (1 to 100), more each day (0 to 10), the most a day (at least the start, at most 100), the share answered (0 to 100), weekdays only, the sending window and its time zone, the Gmail label of the pool's mail, the languages, and the failed share at which a mailbox pauses itself (1 to 50). The tag is put in every mail so receivers find it; a new tag only changes new mail. |
+| Round | The schedule `communications.warmup` runs every 5 minutes (lease 15 minutes). Per organization, one round at a time (`_warmup_runs`): send what is due, look for mails sent earlier at their receivers, rescue, answer, refresh health and statuses, and check up to 5 stale domains. A mailbox's daily quota (plan start plus the days it has warmed times the increase, at most the cap) is spread over the window by its time zone; weekends are skipped when the plan says so. |
+| Mail | The AI (`records.ai()`) writes each mail and each answer in one of the languages the plan or the mailbox offers (the organization's option list `warmup-languages`; the language text can be changed there). The prompts are `communications.warmup-mail.system`, `.user`, `communications.warmup-reply.system` and `.user`, editable in the AI library. When the AI fails or answers badly, the row is `failed` with the reason and nothing is sent. |
+| Placement | A mail is searched in its receiver (spam and bin too) and filed as inbox, promotions, another tab, spam or never arrived (not found within 24 hours). A found mail is opened, a spam one is moved out and filed under the plan's label, it is marked important, and sometimes answered (the reply rate). |
+| Health | Of the last 7 days: mails that reached an inbox over those found anywhere or lost. Statuses: warming up, ready (14 days and over 90%), needs recovery (health under 70%: it sends half as much), paused (switched off, or paused by itself when more than the plan's failed share of the last day, at least 5 attempts, failed since it was last switched on), and sign in again (Integrations refused). |
+| Log | `_warmup_log`, every mail and answer with its status, placement and what the receiver did; rows older than 120 days go (TTL index). |
+| Domains | `_warmup_domains`: per sending domain SPF, DKIM (common selectors), DMARC (policy none scores less), MX and three blocklists, a score out of 100 and the fix for each missing part. Checked daily by the round, and by **Check again**; only a domain of the pool can be asked for. DNS is read through the system's resolver (`hickory-resolver`, as the Admin portal). |
+
+Providers are only reached through Integrations (`asks.rs`): nothing here holds a key. The questions, as `mailbox.<name>`:
+`accounts` (what Mail automation reads), `warmup-senders` (`{ items: [{ id, name, address }] }`), `warmup-send`
+(`connection`, `kind`, `from`, `to`, `subject`, `text` answers `{ id }`), `warmup-find` (`connection`, a Gmail `query`;
+answers `{ found: null | { id, threadId, labels, subject, messageId, references } }`), `warmup-rescue` (`connection`, `id`,
+`label`), `warmup-read` (`connection`, `id` answers `{ subject, text }`) and `warmup-reply` (`connection`, `from`, `to`,
+`subject`, `text`, `threadId`, `inReplyTo`, `references` answers `{ id }`). `warmup-rescue` adds INBOX, IMPORTANT and the label and removes SPAM, UNREAD and the four category tabs. A refusal that says the sign-in is over stops the
+mailbox with a note to connect it again; any other refusal belongs to that mail only. **Integrations has to answer these
+questions and authorize Gmail with the modify and send permissions before real mail goes out**; until then each try is logged
+as failed with the reason and nothing is sent. The tests play Integrations with a fake provider.
+
+**The permission.** Gmail only joins when its owner gave the warm-up Google's extra permission. `accounts` tells each Gmail mailbox's `warmup`: `off` (never asked), `ready` or `reauthorize` (null for an email sender). Only `ready` Gmail mailboxes (and email senders) can be added to the pool (422 under `connection` otherwise). The pool shows the same state on each Gmail mailbox (`warmup`, with its `connection`; null when Integrations cannot tell), the candidate picker lists every Gmail mailbox with it, and a mailbox that is `off` or `reauthorize` has **Authorize** or **Authorize again**, which opens Google's sign-in page. Only the warm-up screens ask `mailbox.connect` and `mailbox.add` with `warmup: true`, so Google asks for the permission at once; the connect and add of Mail automation do not send it. After Google, the person comes back to Mail automation.
+
+The mailbox record keeps the id of its Integrations account in the `connection` field. It is no credential, but the engine's
+`private` flag hides a field only from events, so a plain member who can read the module `warmup-mailboxes` sees that id.
 
 ## Messages that carry a code
 
@@ -239,6 +272,15 @@ Every route needs a member of the organization in this portal.
 | `GET whatsapp/accounts`, `POST whatsapp/accounts/{id}/{look,reconcile,read-templates}` | The connections; owners and admins check one, ask what became of messages, read its templates. |
 | `POST whatsapp/templates/{id}/submit`, `DELETE whatsapp/catalogue/{id}` | Owners and admins: `{ connection }` sends a template for approval; deletes one at the provider. |
 | `GET`, `POST whatsapp/scenarios`, `PUT`, `DELETE whatsapp/scenarios/{id}`, `POST whatsapp/scenarios/preview` | The scenarios and what they can listen to; owners and admins change them; a preview saves nothing. |
+| `GET warmup/dashboard?days=` | Owners and admins: the pool by status, average health, the last 7 days and where mail landed, a chart per day (7, 14 or 30 days, in the plan's time zone), the domains and the plan. |
+| `GET`, `POST warmup/mailboxes`, `PUT`, `DELETE warmup/mailboxes/{id}` | The pool with each mailbox's numbers; `{ kind, connection }` adds one (422 under the field for an account Integrations does not offer or an address already in the pool as the other kind; an address already in it signs in again with the new connection; 422 when the pool is full); `{ maxPerDay, replyRate, languages }` sets its own limits (null or empty follows the plan); removing one deletes its log rows. |
+| `POST warmup/mailboxes/{id}/{enable,disable,run}` | Switches it on or off (422 when it must sign in again); **Run now** does one round for it at once, still within its day's quota (409 while a round runs). |
+| `GET warmup/accounts` | The Gmail mailboxes (each with `warmup`: `off`, `ready` or `reauthorize`) and email senders of Integrations, and a note when they could not be listed. Only `ready` Gmail mailboxes can join. |
+| `POST warmup/accounts/{connection}/authorize` | Owners and admins: the sign-in page (`{ id, url }`) of a Gmail mailbox of the organization, asking for the warm-up's permission at once (404 for a connection that is not one of its Gmail mailboxes). |
+| `POST warmup/accounts` | `{ like, name }` (the id of a Gmail mailbox whose app it signs in through, a name of 1 to 60 characters): the sign-in page of another Gmail mailbox, with the warm-up's permission. |
+| `GET warmup/logs?search=&kind=&status=&placement=&sort=&dir=&page=&pageSize=` | A page of the log (page sizes 10, 25, 50, 100; sort by sentAt, fromEmail, toEmail, kind, status or placement). |
+| `GET`, `PUT warmup/plan`, `POST warmup/plan/tag` | The plan; saving checks every limit by field (422); a new tag for new mail. |
+| `GET warmup/domains`, `POST warmup/domains/check` | The pool's domains with their kept check; `{ domain }` checks one now. |
 | `GET`, `POST mailboxes`, `POST mailboxes/{id}/{connect,read,stop,disconnect}` | The inboxes with Support's rules; owners and admins: `{ like, name }` adds one through the app of another and, like connect, answers the sign-in page. |
 
 The logs, dashboards, rules and ready-made templates (`desk.rs`):
@@ -289,8 +331,13 @@ after the person confirms, `retry_messages`, `delete_log_rows`, `send_template_e
 `manage_slack_channel`, `change_slack_message`, `submit_whatsapp_template`, `delete_provider_template`,
 `save_whatsapp_scenario`, `delete_whatsapp_scenario`, `manage_inbox`, `add_inbox`. The records of every module have the engine's own tools.
 
+Warm-up (`warmup/tools.rs`, owners and admins): reads `get_warmup_dashboard`, `list_warmup_mailboxes`, `list_warmup_accounts`, `get_warmup_plan`,
+`search_warmup_log`, `get_warmup_domains`; writes with a reason `add_warmup_mailbox`, `authorize_warmup_mailbox` (the sign-in page of a Gmail mailbox with the warm-up's permission), `connect_warmup_gmail` (another Gmail mailbox), `switch_warmup_mailbox`, `set_warmup_mailbox_limits`,
+`save_warmup_plan`, `check_warmup_domain`; and, only after the person confirms, `remove_warmup_mailbox`, `renew_warmup_tag` and `run_warmup_now`
+(it sends real mail).
+
 The calculations live in `rules.rs` with unit tests; `tests.rs`, `desk_tests.rs`, `compose_tests.rs`, `campaigns_tests.rs`,
-`design_tests.rs`, `notices_tests.rs`, `otp_tests.rs`, `slack_tests.rs`, `whatsapp_tests.rs`, `mailboxes_tests.rs` and `secrets_tests.rs` run the routes end to end against MongoDB
+`design_tests.rs`, `notices_tests.rs`, `otp_tests.rs`, `slack_tests.rs`, `whatsapp_tests.rs`, `mailboxes_tests.rs`, `secrets_tests.rs` and the tests of `warmup/` (`warmup/fakes.rs` plays the providers and DNS) run the routes end to end against MongoDB
 (`TEST_MONGODB_URI`).
 
 ## Web (`web/src`)

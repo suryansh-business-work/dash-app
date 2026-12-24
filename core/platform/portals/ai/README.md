@@ -18,7 +18,8 @@ built on it.
 | `limit-alerts` | Emails saying an allowance is used up: to the person (`emailPeople`) and to `alertEmails` (`emailAdmins`), once per recipient, allowance and period. Admins' answers to handed-over questions (`handover`) and emails of flows (`flow`) go the same way. Communications sends them (`ai.limit-alerts.created`) and the reaction on `communications.messages.updated` copies the result back. |
 | `assistant-questions` | Every question to the assistant as figures (who, how it ended, tokens, time), never its words. |
 | `assistant-handovers` | Questions the assistant could not answer, given to the admins, with the answer. The chat that was sent along is private to this portal. |
-| `checks`, `monitoring-settings` | Upload checks (risk, action) and the notice people see about them, with the image prompt. |
+| `checks`, `monitoring-settings` | Upload checks (risk, action) and the notice people see about them, with the image prompt. |
+| `meetings`, `notetaker-settings` | Meetings the note taker joins or was given the words of, and how it works for the organization. See [Meeting Note Taker](#meeting-note-taker-serversrcnotetaker). |
 
 ## API (`server/`, under `/api/o/{org}`)
 
@@ -161,8 +162,71 @@ On top of the record tools every module has. Writes need a reason; those marked 
 | Upload checks (admins) | `check_upload_again`, `settle_upload_check`* |
 | Flows (admins) | `list_ai_flow_options`, `check_ai_flow`, `set_ai_flow_status`*, `test_ai_flow`, `run_ai_flow`*, `cancel_ai_flow_run`* |
 | Assistant (any member, about their own) | `ask_ai_assistant`, `list_my_assistant_chats`, `get_my_assistant_chat`, `delete_my_assistant_chat`*, `rate_assistant_answer`, `list_my_assistant_memory`, `remember_for_assistant`, `forget_assistant_memory`, `hand_assistant_chat_over`, `list_my_ai_alerts`, `search_ai_articles`, `find_dashapp_page` |
+| Note Taker (any member, their own meetings; owners and admins all) | `list_meetings`, `get_meeting`, `get_meeting_notes`, `get_meeting_transcript`, `get_meeting_activity`, `export_meeting_notes`, `schedule_meeting`, `join_meeting_now`, `stop_meeting`, `cancel_meeting`, `retry_meeting`, `regenerate_meeting_notes`, `update_meeting_notes`, `add_meeting_transcript`, `review_meeting_notes`, `remove_meeting_transcript`*, `delete_meeting`* |
+| Note Taker (admins) | `get_notetaker_settings`, `update_notetaker_settings` |
 | Assistant (admins) | `list_ai_articles`, `get_ai_article`, `save_ai_article`, `restore_ai_article`, `delete_ai_article`*, `list_assistant_notes`, `save_assistant_note`*, `delete_assistant_note`*, `preview_assistant_prompt`, `get_assistant_settings`, `save_assistant_settings`*, `save_assistant_models`*, `stop_assistant`*, `test_assistant_guard`, `list_assistant_tools`, `list_assistant_people`, `set_assistant_access`*, `lift_assistant_suspension`*, `get_assistant_report`, `get_assistant_cost`, `list_assistant_questions`, `list_assistant_audit`, `verify_assistant_audit`, `list_assistant_feedback`, `review_assistant_feedback`, `answer_assistant_handover`* |
 
+## Meeting Note Taker (`server/src/notetaker/`)
+
+A person books a Google Meet (now or for later) and a capture worker joins as a guest, listens and sends back what was said;
+the portal writes the notes from it. Or a person gives the words of a meeting that is over (pasted, `.txt`, `.srt`, `.vtt`)
+and gets the notes at once. Meetings are the module `meetings`; the organization's switches and limits are `notetaker-settings`.
+Both are written only by this portal (`writes: "extension"`). The words, the notes, the recorded parts and the trail of each
+meeting live in this portal's own collections (`_notetaker_lines|notes|parts|activity`), never in the record.
+
+Status: `scheduled` → `queued` → `joining` → `waiting-admission` → `recording` → `processing` → `completed`; `failed` and `cancelled`
+end it too (`retry` starts it again, `add-transcript` gives the words by hand). The tabs of the console are Upcoming
+(scheduled, queued), Live (joining, waiting, recording, processing), Completed and Failed (failed, cancelled).
+
+Who sees what: a person sees and changes their own meetings; owners and admins see and change all; the people named in
+`notetaker-settings.viewerEmails` read all and change none. A meeting somebody may not read answers `404`. Every query is
+filtered by organization.
+
+Routes under `/api/o/{org}/notetaker` (any member unless marked; pages count from 0):
+
+- `GET meetings?bucket=upcoming|live|completed|failed&q=&page=&pageSize=` (with the count of every tab), `POST meetings {title, meetUrl, consent, scheduledAt?, language?, use?, linked?}` books a Meet (`consent` must be true: the person says everyone was told); `POST meetings {title, transcript: {text, name?}, use?, language?, linked?}` writes notes from words. `linked {portal, module, id, label}` says what the meeting is about (a lead, an interview, a candidate); other portals set it, this one only keeps it.
+- `GET meetings/{id}`, `DELETE meetings/{id}` (a meeting that is not over cannot be deleted), `POST meetings/{id}/join|stop|cancel|retry|regenerate|review`; each answers `409` when the status does not allow it. The `actions` of a meeting say what is allowed now.
+- `GET|PUT meetings/{id}/notes` (a person's own version of every part; editing asks for a new review), `GET|POST|DELETE meetings/{id}/transcript?q=&page=` (100 lines a page; POST takes at most 200,000 characters), `GET meetings/{id}/activity`, `GET meetings/{id}/export?format=markdown|text&transcript=0|1` → `{fileName, mime, content}`.
+- `GET options` (kinds, languages, whether it is on and the worker is set up), `GET settings`, `PUT settings` (owners and admins).
+
+Notes are written by `records.ai()` (Integrations holds the provider and its key; no key lives here) with the prompts
+`notetaker.notes.rules` and one request per kind of meeting (`notetaker.notes.general|sales|standup|interview|support`), which an
+organization may tune like any prompt. What is sent and answered is never kept in the call log: `notetaker.` calls are private
+like the assistant's. Notes are summary, decisions, action items (text, owner, due, done), blockers, requirements, objections,
+commitments, completed work, outputs and follow-ups.
+
+Events: the meetings and settings send the usual `ai.meetings.created|updated|deleted` and `ai.notetaker-settings.*`. When a person reviews the notes
+of a meeting that is linked, `ai.meeting-notes.created` says `{id, title, values: {meetingAt, reviewedBy, link: {portal, module, id, label}, summary, decisions, actionItems, followUps, blockers}}`:
+CRM, Onboarding, Employees and Tech listen to it and show the notes on their own record (the listening and the screens are theirs).
+
+Schedules: `ai.notetaker` (every 20 s: queue what is due, start up to 5 queued meetings, follow the live ones, write the notes
+when every part is in; a queued meeting that could not start for 30 minutes fails) and `ai.notetaker-retention` (hourly: drops
+recorded audio after `audioRetentionHours`, removes transcripts after `transcriptRetentionDays` (0 keeps them), cleans what is
+left of deleted meetings). The notes are always kept.
+
+### The capture worker
+
+The worker is a separate service (not in this repo's portals). The platform points at it with `MEETING_WORKER_URL` and a shared
+`MEETING_WORKER_SECRET` (24 characters or more); the address the worker posts to is built from `PUBLIC_ORIGIN`. Without both, meetings
+wait in the queue and the pages say the recording service is not connected; words given by hand still work.
+
+Every request, in both directions, carries `x-dashapp-timestamp` (seconds) and `x-dashapp-signature: sha256=<hex>`, the HMAC-SHA256 of
+`<timestamp>.<METHOD>.<path>.<body>` with the secret. The receiver refuses a signature that is wrong or a timestamp more than 300 s old.
+
+Portal to worker: `POST /sessions {id, org, meetingUrl, displayName, language, maxMinutes, segmentSeconds, aloneMinutes, consentMessage, audioRetentionHours, callback}`,
+`GET /sessions/{id}`, `POST /sessions/{id}/leave`, `DELETE /sessions/{id}`, `DELETE /sessions/{id}/segments/{index}`. A session id is `<meetingId>-<attempt>`; a refusal is
+`{code, message}` (`AT_CAPACITY` and `DISK_FULL` make the meeting wait, other codes fail it with the message). A session is answered as `{state, reasonCode, reason, admittedAt, endedAt, recordedSeconds, segmentsTotal}` with state
+LAUNCHING, JOINING, WAITING_ADMISSION, IN_MEETING, LEFT or FAILED.
+
+Worker to portal (public route `POST /api/notetaker/worker/{org}/events`, signed, rate limited; a body over 256 KB is refused by the platform):
+`{event: "status", session, state, reasonCode?, reason?, admittedAt?, endedAt?, recordedSeconds?, segmentsTotal?}` and
+`{event: "segment", session, index, startMs, seconds, audioKept, status?: "failed", error?, lines: [{startMs, endMs, speaker, text}]}`. News of an older attempt or
+of a meeting that is gone is answered `200 {ok: true, ignored: true}`; a part sent again replaces the first. If a callback is lost the portal asks `GET /sessions/{id}` once
+a meeting has been quiet for a minute.
+
+Not part of this portal: the worker itself (browser, audio, speech to text, self-hosted Whisper), joining meetings of a calendar
+automatically (needs the Google connection in Integrations), and the screens in CRM, Onboarding, Employees and Tech.
+
 ## Pages (`web/src/`)
 
 | Page | File |
@@ -183,7 +247,9 @@ On top of the record tools every module has. Writes need a reason; those marked 
 | Handed over questions | `AssistantHandovers.tsx` |
 | Articles the assistant answers from | `AssistantKnowledge.tsx` |
 | Reports and cost; log of questions, chats, violations and the sealed audit; feedback | `AssistantReport.tsx`, `AssistantLog.tsx`, `AssistantFeedback.tsx` |
-| Access per role, person and tool | `AssistantAccess.tsx` |
+| Access per role, person and tool | `AssistantAccess.tsx` |
+| Meetings: the four tabs, booking, one meeting (notes, action items, transcript, activity, export, add or remove the words) | `Notetaker.tsx`, `NotetakerDetail.tsx`, `meetingForms.tsx`, `meetingTabs.tsx`, `notetakerParts.tsx` |
+| Note taker settings | `NotetakerSettings.tsx` |
 | Settings: stop buttons, switches, models, guard, context and prompt preview | `AssistantSetup.tsx`, `assistantSettingsForm.tsx`, `assistantContext.tsx` |
 
 Pieces they share are in `common.tsx`. Areas of features and categories of prompts are option lists the organization

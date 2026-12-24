@@ -119,10 +119,10 @@ function UnitPanel({ unit, done, close }: Readonly<{ unit: UnitCard; done: () =>
 function Tile({ u, pick }: Readonly<{ u: UnitCard; pick: (u: UnitCard) => void }>) {
   return (
     <Button
-      onClick={() => pick(u)} variant="outlined" color="inherit" aria-label={`${u.number} ${u.status}`}
+      onClick={() => pick(u)} variant="outlined" color="inherit" aria-label={`${u.number} ${u.configuration || u.kind} ${u.status}`}
       sx={{ minWidth: 86, flexDirection: 'column', alignItems: 'flex-start', borderLeft: 4, borderLeftColor: COLOURS[tone(u.status) ?? 'neutral'], textTransform: 'none' }}
     >
-      <Typography variant="body2" sx={{ fontWeight: 700 }}>{u.number}</Typography>
+      <Typography variant="body2" sx={{ fontWeight: 700 }}>{u.number}</Typography>{' '}
       <Typography variant="caption" color="text.secondary">{u.configuration || u.kind}</Typography>
     </Button>
   );

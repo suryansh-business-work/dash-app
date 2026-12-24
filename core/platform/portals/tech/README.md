@@ -150,6 +150,24 @@ ignored. "Create an issue" writes an issue here. "Create a bug" publishes `tech.
 `error` (the group's id): the Tests portal can make its bug from it. dashapp's own `runtime-errors` stay apart. What goes wrong inside the portals
 themselves is counted per day for the platform team (`tech_own_errors`, 30 days) and shown under Runtime health.
 
+### Scheduled jobs (`jobs.rs`)
+
+Under Runtime health the platform team also sees how the scheduled jobs of dashapp's own portals are doing
+(`GET runtime/jobs?days=`, 1 to 30, platform admins only; MCP `tech_scheduled_jobs`, owners, admins and the operator, and
+the person must be a platform admin). Nothing in the engine was changed for it. Two sources are read:
+
+- Tech's own jobs have a row each in the engine's `_schedules` (runs, start and end of the last run, last error, next due
+  time, lease). The job `tech.job-health` (every minute) remembers from those rows when a job last worked and how many
+  runs failed in a row (`tech_jobs`). A job shows as running (it holds a lease), stalled (the lease ran out and the run never
+  ended), overdue (due more than 5 minutes ago, no lease), failing (the last run failed), waiting (never ran) or working.
+  The last run's length is its end minus its start; the last error is cleared of emails, quoted values and tokens.
+- Every portal reports a failed run as the error `ScheduleError` with the job's name as the component
+  (`<portal>.server-errors.created`). `own_errors.rs` now keeps that component, and the failures per job, the last failure
+  and its message come from there.
+
+A portal does not report a run that worked, so for the jobs of other portals only failures are known: no run count,
+last good run, run length or streak (those show as a dash).
+
 ## Domains from the internet
 
 Once a day (`tech.domains`), and on "Check now", each domain is asked for its website and certificate, and the public
@@ -330,7 +348,7 @@ Settings live in `tech_settings` (one document per organization) and tokens in `
 
 ## MCP tools
 
-Besides the engine's record tools: `status_page`, `publish_status_page` (confirmed), `monitors_now`,
+Besides the engine's record tools: `tech_scheduled_jobs` (platform admins), `status_page`, `publish_status_page` (confirmed), `monitors_now`,
 `check_monitor`, `post_incident_update`, `errors_summary`, `error_details`, `triage_error`,
 `create_issue_from_error`, `create_bug_from_error`, `releases_compared`, `domains_expiry`,
 `check_domains`, `check_flags`, `deletion_requests`, `deletion_request`, `record_deletion_request`,

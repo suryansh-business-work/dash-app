@@ -19,7 +19,7 @@ A portal saves a request record with status `queued`. Integrations listens for t
 | `marketing.customer-notifications` | push | App push (`fcm`) for device tokens, Browser push (`web-push`) for browser subscriptions. |
 | `marketing.post-removals` | post | The connection that published the post. |
 | `marketing.social-requests` | social | The connection it names. |
-| `communications.provider-requests` | per provider | What a person waits for at a provider (`asks.rs`): `slack.*` on the Slack connection (`slack_work.rs`), `whatsapp.*` on the WhatsApp connections (`whatsapp_work.rs`: how they stand, what became of messages, reading templates, sending one for approval, deleting one), `mailbox.*` on the mailboxes (`mailbox_work.rs`). Only connections shared with every portal or with Communications. Done once, answered with `integrations.provider-answers.created`. |
+| `communications.provider-requests` | per provider | What a person waits for at a provider (`asks.rs`): `slack.*` on the Slack connection (`slack_work.rs`), `whatsapp.*` on the WhatsApp connections (`whatsapp_work.rs`: how they stand, what became of messages, reading templates, sending one for approval, deleting one), `mailbox.*` on the mailboxes (`mailbox_work.rs`; `mailbox.warmup-*` in `warmup.rs`, see Email warm-up). Only connections shared with every portal or with Communications. Done once, answered with `integrations.provider-answers.created`. |
 | `<portal>.ai-requests` | ai | The model chosen for the kind of question, else the default AI connection usable by the portal (OpenAI, Claude, Gemini and the others in `ai.rs`). With `values.ask` (`prompt`, `model`, `images`) a person picked the model, which must be one the connection offers, or sent pictures along. |
 | `<portal>.lookup-requests` | lookup | The default connection of the kind's slot usable by the portal (`lookups.rs`, `services.rs`). |
 | `<portal>.shipping-requests` | shipping | The default courier connection usable by the portal (`shipping.rs`). |
@@ -271,6 +271,41 @@ Disconnecting gives Google's access back, deletes the tokens, and deletes a conn
 
 Gmail's permission to read is a restricted one: Google wants the app verified before people outside its test users can agree.
 
+## Email warm-up (`warmup.rs`)
+
+Communications warms up mailboxes by sending mail between the organization's own mailboxes, finding where the receiver filed it and
+rescuing it from spam. It asks six questions, `mailbox.warmup-*`, answered by `mailbox_work::run` through `warmup::run`. Tokens and passwords
+never leave Integrations.
+
+| Question | Arguments | Answer |
+| --- | --- | --- |
+| `warmup-senders` | none | `{items: [{id, name, address, provider}]}`: the email connections that work, are shared with Communications and send by a key (SMTP and the sending services) and have a From address |
+| `warmup-send` | `connection`, `kind` (`gmail` or `smtp`), `from`, `to`, `subject`, `text` | `{id}` |
+| `warmup-find` | `connection`, `query` (Gmail search; spam and the bin are searched too) | `{found: null or {id, threadId, labels, subject, messageId, references}}`; `labels` tell where it is (`INBOX`, `SPAM`, `CATEGORY_PROMOTIONS` …) |
+| `warmup-rescue` | `connection`, `id`, `label` | `{label}`: the mail is put in the inbox and marked important and read, taken out of spam and out of the four tabs, and filed under `label` (made when it is not there) |
+| `warmup-read` | `connection`, `id` | `{subject, text}`: the words of the mail (HTML turned into words), at most 20,000 characters |
+| `warmup-reply` | `connection`, `from`, `to`, `subject`, `text`, `threadId`, `inReplyTo`, `references` | `{id}`: sent in the thread of the mail |
+
+**Who may take part.** Gmail needs two things: the owner's **Email warm-up** setting (`warmup`, no or yes) on the connection, and Google's
+permission to change mail (`gmail.modify`, which also covers reading, labelling, moving and sending), asked for as one more scope
+when the owner presses **Authorize** with the setting on. Google keeps what was agreed earlier (`include_granted_scopes`), and the scope it
+gave is kept in `account.scope` (Gmail only; no token). A connection with the setting on and no such permission is `reauthorize`: the
+row shows **Warm-up: authorize again**, Needs attention says so, and the questions are refused with `Press Authorize again: …`. A connection
+that was made before only reads and keeps working as it did. `view` of a connection gives `warmup: {on, granted}` and
+`mailbox.accounts` gives `warmup` as `off`, `ready` or `reauthorize` (null for other providers). `mailbox.connect` and `mailbox.add` take
+`warmup: true` (Gmail only) to ask for the permission at once.
+
+**Guards.** Every question is about one connection of the organization that is shared with Communications (or with every portal), switched
+on and connected; a connection of another organization is `not found`. The mail goes out only as the connection's own address and only to
+an address of one of the organization's own connections that is shared with Communications, so warm-up cannot write to anybody else. A
+subject, an id or a thread must be one clean line of the right length, and Gmail ids only letters, digits, `-` and `_`. A refusal by
+Google for lack of permission (401 or 403) is told as `Press Authorize again: warm-up needs its own permission`; a rate limit is told as it is.
+A renewed token is kept. Every call is written to the provider calls with the purpose (`Warm-up send`, `Warm-up find` …), without a secret.
+
+**Taking it back.** `POST /connections/{id}/warmup/revoke` (managers) and the MCP tool `revoke_warmup_access` (asks for a confirmation) give
+Google's access back, delete the tokens, and switch warm-up and reading off; a connection that was added from Communications is deleted. Google
+cannot take back one permission only, so the owner presses **Authorize** again to read as before. Disconnecting does the same.
+
 ## Delivery reports and incoming messages
 
 `POST /api/inbound/{connection}/{token}` takes both. The address is under More → **Receive messages and reports** (or
@@ -441,6 +476,7 @@ Reading connections and `attention` is open to members; everything else asks for
 | `PUT /ai-models/{id}/price`, `PUT /ai-model-limits`, `PUT /ai-defaults` | An own price or end date; when a model counts as dear and how early its end is told; the model per kind of question |
 | `POST /connections/{id}/rates`, `POST /shipments/{id}/{track,label,cancel,retry,return}` | What a courier asks; where a parcel is, its label, calling it back, another try or the way back after a failed delivery |
 | `POST /connections/{id}/mail` | Read the inbox now; `{told, busy, started}` |
+| `POST /connections/{id}/warmup/revoke` | Take Google's access back (Gmail, managers); `{removed, note}` |
 | `POST /connections/{id}/social`, `…/social/subscribe` | Read a social account now, `{told, busy}`; ask Meta to post its news to the address, `{fields}` |
 | `GET /connections/{id}/number`, `POST /connections/{id}/preflight` | How a WhatsApp number stands; check a message (the body of `/send`) |
 | `GET /whatsapp-cost?category=&to=&count=` | What messages cost by the price list (members) |
@@ -462,7 +498,7 @@ Reading connections and `attention` is open to members; everything else asks for
 `assign_portal_connection`, `get_slack_workspace`, `join_slack_channel`, `set_slack_default_channel`, `check_whatsapp_number`,
 `check_whatsapp_message`, `estimate_whatsapp_cost`, `list_ai_models`, `set_ai_model`, `list_ai_catalogue`, `sync_ai_models`,
 `set_ai_model_price`, `set_ai_default`, `set_ai_cost_limits`, `get_shipping_rates`, `track_shipment`, `get_shipping_label`,
-`cancel_shipment`, `read_mailbox`, `read_social_account`, `subscribe_social_webhooks`, `remove_published_post`, `search_stock_media`, `transcribe_recording`, `speak_text`, `generate_image`,
+`cancel_shipment`, `read_mailbox`, `revoke_warmup_access`, `read_social_account`, `subscribe_social_webhooks`, `remove_published_post`, `search_stock_media`, `transcribe_recording`, `speak_text`, `generate_image`,
 `transcribe_recording_timed` (the file made is kept in the organization's files and linked), `check_tax_number`,
 `upload_file_to_storage`, `get_connection_status`, `list_connection_managers`, `set_connection_managers`, `list_dns_domains`, `list_dns_records`,
 `save_dns_record` (`dry_run`), `delete_dns_record`, `list_slack_channels`, `list_mcp_server_tools`, `call_mcp_server_tool`, `list_database_collections`,

@@ -19,6 +19,8 @@ import { Limits } from './Limits.tsx';
 import { LimitSettings } from './LimitSettings.tsx';
 import { Models } from './Models.tsx';
 import { MonitoringSettings } from './MonitoringSettings.tsx';
+import { Notetaker } from './Notetaker.tsx';
+import { NotetakerSettings } from './NotetakerSettings.tsx';
 import { Prompts } from './Prompts.tsx';
 import { Requests } from './Requests.tsx';
 
@@ -46,4 +48,6 @@ export const custom: CustomSections = {
   models: Models,
   usage: Calls,
   'monitoring-settings': MonitoringSettings,
+  notetaker: Notetaker,
+  'notetaker-settings': NotetakerSettings,
 };

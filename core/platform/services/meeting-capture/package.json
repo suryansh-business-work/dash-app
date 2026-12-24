@@ -1,0 +1,26 @@
+{
+  "name": "dashapp-meeting-capture",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "The meeting capture worker of the AI portal's Meeting Note Taker: joins a Google Meet as a guest in Chromium, records the call's audio in parts, turns each part into text and tells the portal over signed callbacks.",
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json",
+    "start": "node dist/index.js",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run",
+    "test:coverage": "vitest run --coverage"
+  },
+  "dependencies": {
+    "playwright-core": "1.66.1"
+  },
+  "devDependencies": {
+    "@types/node": "^22.19.0",
+    "@vitest/coverage-v8": "^5.1.2",
+    "typescript": "^7.1.2",
+    "vitest": "^5.1.2"
+  }
+}

@@ -23,7 +23,7 @@ describe('the stacking plan', () => {
 
   it('shows the floors and holds a unit for a buyer', async () => {
     const { api } = open(Inventory, 'inventory', { [INV]: inventory(), [`POST ${API}/units/u1/hold`]: {} });
-    fireEvent.click(await screen.findByRole('button', { name: 'A-101 available' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'A-101 2bhk available' }));
     expect(screen.getByText('Ground')).toBeInTheDocument();
     click('Hold');
     const d = await dialog();
@@ -37,7 +37,7 @@ describe('the stacking plan', () => {
 
   it('finds buyers for a unit and takes it off sale with a note', async () => {
     const { api } = open(Inventory, 'inventory?project=p1', { [INV]: inventory(), [`POST ${API}/units/u1/block`]: {} });
-    await press('A-101 available');
+    await press('A-101 2bhk available');
     click('Take off sale');
     type(/^Note/, 'Owner keeps it');
     fireEvent.click((await dialog()).getByRole('button', { name: 'Take off sale' }));
@@ -49,7 +49,7 @@ describe('the stacking plan', () => {
   it('releases a held unit, shows who holds it and opens its booking', async () => {
     const held = unit({ status: 'held', who: 'Asha Rao', holdUntil: '2027-01-01T10:00:00Z', holdNote: 'Wants east', booking: 'bk1' });
     const { api } = open(Inventory, 'inventory', { [INV]: inventory([held], { counts: { held: 1 }, worth: {} }), [`POST ${API}/units/u1/release`]: {} });
-    await press('A-101 held');
+    await press('A-101 2bhk held');
     expect(screen.getByText(/^For Asha Rao until/)).toBeInTheDocument();
     expect(screen.getByText('Wants east')).toBeInTheDocument();
     click('Release');
@@ -62,7 +62,7 @@ describe('the stacking plan', () => {
     const sold = unit({ status: 'sold', configuration: '', facing: '', who: 'Asha' });
     const odd = unit({ id: 'u9', number: 'A-109', status: 'odd' });
     open(Inventory, 'inventory', { [INV]: inventory([sold], { towers: [{ name: '', floors: [{ floor: 1, units: [sold, odd] }] }] }) });
-    await press('A-101 sold');
+    await press('A-101 apartment sold');
     expect(screen.getAllByText('Units')).toHaveLength(2);
     expect(screen.queryByRole('button', { name: 'Hold' })).toBeNull();
     click('Close');

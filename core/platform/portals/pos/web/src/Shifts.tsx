@@ -70,7 +70,7 @@ function Close({ shift, done }: Readonly<{ shift: Shift; done: () => void }>) {
 export function Shifts({ title }: Readonly<{ title: string }>) {
   const { org } = usePortal();
   const desk = useDesk();
-  const list = useApi<RecordPage>(withQuery(moduleApi(org.slug, 'shifts'), listQuery({ filters: {}, pageSize: 30, sort: { field: 'openedAt', dir: 'desc' } })));
+  const list = useApi<RecordPage>(withQuery(moduleApi(org.slug, 'shifts'), listQuery({ filters: {}, pageSize: 25, sort: { field: 'openedAt', dir: 'desc' } })));
   const open = (list.data?.items ?? []).filter((s) => s.values.status === 'open');
   return (
     <Page title={title} description="A shift is opened at the counter with a PIN and the cash in the drawer. Close it with the cash counted.">

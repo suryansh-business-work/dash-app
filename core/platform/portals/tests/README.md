@@ -91,7 +91,9 @@ runs are for owners and admins; finishing, reopening and deleting a manual run a
 | `POST runs/:id/bugs`, `case-results/:id/bug` | Raises a bug for a failure, or answers the open one it has. |
 | `GET/POST ci/tokens`, `DELETE ci/tokens/:id` | Tokens: list, make (the secret is in this answer only), revoke. |
 | `GET/PUT tests-settings` | Weights, levels, the coverage a release needs, bugs by themselves, after how many times an error is a bug, whether the scanner's gate counts, how many cards a board column holds, days to keep runs. |
-| `GET cases/:id/page`, `POST cases/:id/comments`, `DELETE cases/:id/comments/:comment` | A case with its history, bugs, automated test and comments. |
+| `GET cases/:id/page`, `POST cases/:id/comments`, `DELETE cases/:id/comments/:comment` | A case with its history, bugs, automated test and comments. Its files (`attachments`, at most 10, the engine's own limit) show in the page as a gallery: pictures as they are, other files by name. |
+| `POST cases/:id/delete` (`{reason, version?}`), `GET case-deletions` | Deletes a case with a reason (3 to 500 characters) and removes its files at once, except a file another case or bug also holds. The reason and the names of the files that went and stayed are kept in `case_deletions`; each removed file is told to Uploads as `tests.files.deleted` with the person and the `reason`. A case deleted any other way (the generic API, MCP or a bulk delete) loses its files too, when the portal hears `tests.cases.deleted`, with a plain reason. |
+| `GET bugs/:id/page` | One bug as its own page (`?bug=<id>` of the Bugs section, so it survives a reload and a bookmark): times seen in each environment (kept from the errors Logs tells of, `app_error_envs`), people affected, the device (platform) it was seen on last, the error and its stack, and the changes of its status from the change log. |
 | `POST manual-runs`, `GET/PUT/DELETE manual-runs/:id`, `POST manual-runs/:id/{assign,finish,reopen}` | A manual run from a project, a plan, chosen cases or the failed cases of an earlier run; its detail has the report. |
 | `PUT case-results/:id` | Marks and notes per step, the result, a note and evidence. A failed or blocked case needs a note. |
 
@@ -157,7 +159,7 @@ need a person's yes.
 | `tests_overview`, `tests_error_screens`, `tests_scenarios`, `tests_figures`, `tests_api_speed`, `tests_code_quality`, `tests_case_changes` | What the pages of the same names show. |
 | `tests_release_confidence`, `tests_get_run`, `tests_list_run_tests`, `tests_compare_runs`, `tests_flaky`, `tests_history`, `tests_trend` | Reading results. |
 | `tests_raise_bug`, `tests_delete_run`* | Acting on an automated run. |
-| `tests_get_case`, `tests_comment_case`, `tests_start_manual_run`, `tests_get_manual_run`, `tests_assign_cases`, `tests_record_result`, `tests_finish_manual_run`, `tests_reopen_manual_run`, `tests_delete_manual_run`* | Manual testing. |
+| `tests_get_case`, `tests_get_bug`, `tests_delete_case`* (with a reason), `tests_case_deletions`, `tests_comment_case`, `tests_start_manual_run`, `tests_get_manual_run`, `tests_assign_cases`, `tests_record_result`, `tests_finish_manual_run`, `tests_reopen_manual_run`, `tests_delete_manual_run`* | Manual testing. |
 | `tests_list_ci_tokens`, `tests_create_ci_token`, `tests_revoke_ci_token`*, `tests_get_settings`, `tests_save_settings` | Setup. |
 | `tests_e2e_runs`, `tests_e2e_start`*, `tests_e2e_get_settings`, `tests_e2e_save_settings`, `tests_safety_mode`, `tests_safety_mode_end`, `tests_slack_channels` | End to end runs and the safety mode (platform team). |
 | `tests_stress_runs`, `tests_stress_start`*, `tests_stress_live`, `tests_stress_stop`, `tests_stress_get_settings`, `tests_stress_save_settings` | Stress tests (platform team). |

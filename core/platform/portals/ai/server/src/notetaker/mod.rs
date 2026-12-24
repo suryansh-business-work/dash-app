@@ -1,0 +1,71 @@
+//! The Note Taker: a bot that joins a Google Meet meeting as a guest, hears it, and leaves the organization with a
+//! transcript and written notes (summary, decisions, action items and more). A meeting is a record of `meetings`; its
+//! notes, transcript lines, recorded parts and activity trail live in collections of their own that no generic screen
+//! or event shows. The capture itself is done by a separate service behind [`worker::CaptureWorker`]; without it a
+//! person can still paste or upload a transcript and get the same notes.
+//!
+//! Who sees what: people see the meetings they own, owners and admins see every meeting, and the organization may name
+//! more people who may read every meeting (`access`). Only the owner and the managers change a meeting.
+
+mod access;
+mod actions;
+mod callback;
+mod engine;
+mod export;
+mod mcp;
+mod notes;
+mod retention;
+mod routes;
+pub mod settings;
+mod store;
+pub mod transcript;
+mod view;
+pub mod worker;
+
+use portal_engine::ai::PromptDef;
+use portal_engine::http::AppState;
+use portal_engine::mcp::McpTool;
+use portal_engine::schedule::Schedule;
+use std::time::Duration;
+
+pub use store::ensure_indexes;
+
+#[cfg(test)]
+pub use {engine::tick, retention::sweep};
+
+pub fn router() -> axum::Router<AppState> {
+    routes::router()
+}
+
+/// Routes the capture worker calls: no session, signed instead.
+pub fn public_router() -> axum::Router<AppState> {
+    callback::router()
+}
+
+pub fn tools() -> Vec<McpTool> {
+    mcp::tools()
+}
+
+pub fn ai_prompts() -> Vec<PromptDef> {
+    notes::ai_prompts()
+}
+
+pub fn schedules() -> Vec<Schedule> {
+    vec![
+        Schedule::every("ai.notetaker", Duration::from_secs(20), engine::tick)
+            .lease(Duration::from_secs(600)),
+        Schedule::every(
+            "ai.notetaker-retention",
+            Duration::from_secs(3600),
+            retention::sweep,
+        ),
+    ]
+}
+
+/// The feature keys of the notes prompts start with this: what they send is never kept in the call log.
+pub const PRIVATE_PREFIX: &str = "notetaker.";
+
+/// Whether an AI call belongs to the Note Taker (its texts are meeting words and are never kept in the call log).
+pub fn is_private(feature: &str) -> bool {
+    feature.starts_with(PRIVATE_PREFIX)
+}

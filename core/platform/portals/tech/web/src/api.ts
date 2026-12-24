@@ -540,6 +540,15 @@ export type OwnErrors = {
 };
 export const ownErrorsPath = (org: string, span: number) => at(org, `/runtime/own?days=${span}`);
 
+export type JobStatus = 'ok' | 'running' | 'waiting' | 'failing' | 'overdue' | 'stalled';
+export type ScheduledJob = {
+  id: string; portal: string; job: string; own: boolean; status: JobStatus;
+  runs: number | null; failures: number; consecutive: number | null; lastOk: string | null; lastFailure: string | null;
+  lastError: string | null; lastSeconds: number | null; next: string | null;
+};
+export type ScheduledJobs = { days: number; problems: number; jobs: ScheduledJob[] };
+export const scheduledJobsPath = (org: string, span: number) => at(org, `/runtime/jobs?days=${span}`);
+
 // ---- Apps in stores ----
 
 export type StoreApp = { id: string; name: string; platform: string; identifier: string; storeUrl: string | null; minimumVersion: string | null; notice: string };

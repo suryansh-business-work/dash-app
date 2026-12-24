@@ -450,7 +450,7 @@ pub async fn test(ctx: &Ctx, conn: &mut Conn) -> Result<String, String> {
     }
 }
 
-fn mailbox(conn: &Conn, address: &str) -> Result<Mailbox, String> {
+pub(crate) fn mailbox(conn: &Conn, address: &str) -> Result<Mailbox, String> {
     let name = conn.cfg("from_name");
     if address.contains('<') || name.is_empty() {
         return address

@@ -34,7 +34,7 @@ export const send = <T,>(method: 'POST' | 'PUT', path: string, body: unknown = {
 /** Records of a module as choices, named by `label`. */
 export function useOptions(module: string, label = 'name', filters: Query = {}): FormOption[] {
   const { org } = usePortal();
-  const { data } = useApi<RecordPage>(withQuery(moduleApi(org.slug, module), listQuery({ filters, pageSize: 200 })));
+  const { data } = useApi<RecordPage>(withQuery(moduleApi(org.slug, module), listQuery({ filters, pageSize: 100 })));
   return (data?.items ?? []).map((r) => ({ value: r.id, label: String(r.values[label]) }));
 }
 

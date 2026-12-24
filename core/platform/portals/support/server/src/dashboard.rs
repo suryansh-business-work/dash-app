@@ -10,7 +10,7 @@ use axum::http::HeaderMap;
 use axum::routing::get;
 use axum::{Json, Router};
 use mongodb::bson::{Bson, DateTime, Document, doc};
-use portal_engine::calendar::add_days;
+use portal_engine::calendar::{add_days, month_length, parse_month, shift_month};
 use portal_engine::error::{ApiError, ApiResult};
 use portal_engine::http::AppState;
 use portal_engine::records::Records;
@@ -294,6 +294,7 @@ async fn quality(records: &Records, org: &str, start: i64, end: i64) -> ApiResul
         "solving": minutes_to("resolvedAt"),
         "rated": when(doc! { "$gte": ["$values.rating", 1] }),
         "happy": when(doc! { "$gte": ["$values.rating", 4] }),
+        "stars": { "$avg": { "$cond": [{ "$gte": ["$values.rating", 1] }, "$values.rating", Bson::Null] } },
     } };
     let found = rows(records, "tickets", vec![mine.clone(), sums]).await?;
     let all = found.into_iter().next().unwrap_or_default();
@@ -320,13 +321,15 @@ async fn quality(records: &Records, org: &str, start: i64, end: i64) -> ApiResul
         "solvingMinutes": average(&all, "solving"),
         "rated": of("rated"),
         "satisfied": percent(of("happy"), of("rated")),
+        "ratingAverage": average(&all, "stars"),
         "parts": parts,
     }))
 }
 
-/// How many tickets came to `stamp` (a BSON date expression) on each day.
+/// How many records of `module` came to `stamp` (a BSON date expression) on each day.
 async fn per_day(
     records: &Records,
+    module: &str,
     filter: Document,
     stamp: Bson,
     offset: i64,
@@ -334,7 +337,7 @@ async fn per_day(
     let day = doc! { "$dateToString": { "format": "%Y-%m-%d", "date": { "$add": [stamp, offset * 60_000] } } };
     let found = rows(
         records,
-        "tickets",
+        module,
         vec![
             doc! { "$match": filter },
             doc! { "$group": { "_id": day, "n": { "$sum": 1 } } },
@@ -345,6 +348,85 @@ async fn per_day(
         .iter()
         .filter_map(|r| Some((r.get_str("_id").ok()?.to_owned(), whole(r, "n"))))
         .collect())
+}
+
+/// The average minutes to a first reply and to a resolution of the tickets opened on each day.
+async fn times_per_day(
+    records: &Records,
+    filter: Document,
+    offset: i64,
+) -> ApiResult<HashMap<String, [Option<f64>; 2]>> {
+    let day = doc! { "$dateToString": { "format": "%Y-%m-%d", "date": { "$add": ["$createdAt", offset * 60_000] } } };
+    let found = rows(
+        records,
+        "tickets",
+        vec![
+            doc! { "$match": filter },
+            doc! { "$group": {
+                "_id": day,
+                "first": minutes_to("firstResponseAt"),
+                "solving": minutes_to("resolvedAt"),
+            } },
+        ],
+    )
+    .await?;
+    Ok(found
+        .iter()
+        .filter_map(|r| {
+            Some((
+                r.get_str("_id").ok()?.to_owned(),
+                [average(r, "first"), average(r, "solving")],
+            ))
+        })
+        .collect())
+}
+
+/// What a number reads in a bson value: whole stars as "5", anything else as it is.
+fn star(value: Option<&Bson>) -> String {
+    match value {
+        Some(Bson::Int32(n)) => n.to_string(),
+        Some(Bson::Int64(n)) => n.to_string(),
+        #[allow(clippy::cast_possible_truncation)]
+        Some(Bson::Double(n)) => (n.round() as i64).to_string(),
+        Some(Bson::String(s)) => s.clone(),
+        _ => String::new(),
+    }
+}
+
+/// Counts of one value of `field` over the `module` records `found` by `mine`, the largest first (`stars`: 5 down to 1).
+async fn counted(
+    records: &Records,
+    module: &str,
+    mine: Document,
+    field: &str,
+    stars: bool,
+) -> ApiResult<Value> {
+    let order = if stars {
+        doc! { "_id": -1 }
+    } else {
+        doc! { "n": -1, "_id": 1 }
+    };
+    let pipeline = vec![
+        mine,
+        doc! { "$group": { "_id": format!("$values.{field}"), "n": { "$sum": 1 } } },
+        doc! { "$sort": order },
+    ];
+    let list: Vec<Value> = rows(records, module, pipeline)
+        .await?
+        .iter()
+        .map(|r| json!({ "key": star(r.get("_id")), "count": whole(r, "n") }))
+        .collect();
+    Ok(Value::Array(list))
+}
+
+/// `date` a year earlier: the same day, or the last day of a shorter month.
+pub fn year_before(date: &str) -> String {
+    let Some((_, _)) = date.get(..7).and_then(parse_month) else {
+        return date.to_owned();
+    };
+    let month = shift_month(&date[..7], -12);
+    let day: u32 = date[8..].parse().unwrap_or(1);
+    format!("{month}-{:02}", day.min(month_length(&month)))
 }
 
 /// Who resolved the most in the period, with the ratings of those tickets.
@@ -374,8 +456,24 @@ async fn agents(records: &Records, resolved: Document) -> ApiResult<Vec<Value>> 
         .collect())
 }
 
-/// The whole dashboard for `from` to `to`; without them the last 30 days.
-pub async fn report(records: &Records, org: &str, from: &str, to: &str) -> ApiResult<Value> {
+/// The whole dashboard for `from` to `to`; without them the last 30 days. `compare` is what the period is put next to:
+/// the same number of days just before it (empty or `before`), or the same dates a year earlier (`year`).
+pub async fn report(
+    records: &Records,
+    org: &str,
+    from: &str,
+    to: &str,
+    compare: &str,
+) -> ApiResult<Value> {
+    let by_year = match compare {
+        "" | "before" => false,
+        "year" => true,
+        _ => {
+            return Err(ApiError::bad_request(
+                "Compare with the days before or a year ago.",
+            ));
+        }
+    };
     let offset = settings(records, org).await?.utc_offset_minutes;
     let today = rules::day_at(now_ms(), offset);
     let to = if to.is_empty() { &today } else { to };
@@ -383,7 +481,11 @@ pub async fn report(records: &Records, org: &str, from: &str, to: &str) -> ApiRe
     let from = if from.is_empty() { &last_month } else { from };
     let days = rules::window(from, to).map_err(ApiError::bad_request)?;
     let length = i64::try_from(days.len()).unwrap_or(1);
-    let (before_from, before_to) = (add_days(from, -length), add_days(from, -1));
+    let (before_from, before_to) = if by_year {
+        (year_before(from), year_before(to))
+    } else {
+        (add_days(from, -length), add_days(from, -1))
+    };
 
     let mut now = Vec::new();
     for t in &NOW {
@@ -413,19 +515,65 @@ pub async fn report(records: &Records, org: &str, from: &str, to: &str) -> ApiRe
         "values.resolvedAt",
         doc! { "$gte": rules::iso(start), "$lt": rules::iso(end) },
     );
-    let opened = per_day(records, made, "$createdAt".into(), offset).await?;
-    let resolved = per_day(records, solved.clone(), moment("resolvedAt").into(), offset).await?;
+    let opened = per_day(
+        records,
+        "tickets",
+        made.clone(),
+        "$createdAt".into(),
+        offset,
+    )
+    .await?;
+    let resolved = per_day(
+        records,
+        "tickets",
+        solved.clone(),
+        moment("resolvedAt").into(),
+        offset,
+    )
+    .await?;
+    let times = times_per_day(records, made.clone(), offset).await?;
+    let mut desk = Vec::new();
+    for module in ["chats", "callbacks", "sos-alerts"] {
+        desk.push(per_day(records, module, made.clone(), "$createdAt".into(), offset).await?);
+    }
     let on = |all: &HashMap<String, u64>, day: &String| all.get(day).copied().unwrap_or(0);
     let daily: Vec<Value> = days
         .iter()
-        .map(|d| json!({ "date": d, "opened": on(&opened, d), "resolved": on(&resolved, d) }))
+        .map(|d| {
+            let [first, solving] = times.get(d).copied().unwrap_or([None, None]);
+            json!({
+                "date": d, "opened": on(&opened, d), "resolved": on(&resolved, d),
+                "chats": on(&desk[0], d), "callbacks": on(&desk[1], d), "alerts": on(&desk[2], d),
+                "firstReplyMinutes": first, "solvingMinutes": solving,
+            })
+        })
         .collect();
     let (b_start, b_end) = bounds(&before_from, &before_to, offset);
     let mut before = quality(records, org, b_start, b_end).await?;
     before.as_object_mut().map(|b| b.remove("parts"));
+    let mut now_quality = quality(records, org, start, end).await?;
+    let in_period = doc! { "$match": {
+        "orgId": org, "deletedAt": Bson::Null,
+        "createdAt": { "$gte": DateTime::from_millis(start), "$lt": DateTime::from_millis(end) },
+    } };
+    let mut rated = in_period.clone();
+    if let Ok(m) = rated.get_document_mut("$match") {
+        m.insert("values.rating", doc! { "$gte": 1 });
+    }
+    if let Some(parts) = now_quality["parts"].as_object_mut() {
+        parts.insert(
+            "rating".into(),
+            counted(records, "tickets", rated, "rating", true).await?,
+        );
+        parts.insert(
+            "problem".into(),
+            counted(records, "problems", in_period, "category", false).await?,
+        );
+    }
     Ok(json!({
         "from": from, "to": to, "days": length, "now": now, "period": period, "daily": daily,
-        "quality": quality(records, org, start, end).await?,
+        "compare": if by_year { "year" } else { "before" }, "beforeFrom": before_from, "beforeTo": before_to,
+        "quality": now_quality,
         "before": before,
         "agents": agents(records, solved).await?,
     }))
@@ -440,7 +588,7 @@ async fn route(
     person(&state, &headers, &org).await?;
     let day = |key| q.get(key).map_or("", |d| d.trim());
     Ok(Json(
-        report(&state.records, &org, day("from"), day("to")).await?,
+        report(&state.records, &org, day("from"), day("to"), day("compare")).await?,
     ))
 }
 

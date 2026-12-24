@@ -12,6 +12,12 @@ import { Empty, Loading, Problem } from '@dashapp/platform-ui';
 
 export { Empty, Loading, Problem };
 
+/** On to the provider's page. Only an https address: it comes from another service. */
+export function go(url: string) {
+  if (!/^https:\/\//i.test(url)) throw new Error('The address of the sign-in page is not safe.');
+  window.location.assign(url);
+}
+
 /** A choice of windows in days ("1 day", "7 days", "30 days"). */
 export function DaysPicker({ value, options, onChange, label = 'Range' }: Readonly<{ value: number; options: number[]; onChange: (days: number) => void; label?: string }>) {
   return (

@@ -36,7 +36,7 @@ const { tests, images } = plan;
 
 const out = {
   base: base ?? '',
-  api: tests.api, website: tests.website, sso: tests.sso, client_app: tests.client_app, laundry_app: tests.laundry_app, tracker_app: tests.tracker_app,
+  api: tests.api, website: tests.website, sso: tests.sso, client_app: tests.client_app, laundry_app: tests.laundry_app, tracker_app: tests.tracker_app, meeting_capture: tests.meeting_capture,
   infra: tests.infra,
   has_rust: tests.rust.length > 0,
   rust: tests.rust.map((u) => (u === 'engine' ? 'portal-engine' : u.startsWith('worker-') ? u : `portal-${u}`)).join(' '),

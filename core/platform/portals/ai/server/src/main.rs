@@ -16,6 +16,7 @@ mod library;
 mod limits;
 mod mcp;
 mod monitor;
+mod notetaker;
 mod prices;
 mod prompts;
 mod reports;
@@ -56,7 +57,8 @@ impl Extension for Ai {
             versions::ensure_indexes(records).await.map_err(fail)?;
             assistant::ensure_indexes(records).await.map_err(fail)?;
             inbound::ensure_indexes(records).await.map_err(fail)?;
-            runs::ensure_indexes(records).await.map_err(fail)
+            runs::ensure_indexes(records).await.map_err(fail)?;
+            notetaker::ensure_indexes(records).await.map_err(fail)
         })
     }
 
@@ -87,20 +89,30 @@ impl Extension for Ai {
     }
 
     fn routes(self: Arc<Self>) -> axum::Router<AppState> {
-        routes::router().merge(assistant::routes::router())
+        routes::router()
+            .merge(assistant::routes::router())
+            .merge(notetaker::router())
+    }
+
+    fn public_routes(self: Arc<Self>) -> axum::Router<AppState> {
+        notetaker::public_router()
     }
 
     fn mcp_tools(self: Arc<Self>) -> Vec<McpTool> {
-        mcp::tools()
+        let mut all = mcp::tools();
+        all.extend(notetaker::tools());
+        all
     }
 
     fn schedules(self: Arc<Self>) -> Vec<Schedule> {
         let day = Duration::from_secs(24 * 3600);
-        vec![
+        let mut all = vec![
             Schedule::every("ai.tidy-calls", day, calls::tidy),
             Schedule::every("ai.flow-runs", Duration::from_secs(60), runs::resume),
             Schedule::every("ai.upload-checks", Duration::from_secs(60), scan::waiting),
-        ]
+        ];
+        all.extend(notetaker::schedules());
+        all
     }
 
     fn ai_prompts(&self) -> Vec<PromptDef> {
@@ -109,6 +121,7 @@ impl Extension for Ai {
         all.extend(assistant::help::ai_prompts());
         all.extend(runs::ai_prompts());
         all.extend(scan::ai_prompts());
+        all.extend(notetaker::ai_prompts());
         all
     }
 

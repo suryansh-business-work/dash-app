@@ -8,6 +8,7 @@ use crate::preview::{self, Document};
 use crate::public::{Chrome, compose, open_org, site_by_key};
 use crate::rules::{self, Part, text};
 use crate::store;
+use crate::{banners, consent};
 use axum::Json;
 use axum::extract::{Path, Query, State};
 use axum::http::{HeaderName, HeaderValue, StatusCode, header};
@@ -217,7 +218,7 @@ pub async fn at(records: &Records, org: &str, key: &str, a: &Address) -> ApiResu
         });
     }
     let found = found.ok_or_else(|| ApiError::not_found("No such page."))?;
-    let (body, head, chrome) = match found.page {
+    let (mut body, head, chrome) = match found.page {
         Some(p) => {
             let d = store::load_or_new(&records.db, org, "pages", &p.id).await?;
             (d.published.part(), d.head_html, Chrome::of_page(&p.values))
@@ -231,7 +232,10 @@ pub async fn at(records: &Records, org: &str, key: &str, a: &Address) -> ApiResu
             Chrome::ALL,
         ),
     };
-    let (part, s) = compose(
+    // The banners of this address, and the box that asks what visitors allow.
+    let placed = banners::placed(records, org, &site, &path).await?;
+    body.html = placed.around(&body.html);
+    let (mut part, s) = compose(
         records,
         org,
         Some(&site),
@@ -240,6 +244,12 @@ pub async fn at(records: &Records, org: &str, key: &str, a: &Address) -> ApiResu
         found.shown.as_ref(),
     )
     .await?;
+    if !placed.is_empty() {
+        part.html = format!("{}{}", placed.strips, part.html);
+        part.css = format!("{}\n{}", banners::CSS, part.css);
+        part.js = format!("{}\n{}", banners::JS, part.js);
+    }
+    consent::add(&mut part, org, &site);
     let (title, seo) = seo(records, org, &site, &found).await?;
     Ok(Served {
         status: found.status,

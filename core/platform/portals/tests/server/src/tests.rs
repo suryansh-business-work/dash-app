@@ -1699,7 +1699,7 @@ async fn an_ai_client_does_what_the_pages_do() {
         .map(|t| t["name"].as_str().unwrap().to_owned())
         .filter(|n| n.starts_with("tests_"))
         .collect();
-    assert_eq!(names.len(), 43, "{names:?}");
+    assert_eq!(names.len(), 46, "{names:?}");
     macro_rules! tool {
         ($name:literal, $args:tt) => {{
             let mut args = json!($args);
@@ -1816,7 +1816,7 @@ async fn an_ai_client_does_what_the_pages_do() {
 fn the_extension_names_its_parts() {
     let t = Arc::new(Tests);
     assert_eq!(t.clone().schedules().len(), 2);
-    assert_eq!(t.clone().mcp_tools().len(), 43);
+    assert_eq!(t.clone().mcp_tools().len(), 46);
     let heard = t.bindings();
     assert!(heard.contains(&"logs.error-reports.created".to_owned()));
     assert!(heard.contains(&"tests.cases.*".to_owned()));

@@ -23,7 +23,7 @@ import {
   type Theme,
 } from '@mui/material';
 import { useEffect, useMemo, useState } from 'react';
-import { askStatus, attentionPath, authorize, connectionsPath, deleteConnection, makeDefault, readBalance, readMail, readSocial, setActive, syncTemplates, testConnection } from './api.ts';
+import { askStatus, attentionPath, authorize, connectionsPath, deleteConnection, makeDefault, readBalance, readMail, readSocial, revokeWarmup, setActive, syncTemplates, testConnection } from './api.ts';
 import { CostDialog, ModelsDialog, NumberDialog, SlackDialog } from './AccountDialogs.tsx';
 import { Attention } from './Attention.tsx';
 import { ConnectDialog } from './ConnectDialog.tsx';
@@ -61,7 +61,7 @@ const LISTS = {
 type Dialogs =
   | { kind: 'connect'; provider: Provider; connection?: Connection }
   | { kind: 'send' | 'upload'; provider: Provider; connection: Connection }
-  | { kind: 'delete' | keyof typeof LISTS; connection: Connection }
+  | { kind: 'delete' | 'revoke' | keyof typeof LISTS; connection: Connection }
   | { kind: 'export'; only?: Connection }
   | { kind: 'import' | 'request' }
   | null;
@@ -233,6 +233,8 @@ export function Connections({ title }: Readonly<{ title: string }>) {
         return setDialog({ kind: 'connect', provider, connection: c });
       case 'remove':
         return setDialog({ kind: 'delete', connection: c });
+      case 'revoke':
+        return setDialog({ kind: 'revoke', connection: c });
       case 'balance':
         return void run(c.id, async () => {
           const { balance, low } = await readBalance(org.slug, c.id);
@@ -478,6 +480,33 @@ export function Connections({ title }: Readonly<{ title: string }>) {
               }}
             >
               Remove
+            </Button>
+          </DialogActions>
+        </Dialog>
+      )}
+      {dialog?.kind === 'revoke' && (
+        <Dialog open onClose={() => setDialog(null)} maxWidth="xs" fullWidth>
+          <DialogTitle>Revoke Google access for {dialog.connection.name}?</DialogTitle>
+          <DialogContent>
+            <Typography variant="body2" color="text.secondary">
+              Google ends the permission of the app for this account and its keys are deleted here. Email warm-up, and anything else that reads or sends through the mailbox, stops until you authorize it again. A mailbox that was added from Communications is removed.
+            </Typography>
+          </DialogContent>
+          <DialogActions>
+            <Button onClick={() => setDialog(null)}>Cancel</Button>
+            <Button
+              color="error"
+              variant="contained"
+              onClick={() => {
+                const c = dialog.connection;
+                setDialog(null);
+                void run(c.id, async () => {
+                  const { removed, note } = await revokeWarmup(org.slug, c.id);
+                  return { ok: !note, text: `${c.name}: access revoked${removed ? ' and the mailbox removed' : ''}.${note ? ` ${note}` : ''}` };
+                });
+              }}
+            >
+              Revoke
             </Button>
           </DialogActions>
         </Dialog>

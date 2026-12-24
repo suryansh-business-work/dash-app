@@ -1,0 +1,132 @@
+/** The Note Taker's own API (`/api/o/:org/notetaker/...`) and the shapes it answers with. */
+import { request } from '@dashapp/platform-ui';
+
+export type ActionItem = { text: string; owner: string; due: string; done: boolean };
+
+export type Notes = {
+  summary: string;
+  decisions: string[];
+  actionItems: ActionItem[];
+  blockers: string[];
+  requirements: string[];
+  objections: string[];
+  commitments: string[];
+  followUps: string[];
+  completedWork: string[];
+  outputs: string[];
+};
+
+/** The lists of the notes, in the order they are shown, with the words people read. */
+export const NOTE_LISTS = [
+  ['decisions', 'Decisions'], ['requirements', 'Requirements'], ['objections', 'Objections'], ['commitments', 'Commitments'],
+  ['completedWork', 'Completed work'], ['outputs', 'Outputs'], ['blockers', 'Blockers'], ['followUps', 'Follow-ups'],
+] as const satisfies ReadonlyArray<readonly [Exclude<keyof Notes, 'summary' | 'actionItems'>, string]>;
+
+export type Linked = { portal: string; module: string; id: string; label: string };
+
+export type Meeting = {
+  id: string;
+  version: number;
+  title: string;
+  status: string;
+  scheduledAt: string | null;
+  language: string;
+  use: string;
+  owner: string;
+  linked: Linked | null;
+  hasLink: boolean;
+  notesStatus: string;
+  transcriptFrom: string;
+  durationSeconds: number;
+  startedAt: string | null;
+  endedAt: string | null;
+  failureCode: string | null;
+  failureReason: string | null;
+  canChange: boolean;
+  createdAt: string;
+  updatedAt: string;
+};
+
+export type MeetingDetail = Meeting & {
+  meetUrl: string | null;
+  consent: { given: boolean; by: string | null; at: string | null };
+  joinAttempts: number;
+  stopRequested: boolean;
+  segmentsTotal: number;
+  segmentsDone: number;
+  transcriptLines: number;
+  transcriptPurgedAt: string | null;
+  transcriptDays: number;
+  notesError: string | null;
+  reviewedBy: string | null;
+  reviewedAt: string | null;
+  admittedAt: string | null;
+  actions: string[];
+  notes: Notes | null;
+  active: boolean;
+};
+
+export type Counts = { upcoming: number; live: number; completed: number; failed: number };
+export type MeetingPage = { items: Meeting[]; total: number; page: number; pageSize: number; counts: Counts };
+
+export type Line = { seg: number; n: number; startMs: number | null; endMs: number | null; speaker: string; text: string };
+export type TranscriptPage = { items: Line[]; total: number; page: number; pageSize: number; purgedAt: string | null; from: string };
+export type Step = { at: string; action: string; by: string; note: string };
+export type ExportedFile = { fileName: string; mime: string; content: string };
+
+export type NotetakerSettings = {
+  enabled: boolean;
+  botName: string;
+  defaultLanguage: string;
+  consentMessage: string;
+  consentWords: string;
+  maxMinutes: number;
+  segmentSeconds: number;
+  aloneMinutes: number;
+  maxQueue: number;
+  audioRetentionHours: number;
+  transcriptRetentionDays: number;
+  viewerEmails: string[];
+  workerConfigured: boolean;
+};
+
+export type Choice = { value: string; label: string };
+export type NotetakerOptions = { uses: Choice[]; languages: Choice[]; defaultLanguage: string; enabled: boolean; botName: string; workerConfigured: boolean };
+
+export type Booking = {
+  title: string;
+  meetUrl?: string;
+  scheduledAt?: string;
+  language?: string;
+  use?: string;
+  consent?: boolean;
+  linked?: Linked;
+  transcript?: { text: string; name?: string };
+};
+
+const api = (org: string) => `/api/o/${encodeURIComponent(org)}/notetaker`;
+const meetingPart = (org: string, id: string, part = '') => `${api(org)}/meetings/${encodeURIComponent(id)}${part}`;
+
+export const optionsPath = (org: string) => `${api(org)}/options`;
+export const settingsPath = (org: string) => `${api(org)}/settings`;
+export const meetingPath = (org: string, id: string) => meetingPart(org, id);
+export const activityPath = (org: string, id: string) => meetingPart(org, id, '/activity');
+
+const asked = (values: Record<string, string | number>) =>
+  Object.entries(values).filter(([, v]) => v !== '').map(([k, v]) => `${k}=${encodeURIComponent(v)}`).join('&');
+
+export const readMeetings = (org: string, values: Record<string, string | number>, signal?: AbortSignal) =>
+  request<MeetingPage>(`${api(org)}/meetings?${asked(values)}`, { signal });
+/** A page (0-based) of the words of a meeting, only the lines with `q` when it is given. */
+export const transcriptPath = (org: string, id: string, values: Record<string, string | number>) => `${meetingPart(org, id, '/transcript')}?${asked(values)}`;
+
+export const bookMeeting = (org: string, body: Booking) => request<MeetingDetail>(`${api(org)}/meetings`, { method: 'POST', body });
+/** join, stop, cancel, retry, regenerate or review. */
+export const meetingAction = (org: string, id: string, action: string) => request<MeetingDetail>(meetingPart(org, id, `/${action}`), { method: 'POST', body: {} });
+export const removeMeeting = (org: string, id: string) => request<{ ok: boolean }>(meetingPart(org, id), { method: 'DELETE' });
+export const saveNotes = (org: string, id: string, notes: Notes) => request<MeetingDetail>(meetingPart(org, id, '/notes'), { method: 'PUT', body: notes });
+export const addWords = (org: string, id: string, body: { text: string; name?: string }) => request<MeetingDetail>(meetingPart(org, id, '/transcript'), { method: 'POST', body });
+export const removeWords = (org: string, id: string) => request<MeetingDetail>(meetingPart(org, id, '/transcript'), { method: 'DELETE' });
+export const exportMeeting = (org: string, id: string, format: 'markdown' | 'text', transcript: boolean) =>
+  request<ExportedFile>(`${meetingPart(org, id, '/export')}?format=${format}&transcript=${transcript ? 1 : 0}`);
+export const saveNotetakerSettings = (org: string, body: Record<string, unknown>) => request<NotetakerSettings>(settingsPath(org), { method: 'PUT', body });

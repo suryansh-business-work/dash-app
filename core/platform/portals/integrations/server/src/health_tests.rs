@@ -423,7 +423,7 @@ async fn only_managers_of_the_organization_see_the_logs() {
     h.drop().await;
 }
 
-const TOOLS: [&str; 42] = [
+const TOOLS: [&str; 43] = [
     "list_providers",
     "list_connections",
     "list_connections_needing_attention",
@@ -459,6 +459,7 @@ const TOOLS: [&str; 42] = [
     "get_shipping_label",
     "cancel_shipment",
     "read_mailbox",
+    "revoke_warmup_access",
     "remove_published_post",
     "search_stock_media",
     "transcribe_recording",

@@ -100,7 +100,7 @@ impl World {
 pub struct Site {
     pub id: String,
     pub home: String,
-    about: String,
+    pub about: String,
     offer: String,
 }
 

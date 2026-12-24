@@ -157,6 +157,15 @@ async fn owners_connect_read_and_disconnect() {
         .await;
     assert_eq!(s, StatusCode::UNPROCESSABLE_ENTITY);
     assert!(v["fields"]["name"].is_string());
+    // The warm-up permission is asked for only from the warm-up screens.
+    let (s, _) = w
+        .boss(
+            Method::POST,
+            "/mailboxes",
+            Some(json!({ "like": "c1", "name": "Sales", "warmup": true })),
+        )
+        .await;
+    assert!(s.is_client_error());
     let ((s, v), asked) = tokio::join!(
         w.boss(Method::POST, "/mailboxes", Some(new)),
         reply(&w, ORG, Ok(going.clone()))

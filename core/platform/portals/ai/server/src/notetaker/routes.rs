@@ -1,0 +1,130 @@
+//! The Note Taker API (under /api, behind the engine's write guard). Every member may book and read their own
+//! meetings; what each person sees and may change is decided in [`super::access`], and the settings are for owners and
+//! admins.
+
+use super::actions::{ScheduleInput, TranscriptInput};
+use super::notes::Notes;
+use crate::desk::{Desk, Member, pick};
+use axum::extract::Query as Params;
+use axum::http::StatusCode;
+use axum::routing::{MethodRouter, delete, get, post};
+use axum::{Json, Router};
+use portal_engine::error::ApiResult;
+use portal_engine::http::AppState;
+use serde_json::{Map, Value};
+use std::collections::HashMap;
+
+type Query = Params<HashMap<String, String>>;
+type Answer = ApiResult<Json<Value>>;
+
+pub fn router() -> Router<AppState> {
+    let routes: [(&str, MethodRouter<AppState>); 14] = [
+        ("meetings", get(list).post(schedule)),
+        ("meetings/{id}", get(detail).merge(delete(remove))),
+        ("meetings/{id}/join", post(join)),
+        ("meetings/{id}/stop", post(stop)),
+        ("meetings/{id}/cancel", post(cancel)),
+        ("meetings/{id}/retry", post(retry)),
+        ("meetings/{id}/regenerate", post(regenerate)),
+        ("meetings/{id}/review", post(review)),
+        ("meetings/{id}/notes", get(notes).put(put_notes)),
+        (
+            "meetings/{id}/transcript",
+            get(transcript)
+                .post(add_transcript)
+                .merge(delete(remove_transcript)),
+        ),
+        ("meetings/{id}/activity", get(activity)),
+        ("meetings/{id}/export", get(export)),
+        ("settings", get(settings).put(save_settings)),
+        ("options", get(options)),
+    ];
+    routes.into_iter().fold(Router::new(), |r, (path, to)| {
+        r.route(&format!("/o/{{org}}/notetaker/{path}"), to)
+    })
+}
+
+async fn list(Member(d): Member, Params(q): Query) -> Answer {
+    Ok(Json(d.list_meetings(&q).await?))
+}
+
+async fn schedule(
+    Member(d): Member,
+    Json(input): Json<ScheduleInput>,
+) -> ApiResult<(StatusCode, Json<Value>)> {
+    Ok((StatusCode::CREATED, Json(d.schedule_meeting(&input).await?)))
+}
+
+async fn detail(Member(d): Member) -> Answer {
+    Ok(Json(d.meeting_detail().await?))
+}
+
+async fn remove(Member(d): Member) -> Answer {
+    Ok(Json(d.delete_meeting().await?))
+}
+
+async fn join(Member(d): Member) -> Answer {
+    Ok(Json(d.join_now().await?))
+}
+
+async fn stop(Member(d): Member) -> Answer {
+    Ok(Json(d.stop_meeting().await?))
+}
+
+async fn cancel(Member(d): Member) -> Answer {
+    Ok(Json(d.cancel_meeting().await?))
+}
+
+async fn retry(Member(d): Member) -> Answer {
+    Ok(Json(d.retry_meeting().await?))
+}
+
+async fn regenerate(Member(d): Member) -> Answer {
+    Ok(Json(d.regenerate_notes().await?))
+}
+
+async fn review(Member(d): Member) -> Answer {
+    Ok(Json(d.review_notes().await?))
+}
+
+async fn notes(Member(d): Member) -> Answer {
+    Ok(Json(d.read_notes_of().await?))
+}
+
+async fn put_notes(Member(d): Member, Json(notes): Json<Notes>) -> Answer {
+    Ok(Json(d.put_notes(&notes).await?))
+}
+
+async fn transcript(Member(d): Member, Params(q): Query) -> Answer {
+    Ok(Json(d.read_transcript(&q).await?))
+}
+
+async fn add_transcript(Member(d): Member, Json(input): Json<TranscriptInput>) -> Answer {
+    Ok(Json(d.add_transcript(&input).await?))
+}
+
+async fn remove_transcript(Member(d): Member) -> Answer {
+    Ok(Json(d.remove_transcript().await?))
+}
+
+async fn activity(Member(d): Member) -> Answer {
+    Ok(Json(d.read_activity().await?))
+}
+
+async fn export(Member(d): Member, Params(q): Query) -> Answer {
+    let with = matches!(pick(&q, "transcript"), Some("1" | "true"));
+    Ok(Json(d.export_meeting(pick(&q, "format"), with).await?))
+}
+
+async fn settings(Member(d): Member) -> Answer {
+    Ok(Json(d.notetaker_settings().await?))
+}
+
+async fn save_settings(d: Desk, Json(input): Json<Map<String, Value>>) -> Answer {
+    Ok(Json(d.save_notetaker_settings(&input).await?))
+}
+
+/// What the schedule form offers: the kinds of meeting and languages of this organization, and whether a bot can join.
+async fn options(Member(d): Member) -> Answer {
+    Ok(Json(d.notetaker_options().await?))
+}

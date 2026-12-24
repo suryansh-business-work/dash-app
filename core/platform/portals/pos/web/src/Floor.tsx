@@ -124,12 +124,12 @@ function Plan({ floor, area, done }: Readonly<{ floor: Floor; area: string; done
           const here = drag?.id === t.id ? drag : t;
           return (
             <Button
-              key={t.id} variant={t.id === chosen ? 'contained' : 'outlined'} aria-label={`${t.name}, ${t.status}`}
+              key={t.id} variant={t.id === chosen ? 'contained' : 'outlined'} aria-label={`${t.name} ${t.calls.length > 0 ? `${t.calls.length} calling` : t.status}`}
               onPointerDown={() => desk.boss && setDrag({ id: t.id, x: t.x, y: t.y, moved: false })}
               onPointerUp={() => void drop(t)}
               sx={{ position: 'absolute', left: `${here.x}%`, top: `${here.y}%`, flexDirection: 'column', minWidth: 72, borderRadius: t.kind === 'table' ? '50%' : 1 }}
             >
-              <span>{t.name}</span>
+              <span>{t.name}</span>{' '}
               <StatusChip label={t.calls.length > 0 ? `${t.calls.length} calling` : t.status} tone={t.calls.length > 0 ? 'bad' : tone(t.status)} />
             </Button>
           );

@@ -9,6 +9,7 @@ use crate::http::{Ctx, truncate};
 use crate::mailbox::{self, SETTING};
 use crate::oauth::{self, Start};
 use crate::store::{self, Conn, Status};
+use crate::warmup;
 use crate::webhooks::expiry;
 use crate::whatsapp_work::{arg, iso};
 use futures::TryStreamExt;
@@ -89,7 +90,7 @@ fn account(ext: &Integrations, d: &Document) -> Result<Value, String> {
         "id": conn.id, "name": conn.name, "provider": conn.provider.name, "kind": conn.provider.id,
         "address": conn.account("name").to_lowercase(), "state": state, "problem": problem, "reads": mailbox::on(&conn),
         "reading": is_busy(d), "lastReadAt": iso(mail, "at"), "lastError": error, "connectedAt": iso(d, "signedInAt"),
-        "added": is_added(d),
+        "added": is_added(d), "warmup": warmup::state(&conn),
     }))
 }
 
@@ -103,19 +104,35 @@ async fn accounts(ext: &Integrations, records: &Records, org: &str) -> Result<Va
     Ok(json!({ "items": items }))
 }
 
-/// The address of the provider's sign-in page, asking for what reading the inbox needs.
+/// Does the person want the permission for email warm-up too? Only a Gmail mailbox can have it.
+fn wants_warmup(args: &Value, conn: &Conn) -> Result<bool, String> {
+    if args["warmup"] != true {
+        return Ok(false);
+    }
+    if conn.provider.id != "gmail" {
+        return Err("Email warm-up works with Gmail mailboxes only.".into());
+    }
+    Ok(true)
+}
+
+/// The address of the provider's sign-in page, asking for what reading the inbox needs, and for warm-up when asked.
 async fn sign_in(
     ext: &Integrations,
     records: &Records,
     conn: &Conn,
     by: &str,
+    warmup: bool,
 ) -> Result<String, String> {
     let mut asking = conn.clone();
     asking.config.insert(SETTING.into(), json!("yes"));
+    if warmup {
+        asking.config.insert(warmup::SETTING.into(), json!("yes"));
+    }
     let start = Start {
         by,
         redirect: &oauth::redirect_uri(&ext.origin),
         from: FROM,
+        warmup,
     };
     oauth::begin(&ext.vault, &records.db, &asking, &start).await
 }
@@ -124,12 +141,14 @@ async fn connect(
     ext: &Integrations,
     records: &Records,
     (d, conn): (Document, Conn),
+    args: &Value,
     by: &str,
 ) -> Result<Value, String> {
     if !d.get_bool("active").unwrap_or(true) {
         return Err("It is switched off in Integrations: switch it on there first.".into());
     }
-    let url = sign_in(ext, records, &conn, by).await?;
+    let warmup = wants_warmup(args, &conn)?;
+    let url = sign_in(ext, records, &conn, by, warmup).await?;
     Ok(json!({ "id": conn.id, "url": url }))
 }
 
@@ -146,6 +165,7 @@ async fn add(
     if name.is_empty() || name.len() > 80 {
         return Err("Give the mailbox a name (up to 80 characters).".into());
     }
+    let warmup = wants_warmup(args, &like)?;
     if like.cfg("client_id").is_empty() || like.secret("client_secret").is_empty() {
         return Err("That connection has no app of its own to sign in through.".into());
     }
@@ -181,7 +201,7 @@ async fn add(
     d.insert("madeBy", FROM);
     coll.insert_one(&d).await.map_err(text)?;
     let conn = store::open(&ext.vault, &d)?;
-    let url = sign_in(ext, records, &conn, by).await?;
+    let url = sign_in(ext, records, &conn, by, warmup).await?;
     Ok(json!({ "id": conn.id, "url": url }))
 }
 
@@ -225,6 +245,9 @@ pub fn signed_in(before: &Document, conn: &Conn, pending: &Document) -> Document
     if pending.get_str("from") == Ok(FROM) {
         set.insert(format!("config.{SETTING}"), "yes");
     }
+    if pending.get_bool("warmup") == Ok(true) {
+        set.insert(format!("config.{}", warmup::SETTING), "yes");
+    }
     let was = before.get_document("account").ok();
     let same = was.and_then(|a| a.get_str("name").ok()) == Some(conn.account("name").as_str());
     // What went wrong before says nothing any more, and the next run need not wait.
@@ -256,7 +279,7 @@ async fn revoke(ctx: &Ctx, conn: &Conn) -> Result<(), String> {
 
 /// Ends a sign-in: its tokens go, here and at Google. One that was added from Communications goes with them, one
 /// entered in Integrations stays there with its app, not connected.
-async fn disconnect(
+pub(crate) async fn disconnect(
     ext: &Integrations,
     records: &Records,
     (d, mut conn): (Document, Conn),
@@ -318,11 +341,17 @@ async fn disconnect(
     store::save_secrets(&records.db, &ext.vault, &conn)
         .await
         .map_err(text)?;
-    let over = doc! {
+    let mut over = doc! {
         "$set": { "status": Status::NeedsAuthorization.as_str(), "statusMessage": "Disconnected: press Authorize to sign in again.",
             format!("config.{SETTING}"): "no" },
         "$unset": { "mail": "", "oauth": "", "signedInAt": "" },
     };
+    // The permission to change mail goes with the tokens.
+    if conn.provider.id == "gmail" {
+        over.get_document_mut("$set")
+            .map_err(text)?
+            .insert(format!("config.{}", warmup::SETTING), "no");
+    }
     coll.update_one(one, over).await.map_err(text)?;
     Ok(json!({ "removed": false, "note": note }))
 }
@@ -335,6 +364,9 @@ pub async fn run(
     args: &Value,
 ) -> Result<Value, String> {
     let (org, by) = (ev.org_id.as_str(), ev.actor.as_str());
+    if let Some(work) = what.strip_prefix("warmup-") {
+        return warmup::run(ext, records, org, work, args).await;
+    }
     match what {
         "accounts" => return accounts(ext, records, org).await,
         "add" => return add(ext, records, org, args, by).await,
@@ -342,7 +374,7 @@ pub async fn run(
     }
     let both = opened(ext, records, org, arg(args, "connection")).await?;
     match what {
-        "connect" => connect(ext, records, both, by).await,
+        "connect" => connect(ext, records, both, args, by).await,
         "read" => mailbox::at_once(ext, records, &both.0, &both.1)
             .await
             .map_err(|e| e.message),

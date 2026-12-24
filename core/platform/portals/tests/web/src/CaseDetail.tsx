@@ -1,7 +1,7 @@
 /** One manual test case: its steps, what happened when people ran it, its comments, bugs and automated test. */
 import {
-  canManage, Card, DetailHero, DetailPage, Empty, Form, formatDateTime, FormSubmit, FormText, KeyValues, Loading, notifySuccess, orgApi, Problem, recordApi, request, StatusChip,
-  useApi, useChoices, useConfirm, usePortal, useSchemaForm, withQuery,
+  canManage, Card, DetailHero, DetailPage, Empty, Form, formatDateTime, FormDialog, FormSubmit, FormText, KeyValues, Loading, notifySuccess, orgApi, Problem, request, StatusChip,
+  useApi, useChoices, usePortal, useSchemaForm,
 } from '@dashapp/platform-ui';
 import Box from '@mui/material/Box';
 import Button from '@mui/material/Button';
@@ -11,10 +11,10 @@ import TableCell from '@mui/material/TableCell';
 import TableRow from '@mui/material/TableRow';
 import Typography from '@mui/material/Typography';
 import { useState } from 'react';
-import { numberOf, textOf, type CaseChanges, type CasePage } from './api.ts';
+import { MAX_FILES, numberOf, textOf, type CaseChanges, type CaseDeleted, type CasePage } from './api.ts';
 import { CaseDialog } from './CaseDialog.tsx';
-import { BugChip, Chip, Files, filesOf, Plain, Rows, Severity, To, useAct, useLink, useUrl } from './common.tsx';
-import { commentSchema } from './schemas.ts';
+import { BugChip, Chip, filesOf, Gallery, Plain, Rows, Severity, To, useAct, useLink, useUrl } from './common.tsx';
+import { commentSchema, deleteCaseSchema } from './schemas.ts';
 
 function Steps({ page }: Readonly<{ page: CasePage }>) {
   const before = textOf(page.case, 'preconditions');
@@ -116,13 +116,32 @@ function Comments({ id, page, reload }: Readonly<{ id: string; page: CasePage; r
   );
 }
 
+/** Asks why before a case goes: the reason is kept, and told to Uploads with each file that goes with it. */
+function DeleteDialog({ id, version, files, onDone, onClose }: Readonly<{ id: string; version: number; files: number; onDone: () => void; onClose: () => void }>) {
+  const { org } = usePortal();
+  const form = useSchemaForm(deleteCaseSchema, {
+    defaultValues: { reason: '' },
+    onSubmit: async ({ reason }) => {
+      const done = await request<CaseDeleted>(`${orgApi(org.slug)}/cases/${id}/delete`, { method: 'POST', body: { reason, version } });
+      const kept = done.filesKept.length > 0 ? ` ${done.filesKept.length === 1 ? 'A file' : 'Files'} another case or bug also holds stayed.` : '';
+      notifySuccess(`Test case deleted.${done.filesRemoved.length > 0 ? ` ${done.filesRemoved.length} ${done.filesRemoved.length === 1 ? 'file' : 'files'} went with it.` : ''}${kept}`);
+      onDone();
+    },
+  });
+  const about = files > 0 ? `Its ${files === 1 ? 'file is' : `${files} files are`} deleted with it, unless another case or bug also holds ${files === 1 ? 'it' : 'them'}. ` : '';
+  return (
+    <FormDialog form={form} title="Delete this test case?" description={`${about}Runs that already have it keep their results.`} submitLabel="Delete case" danger onClose={onClose}>
+      <FormText name="reason" label="Why is it deleted?" multiline minRows={2} slotProps={{ htmlInput: { maxLength: 500 } }} />
+    </FormDialog>
+  );
+}
+
 export function CaseDetail({ id }: Readonly<{ id: string }>) {
   const { org } = usePortal();
   const url = useUrl();
   const link = useLink();
-  const confirm = useConfirm();
-  const { busy, act } = useAct();
   const [editing, setEditing] = useState(false);
+  const [deleting, setDeleting] = useState(false);
   const stages = useChoices('cases', 'stage');
   const priorities = useChoices('cases', 'priority');
   const types = useChoices('cases', 'caseType');
@@ -133,13 +152,7 @@ export function CaseDetail({ id }: Readonly<{ id: string }>) {
   const t = (key: string) => textOf(record, key);
   const minutes = numberOf(record, 'estimateMinutes');
 
-  const remove = async () => {
-    if (!await confirm({ title: 'Delete this test case?', message: 'Runs that already have it keep their results.', confirmLabel: 'Delete case', destructive: true })) return;
-    await act(async () => {
-      await request(withQuery(recordApi(org.slug, 'cases', id), `version=${record.version}`), { method: 'DELETE' });
-      url.set({ case: '' });
-    }, 'Test case deleted.');
-  };
+  const files = filesOf(record.values.attachments);
 
   return (
     <>
@@ -159,7 +172,7 @@ export function CaseDetail({ id }: Readonly<{ id: string }>) {
             actions={
               <>
                 <Button color="inherit" variant="outlined" onClick={() => setEditing(true)}>Edit</Button>
-                <Button color="error" variant="outlined" disabled={busy} onClick={() => void remove()}>Delete</Button>
+                <Button color="error" variant="outlined" onClick={() => setDeleting(true)}>Delete</Button>
               </>
             }
           />
@@ -176,9 +189,11 @@ export function CaseDetail({ id }: Readonly<{ id: string }>) {
               <KeyValues columns={1} items={[
                 ['Assignee', t('assignee')], ['Minutes to run', minutes === null ? null : String(minutes)],
                 ['Requirement or ticket', t('reference') && <Link href={t('reference')} target="_blank" rel="noreferrer">{t('reference')}</Link>],
-                ['Files', filesOf(record.values.attachments).length > 0 && <Files files={filesOf(record.values.attachments)} />],
                 ['Changed', `${formatDateTime(record.updatedAt)} by ${record.updatedBy}`],
               ]} />
+            </Card>
+            <Card title={`Pictures and files (${files.length} of ${MAX_FILES})`}>
+              {files.length === 0 ? <Empty>Nothing attached. Edit the case to add up to {MAX_FILES} pictures or documents.</Empty> : <Gallery files={files} />}
             </Card>
             {t('automatedBy') && (
               <Card title="Automated test">
@@ -194,6 +209,7 @@ export function CaseDetail({ id }: Readonly<{ id: string }>) {
           </>
         }
       />
+      {deleting && <DeleteDialog id={id} version={record.version} files={files.length} onClose={() => setDeleting(false)} onDone={() => { setDeleting(false); url.set({ case: '' }); }} />}
       {editing && <CaseDialog record={record} steps={data.steps} onClose={() => setEditing(false)} onSaved={() => { setEditing(false); reload(); }} />}
     </>
   );

@@ -60,7 +60,7 @@ export function AppLauncher({ apps, org, currentId }: Props) {
         <IconButton aria-label={t('Open apps')} aria-haspopup="dialog" onClick={(event) => setAnchor(event.currentTarget)}><Apps /></IconButton>
       </Tooltip>
       <Popover open={!!anchor} anchorEl={anchor} onClose={close} slotProps={{ paper: { variant: 'outlined', role: 'dialog', 'aria-label': t('Apps') } }} anchorOrigin={{ vertical: 'bottom', horizontal: 'right' }} transformOrigin={{ vertical: 'top', horizontal: 'right' }}>
-        <Box sx={{ width: 448, maxWidth: 'calc(100vw - 32px)', maxHeight: '75vh', display: 'flex', flexDirection: 'column' }}>
+        <Box sx={{ width: 448, maxWidth: 'calc(100vw - 34px)', maxHeight: '75vh', display: 'flex', flexDirection: 'column' }}>
           {count >= SEARCH_FROM && (
             <Box sx={{ p: 2, pb: 1 }}>
               <TextField
@@ -82,7 +82,7 @@ export function AppLauncher({ apps, org, currentId }: Props) {
                       <Link
                         key={app.id} href={appUrl(app, org)} underline="none" color="inherit" title={app.summary} aria-current={current ? 'page' : undefined}
                         sx={{
-                          display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 1, px: 1, py: 1.5, minHeight: 96, borderRadius: '12px',
+                          display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 1, px: 1, py: 1.5, minWidth: 0, minHeight: 96, borderRadius: '12px',
                           border: 1, borderColor: current ? 'primary.main' : 'transparent', bgcolor: current ? tokens.accentSoft : 'transparent',
                           color: current ? tokens.accentText : 'text.primary', transition: 'background-color 120ms, border-color 120ms',
                           '&:hover': { bgcolor: current ? tokens.accentSoft : 'action.hover', borderColor: current ? 'primary.main' : 'divider' },

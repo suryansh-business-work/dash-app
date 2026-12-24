@@ -408,6 +408,7 @@ pub fn view(vault: &Vault, d: &Document) -> Value {
         "createdAt": date("createdAt"),
         "updatedAt": date("updatedAt"),
         "version": d.get_i64("version").unwrap_or(1),
+        "warmup": opened.as_ref().map_or(Value::Null, crate::warmup::view),
         "readable": opened.is_some(),
     })
 }

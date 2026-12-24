@@ -2905,11 +2905,13 @@ name = "portal-ai"
 version = "0.1.0"
 dependencies = [
  "axum",
+ "hmac 0.13.0",
  "mongodb",
  "portal-engine",
  "reqwest",
  "serde",
  "serde_json",
+ "sha2 0.11.3",
  "tokio",
 ]
 
@@ -2976,6 +2978,7 @@ name = "portal-communications"
 version = "0.1.0"
 dependencies = [
  "axum",
+ "hickory-resolver",
  "mongodb",
  "portal-engine",
  "regex",

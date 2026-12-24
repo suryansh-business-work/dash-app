@@ -1,6 +1,6 @@
 /** Bills: the last ones made, and one bill with its receipt, its refunds, and the voiding or refunding of it. */
 import {
-  Card, dateTimeText, FormDialog, FormMoney, FormPassword, FormSelect, FormText, listQuery, moduleApi, rules, sectionPath, StatusChip, useApi, useChoices, usePortal,
+  Card, dateTimeText, FormDialog, FormMoney, FormPassword, FormSelect, FormText, listQuery, moduleApi, OpenRow, rules, ScrollBox, sectionPath, StatusChip, useApi, useChoices, usePortal,
   useSchemaForm, withQuery, y, type InferType, type RecordPage, type Tone,
 } from '@dashapp/platform-ui';
 import Button from '@mui/material/Button';
@@ -70,7 +70,7 @@ function BillView({ id }: Readonly<{ id: string }>) {
           const standing = !['voided', 'refunded'].includes(sale.values.status);
           return (
             <Stack spacing={2}>
-              <Stack direction="row" sx={{ gap: 1, alignItems: 'center' }}>
+              <Stack direction="row" sx={{ gap: 1, alignItems: 'center', flexWrap: 'wrap' }}>
                 <StatusChip label={sale.values.status} tone={TONE[sale.values.status]} />
                 {sale.values.approvedBy && <span>Approved by {sale.values.approvedBy}</span>}
                 {sale.values.refunded > 0 && <span>Given back {money(sale.values.refunded)}</span>}
@@ -100,21 +100,23 @@ export function Sales({ title }: Readonly<{ title: string }>) {
     <Page title={title} description="The last 50 bills. Open one to print it, void it or give money back.">
       <Loaded state={list}>
         {(page) => (
-          <Table size="small" aria-label="Bills">
-            <TableHead><TableRow>{['Bill', 'Sold', 'Customer', 'Paid with', 'Total', 'Status'].map((h) => <TableCell key={h}>{h}</TableCell>)}</TableRow></TableHead>
-            <TableBody>
-              {page.items.map((s) => (
-                <TableRow key={s.id} hover onClick={() => void navigate(`${sectionPath(org.slug, 'sales')}/${s.id}`)} sx={{ cursor: 'pointer' }}>
-                  <TableCell>{String(s.values.number)}</TableCell>
-                  <TableCell>{dateTimeText(new Date(String(s.values.soldAt)))}</TableCell>
-                  <TableCell>{String(s.values.customerName)}</TableCell>
-                  <TableCell>{named(choices.options, String(s.values.paymentType))}</TableCell>
-                  <TableCell>{money(Number(s.values.total))}</TableCell>
-                  <TableCell><StatusChip label={String(s.values.status)} tone={TONE[String(s.values.status)]} /></TableCell>
-                </TableRow>
-              ))}
-            </TableBody>
-          </Table>
+          <ScrollBox label="Bills">
+            <Table size="small" aria-label="Bills">
+              <TableHead><TableRow>{['Bill', 'Sold', 'Customer', 'Paid with', 'Total', 'Status'].map((h) => <TableCell key={h}>{h}</TableCell>)}</TableRow></TableHead>
+              <TableBody>
+                {page.items.map((s) => (
+                  <OpenRow key={s.id} onOpen={() => void navigate(`${sectionPath(org.slug, 'sales')}/${s.id}`)}>
+                    <TableCell>{String(s.values.number)}</TableCell>
+                    <TableCell>{dateTimeText(new Date(String(s.values.soldAt)))}</TableCell>
+                    <TableCell>{String(s.values.customerName)}</TableCell>
+                    <TableCell>{named(choices.options, String(s.values.paymentType))}</TableCell>
+                    <TableCell>{money(Number(s.values.total))}</TableCell>
+                    <TableCell><StatusChip label={String(s.values.status)} tone={TONE[String(s.values.status)]} /></TableCell>
+                  </OpenRow>
+                ))}
+              </TableBody>
+            </Table>
+          </ScrollBox>
         )}
       </Loaded>
     </Page>

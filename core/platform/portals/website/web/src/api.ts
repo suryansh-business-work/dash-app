@@ -47,6 +47,20 @@ export type VideoCaptions = {
 export const captionsPath = (video: string, language?: string) =>
   `videos/${encodeURIComponent(video)}/captions${language ? `/${encodeURIComponent(language)}` : ''}`;
 
+// ---- Banners and the visitor's choice ----
+
+export type BannerFigures = { impressions: number; clicks: number; linkClicks: number; termsClicks: number; closes: number; ctr: number };
+/** A top strip or page banner with where it shows and what visitors who allowed analytics did in `days` days. */
+export type BannerRow = { banner: Rec; kind: 'strip' | 'page'; sites: string[]; figures: BannerFigures };
+export type BannerTable = { days: number; rows: BannerRow[] };
+export type ConsentTotals = { answers: number; acceptAll: number; rejectAll: number; custom: number; analytics: number; marketing: number };
+export type ConsentSite = {
+  id: string; version: number; name: string | null; key: string; enabled: boolean; policyUrl: string | null; cookieDomain: string | null;
+  message: string | null; totals: ConsentTotals;
+};
+export type ConsentChoice = { site: string; choice: string; analytics: boolean; marketing: boolean; at: string; visitor: string };
+export type ConsentOverview = { days: number; totals: ConsentTotals; sites: ConsentSite[]; recent: ConsentChoice[] };
+
 // ---- Careers ----
 
 export type JobStatus = 'draft' | 'open' | 'closed' | 'expired';

@@ -11,7 +11,8 @@ use crate::store::{self, Conn};
 use crate::webhooks::{self, LogQuery};
 use crate::{
     access, ai_tools, health, mailbox, models, payments_tools, portals_map, reconcile,
-    services_tools, shipping_tools, slack, slot_status, social, social_sync, templates, whatsapp,
+    services_tools, shipping_tools, slack, slot_status, social, social_sync, templates, warmup,
+    whatsapp,
 };
 use portal_engine::error::{ApiError, ApiResult};
 use portal_engine::mcp::schemars::JsonSchema;
@@ -479,7 +480,7 @@ fn looking(ext: &Arc<Integrations>) -> Vec<McpTool> {
 
 /// The tools that change what connections do.
 fn changing(ext: &Arc<Integrations>) -> Vec<McpTool> {
-    let (read, subscribe) = (ext.clone(), ext.clone());
+    let (read, subscribe, revoke) = (ext.clone(), ext.clone(), ext.clone());
     let (e1, e2, e3, e4, e5, e6) = (
         ext.clone(),
         ext.clone(),
@@ -556,6 +557,20 @@ fn changing(ext: &Arc<Integrations>) -> Vec<McpTool> {
                 async move { mailbox::by_hand(&ext, &call.state, &call.org, &a.connection).await }
             },
         ),
+        McpTool::write(
+            "revoke_warmup_access",
+            "End the permission of a Gmail mailbox at Google and delete its tokens here, so that email warm-up (and reading \
+             and sending) stops until the owner authorizes it again. A mailbox that was added from Communications is \
+             removed. Say what it does to the person first.",
+            move |call: ToolCall, a: IdArgs| {
+                let ext = revoke.clone();
+                async move {
+                    let d = find(&call.state, &call.org, &a.connection).await?;
+                    warmup::revoke(&ext, &call.state.records, d).await
+                }
+            },
+        )
+        .confirmed(),
         McpTool::write(
             "read_social_account",
             "Read a Facebook, Instagram, Threads, YouTube or X connection now: followers, posts, comments, chats and \

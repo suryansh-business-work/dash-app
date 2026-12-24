@@ -171,8 +171,30 @@ describe('One test case', () => {
     expect(screen.getByText('Shop · Checkout')).toBeInTheDocument();
     for (const text of ['Ready', 'High', 'Smoke', 'Retired', '#checkout', 'pays with a card']) expect(screen.getByText(text)).toBeInTheDocument();
     expect(screen.getByRole('link', { name: 'cart.png' })).toHaveAttribute('href', `${API}/files/f1`);
+    expect(screen.getByText('Pictures and files (1 of 10)')).toBeInTheDocument();
+    expect(within(screen.getByRole('list', { name: 'Pictures and files' })).getByRole('link', { name: 'cart.png' }).querySelector('img')).toHaveAttribute('src', `${API}/files/f1`);
     expect(screen.getByRole('link', { name: 'https://tickets.example.com/9' })).toBeInTheDocument();
     expect(screen.getByRole('link', { name: 'Tax is wrong' })).toBeInTheDocument();
+  });
+
+  it('shows pictures in a gallery, recordings that play and other files by name', async () => {
+    const files = [
+      { id: 'f1', name: 'cart.png', mime: 'image/png', size: 10 }, { id: 'f2', name: 'run.mp4', mime: 'video/mp4', size: 99 }, { id: 'f3', name: 'notes.pdf', mime: 'application/pdf', size: 5 },
+    ];
+    mockApi({ [PAGE]: casePage({ case: record({ title: 'Pay', attachments: files }, { id: 'c1', version: 4 }) }) });
+    open(path());
+    const gallery = await screen.findByRole('list', { name: 'Pictures and files' });
+    expect(screen.getByText('Pictures and files (3 of 10)')).toBeInTheDocument();
+    expect(within(gallery).getByLabelText('run.mp4')).toHaveAttribute('src', `${API}/files/f2`);
+    expect(within(gallery).getByRole('link', { name: 'notes.pdf' })).toHaveAttribute('href', `${API}/files/f3`);
+    expect(within(gallery).getAllByRole('listitem')).toHaveLength(3);
+  });
+
+  it('says when nothing is attached', async () => {
+    mockApi({ [PAGE]: casePage({ case: record({ title: 'Bare' }, { id: 'c1', version: 4 }) }) });
+    open(path());
+    expect(await screen.findByText(/Nothing attached/)).toBeInTheDocument();
+    expect(screen.getByText('Pictures and files (0 of 10)')).toBeInTheDocument();
   });
 
   it('says what a bare case lacks', async () => {
@@ -253,17 +275,56 @@ describe('One test case', () => {
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
   });
 
-  it('is deleted after asking', async () => {
-    const api = mockApi({ ...PROJECTS, [PAGE]: casePage(), [`DELETE ${ONE}`]: { status: 204 }, [`GET ${M('cases')}`]: page([]) });
+  it('is deleted after asking why, and its files go with it', async () => {
+    const DELETE = `POST ${API}/cases/c1/delete`;
+    const api = mockApi({ ...PROJECTS, [PAGE]: casePage(), [DELETE]: { deleted: true, reason: 'Duplicate', filesRemoved: ['cart.png'], filesKept: ['shared.png'] }, [`GET ${M('cases')}`]: page([]) });
     open(path());
     await userEvent.click(await screen.findByRole('button', { name: 'Delete' }));
-    await userEvent.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Cancel' }));
-    expect(api.to(`DELETE ${ONE}`)).toHaveLength(0);
+    const dialog = await screen.findByRole('dialog');
+    expect(within(dialog).getByText(/Its file is deleted with it, unless another case or bug also holds it/)).toBeInTheDocument();
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }));
+    expect(api.to(DELETE)).toHaveLength(0);
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
     await userEvent.click(await screen.findByRole('button', { name: 'Delete' }));
-    await userEvent.click(await screen.findByRole('button', { name: 'Delete case' }));
+    await userEvent.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Delete case' }));
+    expect(await screen.findByText('Say why in a few words.')).toBeInTheDocument();
+    expect(api.to(DELETE)).toHaveLength(0);
+    await userEvent.type(screen.getByLabelText('Why is it deleted?'), ' Duplicate ');
+    await userEvent.click(screen.getByRole('button', { name: 'Delete case' }));
     expect(await screen.findByText('No test cases here yet.')).toBeInTheDocument();
-    expect(api.to(`DELETE ${ONE}`)[0]?.query.get('version')).toBe('4');
+    expect(api.to(DELETE)[0]?.body).toEqual({ reason: 'Duplicate', version: 4 });
+    expect(screen.getByText('Test case deleted. 1 file went with it. A file another case or bug also holds stayed.')).toBeInTheDocument();
+  });
+
+  it('warns about every file a case holds, and about none when it has none', async () => {
+    const files = [{ id: 'f1', name: 'a.png', mime: 'image/png', size: 1 }, { id: 'f2', name: 'b.png', mime: 'image/png', size: 1 }];
+    mockApi({ [PAGE]: casePage({ case: record({ title: 'Pay', attachments: files }, { id: 'c1', version: 4 }) }) });
+    open(path());
+    await userEvent.click(await screen.findByRole('button', { name: 'Delete' }));
+    expect(within(await screen.findByRole('dialog')).getByText(/Its 2 files are deleted with it, unless another case or bug also holds them/)).toBeInTheDocument();
+  });
+
+  it('counts several files that went and several that stayed', async () => {
+    const DELETE = `POST ${API}/cases/c1/delete`;
+    mockApi({ ...PROJECTS, [PAGE]: casePage(), [DELETE]: { deleted: true, reason: 'Gone', filesRemoved: ['a.png', 'b.png'], filesKept: ['c.png', 'd.png'] }, [`GET ${M('cases')}`]: page([]) });
+    open(path());
+    await userEvent.click(await screen.findByRole('button', { name: 'Delete' }));
+    const dialog = await screen.findByRole('dialog');
+    await userEvent.type(within(dialog).getByLabelText('Why is it deleted?'), 'Gone');
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Delete case' }));
+    expect(await screen.findByText('Test case deleted. 2 files went with it. Files another case or bug also holds stayed.')).toBeInTheDocument();
+  });
+
+  it('deletes a case without files without talking about them', async () => {
+    const DELETE = `POST ${API}/cases/c1/delete`;
+    mockApi({ ...PROJECTS, [PAGE]: casePage({ case: record({ title: 'Bare' }, { id: 'c1', version: 4 }) }), [DELETE]: { deleted: true, reason: 'Gone', filesRemoved: [], filesKept: [] }, [`GET ${M('cases')}`]: page([]) });
+    open(path());
+    await userEvent.click(await screen.findByRole('button', { name: 'Delete' }));
+    const dialog = await screen.findByRole('dialog');
+    expect(within(dialog).queryByText(/deleted with it/)).not.toBeInTheDocument();
+    await userEvent.type(within(dialog).getByLabelText('Why is it deleted?'), 'Gone');
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Delete case' }));
+    expect(await screen.findByText('Test case deleted.')).toBeInTheDocument();
   });
 
   it('says when it cannot be read', async () => {

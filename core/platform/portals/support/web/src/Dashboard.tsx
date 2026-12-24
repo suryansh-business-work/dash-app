@@ -5,6 +5,7 @@
 import { DashboardGrid, type DashboardWidget, PartsChart, ScrollBox, sectionPath, SectionHeader, TrendChart, useApi, useChoices, usePortal } from '@dashapp/platform-ui';
 import Box from '@mui/material/Box';
 import ButtonBase from '@mui/material/ButtonBase';
+import Chip from '@mui/material/Chip';
 import Stack from '@mui/material/Stack';
 import Table from '@mui/material/Table';
 import TableBody from '@mui/material/TableBody';
@@ -14,7 +15,7 @@ import TableRow from '@mui/material/TableRow';
 import Typography from '@mui/material/Typography';
 import { useState, type ReactNode } from 'react';
 import { Link } from 'react-router-dom';
-import { dashboardPath, type Board, type BoardTile } from './api.ts';
+import { dashboardPath, type Board, type BoardTile, type Compare, type Count } from './api.ts';
 import { Empty, Loading, Problem } from './common.tsx';
 import { useLiveReload } from './live.ts';
 import { lastDays, PeriodPicker } from './Period.tsx';
@@ -22,6 +23,16 @@ import { lastDays, PeriodPicker } from './Period.tsx';
 const WATCHED = ['tickets', 'callbacks', 'chats', 'problems', 'faq-submissions', 'sos-alerts'];
 const PARTS = ['status', 'priority', 'category', 'channel'] as const;
 const PART_TITLES = { status: 'Opened, by status', priority: 'Opened, by priority', category: 'Opened, by category', channel: 'Opened, by channel' };
+const COMPARES: Array<[Compare, string]> = [['before', 'The days before'], ['year', 'The same days a year ago']];
+
+/** "4.5 of 5", or a dash when nobody rated. */
+export const stars = (average: number | null) => (average === null ? '—' : `${average} of 5`);
+
+/** "5 stars", "1 star". */
+export const starsLabel = (key: string) => (key === '1' ? '1 star' : `${key} stars`);
+
+/** A part of a chart as it is written: its name, or "Not set" when it has none. */
+const parts = (list: Count[], name: (key: string) => string) => list.map((p) => ({ label: name(p.key) || 'Not set', value: p.count }));
 
 /** "45 min", "3.5 h", "2 days". */
 export function long(minutes: number | null): string {
@@ -30,8 +41,9 @@ export function long(minutes: number | null): string {
   return `${Math.round(n * 10) / 10} ${unit}`;
 }
 
-/** The same number in the days before. */
-export function compared(before: string, days: number): string {
+/** The same number in the days before, or a year earlier. */
+export function compared(before: string, days: number, compare: Compare = 'before'): string {
+  if (compare === 'year') return `${before} a year earlier`;
   return `${before} in the ${days === 1 ? 'day' : `${days} days`} before`;
 }
 
@@ -90,7 +102,8 @@ function usePartNames() {
 export function Dashboard({ title }: Readonly<{ title: string }>) {
   const { org } = usePortal();
   const [period, setPeriod] = useState(() => lastDays(30));
-  const { data, error, loading, reload } = useApi<Board>(dashboardPath(org.slug, period.from, period.to));
+  const [compare, setCompare] = useState<Compare>('before');
+  const { data, error, loading, reload } = useApi<Board>(dashboardPath(org.slug, period.from, period.to, compare));
   useLiveReload(WATCHED, reload);
   const partName = usePartNames();
 
@@ -98,17 +111,19 @@ export function Dashboard({ title }: Readonly<{ title: string }>) {
     const link = (t: BoardTile) => t.section
       && `${sectionPath(org.slug, t.section)}?${new URLSearchParams(Object.entries(t.filters).map(([field, value]) => [`f.${field}`, value])).toString()}`;
     const { quality: q, before, days, daily } = board;
+    const against = (text: string) => compared(text, days, board.compare);
     return [
       { id: 'now', title: 'Right now', w: 12, h: 5, render: () => <Tiles label="Right now">{board.now.map((t) => <Tile key={t.id} label={t.label} value={t.value} hint={t.hint} to={link(t)} />)}</Tiles> },
       {
         id: 'period', title: 'In this period', w: 12, h: 6,
         render: () => (
           <Tiles label="In this period">
-            {board.period.map((t) => <Tile key={t.id} label={t.label} value={t.value} hint={compared(String(t.before), days)} to={link(t)} />)}
-            <Tile label="First reply on time" value={q.due ? `${q.onTime}%` : '—'} hint={compared(before.due ? `${before.onTime}%` : 'None', days)} />
-            <Tile label="Time to first reply" value={long(q.firstReplyMinutes)} hint={`Average of ${q.replied}. ${compared(long(before.firstReplyMinutes), days)}`} />
-            <Tile label="Time to resolve" value={long(q.solvingMinutes)} hint={compared(long(before.solvingMinutes), days)} />
-            <Tile label="Satisfied customers" value={q.rated ? `${q.satisfied}%` : '—'} hint={`4 or 5 stars, of ${q.rated} ratings. ${compared(before.rated ? `${before.satisfied}%` : 'None', days)}`} />
+            {board.period.map((t) => <Tile key={t.id} label={t.label} value={t.value} hint={against(String(t.before))} to={link(t)} />)}
+            <Tile label="First reply on time" value={q.due ? `${q.onTime}%` : '—'} hint={against(before.due ? `${before.onTime}%` : 'None')} />
+            <Tile label="Time to first reply" value={long(q.firstReplyMinutes)} hint={`Average of ${q.replied}. ${against(long(before.firstReplyMinutes))}`} />
+            <Tile label="Time to resolve" value={long(q.solvingMinutes)} hint={against(long(before.solvingMinutes))} />
+            <Tile label="Satisfied customers" value={q.rated ? `${q.satisfied}%` : '—'} hint={`4 or 5 stars, of ${q.rated} ratings. ${against(before.rated ? `${before.satisfied}%` : 'None')}`} />
+            <Tile label="Average rating" value={stars(q.ratingAverage)} hint={against(stars(before.ratingAverage))} />
           </Tiles>
         ),
       },
@@ -121,10 +136,31 @@ export function Dashboard({ title }: Readonly<{ title: string }>) {
           />
         ),
       },
+      {
+        id: 'times', title: 'Reply and resolve time, by day opened', w: 12, h: 6,
+        render: () => (
+          <TrendChart
+            title="Reply and resolve time, by day opened" description="Average minutes for the tickets opened on each day. A day with none shows 0."
+            labels={daily.map((d) => d.date)}
+            series={[{ key: 'first', label: 'First reply (min)', data: daily.map((d) => d.firstReplyMinutes ?? 0) }, { key: 'solving', label: 'Resolve (min)', data: daily.map((d) => d.solvingMinutes ?? 0) }]}
+          />
+        ),
+      },
+      {
+        id: 'desk', title: 'Chats, callbacks and urgent alerts day by day', w: 12, h: 6,
+        render: () => (
+          <TrendChart
+            title="Chats, callbacks and urgent alerts day by day" labels={daily.map((d) => d.date)}
+            series={[{ key: 'chats', label: 'Chats started', data: daily.map((d) => d.chats) }, { key: 'callbacks', label: 'Callbacks asked', data: daily.map((d) => d.callbacks) }, { key: 'alerts', label: 'Urgent alerts', data: daily.map((d) => d.alerts) }]}
+          />
+        ),
+      },
       ...PARTS.map((part): DashboardWidget => ({
         id: part, title: PART_TITLES[part], w: 6, h: 6,
-        render: () => <PartsChart title={PART_TITLES[part]} parts={q.parts[part].map((p) => ({ label: partName(part, p.key), value: p.count }))} />,
+        render: () => <PartsChart title={PART_TITLES[part]} parts={parts(q.parts[part], (key) => partName(part, key))} />,
       })),
+      { id: 'rating', title: 'Rated, by stars', w: 6, h: 6, render: () => <PartsChart title="Rated, by stars" parts={parts(q.parts.rating, starsLabel)} /> },
+      { id: 'problem', title: 'Problems reported, by category', w: 6, h: 6, render: () => <PartsChart title="Problems reported, by category" parts={parts(q.parts.problem, (key) => key)} /> },
       { id: 'agents', title: 'Who resolved the most', w: 12, h: 5, render: () => <Agents rows={board.agents} /> },
     ];
   };
@@ -132,7 +168,11 @@ export function Dashboard({ title }: Readonly<{ title: string }>) {
   return (
     <Stack spacing={2}>
       <SectionHeader title={title} description="What needs someone now, and how support is doing. Press a number to see its list." />
-      <PeriodPicker value={period} onChange={setPeriod} />
+      <PeriodPicker value={period} onChange={setPeriod} months />
+      <Stack direction="row" role="group" aria-label="Compare with" sx={{ flexWrap: 'wrap', gap: 1, alignItems: 'center' }}>
+        <Typography variant="body2" color="text.secondary">Compare with</Typography>
+        {COMPARES.map(([key, label]) => <Chip key={key} label={label} variant={compare === key ? 'filled' : 'outlined'} aria-pressed={compare === key} onClick={() => setCompare(key)} />)}
+      </Stack>
       {error && !data ? <Problem error={error} retry={reload} /> : loading && !data ? <Loading /> : data && <DashboardGrid dashboardId="support" exportName={title} widgets={widgets(data)} />}
     </Stack>
   );

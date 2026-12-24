@@ -82,8 +82,8 @@ function LeadKey({ set }: Readonly<{ set: boolean }>) {
   const address = `${window.location.origin}/api/public/realstate/${desk.org}/leads`;
   return (
     <Card title="Leads from property portals">
-      <Typography variant="body2">Portals and your website send leads to <code>{address}</code> with the key in the <code>x-realstate-key</code> header.</Typography>
-      {key && <Alert severity="success" sx={{ my: 1 }}>Copy it now, it is shown once: <code>{key}</code></Alert>}
+      <Typography variant="body2">Portals and your website send leads to <code style={{ overflowWrap: 'anywhere' }}>{address}</code> with the key in the <code>x-realstate-key</code> header.</Typography>
+      {key && <Alert severity="success" sx={{ my: 1 }}>Copy it now, it is shown once: <code style={{ overflowWrap: 'anywhere' }}>{key}</code></Alert>}
       <Button sx={{ mt: 1 }} disabled={!desk.boss} onClick={make}>{set ? 'Make a new key' : 'Make the key'}</Button>
     </Card>
   );

@@ -19,6 +19,8 @@ export const newRunSchema = runSchema.shape({
 });
 
 export const assignSchema = y.object({ assignee: text() });
+/** Why a case is deleted: kept with the deletion and told to Uploads. */
+export const deleteCaseSchema = y.object({ reason: y.string().trim().min(3, 'Say why in a few words.').max(500, 'Use at most 500 characters.').required('Say why in a few words.') });
 export const commentSchema = y.object({ body: text(2000).required('Write the comment first.') });
 
 const NAME = 'Say what it is for, in at most 80 characters.';

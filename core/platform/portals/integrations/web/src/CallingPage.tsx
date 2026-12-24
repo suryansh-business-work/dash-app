@@ -1,4 +1,4 @@
-import { FormDialog, FormSwitch, FormText, SectionHeader, errorMessage, notifySuccess, useApi, useConfirm, usePortal, useSchemaForm } from '@dashapp/platform-ui';
+import { FormDialog, FormSwitch, FormText, ScrollBox, SectionHeader, errorMessage, notifySuccess, useApi, useConfirm, usePortal, useSchemaForm } from '@dashapp/platform-ui';
 import { Alert, Box, Button, Card, Chip, CircularProgress, MenuItem, Stack, Table, TableBody, TableCell, TableHead, TableRow, TextField, Typography } from '@mui/material';
 import { useCallback, useEffect, useState } from 'react';
 import { agentsPath, connectionsPath, runWork, setAgent } from './api.ts';
@@ -166,28 +166,30 @@ export function CallingPage({ title }: Readonly<{ title: string }>) {
   return (
     <Stack spacing={2}>
       <SectionHeader title={title} description="Which members may call, and from which number. Calling itself happens in the apps; here you only choose who may." />
-      <Table size="small" aria-label="People who call">
-        <TableHead>
-          <TableRow>
-            <TableCell>Person</TableCell>
-            <TableCell>Number shown</TableCell>
-            <TableCell>State</TableCell>
-            <TableCell />
-          </TableRow>
-        </TableHead>
-        <TableBody>
-          {agents.data.agents.map((a) => (
-            <TableRow key={a.email}>
-              <TableCell>{a.email}</TableCell>
-              <TableCell>{a.callerId || 'The connection’s'}</TableCell>
-              <TableCell>
-                <Chip size="small" label={state(a).label} color={state(a).color} />
-              </TableCell>
-              <TableCell align="right">{manager && <Button onClick={() => setOpen(a)}>{`Set up ${a.email}`}</Button>}</TableCell>
+      <ScrollBox label="People who call">
+        <Table size="small" aria-label="People who call">
+          <TableHead>
+            <TableRow>
+              <TableCell>Person</TableCell>
+              <TableCell>Number shown</TableCell>
+              <TableCell>State</TableCell>
+              <TableCell />
             </TableRow>
-          ))}
-        </TableBody>
-      </Table>
+          </TableHead>
+          <TableBody>
+            {agents.data.agents.map((a) => (
+              <TableRow key={a.email}>
+                <TableCell>{a.email}</TableCell>
+                <TableCell>{a.callerId || 'The connection’s'}</TableCell>
+                <TableCell>
+                  <Chip size="small" label={state(a).label} color={state(a).color} />
+                </TableCell>
+                <TableCell align="right">{manager && <Button onClick={() => setOpen(a)}>{`Set up ${a.email}`}</Button>}</TableCell>
+              </TableRow>
+            ))}
+          </TableBody>
+        </Table>
+      </ScrollBox>
       {connection ? <Numbers key={connection.id} org={org.slug} connection={connection.id} manager={manager} /> : <Typography color="text.secondary">Connect Vobiz under Connections, in Communications, to see its applications and numbers.</Typography>}
       {open && (
         <AgentDialog

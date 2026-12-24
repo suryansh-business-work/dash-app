@@ -665,6 +665,90 @@ describe('Connections: what a provider can do', () => {
   });
 });
 
+describe('Connections: email warm-up', () => {
+  const g = (id: string, name: string, warmup: Connection['warmup'], status: Connection['status'] = 'connected') => conn({ id, provider: 'gmail', slot: 'email', name, warmup, status });
+  const ready = g('w1', 'Warm ready', { on: true, granted: true });
+  const again = g('w2', 'Warm again', { on: true, granted: false });
+  const off = g('w3', 'Warm off', { on: false, granted: false });
+  const lost = g('w4', 'Warm lost', { on: true, granted: false }, 'needs-authorization');
+  const REVOKE = `POST ${one('w1', '/warmup/revoke')}`;
+  const setup = (extra: Record<string, unknown> = {}) => routes({ [LIST]: { connections: [ready, again, off, lost], canManage: true }, ...extra });
+  const more = (name: string) => screen.getByRole('button', { name: `More for ${name}` });
+
+  it('says which mailboxes are ready for warm-up and which must be authorized again', async () => {
+    const assign = vi.fn();
+    vi.stubGlobal('location', { ...window.location, search: '', pathname: '/', assign });
+    setup({ [`POST ${one('w2', '/authorize')}`]: { url: 'https://accounts.google.com/warm' } });
+    renderPage(<Connections title="Connections" />);
+    await openGroup(/^Communications/);
+    expect(within(row('Warm ready')).getByText('Warm-up ready')).toBeInTheDocument();
+    expect(within(row('Warm again')).getByText('Warm-up: authorize again')).toBeInTheDocument();
+    expect(within(row('Warm off')).queryByText(/Warm-up/)).not.toBeInTheDocument();
+    // Signed out already: the status chip says it, not a second warm-up chip.
+    expect(within(row('Warm lost')).queryByText('Warm-up: authorize again')).not.toBeInTheDocument();
+    // The main button asks for the permission again.
+    await userEvent.click(within(row('Warm again')).getByRole('button', { name: 'Authorize' }));
+    await vi.waitFor(() => expect(assign).toHaveBeenCalledWith('https://accounts.google.com/warm'));
+  });
+
+  it('offers Revoke Google access only where Google gave the permission', async () => {
+    setup();
+    renderPage(<Connections title="Connections" />);
+    await openGroup(/^Communications/);
+    await userEvent.click(more('Warm again'));
+    expect(screen.queryByRole('menuitem', { name: 'Revoke Google access' })).not.toBeInTheDocument();
+    await userEvent.keyboard('{Escape}');
+    await vi.waitFor(() => expect(screen.queryByRole('menu')).not.toBeInTheDocument());
+    await userEvent.click(more('Warm ready'));
+    expect(screen.getByRole('menuitem', { name: 'Revoke Google access' })).toBeInTheDocument();
+  });
+
+  it('asks first, then revokes and tells what became of the mailbox', async () => {
+    const api = setup({ [REVOKE]: { removed: false, note: '' } });
+    renderPage(<Connections title="Connections" />);
+    await openGroup(/^Communications/);
+    const open = async () => {
+      await userEvent.click(more('Warm ready'));
+      await userEvent.click(screen.getByRole('menuitem', { name: 'Revoke Google access' }));
+    };
+    await open();
+    expect(screen.getByRole('heading', { name: 'Revoke Google access for Warm ready?' })).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    await vi.waitFor(() => expect(screen.queryByRole('heading', { name: /Revoke Google access/ })).not.toBeInTheDocument());
+    expect(api.to(REVOKE)).toHaveLength(0);
+    await open();
+    fireEvent.keyDown(screen.getByRole('dialog'), { key: 'Escape' });
+    await vi.waitFor(() => expect(screen.queryByRole('heading', { name: /Revoke Google access/ })).not.toBeInTheDocument());
+    expect(api.to(REVOKE)).toHaveLength(0);
+
+    await open();
+    await userEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Revoke' }));
+    expect(await screen.findByText('Warm ready: access revoked.')).toBeInTheDocument();
+    expect(api.to(REVOKE)).toHaveLength(1);
+
+    api.set(REVOKE, { removed: true, note: '' });
+    await open();
+    await userEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Revoke' }));
+    expect(await screen.findByText('Warm ready: access revoked and the mailbox removed.')).toBeInTheDocument();
+
+    api.set(REVOKE, { removed: false, note: 'Google could not be reached, so the permission may still stand there.' });
+    await open();
+    await userEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Revoke' }));
+    const note = await screen.findByText(/Google could not be reached/);
+    expect(note.closest('.MuiAlert-root')).toHaveClass('MuiAlert-colorError');
+  });
+
+  it('shows why the revoke failed', async () => {
+    setup({ [REVOKE]: { status: 403, body: { error: 'Only a manager may do this.' } } });
+    renderPage(<Connections title="Connections" />);
+    await openGroup(/^Communications/);
+    await userEvent.click(more('Warm ready'));
+    await userEvent.click(screen.getByRole('menuitem', { name: 'Revoke Google access' }));
+    await userEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Revoke' }));
+    expect(await screen.findByText('Only a manager may do this.')).toBeInTheDocument();
+  });
+});
+
 describe('Connections: needs attention', () => {
   const item = (a: Partial<AttentionItem> & Pick<AttentionItem, 'connection' | 'name' | 'text' | 'action'>): AttentionItem => ({ provider: 'resend', slot: 'email', reason: a.action, level: 'warning', isDefault: true, ...a });
   const items = [
@@ -843,6 +927,7 @@ describe('Guide', () => {
     expect(screen.getByRole('heading', { name: 'How it works' })).toBeInTheDocument();
     for (const step of ['Connect', 'Test', 'Choose', 'Receive', 'Watch', 'Move', 'Ask']) expect(screen.getByText(step)).toBeInTheDocument();
     expect(screen.getByText('Social posts')).toBeInTheDocument();
+    expect(screen.getByText('Email warm-up')).toBeInTheDocument();
     expect(screen.getByText(/Every send, upload and prompt is logged under Deliveries/)).toBeInTheDocument();
   });
 

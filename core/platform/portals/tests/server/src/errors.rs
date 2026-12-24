@@ -20,6 +20,8 @@ use std::collections::HashMap;
 use std::future::Future;
 
 pub const ERRORS: &str = "app_errors";
+/// How often an error was seen in each environment, and on what kind of device last.
+pub const ENVS: &str = "app_error_envs";
 const REPORTED: &str = "logs.error-reports.created";
 const DECIDED: &str = "logs.error-decisions.created";
 const ASKED: [&str; 2] = ["tech.bug-requests.created", "logs.bug-requests.created"];
@@ -212,6 +214,9 @@ async fn seen_again(
 /// An error was seen: it is noted, counted on its bug, and becomes one when it was seen often enough.
 async fn reported(records: &Records, ev: &Envelope, v: &Values) -> ApiResult<()> {
     let (org, print) = (ev.org_id.as_str(), text(v, "fingerprint"));
+    if !print.is_empty() {
+        seen_in(records, ev, v).await?;
+    }
     if print.is_empty() || !note(records, org, print, &ev.data["title"], v).await? {
         return Ok(());
     }
@@ -258,8 +263,32 @@ async fn too_many(records: &Records, org: &str) -> ApiResult<bool> {
     Ok(raised >= MAX_AUTO as u64)
 }
 
-fn errors(records: &Records) -> Collection<Document> {
+pub(crate) fn errors(records: &Records) -> Collection<Document> {
     records.db.collection(ERRORS)
+}
+
+pub(crate) fn environments(records: &Records) -> Collection<Document> {
+    records.db.collection(ENVS)
+}
+
+/// Counts the errors of a report in the environment they came from, once for each event however often it is told.
+async fn seen_in(records: &Records, ev: &Envelope, v: &Values) -> ApiResult<()> {
+    let (org, print) = (ev.org_id.as_str(), text(v, "fingerprint"));
+    let environment = cut(text(v, "environment"), 100);
+    let work = async {
+        let at =
+            DateTime::parse_rfc3339_str(text(v, "lastSeenAt")).unwrap_or_else(|_| DateTime::now());
+        let about = doc! { "orgId": org, "fingerprint": print, "environment": &environment,
+        "platform": cut(text(v, "platform"), 100), "release": cut(text(v, "release"), 100) };
+        let news = doc! { "$set": about, "$inc": { "count": int(v, "count").max(1) }, "$max": { "lastSeenAt": at } };
+        let mine = doc! { "_id": format!("{org}|{print}|{environment}") };
+        environments(records)
+            .update_one(mine, news)
+            .upsert(true)
+            .await?;
+        Ok(())
+    };
+    once(records, org, &format!("env:{}", ev.id), work).await
 }
 
 /// Keeps what is known of the error; false for news older than what is there.
@@ -285,6 +314,10 @@ async fn note(
     ] {
         about.insert(k, cut(text(v, k), 300));
     }
+    for k in ["errorName", "message", "platform"] {
+        about.insert(k, cut(text(v, k), 300));
+    }
+    about.insert("stack", cut(text(v, "stack"), 4000));
     let news = doc! { "$set": about, "$max": { "lastSeenAt": at("lastSeenAt") }, "$min": { "firstSeenAt": at("firstSeenAt") } };
     let mine = doc! { "_id": format!("{org}|{print}"), "total": { "$lte": total } };
     match errors(records).update_one(mine, news).upsert(true).await {

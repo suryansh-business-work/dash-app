@@ -292,19 +292,25 @@ export const insightsPath = (org: string, from: string, to: string, learning = '
 
 /** A number, and the list it counts: the page and its filters as an address has them; no page when none lists it. */
 export type BoardTile = { id: string; label: string; hint: string; value: number; section: string | null; filters: Record<string, string> };
-export type Quality = { onTime: number; due: number; replied: number; firstReplyMinutes: number | null; solvingMinutes: number | null; rated: number; satisfied: number };
+export type Quality = { onTime: number; due: number; replied: number; firstReplyMinutes: number | null; solvingMinutes: number | null; rated: number; satisfied: number; ratingAverage: number | null };
+/** What the period is put next to: the days just before it, or the same dates a year earlier. */
+export type Compare = 'before' | 'year';
+export type Count = { key: string; count: number };
 export type Board = {
   from: string;
   to: string;
   days: number;
   now: BoardTile[];
   period: Array<BoardTile & { before: number }>;
-  daily: Array<{ date: string; opened: number; resolved: number }>;
-  quality: Quality & { parts: Record<'status' | 'priority' | 'category' | 'channel', Array<{ key: string; count: number }>> };
+  compare: Compare;
+  beforeFrom: string;
+  beforeTo: string;
+  daily: Array<{ date: string; opened: number; resolved: number; chats: number; callbacks: number; alerts: number; firstReplyMinutes: number | null; solvingMinutes: number | null }>;
+  quality: Quality & { parts: Record<'status' | 'priority' | 'category' | 'channel' | 'rating' | 'problem', Count[]> };
   before: Quality;
   agents: Array<{ agent: string; resolved: number; rated: number; rating: number | null; solvingMinutes: number | null }>;
 };
-export const dashboardPath = (org: string, from: string, to: string) => `${supportApi(org)}/dashboard?${new URLSearchParams({ from, to }).toString()}`;
+export const dashboardPath = (org: string, from: string, to: string, compare: Compare = 'before') => `${supportApi(org)}/dashboard?${new URLSearchParams({ from, to, compare }).toString()}`;
 
 // ---- mail automation ----
 

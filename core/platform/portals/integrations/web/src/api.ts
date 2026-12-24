@@ -98,6 +98,8 @@ export const readBalance = (org: string, id: string) => request<{ balance: { amo
 export const syncTemplates = (org: string, id: string) => request<{ count: number | null; busy: boolean }>(`${one(org, id)}/templates/sync`, { method: 'POST' });
 /** Reads the inbox now. `started`: it was the first time, which only says from when on mails are told. */
 export const readMail = (org: string, id: string) => request<{ told: number | null; busy: boolean; started: boolean }>(`${one(org, id)}/mail`, { method: 'POST' });
+/** Ends a Gmail permission at Google and deletes the tokens. `removed`: a mailbox added from Communications is gone; `note`: what Google did not confirm. */
+export const revokeWarmup = (org: string, id: string) => request<{ removed: boolean; note: string }>(`${one(org, id)}/warmup/revoke`, { method: 'POST', body: {} });
 /** Reads a social account now. */
 export const readSocial = (org: string, id: string) => request<{ told: number | null; busy: boolean }>(`${one(org, id)}/social`, { method: 'POST' });
 /** Asks Meta to post what happens on the account to the app's address. */

@@ -1,6 +1,6 @@
 /** What the pages of the Laundry portal share: where calls go, how moments and money are written, and small pieces of a page. */
 import {
-  canManage, dateTimeText, Empty, errorMessage, formatMoney, FormField, listQuery, Loading, moduleApi, ModuleSection, notifyError, notifySuccess, OpenRow, orgApi, Problem, request, SectionHeader,
+  canManage, dateTimeText, Empty, errorMessage, formatMoney, FormField, listQuery, Loading, moduleApi, ModuleSection, notifyError, notifySuccess, OpenRow, orgApi, Problem, request, ScrollBox, SectionHeader,
   sectionPath, StatusChip, UrlTabs, useApi, useChoices, usePortal, withQuery, type FormOption, type PortalRecord, type RecordPage, type Tone,
 } from '@dashapp/platform-ui';
 import Close from '@mui/icons-material/Close';
@@ -13,7 +13,6 @@ import Stack from '@mui/material/Stack';
 import Table from '@mui/material/Table';
 import TableBody from '@mui/material/TableBody';
 import TableCell from '@mui/material/TableCell';
-import TableContainer from '@mui/material/TableContainer';
 import TableHead from '@mui/material/TableHead';
 import TableRow from '@mui/material/TableRow';
 import TextField from '@mui/material/TextField';
@@ -48,10 +47,10 @@ export const attempt = (work: () => Promise<unknown>, done: string): Promise<boo
   (error: unknown) => { notifyError(errorMessage(error)); return false; },
 );
 
-/** Up to two hundred records of a module, newest first. */
+/** Up to a hundred records of a module (the most a page can hold), newest first. */
 export function useRecords(module: string, filters: Record<string, string> = {}) {
   const { org } = usePortal();
-  const path = withQuery(moduleApi(org.slug, module), listQuery({ filters, pageSize: 200, sort: { field: 'createdAt', dir: 'desc' } }));
+  const path = withQuery(moduleApi(org.slug, module), listQuery({ filters, pageSize: 100, sort: { field: 'createdAt', dir: 'desc' } }));
   const state = useApi<RecordPage>(path);
   return { items: state.data?.items ?? [], reload: state.reload, state };
 }
@@ -143,7 +142,7 @@ export function Rows<T>({ label, columns, rows, empty, onOpen, id }: Readonly<{
   if (rows.length === 0) return <Empty>{empty}</Empty>;
   const align = (c: Column<T>) => (c.end ? 'right' : 'left');
   return (
-    <TableContainer>
+    <ScrollBox label={label}>
       <Table size="small" aria-label={label}>
         <TableHead><TableRow>{columns.map((c) => <TableCell key={c.label} align={align(c)}>{c.label}</TableCell>)}</TableRow></TableHead>
         <TableBody>
@@ -154,7 +153,7 @@ export function Rows<T>({ label, columns, rows, empty, onOpen, id }: Readonly<{
           ))}
         </TableBody>
       </Table>
-    </TableContainer>
+    </ScrollBox>
   );
 }
 

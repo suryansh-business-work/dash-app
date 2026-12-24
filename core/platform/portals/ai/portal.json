@@ -4,7 +4,8 @@
   "description": "Every AI feature with its prompts and switch, the prompt library, email and WhatsApp automation flows, usage limits, upload monitoring and the log of every model call.",
   "optionLists": [
     { "id": "ai-feature-areas", "name": "AI feature areas", "description": "The parts of your business AI features belong to.", "options": [{ "value": "support", "label": "Support" }, { "value": "sales", "label": "Sales" }, { "value": "marketing", "label": "Marketing" }, { "value": "hr", "label": "HR" }, { "value": "finance", "label": "Finance" }, { "value": "operations", "label": "Operations" }, { "value": "engineering", "label": "Engineering" }, { "value": "moderation", "label": "Moderation" }, { "value": "automation", "label": "Automation" }, { "value": "general", "label": "General" }] },
-    { "id": "ai-prompt-categories", "name": "Prompt categories", "description": "How the prompt library is sorted.", "options": [{ "value": "sales", "label": "Sales" }, { "value": "marketing", "label": "Marketing" }, { "value": "support", "label": "Support" }, { "value": "hr", "label": "HR" }, { "value": "finance", "label": "Finance" }, { "value": "legal", "label": "Legal" }, { "value": "engineering", "label": "Engineering" }, { "value": "moderation", "label": "Moderation" }, { "value": "automation", "label": "Automation" }, { "value": "general", "label": "General" }] }
+    { "id": "ai-prompt-categories", "name": "Prompt categories", "description": "How the prompt library is sorted.", "options": [{ "value": "sales", "label": "Sales" }, { "value": "marketing", "label": "Marketing" }, { "value": "support", "label": "Support" }, { "value": "hr", "label": "HR" }, { "value": "finance", "label": "Finance" }, { "value": "legal", "label": "Legal" }, { "value": "engineering", "label": "Engineering" }, { "value": "moderation", "label": "Moderation" }, { "value": "automation", "label": "Automation" }, { "value": "general", "label": "General" }] },
+    { "id": "ai-notetaker-uses", "name": "Meeting kinds", "description": "What a recorded meeting is about. Each kind has its own notes prompt, tuned under Features.", "options": [{ "value": "general", "label": "General meeting" }, { "value": "sales", "label": "Sales or client call" }, { "value": "standup", "label": "Team standup" }, { "value": "interview", "label": "Interview" }, { "value": "support", "label": "Support call" }] }
   ],
   "modules": [
     {
@@ -441,6 +442,71 @@
         { "key": "imagePrompt", "label": "Image check prompt", "type": "ref", "module": "prompts" },
         { "key": "scanModel", "label": "Model for image checks", "type": "text" }
       ]
+    },
+    {
+      "id": "meetings",
+      "name": "Meetings",
+      "singular": "Meeting",
+      "description": "Meetings the note taker joins or was given a transcript of, with their status. Notes and transcripts are kept apart and shown only on the Note Taker pages.",
+      "titleField": "title", "writes": "extension", "owner": "owner",
+      "defaultSort": { "field": "scheduledAt", "dir": "desc" },
+      "fields": [
+        { "key": "title", "label": "Title", "type": "text", "required": true, "list": true, "search": true },
+        { "key": "meetUrl", "label": "Meeting link", "type": "url", "private": true, "help": "A Google Meet link, like https://meet.google.com/abc-defg-hij." },
+        { "key": "status", "label": "Status", "type": "select", "required": true, "defaultValue": "scheduled", "list": true, "filter": true, "options": [{ "value": "scheduled", "label": "Scheduled" }, { "value": "queued", "label": "Queued" }, { "value": "joining", "label": "Joining" }, { "value": "waiting-admission", "label": "Waiting to be let in" }, { "value": "recording", "label": "Recording" }, { "value": "processing", "label": "Processing" }, { "value": "completed", "label": "Completed" }, { "value": "failed", "label": "Failed" }, { "value": "cancelled", "label": "Cancelled" }] },
+        { "key": "scheduledAt", "label": "Starts", "type": "datetime", "list": true },
+        { "key": "language", "label": "Language", "type": "select", "defaultValue": "mixed", "filter": true, "options": [{ "value": "auto", "label": "Detect it" }, { "value": "mixed", "label": "Mixed languages" }, { "value": "hi", "label": "Hindi" }, { "value": "en", "label": "English" }] },
+        { "key": "use", "label": "Kind of meeting", "type": "select", "defaultValue": "general", "list": true, "filter": true, "optionList": "ai-notetaker-uses" },
+        { "key": "owner", "label": "Owner", "type": "email", "required": true, "list": true, "search": true },
+        { "key": "consent", "label": "Everyone was told it is recorded", "type": "boolean", "defaultValue": false },
+        { "key": "consentBy", "label": "Consent given by", "type": "email" },
+        { "key": "consentAt", "label": "Consent given at", "type": "datetime" },
+        { "key": "linkedPortal", "label": "Linked portal", "type": "text", "help": "The portal of the record this meeting is about, such as crm." },
+        { "key": "linkedModule", "label": "Linked list", "type": "text" },
+        { "key": "linkedId", "label": "Linked record", "type": "text", "help": "Only the id is kept. The other portal's data is never read." },
+        { "key": "linkedLabel", "label": "Linked record name", "type": "text", "search": true },
+        { "key": "startedAt", "label": "Joined at", "type": "datetime" },
+        { "key": "admittedAt", "label": "Let in at", "type": "datetime" },
+        { "key": "endedAt", "label": "Ended at", "type": "datetime" },
+        { "key": "durationSeconds", "label": "Recorded seconds", "type": "number" },
+        { "key": "joinAttempts", "label": "Join attempts", "type": "number", "defaultValue": 0 },
+        { "key": "stopRequested", "label": "Stop asked", "type": "boolean", "defaultValue": false },
+        { "key": "sessionId", "label": "Capture session", "type": "text", "private": true },
+        { "key": "failureCode", "label": "Failure code", "type": "text" },
+        { "key": "failureReason", "label": "Why it failed", "type": "longtext" },
+        { "key": "transcriptFrom", "label": "Transcript from", "type": "select", "defaultValue": "none", "filter": true, "options": [{ "value": "none", "label": "No transcript yet" }, { "value": "bot", "label": "The note taker bot" }, { "value": "pasted", "label": "Pasted text" }, { "value": "uploaded", "label": "An uploaded file" }] },
+        { "key": "notesStatus", "label": "Notes", "type": "select", "defaultValue": "none", "list": true, "filter": true, "options": [{ "value": "none", "label": "None yet" }, { "value": "generating", "label": "Being written" }, { "value": "ready", "label": "Ready" }, { "value": "failed", "label": "Could not be written" }] },
+        { "key": "notesError", "label": "Why the notes failed", "type": "longtext" },
+        { "key": "segmentsTotal", "label": "Recorded parts", "type": "number", "defaultValue": 0 },
+        { "key": "segmentsDone", "label": "Transcribed parts", "type": "number", "defaultValue": 0 },
+        { "key": "transcriptLines", "label": "Transcript lines", "type": "number", "defaultValue": 0 },
+        { "key": "transcriptPurgedAt", "label": "Transcript removed at", "type": "datetime" },
+        { "key": "reviewedBy", "label": "Notes reviewed by", "type": "email" },
+        { "key": "reviewedAt", "label": "Notes reviewed at", "type": "datetime" }
+      ]
+    },
+    {
+      "id": "notetaker-settings",
+      "name": "Note Taker settings",
+      "singular": "Note Taker settings",
+      "description": "How the note taker joins meetings, what it says when it joins, and how long recordings and transcripts are kept.",
+      "titleField": "name", "writes": "extension",
+      "unique": [["name"]],
+      "defaultSort": { "field": "name", "dir": "asc" },
+      "fields": [
+        { "key": "name", "label": "Name", "type": "text", "required": true, "defaultValue": "default", "list": true },
+        { "key": "enabled", "label": "The note taker may join meetings", "type": "boolean", "defaultValue": true, "list": true },
+        { "key": "botName", "label": "Name it joins under", "type": "text" },
+        { "key": "defaultLanguage", "label": "Default language", "type": "select", "options": [{ "value": "auto", "label": "Detect it" }, { "value": "mixed", "label": "Mixed languages" }, { "value": "hi", "label": "Hindi" }, { "value": "en", "label": "English" }] },
+        { "key": "consentMessage", "label": "What it writes in the meeting chat", "type": "longtext" },
+        { "key": "maxMinutes", "label": "Longest meeting, in minutes", "type": "number" },
+        { "key": "segmentSeconds", "label": "Length of each recorded part, in seconds", "type": "number" },
+        { "key": "aloneMinutes", "label": "Leave after being alone for, in minutes", "type": "number" },
+        { "key": "maxQueue", "label": "Most meetings waiting", "type": "number" },
+        { "key": "audioRetentionHours", "label": "Keep the audio for, in hours", "type": "number", "help": "0 deletes the audio as soon as it is transcribed." },
+        { "key": "transcriptRetentionDays", "label": "Keep transcripts for, in days", "type": "number", "help": "0 keeps them until a person deletes the meeting." },
+        { "key": "viewerEmails", "label": "People who may read every meeting", "type": "longtext", "help": "Email addresses, one per line. Owners and admins always can." }
+      ]
     }
   ],
   "kpis": [
@@ -461,7 +527,8 @@
     { "id": "calls-by-status", "title": "Calls by status", "module": "usage", "kind": "group", "field": "status", "chart": "doughnut", "description": "Answered, failed and skipped calls." },
     { "id": "checks-by-risk", "title": "Upload checks by risk", "module": "checks", "kind": "group", "field": "risk", "chart": "bar", "description": "What the model said about uploaded images." },
     { "id": "runs-by-status", "title": "Flow runs by status", "module": "flow-runs", "kind": "group", "field": "status", "chart": "bar", "description": "How automation runs ended." },
-    { "id": "prompts-by-category", "title": "Prompts by category", "module": "prompts", "kind": "group", "field": "category", "chart": "bar", "description": "Which teams the library serves." }
+    { "id": "prompts-by-category", "title": "Prompts by category", "module": "prompts", "kind": "group", "field": "category", "chart": "bar", "description": "Which teams the library serves." },
+    { "id": "meetings-by-status", "title": "Meetings by status", "module": "meetings", "kind": "group", "field": "status", "chart": "doughnut", "description": "Where the note taker's meetings stand." }
   ],
   "sections": [
     { "id": "overview", "label": "Overview", "kind": "overview" },
@@ -494,6 +561,8 @@
     { "id": "monitoring-settings", "label": "Settings", "kind": "custom", "module": "monitoring-settings", "group": "Monitoring" },
     { "id": "limit-alerts", "label": "Alerts", "kind": "module", "module": "limit-alerts", "group": "Usage and limits" },
     { "id": "agents", "label": "Agents", "kind": "module", "module": "agents" },
+    { "id": "notetaker", "label": "Meetings", "kind": "custom", "module": "meetings", "group": "Note Taker", "paths": ["notetaker"] },
+    { "id": "notetaker-settings", "label": "Settings", "kind": "custom", "module": "notetaker-settings", "group": "Note Taker", "paths": ["notetaker"] },
     { "id": "lists", "label": "Lists", "kind": "lists" }
   ],
   "reactions": [

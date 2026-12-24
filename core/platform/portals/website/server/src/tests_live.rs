@@ -20,7 +20,7 @@ fn tag(kind: &str, options: Value) -> String {
 
 impl World {
     /// What the site answers at an address, as the JSON of its parts.
-    async fn at(&self, address: &str) -> (StatusCode, Value) {
+    pub async fn at(&self, address: &str) -> (StatusCode, Value) {
         let path = format!("/sites/main/page?path={address}");
         self.public(Method::GET, &path, None).await
     }

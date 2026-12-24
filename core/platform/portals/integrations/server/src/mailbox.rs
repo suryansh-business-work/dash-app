@@ -136,7 +136,7 @@ fn addresses(header: &str) -> Vec<String> {
 }
 
 /// Headers as both providers give them: a list of names and values.
-fn header(list: &Value, name: &str) -> String {
+pub(crate) fn header(list: &Value, name: &str) -> String {
     list.as_array()
         .into_iter()
         .flatten()
@@ -158,7 +158,7 @@ fn automated(headers: &Value, from: &str) -> bool {
 }
 
 /// The words of an HTML mail that has no plain text.
-fn words(html: &str) -> String {
+pub(crate) fn words(html: &str) -> String {
     let low = html.to_ascii_lowercase();
     let (mut out, mut at) = (String::new(), 0);
     while let Some(start) = low[at..].find('<').map(|n| n + at) {
@@ -283,14 +283,14 @@ pub async fn search(ctx: &Ctx, token: &str, q: &str, most: usize) -> Result<Vec<
 }
 
 /// Gmail's parts, the files and texts among them, whatever they are nested in.
-fn parts<'a>(p: &'a Value, out: &mut Vec<&'a Value>) {
+pub(crate) fn parts<'a>(p: &'a Value, out: &mut Vec<&'a Value>) {
     out.push(p);
     for x in p["parts"].as_array().into_iter().flatten() {
         parts(x, out);
     }
 }
 
-fn decoded(data: &Value) -> String {
+pub(crate) fn decoded(data: &Value) -> String {
     const ANY: GeneralPurpose = GeneralPurpose::new(
         &alphabet::URL_SAFE,
         GeneralPurposeConfig::new().with_decode_padding_mode(DecodePaddingMode::Indifferent),
