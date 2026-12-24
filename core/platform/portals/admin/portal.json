@@ -244,6 +244,8 @@
         { "key": "currency", "label": "Currency", "type": "text", "defaultValue": "INR", "pattern": "^[A-Z]{3}$", "patternMessage": "Use a three-letter ISO code such as INR or USD." },
         { "key": "weekStart", "label": "Week starts on", "type": "select", "defaultValue": "monday", "options": [{ "value": "monday", "label": "Monday" }, { "value": "sunday", "label": "Sunday" }, { "value": "saturday", "label": "Saturday" }] },
         { "key": "minSignupAge", "label": "Minimum age", "type": "number", "defaultValue": 18, "help": "Whole years, 1 to 120: a date of birth younger than this is refused." },
+        { "key": "openSignup", "label": "Open sign-up", "type": "boolean", "defaultValue": false, "help": "Lets new people check whether their email or phone is free and prove their number with a code on WhatsApp. The sign-in page makes the account." },
+        { "key": "truecallerSignup", "label": "Truecaller sign-up", "type": "boolean", "defaultValue": false, "help": "Also lets new people prove their number with Truecaller. Needs a Truecaller connection in Integrations." },
         { "key": "chatPortals", "label": "Chat with a coworker in", "type": "tags", "help": "Portal ids." },
         { "key": "appsPortals", "label": "Apps button in", "type": "tags", "help": "Portal ids." },
         { "key": "targetMembers", "label": "Target: members", "type": "number", "help": "The members dashboard compares with it." },

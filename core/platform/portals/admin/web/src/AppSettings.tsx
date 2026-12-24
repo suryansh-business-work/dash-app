@@ -2,10 +2,10 @@
  * App settings: how dates, times and money read across the organization's apps, the youngest age that may sign up,
  * the targets of the members dashboard, and which portals appear in chat and in the apps menu. One record per organization, created on the first save.
  */
-import { Card, Form, FormAutocomplete, FormCheckboxes, FormSelect, FormSubmit, FormText, notifySuccess, SectionHeader, useApi, usePortal, useSchemaForm } from '@dashapp/platform-ui';
+import { Card, Form, FormAutocomplete, FormCheckboxes, FormSelect, FormSubmit, FormSwitch, FormText, notifySuccess, SectionHeader, useApi, usePortal, useSchemaForm } from '@dashapp/platform-ui';
 import Stack from '@mui/material/Stack';
 import { useState } from 'react';
-import { appSettingsPath, list, num, saveSettings, str, type SettingsAnswer } from './api.ts';
+import { appSettingsPath, bool, list, num, saveSettings, str, type SettingsAnswer } from './api.ts';
 import { Loading, Problem, ReadOnly, useManager } from './common.tsx';
 import { appSettingsSchema } from './schemas.ts';
 
@@ -54,6 +54,8 @@ function Settings({ title, answer }: Readonly<{ title: string; answer: SettingsA
       currency: str(v.currency) || 'INR',
       weekStart: str(v.weekStart) || 'monday',
       minSignupAge: String(num(v.minSignupAge) ?? answer.defaults?.minSignupAge ?? 18),
+      openSignup: bool(v.openSignup),
+      truecallerSignup: bool(v.truecallerSignup),
       chatPortals: record ? list(v.chatPortals) : all,
       appsPortals: record ? list(v.appsPortals) : all,
       targetMembers: num(v.targetMembers) ?? null,
@@ -98,6 +100,10 @@ function Settings({ title, answer }: Readonly<{ title: string; answer: SettingsA
       </Card>
       <Card title="Sign-up">
         <FormText name="minSignupAge" label="Youngest age to sign up" hint="For your own apps. The age the DashApp sign-up page checks is set in the main portal, under My organizations, Security." disabled={!manager} slotProps={{ htmlInput: { inputMode: 'numeric' } }} />
+        <Stack spacing={0.5} sx={{ mt: 2 }}>
+          <FormSwitch name="openSignup" label="Anyone may sign up with a phone number" disabled={!manager} />
+          <FormSwitch name="truecallerSignup" label="Offer sign-up with Truecaller" disabled={!manager} />
+        </Stack>
       </Card>
       <Card title="Targets">
         <Stack {...row}>

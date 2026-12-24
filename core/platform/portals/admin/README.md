@@ -96,6 +96,27 @@ Without signing in (`server/src/plans.rs`, `locations.rs`, under `/api/p/{org}`,
 | `GET service-area?pin=` | Whether a PIN code is served. Locations that are only planned are left out. |
 | `GET waitlist`, `POST waitlist` | The places one can wait for, and the form of `/waitlist/<organization>`. The answer never tells whether the address was known. |
 
+Own pages, only for the person they are about (everybody else, owners too, gets 403), under `members/{email}` (`code_channels.rs`, `addresses.rs`, `export.rs`, `places.rs`):
+
+| Route | Does |
+| --- | --- |
+| `GET code-channels`, `PUT code-channels` | Where sign-in codes go (email, WhatsApp, SMS): `{ channel, enabled }`. A number carries codes only after a code proved it, and not any more when it changes. Email is always possible, and the last way cannot be turned off. |
+| `POST code-channels/verify` | `{ channel }`: asks Communications for a code to the number, so the person proves it is theirs. The code never passes through Admin; `check.page` is where it is typed. |
+| `GET addresses`, `POST addresses`, `PUT addresses/{id}`, `DELETE addresses/{id}`, `POST addresses/{id}/default` | The address book (20 at most; the first is the default): label, receiver, phone, lines, landmark, city, state, postal code, country, pin (`lat`, `lng`) and `placeId`. |
+| `GET export` | "Download my data": one JSON file with everything Admin holds about the person (details with the private values, history, access changes, badges, account health, days here, identity documents masked, addresses, sign-in code choices, plans and places they wait for, their team chat messages), what is not included, and which other portals they open. |
+| `POST /o/{org}/admin/places/search`, `POST /o/{org}/admin/places/details` | `{ q }` and `{ placeId }`: any member; the places provider is asked of Integrations (`places.search`, `places.details`), and only the fields of an address come back. |
+
+Sign-up, without signing in (`server/src/signup.rs`, `contact.rs`, limited per address). An organization switches it on in its app settings (`openSignup`; `truecallerSignup` for Truecaller). A person ends with one token, once; the sign-in portal checks it against the hash it hears in `admin.contact-proofs.created`:
+
+| Route | Does |
+| --- | --- |
+| `GET signup` | `{ org, open, whatsapp, truecaller }`: what the sign-up page may offer. |
+| `GET signup/available?kind=email\|phone&value=` | `{ available }` and nothing else: never a name or a hint of who has it. |
+| `POST signup/code` | `{ phone, website }` (`website` is a trap for bots): asks Communications for a WhatsApp code; the answer is `{ request, secret }`. |
+| `POST signup/status`, `POST signup/claim` | `{ request, secret }`: how the code went; once the number is proven, the one token (`{ token, phone, via, name?, email?, minutes }`). A second claim is refused. |
+| `POST signup/truecaller` | The data the Truecaller button gives (`platform`: android, ios or web, and what each needs). Integrations checks it (`truecaller.verify`); the answer is the same token. A signed iOS profile is used once. |
+| `GET share/{kind}/{id}`, `GET share/{kind}/{id}/page` | The card of a link to a `plan` (by key), a `place` or a `badge`: `{ title, description, image, siteName, url, canonical }`, and a page with Open Graph and Twitter tags that sends a person on to the real page (a place that only opens soon goes to the waitlist). Unknown things get the organization's own card. Only the organization's logo is used as the picture. |
+
 ## Access rules (`access.rs`, `roles.rs`)
 
 The pages and the MCP tools go through the same checks: nobody changes their own access, only an owner changes an owner or
@@ -128,6 +149,10 @@ person compares them by hand. Nobody decides about their own, unless nobody else
 | `admin.identity-documents.updated` (sent) | `{ person, kind, status }` of a document: never its number or files. |
 | `bookings.bookings.*` (read) | When and what a booking is, for today's meetings. Kept until two days after it. |
 | `admin.brand.snapshot` (sent) | The brand of one organization with its pictures, after a save and to a portal that starts. Every portal and the emails show it (`core/platform/README.md`, "An organization's brand"). |
+| `admin.otp-requests.created` (sent) | `{ identifier, channel, purpose, returnUrl, userIp }`: asks Communications for a code to a number (a WhatsApp code at sign-up, or to prove a number for sign-in codes). `communications.otp-logs.*` (read, `source` `admin.otp-requests:<id>`) says what became of it. No code is ever kept or seen here. |
+| `admin.contact-proofs.created` (sent) | `{ org, phone, via, tokenHash, expiresAt }` with no organization on the event: a number was proved and the person holds a token that opens it for 15 minutes. Only the hash of the token is told. |
+| `admin.code-channels.snapshot` (sent) | `{ email, channels }`: the ways a person's sign-in codes may go (email, whatsapp, sms), after a change. |
+| `admin.connection-requests.created` (sent), `integrations.connection-answers.created` (read) | What Admin asks of Integrations: `truecaller.verify`, `places.search`, `places.details`. No provider key is kept here. |
 | `admin.member-places.snapshot` (sent) | `{ email, places, cities }`: the places an admin is limited to (empty: not limited). |
 | `admin.member-changes.created` / `.updated` (sent) | A change of access that waits, or was taken back. |
 | `admin.partner-forms.snapshot`, `admin.partner-accounts.snapshot` (sent) | `{ org, values }`, without an organization on the event, so that they stay out of audit logs: how joining works, and a partner with its people. After a change, and when the Client portal or the sign-in portal (`superadmin.partners.requested`) starts. |
@@ -157,6 +182,12 @@ was taken back before. Each step is an `admin.approvals.updated` for the portal 
 - Nobody decides about their own access, gives a role above their own, or touches the last owner.
 - All of that holds again on the day. Whoever approved it must still be an owner or admin then.
 - `access` that is not clear (an unknown action, no address, a day that is no date) makes an ordinary request: a yes changes nobody.
+
+## Sign-in codes, addresses, sign-up and places
+
+Collections: `_contact_proofs` (numbers proved, gone after a day), `_code_channels`, `_member_addresses`, `_asks` (what was asked of Integrations). The app settings carry the two switches `openSignup` and `truecallerSignup` (off). The "Sign-in codes", "Addresses" and "My data" tabs show on the person's own page only.
+
+What is not built here, because it needs another part: Integrations must allow `admin` to ask `truecaller.verify`, `places.search` and `places.details` and do them; the sign-in portal must make the account from `admin.contact-proofs.created` and send codes by the ways of `admin.code-channels.snapshot`; the public sign-up page, a map for the pin and the data of the other portals in the download are for the UI and those portals.
 
 ## Schedule and AI
 
@@ -200,12 +231,12 @@ signed-in person, members too): `list_chat_threads`, `read_chat_thread`, `search
 
 Members, their history, details and custom roles, the figures of the members dashboard and the days someone was here; the health of an account with giving, correcting and taking back points; the people of a partner; identity documents (one's own; for owners and admins the list, asking, the decision, the log and the settings, never a number or file); the launch waitlist and its email; requests of partners (list, read, answer, decide, figures) and the settings of joining, without phone numbers and files; access changes, and taking back one that is approved for a later day (need a confirmation); the live board for a city or a day; roles, permissions and their history;
 asking for, taking back and deciding approvals; organization settings; categories and their lock; service areas and zones;
-interest in plans and telling those who wait for a plan (`tell_plan_subscribers`, needs a confirmation); limiting an admin to places (`set_member_places`, owners); badges (progress, give, revoke); checking an address, the counts and the log. Every tool checks the
+interest in plans and telling those who wait for a plan (`tell_plan_subscribers`, needs a confirmation); limiting an admin to places (`set_member_places`, owners); badges (progress, give, revoke); sign-in codes (`get_code_channels`, `set_code_channel`, `verify_code_channel`), one's own addresses (`list_my_addresses`, `save_my_address`, `set_default_address`, `remove_my_address`, which needs a confirmation) and `export_my_data`, all only for the caller; checking an address, the counts and the log. Every tool checks the
 caller's role on the server; members only get `list_approvals`, `raise_approval`, `withdraw_approval`, `check_service_area`,
-`get_member_activity`, `get_member_health` and `get_badge_progress` of these new ones, with their own data.
+`get_member_activity`, `get_member_health` and `get_badge_progress` of these new ones, with their own data, and the tools of one's own codes, addresses and data.
 
 The rules live in `access.rs`, `access_requests.rs`, `people.rs`, `rbac.rs`, `approvals.rs`, `categories.rs`, `settings.rs`, `email.rs`,
-`email_reports.rs`, `roles.rs`, `locations.rs`, `plans.rs`, `awards.rs`, `activity.rs`, `live.rs`, `health.rs`, `intake.rs`, `partners.rs`, `identity/`, `waitlist.rs`, `mails.rs`, `chat.rs`, `calls.rs` and `onboarding/`; `tests.rs` and `tests/` run the routes end to end against MongoDB (`TEST_MONGODB_URI`) with a fake mail verifier.
+`email_reports.rs`, `roles.rs`, `locations.rs`, `plans.rs`, `awards.rs`, `activity.rs`, `live.rs`, `health.rs`, `intake.rs`, `partners.rs`, `identity/`, `waitlist.rs`, `mails.rs`, `chat.rs`, `calls.rs`, `contact.rs`, `code_channels.rs`, `signup.rs`, `addresses.rs`, `export.rs`, `share.rs`, `places.rs` and `onboarding/`; `tests.rs` and `tests/` run the routes end to end against MongoDB (`TEST_MONGODB_URI`) with a fake mail verifier.
 
 ## Web (`web/src`)
 

@@ -12,7 +12,7 @@ mod log;
 mod settings;
 mod tools;
 
-pub use documents::rename;
+pub use documents::{mine, rename};
 pub use tools::tools;
 
 use crate::people::Caller;
@@ -23,7 +23,7 @@ use axum::http::{HeaderMap, StatusCode};
 use axum::response::Response;
 use axum::routing::{get, post};
 use axum::{Json, Router};
-use documents::{Act, Ask, Sent, Which, act, ask, list, mine};
+use documents::{Act, Ask, Sent, Which, act, ask, list};
 use log::{LogQuery, lines};
 use mongodb::bson::{Document, doc};
 use mongodb::{Collection, IndexModel};

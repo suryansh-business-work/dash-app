@@ -89,7 +89,12 @@ fn since_epoch() -> u64 {
 
 /// Now as RFC 3339 (UTC, whole seconds).
 pub fn now_rfc3339() -> String {
-    let secs = since_epoch();
+    now_rfc3339_in(0)
+}
+
+/// The moment `ahead` seconds from now, as RFC 3339.
+pub fn now_rfc3339_in(ahead: i64) -> String {
+    let secs = since_epoch() + u64::try_from(ahead).unwrap_or(0);
     let days = i64::try_from(secs / 86_400).unwrap_or(0);
     let rest = secs % 86_400;
     format!(

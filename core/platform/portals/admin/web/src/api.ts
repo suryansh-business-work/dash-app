@@ -298,3 +298,39 @@ export const CHECK_LABELS: Record<string, string> = {
   'not-disposable': 'Not a throwaway address',
   'not-role-account': 'Not a role address',
 };
+
+// ---- Sign-in codes, addresses and "My data" (each person's own, only they open them) ----
+
+export type CodeChannel = 'email' | 'whatsapp' | 'sms';
+export type CodeWay = { channel: CodeChannel; label: string; address: string; on: boolean; usable: boolean; canToggle: boolean; canVerify: boolean; note: string };
+/** How the last "is this number yours" code went: `page` is where the code is typed. */
+export type CodeCheck = { status: string; channel: string; page?: string; error?: string };
+export type CodeWays = { email: string; channels: CodeWay[]; check: CodeCheck | null };
+export const codeWaysPath = (org: string, email: string) => `${memberPath(org, email)}/code-channels`;
+export const setCodeWay = (org: string, email: string, channel: CodeChannel, enabled: boolean) =>
+  request<CodeWays>(codeWaysPath(org, email), { method: 'PUT', body: { channel, enabled } });
+export const verifyCodeWay = (org: string, email: string, channel: CodeChannel) =>
+  request<CodeWays>(`${codeWaysPath(org, email)}/verify`, { method: 'POST', body: { channel } });
+
+export type MyAddress = {
+  id: string; label: string; name: string; phone: string; line1: string; line2: string; landmark: string; city: string; state: string; postalCode: string; country: string;
+  lat: number | null; lng: number | null; placeId: string; isDefault: boolean;
+};
+export type MyAddresses = { items: MyAddress[]; most: number };
+/** What the form sends. */
+export type AddressValues = Omit<MyAddress, 'id'>;
+export const addressesPath = (org: string, email: string) => `${memberPath(org, email)}/addresses`;
+export const saveAddress = (org: string, email: string, id: string | null, values: AddressValues) =>
+  request<MyAddresses>(id ? `${addressesPath(org, email)}/${encodeURIComponent(id)}` : addressesPath(org, email), { method: id ? 'PUT' : 'POST', body: values });
+export const removeAddress = (org: string, email: string, id: string) => request<MyAddresses>(`${addressesPath(org, email)}/${encodeURIComponent(id)}`, { method: 'DELETE' });
+export const defaultAddress = (org: string, email: string, id: string) =>
+  request<MyAddresses>(`${addressesPath(org, email)}/${encodeURIComponent(id)}/default`, { method: 'POST' });
+export const exportPath = (org: string, email: string) => `${memberPath(org, email)}/export`;
+
+export type PlaceHit = { placeId: string; name: string; line: string };
+export type PlaceDetails = {
+  placeId: string; lat: number; lng: number; line1: string; line2: string; landmark: string; city: string; state: string; postalCode: string; country: string;
+};
+/** The places a provider names for a few words, and the lines and pin of the one that was picked (asked of Integrations). */
+export const searchPlaces = (org: string, q: string) => request<{ items: PlaceHit[] }>(`${adminApi(org)}/places/search`, { method: 'POST', body: { q } });
+export const placeDetails = (org: string, placeId: string) => request<PlaceDetails>(`${adminApi(org)}/places/details`, { method: 'POST', body: { placeId } });

@@ -341,6 +341,20 @@ describe('One member', () => {
     expect(api.to(`GET ${ADMIN}/badge-awards/progress`)[0]?.query.get('email')).toBe('asha@acme.com');
   });
 
+  it('gives a person their own tabs: codes, addresses and data, and nobody else', async () => {
+    mockApi({ [`GET ${ONE}`]: detail(), [`GET ${ONE}/code-channels`]: { email: 'asha@acme.com', channels: [], check: null }, [`GET ${ONE}/addresses`]: { items: [], most: 20 } });
+    const first = open(owner);
+    await screen.findByRole('tab', { name: 'Health' });
+    expect(screen.queryByRole('tab', { name: 'Sign-in codes' })).not.toBeInTheDocument();
+    first.unmount();
+    open(member, '?selectedtab=codes');
+    expect(await screen.findByText('Where your sign-in codes go')).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('tab', { name: 'Addresses' }));
+    expect(await screen.findByText('You have no addresses yet.')).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('tab', { name: 'My data' }));
+    expect(await screen.findByRole('button', { name: 'Download my data' })).toBeInTheDocument();
+  });
+
   it('says why an admin cannot touch an owner', async () => {
     mockApi({ [`GET ${ONE}`]: detail({ role: 'owner', can: { contact: false, work: false, access: false, why: 'Only an owner can change an owner.' } }) });
     open(sessionAs('admin', 'admin', 'meera@acme.com'));

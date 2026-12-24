@@ -235,6 +235,8 @@ export const appSettingsSchema = y.object({
   currency: y.string().trim().uppercase().default('').matches(/^[A-Z]{3}$/, 'Use a three-letter currency code like INR'),
   weekStart: y.string().oneOf(['monday', 'sunday', 'saturday'] as const).required(),
   minSignupAge: rules.whole(1, 120, 'Enter a whole number between 1 and 120'),
+  openSignup: y.boolean().required(),
+  truecallerSignup: y.boolean().required(),
   chatPortals: list(),
   appsPortals: list(),
   targetMembers: target(1_000_000),
@@ -251,4 +253,31 @@ function target(max: number) {
 
 export const emailSchema = y.object({
   email: y.string().trim().required('Enter an email address').test('email', 'Enter a valid email address', filled((v) => isEmail(v.toLowerCase()))),
+});
+
+// ---- A person's own addresses ----
+
+const NUMBER = 'Write the number with its country code, like +91 98765 43210';
+const PIN_LAT = 'Latitude is a number from -90 to 90.';
+const PIN_LNG = 'Longitude is a number from -180 to 180.';
+const POST = 'Use 2 to 12 letters or digits, like 226001 or SW1A 1AA.';
+const within = (limit: number) => (v: string) => v.trim() !== '' && Number.isFinite(Number(v)) && Math.abs(Number(v)) <= limit;
+const mustHave = (what: string) => y.string().trim().required(what).max(200, tooLong(200));
+
+/** What the address form holds; the pin is typed as text and the page turns it into numbers. */
+export const addressSchema = y.object({
+  label: text(60),
+  name: text(120),
+  phone: text(30).test('phone', NUMBER, filled((v) => /^[+\d\s()-]+$/.test(v) && v.replace(/\D/g, '').length >= 8 && v.replace(/\D/g, '').length <= 15)),
+  line1: mustHave('Write the house and street.'),
+  line2: text(200),
+  landmark: text(160),
+  city: mustHave('Write the city.').max(120, tooLong(120)),
+  state: text(120),
+  postalCode: text(12, POST).test('post', POST, filled((v) => v.length >= 2 && /^[A-Za-z0-9 -]+$/.test(v))),
+  country: text(80),
+  lat: text(20).test('lat', PIN_LAT, filled(within(90))).test('both', 'Give both the latitude and the longitude, or neither.', function both(v) { return Boolean(v) === Boolean((this.parent as { lng?: string }).lng); }),
+  lng: text(20).test('lng', PIN_LNG, filled(within(180))),
+  placeId: text(200).test('place', 'This place id is not valid.', filled((v) => !/\s/.test(v))),
+  isDefault: y.boolean().required(),
 });

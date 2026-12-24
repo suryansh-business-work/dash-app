@@ -10,6 +10,7 @@
 mod access;
 mod access_requests;
 mod activity;
+mod addresses;
 mod approvals;
 mod awards;
 mod brand;
@@ -17,8 +18,11 @@ mod calls;
 mod categories;
 mod chat;
 mod chat_tools;
+mod code_channels;
+mod contact;
 mod email;
 mod email_reports;
+mod export;
 mod health;
 mod identity;
 mod intake;
@@ -30,12 +34,15 @@ mod partners;
 mod people;
 mod people_routes;
 mod place;
+mod places;
 mod plan_letters;
 mod plans;
 mod rbac;
 mod roles;
 mod routes;
 mod settings;
+mod share;
+mod signup;
 #[cfg(test)]
 mod tests;
 mod tools;
@@ -66,6 +73,8 @@ impl Extension for Admin {
             activity::ensure(records).await.map_err(|e| e.to_string())?;
             live::ensure(records).await.map_err(|e| e.to_string())?;
             chat::ensure(records).await.map_err(|e| e.to_string())?;
+            contact::ensure(records).await.map_err(|e| e.message)?;
+            signup::ensure(records).await.map_err(|e| e.message)?;
             calls::ensure(records).await.map_err(|e| e.to_string())?;
             health::ensure(records).await.map_err(|e| e.to_string())?;
             waitlist::ensure(records).await.map_err(|e| e.message)?;
@@ -76,15 +85,22 @@ impl Extension for Admin {
     }
 
     fn routes(self: Arc<Self>) -> axum::Router<portal_engine::http::AppState> {
-        routes::router(self).merge(chat::router())
+        routes::router(self)
+            .merge(chat::router())
+            .merge(code_channels::router())
+            .merge(addresses::router())
+            .merge(export::router())
+            .merge(places::router())
     }
 
-    /// What anybody asks without signing in: the plans, the list to hear about them, whether a PIN code is served, and
-    /// the form to wait for a place.
+    /// What anybody asks without signing in: the plans, the list to hear about them, whether a PIN code is served, the
+    /// form to wait for a place, and what a new person does to start an account.
     fn public_routes(self: Arc<Self>) -> axum::Router<portal_engine::http::AppState> {
         plans::public_router()
             .merge(locations::public_router())
             .merge(waitlist::public_router())
+            .merge(signup::public_router())
+            .merge(share::public_router())
     }
 
     /// Plain members read what the generic API serves here; only owners and admins write it.
@@ -121,6 +137,8 @@ impl Extension for Admin {
         all.extend(health::bindings());
         all.extend(onboarding::bindings());
         all.push(waitlist::binding());
+        all.push(contact::RESULTS.to_owned());
+        all.push(portal_engine::asks::HEARD.to_owned());
         all
     }
 
@@ -130,6 +148,13 @@ impl Extension for Admin {
         ev: &'a portal_engine::events::Envelope,
     ) -> BoxFuture<'a, Result<(), String>> {
         Box::pin(async move {
+            if contact::on_event(records, ev)
+                .await
+                .map_err(|e| e.message)?
+                || signup::on_event(records, ev).await.map_err(|e| e.message)?
+            {
+                return Ok(());
+            }
             if onboarding::on_event(records, ev)
                 .await
                 .map_err(|e| e.message)?
@@ -173,6 +198,9 @@ impl Extension for Admin {
         let mut all = tools::tools(&self);
         all.extend(identity::tools());
         all.extend(chat_tools::tools());
+        all.extend(code_channels::tools());
+        all.extend(addresses::tools());
+        all.extend(export::tools());
         all
     }
 

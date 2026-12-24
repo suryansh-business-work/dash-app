@@ -15,19 +15,25 @@ use serde_json::{Map, Value, json};
 use std::sync::Arc;
 
 mod access_requests;
+mod addresses;
 mod areas;
 mod awards;
 mod chat;
+mod code_channels;
+mod export;
 mod health;
 mod identity;
 mod live;
 mod onboarding;
 mod people;
 mod place;
+mod places;
 mod plans;
 mod requests;
 mod roles;
+mod share;
 mod signals;
+mod signup;
 mod waitlist;
 
 const DEFINITION: &str = include_str!("../../portal.json");

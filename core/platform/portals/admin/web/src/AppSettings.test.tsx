@@ -60,12 +60,15 @@ describe('App settings', () => {
     await userEvent.clear(screen.getByLabelText('Currency'));
     await userEvent.type(screen.getByLabelText('Currency'), 'usd');
     await userEvent.click(screen.getAllByRole('checkbox', { name: 'HR' })[0]!);
+    expect(screen.getByLabelText('Anyone may sign up with a phone number')).not.toBeChecked();
+    await userEvent.click(screen.getByLabelText('Anyone may sign up with a phone number'));
+    await userEvent.click(screen.getByLabelText('Offer sign-up with Truecaller'));
     await userEvent.click(screen.getByRole('button', { name: 'Save settings' }));
     expect(await screen.findByText('Settings saved.')).toBeInTheDocument();
     expect(api.to(`PUT ${PATH}`)[0]?.body).toEqual({
       values: {
         name: 'App settings', dateFormat: 'dd/MM/yyyy', timeFormat: 'HH:mm', timeZone: 'Asia/Kolkata', currency: 'USD', weekStart: 'monday',
-        minSignupAge: 16, chatPortals: ['crm', 'hr'], appsPortals: ['crm', 'hr'], targetMembers: null, targetActive: null,
+        minSignupAge: 16, openSignup: true, truecallerSignup: true, chatPortals: ['crm', 'hr'], appsPortals: ['crm', 'hr'], targetMembers: null, targetActive: null,
       },
       version: 7,
     });
