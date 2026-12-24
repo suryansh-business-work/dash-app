@@ -10,9 +10,11 @@ import Stack from '@mui/material/Stack';
 import Typography from '@mui/material/Typography';
 import { useState } from 'react';
 import { inShort, type Mark, type Message, messageApi, nameOf, type Person, post, REACTIONS } from './api.ts';
+import { EmojiPicker } from './EmojiPicker.tsx';
 import { MessageFiles } from './Files.tsx';
 import { copyWords } from './Selection.tsx';
 import { Ticks } from './Ticks.tsx';
+import { cardLink, LinkPreview, Words } from './Words.tsx';
 
 /** What the conversation around a message does with it. */
 export type LineActions = {
@@ -66,7 +68,10 @@ function More({ m, me, manages, people, on, act }: Omit<Props, 'all' | 'chosen' 
 export function MessageLine({ m, me, manages, people, all, chosen, on, others, marks }: Props) {
   const { org } = usePortal();
   const [picking, setPicking] = useState(false);
+  const [allAt, setAllAt] = useState<HTMLElement | null>(null);
   const act = (path: string, body: unknown = {}) => void post(messageApi(org.slug, m.id, path), body).catch((e: unknown) => notifyError(errorMessage(e)));
+  const reactWith = (emoji: string) => { setPicking(false); setAllAt(null); act('/reactions', { emoji }); };
+  const link = cardLink(m.text);
   const answered = m.replyTo ? all.find((x) => x.id === m.replyTo) : undefined;
   const counts = m.reactions.reduce<Record<string, string[]>>((acc, r) => ({ ...acc, [r.emoji]: [...(acc[r.emoji] ?? []), r.by] }), {});
   const who = nameOf(people, m.from);
@@ -82,10 +87,11 @@ export function MessageLine({ m, me, manages, people, all, chosen, on, others, m
         {answered && <Typography variant="caption" sx={{ display: 'block', pl: 1, borderLeft: 2, borderColor: 'divider' }}>{nameOf(people, answered.from)}: {inShort(answered).slice(0, 80) || 'taken back'}</Typography>}
         {m.deletedAt ? <Typography variant="body2" color="text.secondary">This message was taken back.</Typography> : (
           <>
-            <Typography variant="body2" sx={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere', fontWeight: m.mentions.includes(me) ? 600 : 400 }}>
-              {m.text}
+            <Typography component="div" variant="body2" className="chat-words" sx={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere', fontWeight: m.mentions.includes(me) ? 600 : 400 }}>
+              <Words text={m.text} />
               {m.editedAt && <Button size="small" sx={{ ml: 0.5, minWidth: 0, p: 0 }} onClick={() => on.edits(m)}>(edited)</Button>}
             </Typography>
+            {link && <LinkPreview url={link} />}
             <MessageFiles files={m.files} />
             <Stack direction="row" sx={{ flexWrap: 'wrap', gap: 0.5, alignItems: 'center' }}>
               {Object.entries(counts).map(([emoji, by]) => (
@@ -100,8 +106,10 @@ export function MessageLine({ m, me, manages, people, all, chosen, on, others, m
               )}
             </Stack>
             {picking && (
-              <Stack direction="row" sx={{ gap: 0.5 }} aria-label="Reactions">
-                {REACTIONS.map((emoji) => <Button key={emoji} size="small" sx={{ minWidth: 36 }} onClick={() => { setPicking(false); act('/reactions', { emoji }); }}>{emoji}</Button>)}
+              <Stack direction="row" sx={{ gap: 0.5, flexWrap: 'wrap' }} aria-label="Reactions">
+                {REACTIONS.map((emoji) => <Button key={emoji} size="small" sx={{ minWidth: 36 }} onClick={() => reactWith(emoji)}>{emoji}</Button>)}
+                <Button size="small" aria-haspopup="dialog" onClick={(e) => setAllAt(e.currentTarget)}>{t('All emoji')}</Button>
+                <EmojiPicker anchor={allAt} onPick={reactWith} onClose={() => setAllAt(null)} />
               </Stack>
             )}
           </>

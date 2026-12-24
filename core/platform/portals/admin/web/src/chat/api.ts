@@ -17,8 +17,11 @@ export type Message = {
   /** Who wrote a forwarded message first. */
   forwardedFrom: string | null;
 };
-/** `status` is what one chose for oneself. */
-export type Overview = { me: string; manages: boolean; status: Presence; people: Person[]; threads: Thread[] };
+export type ChatSettings = { enterSends: boolean; textSize: 'small' | 'normal' | 'large'; sounds: boolean };
+/** What the page behind a link says of itself. */
+export type LinkCard = { title: string; description: string; site: string; host: string };
+/** `status` and `settings` are what one chose for oneself. */
+export type Overview = { me: string; manages: boolean; status: Presence; settings: ChatSettings; people: Person[]; threads: Thread[] };
 /** Until when a conversation reached someone, and until when they read it. */
 export type Mark = { email: string; readAt: string | null; gotAt: string | null };
 export type ThreadPage = { thread: Thread; messages: Message[]; pinned: Message[]; more: boolean; marks: Mark[] };
@@ -37,6 +40,7 @@ export type CallEvent =
   | { type: 'ring' | 'joined' | 'declined' | 'left' | 'screen'; call: Call; email?: string }
   | { type: 'signal'; callId: string; from: string; kind: 'offer' | 'answer' | 'candidate'; data: unknown };
 
+/** The reactions at hand; the others are in the picker. */
 export const REACTIONS = ['👍', '❤️', '😂', '🎉', '😮', '😢', '🙏', '✅'] as const;
 
 export const chatApi = (org: string, path = '') => `${adminApi(org)}/chat${path}`;
@@ -45,6 +49,7 @@ export const threadApi = (org: string, thread: string, rest = '') => chatApi(org
 export const messageApi = (org: string, message: string, rest = '') => chatApi(org, `/messages/${id(message)}${rest}`);
 export const callApi = (org: string, call: string, rest: string) => chatApi(org, `/calls/${id(call)}${rest}`);
 
+export const linkCardApi = (org: string, url: string) => chatApi(org, `/link-card?url=${encodeURIComponent(url)}`);
 export const fileApi = (org: string, file: string) => chatApi(org, `/files/${id(file)}`);
 
 export const post = <T>(path: string, body: unknown = {}) => request<T>(path, { method: 'POST', body });

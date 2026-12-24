@@ -236,6 +236,14 @@ The people of the organization (members of it; the DashApp team looks in but doe
 - **Status** (`chat_me.rs`): `PUT status { status }` chooses `available`, `busy`, `away` or `offline`; colleagues see it as a
   coloured dot with its word while the person is here. Someone who chose offline looks as if nobody was there, and the others
   are not told that they type; the pages hear that a status changed, not whose.
+- **How chat works for a person** (`chat_me.rs`): `PUT settings { enterSends, textSize: small|normal|large, sounds }`, kept
+  with the status and given back with the conversations. A reaction is any one emoji (`chat_emoji.rs`), twenty from one person
+  on one message at most.
+- **Words** (`web/src/chat/Words.tsx`): text between ``` lines is shown as code, text between ` within a line too, addresses
+  as links. `GET link-card?url=` gives the title, description and site of the page behind a link, or `null`
+  (`chat_links.rs`). The server reads the page itself: https on a public name whose every address is public
+  (`portal_engine::net`), each redirect checked again, five seconds and 256 KB at most, 60 pages a minute per person. No
+  picture of the page is loaded. Cards are kept a week, an empty answer an hour.
 - **Calls** (`calls.rs`): `POST calls { thread, video }` rings the others (`admin.call` `ring`); calling a
   conversation that already has a call joins it. `join`, `decline`, `leave`; a call nobody takes within a minute is
   missed, declined when everyone it rang said no, ended when the last but one leaves. The browsers talk directly
@@ -248,7 +256,7 @@ The people of the organization (members of it; the DashApp team looks in but doe
   STUN server is used, so two people behind strict firewalls may not reach each other. Calls are kept 400 days; they are
   not recorded.
 
-Collections: `_chat_threads`, `_chat_messages`, `_chat_reads`, `_chat_files`, `_chat_people`, `_chat_calls`. AI tools (`chat_tools.rs`, as the
+Collections: `_chat_threads`, `_chat_messages`, `_chat_reads`, `_chat_files`, `_chat_people`, `_chat_links`, `_chat_calls`. AI tools (`chat_tools.rs`, as the
 signed-in person, members too): `list_chat_threads`, `read_chat_thread`, `search_chat`, `send_chat_message`,
 `create_chat_channel`, `open_direct_chat`, `list_team_calls`.
 

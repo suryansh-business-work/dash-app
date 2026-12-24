@@ -3007,6 +3007,7 @@ dependencies = [
  "hickory-resolver",
  "mongodb",
  "portal-engine",
+ "reqwest",
  "serde",
  "serde_json",
  "tokio",

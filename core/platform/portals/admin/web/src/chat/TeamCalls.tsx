@@ -25,7 +25,7 @@ export function TeamCalls({ title }: Readonly<{ title: string }>) {
   const overview = useApi<Overview>(chatApi(org.slug));
   const me = overview.data?.me ?? '';
   const people = overview.data?.people ?? [];
-  const calls = useCalls(me, people);
+  const calls = useCalls(me, people, overview.data?.settings.sounds);
   const items = calls.list.data?.items ?? [];
   return (
     <Stack spacing={2}>

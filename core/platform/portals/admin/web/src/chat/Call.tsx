@@ -11,16 +11,18 @@ import { useEffect, useRef, useState } from 'react';
 import { type Call, type CallEvent, type CallList, callApi, chatApi, nameOf, type Person, post } from './api.ts';
 import { DeviceDialog } from './DeviceDialog.tsx';
 import { type Choice, type Counts, openMedia, playThrough, type Quality, qualityOf, readChoice } from './devices.ts';
+import { chime } from './sounds.ts';
 
 /** How often the connections are looked at. */
 export const LOOK_MS = 3000;
+const RING_MS = 2500;
 const OVER = ['ended', 'missed', 'declined'];
 
 /**
  * Audio and video calls between the people of a thread, browser to browser. The server rings and passes the signals;
  * whoever is already in a call offers a connection to each person who joins, so two never offer to each other at once.
  */
-export function useCalls(me: string, people: Person[]) {
+export function useCalls(me: string, people: Person[], sounds = false) {
   const { org } = usePortal();
   const list = useApi<CallList>(chatApi(org.slug, '/calls'));
   const [call, setCall] = useState<Call | null>(null);
@@ -214,6 +216,14 @@ export function useCalls(me: string, people: Person[]) {
   };
 
   useOrgStream({ 'admin.call': (d) => { void hear(d as CallEvent).catch((err: unknown) => notifyError(errorMessage(err))); } });
+
+  const rings = Boolean(ringing) && sounds;
+  useEffect(() => {
+    if (!rings) return undefined;
+    chime('ring');
+    const timer = setInterval(() => chime('ring'), RING_MS);
+    return () => clearInterval(timer);
+  }, [rings]);
 
   const callId = call?.id;
   useEffect(() => {

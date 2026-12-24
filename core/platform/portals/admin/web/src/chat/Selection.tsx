@@ -19,9 +19,9 @@ export function wordsOf(messages: Message[], people: Person[]): string {
   return messages.map((m) => `[${formatDateTime(m.at)}] ${nameOf(people, m.from)}: ${inShort(m)}`).join('\n');
 }
 
-export async function copyWords(messages: Message[], people: Person[]) {
+export async function copyText(text: string) {
   try {
-    await navigator.clipboard.writeText(wordsOf(messages, people));
+    await navigator.clipboard.writeText(text);
     notifySuccess(t('Copied.'));
   } catch {
     notifyError(t('Copying was blocked by the browser.'));
@@ -55,6 +55,8 @@ export function ForwardDialog({ messages, data, onClose, onDone }: Readonly<{ me
 }
 
 /** What can be done with the chosen messages. */
+export const copyWords = (messages: Message[], people: Person[]) => copyText(wordsOf(messages, people));
+
 export function SelectionBar({ messages, data, onForward, onDone }: Readonly<{ messages: Message[]; data: Overview; onForward: () => void; onDone: () => void }>) {
   const { org } = usePortal();
   const confirm = useConfirm();

@@ -15,10 +15,12 @@ import Typography from '@mui/material/Typography';
 import { useEffect, useRef, useState } from 'react';
 import { type ChatEvent, chatApi, inShort, type Mark, type Message, messageApi, nameOf, type Overview, type Person, post, statusOf, type Thread, threadApi, type ThreadPage, titleOf } from './api.ts';
 import { useCalls } from './Call.tsx';
+import { SettingsDialog, SIZES } from './ChatSettings.tsx';
 import { Composer } from './Composer.tsx';
 import { MessageLine } from './MessageLine.tsx';
 import { StatusMenu, WithDot } from './Presence.tsx';
 import { MOST } from './schema.ts';
+import { chime } from './sounds.ts';
 import { ForwardDialog, MOST_CHOSEN, SelectionBar } from './Selection.tsx';
 
 const textSchema = y.object({ text: y.string().trim().required('Write a message').max(MOST, `Keep it to ${MOST} characters`) });
@@ -166,14 +168,14 @@ function Conversation({ data, thread, typing, onChanged, onCall }: Readonly<{ da
         {page.data?.more && <Button size="small" onClick={() => setBefore(messages[0]!.at)}>Earlier messages</Button>}
         {before && <Button size="small" onClick={() => setBefore(null)}>Newest messages</Button>}
         {page.data && messages.length === 0 && <Typography variant="body2" color="text.secondary">No message yet. Say hello.</Typography>}
-        <Box component="ul" sx={{ p: 0, m: 0, maxHeight: 480, overflowY: 'auto' }} aria-label="Messages">
+        <Box component="ul" sx={{ p: 0, m: 0, maxHeight: 480, overflowY: 'auto', '& .chat-words': { fontSize: SIZES[data.settings.textSize] } }} aria-label="Messages">
           {messages.map((m) => (
             <MessageLine key={m.id} m={m} me={data.me} manages={data.manages} people={data.people} all={messages} chosen={chosen && chosen.includes(m.id)} on={actions} others={others} marks={marks} />
           ))}
         </Box>
         {typing && <Typography variant="caption" color="text.secondary">{nameOf(data.people, typing)} is writing…</Typography>}
         {chosen && <SelectionBar messages={picked} data={data} onForward={() => setForwarding(picked)} onDone={() => setChosen(null)} />}
-        <Composer thread={thread} replyTo={replyTo} onCancelReply={() => setReplyTo(null)} onSent={() => { setReplyTo(null); setBefore(null); page.reload(); onChanged(); }} />
+        <Composer thread={thread} replyTo={replyTo} enterSends={data.settings.enterSends} onCancelReply={() => setReplyTo(null)} onSent={() => { setReplyTo(null); setBefore(null); page.reload(); onChanged(); }} />
       </Stack>
       {forwarding && <ForwardDialog messages={forwarding} data={data} onClose={() => setForwarding(null)} onDone={() => { setForwarding(null); setChosen(null); onChanged(); }} />}
       {editing && <EditDialog message={editing} onClose={() => { setEditing(null); page.reload(); }} />}
@@ -205,11 +207,12 @@ export function TeamChat({ title }: Readonly<{ title: string }>) {
   const overview = useApi<Overview>(chatApi(org.slug));
   const [open, setOpen] = useState<string | null>(null);
   const [making, setMaking] = useState(false);
+  const [setting, setSetting] = useState(false);
   const [search, setSearch] = useState('');
   const [typing, setTyping] = useState<{ thread: string; by: string } | null>(null);
   const q = useDebounced(search.trim());
   const data = overview.data;
-  const calls = useCalls(data?.me ?? '', data?.people ?? []);
+  const calls = useCalls(data?.me ?? '', data?.people ?? [], data?.settings.sounds);
   useOrgStream({
     'admin.chat': (d) => {
       const e = d as ChatEvent;
@@ -219,7 +222,11 @@ export function TeamChat({ title }: Readonly<{ title: string }>) {
       }
       // How far others are changes nothing in the list.
       if (e.type === 'mark') return;
-      if (e.type === 'message') setTyping(null);
+      if (e.type === 'message') {
+        setTyping(null);
+        const mine = e.message?.from === data?.me || !data?.threads.some((x) => x.id === e.thread && x.joined);
+        if (data?.settings.sounds && !mine) chime('message');
+      }
       overview.reload();
     },
   }, { onResync: overview.reload });
@@ -249,6 +256,7 @@ export function TeamChat({ title }: Readonly<{ title: string }>) {
         <Card title="Conversations">
           <Stack spacing={1}>
             <StatusMenu status={data.status} onChanged={overview.reload} />
+            <Button size="small" sx={{ alignSelf: 'flex-start' }} onClick={() => setSetting(true)}>{t('Chat settings')}</Button>
             <TextField size="small" label="Search messages" value={search} onChange={(e) => setSearch(e.target.value)} />
             {q.length >= 2 && <Found q={q} people={data.people} onOpen={(t) => { setSearch(''); setOpen(t); }} />}
             <TextField select size="small" label="Message someone" value="" onChange={(e) => void direct(e.target.value)}>
@@ -273,6 +281,7 @@ export function TeamChat({ title }: Readonly<{ title: string }>) {
         ) : <Typography variant="body2" color="text.secondary">Choose a conversation.</Typography>}
       </Box>
       {calls.window}
+      {setting && <SettingsDialog settings={data.settings} onSaved={overview.reload} onClose={() => setSetting(false)} />}
       {making && <ChannelDialog people={data.people} me={data.me} onClose={() => setMaking(false)} onSaved={(t) => { overview.reload(); setOpen(t.id); }} />}
     </Stack>
   );

@@ -1,5 +1,5 @@
 //! What a person chooses for themselves in team chat: how they show to colleagues (available, busy, away, or offline
-//! although they are here). The list of people says the same as nobody being there when someone wants to appear offline.
+//! although they are here), and how chat works for them (Enter to send, the size of the text, sounds). The list of people says the same as nobody being there when someone wants to appear offline.
 
 use crate::chat::{self, Gather, Me, coll};
 use crate::routes::one;
@@ -21,6 +21,7 @@ use std::collections::HashMap;
 const PEOPLE: &str = "_chat_people";
 const AVAILABLE: &str = "available";
 const OFFLINE: &str = "offline";
+const SIZES: [&str; 3] = ["small", "normal", "large"];
 const STATUSES: [&str; 4] = [AVAILABLE, "busy", "away", OFFLINE];
 
 pub async fn ensure(records: &Records) -> Result<(), mongodb::error::Error> {
@@ -66,6 +67,23 @@ pub async fn hides(db: &Database, org: &str, email: &str) -> ApiResult<bool> {
     Ok(status(own.as_ref()) == OFFLINE)
 }
 
+/// How chat works for a person: Enter makes a new line and sounds are on until they say otherwise.
+pub fn settings(own: Option<&Document>) -> Value {
+    let on = |k: &str, else_: bool| own.and_then(|d| d.get_bool(k).ok()).unwrap_or(else_);
+    let size = own.and_then(|d| d.get_str("textSize").ok());
+    json!({ "enterSends": on("enterSends", false), "textSize": size.unwrap_or("normal"), "sounds": on("sounds", true) })
+}
+
+/// Keeps how chat works for `me`, on every device they use.
+pub async fn set_up(records: &Records, org: &str, me: &Me, s: &Settings) -> ApiResult<Value> {
+    if !SIZES.contains(&s.text_size.as_str()) {
+        return Err(one("textSize", "Choose small, normal or large."));
+    }
+    let set = doc! { "enterSends": s.enter_sends, "textSize": &s.text_size, "sounds": s.sounds };
+    keep(&records.db, org, me, set.clone()).await?;
+    Ok(settings(Some(&set)))
+}
+
 async fn keep(db: &Database, org: &str, me: &Me, set: Document) -> ApiResult<()> {
     let mut all = doc! { "orgId": org, "email": &me.email };
     all.extend(set);
@@ -98,6 +116,24 @@ struct Status {
     status: String,
 }
 
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields, rename_all = "camelCase")]
+pub struct Settings {
+    pub enter_sends: bool,
+    pub text_size: String,
+    pub sounds: bool,
+}
+
+async fn chosen_settings(
+    State(s): State<AppState>,
+    h: HeaderMap,
+    Path(org): Path<String>,
+    Json(b): Json<Settings>,
+) -> ApiResult<Json<Value>> {
+    let me = chat::me(&s, &h, &org).await?;
+    Ok(Json(set_up(&s.records, &org, &me, &b).await?))
+}
+
 async fn chosen_status(
     State(s): State<AppState>,
     h: HeaderMap,
@@ -109,7 +145,9 @@ async fn chosen_status(
 }
 
 pub fn router() -> Router<AppState> {
-    Router::new().route("/o/{org}/admin/chat/status", put(chosen_status))
+    Router::new()
+        .route("/o/{org}/admin/chat/status", put(chosen_status))
+        .route("/o/{org}/admin/chat/settings", put(chosen_settings))
 }
 
 #[cfg(test)]

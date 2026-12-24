@@ -2,6 +2,7 @@
 //! and change, unread counts, and calls rung and signalled through the server.
 
 use super::*;
+use crate::chat_links;
 use mongodb::bson::DateTime;
 
 impl World {
@@ -173,7 +174,7 @@ async fn people_talk_in_channels_and_direct_conversations() {
             &w.owner,
             Method::POST,
             &format!("/messages/{mid}/reactions"),
-            Some(json!({ "emoji": "🦄" })),
+            Some(json!({ "emoji": "no emoji" })),
         )
         .await;
     assert_eq!(s, StatusCode::UNPROCESSABLE_ENTITY);
@@ -912,5 +913,87 @@ async fn one_person_at_a_time_shows_their_screen_in_a_call() {
     show(&w.member, true).await;
     let left = w.chat_ok(&w.member, Method::POST, &at("leave"), None).await;
     assert!(left["sharing"].is_null(), "leaving stops it");
+    w.h.drop().await;
+}
+
+#[tokio::test]
+async fn any_emoji_is_a_reaction_and_a_person_gives_twenty() {
+    let w = world().await;
+    let t = w
+        .chat_ok(
+            &w.owner,
+            Method::POST,
+            "/direct",
+            Some(json!({ "email": "member@acme.com" })),
+        )
+        .await;
+    let path = format!("/threads/{}/messages", t["id"].as_str().unwrap());
+    let m = w
+        .chat_ok(&w.owner, Method::POST, &path, Some(json!({ "text": "Hi" })))
+        .await;
+    let react = format!("/messages/{}/reactions", m["id"].as_str().unwrap());
+    for i in 0..20 {
+        let emoji = char::from_u32(0x1F600 + i).unwrap().to_string();
+        w.chat_ok(
+            &w.owner,
+            Method::POST,
+            &react,
+            Some(json!({ "emoji": emoji })),
+        )
+        .await;
+    }
+    let more = Some(json!({ "emoji": "🦄" }));
+    let (s, _) = w.chat(&w.owner, Method::POST, &react, more.clone()).await;
+    assert_eq!(s, StatusCode::UNPROCESSABLE_ENTITY);
+    let r = w.chat_ok(&w.member, Method::POST, &react, more).await;
+    assert_eq!(r["reactions"].as_array().unwrap().len(), 21);
+    w.h.drop().await;
+}
+
+#[tokio::test]
+async fn chat_works_as_each_person_set_it_up() {
+    let w = world().await;
+    let of = async |who: &str| w.chat_ok(who, Method::GET, "", None).await["settings"].clone();
+    let usual = json!({ "enterSends": false, "textSize": "normal", "sounds": true });
+    assert_eq!(of(&w.member).await, usual);
+    let mine = json!({ "enterSends": true, "textSize": "large", "sounds": false });
+    let v = w
+        .chat_ok(&w.member, Method::PUT, "/settings", Some(mine.clone()))
+        .await;
+    assert_eq!(v, mine);
+    assert_eq!(of(&w.member).await, mine);
+    assert_eq!(of(&w.owner).await, usual);
+    let odd = json!({ "enterSends": true, "textSize": "giant", "sounds": false });
+    let (s, _) = w.chat(&w.member, Method::PUT, "/settings", Some(odd)).await;
+    assert_eq!(s, StatusCode::UNPROCESSABLE_ENTITY);
+    w.h.drop().await;
+}
+
+#[tokio::test]
+async fn link_cards_never_lead_inside() {
+    let w = world().await;
+    let kept = chat_links::tests::keeps(&w.h.records, ORG, "https://tea.example/tea").await;
+    assert_eq!(kept["title"], "Tea");
+    let of = async |who: &str, url: &str| {
+        w.chat(who, Method::GET, &format!("/link-card?url={url}"), None)
+            .await
+    };
+    let (s, v) = of(&w.member, "https://tea.example/tea%23top").await;
+    assert_eq!((s, &v["card"]), (StatusCode::OK, &kept));
+    for inside in [
+        "https://localhost/",
+        "http://tea.example/tea",
+        "https://169.254.169.254/x",
+        "nonsense",
+        "https://nothing-here.invalid/",
+    ] {
+        let (s, v) = of(&w.member, inside).await;
+        assert_eq!((s, &v["card"]), (StatusCode::OK, &Value::Null), "{inside}");
+    }
+    // What could not be read is remembered too.
+    let (_, v) = of(&w.member, "https://nothing-here.invalid/").await;
+    assert_eq!(v["card"], Value::Null);
+    let (s, _) = of("", "https://tea.example/tea").await;
+    assert_ne!(s, StatusCode::OK);
     w.h.drop().await;
 }

@@ -126,7 +126,7 @@ export class FakeSound {
   createMediaStreamDestination() { return { stream: new FakeStream([new FakeTrack('audio')]) }; }
   createGain() { return { gain: { value: 1 }, connect: (next: unknown) => next }; }
   createOscillator() {
-    const tone = { started: 0, frequency: { value: 0 }, connect: (next: unknown) => next, start: () => { tone.started += 1; } };
+    const tone = { started: 0, frequency: { value: 0 }, connect: (next: unknown) => next, start: () => { tone.started += 1; }, stop: () => undefined };
     this.tones.push(tone);
     return tone;
   }
@@ -181,7 +181,7 @@ export const message = (over: Partial<Message> = {}): Message => ({
 });
 
 export const overview = (over: Partial<Overview> = {}): Overview => ({
-  me: 'owner@acme.com', manages: true, status: 'available',
+  me: 'owner@acme.com', manages: true, status: 'available', settings: { enterSends: false, textSize: 'normal', sounds: false },
   people: [
     { email: 'owner@acme.com', name: 'Olga', role: 'owner', online: true, status: 'available' },
     { email: 'asha@acme.com', name: 'Asha', role: 'member', online: true, status: 'available' },

@@ -4,7 +4,9 @@
 //! read marks give the unread counts. Every change goes at once to the open pages of the people of the thread through
 //! the engine's live stream (`admin.chat`). Nothing leaves the portal: no other portal is told.
 
+use crate::chat_emoji;
 use crate::chat_files;
+use crate::chat_links;
 use crate::chat_me;
 use crate::live;
 use crate::people::{Caller, PROFILES};
@@ -36,7 +38,8 @@ const MOST_TEXT: usize = 4000;
 /// How many messages are forwarded or taken back at once, and to how many places.
 const MOST_CHOSEN: usize = 50;
 const MOST_PLACES: usize = 10;
-const REACTIONS: [&str; 8] = ["👍", "❤️", "😂", "🎉", "😮", "😢", "🙏", "✅"];
+/// The different reactions one person gives to one message.
+const MOST_REACTIONS: usize = 20;
 
 pub fn coll(db: &Database, name: &str) -> Collection<Document> {
     db.collection(name)
@@ -66,6 +69,7 @@ pub async fn ensure(records: &Records) -> Result<(), mongodb::error::Error> {
     let db = &records.db;
     chat_files::ensure(records).await?;
     chat_me::ensure(records).await?;
+    chat_links::ensure(records).await?;
     coll(db, THREADS)
         .create_indexes([
             IndexModel::builder()
@@ -357,9 +361,9 @@ pub async fn threads(records: &Records, org: &str, me: &Me) -> ApiResult<Value> 
         out.push(thread_json(t, &me.email, unread));
     }
     let own = chat_me::chosen(db, org).await?;
-    let status = chat_me::status(own.get(&me.email));
+    let mine = own.get(&me.email);
     Ok(
-        json!({ "me": me.email, "manages": me.manages, "status": status, "people": people(records, org).await?, "threads": out }),
+        json!({ "me": me.email, "manages": me.manages, "status": chat_me::status(mine), "settings": chat_me::settings(mine), "people": people(records, org).await?, "threads": out }),
     )
 }
 
@@ -985,20 +989,24 @@ pub async fn react(
     mid: &str,
     emoji: &str,
 ) -> ApiResult<Value> {
-    if !REACTIONS.contains(&emoji) {
-        return Err(one(
-            "emoji",
-            &format!("Choose one of {}.", REACTIONS.join(" ")),
-        ));
+    if !chat_emoji::is_emoji(emoji) {
+        return Err(one("emoji", "Choose one emoji."));
     }
     let (t, m) = message(&records.db, org, me, mid).await?;
     if m.get_datetime("deletedAt").is_ok() {
         return Err(ApiError::bad_request("This message was taken back."));
     }
     let mine = doc! { "by": &me.email, "emoji": emoji };
-    let had = m
+    let given: Vec<&Document> = m
         .get_array("reactions")
-        .is_ok_and(|a| a.iter().any(|r| r.as_document() == Some(&mine)));
+        .map(|a| a.iter().filter_map(Bson::as_document).collect())
+        .unwrap_or_default();
+    let had = given.contains(&&mine);
+    let own = given.iter().filter(|r| r.get_str("by") == Ok(&me.email));
+    if !had && own.count() >= MOST_REACTIONS {
+        let why = format!("Give a message at most {MOST_REACTIONS} different reactions.");
+        return Err(one("emoji", &why));
+    }
     let change = if had {
         doc! { "$pull": { "reactions": &mine } }
     } else {
@@ -1404,6 +1412,7 @@ pub fn router() -> Router<AppState> {
         .merge(crate::calls::router())
         .merge(chat_files::router())
         .merge(chat_me::router())
+        .merge(chat_links::router())
 }
 
 #[cfg(test)]
