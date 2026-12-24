@@ -45,7 +45,8 @@ permissions:
   contents: read
 concurrency:
   group: mobile-app-${{ github.event_name == 'workflow_dispatch' && inputs.work || github.ref }}
-  cancel-in-progress: ${{ github.event_name == 'push' }}
+  # A Mac can take long to come: a check that runs is finished, and only the newest one waits behind it.
+  cancel-in-progress: false
 defaults:
   run:
     shell: bash
@@ -69,6 +70,8 @@ jobs:
           java-version: 21
       - uses: gradle/actions/setup-gradle@v4
       - run: bash gradlew --no-daemon :sdui-compose:jvmTest :composeApp:jvmTest :composeApp:koverVerifyJvm
+      # Linux compiles the iPhone code too, so a mistake there shows without waiting for a Mac; only linking needs one.
+      - run: bash gradlew --no-daemon :composeApp:compileKotlinIosArm64
       - run: APP_KIND=rider bash gradlew --no-daemon :composeApp:assembleRelease
       - run: ls -l composeApp/build/outputs/apk/release
 
