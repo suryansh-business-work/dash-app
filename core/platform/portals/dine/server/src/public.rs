@@ -26,8 +26,8 @@ use serde::Deserialize;
 use serde_json::{Value, json};
 use std::collections::HashMap;
 
-const LOOK: (&str, Limit) = ("dine.look", Limit::per_minute(120, 6000));
-const WRITE: (&str, Limit) = ("dine.write", Limit::per_minute(30, 1200));
+pub const LOOK: (&str, Limit) = ("dine.look", Limit::per_minute(120, 6000));
+pub const WRITE: (&str, Limit) = ("dine.write", Limit::per_minute(30, 1200));
 const MARKET: Limit = Limit::per_minute(120, 6000);
 
 type Answer = ApiResult<Json<Value>>;
@@ -55,7 +55,7 @@ pub fn router() -> Router<AppState> {
         .route(&at("/reservations/{id}/cancel"), post(cancel))
 }
 
-fn app() -> Actor {
+pub fn app() -> Actor {
     Actor::person("guest@dine")
 }
 
@@ -189,7 +189,7 @@ async fn quote(
     Json(n): Json<NewOrder>,
 ) -> Answer {
     open(&st, &h, &org, LOOK).await?;
-    Ok(Json(orders::quote(&st.records, &org, &n).await?))
+    Ok(Json(orders::quote(&st.records, &org, &n, true).await?))
 }
 
 /// An order as its guest sees it.
@@ -216,7 +216,12 @@ async fn full(records: &Records, org: &str, o: &RecordView) -> ApiResult<Value> 
 }
 
 /// A page to pay what is still due of an order.
-async fn pay(records: &Records, org: &str, o: &RecordView, back: &str) -> ApiResult<Json<Value>> {
+pub async fn pay(
+    records: &Records,
+    org: &str,
+    o: &RecordView,
+    back: &str,
+) -> ApiResult<Json<Value>> {
     if !settings::load(records, org).await?.pay_online {
         return Err(conflict("Pay at the restaurant."));
     }
@@ -340,7 +345,7 @@ async fn call(State(st): St, h: HeaderMap, Path((org, code)): One, Json(c): Json
 
 /* ------------------------------ in the food app ------------------------------ */
 
-async fn guest(
+pub async fn guest(
     st: &AppState,
     h: &HeaderMap,
     org: &str,
@@ -369,7 +374,7 @@ async fn my_orders(State(st): St, h: HeaderMap, Path(org): Path<String>) -> Answ
     Ok(Json(json!({ "orders": all })))
 }
 
-async fn theirs(
+pub async fn theirs(
     records: &Records,
     org: &str,
     module: &str,
@@ -430,7 +435,7 @@ fn kept(r: &RecordView) -> Value {
     json!({ "id": r.id, "branch": r.s("branch"), "startsAt": r.s("startsAt"), "guests": r.f("guests"), "status": r.s("status"), "note": r.s("note") })
 }
 
-async fn reserve(
+pub async fn reserve(
     State(st): St,
     h: HeaderMap,
     Path(org): Path<String>,

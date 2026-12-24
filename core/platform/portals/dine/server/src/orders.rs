@@ -12,7 +12,7 @@ use portal_engine::error::ApiResult;
 use portal_engine::records::{Actor, RecordView, Records};
 use portal_engine::values::is_email;
 use schemars::JsonSchema;
-use serde::Deserialize;
+use serde::{Deserialize, Deserializer};
 use serde_json::{Value, json};
 
 /// The statuses of an order that is not over.
@@ -48,6 +48,23 @@ pub enum From<'a> {
     Team,
     Qr,
     App(&'a Customer),
+}
+
+/// A number as a program sends it or as somebody typed it in an app ("1,250.50"); what is no number fits no rule.
+pub fn typed(v: &Value) -> f64 {
+    match v {
+        Value::String(s) => s.trim().replace(',', "").parse().unwrap_or(f64::NAN),
+        v => v.as_f64().unwrap_or(f64::NAN),
+    }
+}
+
+pub fn number<'de, D: Deserializer<'de>>(d: D) -> Result<f64, D::Error> {
+    Value::deserialize(d).map(|v| typed(&v))
+}
+
+#[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+fn stars<'de, D: Deserializer<'de>>(d: D) -> Result<u8, D::Error> {
+    number(d).map(|n| if n.fract() == 0.0 { n as u8 } else { 0 })
 }
 
 /// What an order comes to.
@@ -143,10 +160,10 @@ async fn plan(
     })
 }
 
-/// What an order would come to.
-pub async fn quote(records: &Records, org: &str, n: &NewOrder) -> ApiResult<Value> {
+/// What an order would come to, for a `guest` or as the team takes it.
+pub async fn quote(records: &Records, org: &str, n: &NewOrder, guest: bool) -> ApiResult<Value> {
     let rules = settings::load(records, org).await?;
-    let p = plan(records, org, n, &rules, true).await?;
+    let p = plan(records, org, n, &rules, guest).await?;
     let lines: Vec<Value> = p
         .lines
         .iter()
@@ -561,6 +578,8 @@ pub async fn take_back(
 #[derive(Debug, Clone, Default, Deserialize, JsonSchema)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct Money {
+    #[serde(deserialize_with = "number")]
+    #[schemars(with = "f64")]
     pub amount: f64,
     /// cash, upi, card, online or other.
     pub method: String,
@@ -723,6 +742,8 @@ pub async fn move_to(
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct Stars {
     /// 1 (bad) to 5 (very good).
+    #[serde(deserialize_with = "stars")]
+    #[schemars(with = "u8")]
     pub rating: u8,
     #[serde(default)]
     pub note: String,

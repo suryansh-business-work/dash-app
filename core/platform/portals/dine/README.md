@@ -43,6 +43,20 @@ app, or with the team; the kitchen works through tickets; tables are reserved; r
 | `GET/POST /orders` · `GET /orders/{id}` · `POST /orders/{id}/{pay, cancel, rate}` | A signed-in guest (header `x-customer-session`, signed in by the Customers portal) |
 | `GET/POST /reservations` · `POST /reservations/{id}/cancel` | A signed-in guest |
 
+## Phone apps
+
+The screens of the two apps are server-driven UI (`core/platform/sdui`), so a change here reaches every phone without a
+release. What somebody chooses is kept by the server (`server/src/cart.rs`) for a month after it was last touched.
+
+| App | Screens | Code |
+| --- | --- | --- |
+| Guests: `GET /api/public/dine/{org}/me/screens/{route}` (header `x-customer-session`) | `home` (the restaurants, or the menu of the only one), `menu/{branch}`, `dish/{branch}/{dish}`, `cart`, `orders`, `order/{id}`, `book`; `profile` is the Customers portal's | `server/src/app.rs` |
+| Team: `GET /api/o/{org}/dine/screens/{route}` (DashApp sign-in) | `home`, `order/{id}`, `kitchen`, `tables`, `table/{id}`, `take/{table or counter}[/{dish}]`, `cart`, `menu`, `bookings`, `book`, `place` | `server/src/team.rs` |
+
+The buttons of both use `cart/lines`, `cart/lines/{id}` `{quantity}`, `cart/order` and `times?branch=&day=&guests=` next to
+their screens; guests also `cart/kind` and `again/{order}` (choose the dishes of an earlier order), the team `place`
+`{branch}` (the restaurant they work in).
+
 ## Events
 
 - Hears `customers.sign-ins.*`; `integrations.checkouts/payments.*` (paid online); `fleet.jobs.*` whose `portal` is `dine`

@@ -6,6 +6,8 @@
 //! deliveries, Inventory brings the ingredients and takes what the kitchen used off the stock, Integrations takes payments online, Communications
 //! sends the messages (`dine.notices.*`), Finance books the money.
 
+mod app;
+mod cart;
 mod desk;
 mod floor;
 mod kitchen;
@@ -14,7 +16,9 @@ mod notify;
 mod orders;
 mod public;
 mod reserve;
+mod screens;
 mod settings;
+mod team;
 #[cfg(test)]
 mod tests;
 mod tools;
@@ -93,6 +97,7 @@ impl Extension for Dine {
     fn init<'a>(&'a self, records: &'a Records) -> BoxFuture<'a, Result<(), String>> {
         Box::pin(async move {
             kit::indexes(records, INDEXES).await?;
+            cart::indexes(records).await.map_err(|e| e.to_string())?;
             checkout::indexes(records).await.map_err(|e| e.to_string())
         })
     }
@@ -131,11 +136,11 @@ impl Extension for Dine {
     }
 
     fn routes(self: Arc<Self>) -> axum::Router<AppState> {
-        desk::router()
+        desk::router().merge(team::router())
     }
 
     fn public_routes(self: Arc<Self>) -> axum::Router<AppState> {
-        public::router()
+        public::router().merge(app::router())
     }
 
     fn mcp_tools(self: Arc<Self>) -> Vec<McpTool> {

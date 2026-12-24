@@ -4,6 +4,7 @@ use crate::kit::{
     Get, conflict, find, invalid, local_ms, local_text, locked, ms, must, now_ms, patch, stamp,
     vals,
 };
+use crate::orders::number;
 use crate::{floor, menu, notify, settings};
 use portal_engine::customer::Customer;
 use portal_engine::error::ApiResult;
@@ -25,6 +26,8 @@ pub struct NewReservation {
     pub email: String,
     /// RFC 3339, or `2026-12-24 20:00` in the organization's time zone.
     pub starts_at: String,
+    #[serde(deserialize_with = "number")]
+    #[schemars(with = "f64")]
     pub guests: f64,
     /// Id of a table; empty for the smallest free one.
     pub table: String,

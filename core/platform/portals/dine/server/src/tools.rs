@@ -99,7 +99,7 @@ pub fn tools() -> Vec<McpTool> {
         })
         .for_members(),
         McpTool::read("dine_quote", "What an order would come to, with tax and fees.", |c: ToolCall, n: NewOrder| async move {
-            orders::quote(&c.state.records, &c.org, &n).await
+            orders::quote(&c.state.records, &c.org, &n, true).await
         })
         .for_members(),
         McpTool::write("dine_order_food", "Take an order at a table, to take away or to deliver; it goes to the kitchen at once.", |c: ToolCall, n: NewOrder| async move {

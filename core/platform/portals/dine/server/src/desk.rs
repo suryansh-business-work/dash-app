@@ -76,7 +76,7 @@ async fn quote(
     Json(n): Json<NewOrder>,
 ) -> Answer {
     Desk::of(&st, &h, &org).await?;
-    Ok(Json(orders::quote(&st.records, &org, &n).await?))
+    Ok(Json(orders::quote(&st.records, &org, &n, true).await?))
 }
 
 async fn order(State(st): St, h: HeaderMap, Path((org, id)): One) -> Answer {
@@ -126,8 +126,7 @@ pub async fn change(
         }
         "discount" => {
             only_boss("give a discount")?;
-            let amount = body["amount"].as_f64().unwrap_or(-1.0);
-            orders::discount(records, org, id, amount, who).await
+            orders::discount(records, org, id, orders::typed(&body["amount"]), who).await
         }
         "move" => orders::move_to(records, org, id, &text("table"), who).await,
         _ => Err(crate::kit::missing("This work")),

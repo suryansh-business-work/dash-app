@@ -12,6 +12,8 @@ use portal_engine::testing::{Harness, member_event, org_event, sso};
 use serde_json::{Value, json};
 use std::sync::Arc;
 
+mod apps;
+
 const ORG: &str = "acme";
 const BOSS: &str = "owner@acme.test";
 const HAND: &str = "waiter@acme.test";
