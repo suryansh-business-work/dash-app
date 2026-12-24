@@ -57,7 +57,7 @@ page, once it is turned on in Settings; with live chat, My tickets and urgent he
 | `POST playbook/ask` | `{ question }`: AI answers only from the playbook: `{ known, answer, sources: [{ id, question }] }`. Nothing fits: `known` is false and it says "I don't know". |
 | `GET tickets/:id/transcript?format=txt\|docx`, `POST tickets/:id/transcript/email` | The transcript without internal notes, as a text or Word file, or emailed to `to`. The same two exist for `chats/:id`. |
 | `GET customers?q` | People who wrote before, by name, email or phone, for the customer picker of a new ticket. |
-| `GET customer?email&phone` | Everything one customer asked: tickets, callbacks, chats, reported problems and questions, newest first, with their open tickets and average rating. |
+| `GET customer?email&phone` | Everything one customer asked: tickets, callbacks, chats, reported problems and questions, newest first, with their open tickets and average rating, and their last 20 shop orders (`orders`; told by `ecomm.orders.*`, so an order from before Support listened comes in when it changes). |
 | `POST callbacks`, `callbacks/:id/outcome` | New request; `contacted` or `close` with minutes and conclusion. |
 | `POST callbacks/check` | AI says whether a callback reason is clear, and what to ask when it is not. |
 | `POST chats`, `GET chats/:id`, `POST chats/:id/{messages,claim,close,reopen,read,ticket}` | The live chat inbox: the first agent message picks the chat up, a visitor reopens a closed chat within the window, a chat becomes a ticket. |

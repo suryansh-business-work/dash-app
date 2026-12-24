@@ -138,7 +138,10 @@ export type CustomerHistory = {
   rating: number | null;
   counts: Record<HistoryItem['module'], number>;
   items: HistoryItem[];
+  /** Their latest orders in the shop. */
+  orders: ShopOrder[];
 };
+export type ShopOrder = { number: string; status: string; payment: string; total: number | null; items: string; at: string };
 /** Someone who wrote or called before. */
 export type KnownCustomer = { name: string | null; email: string | null; phone: string | null; lastSeen: string; records: number };
 export const findCustomersPath = (org: string, q: string) => withQuery(`${supportApi(org)}/customers`, new URLSearchParams({ q }).toString());

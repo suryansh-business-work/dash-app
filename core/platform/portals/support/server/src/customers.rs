@@ -116,7 +116,7 @@ async fn of_kind(
     Ok(rows)
 }
 
-/// The history of whoever has `email` or `phone`.
+/// The history of whoever has `email` or `phone`, with what they bought in the shop.
 pub async fn history(records: &Records, org: &str, email: &str, phone: &str) -> ApiResult<Value> {
     let email = email.trim();
     let pattern = phone_pattern(phone);
@@ -178,6 +178,7 @@ pub async fn history(records: &Records, org: &str, email: &str, phone: &str) -> 
         "openTickets": open,
         "rating": rating,
         "counts": counts,
+        "orders": crate::orders::of(records, org, email, phone).await?,
         "items": items,
     }))
 }

@@ -37,6 +37,7 @@ mod more_tests;
 mod my_tickets;
 #[cfg(test)]
 mod new_tests;
+mod orders;
 mod payments;
 mod playbook;
 mod playlists;
@@ -217,6 +218,7 @@ impl Extension for Support {
             visitor_chat::init(records).await?;
             uploads::init(records).await?;
             sums::init(records).await?;
+            orders::init(records).await?;
             video::init(records).await?;
             feed::init(records).await?;
             subtitles::init(records).await?;
@@ -232,6 +234,7 @@ impl Extension for Support {
     fn bindings(&self) -> Vec<String> {
         let mut all = payments::EVENTS.map(str::to_owned).to_vec();
         let more = [
+            orders::DELETED,
             inbox::EVENT,
             inbox::HEALTH,
             HANDOVER_ANSWERED,
@@ -317,8 +320,12 @@ impl Extension for Support {
                     message_result(records, ev).await
                 }
                 kind if payments::EVENTS.contains(&kind) => {
+                    if kind.starts_with("ecomm.orders.") {
+                        orders::heard(records, ev).await.map_err(|e| e.message)?;
+                    }
                     payments::take(records, ev).await.map_err(|e| e.message)
                 }
+                orders::DELETED => orders::heard(records, ev).await.map_err(|e| e.message),
                 _ => Ok(()),
             }
         })

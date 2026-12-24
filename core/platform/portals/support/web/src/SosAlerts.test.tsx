@@ -12,7 +12,7 @@ const alert = record(
 const as = (values: Record<string, unknown>) => ({ ...alert, values: { ...alert.values, ...values } });
 const OPEN = `GET ${M('sos-alerts')}`;
 const ONE = `GET ${M('sos-alerts')}/a1`;
-const CUSTOMER = { [`GET ${API}/customer`]: { items: [] } };
+const CUSTOMER = { [`GET ${API}/customer`]: { items: [], orders: [] } };
 const show = (path = '/o/acme') => renderPage(<SosAlerts title="Urgent alerts" />, { session: agent, definition, path });
 const banner = () => renderPage(<SosBanner />, { session: agent });
 

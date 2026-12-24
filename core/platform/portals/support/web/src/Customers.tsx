@@ -1,9 +1,9 @@
 /**
  * Customer history: everything one person asked Support, found by their email or phone number. A ticket's page shows
- * the same in short (`CustomerCard`).
+ * the same in short (`CustomerCard`). Their shop orders are shown beside it.
  */
 import {
-  Card, formatDateTime, KeyValues, ScrollBox, SectionHeader, sectionPath, useApi, useDebounced, useFormField, useFormScope, usePortal,
+  Card, formatDateTime, formatMoney, KeyValues, ScrollBox, SectionHeader, sectionPath, useApi, useDebounced, useFormField, useFormScope, usePortal,
 } from '@dashapp/platform-ui';
 import Autocomplete from '@mui/material/Autocomplete';
 import Box from '@mui/material/Box';
@@ -18,7 +18,7 @@ import TableRow from '@mui/material/TableRow';
 import TextField from '@mui/material/TextField';
 import { useState, type FormEvent } from 'react';
 import { Link as RouterLink, useSearchParams } from 'react-router-dom';
-import { customerPath, findCustomersPath, type CustomerHistory, type HistoryItem, type KnownCustomer } from './api.ts';
+import { customerPath, findCustomersPath, type CustomerHistory, type HistoryItem, type KnownCustomer, type ShopOrder } from './api.ts';
 import { Chip, Empty, Loading, Problem } from './common.tsx';
 
 /** What each record is called, and the page that opens it. */
@@ -60,9 +60,10 @@ export function Customers({ title }: Readonly<{ title: string }>) {
       </Stack>
       {found.error ? <Problem error={found.error} retry={found.reload} /> : found.loading ? <Loading /> : !h ? (
         <Card><Empty>Enter an email or a phone number.</Empty></Card>
-      ) : h.items.length === 0 ? <Card><Empty>Nobody with these details has asked anything yet.</Empty></Card> : (
+      ) : h.items.length + h.orders.length === 0 ? <Card><Empty>Nobody with these details has asked anything yet.</Empty></Card> : (
         <>
           <Card title={h.name ?? 'Customer'}><Summary history={h} /></Card>
+          {h.orders.length > 0 && <Card title="Shop orders"><Orders orders={h.orders} /></Card>}
           <Card title="History">
             <ScrollBox label="History">
               <Table size="small" aria-label="History">
@@ -89,6 +90,25 @@ export function Customers({ title }: Readonly<{ title: string }>) {
           </Card>
         </>
       )}
+    </Stack>
+  );
+}
+
+/** What they bought: each order with how it stands. */
+function Orders({ orders }: Readonly<{ orders: ShopOrder[] }>) {
+  return (
+    <Stack component="ul" spacing={1} sx={{ m: 0, p: 0, listStyle: 'none' }}>
+      {orders.map((o) => (
+        <Box component="li" key={o.number}>
+          <Stack direction="row" sx={{ gap: 1, alignItems: 'center', flexWrap: 'wrap' }}>
+            <Box component="span" sx={{ typography: 'body2', fontWeight: 600 }}>{`Order ${o.number}`}</Box>
+            <Chip value={o.status} />
+            <Chip value={o.payment} />
+            <Box component="span" sx={{ typography: 'body2' }}>{formatMoney(o.total)}</Box>
+          </Stack>
+          <Box sx={{ typography: 'caption', color: 'text.secondary', whiteSpace: 'pre-line' }}>{[formatDateTime(o.at), o.items].filter(Boolean).join('\n')}</Box>
+        </Box>
+      ))}
     </Stack>
   );
 }
@@ -131,6 +151,7 @@ export function CustomerCard({ email, phone, ticket }: Readonly<{ email: string;
               {KINDS[i.module].label}{i.no ? ` ${i.no}` : ''} · {i.title || 'Open'}
             </Link>
           ))}
+          {found.data.orders.length > 0 && <Orders orders={found.data.orders.slice(0, 3)} />}
         </Stack>
       )}
     </Card>
