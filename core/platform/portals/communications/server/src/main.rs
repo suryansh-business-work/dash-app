@@ -14,6 +14,7 @@ mod catalogue;
 mod compose;
 #[cfg(test)]
 mod compose_tests;
+mod connected;
 mod design;
 #[cfg(test)]
 mod design_tests;
@@ -87,7 +88,9 @@ pub struct Communications;
 
 impl Extension for Communications {
     fn routes(self: Arc<Self>) -> axum::Router<portal_engine::http::AppState> {
-        routes::router().merge(warmup::routes::router())
+        routes::router()
+            .merge(connected::router())
+            .merge(warmup::routes::router())
     }
 
     fn public_routes(self: Arc<Self>) -> axum::Router<portal_engine::http::AppState> {

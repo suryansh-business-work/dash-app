@@ -241,3 +241,18 @@ async fn another_organization_sees_nothing() {
     );
     w.h.drop().await;
 }
+
+#[tokio::test]
+async fn says_which_connection_each_channel_goes_through() {
+    let (w, _, _) = world().await;
+    let said = json!({ "items": [{ "slot": "email", "name": "Email", "state": "working", "message": "Sends through Resend." }] });
+    let ((s, v), asked) = tokio::join!(
+        w.get("/channel-connections"),
+        reply(&w, ORG, Ok(said.clone()))
+    );
+    assert_eq!(s, StatusCode::OK, "{v}");
+    assert_eq!(asked["kind"], "connections.status");
+    assert_eq!(v["items"], said["items"]);
+    assert!(v["setup"].as_str().unwrap().ends_with("/connections"));
+    w.h.drop().await;
+}

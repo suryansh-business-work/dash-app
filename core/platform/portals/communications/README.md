@@ -307,6 +307,7 @@ The logs, dashboards, rules and ready-made templates (`desk.rs`):
 | `GET whatsapp/catalogue?status=&q=` | The provider's templates and how many there are of each approval. |
 | `GET notices`, `PUT notices/{kind}`, `GET notices/{kind}/preview` | The notices sent by email; admins switch one on or off with the version they read; what it looks like. |
 | `GET messages/{id}/delivery` | Its steps, how long it took to go out, what a failure means, and whether it can be queued again. |
+| `GET channel-connections` | How the email, WhatsApp, SMS, calling and chat connections stand now, asked of Integrations (`connections.status`), and where they are set up; on the dashboard (`connected.rs`). |
 | `GET traffic?channel=&from=&to=` | The dashboard's numbers, the period before, and warnings. |
 | `GET sending-rules`, `PUT sending-rules/{channel}` | The rules; admins save them with the version they read. |
 | `GET library`, `POST library` | The ready-made templates and which are here; adds the missing ones. |
@@ -357,4 +358,4 @@ server uses), `api.ts` and `deskApi.ts` the calls, `LogTable.tsx` the table ever
 
 No telephony runs in this portal. Integrations reports a ringing call as `integrations.inbound-calls.created` (`from`, `to`, `reference`, `provider`, optional `contact`); the portal writes the call once for each reference (direction inbound, status ringing), picks the agent from the routing rules (`inbound.rs`) and leaves a line in the call's timeline. The carrier hook that raises that event is Integrations' part.
 
-When a Workflows run ends (`workflows.runs.updated`) and names its call in `call` (the call's id, Integrations' id or the carrier reference), its outcome is added to that call's timeline as a `workflow` line (`workflow.rs`), once for each run and outcome. A workflow can also write a `call-events` line itself with a record action.
+When a Workflows run ends (`workflows.runs.updated`) and names its call in `call` (the call's id, Integrations' id or the carrier reference), each of its steps (`path`, at most 40) and its outcome are added to that call's timeline as `workflow` lines (`workflow.rs`), once each. A workflow can also write a `call-events` line itself with a record action.

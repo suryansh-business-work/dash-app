@@ -154,7 +154,14 @@ async fn a_workflow_writes_its_outcome_into_the_calls_timeline() {
     w.h.send(run("run1", "running", &id)).await;
     w.h.send(run("run1", "succeeded", &id)).await;
     w.h.send(run("run1", "succeeded", &id)).await;
-    w.h.send(run("run2", "failed", "CA123")).await;
+    let mut failed = run("run2", "failed", "CA123");
+    failed.data["values"]["path"] = json!([
+        { "key": "start", "title": "A call ended", "status": "succeeded", "error": "" },
+        { "key": "wait", "title": "", "status": "waiting", "error": "" },
+        { "key": "ask", "title": "", "status": "failed", "error": "Nobody there" },
+        { "key": "tell", "title": "Tell", "status": "failed", "error": "" },
+    ]);
+    w.h.send(failed).await;
     w.h.send(run("run3", "failed", "nothing like it")).await;
     w.h.send(run("run4", "failed", "")).await;
     let lines = rows(&w, "/logs/call-events?sort=createdAt&dir=asc").await;
@@ -176,6 +183,9 @@ async fn a_workflow_writes_its_outcome_into_the_calls_timeline() {
                 "info",
                 "Workflow “Follow up” finished (2 steps)"
             ),
+            ("workflow", "info", "Step “A call ended” done"),
+            ("workflow", "warn", "Step “ask” failed: Nobody there"),
+            ("workflow", "warn", "Step “Tell” failed"),
             (
                 "workflow",
                 "error",

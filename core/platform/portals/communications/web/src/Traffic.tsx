@@ -20,6 +20,7 @@ import TableRow from '@mui/material/TableRow';
 import Typography from '@mui/material/Typography';
 import { useState } from 'react';
 import { categoryLabel, count, DaysPicker, Empty, Loading, Problem } from './common.tsx';
+import { Connected } from './Connected.tsx';
 import { trafficPath, type Counts, type Health, type Keyed, type Traffic } from './deskApi.ts';
 
 export const CHANNELS: Record<string, string> = { email: 'Email', sms: 'SMS', whatsapp: 'WhatsApp' };
@@ -199,7 +200,12 @@ function TrafficBoard({ title, description, channel, board }: Readonly<{ title: 
 }
 
 export function Dashboard({ title }: Readonly<{ title: string }>) {
-  return <TrafficBoard title={title} description="Everything the organization sent, on every channel: how much arrived, what failed and what it cost." channel="" board="communications-all" />;
+  return (
+    <Stack spacing={2}>
+      <TrafficBoard title={title} description="Everything the organization sent, on every channel: how much arrived, what failed and what it cost." channel="" board="communications-all" />
+      <Connected />
+    </Stack>
+  );
 }
 
 export function WhatsappDashboard({ title }: Readonly<{ title: string }>) {

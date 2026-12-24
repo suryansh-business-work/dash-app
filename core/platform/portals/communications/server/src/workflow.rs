@@ -1,5 +1,5 @@
-//! Workflow steps in a call's timeline. When a workflow run that was started for a call ends, its outcome becomes a
-//! line of that call's events. The run says which call it is about in `call`: the call's id, the id Integrations
+//! Workflow steps in a call's timeline. When a workflow run that was started for a call ends, each of its steps and its
+//! outcome become lines of that call's events. The run says which call it is about in `call`: the call's id, the id Integrations
 //! gave it, or the carrier's reference. A workflow can also write a `workflow` line itself with a record action.
 
 use crate::routes;
@@ -49,6 +49,19 @@ pub fn line(values: &Map<String, Value>) -> Option<(String, &'static str)> {
     }
 }
 
+/// What one step of a run did; one that is not over says nothing.
+fn step_line(step: &Value) -> Option<(String, &'static str)> {
+    let t = |k: &str| step[k].as_str().unwrap_or_default().trim();
+    let name = [t("title"), t("key")].into_iter().find(|n| !n.is_empty())?;
+    let (said, level) = match (t("status"), t("error")) {
+        ("succeeded", _) => (format!("Step “{name}” done"), "info"),
+        ("failed", "") => (format!("Step “{name}” failed"), "warn"),
+        ("failed", why) => (format!("Step “{name}” failed: {why}"), "warn"),
+        _ => return None,
+    };
+    Some((said.chars().take(200).collect(), level))
+}
+
 async fn call_of(records: &Records, org: &str, who: &str) -> ApiResult<Option<RecordView>> {
     if let Some(call) = records.get(org, "calls", who).await? {
         return Ok(Some(call));
@@ -78,28 +91,38 @@ pub async fn heard(records: &Records, ev: &Envelope) -> ApiResult<()> {
     };
     let run = ev.data["id"].as_str().unwrap_or_default();
     let status = text(values, "status");
-    let source = format!("workflows.runs:{run}:{status}");
-    if records
-        .find_by_source(&ev.org_id, "call-events", &source)
-        .await?
-        .is_some()
+    let mut lines: Vec<(String, String, &str, Value)> = Vec::new();
+    for step in values
+        .get("path")
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
     {
-        return Ok(());
+        let t = |k: &str| step[k].as_str().unwrap_or_default();
+        lines.extend(step_line(step).map(|(message, level)| {
+            let about = json!({ "status": t("status"), "step": t("key"), "error": t("error") });
+            (format!("step:{}", t("key")), message, level, about)
+        }));
     }
-    let line = json!({
-        "message": message, "call": call.id, "kind": "workflow", "level": level, "workflow": text(values, "workflow"), "run": run,
-        "data": json!({ "status": status, "steps": values.get("steps"), "error": text(values, "error") }).to_string().chars().take(routes::BODY_MAX).collect::<String>(),
-    });
+    let about =
+        json!({ "status": status, "steps": values.get("steps"), "error": text(values, "error") });
+    lines.push((status, message, level, about));
     let actor = Actor::person("workflows@communications");
-    records
-        .create(
-            &ev.org_id,
-            "call-events",
-            line.as_object().unwrap_or(&empty),
-            Some(source),
-            &actor,
-        )
-        .await?;
+    for (what, message, level, about) in lines {
+        let source = format!("workflows.runs:{run}:{what}");
+        let known = records.find_by_source(&ev.org_id, "call-events", &source);
+        if known.await?.is_some() {
+            continue;
+        }
+        let line = json!({
+            "message": message, "call": call.id, "kind": "workflow", "level": level, "workflow": text(values, "workflow"), "run": run,
+            "data": about.to_string().chars().take(routes::BODY_MAX).collect::<String>(),
+        });
+        let line = line.as_object().unwrap_or(&empty);
+        records
+            .create(&ev.org_id, "call-events", line, Some(source), &actor)
+            .await?;
+    }
     Ok(())
 }
 

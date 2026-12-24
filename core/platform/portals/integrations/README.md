@@ -423,7 +423,8 @@ Slack connection with retries, and a delivery row (`channel: slack`) says what c
 
 **Status cards.** `integrations.slots.created` and `.updated` (all again on `platform.snapshot.requested`) carry one kind of connection each:
 `{ slot, name, state: working | attention | off | none, message, provider, connection, connections }`. Members can read the same with
-`GET /api/o/{org}/slots` and the MCP tool `get_connection_status`.
+`GET /api/o/{org}/slots` and the MCP tool `get_connection_status`. Communications asks for its five kinds as `connections.status` and shows them on its
+dashboard.
 
 ## Events for other portals
 
