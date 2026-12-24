@@ -25,6 +25,7 @@ mod feed_tests;
 #[cfg(test)]
 mod file_tests;
 mod help;
+mod hours;
 mod inbox;
 #[cfg(test)]
 mod inbox_tests;

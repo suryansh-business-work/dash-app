@@ -480,3 +480,65 @@ async fn a_ticket_is_escalated_by_hand_and_once_by_itself() {
     assert_eq!(t["ticket"]["values"]["priority"], "high");
     w.h.drop().await;
 }
+
+/// A week that is open at no time, or all the time.
+fn week(open: bool) -> Value {
+    let day = json!({ "open": open, "from": "00:00", "to": "00:00" });
+    Value::Array(vec![day; 7])
+}
+
+#[tokio::test]
+async fn outside_the_opening_hours_ai_answers_and_the_visitor_reads_so() {
+    let w = world_with(true).await;
+    let bad = json!({ "chatDays": [{ "from": "9" }], "chatOffline": "x".repeat(501) });
+    let (s, v) = w.call(&w.owner, Method::PUT, "/settings", Some(bad)).await;
+    assert_eq!(s, WRONG);
+    assert!(v["fields"]["chatDays"].is_string() && v["fields"]["chatOffline"].is_string());
+    for zone in ["Mars/Base", ""] {
+        let (s, v) = w
+            .call(
+                &w.owner,
+                Method::PUT,
+                "/settings",
+                Some(json!({ "chatZone": zone })),
+            )
+            .await;
+        assert_eq!(s, WRONG);
+        assert!(v["fields"]["chatZone"].is_string());
+    }
+    w.settings(json!({
+        "publicHelp": true, "helpExtras": ["chat"], "chatHoursOn": true, "chatZone": "Europe/London",
+        "chatDays": week(true), "chatOffline": "Back at nine.",
+    }))
+    .await;
+    let (_, page) = w.public(Method::GET, "", None).await;
+    assert_eq!(page["chatAway"], Value::Null);
+    let (open, key) = w.visitor("Hi").await;
+    let (_, v) = w.chat("look", json!({ "key": key })).await;
+    assert_eq!((&v["away"], &v["withAi"]), (&Value::Null, &json!(false)));
+
+    w.settings(json!({ "chatDays": week(false) })).await;
+    let (_, page) = w.public(Method::GET, "", None).await;
+    assert_eq!(page["chatAway"], "Back at nine.");
+    let (closed, key) = w.visitor("Hello?").await;
+    assert_ne!(open, closed);
+    let (_, v) = w.chat("look", json!({ "key": key })).await;
+    assert_eq!(
+        (&v["away"], &v["withAi"]),
+        (&json!("Back at nine."), &json!(true))
+    );
+    let said = json!({ "reply": "Hello Asha", "handoff": false }).to_string();
+    let ((s, v), _) = tokio::join!(
+        w.chat("assistant", json!({ "key": key })),
+        w.h.ai_reply(ORG, Ok(&said), 5)
+    );
+    assert_eq!(s, StatusCode::OK, "{v}");
+    assert!(v.to_string().contains("Hello Asha"));
+    let (_, v) = w.chat("person", json!({ "key": key })).await;
+    assert_eq!(v["withAi"], false);
+    assert!(
+        v.to_string()
+            .contains("will answer you here when it is back")
+    );
+    w.h.drop().await;
+}

@@ -3,6 +3,7 @@
 //! plain record save cannot: numbering, response times, status moves, threads, alerts and checks.
 
 use crate::Support;
+use crate::hours;
 use crate::mail_in::{InboundInput, receive_mail};
 use crate::mail_rules;
 use crate::playlists;
@@ -290,6 +291,9 @@ async fn settings_put(
     let current = settings_record(records, &org).await?;
     let now = Settings::from_values(current.as_ref().map(|r| &r.values));
     let next = rules::apply_settings(&now, &input).map_err(ApiError::invalid)?;
+    if next.chat_hours.zone != now.chat_hours.zone {
+        hours::check_zone(records, &next.chat_hours.zone).await?;
+    }
     match current {
         Some(r) => save(records, &org, "settings", &r, next.values(), &email).await?,
         None => create(records, &org, "settings", next.values(), &email).await?,

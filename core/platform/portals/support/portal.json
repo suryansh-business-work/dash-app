@@ -524,6 +524,7 @@
         { "key": "helpExtras", "label": "The help page also offers", "type": "multiselect", "defaultValue": [], "options": [{ "value": "chat", "label": "Live chat" }, { "value": "tickets", "label": "My tickets" }, { "value": "sos", "label": "Urgent help" }, { "value": "learnings", "label": "Learning videos" }, { "value": "sum", "label": "A small sum on the forms" }] },
         { "key": "chatAi", "label": "AI answers chats first", "type": "boolean", "defaultValue": false },
         { "key": "chatWelcome", "label": "Chat welcome", "type": "text", "defaultValue": "Hi! How can we help?" },
+        { "key": "chatHours", "label": "Chat opening hours", "type": "longtext", "help": "Kept by the Settings page." },
         { "key": "problemCategories", "label": "Problem categories", "type": "longtext", "help": "Kept by the Settings page." },
         { "key": "problemQuestion", "label": "Problem question", "type": "text", "defaultValue": "What's going on?" },
         { "key": "problemHint", "label": "Problem helper text", "type": "text", "defaultValue": "At least 10 characters." },

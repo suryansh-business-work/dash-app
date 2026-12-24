@@ -3,6 +3,7 @@
 //! reply template, the Report a Problem form, learnings and their insights, and the settings. Messages are the ones
 //! the pages show.
 
+use crate::hours::{self, Hours, HoursInput};
 use crate::promises::{self, Promises, PromisesInput};
 use mongodb::bson::DateTime;
 use portal_engine::calendar::add_days;
@@ -185,6 +186,8 @@ pub struct Settings {
     pub chat_ai: bool,
     /// The first line a visitor reads in the chat.
     pub chat_welcome: String,
+    /// When people answer the chat.
+    pub chat_hours: Hours,
     pub problem: ProblemForm,
     pub learning: LearningRules,
 }
@@ -244,6 +247,7 @@ impl Settings {
             help_extras: words(v, "helpExtras"),
             chat_ai: yes("chatAi", false),
             chat_welcome: text(v, "chatWelcome").unwrap_or_else(|| WELCOME.into()),
+            chat_hours: Hours::read(text(v, "chatHours").as_deref()),
             problem: ProblemForm {
                 categories,
                 question: text(v, "problemQuestion").unwrap_or_else(|| "What's going on?".into()),
@@ -286,6 +290,7 @@ impl Settings {
             "helpExtras": self.help_extras,
             "chatAi": self.chat_ai,
             "chatWelcome": self.chat_welcome,
+            "chatHours": self.chat_hours,
             "problem": {
                 "categories": p.categories, "question": p.question, "hint": p.hint, "minLength": p.min_length,
                 "screenshots": p.screenshots, "maxScreenshots": p.max_screenshots,
@@ -311,6 +316,7 @@ impl Settings {
             "customerWhatsapp": self.customer_whatsapp, "callbackAiCheck": self.callback_ai_check,
             "publicHelp": self.public_help, "helpExtras": self.help_extras,
             "chatAi": self.chat_ai, "chatWelcome": self.chat_welcome,
+            "chatHours": serde_json::to_string(&self.chat_hours).unwrap_or_default(),
             "problemCategories": serde_json::to_string(&p.categories).unwrap_or_default(),
             "problemQuestion": p.question, "problemHint": p.hint, "problemMinLength": p.min_length,
             "problemScreenshots": p.screenshots, "problemMaxScreenshots": p.max_screenshots,
@@ -391,6 +397,8 @@ pub struct SettingsInput {
     pub help_extras: Option<Vec<String>>,
     pub chat_ai: Option<bool>,
     pub chat_welcome: Option<String>,
+    #[serde(flatten)]
+    pub chat_hours: HoursInput,
     pub problem_categories: Option<Vec<CategoryInput>>,
     pub problem_question: Option<String>,
     pub problem_hint: Option<String>,
@@ -488,6 +496,7 @@ pub fn apply_settings(current: &Settings, input: &SettingsInput) -> Result<Setti
             s.chat_welcome = if w.is_empty() { WELCOME } else { w }.to_owned();
         }
     }
+    hours::apply(&mut s.chat_hours, &input.chat_hours, &mut e);
     if let Some(rows) = &input.problem_categories {
         match normalize_categories(rows) {
             Ok(c) => s.problem.categories = c,

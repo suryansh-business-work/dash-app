@@ -46,6 +46,7 @@ export const actOnRows = (org: string, module: string, selection: TableSelection
 // ---- settings ----
 
 export type Category = { key: string; label: string; active: boolean; sortOrder: number };
+export type ChatDay = { open: boolean; from: string; to: string };
 export type SupportSettings = {
   sla: { urgent: number; high: number; medium: number; low: number };
   /** Hours to resolve by priority, and the priorities without any promise. */
@@ -58,6 +59,8 @@ export type SupportSettings = {
   helpExtras: string[];
   chatAi: boolean;
   chatWelcome: string;
+  /** When people answer live chat, Monday first. */
+  chatHours: { on: boolean; zone: string; days: ChatDay[]; offline: string };
   problem: { categories: Category[]; question: string; hint: string; minLength: number; screenshots: boolean; maxScreenshots: number };
   learning: {
     maxVideoMb: number;

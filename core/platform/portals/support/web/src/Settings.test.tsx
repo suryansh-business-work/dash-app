@@ -61,6 +61,28 @@ describe('Support settings', () => {
     expect(api.to(`PUT ${API}/settings`)[0]?.body).toMatchObject({ resolveUrgentHours: 8, resolveHighHours: 12, slaOff: ['low'], slaWarnings: false, slaEscalate: false });
   });
 
+  it('keeps the opening hours of live chat', async () => {
+    const chat = { ...settings, canEdit: true, publicHelp: true, helpExtras: ['chat'] };
+    const api = mockApi({ [`GET ${API}/settings`]: chat, [`PUT ${API}/settings`]: chat });
+    renderPage(<Settings title="Settings" />, { session: owner });
+    expect(await screen.findByText('Live chat with visitors')).toBeInTheDocument();
+    expect(screen.queryByLabelText('Monday from')).not.toBeInTheDocument();
+    await userEvent.click(screen.getByLabelText('Opening hours'));
+    expect(screen.getByLabelText('Time zone of the hours')).toHaveValue('Asia/Kolkata');
+    expect(screen.getByLabelText('Sunday to')).toBeDisabled();
+    await userEvent.click(screen.getByLabelText('Sunday'));
+    fireEvent.change(screen.getByLabelText('Sunday to'), { target: { value: '' } });
+    await userEvent.click(screen.getByRole('button', { name: 'Save settings' }));
+    expect(await screen.findByText('Give every day a start and an end')).toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText('Sunday to'), { target: { value: '02:00' } });
+    fireEvent.change(screen.getByLabelText('Offline message'), { target: { value: 'Back soon.' } });
+    await userEvent.click(screen.getByRole('button', { name: 'Save settings' }));
+    expect(await screen.findByText('Settings saved.')).toBeInTheDocument();
+    const body = api.to(`PUT ${API}/settings`)[0]?.body as { chatDays: unknown[] };
+    expect(body).toMatchObject({ chatHoursOn: true, chatZone: 'Asia/Kolkata', chatOffline: 'Back soon.' });
+    expect(body.chatDays[6]).toEqual({ open: true, from: '09:00', to: '02:00' });
+  });
+
   it('shows the server refusing a change', async () => {
     mockApi({
       [`GET ${API}/settings`]: { ...settings, canEdit: true },

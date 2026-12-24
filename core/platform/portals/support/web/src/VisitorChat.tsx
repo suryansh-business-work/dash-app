@@ -29,6 +29,8 @@ type VisitorView = {
   rating: number | null;
   mayReply: boolean;
   welcome: string;
+  /** What to read outside the opening hours; nothing while people are there. */
+  away?: string | null;
   messages: Said[];
 };
 
@@ -56,7 +58,7 @@ function keep(org: string, key: string | null) {
   } catch { /* This page's memory does. */ }
 }
 
-export function VisitorChat({ org, base, welcome, from, maxMb }: Readonly<{ org: string; base: string; welcome: string; from: string; maxMb: number }>) {
+export function VisitorChat({ org, base, welcome, away, from, maxMb }: Readonly<{ org: string; base: string; welcome: string; away?: string | null; from: string; maxMb: number }>) {
   const [key, setKey] = useState(() => kept(org));
   const remember = (next: string | null) => {
     keep(org, next);
@@ -64,10 +66,10 @@ export function VisitorChat({ org, base, welcome, from, maxMb }: Readonly<{ org:
   };
   return key
     ? <Conversation key={key} base={base} chatKey={key} maxMb={maxMb} onGone={() => remember(null)} />
-    : <StartChat base={base} welcome={welcome} from={from} onStarted={remember} />;
+    : <StartChat base={base} welcome={welcome} away={away} from={from} onStarted={remember} />;
 }
 
-function StartChat({ base, welcome, from, onStarted }: Readonly<{ base: string; welcome: string; from: string; onStarted: (key: string) => void }>) {
+function StartChat({ base, welcome, away, from, onStarted }: Readonly<{ base: string; welcome: string; away?: string | null; from: string; onStarted: (key: string) => void }>) {
   const [thanks, setThanks] = useState<string | null>(null);
   const form = useSchemaForm(startChatSchema, {
     defaultValues: { visitor: '', email: '', message: '', website: '' },
@@ -81,6 +83,7 @@ function StartChat({ base, welcome, from, onStarted }: Readonly<{ base: string; 
   return (
     <Form form={form} spacing={1.5}>
       <Typography variant="body1">{welcome}</Typography>
+      {away && <Alert severity="info">{away}</Alert>}
       <FormText name="message" label="Your message" size="small" multiline minRows={3} />
       <FormText name="visitor" label="Your name (optional)" size="small" />
       <FormText name="email" label="Email (optional), so we can answer later too" size="small" />
@@ -94,7 +97,8 @@ function StartChat({ base, welcome, from, onStarted }: Readonly<{ base: string; 
 function state(v: VisitorView): string {
   if (v.status === 'closed') return 'This chat is closed.';
   if (v.typing) return `${v.agent ?? 'Our team'} is typing…`;
-  if (v.withAi) return 'An AI assistant answers first. You can ask for a person at any time.';
+  if (v.withAi) return v.away ? 'An AI assistant answers while our team is away.' : 'An AI assistant answers first. You can ask for a person at any time.';
+  if (v.away && !v.agent) return 'Our team will answer you here when it is back.';
   return v.agent ? `You are chatting with ${v.agent}.` : 'A person from our team will answer you here.';
 }
 
@@ -197,6 +201,7 @@ function Conversation({ base, chatKey, maxMb, onGone }: Readonly<{ base: string;
   return (
     <Stack spacing={1.5}>
       <Typography variant="body2" color="text.secondary" role="status">{state(view)}</Typography>
+      {view.away && !view.agent && !closed && <Alert severity="info">{view.away}</Alert>}
       <Stack spacing={1} role="log" aria-label="Messages" sx={{ maxHeight: 420, overflowY: 'auto', py: 1 }}>
         <Bubble said={{ id: 'welcome', who: 'notice', name: null, body: view.welcome, files: 0, at: '' }} />
         <ByDay items={view.messages} at={(m) => m.at}>{(m) => <Bubble said={m} read={m.who === 'you' && wasRead(m.at, view.readAt)} open={openFile} />}</ByDay>

@@ -339,6 +339,11 @@ export const settingsSchema = y.object({
   helpExtras: y.array(y.string().defined()).default([]),
   chatWelcome: text(300),
   chatAi: flag,
+  chatHoursOn: flag,
+  chatZone: text().required('Choose a time zone from the list'),
+  chatDays: y.array(y.object({ open: flag, from: text(), to: text() }))
+    .test('times', 'Give every day a start and an end', (days) => days!.every((day) => day.from && day.to)).default([]),
+  chatOffline: text(500),
   problemCategories: y.array(y.object({ key: y.string(), label: text(), active: flag }))
     .transform((rows: Array<{ label: string }>) => rows.filter((row) => row.label))
     .min(1, 'Keep at least one category').default([]),

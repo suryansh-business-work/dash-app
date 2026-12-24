@@ -4,7 +4,7 @@
  * sees them; owners and admins change them.
  */
 import {
-  Card, check, CodeBlock, Form, FormCheckboxes, FormField, FormNumber, FormSubmit, FormSwitch, FormText, SectionHeader, useApi, useFormField, usePortal, useSchemaForm,
+  Card, check, CodeBlock, Form, FormAutocomplete, FormCheckboxes, FormField, FormNumber, FormSubmit, FormSwitch, FormText, SectionHeader, useApi, useFormField, usePortal, useSchemaForm,
 } from '@dashapp/platform-ui';
 import Alert from '@mui/material/Alert';
 import Box from '@mui/material/Box';
@@ -18,7 +18,7 @@ import Switch from '@mui/material/Switch';
 import TextField from '@mui/material/TextField';
 import Typography from '@mui/material/Typography';
 import { useState } from 'react';
-import { saveSettings, settingsPath, type SupportSettings } from './api.ts';
+import { saveSettings, settingsPath, type ChatDay, type SupportSettings } from './api.ts';
 import { Loading, PRIORITIES, Problem } from './common.tsx';
 import { settingsSchema, VIDEO_FORMATS } from './schemas.ts';
 
@@ -71,6 +71,10 @@ export function valuesOf({ learning: l, problem: p, ...s }: SupportSettings) {
     helpExtras: s.helpExtras,
     chatWelcome: s.chatWelcome,
     chatAi: s.chatAi,
+    chatHoursOn: s.chatHours.on,
+    chatZone: s.chatHours.zone,
+    chatDays: s.chatHours.days,
+    chatOffline: s.chatHours.offline,
     problemCategories: p.categories.map(({ key, label, active }): Row => ({ key, label, active })),
     problemQuestion: p.question,
     problemHint: p.hint,
@@ -118,6 +122,30 @@ function Categories({ disabled }: Readonly<{ disabled: boolean }>) {
   );
 }
 
+/** The usual ones first, then every time zone the browser knows. */
+const ZONES = ['Asia/Kolkata', 'Asia/Dubai', 'Asia/Singapore', 'Europe/London', 'America/New_York', 'UTC', ...Intl.supportedValuesOf('timeZone')];
+const zones = (saved: string) => [...new Set([saved, ...ZONES])].map((zone) => ({ value: zone, label: zone }));
+const WEEK = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'];
+
+/** The week of live chat: which days are open, from when to when. */
+function ChatDays({ disabled }: Readonly<{ disabled: boolean }>) {
+  const { value: days, onChange, error } = useFormField<ChatDay[]>('chatDays');
+  const set = (at: number, part: Partial<ChatDay>) => onChange(days.map((day, i) => (i === at ? { ...day, ...part } : day)));
+  return (
+    <Stack spacing={1}>
+      {days.map((day, i) => (
+        <Stack key={WEEK[i]} direction="row" spacing={1} sx={{ alignItems: 'center', flexWrap: 'wrap' }}>
+          <FormControlLabel sx={{ width: 140 }} label={WEEK[i]} control={<Checkbox checked={day.open} disabled={disabled} onChange={(e) => set(i, { open: e.target.checked })} />} />
+          {(['from', 'to'] as const).map((end) => (
+            <TextField key={end} type="time" size="small" label={`${WEEK[i]} ${end}`} value={day[end]} disabled={disabled || !day.open} onChange={(e) => set(i, { [end]: e.target.value })} slotProps={{ inputLabel: { shrink: true } }} />
+          ))}
+        </Stack>
+      ))}
+      <FormHelperText error={Boolean(error)}>{error ?? 'An end before the start is on the next day. The same start and end is all day.'}</FormHelperText>
+    </Stack>
+  );
+}
+
 export function Settings({ title }: Readonly<{ title: string }>) {
   const { org } = usePortal();
   const loaded = useApi<SupportSettings>(settingsPath(org.slug));
@@ -141,7 +169,7 @@ function SettingsForm({ title, settings }: Readonly<{ title: string; settings: S
     },
   });
   const readOnly = !settings.canEdit;
-  const [publicHelp, helpExtras] = form.watch(['publicHelp', 'helpExtras']);
+  const [publicHelp, helpExtras, hoursOn] = form.watch(['publicHelp', 'helpExtras', 'chatHoursOn']);
   const num = (name: string, label: string, hint?: string) => <FormNumber name={name} label={label} hint={hint} size="small" disabled={readOnly} />;
 
   return (
@@ -212,6 +240,14 @@ function SettingsForm({ title, settings }: Readonly<{ title: string; settings: S
               hint="It answers from the FAQs and published articles, and gives the chat to the team when it cannot help or the visitor asks for a person."
               disabled={readOnly}
             />
+            <FormSwitch name="chatHoursOn" label="Opening hours" hint="Outside them visitors read the offline message, and AI answers instead of people." disabled={readOnly} />
+            {hoursOn && (
+              <>
+                <FormAutocomplete name="chatZone" label="Time zone of the hours" options={zones(settings.chatHours.zone)} disabled={readOnly} />
+                <ChatDays disabled={readOnly} />
+                <FormText name="chatOffline" label="Offline message" size="small" multiline minRows={2} disabled={readOnly} />
+              </>
+            )}
             <Box>
               <Typography variant="subtitle2">Chat button for your website</Typography>
               <Typography variant="body2" color="text.secondary">Put this line at the end of every page.</Typography>
