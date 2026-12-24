@@ -40,6 +40,7 @@ export function MyOrganizationsPage() {
                 <Typography variant="caption" color="text.secondary">{org.portals.length} portal{org.portals.length === 1 ? '' : 's'}</Typography>
               </Box>
               <Box sx={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 1 }}>
+                {org.role !== 'member' && <Button component={Link} to={`/my-organizations/${org.slug}/details`}>Details</Button>}
                 {org.role !== 'member' && <Button component={Link} to={`/my-organizations/${org.slug}/login-page`}>Login page</Button>}
                 {org.role !== 'member' && <Button component={Link} to={`/my-organizations/${org.slug}/security`}>Security</Button>}
                 <RoleChip role={org.role} />

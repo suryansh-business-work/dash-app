@@ -12,6 +12,8 @@ import { buildSchema } from '../../server/catalog/schema.ts';
 import { EMAIL } from '../../server/email.ts';
 import { releaseConfigSchema } from '../../server/integrationSchemas.ts';
 import { linkSlugSchema, loginPageSchema, portalLookSchema, standardPageSchema } from '../../server/platform/loginPageSchemas.ts';
+import { orgProfileSchema } from '../../server/platform/orgProfileSchemas.ts';
+import { EMPTY_PROFILE } from '../../server/platform/orgProfileRules.ts';
 import { buildRecordSchema } from '../../server/portals/recordSchema.ts';
 import type { ModuleField } from '../../server/portals/types.ts';
 import { confirmAppForm, confirmContactForm, confirmMessageForm, contactForms, deletionForm, orgSecurityForm, policyForm, proofForm, reasonForm, secondStepForm } from './account.ts';
@@ -19,6 +21,7 @@ import { emailChangeForm, passwordChangeForm, passwordResetForm, profileForm, re
 import { check, checkWith } from './check.ts';
 import { integrationForm } from './integration.ts';
 import { linkSlug, loginPageForm, portalLookForm, standardPageForm } from './loginPage.ts';
+import { orgProfileForm } from './orgProfile.ts';
 import { recordForm } from './record.ts';
 import { releaseForm } from './release.ts';
 
@@ -178,4 +181,16 @@ test('DNS records say which one is wrong and how', async () => {
 
 test('a fault in a check is not shown as a wrong value', () => {
   assert.throws(() => check(linkSlug.test('broken', 'x', () => { throw new TypeError('broken'); }), 'acme'), /broken/);
+});
+
+test('the details of an organization', async () => {
+  const long = (max: number) => ['', ' Acme ', 'x'.repeat(max), 'x'.repeat(max + 1)];
+  const good = { ...EMPTY_PROFILE, version: 1 };
+  await same(orgProfileSchema, orgProfileForm, good, {
+    legalName: long(200), registrationNumber: long(60), addressLine1: long(200), addressLine2: long(200), city: long(100), region: long(100), postalCode: long(20), industry: long(80),
+    country: ['IN', 'in', 'XX'], currency: ['INR', 'inr', 'XYZ'], language: ['hi', 'xx'], timeZone: ['Asia/Kolkata', 'UTC', 'Mars/Base', 'a b'], fiscalYearStart: [4, 0, 13, 1.5, Number.NaN],
+    taxSystem: ['none', 'sales'], taxNumber: ['27AAPFU0939F1ZV'], size: ['11-50', '7'],
+  });
+  await same(orgProfileSchema, orgProfileForm, { ...good, taxSystem: 'gst', taxNumber: ' 27 aapfu0939f-1zv ' }, { taxNumber: ['', '27AAPFU0939F1ZW', '27AAPFU0939F1Z', 'DE136695976'] });
+  await same(orgProfileSchema, orgProfileForm, { ...good, taxSystem: 'vat', taxNumber: 'de 136.695.976' }, { taxNumber: ['', '136695976', 'DE1'] });
 });

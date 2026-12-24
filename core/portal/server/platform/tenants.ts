@@ -18,6 +18,8 @@ import { appUrl, catalog, portalIds } from './catalog.ts';
 import { onSnapshotRequest, queueEvent } from './events.ts';
 import { readImage, type StoredImage } from './imageFile.ts';
 import { loginPages } from './loginPageStore.ts';
+import { closeHistory, logOrg } from './orgHistory.ts';
+import type { OrgProfile } from './orgProfileRules.ts';
 import { isPartner, partnerPage } from './partners.ts';
 
 export type OrgDoc = {
@@ -25,6 +27,8 @@ export type OrgDoc = {
   logo: StoredImage | null; createdAt: Date; updatedAt: Date; createdBy: string;
   /** Its Terms and Privacy pages, as the Admin portal last told them (legalLinks.ts). */
   legal?: { termsUrl: string; privacyUrl: string; at: Date };
+  /** Who it is in law, its tax and its habits (orgProfile.ts). */
+  profile?: OrgProfile;
 };
 export type Role = 'owner' | 'admin' | 'member';
 export type MemberDoc = {
@@ -93,8 +97,12 @@ function memberView(m: MemberDoc) {
   return { email: m.email, role: m.role, portals: m.portals, version: m.version, invitedBy: m.invitedBy, createdAt: m.createdAt.getTime(), updatedAt: m.updatedAt.getTime() };
 }
 
+/** `profile` came later: a portal that does not know it takes the rest, and an older one of this server sent none. */
 function orgEvent(o: OrgDoc) {
-  return { slug: o._id, name: o.name, status: o.status, version: o.version, logo: o.logo ? { mime: o.logo.mime, data: Buffer.from(o.logo.data.buffer).toString('base64') } : null };
+  return {
+    slug: o._id, name: o.name, status: o.status, version: o.version,
+    logo: o.logo ? { mime: o.logo.mime, data: Buffer.from(o.logo.data.buffer).toString('base64') } : null, profile: o.profile ?? null,
+  };
 }
 
 function memberEvent(m: MemberDoc) {
@@ -131,39 +139,45 @@ export async function createOrg(body: unknown, actor: string) {
     if (error instanceof MongoServerError && error.code === 11000) throw new HttpError(409, 'slug: Another organization already uses this address');
     throw error;
   }
+  await logOrg(doc._id, actor, `Created ${doc.name}`);
   await queueEvent('superadmin.org.upserted', doc._id, actor, orgEvent(doc));
   return orgView(doc);
 }
 
-async function bump(slug: string, version: number, set: Partial<OrgDoc>, actor: string) {
+/** Changes an organization that nobody changed since `version`. `what` says it for the history, from how it was. */
+export async function bump(slug: string, version: number, set: Partial<OrgDoc>, actor: string, what: (before: OrgDoc) => string[]) {
+  const before = await findOrg(slug);
+  const stale = new HttpError(409, 'Someone else changed this organization. Reload and try again.');
+  if (before.version !== version) throw stale;
   const updated = await orgs().findOneAndUpdate(
     { _id: slug, version },
     { $set: { ...set, updatedAt: new Date() }, $inc: { version: 1 } },
     { returnDocument: 'after' },
   );
-  if (!updated) {
-    await findOrg(slug);
-    throw new HttpError(409, 'Someone else changed this organization. Reload and try again.');
-  }
+  if (!updated) throw stale;
+  for (const line of what(before)) await logOrg(slug, actor, line);
   await queueEvent('superadmin.org.upserted', slug, actor, orgEvent(updated));
   return orgView(updated, await members().countDocuments({ org: slug }));
 }
 
 export async function updateOrg(slug: string, body: unknown, actor: string) {
   const input = parseInput(updateSchema, body);
-  return bump(slug, input.version, { name: input.name, status: input.status }, actor);
+  return bump(slug, input.version, { name: input.name, status: input.status }, actor, (before) => [
+    ...(before.name === input.name ? [] : [`Renamed from ${before.name} to ${input.name}`]),
+    ...(before.status === input.status ? [] : [input.status === 'active' ? 'Made active again' : 'Suspended']),
+  ]);
 }
 
 export async function setLogo(slug: string, body: unknown, actor: string) {
   const input = parseInput(logoSchema, body);
   const image = readImage(input, LOGO_MAX_BYTES, 'Use a PNG, JPEG or WebP logo up to 256 KB');
   const org = await findOrg(slug);
-  return bump(slug, org.version, { logo: image }, actor);
+  return bump(slug, org.version, { logo: image }, actor, () => ['Changed the logo']);
 }
 
 export async function removeLogo(slug: string, actor: string) {
   const org = await findOrg(slug);
-  return bump(slug, org.version, { logo: null }, actor);
+  return bump(slug, org.version, { logo: null }, actor, () => ['Removed the logo']);
 }
 
 export async function logo(slug: string): Promise<{ mime: string; bytes: Buffer } | null> {
@@ -183,6 +197,7 @@ export async function deleteOrg(slug: string, confirm: unknown, actor: string) {
   await getDb().collection('platformMemberChanges').deleteMany({ org: slug });
   await getDb().collection('platformPartners').deleteMany({ org: slug });
   await orgs().deleteOne({ _id: slug });
+  await closeHistory(slug, actor, org.name);
   await queueEvent('superadmin.org.deleted', slug, actor, { slug });
   return { deleted: slug };
 }
@@ -195,6 +210,7 @@ export async function upsertMember(slug: string, body: unknown, actor: string) {
   if (unknown.length) throw new HttpError(400, `portals: Unknown portal ${unknown.join(', ')}`);
   const now = new Date();
   const portals = input.role === 'member' ? [...new Set(input.portals)].sort() : [];
+  const before = await members().findOne({ _id: `${slug}|${input.email}` });
   const doc = await members().findOneAndUpdate(
     { _id: `${slug}|${input.email}` },
     {
@@ -205,6 +221,9 @@ export async function upsertMember(slug: string, body: unknown, actor: string) {
     { upsert: true, returnDocument: 'after' },
   );
   if (!doc) throw new HttpError(500, 'Could not save the member');
+  const role = `${doc.role}${doc.portals.length ? ` (${doc.portals.join(', ')})` : ''}`;
+  if (!before) await logOrg(slug, actor, `Added ${doc.email} as ${role}`);
+  else if (before.role !== doc.role || before.portals.join() !== doc.portals.join()) await logOrg(slug, actor, `Changed ${doc.email} to ${role}`);
   await queueEvent('superadmin.member.upserted', slug, actor, memberEvent(doc));
   return memberView(doc);
 }
@@ -213,6 +232,7 @@ export async function removeMember(slug: string, email: string, actor: string) {
   const address = email.trim().toLowerCase();
   const result = await members().deleteOne({ _id: `${slug}|${address}` });
   if (result.deletedCount === 0) throw new HttpError(404, 'No such member');
+  await logOrg(slug, actor, `Removed ${address}`);
   await queueEvent('superadmin.member.removed', slug, actor, { org: slug, email: address });
   return { removed: address };
 }

@@ -67,6 +67,13 @@ On app.dashapp.cloud the portal is also the super-admin of the multi-tenant [org
   and gets one way on: the Client portal's partner page. A partner is not a member. See [Partners](#partners).
 - **Login page** (an organization → Login page; owners and admins also find it under My organizations): the
   organization's own sign-in page. See [Organization login pages](#organization-login-pages).
+- **Details** (an organization → Details; owners and admins also find it under My organizations): legal name, registration
+  and tax number, address, country, currency, language, time zone, the month its year starts in, industry and size. Kept
+  once in `platformOrgs.profile` and told to every portal as `profile` of `superadmin.org.upserted` (a portal that does
+  not know the field ignores it; it is null until somebody fills it in). A GSTIN has to add up. Rules shared by the
+  server and the form: `server/platform/orgProfileRules.ts`.
+- **History** (an organization's page, super-admins only): who created, renamed, suspended or changed it, its people, its
+  details, its logo and its plan, and when (`platformOrgHistory`). It says which details changed, not their values.
 - **Apps**: every portal as a tree by group, with its use case.
 - **Single sign-on**: signing in sets a `dashapp_sso` cookie on `.dashapp.cloud` (Ed25519 JWT, 12 hours) that every
   portal accepts. A portal without it sends the browser to `/sso?return=…`, which signs in and returns. `/signout`
@@ -77,6 +84,11 @@ On app.dashapp.cloud the portal is also the super-admin of the multi-tenant [org
 - **Events**: each change is written to an outbox in the same step and published to RabbitMQ with confirms. A portal
   that starts asks for a snapshot and gets every organization and member again. At every connection this server asks
   the Admin portals for the partners of each organization with `superadmin.partners.requested` (no data).
+
+| Route | Who | What |
+| --- | --- | --- |
+| `GET`, `PUT /api/platform/orgs/:org/profile` | owners, admins, super-admins | Its details; saving takes the `version` it was read with (409 when someone else saved first) |
+| `GET /api/platform/orgs/:org/history` | super-admins | The newest 200 lines of its history |
 
 ### Partners
 

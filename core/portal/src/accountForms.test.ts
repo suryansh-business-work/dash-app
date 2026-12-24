@@ -294,3 +294,37 @@ test('the rules of an organization and of every account', async () => {
   await b.press('Save');
   await b.sends('PUT', '/platform/accounts/policy', { ...policy, termsUrl: 'https://acme.com/terms', termsVersion: '2026-12', deletionOn: false, deletionDays: 45 });
 });
+
+test('the details of an organization, for its owner', async () => {
+  const profile = { legalName: 'Acme Ltd', country: 'IN', currency: 'INR', language: 'en', timeZone: 'Asia/Kolkata', fiscalYearStart: 4, taxSystem: 'none', taxNumber: '', registrationNumber: '', addressLine1: '', addressLine2: '', city: 'Pune', region: '', postalCode: '', industry: '', size: '' };
+  const view = { org: { slug: 'acme', name: 'Acme' }, profile, version: 3 };
+  const path = '/platform/orgs//profile';
+  await b.show('/src/pages/OrgProfile.tsx', 'OrgProfilePage', { back: '/my-organizations' }, { answers: { [`GET ${path}`]: view, [`PUT ${path}`]: [refused('legalName: Not this one'), { ...view, version: 4 }] } });
+  const choose = async (label: string, value: string) => b.change(await b.page.findByLabelText(label, { selector: 'select' }), value);
+  assert.equal((await b.page.findByLabelText<HTMLSelectElement>('Its year starts in')).value, '4');
+  assert.ok(!b.page.queryByLabelText('GSTIN'), 'no number is asked without a tax system');
+  await choose('Tax system', 'gst');
+  await b.type('GSTIN', '27AAPFU0939F1ZW');
+  await b.press('Save details');
+  await b.wrong({ GSTIN: 'Enter the GSTIN: 15 characters that add up, like 27AAPFU0939F1ZV' });
+  assert.deepEqual(b.sent, []);
+  await b.type('GSTIN', '27 aapfu0939f1zv');
+  await choose('Its year starts in', '1');
+  await b.press('Save details');
+  const sent = { ...profile, taxSystem: 'gst', taxNumber: '27AAPFU0939F1ZV', fiscalYearStart: 1, version: 3 };
+  await b.sends('PUT', path, sent);
+  await b.wrong({ 'Legal name': 'Not this one' });
+  await b.press('Save details');
+  await b.page.findByText('The details were saved.');
+});
+
+test('the history of an organization', async () => {
+  const line = (i: number) => ({ at: 1_700_000_000_000 - i, by: 'root@dashapp.cloud', what: `Change ${i}` });
+  await b.show('/src/components/platform/OrgHistoryCard.tsx', 'OrgHistoryCard', { slug: 'acme' }, { answers: { 'GET /platform/orgs/acme/history': [Array.from({ length: 10 }, (_, i) => line(i))] } });
+  await b.page.findByText('Change 7');
+  assert.ok(!b.page.queryByText('Change 8'));
+  await b.press('Show all 10');
+  assert.ok(b.page.getByText('Change 9'));
+  await b.show('/src/components/platform/OrgHistoryCard.tsx', 'OrgHistoryCard', { slug: 'acme' }, { answers: { 'GET /platform/orgs/acme/history': [[]] } });
+  await b.page.findByText('Nothing was changed since the history is kept.');
+});

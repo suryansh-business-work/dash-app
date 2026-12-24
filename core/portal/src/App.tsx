@@ -35,6 +35,7 @@ const OrgEntryPage = lazy(() => import('./pages/OrgLogin.tsx').then((m) => ({ de
 const AccountRulesPage = lazy(() => import('./pages/AccountRules.tsx').then((m) => ({ default: m.AccountRulesPage })));
 const AccountSetupPage = lazy(() => import('./pages/AccountSetup.tsx').then((m) => ({ default: m.AccountSetupPage })));
 const OrgSecurityPage = lazy(() => import('./pages/OrgSecurity.tsx').then((m) => ({ default: m.OrgSecurityPage })));
+const OrgProfilePage = lazy(() => import('./pages/OrgProfile.tsx').then((m) => ({ default: m.OrgProfilePage })));
 const PortalLooksPage = lazy(() => import('./pages/PortalLooks.tsx').then((m) => ({ default: m.PortalLooksPage })));
 const AppsPage = lazy(() => import('./pages/Apps.tsx').then((m) => ({ default: m.AppsPage })));
 
@@ -127,6 +128,7 @@ function SignedInLayout({ mode, onToggleMode }: Readonly<{ mode: ThemeMode; onTo
                 <Route path="/organizations/:slug/login-page" element={<AdminOnly><LoginPageSetupPage back="/organizations" /></AdminOnly>} />
                 <Route path="/organizations/:slug/login-page/portals" element={<AdminOnly><PortalLooksPage back="/organizations" /></AdminOnly>} />
                 <Route path="/organizations/:slug/security" element={<AdminOnly><OrgSecurityPage back="/organizations" /></AdminOnly>} />
+                <Route path="/organizations/:slug/details" element={<AdminOnly><OrgProfilePage back="/organizations" /></AdminOnly>} />
                 <Route path="/standards" element={<AdminOnly><StandardsPage /></AdminOnly>} />
                 <Route path="/create" element={<AdminOnly><CreateAppPage /></AdminOnly>} />
                 <Route path="/projects" element={<AdminOnly><ProjectsPage /></AdminOnly>} />
@@ -142,6 +144,7 @@ function SignedInLayout({ mode, onToggleMode }: Readonly<{ mode: ThemeMode; onTo
                 <Route path={`${MEMBER_HOME}/:slug/login-page`} element={<LoginPageSetupPage back={MEMBER_HOME} />} />
                 <Route path={`${MEMBER_HOME}/:slug/login-page/portals`} element={<PortalLooksPage back={MEMBER_HOME} />} />
                 <Route path={`${MEMBER_HOME}/:slug/security`} element={<OrgSecurityPage back={MEMBER_HOME} />} />
+                <Route path={`${MEMBER_HOME}/:slug/details`} element={<OrgProfilePage back={MEMBER_HOME} />} />
                 <Route path="/apps" element={<MembersOnly><AppsPage /></MembersOnly>} />
                 <Route path="/super-admins" element={<AdminOnly><SuperAdminsPage /></AdminOnly>} />
                 <Route path="/profile" element={<ProfilePage />} />

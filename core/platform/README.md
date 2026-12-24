@@ -1104,7 +1104,7 @@ automations) hears of it with the texts replaced by "(hidden)".
 
 | Routing key | Sent by | `data` |
 | --- | --- | --- |
-| `superadmin.org.upserted` | super-admin | `{ slug, name, status, version, logo: { mime, data } or null }` |
+| `superadmin.org.upserted` | super-admin | `{ slug, name, status, version, logo: { mime, data } or null, profile: { legalName, country, currency, language, timeZone, fiscalYearStart, taxSystem, taxNumber, registrationNumber, addressLine1, addressLine2, city, region, postalCode, industry, size } or null }` |
 | `superadmin.org.deleted` | super-admin | `{ slug }` |
 | `superadmin.member.upserted` | super-admin | `{ org, email, role, portals, version }` |
 | `superadmin.member.removed` | super-admin | `{ org, email }` |

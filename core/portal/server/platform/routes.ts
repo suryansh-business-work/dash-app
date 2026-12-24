@@ -9,6 +9,8 @@ import {
 } from './tenants.ts';
 import { z } from 'zod';
 import { HttpError, parseInput } from '../validate.ts';
+import { listOrgHistory } from './orgHistory.ts';
+import { getOrgProfile, saveOrgProfile } from './orgProfile.ts';
 import { sendImage } from './imageFile.ts';
 import { getLoginPage, linkState, loginAccess, loginPageImage, publicLoginPage, publicLoginPageImage, publicPortalLookImage, resetLoginPage, saveLoginPage } from './loginPages.ts';
 import { getPortalLook, listPortalLooks, portalLookImage, resetPortalLook, saveFromPortals, savePortalLook } from './portalLooks.ts';
@@ -69,6 +71,7 @@ export const platformRoutes: Route[] = [
     handler: async (c) => grantAccess(c.params[0] ?? '', c.body, await admin(c)),
   },
   { method: 'GET', pattern: new RegExp(`^/api/platform/orgs/${SLUG}$`), handler: async (c) => { await admin(c); return getOrg(c.params[0] ?? ''); } },
+  { method: 'GET', pattern: new RegExp(`^/api/platform/orgs/${SLUG}/history$`), handler: async (c) => { await admin(c); return listOrgHistory(c.params[0] ?? ''); } },
   { method: 'PUT', pattern: new RegExp(`^/api/platform/orgs/${SLUG}$`), handler: async (c) => updateOrg(c.params[0] ?? '', c.body, await admin(c)) },
   { method: 'DELETE', pattern: new RegExp(`^/api/platform/orgs/${SLUG}$`), handler: async (c) => deleteOrg(c.params[0] ?? '', c.body ?? {}, await admin(c)) },
   { method: 'PUT', pattern: new RegExp(`^/api/platform/orgs/${SLUG}/logo$`), handler: async (c) => setLogo(c.params[0] ?? '', c.body, await admin(c)) },
@@ -82,6 +85,10 @@ export const platformRoutes: Route[] = [
       return HANDLED;
     },
   },
+
+  // Its legal name, tax and address (orgProfile.ts): its owners and admins, and platform admins. Checked there.
+  { method: 'GET', pattern: new RegExp(`^/api/platform/orgs/${SLUG}/profile$`), member: true, handler: async (c) => getOrgProfile(c.params[0] ?? '', (await requireUser(c.req)).email) },
+  { method: 'PUT', pattern: new RegExp(`^/api/platform/orgs/${SLUG}/profile$`), member: true, handler: async (c) => saveOrgProfile(c.params[0] ?? '', c.body, (await requireUser(c.req)).email) },
 
   // An organization's own login page (loginPages.ts): its owners and admins, and platform admins. Checked there.
   { method: 'GET', pattern: new RegExp(`^/api/platform/orgs/${SLUG}/login-page$`), member: true, handler: async (c) => getLoginPage(c.params[0] ?? '', (await requireUser(c.req)).email) },
