@@ -21,7 +21,7 @@ import { loginPages } from './loginPageStore.ts';
 import { closeHistory, logOrg } from './orgHistory.ts';
 import type { OrgProfile } from './orgProfileRules.ts';
 import { isPartner, partnerPage } from './partners.ts';
-import { ended, openedBy, type Subscription } from './planRules.ts';
+import { ended, openedBy, payingOnline, type Subscription } from './planRules.ts';
 
 export type OrgDoc = {
   _id: string; name: string; status: 'active' | 'suspended'; version: number;
@@ -200,6 +200,7 @@ export async function deleteOrg(slug: string, confirm: unknown, actor: string) {
   if (parseInput(z.object({ confirmName: z.string() }), confirm).confirmName !== org.name) {
     throw new HttpError(400, 'confirmName: Type the organization name exactly to delete it');
   }
+  if (payingOnline(org.subscription)) throw new HttpError(409, 'It pays its plan online. Cancel that on its plan page first, so it is not charged any more.');
   await members().deleteMany({ org: slug });
   await loginPages().deleteOne({ _id: slug });
   await getDb().collection('platformPortalLooks').deleteMany({ org: slug });
@@ -207,6 +208,8 @@ export async function deleteOrg(slug: string, confirm: unknown, actor: string) {
   await getDb().collection('platformMemberChanges').deleteMany({ org: slug });
   await getDb().collection('platformPartners').deleteMany({ org: slug });
   await orgs().deleteOne({ _id: slug });
+  // What was paid stays, but not for the next organization with this address.
+  for (const name of ['platformCheckouts', 'platformPayments']) await getDb().collection(name).updateMany({ org: slug }, { $set: { gone: true } });
   await closeHistory(slug, actor, org.name);
   await queueEvent('superadmin.org.deleted', slug, actor, { slug });
   return { deleted: slug };

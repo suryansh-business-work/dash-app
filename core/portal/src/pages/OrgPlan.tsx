@@ -1,9 +1,9 @@
 import { Alert, Button, Card, CardContent, FormControlLabel, Skeleton, Stack, Switch, TextField, Typography } from '@mui/material';
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { Controller } from 'react-hook-form';
-import { useParams } from 'react-router-dom';
+import { useParams, useSearchParams } from 'react-router-dom';
 import type { Plan } from '../../server/platform/planRules.ts';
-import type { OrgPlanView } from '../../server/platform/plans.ts';
+import type { BillingView } from '../../server/platform/billing.ts';
 import type { AssignInput } from '../../server/platform/planSchemas.ts';
 import { api, useApi } from '../api.ts';
 import { useIsAdmin } from '../auth.tsx';
@@ -12,6 +12,7 @@ import { ChoiceField } from '../components/account/ChoiceField.tsx';
 import { useAccountForm } from '../components/account/useAccountForm.ts';
 import { FormError } from '../components/login/fields.tsx';
 import { Page } from '../components/Page.tsx';
+import { ChoosePlanCard, OnlinePaymentCard, PaymentsCard } from '../components/platform/Billing.tsx';
 import { PlanFacts } from '../components/platform/PlanFacts.tsx';
 import { PlanChip } from '../components/platform/PlanStatus.tsx';
 import type { Catalog } from '../components/platform/shared.tsx';
@@ -23,23 +24,36 @@ export function OrgPlanPage({ back }: Readonly<{ back: string }>) {
   const { slug = '' } = useParams();
   const admin = useIsAdmin();
   const path = `/platform/orgs/${encodeURIComponent(slug)}/plan`;
-  const { data, error, reload, setData } = useApi<OrgPlanView>(path);
+  const { data, error, reload, setData } = useApi<BillingView>(path);
   const plans = useApi<Plan[]>(admin ? '/platform/plans' : null);
   const { data: catalog } = useApi<Catalog>('/platform/catalog');
   const names = useMemo(() => new Map(catalog?.apps.map((app) => [app.id, app.name])), [catalog]);
   const [saved, setSaved] = useState(false);
+  const paid = useSearchParams()[0].get('paid') === '1';
+  const waiting = paid && data !== null && !data.subscription?.online;
+  const [looks, setLooks] = useState(0);
+  // The service tells the server about the payment a moment after it sends the person back.
+  useEffect(() => {
+    if (!waiting || looks >= 20) return;
+    const timer = setTimeout(() => void reload().then(() => setLooks((n) => n + 1)), 3000);
+    return () => clearTimeout(timer);
+  }, [waiting, looks, reload]);
   return (
     <Page width="form" title="Plan" back={<BackLink to={`${back}/${slug}`}>{data?.org.name ?? 'Back'}</BackLink>} description="How many people the organization can have, which portals open, and its AI spending.">
       {error && <Alert severity="error" action={<Button onClick={() => void reload()}>Retry</Button>}>{error}</Alert>}
       {!data && !error && <Skeleton variant="rounded" height={240} />}
       {saved && <Alert severity="success" role="status">The plan was saved and the portals are being told.</Alert>}
+      {waiting && <Alert severity="info" role="status">{looks < 20 ? 'Thank you. We are waiting for the payment service to confirm the payment.' : 'The payment service has not confirmed the payment yet. It can take a few minutes: the plan starts by itself.'}</Alert>}
       {data && <CurrentPlan view={data} names={names} />}
+      {data?.subscription?.online && <OnlinePaymentCard plan={data.subscription} online={data.subscription.online} path={path} onChanged={setData} />}
+      {data && <ChoosePlanCard view={data} path={path} names={names} />}
+      {data && data.payments.length > 0 && <PaymentsCard payments={data.payments} />}
       {data && plans.data && <AssignCard key={data.version} view={data} plans={plans.data} path={path} onSaved={(view) => { setData(view); setSaved(true); }} />}
     </Page>
   );
 }
 
-function CurrentPlan({ view, names }: Readonly<{ view: OrgPlanView; names: Map<string, string> }>) {
+function CurrentPlan({ view, names }: Readonly<{ view: BillingView; names: Map<string, string> }>) {
   const plan = view.subscription;
   if (!plan) return <Alert severity="info">{view.org.name} has no plan, so it has no limits: {view.people} {view.people === 1 ? 'person' : 'people'}, every portal, no AI cap.</Alert>;
   const over = plan.endsAt !== null && plan.endsAt <= Date.now();
@@ -59,11 +73,11 @@ function CurrentPlan({ view, names }: Readonly<{ view: OrgPlanView; names: Map<s
   );
 }
 
-function AssignCard({ view, plans, path, onSaved }: Readonly<{ view: OrgPlanView; plans: Plan[]; path: string; onSaved: (view: OrgPlanView) => void }>) {
+function AssignCard({ view, plans, path, onSaved }: Readonly<{ view: BillingView; plans: Plan[]; path: string; onSaved: (view: BillingView) => void }>) {
   const now = view.subscription;
   const { form, field, problem, busy, onSubmit } = useAccountForm<AssignInput>(
     assignForm, { plan: now?.plan ?? '', trial: now?.status === 'trial', lastDay: '', version: view.version },
-    async (values) => onSaved(await api<OrgPlanView>(path, { method: 'PUT', body: values })),
+    async (values) => onSaved(await api<BillingView>(path, { method: 'PUT', body: values })),
   );
   const chosen = plans.find((plan) => plan.id === form.watch('plan'));
   const trial = form.watch('trial');

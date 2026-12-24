@@ -34,8 +34,11 @@ type Handler = (context: Context) => Promise<unknown>;
  * launcher. Partners of an organization (platform/partners.ts) and people who are in none any more use their profile;
  * everything else answers both alike. While an organization waits for the person's second step, only the routes with
  * `setup` answer.
+ *
+ * `signed` routes are called by another service: no page of ours sends the header and origin the others need, and the
+ * handler gets the body as the bytes that were signed. Each has to check that signature before anything else.
  */
-export type Route = { method: string; pattern: RegExp; handler: Handler; public?: boolean; member?: boolean; setup?: boolean };
+export type Route = { method: string; pattern: RegExp; handler: Handler; public?: boolean; member?: boolean; setup?: boolean; signed?: boolean };
 
 const agentSchema = z.enum(['claude', 'codex']);
 const ID = '([0-9a-f-]{36})';

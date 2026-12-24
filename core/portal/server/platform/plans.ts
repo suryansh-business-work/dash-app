@@ -8,7 +8,7 @@ import { getDb } from '../db.ts';
 import { HttpError, parseInput } from '../validate.ts';
 import { portalIds } from './catalog.ts';
 import { manageable } from './loginPages.ts';
-import { minorUnits, withAlways, type Limits, type Plan, type Subscription } from './planRules.ts';
+import { minorUnits, payingOnline, withAlways, type Interval, type Limits, type Online, type Plan, type Subscription } from './planRules.ts';
 import { assignSchema, planSchema } from './planSchemas.ts';
 import { bump, members, orgs, type OrgDoc } from './tenants.ts';
 
@@ -100,7 +100,7 @@ export async function changeSubscription(org: string, actor: string, change: (no
   }
 }
 
-export type SubscriptionView = Limits & { plan: string; name: string; status: Subscription['status']; endsAt: number | null; startedAt: number };
+export type SubscriptionView = Limits & { plan: string; name: string; status: Subscription['status']; endsAt: number | null; startedAt: number; online: { provider: Online['provider']; currency: string; amount: number; interval: Interval; cancelling: boolean } | null };
 export type OrgPlanView = {
   org: { slug: string; name: string }; version: number;
   subscription: SubscriptionView | null;
@@ -110,8 +110,10 @@ export type OrgPlanView = {
   plans: Plan[];
 };
 
+const onlineView = ({ online }: Subscription) => (online ? { provider: online.provider, currency: online.currency, amount: online.amount, interval: online.interval, cancelling: online.cancelling } : null);
+
 export const subscriptionView = (s: Subscription | null | undefined): SubscriptionView | null =>
-  (s ? { ...s.limits, plan: s.plan, name: s.name, status: s.status, endsAt: s.endsAt?.getTime() ?? null, startedAt: s.startedAt.getTime() } : null);
+  (s ? { ...s.limits, plan: s.plan, name: s.name, status: s.status, endsAt: s.endsAt?.getTime() ?? null, startedAt: s.startedAt.getTime(), online: onlineView(s) } : null);
 
 export async function getOrgPlan(org: string, email: string): Promise<OrgPlanView> {
   const doc = await manageable(org, email);
@@ -127,8 +129,9 @@ export const trialEnd = (plan: Plan, now = new Date()): Date => new Date(now.get
 
 /** A super-admin gives an organization a plan, or takes it off. */
 export async function assignPlan(org: string, body: unknown, actor: string): Promise<OrgPlanView> {
-  const doc: Pick<OrgDoc, '_id'> = await manageable(org, actor);
+  const doc: Pick<OrgDoc, '_id' | 'subscription'> = await manageable(org, actor);
   const input = parseInput(assignSchema, body);
+  if (payingOnline(doc.subscription)) throw new HttpError(409, 'This organization pays its plan online. Cancel that first, so it is not charged for a plan it no longer has.');
   if (input.plan === '') {
     await bump(doc._id, input.version, { subscription: null }, actor, (before) => (before.subscription ? [`Took off the ${before.subscription.name} plan: no limits`] : []));
     return getOrgPlan(org, actor);

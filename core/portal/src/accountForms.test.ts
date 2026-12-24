@@ -346,8 +346,8 @@ test('a plan: prices are added and checked, an empty number is no limit, and it 
   await b.sends('POST', '/platform/plans', { name: 'Pro', description: '', interval: 'month', prices: [{ currency: 'USD', amount: '99' }], trialDays: 14, seats: 25, portals: null, aiMonthlyUsd: null, offered: true, version: 0 });
   await b.wrong({ Name: 'This name is used' });
 
-  const view = { org: { slug: 'acme', name: 'Acme' }, version: 4, subscription: null, people: 2, plans: [plan] };
-  const given = { ...view, version: 5, subscription: { plan: plan.id, name: 'Start', status: 'active', endsAt: null, startedAt: 0, seats: 3, portals: ['admin', 'crm'], aiMonthlyUsd: 5 } };
+  const view = { org: { slug: 'acme', name: 'Acme' }, version: 4, subscription: null, people: 2, plans: [plan], services: [], payments: [] };
+  const given = { ...view, version: 5, subscription: { plan: plan.id, name: 'Start', status: 'active', endsAt: null, startedAt: 0, seats: 3, portals: ['admin', 'crm'], aiMonthlyUsd: 5, online: null } };
   await b.show('/src/pages/OrgPlan.tsx', 'OrgPlanPage', { back: '/organizations' }, { answers: { 'GET /auth/me': { user: USER, admin: true, db: null }, 'GET /platform/orgs//plan': view, 'GET /platform/plans': [[plan]], 'GET /platform/catalog': catalog, 'PUT /platform/orgs//plan': given } });
   await b.page.findByText(/Acme has no plan, so it has no limits/);
   await b.change(await b.page.findByLabelText('Plan'), plan.id);
@@ -355,6 +355,35 @@ test('a plan: prices are added and checked, an empty number is no limit, and it 
   await b.press('Save');
   await b.sends('PUT', '/platform/orgs//plan', { plan: plan.id, trial: false, lastDay: '', version: 4 });
   await b.page.findByText('2 of 3');
+});
+
+test('paying online: choose a plan and a service, what is paid now, and cancelling', async () => {
+  const plan = { id: 'a'.repeat(24), name: 'Start', description: '', interval: 'month', prices: [{ currency: 'USD', amount: 4900 }, { currency: 'INR', amount: 399900 }], trialDays: 14, seats: 3, portals: null, aiMonthlyUsd: null, offered: true, version: 1 };
+  const view = { org: { slug: 'acme', name: 'Acme' }, version: 1, subscription: null, people: 2, plans: [plan], services: [{ id: 'stripe', name: 'Stripe' }, { id: 'razorpay', name: 'Razorpay' }], payments: [] };
+  const answers = { 'GET /platform/catalog': { apps: [] } };
+  await b.show('/src/pages/OrgPlan.tsx', 'OrgPlanPage', { back: '/my-organizations' }, { answers: { ...answers, 'GET /platform/orgs//plan': view, 'POST /platform/orgs//plan/checkout': refused('provider: Stripe did not answer. Try again.') } });
+  await b.page.findByText('Choose a plan');
+  assert.equal((b.page.getByRole('button', { name: 'Pay with Stripe' }) as HTMLButtonElement).disabled, true, 'choose a plan first');
+  assert.equal(b.page.queryByText('Give it a plan'), null, 'only super-admins give plans');
+  b.page.getByLabelText('Start').click();
+  await b.page.findByLabelText('Currency');
+  await b.change(b.page.getByLabelText('Currency'), 'INR');
+  await b.press('Pay with Razorpay');
+  await b.sends('POST', '/platform/orgs//plan/checkout', { plan: plan.id, currency: 'INR', provider: 'razorpay' });
+  await b.page.findByText('Stripe did not answer. Try again.');
+
+  const online = { provider: 'stripe', currency: 'USD', amount: 4900, interval: 'month', cancelling: false };
+  const paying = { ...view, services: view.services, payments: [{ id: 'stripe:1', at: Date.now(), amount: 4900, currency: 'USD', paid: false, url: null }], subscription: { plan: plan.id, name: 'Start', status: 'pastDue', endsAt: Date.now() + 86_400_000, startedAt: 0, seats: 3, portals: null, aiMonthlyUsd: null, online } };
+  const cancelled = { ...paying, subscription: { ...paying.subscription, status: 'cancelled', online: { ...online, cancelling: true } } };
+  await b.show('/src/pages/OrgPlan.tsx', 'OrgPlanPage', { back: '/my-organizations' }, { answers: { ...answers, 'GET /platform/orgs//plan': paying, 'POST /platform/orgs//plan/cancel': cancelled } });
+  await b.page.findByText(/The last payment did not go through/);
+  await b.page.findByText('Failed');
+  assert.equal(b.page.queryByText('Change the plan'), null, 'the plan that is paid is not offered again');
+  await b.press('Cancel the plan');
+  await b.page.findByText(/Nothing is deleted/);
+  await b.press('Cancel the plan');
+  await b.sends('POST', '/platform/orgs//plan/cancel', undefined);
+  await b.page.findByText(/It was cancelled and is not paid again/);
 });
 
 test('a company sets itself up: the form, the plan it tries and the code; or a closed door', async () => {

@@ -37,6 +37,8 @@ The portal also runs as a container behind a TLS proxy; https://app.dashapp.clou
 | `PORTAL_AMQP_URL` | RabbitMQ: organization and member changes go to the portals as `superadmin.*` events. Without it nothing is sent. |
 | `PORTAL_SMTP_URL`, `PORTAL_MAIL_FROM` | The mail relay for access details and forgotten passwords. Without it passwords are shown once instead, and "Forgot password?" says so. |
 | `PORTAL_GOOGLE_CLIENT_ID`, `PORTAL_GOOGLE_CLIENT_SECRET` | An OAuth client (web application) of Google for [Continue with Google](#accounts). Its redirect address is `<origin>/api/auth/google/callback`. Without both the button is not there. `PORTAL_GOOGLE_AUTH_URL` and `PORTAL_GOOGLE_TOKEN_URL` put a test server in Google's place. |
+| `PORTAL_STRIPE_SECRET_KEY`, `PORTAL_STRIPE_WEBHOOK_SECRET` | Lets companies [pay their plan](#super-admin-organizations-and-portals) with Stripe. Webhook address: `<origin>/api/pay/stripe`, events `checkout.session.completed`, `customer.subscription.updated`, `customer.subscription.deleted`, `invoice.paid`, `invoice.payment_failed`. Turn on Stripe's customer portal for "Change the card". `PORTAL_STRIPE_API` puts a test server in its place. |
+| `PORTAL_RAZORPAY_KEY_ID`, `PORTAL_RAZORPAY_KEY_SECRET`, `PORTAL_RAZORPAY_WEBHOOK_SECRET` | The same with Razorpay. Webhook address: `<origin>/api/pay/razorpay`, all `subscription.*` events. `PORTAL_RAZORPAY_API` puts a test server in its place. |
 | `PORTAL_CATALOG_FILE` | The portals' catalog (`core/platform/catalog/apps.json`; the image has its own copy). |
 | `PORTAL_APP_URL_PATTERN` | A portal's address, default `https://{id}.dashapp.cloud`; locally e.g. `http://localhost:{port}`. |
 
@@ -87,6 +89,14 @@ On app.dashapp.cloud the portal is also the super-admin of the multi-tenant [org
 
   Changing a plan changes it at once for every organization that has it. Plans are in `platformPlans`, an organization's own
   copy of the limits in `platformOrgs.subscription`. Rules shared by the server and the form: `server/platform/planRules.ts`.
+- **Paying online** (Plan of an organization): with the keys of Stripe or Razorpay set, owners and admins choose an offered
+  plan and pay on the page of that service. **Off without the keys**; no card detail reaches or is kept by this server.
+  - The plan starts when the service says so by a signed webhook. A webhook is only a hint: the server then asks the
+    service for the subscription and stores what it answers. Every webhook is written once in `platformPayEvents`, so a
+    repeated one changes nothing; the payments are in `platformPayments`, the started checkouts in `platformCheckouts`.
+  - A late payment leaves everything open for 14 days and is told to the owners by email. Cancelling keeps it open to the
+    end of what is paid. Changing the plan is a new checkout; when it is paid the older subscription ends at once.
+  - While it is paid online nobody can give the organization another plan or delete it (409): cancel first.
 - **New companies** (Plans → New companies): a company can set itself up at `/signup/company`. **Off until a super-admin
   turns it on**, because it lets anybody make an organization; that needs working email and an offered plan with trial
   days. The company's name, its first person and the plan are kept only in a challenge until the code from the email is
@@ -108,8 +118,11 @@ On app.dashapp.cloud the portal is also the super-admin of the multi-tenant [org
 | --- | --- | --- |
 | `GET`, `PUT /api/platform/orgs/:org/profile` | owners, admins, super-admins | Its details; saving takes the `version` it was read with (409 when someone else saved first) |
 | `GET`, `POST /api/platform/plans`, `PUT`, `DELETE …/:id` | super-admins | The plans; one that an organization has cannot be deleted (409) |
-| `GET /api/platform/orgs/:org/plan` | owners, admins, super-admins | Its plan, how many people it has, and the plans on offer |
+| `GET /api/platform/orgs/:org/plan` | owners, admins, super-admins | Its plan, how many people it has, the plans on offer, the payment services and the payments |
 | `PUT /api/platform/orgs/:org/plan` | super-admins | Gives it a plan, or takes it off (`plan: ""`) |
+| `POST /api/platform/orgs/:org/plan/checkout`, `…/manage` | owners, admins, super-admins | The address of the service's page, to pay a plan (`{ plan, currency, provider }`) or to change the card |
+| `POST /api/platform/orgs/:org/plan/cancel` | owners, admins, super-admins | Stops paying at the end of what is paid |
+| `POST /api/pay/stripe`, `…/razorpay` | the service, by its signature | Webhooks; 400 with a wrong signature, 404 while it is off |
 | `GET`, `PUT /api/platform/company-sign-up` | super-admins | May companies sign themselves up |
 | `GET /api/auth/company` | public | Whether it is open, and the plans to start with |
 | `POST /api/auth/company`, `…/send`, `…/confirm` | public | The form, another code, and the code that makes the company |

@@ -22,6 +22,15 @@ export type Plan = Limits & {
   offered: boolean; version: number;
 };
 
+/** The subscription at Stripe or Razorpay that pays for a plan (billing.ts). */
+export type Online = {
+  provider: 'stripe' | 'razorpay'; id: string; currency: string; amount: number; interval: Interval;
+  /** When somebody chose it: the newest choice counts. */
+  chosenAt: Date;
+  /** It is paid no more; it stays open to the end of what is paid. */
+  cancelling: boolean;
+};
+
 export const SUBSCRIPTION_STATES = ['trial', 'active', 'pastDue', 'cancelled'] as const;
 /** The plan of one organization, kept on the organization with a copy of the limits (plans.ts keeps them the same). */
 export type Subscription = {
@@ -30,7 +39,12 @@ export type Subscription = {
   /** From then on it opens nothing. Null: it goes on. */
   endsAt: Date | null;
   startedAt: Date;
+  /** Set when it is paid online; without it a super-admin gave the plan. */
+  online?: Online;
 };
+
+/** Will the service charge the organization again? */
+export const payingOnline = (s: Subscription | null | undefined): boolean => Boolean(s?.online && !s.online.cancelling && s.status !== 'cancelled');
 
 const ALWAYS = 'admin';
 export const withAlways = (portals: string[]): string[] => [...new Set([ALWAYS, ...portals])].sort();
