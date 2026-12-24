@@ -1,4 +1,4 @@
-import { errorMessage, notifyError, notifySuccess, t, useApi, useOrgStream, usePortal } from '@dashapp/platform-ui';
+import { errorMessage, notifyError, notifySuccess, msg, StatusChip, t, type Tone, useApi, useOrgStream, usePortal } from '@dashapp/platform-ui';
 import Box from '@mui/material/Box';
 import Button from '@mui/material/Button';
 import Dialog from '@mui/material/Dialog';
@@ -7,9 +7,13 @@ import DialogContent from '@mui/material/DialogContent';
 import DialogTitle from '@mui/material/DialogTitle';
 import Stack from '@mui/material/Stack';
 import Typography from '@mui/material/Typography';
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { type Call, type CallEvent, type CallList, callApi, chatApi, nameOf, type Person, post } from './api.ts';
+import { DeviceDialog } from './DeviceDialog.tsx';
+import { type Choice, type Counts, openMedia, playThrough, type Quality, qualityOf, readChoice } from './devices.ts';
 
+/** How often the connections are looked at. */
+export const LOOK_MS = 3000;
 const OVER = ['ended', 'missed', 'declined'];
 
 /**
@@ -29,6 +33,10 @@ export function useCalls(me: string, people: Person[]) {
   const local = useRef<MediaStream | null>(null);
   const peers = useRef(new Map<string, RTCPeerConnection>());
   const current = useRef<Call | null>(null);
+  const [speaker, setSpeaker] = useState(() => readChoice().speaker);
+  const [choosing, setChoosing] = useState(false);
+  const [quality, setQuality] = useState<Record<string, Quality | null>>({});
+  const counts = useRef(new Map<string, Counts>());
   current.current = call;
 
   const signal = (callId: string, to: string, kind: string, data: unknown) =>
@@ -104,7 +112,7 @@ export function useCalls(me: string, people: Person[]) {
   };
 
   const media = async (video: boolean) => {
-    local.current = await navigator.mediaDevices.getUserMedia({ audio: true, video });
+    local.current = await openMedia({ audio: true, video });
   };
 
   const enter = async (video: boolean, go: () => Promise<Call>) => {
@@ -135,6 +143,26 @@ export function useCalls(me: string, people: Person[]) {
     const c = current.current!;
     cleanup();
     await post(callApi(org.slug, c.id, '/leave')).catch((e: unknown) => notifyError(errorMessage(e)));
+  };
+
+  /** Another microphone, camera or speaker during a call: the others go on hearing and seeing without a break. */
+  const switchTo = async (chosen: keyof Choice) => {
+    setSpeaker(readChoice().speaker);
+    const mine = local.current;
+    const kind = chosen === 'microphone' ? 'audio' : 'video';
+    const old = mine?.getTracks().find((x) => x.kind === kind);
+    if (chosen === 'speaker' || !mine || !old) return;
+    try {
+      const next = (await openMedia({ audio: kind === 'audio', video: kind === 'video' })).getTracks()[0]!;
+      next.enabled = old.enabled;
+      mine.removeTrack(old);
+      mine.addTrack(next);
+      old.stop();
+      // While a screen is shown its line has the screen, not the camera.
+      await Promise.all([...peers.current.values()].flatMap((pc) => pc.getTransceivers()).filter((x) => x.sender.track === old).map((x) => x.sender.replaceTrack(next)));
+    } catch (e) {
+      notifyError(errorMessage(e));
+    }
   };
 
   const toggle = (kind: 'audio' | 'video', off: boolean) => {
@@ -187,6 +215,20 @@ export function useCalls(me: string, people: Person[]) {
 
   useOrgStream({ 'admin.call': (d) => { void hear(d as CallEvent).catch((err: unknown) => notifyError(errorMessage(err))); } });
 
+  const callId = call?.id;
+  useEffect(() => {
+    if (!callId) return undefined;
+    const look = async () => {
+      for (const [email, pc] of peers.current) {
+        const now = qualityOf((await pc.getStats() as unknown as Map<string, Record<string, unknown>>).values(), counts.current.get(email) ?? { lost: 0, got: 0 });
+        counts.current.set(email, now.counts);
+        setQuality((all) => ({ ...all, [email]: now.quality }));
+      }
+    };
+    const timer = setInterval(() => void look(), LOOK_MS);
+    return () => { clearInterval(timer); counts.current.clear(); setQuality({}); };
+  }, [callId]);
+
   const dismiss = () => void decline();
 
   const window = (
@@ -207,7 +249,7 @@ export function useCalls(me: string, people: Person[]) {
           <DialogContent>
             {call.sharing && <Typography variant="body2" aria-live="polite" sx={{ mb: 1 }}>{call.sharing === me ? t('You show your screen.') : t('{{who}} shows their screen.', { who: nameOf(people, call.sharing) })}</Typography>}
             <Box sx={{ display: 'grid', gap: 1, gridTemplateColumns: { xs: '1fr', sm: 'repeat(2, minmax(0, 1fr))' } }}>
-              {Object.entries(remote).map(([email, stream]) => <Screen key={email} label={nameOf(people, email)} stream={stream} wide={call.sharing === email} />)}
+              {Object.entries(remote).map(([email, stream]) => <Screen key={email} label={nameOf(people, email)} stream={stream} wide={call.sharing === email} speaker={speaker} quality={quality[email]} />)}
               {screen && <Screen label={t('Your screen')} stream={screen} mine wide />}
               {call.video && local.current && <Screen label="You" stream={local.current} mine />}
             </Box>
@@ -216,6 +258,7 @@ export function useCalls(me: string, people: Person[]) {
             <Stack direction="row" sx={{ gap: 1, flexWrap: 'wrap', justifyContent: 'flex-end' }}>
               <Button onClick={() => toggle('audio', !muted)}>{muted ? 'Unmute' : 'Mute'}</Button>
               {call.video && <Button onClick={() => toggle('video', !dark)}>{dark ? 'Camera on' : 'Camera off'}</Button>}
+              <Button onClick={() => setChoosing(true)}>{t('Devices')}</Button>
               {'getDisplayMedia' in navigator.mediaDevices && (screen
                 ? <Button onClick={() => void stopScreen()}>{t('Stop sharing')}</Button>
                 : <Button disabled={Boolean(call.sharing)} onClick={() => void showScreen()}>{t('Share screen')}</Button>)}
@@ -224,24 +267,28 @@ export function useCalls(me: string, people: Person[]) {
           </DialogActions>
         </Dialog>
       )}
+      {choosing && <DeviceDialog onClose={() => setChoosing(false)} onChanged={(kind) => void switchTo(kind)} />}
     </>
   );
-  return { list, call, start, window };
+  return { list, call, start, window, chooseDevices: () => setChoosing(true) };
 }
 
+const SAID: Record<Quality, [string, Tone]> = { good: [msg('Good connection'), 'good'], fair: [msg('Fair connection'), 'warn'], poor: [msg('Poor connection'), 'bad'] };
+
 /** One person's picture and sound, large when it is a shared screen; your own picture plays silent. */
-function Screen({ label, stream, mine = false, wide = false }: Readonly<{ label: string; stream: MediaStream; mine?: boolean; wide?: boolean }>) {
+function Screen({ label, stream, mine = false, wide = false, speaker = '', quality }: Readonly<{
+  label: string; stream: MediaStream; mine?: boolean; wide?: boolean; speaker?: string; quality?: Quality | null;
+}>) {
+  const video = useRef<HTMLVideoElement>(null);
+  useEffect(() => { video.current!.srcObject = stream; }, [stream]);
+  useEffect(() => { if (speaker) void playThrough(video.current!, speaker).catch((e: unknown) => notifyError(errorMessage(e))); }, [speaker]);
   return (
     <Stack spacing={0.5} sx={{ gridColumn: wide ? '1 / -1' : undefined, order: wide ? -1 : 0 }}>
-      <video
-        aria-label={label}
-        autoPlay
-        playsInline
-        muted={mine}
-        style={{ width: '100%', borderRadius: 8, background: '#000' }}
-        ref={(el) => { if (el && el.srcObject !== stream) el.srcObject = stream; }}
-      />
-      <Typography variant="caption">{label}</Typography>
+      <video aria-label={label} autoPlay playsInline muted={mine} style={{ width: '100%', borderRadius: 8, background: '#000' }} ref={video} />
+      <Stack direction="row" sx={{ gap: 1, alignItems: 'center' }}>
+        <Typography variant="caption">{label}</Typography>
+        {quality && <StatusChip label={t(SAID[quality][0])} tone={SAID[quality][1]} />}
+      </Stack>
     </Stack>
   );
 }

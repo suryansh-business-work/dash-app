@@ -1,4 +1,4 @@
-import { Card, formatDateTime, ScrollBox, SectionHeader, StatusChip, type Tone, useApi, usePortal } from '@dashapp/platform-ui';
+import { Card, formatDateTime, ScrollBox, SectionHeader, StatusChip, t, type Tone, useApi, usePortal } from '@dashapp/platform-ui';
 import Button from '@mui/material/Button';
 import Stack from '@mui/material/Stack';
 import Table from '@mui/material/Table';
@@ -29,7 +29,7 @@ export function TeamCalls({ title }: Readonly<{ title: string }>) {
   const items = calls.list.data?.items ?? [];
   return (
     <Stack spacing={2}>
-      <SectionHeader title={title} description="Audio and video calls with the people of your organization, browser to browser: the sound and picture never pass through DashApp. Start one from a conversation in Team chat." />
+      <SectionHeader title={title} description="Audio and video calls with the people of your organization, browser to browser: the sound and picture never pass through DashApp. Start one from a conversation in Team chat." actions={<Button variant="outlined" onClick={calls.chooseDevices}>{t('Microphone, camera and speaker')}</Button>} />
       <Card title="Your calls">
         {calls.list.error && <Typography color="error">{calls.list.error.message}</Typography>}
         {calls.list.data && items.length === 0 && <Typography variant="body2" color="text.secondary">No call yet.</Typography>}

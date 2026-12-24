@@ -18,6 +18,8 @@ export class FakeTrack {
 export class FakeStream {
   constructor(readonly tracks: FakeTrack[]) {}
   getTracks() { return this.tracks; }
+  addTrack(t: FakeTrack) { this.tracks.push(t); }
+  removeTrack(t: FakeTrack) { this.tracks.splice(this.tracks.indexOf(t), 1); }
 }
 
 /** One line of a connection for a kind of track: what is sent on it now, and in which streams. */
@@ -46,6 +48,7 @@ export class FakePeer {
   candidates: unknown[] = [];
   local: unknown = null;
   closed = false;
+  stats: Array<Record<string, unknown>> = [];
   constructor(readonly config: unknown) { FakePeer.all.push(this); }
   addTrack(t: FakeTrack) { this.added.push(t); this.lines.push(new FakeLine(t.kind, t)); }
   addTransceiver(kind: 'video') { this.lines.push(new FakeLine(kind, null)); }
@@ -61,6 +64,7 @@ export class FakePeer {
     if (d.type === 'offer' && !this.picture) this.lines.push(new FakeLine('video', null));
   }
   async addIceCandidate(c: unknown) { this.candidates.push(c); }
+  async getStats() { return new Map(this.stats.map((s, i) => [String(i), s])); }
   close() { this.closed = true; }
 }
 
@@ -69,9 +73,9 @@ export function stubMedia(refuse = false) {
   FakePeer.all = [];
   const streams: FakeStream[] = [];
   vi.stubGlobal('RTCPeerConnection', FakePeer);
-  const getUserMedia = vi.fn(async ({ video }: { video: boolean }) => {
+  const getUserMedia = vi.fn(async ({ audio, video }: { audio: unknown; video: unknown }) => {
     if (refuse) throw new Error('Permission denied');
-    const s = new FakeStream(video ? [new FakeTrack('audio'), new FakeTrack('video')] : [new FakeTrack('audio')]);
+    const s = new FakeStream([...(audio ? [new FakeTrack('audio')] : []), ...(video ? [new FakeTrack('video')] : [])]);
     streams.push(s);
     return s;
   });
@@ -80,8 +84,12 @@ export function stubMedia(refuse = false) {
     streams.push(s);
     return s;
   });
-  Object.defineProperty(navigator, 'mediaDevices', { value: { getUserMedia, getDisplayMedia }, configurable: true });
-  return { streams, getUserMedia, getDisplayMedia };
+  const enumerateDevices = vi.fn(async () => [
+    { kind: 'audioinput', deviceId: 'mic-1', label: 'Desk microphone' }, { kind: 'audioinput', deviceId: 'mic-2', label: '' }, { kind: 'videoinput', deviceId: 'cam-1', label: 'Front camera' },
+    { kind: 'audiooutput', deviceId: 'out-1', label: 'Headset' }, { kind: 'audiooutput', deviceId: '', label: '' },
+  ]);
+  Object.defineProperty(navigator, 'mediaDevices', { value: { getUserMedia, getDisplayMedia, enumerateDevices }, configurable: true });
+  return { streams, getUserMedia, getDisplayMedia, enumerateDevices };
 }
 
 /** A recorder a test ends by hand; it gives one piece of sound of the type `FakeRecorder.mime`. */
@@ -118,7 +126,7 @@ export class FakeSound {
   createMediaStreamDestination() { return { stream: new FakeStream([new FakeTrack('audio')]) }; }
   createGain() { return { gain: { value: 1 }, connect: (next: unknown) => next }; }
   createOscillator() {
-    const tone = { started: 0, frequency: { value: 0 }, onended: null as (() => void) | null, connect: (next: unknown) => next, start: () => { tone.started += 1; }, stop: () => undefined };
+    const tone = { started: 0, frequency: { value: 0 }, connect: (next: unknown) => next, start: () => { tone.started += 1; } };
     this.tones.push(tone);
     return tone;
   }

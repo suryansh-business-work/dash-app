@@ -6,6 +6,7 @@ import Stack from '@mui/material/Stack';
 import Typography from '@mui/material/Typography';
 import { useEffect, useRef, useState } from 'react';
 import { type ChatFile, fileApi } from './api.ts';
+import { openMedia, playThrough, readChoice } from './devices.ts';
 import { canRecord, clockOf, record, type Recorded, type Recording, soundName } from './recorder.ts';
 
 export const MOST_VOICE_MS = 5 * 60_000;
@@ -33,7 +34,7 @@ export function VoiceButton({ disabled, onDone }: Readonly<{ disabled: boolean; 
   const start = async () => {
     let stream: MediaStream;
     try {
-      stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      stream = await openMedia({ audio: true, video: false });
     } catch (e) {
       notifyError(t('The microphone could not be used: {{why}}', { why: errorMessage(e) }));
       return;
@@ -66,7 +67,7 @@ export function SoundPlayer({ url, name, seconds, peaks }: Readonly<{ url: strin
   const [speed, setSpeed] = useState(1);
   const toggle = () => {
     if (playing) sound.current!.pause();
-    else void sound.current!.play().catch((e: unknown) => notifyError(errorMessage(e)));
+    else void playThrough(sound.current!, readChoice().speaker).then(() => sound.current!.play()).catch((e: unknown) => notifyError(errorMessage(e)));
   };
   const faster = () => {
     const next = SPEEDS[(SPEEDS.indexOf(speed) + 1) % SPEEDS.length]!;

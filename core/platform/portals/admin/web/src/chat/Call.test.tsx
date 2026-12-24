@@ -85,6 +85,20 @@ describe('sharing the screen', () => {
     expect(screen.getByRole('button', { name: 'Share screen' })).toBeDisabled();
   });
 
+  it('can be shown by whoever answered an audio call', async () => {
+    const media = stubMedia();
+    mockApi(base(false, { [`POST ${CHAT}/calls/k1/join`]: live({ by: 'asha@acme.com' }) }));
+    renderPage(<TeamCalls title="Team calls" />, { definition, session: owner });
+    await screen.findByRole('table', { name: 'Your calls' });
+    tell('admin.call', { type: 'ring', call: call({ video: false }) });
+    await userEvent.click(await screen.findByRole('button', { name: 'Answer' }));
+    await screen.findByRole('dialog', { name: 'In a call with Asha' });
+    tell('admin.call', { type: 'signal', callId: 'k1', from: 'asha@acme.com', kind: 'offer', data: { type: 'offer', sdp: 'o' } });
+    await waitFor(() => expect(FakePeer.all[0]?.picture?.direction).toBe('sendrecv'));
+    await userEvent.click(screen.getByRole('button', { name: 'Share screen' }));
+    await waitFor(() => expect(FakePeer.all[0]!.picture.sender.track).toBe(media.streams[1]!.tracks[0]));
+  });
+
   it('is not offered where the browser cannot', async () => {
     const media = stubMedia();
     Object.defineProperty(navigator, 'mediaDevices', { value: { getUserMedia: media.getUserMedia }, configurable: true });

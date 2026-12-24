@@ -242,7 +242,9 @@ The people of the organization (members of it; the DashApp team looks in but doe
   (WebRTC): whoever is in a call offers a connection to each one who joins, and `POST calls/{id}/signal { to, kind, data }`
   passes offers, answers and network candidates (64 KB at most) to that one person; sound and picture never pass through
   DashApp. `POST calls/{id}/screen { on }` says who shows their screen (`sharing`): one person at a time, 409 for a second one.
-  The screen takes the place of the camera on the same connection, also in an audio call. `CHAT_ICE_SERVERS` (a JSON list of RTCIceServer) names STUN and TURN servers of your own; without it a public
+  The screen takes the place of the camera on the same connection, also in an audio call. Which microphone, camera
+  and speaker are used is chosen and tried by each person and kept in their browser (`dashapp.call-devices`); a change during a
+  call goes through at once. The page says how good the connection to each person is, from the browser's own figures. `CHAT_ICE_SERVERS` (a JSON list of RTCIceServer) names STUN and TURN servers of your own; without it a public
   STUN server is used, so two people behind strict firewalls may not reach each other. Calls are kept 400 days; they are
   not recorded.
 
