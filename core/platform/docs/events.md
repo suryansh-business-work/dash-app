@@ -276,6 +276,8 @@ And each portal hears these through the engine, but not those it sends itself:
 | `hr.holidays.created` | HR | Holidays | makes Holidays |
 | `hr.holidays.updated`, `.deleted` | HR | Holidays | updates Holidays |
 | `integrations.payments.updated` | Integrations | Payments | own code |
+| `integrations.checkouts.updated` | Integrations | Checkouts | own code |
+| `integrations.refunds.updated` | Integrations | Refunds | own code |
 | `admin.approvals.updated` | Admin | Approvals | own code |
 | `ai.booking-asks.created` | AI | Booking asks | own code |
 | `salon.visits.created`, `.updated` | Salon | Services done | own code |
@@ -887,7 +889,7 @@ And each portal hears these through the engine, but not those it sends itself:
 | `integrations.shipments.*` | Parcels | Ecomm |
 | `integrations.account-checks.updated` | Account checks | Finance |
 | `integrations.ai-answers.created` | AI answers | Admin, Analytics, AI, CRM, Marketing, Communications, Finance, Legal, Support, Tech, Ecomm, Workflows, Agents, Intel, Localization, Laundry |
-| `integrations.checkouts.updated` | Checkouts | Ecomm, Laundry, Counter POS, Dine |
+| `integrations.checkouts.updated` | Checkouts | Ecomm, Bookings, Laundry, Counter POS, Dine |
 | `integrations.connection-answers.created` | Connection answers | Admin, AI, CRM, Marketing, Website, Finance, Support, Tech, Ecomm, Tests, Mobile Apps |
 | `integrations.inbound-calls.created` | Inbound calls | CRM |
 | `integrations.inbound-emails.created` | Inbound emails | AI, CRM, Support |
@@ -904,7 +906,7 @@ And each portal hears these through the engine, but not those it sends itself:
 | `integrations.post-removal-answers.created` | Post removal answers | Marketing |
 | `integrations.provider-answers.created` | Provider answers | Communications |
 | `integrations.push-tokens.expired` | Push tokens | Marketing |
-| `integrations.refunds.updated` | Refunds | Finance, Ecomm |
+| `integrations.refunds.updated` | Refunds | Finance, Ecomm, Bookings |
 | `integrations.settlements.created` | Settlements | Finance |
 | `integrations.shipping-answers.created` | Shipping answers | Ecomm |
 | `integrations.social-accounts.updated` | Social accounts | Marketing |
