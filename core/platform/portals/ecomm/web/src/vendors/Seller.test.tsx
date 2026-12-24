@@ -1,6 +1,6 @@
 import { mockApi } from '@dashapp/platform-ui/testing';
 import { fireEvent, screen, waitFor, within } from '@testing-library/react';
-import { choose, click, dialog, open, SHOP, type } from '../test/fixtures.tsx';
+import { choose, click, dialog, open, parcel, SHOP, type } from '../test/fixtures.tsx';
 import { AT, bare, link, order, place, removal, request, rules, seller } from '../test/vendors.tsx';
 import { SellerPage } from './SellerPage.tsx';
 import { TeamPage } from './TeamPage.tsx';
@@ -139,6 +139,40 @@ describe('the seller workspace', () => {
     fireEvent.click(screen.getByRole('tab', { name: 'Overview' }));
     expect(await screen.findByText('Nothing sold yet.')).toBeInTheDocument();
     expect(screen.queryByText(/Low on stock/)).not.toBeInTheDocument();
+  });
+
+  test('a seller books the courier, puts the address right and cancels', async () => {
+    const ONE = `${SHOP}/seller/orders/o1`;
+    const can = { address: true, cancel: true };
+    const prices = { currency: 'INR', at: 1, rates: [{ courier: '9', name: 'Swift', price: 60, days: 2, cod: true, recommended: true }] };
+    const mine = parcel({ warehouse: 'Zed - Workshop', prices, can: { rates: true, book: true } });
+    const api = mockApi({
+      [ME]: seller(), [`GET ${SHOP}/seller/orders`]: rows([order()]), [`GET ${ONE}`]: order({ parcels: [mine], can }),
+      [`POST ${ONE}/parcel/book`]: {}, [`POST ${ONE}/parcel/retry`]: {}, [`POST ${ONE}/address`]: {}, [`POST ${ONE}/cancel`]: {},
+    });
+    show('orders');
+    fireEvent.click(await screen.findByText('ORD-1001'));
+    fireEvent.click(await screen.findByRole('button', { name: 'Book Swift' }));
+    expect(await screen.findByText(/The shop pays the courier, who fetches the parcel at Zed - Workshop/)).toBeInTheDocument();
+    api.set(`GET ${ONE}`, order({ parcels: [parcel({ status: 'failed-delivery', courier: 'Swift', labelUrl: 'https://label.example/1.pdf', can: { label: true, track: true, answer: true } })], can }));
+    click('Book the courier');
+    expect(await screen.findByRole('link', { name: 'Open the label' })).toHaveAttribute('href', 'https://label.example/1.pdf');
+    expect(api.to(`POST ${ONE}/parcel/book`)[0]!.body).toEqual({ courier: '9' });
+    expect(screen.queryByRole('button', { name: 'Packed or shipped' })).not.toBeInTheDocument();
+    click('Try again: ORD-1001');
+    click('Try again', await screen.findByRole('dialog', { name: /Try to deliver again/ }));
+    await waitFor(() => expect(api.to(`POST ${ONE}/parcel/retry`)).toHaveLength(1));
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Change the address' }));
+    let box = await screen.findByRole('dialog', { name: 'Where order ORD-1001 goes' });
+    type(/^City/, 'Nashik', box);
+    click('Save', box);
+    await waitFor(() => expect(api.to(`POST ${ONE}/address`)[0]!.body).toMatchObject({ address: { city: 'Nashik' } }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Cancel the order' }));
+    box = await screen.findByRole('dialog', { name: 'Cancel order ORD-1001' });
+    type(/^Why/, 'Sold out', box);
+    click('Cancel the order', box);
+    await waitFor(() => expect(api.to(`POST ${ONE}/cancel`)[0]!.body).toEqual({ note: 'Sold out' }));
   });
 
   test('orders are packed and shipped by the seller', async () => {

@@ -9,6 +9,7 @@ use crate::orders::Address;
 use crate::own::{self, Find, read, write};
 use crate::postcodes::plain;
 use crate::products;
+use crate::settings::Settings;
 use crate::util::{bad_field, clean, conflict, iso, new_id, now_ms};
 use crate::warehouses;
 use mongodb::bson::{DateTime, Document, doc};
@@ -338,6 +339,13 @@ pub async fn decide(
     if input.decision == Decision::Approve {
         if !seller.live() {
             return Err(conflict("The seller is not approved now."));
+        }
+        let first = warehouses::main_id(records, org).await?.is_none();
+        if first && Settings::of(records, org).await?.shipping.on {
+            // The first warehouse is where everything lies that says nothing else.
+            return Err(conflict(
+                "Add the shop's own warehouse first. Without one, couriers would fetch the shop's products at this seller too.",
+            ));
         }
         let wh = warehouses::Input {
             name: format!("{} - {}", seller.name, p.name)

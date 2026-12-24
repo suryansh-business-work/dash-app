@@ -4,7 +4,7 @@ import { home } from './fixtures.tsx';
 
 export const AT = '2026-12-01T10:00:00Z';
 export const link = (change: Partial<Seller['connect']['courier']> = {}) => ({ mode: 'shop', name: '', trackingUrl: '', note: '', status: 'none', answer: '', at: null, ...change });
-export const rules: Rules = { agreement: 'Sell honestly.', version: 2, papersNeeded: 1, noticeDays: 7 };
+export const rules: Rules = { agreement: 'Sell honestly.', version: 2, papersNeeded: 1, noticeDays: 7, couriers: false };
 export const figures = { orders: 3, units: 5, sales: 500, commission: 50, payout: 450, open: 1 };
 
 export const seller = (change: Partial<Seller & { rules: Rules }> = {}): Seller & { rules: Rules } => ({

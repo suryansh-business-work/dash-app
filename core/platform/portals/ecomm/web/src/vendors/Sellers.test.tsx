@@ -361,9 +361,10 @@ describe('offers and terms', () => {
     click('Save the terms');
     expect(await screen.findByText('Too long.')).toBeInTheDocument();
     api.set(PUT, {});
+    fireEvent.click(screen.getByLabelText(/^Sellers may book the shop's couriers/));
     click('Save the terms');
     await waitFor(() => expect(api.to(PUT)).toHaveLength(2));
-    expect(api.to(PUT)[1]!.body).toEqual({ agreement: 'Be kind.', papersNeeded: 2, noticeDays: 7 });
+    expect(api.to(PUT)[1]!.body).toEqual({ agreement: 'Be kind.', papersNeeded: 2, noticeDays: 7, couriers: true });
   });
 
   test('terms are read-only for a member', async () => {

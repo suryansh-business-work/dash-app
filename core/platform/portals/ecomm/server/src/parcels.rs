@@ -24,6 +24,7 @@ use crate::settings::Settings;
 use crate::tx::{self, Save, Stored, Tx};
 use crate::util::{Values, conflict, millis, new_id, now_iso, now_ms, s, yes};
 use crate::vendors::news;
+use crate::vendors::sending::{Stage, follow};
 use crate::warehouses;
 use mongodb::bson::{DateTime, Document, doc};
 use packs::{Pack, pack, packs, share};
@@ -707,25 +708,33 @@ fn track(tx: &Tx<'_>, values: &mut Values, p: &Parcel, old: &Parcel) {
     }
 }
 
-/// How far an order is with its parcels: as far as the one that is least far.
-fn reached(d: &Detail, p: &Parcel, others: &[Parcel]) -> &'static str {
+/// How far each parcel of an order is.
+fn stages(d: &Detail, p: &Parcel, others: &[Parcel]) -> Vec<Stage> {
     let far = |status: &str| match status {
         "booked" => 1,
         "delivered" => 3,
         other if rank(other) > 0 => 2,
         _ => 0,
     };
-    let all = packs(d);
-    let least = all.iter().map(|one| {
-        let mine = others.iter().find(|x| x.n == one.n);
-        let status = if one.n == p.n {
-            Some(&p.status)
-        } else {
-            mine.map(|x| &x.status)
-        };
-        status.map_or(0, |s| far(s))
-    });
-    ["", "packed", "shipped", "delivered"][least.min().unwrap_or(0)]
+    let of = |pack: Pack| {
+        let other = others.iter().find(|x| x.n == pack.n);
+        let kept = if pack.n == p.n { Some(p) } else { other };
+        let text = |f: fn(&Parcel) -> &String| kept.map(f).cloned().unwrap_or_default();
+        Stage {
+            far: kept.map_or(0, |x| far(&x.status)),
+            courier: text(|x| &x.courier),
+            awb: text(|x| &x.awb),
+            url: text(|x| &x.tracking_url),
+            pack,
+        }
+    };
+    packs(d).into_iter().map(of).collect()
+}
+
+/// How far an order is with its parcels: as far as the one that is least far.
+fn reached(stages: &[Stage]) -> &'static str {
+    let least = stages.iter().map(|x| x.far).min();
+    ["", "packed", "shipped", "delivered"][least.unwrap_or(0)]
 }
 
 /// Did every parcel of an order come back to the shop?
@@ -750,7 +759,11 @@ async fn tell(tx: &mut Tx<'_>, p: &Parcel, old: &Parcel, settings: &Settings) ->
     }
     let mut others = Parcel::all(tx, &p.order_id).await?;
     others.retain(|x| x.id != p.id);
-    let to = reached(&d, p, &others);
+    let stages = stages(&d, p, &others);
+    let to = reached(&stages);
+    if status != "cancelled" {
+        follow(tx, o.id(), COURIER, &stages).await?;
+    }
     let owed = d.due(false) > 0 && !yes(&values, "payOnDelivery");
     let words = p.named(&p.words());
     let missed = p.status == "failed-delivery" && WAYS.contains(&status.as_str());

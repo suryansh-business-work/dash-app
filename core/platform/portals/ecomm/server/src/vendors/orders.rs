@@ -298,11 +298,10 @@ async fn present(
     records: &Records,
     org: &str,
     vendor: &str,
-    d: Document,
+    o: &Stored,
     share: &Share,
     staff: bool,
 ) -> ApiResult<Value> {
-    let o = Stored::new(d);
     let det: Detail = o.detail()?;
     let mine: Vec<&Line> = det
         .lines
@@ -370,7 +369,7 @@ pub async fn list(
     let share = share(records, org, vendor).await?;
     let mut out = Vec::new();
     for d in found {
-        out.push(present(records, org, vendor, d, &share, staff).await?);
+        out.push(present(records, org, vendor, &Stored::new(d), &share, staff).await?);
     }
     Ok(json!({ "items": out, "total": total }))
 }
@@ -409,6 +408,17 @@ fn fulfil_json(d: &Document) -> Value {
         "note": s_of(d, "note"), "at": d.get_datetime("at").ok().map(|t| iso(*t)), "by": s_of(d, "by") })
 }
 
+/// An order with products of the seller, as it is kept.
+pub async fn found(records: &Records, org: &str, vendor: &str, id: &str) -> ApiResult<Stored> {
+    let ids = super::product_ids(records, org, vendor).await?;
+    let one = doc! { "_id": id, "orgId": org, "deletedAt": Bson::Null, "detail.lines.product": { "$in": &ids } };
+    let found = own::some(records, ORDERS, one, 1).await?;
+    let found = found.into_iter().next();
+    found
+        .map(Stored::new)
+        .ok_or_else(|| ApiError::not_found("There is no such order."))
+}
+
 /// One order of a seller.
 pub async fn show(
     records: &Records,
@@ -417,21 +427,13 @@ pub async fn show(
     id: &str,
     staff: bool,
 ) -> ApiResult<Value> {
-    let ids = super::product_ids(records, org, vendor).await?;
-    let one = doc! { "_id": id, "orgId": org, "deletedAt": Bson::Null, "detail.lines.product": { "$in": &ids } };
-    let found = own::some(records, ORDERS, one, 1).await?;
-    let Some(d) = found.into_iter().next() else {
-        return Err(ApiError::not_found("There is no such order."));
-    };
-    present(
-        records,
-        org,
-        vendor,
-        d,
-        &share(records, org, vendor).await?,
-        staff,
-    )
-    .await
+    let o = found(records, org, vendor, id).await?;
+    let share = share(records, org, vendor).await?;
+    let mut out = present(records, org, vendor, &o, &share, staff).await?;
+    if !staff {
+        super::sending::add(records, org, vendor, &o, &mut out).await?;
+    }
+    Ok(out)
 }
 
 #[derive(Debug, Clone, Default, Deserialize, JsonSchema)]

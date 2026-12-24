@@ -1,10 +1,10 @@
 /** What the seller part of the shop's API answers (`/shop/vendors…`, `/shop/seller…`, see the portal README). Amounts are in whole units of the currency. */
-import type { Address } from '../api.ts';
+import type { Address, Parcel } from '../api.ts';
 
 export type Paper = { kind: string; number: string; note: string };
 export type Profile = { legalName: string; taxId: string; website: string; about: string; logo?: string };
 export type Link = { mode: string; name: string; trackingUrl: string; note: string; status: string; answer: string; at: string | null };
-export type Rules = { agreement: string; version: number; papersNeeded: number; noticeDays: number };
+export type Rules = { agreement: string; version: number; papersNeeded: number; noticeDays: number; couriers: boolean };
 export type SellerFigures = { orders: number; units: number; sales: number; commission: number; payout: number; open: number };
 export type Seller = {
   id: string; name: string; status: string; users: string[]; commission: number; visible: boolean; profile: Profile; address: Address; papers: Paper[]; step: number;
@@ -36,6 +36,8 @@ export type Fulfil = { status: string; courier: string; tracking: string; url: s
 export type SellerOrder = {
   id: string; number: string; status: string; createdAt: string; customer: string; delivery: Address; lines: SellerLine[]; total: number; commission: number; payout: number;
   fulfil: Fulfil | null; canShip: boolean; cod: boolean; email?: string;
+  /** One order alone says what its seller may do: the parcels they book, and whether they may change where it goes or cancel it. */
+  parcels?: Parcel[]; can?: { address: boolean; cancel: boolean };
 };
 export type Dashboard = {
   all: SellerFigures; month: SellerFigures; toShip: number; products: number; commission: number;
