@@ -28,7 +28,7 @@ links open in the browser. The token or session goes to DashApp's portals only, 
 
 | Path | What it is |
 | --- | --- |
-| `composeApp/src/commonMain` | `Config.kt` (kinds, tabs, URLs, the secure store), `Platform.kt` (what a phone gives the app), `Api.kt` (HTTP client and its headers), `CustomerSignIn.kt` (the customer's code steps), `AppModel.kt` (state of every app), `Riding.kt` (a rider's place and what waits for a network), `App.kt` (top bar, organization switcher, tabs, `ScreenHost`), `SignInScreens.kt` |
+| `composeApp/src/commonMain` | `Config.kt` (kinds, tabs, URLs, the secure store), `Platform.kt` (what a phone gives the app), `Api.kt` (HTTP client and its headers), `CustomerSignIn.kt` (the customer's code steps), `AppModel.kt` (state of every app), `Riding.kt` (a rider's place and what waits for a network), `App.kt` (which page is shown, in the chosen theme), `Shell.kt` (the one shell of all kinds: top bar, organization switcher, tabs, `ScreenHost`), `SettingsScreen.kt`, `SignInScreens.kt` |
 | `composeApp/src/androidMain` | `MainActivity`, the Keystore-encrypted store; the brand from `BuildConfig` |
 | `composeApp/src/rider` | The manifest of rider apps: only they ask where the phone is |
 | `composeApp/src/iosMain` | `MainViewController`, the Keychain store; the brand from `Info.plist` |
@@ -47,6 +47,13 @@ organization (`APP_ORG`); one without it asks for the business's code.
 lists the organizations with that portal. More than one: tap the name in the header.
 
 A 401 signs out with "Your sign-in has ended".
+
+## Settings and themes
+
+The account menu opens **Settings**, the only signed-in page the app draws itself: light, dark or as the phone is; the
+theme; the version; Sign out. The themes are `Look` in `sdui-compose`'s `Theme.kt`: DashApp's own look, and the same look
+in Ocean, Forest, Violet, Amber or Graphite. An app with a colour (`APP_COLOR`) has the business's colour too, and
+starts with it. The choice stays on the phone, also after signing out.
 
 ## Riders
 

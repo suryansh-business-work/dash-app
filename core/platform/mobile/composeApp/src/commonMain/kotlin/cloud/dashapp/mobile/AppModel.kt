@@ -1,7 +1,9 @@
 package cloud.dashapp.mobile
 
+import cloud.dashapp.sdui.compose.Look
 import cloud.dashapp.sdui.compose.SduiClient
 import cloud.dashapp.sdui.compose.ThemeMode
+import cloud.dashapp.sdui.compose.colorOf
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -55,6 +57,12 @@ class AppModel(
     private val themeFlow =
         MutableStateFlow(store[SecureStore.THEME]?.let { t -> ThemeMode.entries.firstOrNull { it.name == t } } ?: ThemeMode.System)
     val theme: StateFlow<ThemeMode> = themeFlow.asStateFlow()
+
+    /** The themes to choose from, the default first: the business's own colour when it has one. */
+    val looks: List<Look> = Look.entries.filter { it != Look.Brand || colorOf(brand.color) != null }
+
+    private val lookFlow = MutableStateFlow(store[SecureStore.LOOK].let { id -> looks.firstOrNull { it.id == id } } ?: looks.first())
+    val look: StateFlow<Look> = lookFlow.asStateFlow()
 
     val api = Api(platform.engine, brand, store, onUnauthorized = ::expired, endpoints = endpoints, language = platform.language, camera = platform::photo)
 
@@ -250,6 +258,18 @@ class AppModel(
         store[SecureStore.THEME] = mode.name
     }
 
+    fun setLook(look: Look) {
+        if (look !in looks) return
+        lookFlow.value = look
+        store[SecureStore.LOOK] = look.id
+    }
+
+    /** The name of [look] on the settings page. */
+    fun nameOf(look: Look): String = if (look == Look.Brand) "${brand.name}'s colour" else look.label
+
+    /** The app's own settings page goes on the stack like a screen, so back closes it. */
+    fun openSettings() = navigate(SETTINGS)
+
     /** The person's choice: a customer's session also ends on the server. */
     suspend fun signOut() {
         val ready = phaseFlow.value as? Phase.Ready
@@ -285,6 +305,9 @@ class AppModel(
 
     companion object {
         const val HOME = "home"
+
+        /** The one page that is not a server's; the colon keeps it apart from a server's routes. */
+        const val SETTINGS = "app:settings"
         const val ENDED = "Your sign-in has ended. Sign in again."
         private const val UNAUTHORIZED = 401
         private val EMAIL = Regex("^[^@\\s]+@[^@\\s]+\\.[^@\\s]+$")

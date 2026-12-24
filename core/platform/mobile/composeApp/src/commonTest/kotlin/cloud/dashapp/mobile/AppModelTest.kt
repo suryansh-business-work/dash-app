@@ -1,5 +1,6 @@
 package cloud.dashapp.mobile
 
+import cloud.dashapp.sdui.compose.Look
 import cloud.dashapp.sdui.compose.ThemeMode
 import kotlinx.coroutines.test.runTest
 import kotlin.test.Test
@@ -164,6 +165,72 @@ class StaffModelTest {
             assertNull(store[SecureStore.TOKEN])
             assertNull(store[SecureStore.ORG])
             assertEquals("Light", store[SecureStore.THEME])
+        }
+}
+
+class SettingsModelTest {
+    private fun app(
+        store: SecureStore = MemoryStore(),
+        color: String = "",
+    ) = AppModel(FakePlatform(Brand(Kind.Shop, "Acme", color = color), store, FakePortal().engine))
+
+    @Test
+    fun theChosenLookIsKept() =
+        runTest {
+            val store = MemoryStore(mapOf(SecureStore.SESSION to KEY, SecureStore.ORG to "fresh"))
+            val m = app(store)
+            assertEquals(Look.Dash, m.look.value)
+            assertNull(store[SecureStore.LOOK])
+            m.start()
+            m.setLook(Look.Ocean)
+            assertEquals(Look.Ocean, m.look.value)
+            assertEquals("ocean", store[SecureStore.LOOK])
+            m.signOut()
+            assertEquals(Look.Ocean, m.look.value)
+            assertEquals(Look.Ocean, app(store).look.value)
+        }
+
+    @Test
+    fun aLookNobodyKnowsFallsBackToTheDefault() {
+        val neon = MemoryStore(mapOf(SecureStore.LOOK to "neon"))
+        assertEquals(Look.Dash, app(neon).look.value)
+        assertEquals(Look.Brand, app(neon, "#aa3300").look.value)
+    }
+
+    @Test
+    fun aBusinessWithAColourHasItAsTheDefault() {
+        val plain = app()
+        assertFalse(Look.Brand in plain.looks)
+        plain.setLook(Look.Brand)
+        assertEquals(Look.Dash, plain.look.value)
+        assertFalse(Look.Brand in app(color = "red").looks)
+
+        val store = MemoryStore()
+        val m = app(store, "#aa3300")
+        assertEquals(Look.entries.toList(), m.looks)
+        assertEquals(Look.Brand, m.look.value)
+        assertEquals("Acme's colour", m.nameOf(Look.Brand))
+        assertEquals("Forest", m.nameOf(Look.Forest))
+        m.setLook(Look.Dash)
+        assertEquals(Look.Dash, app(store, "#aa3300").look.value)
+        // The colour was taken away since: DashApp's own look.
+        m.setLook(Look.Brand)
+        assertEquals(Look.Dash, app(store).look.value)
+    }
+
+    @Test
+    fun backAndATabCloseTheSettings() =
+        runTest {
+            val m = app(MemoryStore(mapOf(SecureStore.SESSION to KEY, SecureStore.ORG to "fresh")))
+            m.start()
+            m.openSettings()
+            m.openSettings()
+            assertEquals(listOf("home", AppModel.SETTINGS), m.routes.value)
+            assertTrue(m.back())
+            assertEquals("home", m.route)
+            m.openSettings()
+            m.navigate("cart")
+            assertEquals(listOf("cart"), m.routes.value)
         }
 }
 

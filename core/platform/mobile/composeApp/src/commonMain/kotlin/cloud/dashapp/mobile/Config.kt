@@ -175,6 +175,9 @@ interface SecureStore {
         const val ORG = "org"
         const val THEME = "theme"
 
+        /** The colours the person chose; nothing until then. */
+        const val LOOK = "look"
+
         /** A random text that tells this phone from others when it says hello. */
         const val DEVICE = "device"
 

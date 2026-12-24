@@ -2,13 +2,19 @@ package cloud.dashapp.mobile
 
 import androidx.compose.ui.test.ComposeUiTest
 import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.assertHeightIsAtLeast
+import androidx.compose.ui.test.assertIsNotSelected
+import androidx.compose.ui.test.assertIsSelected
+import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.v2.runComposeUiTest
+import androidx.compose.ui.unit.dp
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNull
@@ -67,9 +73,6 @@ class AppUiTest {
             onNodeWithTag("org:sparkle").performClick()
             waitForText("Hello at Sparkle")
 
-            onNodeWithTag("account").performClick()
-            onNodeWithTag("theme:Dark").performClick()
-            assertEquals("Dark", store[SecureStore.THEME])
             onNodeWithTag("account").performClick()
             onNodeWithTag("signout").performClick()
             waitForTag("signin:submit")
@@ -193,6 +196,55 @@ class AppUiTest {
             val portal = FakePortal().apply { on("GET /api/session", "{}", 401) }
             setContent { App(FakePlatform(Kind.LaundryTeam, MemoryStore(mapOf(SecureStore.TOKEN to "old")), portal.engine)) }
             waitForText("Your sign-in has ended.")
+        }
+
+    @Test
+    fun theSettingsPageChangesTheThemeAtOnceAndBackClosesIt() =
+        runComposeUiTest {
+            val portal =
+                FakePortal().apply {
+                    on("GET /api/public/shop/fresh/me/screens/home", screen("home", "Hello Meera"))
+                    on("POST /api/public/customers/fresh/me/logout", """{"ok":true}""")
+                }
+            val store = MemoryStore(mapOf(SecureStore.SESSION to KEY, SecureStore.ORG to "fresh"))
+            val platform = FakePlatform(Brand(Kind.Shop, "Acme", org = "fresh", color = "#aa3300", version = "2.4.0"), store, portal.engine)
+            val model = AppModel(platform)
+            setContent { App(platform, model) }
+            waitForText("Hello Meera")
+            onNodeWithTag("account").performClick()
+            onNodeWithTag("settings").performClick()
+            waitForTag("look:brand")
+            assertEquals(0, onAllNodesWithTag("refresh").fetchSemanticsNodes().size)
+
+            onNodeWithTag("theme:System").assertIsSelected()
+            onNodeWithTag("theme:Dark").performClick()
+            onNodeWithTag("theme:Dark").assertIsSelected().assertHeightIsAtLeast(48.dp)
+            assertEquals("Dark", store[SecureStore.THEME])
+
+            onNodeWithTag("look:brand").assertIsSelected().assertTextContains("Acme's colour")
+            model.looks.forEach { onNodeWithTag("look:${it.id}").performScrollTo().assertHeightIsAtLeast(48.dp) }
+            onNodeWithTag("look:ocean").performScrollTo().performClick()
+            onNodeWithTag("look:ocean").assertIsSelected()
+            onNodeWithTag("look:brand").assertIsNotSelected()
+            assertEquals("ocean", store[SecureStore.LOOK])
+            onNodeWithTag("settings:version").performScrollTo().assertTextContains("Version 2.4.0")
+
+            onNodeWithTag("back").performClick()
+            waitForText("Hello Meera")
+            // The phone's own back button asks the model.
+            onNodeWithTag("account").performClick()
+            onNodeWithTag("settings").performClick()
+            waitForTag("look:ocean")
+            assertTrue(runOnIdle { model.back() })
+            waitForText("Hello Meera")
+
+            onNodeWithTag("account").performClick()
+            onNodeWithTag("settings").performClick()
+            waitForTag("settings:signout")
+            onNodeWithTag("settings:signout").performScrollTo().performClick()
+            waitForTag("customer:send")
+            assertNull(store[SecureStore.SESSION])
+            assertEquals("ocean", store[SecureStore.LOOK])
         }
 
     @Test

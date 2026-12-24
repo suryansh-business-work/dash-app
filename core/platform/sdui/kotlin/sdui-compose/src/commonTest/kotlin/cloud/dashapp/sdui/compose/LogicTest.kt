@@ -157,6 +157,27 @@ class LogicTest {
     }
 
     @Test
+    fun everyLookReadsWellInLightAndDark() {
+        assertEquals(Look.entries.size, Look.entries.map { it.id }.toSet().size)
+        val brand = assertNotNull(colorOf("#FFEE00"))
+        listOf(DashPalette.Light, DashPalette.Dark).forEach { plain ->
+            assertEquals(plain, plain.inLook(Look.Dash, brand))
+            assertEquals(plain.branded(brand), plain.inLook(Look.Brand, brand))
+            assertEquals(plain, plain.inLook(Look.Brand))
+            Look.entries.forEach { look ->
+                val p = plain.inLook(look, brand)
+                val name = "${look.id}, dark ${p.dark}"
+                assertTrue(contrastOf(p.accent, p.page) >= 4.5f, "$name on the page")
+                assertTrue(contrastOf(p.accent, p.card) >= 4.5f, "$name on a card")
+                assertTrue(contrastOf(p.accentText, p.card) >= 6f, "$name as text")
+                assertTrue(contrastOf(p.onAccent, p.accent) >= 4.5f, "the tick on $name")
+                assertTrue(contrastOf(p.onButton, p.button) >= 4.5f, "text on a button of $name")
+                assertEquals(plain.text, p.text)
+            }
+        }
+    }
+
+    @Test
     fun chartSeriesAndSummary() {
         val n = node("""{"type":"chart","labels":["Jan","Feb"],"series":[{"label":"Won","data":[1000,2000]},{"label":"x"}],"format":"currency"}""")
         val s = chartSeries(n)

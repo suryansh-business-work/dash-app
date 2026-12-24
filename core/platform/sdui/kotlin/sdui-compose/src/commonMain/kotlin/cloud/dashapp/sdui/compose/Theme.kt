@@ -56,14 +56,21 @@ data class DashPalette(
             else -> textSecondary
         }
 
-    /** This palette in a brand's own colour: moved towards black or white until text in it reads well. */
+    /** This palette in a brand's own colour: moved towards black or white until text in it reads well on the page and on cards. */
     fun branded(color: Color): DashPalette {
         val end = if (dark) Color.White else Color.Black
-        val shade = { contrast: Float -> (0..STEPS).map { lerp(color, end, it.toFloat() / STEPS) }.first { contrastOf(it, page) >= contrast || it == end } }
+        val reads = { c: Color, contrast: Float -> contrastOf(c, page) >= contrast && contrastOf(c, card) >= contrast }
+        val shade = { contrast: Float -> (0..STEPS).map { lerp(color, end, it.toFloat() / STEPS) }.first { reads(it, contrast) || it == end } }
         val main = shade(MAIN_CONTRAST)
         val on = if (contrastOf(main, Color.White) >= contrastOf(main, Color.Black)) Color.White else Color.Black
         return copy(accent = main, accentText = shade(TEXT_CONTRAST), accentSoft = main.copy(alpha = BRAND_SOFT), onAccent = on, button = main, onButton = on)
     }
+
+    /** This palette in the colour of [look]; [brand] is the business's own. */
+    fun inLook(
+        look: Look,
+        brand: Color? = null,
+    ): DashPalette = (if (look == Look.Brand) brand else look.accent)?.let(::branded) ?: this
 
     /** Series colours for charts, readable on [card]. */
     val series: List<Color> get() = listOf(accent, violet, success, warning, textSecondary)
@@ -144,6 +151,25 @@ fun colorOf(hex: String): Color? = Regex("^#([0-9a-fA-F]{6})$").find(hex.trim())
 /** System follows the device setting, like the website's "System" choice. */
 enum class ThemeMode { System, Light, Dark }
 
+/** The themes a person can choose from: DashApp's own look, or the same pages in another colour. */
+enum class Look(
+    /** What the phone remembers. */
+    val id: String,
+    val label: String,
+    val accent: Color? = null,
+) {
+    /** The colour of the business the app is made for; the app knows it and its name. */
+    Brand("brand", "Business"),
+
+    /** The website's palette as it is. */
+    Dash("dash", "DashApp"),
+    Ocean("ocean", "Ocean", Color(0xFF0B63CE)),
+    Forest("forest", "Forest", Color(0xFF1B7F4B)),
+    Violet("violet", "Violet", Color(0xFF5B2BC9)),
+    Amber("amber", "Amber", Color(0xFFB4540A)),
+    Graphite("graphite", "Graphite", Color(0xFF4A4853)),
+}
+
 val LocalDashPalette = staticCompositionLocalOf { DashPalette.Light }
 
 /** The palette of [mode], with [systemDark] deciding the `System` choice. */
@@ -157,15 +183,16 @@ fun paletteFor(
         ThemeMode.System -> if (systemDark) DashPalette.Dark else DashPalette.Light
     }
 
-/** Material 3 in the website theme: accent as primary, violet as secondary, 4px corners. An app of a business has its [brand] colour. */
+/** Material 3 in the website theme: accent as primary, violet as secondary, 4px corners, in the colour of [look]; [brand] is the business's own. */
 @Composable
 fun DashTheme(
     mode: ThemeMode = ThemeMode.System,
+    look: Look = Look.Dash,
     brand: Color? = null,
     content: @Composable () -> Unit,
 ) {
     val plain = paletteFor(mode, isSystemInDarkTheme())
-    val p = remember(plain, brand) { brand?.let(plain::branded) ?: plain }
+    val p = remember(plain, look, brand) { plain.inLook(look, brand) }
     val scheme =
         if (p.dark) {
             darkColorScheme(
