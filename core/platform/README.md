@@ -610,6 +610,21 @@ column and at most ten. The filters replace those of the same columns, the words
 summary shows beside the filter chips. When the AI fails or reads nothing, the words are searched as they are and the
 person is told. A page can turn the AI off with `aiSearch={false}`.
 
+### The assistant in every portal
+
+Where the organization has the AI portal and the person may open it, the header of every other portal has a button that
+opens the AI portal's assistant in a drawer (`ui/src/assistant/`): the same chats, allowance, guard and audit as on its
+own page, and a change it prepares is made only after the person's yes.
+
+- The browser calls the AI portal with the person's own sign-in. An extension names the routes the other portals' pages
+  may use with `Extension::shared` (`engine/src/sisters.rs`): only for the origins of `catalog/apps.json`, only GET and
+  POST, and still with the `x-portal-request` header. Share only routes that decide by who is signed in alone.
+- What it knows of the other portals comes from the header's search: the browser searches every portal for the words of
+  the question and sends the best records (at most 24) and the name of the open page with it. The model gets them as data;
+  a record that reads like orders to the assistant is left out. So it never sees more than the person does.
+- The tools of the assistant are the AI portal's. It reads records of other portals but does not change them.
+- When an allowance is used up, the drawer says so and leads to the person's usage, where they can ask for more.
+
 ### Read-only members and pages
 
 In "Who may do what" (account menu; owners and admins) a member may be told to only read, or to open only some pages of

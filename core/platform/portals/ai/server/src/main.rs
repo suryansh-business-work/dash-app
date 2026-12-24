@@ -103,6 +103,11 @@ impl Extension for Ai {
             .merge(notetaker::router())
     }
 
+    /// The assistant answers in the header of every portal.
+    fn shared(&self) -> &'static [&'static str] {
+        assistant::routes::SHARED
+    }
+
     fn public_routes(self: Arc<Self>) -> axum::Router<AppState> {
         notetaker::public_router()
     }

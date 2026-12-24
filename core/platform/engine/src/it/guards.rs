@@ -321,3 +321,88 @@ async fn a_record_is_read_live_and_saved_over_its_own_values() {
         StatusCode::NOT_FOUND
     );
 }
+
+/// Its shared route says who asks; the one beside it stays this portal's own.
+struct Lent;
+
+impl Extension for Lent {
+    fn routes(self: Arc<Self>) -> axum::Router<crate::http::AppState> {
+        use axum::extract::{Path, State};
+        use axum::http::HeaderMap;
+        async fn who(
+            State(s): State<crate::http::AppState>,
+            headers: HeaderMap,
+            Path(org): Path<String>,
+        ) -> ApiResult<axum::Json<Value>> {
+            Ok(axum::Json(
+                json!({ "email": s.org(&headers, &org).await?.0.email }),
+            ))
+        }
+        let who = axum::routing::get(who).post(who).delete(who);
+        axum::Router::new()
+            .route("/o/{org}/lent", who.clone())
+            .route("/o/{org}/own", who)
+    }
+
+    fn shared(&self) -> &'static [&'static str] {
+        &["lent"]
+    }
+}
+
+#[tokio::test]
+async fn a_shared_route_answers_the_other_portals_and_nobody_else() {
+    let h = Harness::with_ext(DEF, true, false, Some(Arc::new(Lent))).await;
+    h.send(org_event("acme", 1, "Acme")).await;
+    h.send(member_event("acme", "asha@acme.com", "member", &["crm"], 1))
+        .await;
+    let asha = sso("asha@acme.com", false);
+    let ask = |method: Method, path: &'static str, origin: &'static str, cookie: Option<&str>| {
+        let mut req = axum::http::Request::builder()
+            .method(method)
+            .uri(path)
+            .header("origin", origin)
+            .header("x-portal-request", "1");
+        if let Some(c) = cookie {
+            req = req.header("cookie", format!("{}={c}", crate::auth::COOKIE));
+        }
+        let req = req.body(axum::body::Body::empty()).unwrap();
+        tower::ServiceExt::oneshot(h.app.clone(), req)
+    };
+    const HR: &str = "http://localhost:9101";
+    const EVIL: &str = "https://evil.example";
+    const LENT: &str = "/api/o/acme/lent";
+    const OWN: &str = "/api/o/acme/own";
+    let open = "access-control-allow-origin";
+
+    let res = ask(Method::OPTIONS, LENT, HR, None).await.unwrap();
+    assert_eq!(res.status(), StatusCode::NO_CONTENT);
+    assert_eq!(res.headers()[open], HR);
+    assert_eq!(res.headers()["access-control-allow-credentials"], "true");
+    assert_eq!(res.headers()["access-control-allow-methods"], "GET, POST");
+
+    for method in [Method::GET, Method::POST] {
+        let res = ask(method, LENT, HR, Some(&asha)).await.unwrap();
+        assert_eq!(
+            (res.status(), &res.headers()[open]),
+            (StatusCode::OK, &HR.parse().unwrap())
+        );
+    }
+    // Nobody is let in without their own sign-in, and the page may read why.
+    let res = ask(Method::POST, LENT, HR, None).await.unwrap();
+    assert_eq!(res.status(), StatusCode::UNAUTHORIZED);
+    assert!(res.headers().contains_key(open));
+
+    for (method, path, origin) in [
+        (Method::DELETE, LENT, HR),
+        (Method::POST, OWN, HR),
+        (Method::POST, LENT, EVIL),
+    ] {
+        let res = ask(method, path, origin, Some(&asha)).await.unwrap();
+        assert_eq!(res.status(), StatusCode::FORBIDDEN, "{path} {origin}");
+    }
+    for (path, origin) in [(OWN, HR), (LENT, EVIL)] {
+        let res = ask(Method::OPTIONS, path, origin, None).await.unwrap();
+        assert!(!res.headers().contains_key(open), "{path} {origin}");
+    }
+    h.drop().await;
+}

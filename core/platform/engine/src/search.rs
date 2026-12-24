@@ -26,7 +26,6 @@ use crate::http::{AppState, limited};
 use crate::records::{RecordView, Records};
 use crate::tenancy::OrgAccess;
 use axum::extract::{Path, Query, Request, State};
-use axum::http::{HeaderValue, header};
 use axum::middleware::{self, Next};
 use axum::response::Response;
 use axum::routing::{get, post};
@@ -662,23 +661,10 @@ pub fn with_origins(csp: &str, cfg: &Config) -> String {
 
 /// Lets another portal's page read the search with the person's sign-in. Only the portals of the catalog may.
 async fn cors(State(s): State<AppState>, req: Request, next: Next) -> Response {
-    let origin = req
-        .headers()
-        .get(header::ORIGIN)
-        .and_then(|v| v.to_str().ok())
-        .map(str::to_owned);
+    let from = crate::sisters::origin(&s.cfg, req.headers());
     let mut res = next.run(req).await;
-    if let Some(origin) = origin
-        && origins(&s.cfg).contains(&origin)
-        && let Ok(value) = HeaderValue::from_str(&origin)
-    {
-        let h = res.headers_mut();
-        h.insert(header::ACCESS_CONTROL_ALLOW_ORIGIN, value);
-        h.insert(
-            header::ACCESS_CONTROL_ALLOW_CREDENTIALS,
-            HeaderValue::from_static("true"),
-        );
-        h.append(header::VARY, HeaderValue::from_static("origin"));
+    if let Some(from) = from {
+        crate::sisters::allow(&mut res, from);
     }
     res
 }

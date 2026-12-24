@@ -35,6 +35,7 @@ import { GlobalSearch } from '../search/GlobalSearch.tsx';
 import { Tours } from '../tours/Tours.tsx';
 import { toursOf } from '../tours/tours.ts';
 import type { PortalDefinition, Section, Session, SessionOrg, Tour } from '../types.ts';
+import { AskAssistant } from '../assistant/AskAssistant.tsx';
 import { AppLauncher } from './AppLauncher.tsx';
 import { ClosedBanner } from './Closed.tsx';
 import { Footer } from './Footer.tsx';
@@ -93,6 +94,7 @@ export function Header({ session, org, portalName, section, onMenu, extra, tours
       </Box>
       {org && <GlobalSearch session={session} org={org} sections={sections} />}
       {org?.limits?.readOnly && <Chip size="small" label={t('Read only')} sx={{ display: { xs: 'none', sm: 'inline-flex' } }} />}
+      {org && <AskAssistant key={`assistant-${org.slug}`} session={session} org={org} portalName={portalName} section={sections?.find((s) => s.id === section)?.label} />}
       {org && <HeaderJobs key={org.slug} />}
       {extra}
       {org && <Box data-tour="apps" sx={{ display: 'flex' }}><AppLauncher apps={session.apps} org={org} currentId={session.portal.id} /></Box>}

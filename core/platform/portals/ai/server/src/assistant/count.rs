@@ -20,7 +20,7 @@ fn values_of(m: &Message) -> Map<String, Value> {
     let seconds = (m.took_ms as f64 / 100.0).round() / 10.0;
     obj(json!({
         "person": m.person, "askedAt": iso(m.asked_at), "status": m.status, "rating": rating,
-        "seconds": (m.took_ms > 0).then_some(seconds), "files": m.files.len(), "tools": m.tools.len(),
+        "seconds": (m.took_ms > 0).then_some(seconds), "files": m.files.iter().filter(|f| f.kind != super::files::FOUND).count(), "tools": m.tools.len(),
         "tokens": (m.tokens > 0).then_some(m.tokens), "model": (!m.model.is_empty()).then_some(&m.model),
     }))
 }

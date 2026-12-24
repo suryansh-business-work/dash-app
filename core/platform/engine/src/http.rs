@@ -236,6 +236,10 @@ pub fn router(state: AppState) -> Router {
             crate::access::guard,
         ))
         .layer(middleware::from_fn_with_state(state.clone(), write_guard))
+        .layer(middleware::from_fn_with_state(
+            state.clone(),
+            crate::sisters::open,
+        ))
         .merge(public);
     let dir = state.cfg.static_dir.clone();
     let web = ServeDir::new(&dir).fallback(ServeFile::new(dir.join("index.html")));
@@ -269,7 +273,7 @@ pub fn router(state: AppState) -> Router {
 }
 
 /// Writes need `x-portal-request: 1` (a header other sites cannot send without CORS) and, when the browser sends an
-/// `Origin`, this portal's own origin.
+/// `Origin`, this portal's own origin (or a portal's, on a route opened to them: [`crate::sisters`]).
 async fn write_guard(State(state): State<AppState>, req: Request, next: Next) -> Response {
     if !matches!(*req.method(), Method::GET | Method::HEAD) {
         let h = req.headers();
@@ -278,6 +282,7 @@ async fn write_guard(State(state): State<AppState>, req: Request, next: Next) ->
         }
         if let Some(origin) = h.get(header::ORIGIN).and_then(|v| v.to_str().ok())
             && origin != state.cfg.public_origin
+            && req.extensions().get::<crate::sisters::Sister>().is_none()
         {
             return ApiError::forbidden("Requests from other sites are not allowed.")
                 .into_response();

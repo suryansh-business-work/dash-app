@@ -26,6 +26,14 @@ type Query = Params<HashMap<String, String>>;
 type Answer = ApiResult<Json<Value>>;
 type Made = ApiResult<(StatusCode, Json<Value>)>;
 
+/// What the drawer in the other portals' headers uses. All of it is about the person's own questions.
+pub const SHARED: &[&str] = &[
+    "assistant/start",
+    "assistant/questions",
+    "assistant/chats",
+    "assistant/actions",
+];
+
 pub fn router() -> Router<AppState> {
     let routes: [(&str, MethodRouter<AppState>); 43] = [
         ("start", get(start)),

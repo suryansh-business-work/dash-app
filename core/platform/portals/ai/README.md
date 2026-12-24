@@ -93,6 +93,10 @@ Files: at most 4 pictures (3 MB), Excel or CSV tables or text files (5 MB) with 
 and copied into the chat's own store, which only its person reads; the model gets them as data between marks, checked by
 the guard, without what looks like a password or a key.
 
+From another portal: the drawer in every portal's header (platform README, "The assistant in every portal") uses `start`,
+`questions`, `chats` and `actions` (`routes::SHARED`). It sends `page` and `records` with a question: where the person is and
+what their portals hold about it, as they see it. They are kept with the chat like a file, and are not counted as one.
+
 Finding a page: the map of pages follows the definitions every portal sends (`*.definition.snapshot`), so no page is written
 down here. The model picks numbers of pages it was shown, never an address, and it is shown only pages of portals the
 person may open. Without the model (switched off, used up, broken) the pages are found by their words.

@@ -58,6 +58,7 @@ pub mod search;
 pub mod sender;
 pub mod setup;
 pub mod sheets;
+pub mod sisters;
 pub mod staff;
 pub mod tenancy;
 #[cfg(test)]

@@ -16,6 +16,7 @@ use mongodb::bson::{Binary, DateTime, Document, doc};
 use portal_engine::ai::{AiAsk, IMAGE_BYTES_MAX, IMAGES_MAX};
 use portal_engine::error::ApiResult;
 use portal_engine::files::{BUCKET, sniff};
+use portal_engine::mcp::schemars;
 use portal_engine::sheets;
 use serde::{Deserialize, Serialize};
 
@@ -30,16 +31,48 @@ const ALL: usize = 40_000;
 
 const PICTURE: &str = "picture";
 const TEXT: &str = "text";
+/// Records found in the portals: what the page sent along, no file of the person.
+pub const FOUND: &str = "records";
 
 /// A file as its question names it.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Attached {
     pub name: String,
-    /// `picture` or `text`.
+    /// `picture`, `text` or `records`.
     pub kind: String,
     /// Only the first part of it was read.
     pub cut: bool,
 }
+
+/// A record the person's browser found in a portal, with what they see of it there.
+#[derive(Debug, Clone, Default, Deserialize, schemars::JsonSchema)]
+#[schemars(crate = "portal_engine::mcp::schemars")]
+#[serde(default, deny_unknown_fields)]
+pub struct FoundRecord {
+    pub portal: String,
+    pub module: String,
+    pub title: String,
+    /// `Label: value`, at most 9.
+    pub facts: Vec<String>,
+}
+
+impl FoundRecord {
+    fn text(&self) -> String {
+        let one = |s: &str, max| short(&s.split_whitespace().collect::<Vec<_>>().join(" "), max);
+        let facts = self.facts.iter().take(9).map(|f| one(f, 160));
+        let facts: Vec<String> = facts.filter(|f| !f.is_empty()).collect();
+        format!(
+            "- {} › {} › {}. {}",
+            one(&self.portal, 40),
+            one(&self.module, 40),
+            one(&self.title, 200),
+            facts.join("; ")
+        )
+    }
+}
+
+/// Records of one question.
+const RECORDS: usize = 24;
 
 /// What is kept of a file.
 #[derive(Debug, Serialize, Deserialize)]
@@ -199,6 +232,57 @@ impl Desk {
             .ok_or_else(gone)
     }
 
+    /// Something of this person that goes with a question, before the question has its place in a chat.
+    fn kept(&self, file: Attached, text: String, picture: Option<Binary>) -> Kept {
+        Kept {
+            id: super::new_id(),
+            org: self.org.clone(),
+            person: self.email.clone(),
+            chat: String::new(),
+            message: String::new(),
+            asked_at: 0,
+            file,
+            text,
+            picture,
+            expire_at: in_days(1),
+        }
+    }
+
+    /// Where the person asks from and what their portals hold about it, as one more text of the question. A record that
+    /// reads like orders is left out alone, so that it does not take the others along.
+    pub fn found_records(&self, s: &Settings, page: &str, records: &[FoundRecord]) -> Option<Kept> {
+        let page = short(page, 120);
+        let lines: Vec<String> = records
+            .iter()
+            .take(RECORDS)
+            .map(FoundRecord::text)
+            .filter(|line| {
+                !s.guard.leave_out || !guard::look(line, &s.guard, true).iter().any(|f| f.blocks)
+            })
+            .collect();
+        if page.is_empty() && lines.is_empty() {
+            return None;
+        }
+        let mut text = String::new();
+        if !page.is_empty() {
+            text.push_str(&format!("The person asks from the page: {page}\n"));
+        }
+        if !lines.is_empty() {
+            text.push_str("Records that hold words of the question:\n");
+            text.push_str(&lines.join("\n"));
+        }
+        let file = Attached {
+            name: match lines.len() {
+                0 => "The page you asked from".into(),
+                1 => "1 record of your portals".into(),
+                n => format!("{n} records of your portals"),
+            },
+            kind: FOUND.into(),
+            cut: records.len() > RECORDS,
+        };
+        Some(self.kept(file, without_keys(&text), None))
+    }
+
     /// Reads the files of a question before anything of it is kept: one that cannot be read refuses the question.
     pub async fn read_files(&self, s: &Settings, ids: &[String]) -> ApiResult<Vec<Kept>> {
         if ids.is_empty() {
@@ -219,22 +303,12 @@ impl Desk {
                 subtype: BinarySubtype::Generic,
                 bytes,
             });
-            out.push(Kept {
-                id: super::new_id(),
-                org: self.org.clone(),
-                person: self.email.clone(),
-                chat: String::new(),
-                message: String::new(),
-                asked_at: 0,
-                file: Attached {
-                    name: short(&name, 120),
-                    kind: kind.into(),
-                    cut,
-                },
-                text,
-                picture,
-                expire_at: in_days(1),
-            });
+            let file = Attached {
+                name: short(&name, 120),
+                kind: kind.into(),
+                cut,
+            };
+            out.push(self.kept(file, text, picture));
         }
         if size(&out) > IMAGE_BYTES_MAX {
             let why = format!(

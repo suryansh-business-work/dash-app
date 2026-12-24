@@ -133,6 +133,13 @@ pub trait Extension: Send + Sync + 'static {
         Router::new()
     }
 
+    /// Parts of the API that the pages of the organization's other portals may use with the person's sign-in, such as
+    /// `assistant/questions`: paths after `/o/{org}/`, with everything under them, for GET and POST. Every route there
+    /// must decide by who is signed in alone, as it does for this portal's own page ([`crate::sisters`]).
+    fn shared(&self) -> &'static [&'static str] {
+        &[]
+    }
+
     /// Routes outside `/api`, at the root of the portal's address: discovery documents under `/.well-known/`. They get
     /// no write guard, so only answer GET with public facts.
     fn root_routes(self: Arc<Self>) -> Router<AppState> {
