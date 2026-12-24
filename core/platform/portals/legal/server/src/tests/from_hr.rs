@@ -108,7 +108,8 @@ async fn a_paper_hr_asks_for_is_signed_here_and_hr_follows_it() {
         ]
     );
     // What was signed stays signed, and a question whose request was deleted is not asked again.
-    w.hr(ORG, "deleted", "a1", json!({})).await;
+    w.hr(ORG, "updated", "a1", json!({ "status": "withdrawn" }))
+        .await;
     let signed = w.request("asha@x.com").await;
     assert_eq!(signed.values["status"], "signed");
     w.h.records
@@ -138,7 +139,8 @@ async fn what_hr_takes_back_can_no_longer_be_signed() {
     w.hr(ORG, "updated", "a1", json!({ "status": "asked" }))
         .await;
     w.h.send(org_event("globex", 1, "Globex")).await;
-    w.hr("globex", "deleted", "a1", json!({})).await;
+    w.hr("globex", "updated", "a1", json!({ "status": "withdrawn" }))
+        .await;
     assert_eq!(w.request("asha@x.com").await.values["status"], "sent");
 
     let back = json!({ "status": "cancelled" });
@@ -150,9 +152,11 @@ async fn what_hr_takes_back_can_no_longer_be_signed() {
     assert_eq!(s, StatusCode::GONE);
     let status = || async { w.all("contracts").await[0].values["status"].clone() };
     assert_eq!(status().await, "sent-for-signature", "Ravi still signs");
-    w.hr(ORG, "deleted", "a2", json!({})).await;
+    w.hr(ORG, "updated", "a2", json!({ "status": "withdrawn" }))
+        .await;
     assert_eq!(status().await, "draft");
-    w.hr(ORG, "deleted", "unknown", json!({})).await;
+    w.hr(ORG, "updated", "unknown", json!({ "status": "withdrawn" }))
+        .await;
     w.h.drop().await;
 }
 
