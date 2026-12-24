@@ -2590,6 +2590,7 @@ pub async fn remove_learning(records: &Records, org: &str, id: &str, email: &str
         video::discard(records, &key).await;
     }
     crate::progress::forget(records, org, id).await?;
+    crate::team::forget(records, org, id).await?;
     playlists::announce(records, org, &held, true, email).await?;
     crate::subtitles::delete_all(records, org, id, email).await
 }

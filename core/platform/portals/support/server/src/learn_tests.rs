@@ -1416,3 +1416,99 @@ async fn mcp_runs_the_learning_console() {
     );
     w.h.drop().await;
 }
+
+async fn for_owner(w: &World, path: &str) -> Value {
+    let (s, v) = w.call(&w.owner, Method::GET, path, None).await;
+    assert_eq!(s, StatusCode::OK, "{v}");
+    v
+}
+
+#[tokio::test]
+async fn managers_see_how_the_team_is_doing() {
+    let w = world_with(false).await;
+    let a = clip(&w, "Sign in", json!({ "area": "support" })).await;
+    let b = clip(&w, "Refunds", json!({ "durationSec": 1000 })).await;
+    clip(
+        &w,
+        "Only owners",
+        json!({ "audience": "chosen", "audienceRoles": ["owner"] }),
+    )
+    .await;
+    clip(&w, "Not ready", json!({ "status": "draft" })).await;
+
+    // The first was watched, the second finished by a jump to its end.
+    watched(&w, &w.agent, &a, json!({ "positionSec": 30 })).await;
+    let rows = w.h.records.db.collection::<Document>("_learning_progress");
+    let back = doc! { "$inc": { "at": -60_000_i64 } };
+    rows.update_many(doc! { "orgId": ORG }, back).await.unwrap();
+    watched(&w, &w.agent, &a, json!({ "positionSec": 95 })).await;
+    watched(&w, &w.agent, &b, json!({ "positionSec": 990 })).await;
+
+    let team = for_owner(&w, "/team-training").await;
+    assert_eq!(team["videos"], 3, "{team}");
+    let line = |v: &Value, email: &str| {
+        let people = v["people"].as_array().unwrap();
+        people.iter().find(|p| p["email"] == email).unwrap().clone()
+    };
+    let agent = line(&team, "agent@acme.com");
+    assert_eq!(
+        (&agent["videos"], &agent["done"], &agent["percent"]),
+        (&json!(2), &json!(2), &json!(100)),
+        "a video for owners is not meant for a member"
+    );
+    assert_eq!(
+        (&agent["minutes"], &agent["activeDays"], &agent["streak"]),
+        (&json!(2), &json!(1), &json!(1))
+    );
+    let owner = line(&team, "owner@acme.com");
+    assert_eq!(
+        (&owner["videos"], &owner["done"], &owner["lastAt"]),
+        (&json!(3), &json!(0), &Value::Null)
+    );
+
+    let one = for_owner(&w, "/team-training/agent@acme.com").await;
+    let video = |id: &str| {
+        let all = one["videos"].as_array().unwrap();
+        all.iter().find(|v| v["id"] == id).unwrap().clone()
+    };
+    assert_eq!(video(&a)["skipped"], false, "{one}");
+    assert!(video(&a)["played"].as_i64().unwrap() >= 90);
+    assert_eq!(video(&b)["skipped"], true);
+    assert_eq!(one["daily"].as_array().unwrap().len(), 30);
+    assert_eq!(one["daily"][29]["minutes"], 2);
+
+    // One area, other days, and a person who is not here.
+    let area = for_owner(
+        &w,
+        "/team-training?area=support&from=2026-01-01&to=2026-01-02",
+    )
+    .await;
+    assert_eq!(area["videos"], 1);
+    assert_eq!(line(&area, "agent@acme.com")["minutes"], 0);
+    let owner = &w.owner;
+    let wrong = "/team-training?from=2026-01-02&to=2026-01-01";
+    assert_eq!(status_of(&w, owner, wrong).await, StatusCode::BAD_REQUEST);
+    let nobody = "/team-training/nobody@else.com";
+    assert_eq!(status_of(&w, owner, nobody).await, StatusCode::NOT_FOUND);
+    for path in ["/team-training", "/team-training/owner@acme.com"] {
+        assert_eq!(status_of(&w, &w.agent, path).await, StatusCode::FORBIDDEN);
+        w.closed_to_others(Method::GET, path, None).await;
+    }
+
+    let mut mcp = w.h.mcp().await;
+    let all = mcp
+        .call("support_team_training", json!({ "org": ORG }))
+        .await
+        .unwrap();
+    assert_eq!(line(&all, "agent@acme.com")["done"], 2);
+    let ask = json!({ "org": ORG, "email": "agent@acme.com" });
+    let one = mcp.call("support_team_training", ask).await.unwrap();
+    assert_eq!(one["person"]["done"], 2);
+
+    // A deleted video takes its time along.
+    let gone = format!("/learnings/{b}");
+    let (s, _) = w.call(owner, Method::DELETE, &gone, None).await;
+    assert_eq!(s, StatusCode::NO_CONTENT);
+    let left = for_owner(&w, "/team-training").await;
+    assert_eq!(line(&left, "agent@acme.com")["minutes"], 1);
+}

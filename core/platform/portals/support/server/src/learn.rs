@@ -12,7 +12,7 @@ use crate::playlists::{all_playlists, in_order, title_of};
 use crate::progress::{self, Progress};
 use crate::routes::{self, field_error, live};
 use crate::rules::{number, text};
-use crate::{feed, subtitles, versions, video};
+use crate::{feed, subtitles, team, versions, video};
 use axum::extract::{Path, Query, State};
 use axum::http::{HeaderMap, StatusCode, header};
 use axum::response::Response;
@@ -412,6 +412,8 @@ pub async fn save_progress(
     let now = progress::moved(before.as_ref(), position, input.done, length);
     progress::put(records, org, &who.email, id, &now).await?;
     let s = routes::settings(records, org).await?;
+    let step = (before.as_ref(), &now);
+    team::keep(records, org, &who.email, id, step, s.utc_offset_minutes).await?;
     let today = crate::rules::day_at(now.at, s.utc_offset_minutes);
     let new_day = before
         .as_ref()

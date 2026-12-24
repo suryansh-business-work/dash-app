@@ -117,6 +117,21 @@ pub async fn of_person(
     Ok(out)
 }
 
+/// What everyone of the organization has watched: by person, then by learning.
+pub async fn of_everyone(
+    records: &Records,
+    org: &str,
+) -> ApiResult<HashMap<String, HashMap<String, Progress>>> {
+    let mut cursor = rows(records).find(doc! { "orgId": org }).await?;
+    let mut out: HashMap<String, HashMap<String, Progress>> = HashMap::new();
+    while cursor.advance().await? {
+        let row = cursor.deserialize_current()?;
+        let who = row.get_str("who").unwrap_or_default().to_owned();
+        out.entry(who).or_default().extend(read(&row));
+    }
+    Ok(out)
+}
+
 pub async fn get(
     records: &Records,
     org: &str,

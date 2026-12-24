@@ -598,6 +598,7 @@
     { "id": "playlists", "label": "Playlists", "kind": "custom", "module": "learning-playlists", "group": "Learnings" },
     { "id": "learning-topics", "label": "Topics", "kind": "module", "module": "learning-topics", "group": "Learnings" },
     { "id": "learning-subtitles", "label": "Subtitles", "kind": "module", "module": "learning-subtitles", "group": "Learnings" },
+    { "id": "team-training", "label": "Team training", "kind": "custom", "group": "Learnings" },
     { "id": "learning-insights", "label": "Insights", "kind": "custom", "module": "learning-activity", "group": "Learnings" },
     { "id": "mail-automation", "label": "Mail automation", "kind": "custom", "module": "mailboxes", "group": "Automation" },
     { "id": "outbox", "label": "Outgoing messages", "kind": "module", "module": "outbox", "group": "Automation" },

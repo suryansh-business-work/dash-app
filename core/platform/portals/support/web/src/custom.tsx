@@ -16,6 +16,7 @@ import { Playlists } from './Playlists.tsx';
 import { Problems } from './Problems.tsx';
 import { Settings } from './Settings.tsx';
 import { SosAlerts, SosBanner } from './SosAlerts.tsx';
+import { TeamTraining } from './TeamTraining.tsx';
 import { Tickets } from './Tickets.tsx';
 
 export const PAGES: CustomSections = {
@@ -32,6 +33,7 @@ export const PAGES: CustomSections = {
   learn: Learn,
   learnings: Learnings,
   playlists: Playlists,
+  'team-training': TeamTraining,
   'learning-insights': LearningInsights,
   'mail-automation': MailAutomation,
   'alert-rules': AlertRules,

@@ -67,6 +67,7 @@ mod subtitles_tests;
 mod suggest;
 mod sums;
 mod table;
+mod team;
 #[cfg(test)]
 mod tests;
 mod transcripts;
@@ -241,6 +242,7 @@ impl Extension for Support {
             feed::init(records).await?;
             subtitles::init(records).await?;
             progress::init(records).await?;
+            team::init(records).await?;
             slack::LINE
                 .ensure_indexes(&records.db)
                 .await
@@ -381,6 +383,7 @@ impl Extension for Support {
             .merge(escalate::router())
             .merge(chat_desk::router())
             .merge(comments::router())
+            .merge(team::router())
             .merge(rating::router())
             .merge(customers::router())
             .merge(dashboard::router())

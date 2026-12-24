@@ -19,6 +19,7 @@ import { Playlists } from './Playlists.tsx';
 import { Problems } from './Problems.tsx';
 import { Settings } from './Settings.tsx';
 import { SosAlerts } from './SosAlerts.tsx';
+import { TeamTraining } from './TeamTraining.tsx';
 import { Tickets } from './Tickets.tsx';
 
 describe('custom sections', () => {
@@ -37,6 +38,7 @@ describe('custom sections', () => {
       learn: Learn,
       learnings: Learnings,
       playlists: Playlists,
+      'team-training': TeamTraining,
       'learning-insights': LearningInsights,
       'mail-automation': MailAutomation,
       'alert-rules': AlertRules,

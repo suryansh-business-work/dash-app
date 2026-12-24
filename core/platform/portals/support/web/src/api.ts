@@ -409,6 +409,17 @@ export type Insights = Metrics & {
 export const insightsPath = (org: string, from: string, to: string, learning = '') =>
   `${supportApi(org)}/insights?${new URLSearchParams({ from, to, ...(learning ? { learning } : {}) }).toString()}`;
 
+// ---- team training ----
+
+/** How far one colleague is with the videos meant for them, and what they watched in the days asked for. */
+export type TeamLine = { email: string; name: string; role: string; videos: number; done: number; started: number; percent: number; minutes: number; activeDays: number; streak: number; lastAt: string | null };
+export type TeamReport = { from: string; to: string; videos: number; areas: Array<{ value: string; label: string }>; people: TeamLine[] };
+/** `played`: the share of the video that really played; null when nobody can tell. `skipped`: finished without watching most of it. */
+export type TeamVideo = { id: string; title: string; durationSec: number; done: boolean; percent: number; played: number | null; skipped: boolean; lastAt: string | null };
+export type TeamPerson = { from: string; to: string; person: TeamLine; videos: TeamVideo[]; daily: Array<{ date: string; minutes: number }> };
+export const teamPath = (org: string, asked: { from: string; to: string; area: string }, email = '') =>
+  `${supportApi(org)}/team-training${email && `/${id(email)}`}?${new URLSearchParams(asked).toString()}`;
+
 // ---- dashboard ----
 
 /** A number, and the list it counts: the page and its filters as an address has them; no page when none lists it. */
