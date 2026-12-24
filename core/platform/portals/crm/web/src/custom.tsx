@@ -11,6 +11,7 @@ import { BulkSendsPage } from './leads/audience/BulkSends.tsx';
 import { ImportPage } from './leads/import/ImportPage.tsx';
 import { LeadsPage } from './leads/LeadsPage.tsx';
 import { LocationsPage } from './leads/LocationsPage.tsx';
+import { NoteTakerPage } from './leads/notetaker/NoteTakerPage.tsx';
 import { HomeDashboard } from './leads/reports/HomeDashboard.tsx';
 import { LeadsDashboardPage } from './leads/reports/LeadsDashboardPage.tsx';
 import { LeadsFunnelPage } from './leads/reports/LeadsFunnelPage.tsx';
@@ -34,6 +35,7 @@ const pages: CustomSections = {
   pipeline: Pipeline,
   'leads-dashboard': LeadsDashboardPage,
   funnel: LeadsFunnelPage,
+  notetaker: NoteTakerPage,
   quality: QualityAnalytics,
   research: Research,
   reminders: Reminders,

@@ -2,6 +2,7 @@
 import { request, type EmailStatus, type PortalRecord } from '@dashapp/platform-ui';
 import { crmPath, type CustomField, type GroupId, type Shown, type Stage } from '../../api.ts';
 import type { Contact, Profile, QualitySummary } from '../api.ts';
+import type { KnownPeople } from './meetingsApi.ts';
 
 const enc = encodeURIComponent;
 
@@ -23,7 +24,9 @@ export type LeadView = {
   emailStatuses: Record<string, { status: EmailStatus }>;
   history: HistoryEntry[];
   variables: Record<string, string>;
-  counts: { contacts: number; social: number; services: number; notes: number; communications: number; whatsapp?: number; media?: number; chats?: number; surveys?: number; formResponses?: number; websitePages?: number };
+  /** The people of the organization this lead is the same as (told by the other portals). */
+  known?: KnownPeople;
+  counts: { contacts: number; social: number; services: number; notes: number; communications: number; whatsapp?: number; media?: number; chats?: number; surveys?: number; formResponses?: number; websitePages?: number; meetings?: number };
 };
 
 export type CampaignEvent = { id: string; event: 'queued' | 'sent' | 'delivered' | 'opened' | 'clicked' | 'failed'; status: string; channel: string | null; recipient: string | null; subject: string | null; error: string | null; at: string;

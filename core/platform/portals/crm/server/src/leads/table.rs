@@ -55,6 +55,8 @@ pub struct Row {
     /// The profile's followers and members, read on the server so the browser never parses the profile.
     pub followers: Option<f64>,
     pub members: Option<f64>,
+    /// The team member, member or customer the lead is also (the first one and how many), None when it is nobody known.
+    pub known_person: Option<Value>,
 }
 
 /// The quality summary of a stored score result (`quality::Score` as JSON): score, band, qualification,
@@ -107,6 +109,10 @@ pub fn field_value(row: &Row, field: &str) -> Value {
         "updatedAt" => json!(row.updated_at),
         "distanceKm" => row.distance_km.map_or(Value::Null, |d| json!(d)),
         "isDuplicate" => json!(row.is_duplicate),
+        "known" => row
+            .known_person
+            .as_ref()
+            .map_or(json!("none"), |k| k["kind"].clone()),
         "assignee" => v.get("assignee").cloned().unwrap_or(Value::Null),
         "assigneeName" => row
             .assignee_name
@@ -321,6 +327,7 @@ mod tests {
             geo_precision: None,
             followers: None,
             members: None,
+            known_person: None,
         }
     }
 

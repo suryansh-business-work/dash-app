@@ -2233,6 +2233,12 @@
       "group": "Leads"
     },
     {
+      "id": "notetaker",
+      "label": "Note Taker",
+      "kind": "custom",
+      "group": "Leads"
+    },
+    {
       "id": "quality-settings",
       "label": "Lead quality score",
       "kind": "custom",

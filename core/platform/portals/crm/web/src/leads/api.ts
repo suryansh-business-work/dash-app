@@ -77,6 +77,8 @@ export type LeadRow = {
   geoPrecision: 'pin' | 'area' | 'city' | null;
   followers?: number | null;
   members?: number | null;
+  /** The first person of the organization this lead is the same as, and how many there are. */
+  knownPerson?: { kind: string; label: string; count: number } | null;
 };
 export type LeadPage = { items: LeadRow[]; total: number; page: number; pageSize: number; unlocated: number | null; lowQuality: number };
 

@@ -34,6 +34,8 @@ import { groupOn, valuesOf } from '../model.ts';
 import { StageDialog } from '../StageDialog.tsx';
 import { CampaignsTab, RemindersTab } from './ActivityTabs.tsx';
 import { BookingsTab } from './BookingsTab.tsx';
+import { KnownPeopleBox, knownLabel } from './KnownPeople.tsx';
+import { MeetingsTab } from './MeetingsTab.tsx';
 import { AskAiPanel, NewConversation } from './AskAi.tsx';
 import { viewPath, waDigits, type LeadView as View } from './api.ts';
 import { useCall } from './CallWindow.tsx';
@@ -63,6 +65,7 @@ export function leadTabs(view: View): TabItem[] {
     { value: 'manual-logs', label: 'Manual Logs', count: view.counts.notes },
     { value: 'campaigns', label: 'Campaigns' },
     { value: 'bookings', label: 'Bookings' },
+    { value: 'meetings', label: 'Meetings', count: view.counts.meetings },
     { value: 'nearby', label: 'Nearby' },
     { value: 'communications', label: 'Communications', count: view.counts.communications },
     { value: 'whatsapp', label: 'WhatsApp', count: view.counts.whatsapp },
@@ -143,6 +146,7 @@ export function LeadView({ id, sectionPath, onEdit }: Readonly<{ id: string; sec
           {view.labels.leadType && <StatusChip label={view.labels.leadType} />}
           {values.category && <StatusChip label={values.category} />}
           {values.doNotContact && <StatusChip label="Do not contact" tone="bad" />}
+          {view.known?.items[0] && <StatusChip label={knownLabel(view.known.items[0])} tone="good" />}
         </>
       )}
       tags={values.tags.map((t) => t.replace(/^#/, ''))}
@@ -227,10 +231,16 @@ export function LeadView({ id, sectionPath, onEdit }: Readonly<{ id: string; sec
       case 'manual-logs': return <ManualLogsTab leadId={id} onOpenUser={setUser} onChanged={data.reload} />;
       case 'campaigns': return <CampaignsTab leadId={id} />;
       case 'bookings': return <BookingsTab leadId={id} />;
+      case 'meetings': return <MeetingsTab leadId={id} leadName={name} onChanged={data.reload} />;
       case 'nearby': return <NearbyTab leadId={id} />;
       case 'communications': return <CommsTab leadId={id} refreshKey={sent} />;
       case 'whatsapp': return <WhatsAppTab leadId={id} />;
-      default: return <OverviewTab view={v} values={vals} onOpenUser={setUser} />;
+      default: return (
+        <Stack spacing={2}>
+          <KnownPeopleBox leadId={id} known={v.known} onChanged={data.reload} />
+          <OverviewTab view={v} values={vals} onOpenUser={setUser} />
+        </Stack>
+      );
     }
   };
 

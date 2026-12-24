@@ -282,6 +282,47 @@ after the CRM began to listen are there. Opens, clicks and unsubscribes are Mark
 
 The lead's Bookings tab lists the meetings and appointments booked with its email addresses: what, when, how many people, status, and the result written after the meeting (approved or denied, with its note, by whom). The CRM keeps its own copy of the events `bookings.bookings.*` (and the results of `bookings.outcomes.*`) in `crm_bookings`, so bookings made before the copy began are not there, and nothing calls into Bookings. A booking belongs to every lead that has its email address; a lead without one shows nothing.
 
+## Meetings and the Note Taker
+
+The lead's Meetings tab and the Note Taker page (sidebar, Leads) show the meetings the AI portal's note taker joins for leads, and ask it to join more. The CRM never reads the AI portal's database: it keeps its own copy of what the AI portal tells by events (`crm_meetings`), and asks by an event (`crm_meeting_requests`). Everything is per organization.
+
+Events the CRM listens to (a meeting is ours when its link names `portal: crm`, module `leads` or empty, and the id of a lead of this organization; the real record events carry the same as flat `linkedPortal`, `linkedModule`, `linkedId`, `linkedLabel`, and both shapes are read):
+
+| Event | What the CRM does |
+| --- | --- |
+| `ai.meetings.created`, `.updated` | Keeps title, status, start, kind, who asked (`owner`), notes status, failure text and the lead. An older event (`statusAt`) never overwrites a newer one; a meeting that no longer names a lead of ours is forgotten. |
+| `ai.meetings.deleted` | Forgets the copy. |
+| `ai.meeting-notes.created`, `.updated` | The notes a person reviewed: summary, decisions, action items (text, owner, due), follow-ups, blockers, who reviewed. Notes that changed after a review count as new notes, so they can be kept again. |
+| `ai.meeting-requests.answered` | `{ requestId, ok, meetingId, error }`: the waiting request becomes accepted (the meeting shows at once as scheduled) or failed with the reason. Heard twice, it changes nothing. |
+
+Event the CRM sends: `crm.meeting-requests.created` with `{ title, meetUrl, scheduledAt (empty: join now), language, use, consent: true, requestedBy, link: { portal: "crm", module: "leads", id, label } }`. The AI portal must bind to it and answer with `ai.meeting-requests.answered`. A request with no answer after ten minutes can be removed and asked again.
+
+| Route | What |
+| --- | --- |
+| `GET leads/:id/meetings` | The lead's meetings and requests, latest first, with the reviewed notes, what was kept on the lead and the link to open the meeting in the AI portal, and the counts per tab and how many need a review. |
+| `POST leads/:id/meetings` | "Send a note taker": `{ meetUrl, consent, title?, scheduledAt?, language?, use? }`. 422 with `fields` (Google Meet link only, consent must be true, kind and language from the lists, a real time); 409 when the same meeting is already waiting; 503 when the portal runs without events. `use` is sales unless said. |
+| `POST leads/:id/meetings/:meeting/keep` | `{ note?, tasks?: [{ text, dueAt?, assignedTo? }] }`: saves the reviewed notes as a manual log and each picked action item as a reminder. 409 before the notes are reviewed or when everything was kept already; each item is kept once. The lead's stage never moves by itself. |
+| `GET meetings` | The Note Taker page: `bucket` (upcoming, live, completed, failed), `q`, `lead`, `notes` (all, reviewed, pending), `mine`, `page`, `pageSize`; with the count of every tab. |
+| `GET meetings/:meeting` | One meeting with its notes. |
+| `DELETE meeting-requests/:id` | Removes a refused request, or one with no answer for ten minutes. |
+
+Every member of the organization may use them. MCP: `crm_lead_meetings`, `crm_list_meetings`, `crm_get_meeting_notes` (read), `crm_send_note_taker` (write, needs a yes), `crm_keep_meeting_notes`, `crm_dismiss_note_taker_request` (write, with a reason). Not built: joining meetings found in a calendar, and the CRM phone app's Note Taker.
+
+## Members and customers (known people)
+
+A lead that is already a member or customer shows "Already a member / customer" on its page, a column and filter "Member or customer" in the leads list (member, customer, team member, not known), and in the lead MCP tools. The CRM cannot read the other portals' databases, so it keeps its own list of known people (`crm_people`: name, email address, phone, last ten digits, kind, where it came from) from their events: Admin `admin.member-profiles.*` (team member) and `admin.membership-subscribers.*` (member), E-commerce `ecomm.customers.*` and Laundry `laundry.customers.*` (customer). Only the portal named in the event's own name may say it. A person with no email address and no phone number is not kept, and is dropped when the event no longer has them or says deleted. Marketing contacts and website subscribers are not treated as members.
+
+A lead matches a person by any of its email addresses (lower case), else by phone (last ten digits). The match is worked out when the page is read, so it is right as soon as either side changes. A person can say by hand that two are the same person, or that an automatic match is wrong (`crm_people_links`); a lead that is deleted takes what was said with it.
+
+| Route | What |
+| --- | --- |
+| `GET leads/:id/people` | `{ items, rejected }`: the people the lead is the same as (`via`: email, phone or hand) and the matches somebody turned down. The lead page (`GET leads/:id/view`) carries the same as `known`. |
+| `PUT leads/:id/people` | `{ person, same }`: the person's key (`portal.module:id`) and whether it is the same person. 404 for a person the CRM does not know. |
+| `GET people?q=&limit=` | Searches the known people by name, email address or phone number (two letters at least). |
+| `GET leads?filters=[{"field":"known","op":"eq","value":"customer"}]` | The leads table: each row has `knownPerson` (`kind`, `label`, `count`) and `known` filters by kind or `none`. |
+
+MCP: `crm_lead_known_people`, `crm_search_known_people` (read) and `crm_set_lead_same_person` (write, with a reason). Missing from the other portals: Admin's membership subscribers have no phone number, and no portal tells when a person last signed in or what device they use, so those are not shown.
+
 ## Repeating research
 
 Lead research (Leads → Lead research) has a Repeats tab: a discovery saved with how often it starts again, every 7, 14, 30 or 90 days, at most 20 per organization (`crm_research_repeats`). The first run is one period after it is saved. Each run is started as the person who set it up, with the same checks and limits as starting it by hand (two running discoveries per person, a web search provider in Integrations), and only while that person is still a member who may open the CRM; otherwise the run is skipped and says why. Every card shows the next run, the last run, the discovery it last started (Last candidates opens the queue on it) and the last error. Its owner, or an owner or admin, pauses and resumes it, changes how often (the next run moves to one period from now) or deletes it; the discoveries it started stay. The schedule `crm.research-repeats` looks every minute and starts at most five due repeats, moving each one's next date before it starts it, so two replicas never start one twice.

@@ -144,6 +144,8 @@ pub async fn view(records: &Records, org: &str, id: &str) -> ApiResult<Value> {
         "photoUrl": photo,
         "quality": quality_of(records, org, &l.id).await?,
         "emailStatuses": statuses,
+        // The people of the organization this lead is the same as (Already a member or customer).
+        "known": crate::leads::people::of_lead(records, org, &l.id).await?,
         "history": store::history_by(&records.db, org, &l.id).await?,
         "variables": variables(records, org, l).await?,
         "counts": {
@@ -158,6 +160,7 @@ pub async fn view(records: &Records, org: &str, id: &str) -> ApiResult<Value> {
             "surveys": crate::leads::surveys::count(records, org, &l.id).await?,
             "formResponses": forms,
             "websitePages": crate::leads::website::count(records, org, &l.id).await?,
+            "meetings": crate::leads::meetings::count(records, org, &l.id).await?,
         },
     }))
 }

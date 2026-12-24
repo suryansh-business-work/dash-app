@@ -76,6 +76,12 @@ impl Extension for Crm {
             leads::nearby::ensure_indexes(&records.db)
                 .await
                 .map_err(|e| e.to_string())?;
+            leads::meetings::ensure_indexes(&records.db)
+                .await
+                .map_err(|e| e.to_string())?;
+            leads::people::ensure_indexes(&records.db)
+                .await
+                .map_err(|e| e.to_string())?;
             leads::calling::LINE
                 .ensure_indexes(&records.db)
                 .await
@@ -142,8 +148,10 @@ impl Extension for Crm {
     /// AI calls).
     /// Marketing's social inbox and the forms of Website and Marketing, mirrored for a lead's Social chats and Form
     /// responses; the people Marketing passes on from a chat; who became a partner in Admin and what was decided after a meeting in Bookings; emails to the connected inboxes, for the communication log.
+    /// The meetings the Note Taker records about leads, its answers to the CRM's requests, and the team members,
+    /// members and customers other portals tell of, for "Already a member or customer".
     fn bindings(&self) -> Vec<String> {
-        vec![
+        let mut all = vec![
             leads::social::INBOX_EVENTS.to_owned(),
             leads::social::FORM_EVENTS.to_owned(),
             leads::campaigns::EVENTS.to_owned(),
@@ -158,7 +166,10 @@ impl Extension for Crm {
             leads::whatsapp::TEMPLATE_EVENTS.to_owned(),
             leads::calling::INBOUND.to_owned(),
             portal_engine::asks::HEARD.to_owned(),
-        ]
+        ];
+        all.extend(leads::meetings::EVENTS.map(str::to_owned));
+        all.extend(leads::people::events());
+        all
     }
 
     fn on_event<'a>(
@@ -173,6 +184,8 @@ impl Extension for Crm {
             leads::chats::on_event(records, ev).await?;
             leads::joined::on_event(records, ev).await?;
             leads::visits::on_event(records, ev).await?;
+            leads::meetings::on_event(records, ev).await?;
+            leads::people::on_event(records, ev).await?;
             leads::whatsapp::on_event(records, ev).await?;
             leads::calling::on_event(records, ev).await?;
             leads::calling::LINE.heard(records, ev).await?;

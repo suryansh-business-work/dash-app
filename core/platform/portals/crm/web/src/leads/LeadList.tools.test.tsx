@@ -1,4 +1,5 @@
 import { mockApi, renderPage } from '@dashapp/platform-ui/testing';
+import userEvent from '@testing-library/user-event';
 import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { useLocation } from 'react-router-dom';
 import type { ReactElement } from 'react';
@@ -95,6 +96,25 @@ describe('Leads table, page tools', () => {
 
     fireEvent.click(await screen.findByRole('button', { name: 'Manage Services' }));
     expect(screen.getByRole('status', { name: 'Location' })).toHaveTextContent('/o/acme/services-offered');
+  });
+
+  it('marks the leads that are already a member or customer, in the list and in the export', async () => {
+    let blob: Blob | null = null;
+    vi.stubGlobal('URL', Object.assign(URL, { createObjectURL: (b: Blob) => { blob = b; return 'blob:x'; }, revokeObjectURL: () => undefined }));
+    mockApi({
+      ...common,
+      [`GET ${CRM}/leads`]: page([row('l1', 'Blue Cafe', { knownPerson: { kind: 'customer', label: 'Customer', count: 1 } }), row('l2', 'Red Studio')]),
+    });
+    show();
+    expect(await screen.findByText('Already a customer')).toBeInTheDocument();
+    expect(screen.getByRole('columnheader', { name: /Member or customer/ })).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: 'Export' }));
+    await userEvent.click(await screen.findByRole('menuitem', { name: /CSV: this page/ }));
+    await waitFor(() => expect(blob).not.toBeNull());
+    const lines = (await blob!.text()).trim().split(/\r?\n/);
+    expect(lines[0]).toContain('Member or customer');
+    expect(lines[1]).toContain('Customer');
+    expect(lines[2]).toContain('Not known');
   });
 
   it('starts locating leads and says why it could not', async () => {

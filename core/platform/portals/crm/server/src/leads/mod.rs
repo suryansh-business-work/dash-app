@@ -35,6 +35,10 @@ pub mod insights;
 pub mod joined;
 pub mod mcp;
 pub mod media;
+pub mod meetings;
+mod meetings_api;
+#[cfg(test)]
+mod meetings_tests;
 pub mod model;
 pub mod nearby;
 #[cfg(test)]
@@ -43,6 +47,9 @@ pub mod notes;
 pub mod open_surveys;
 #[cfg(test)]
 mod open_tests;
+pub mod people;
+#[cfg(test)]
+mod people_tests;
 pub mod places;
 pub mod reminders;
 mod report_mcp;
@@ -98,6 +105,7 @@ pub fn router() -> Router<AppState> {
         .merge(audience_routes::router())
         .merge(import::router())
         .merge(calling_routes::router())
+        .merge(meetings_api::router())
 }
 
 pub fn jobs() -> Vec<JobKind> {

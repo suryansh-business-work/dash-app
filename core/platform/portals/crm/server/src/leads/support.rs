@@ -3,6 +3,7 @@
 
 use crate::Crm;
 use axum::http::{Method, StatusCode};
+use portal_engine::events::Envelope;
 use portal_engine::testing::{Harness, member_event, org_event, sso};
 use serde_json::{Value, json};
 use std::sync::Arc;
@@ -84,6 +85,20 @@ impl Crew {
         let (s, v) = self.raw(who, method, path, body).await;
         assert!(s.is_success(), "{path}: {s} {v}");
         v
+    }
+
+    /// Delivers an event of another portal about one record, as the queue would.
+    pub(super) async fn hear(&self, kind: &str, id: &str, values: Value) {
+        self.hear_titled(kind, id, id, values).await;
+    }
+
+    /// The same, for a record whose title is not its id.
+    pub(super) async fn hear_titled(&self, kind: &str, id: &str, title: &str, values: Value) {
+        let source = kind.split('.').next().unwrap_or_default();
+        let data =
+            json!({ "id": id, "title": title, "values": values, "changed": [], "source": null });
+        let ev = Envelope::new(kind, source, ORG, "someone@acme.com", 0, data);
+        self.h.send(ev).await;
     }
 
     /// Creates a lead as Sam from `values`, with every key of `extra` set over them, and returns its id.
