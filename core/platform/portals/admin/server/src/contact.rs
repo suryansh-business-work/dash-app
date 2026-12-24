@@ -244,7 +244,7 @@ pub async fn spend(records: &Records, org: &str, proof: &str) -> ApiResult<bool>
     }
 }
 
-fn is_duplicate(e: &mongodb::error::Error) -> bool {
+pub fn is_duplicate(e: &mongodb::error::Error) -> bool {
     matches!(&*e.kind, mongodb::error::ErrorKind::Write(mongodb::error::WriteFailure::WriteError(w)) if w.code == 11000)
 }
 

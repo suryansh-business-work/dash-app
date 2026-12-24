@@ -65,6 +65,9 @@ mod video;
 #[cfg(test)]
 mod video_tests;
 mod visitor_chat;
+mod visitor_live;
+#[cfg(test)]
+mod visitor_live_tests;
 
 use portal_engine::ai::PromptDef;
 use portal_engine::error::{ApiError, ApiResult};

@@ -5,6 +5,7 @@ import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
 import type { Kind, Mine, One, Paper, Settings } from './api.ts';
 import { Identity } from './Identity.tsx';
+import { exported, filterBy } from '../fixtures.ts';
 import { fits, sendSchema, settingsSchema } from './schemas.ts';
 
 const at = '/api/o/acme/admin/identity';
@@ -152,18 +153,18 @@ describe('the review', () => {
     expect(await screen.findByText('Ravi Kumar (ravi@acme.com)')).toBeInTheDocument();
     expect(await screen.findByText(/ADMIN_SEAL_KEY/)).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Ask for documents' })).toBeNull();
-    await userEvent.click(screen.getByRole('button', { name: 'Go to page 2' }));
-    await userEvent.click(screen.getByLabelText('Document'));
-    await userEvent.click(await screen.findByRole('option', { name: 'Tax number' }));
-    await userEvent.click(screen.getByLabelText('State'));
-    await userEvent.click(await screen.findByRole('option', { name: 'All' }));
+    expect(Object.fromEntries(api.to(`GET ${at}`)[0]!.query)).toEqual({ state: 'todo', page: '1', pageSize: '25' });
+    expect(await exported()).toMatch(/Ravi Kumar \(ravi@acme\.com\).*Passport.*In review/);
+    await userEvent.click(screen.getByRole('button', { name: 'Go to next page' }));
+    await waitFor(() => expect(api.to(`GET ${at}`).at(-1)!.query.get('page')).toBe('2'));
+    await filterBy('document', 'Passport', 'Tax number');
+    await filterBy('state', 'Waits for you');
     api.set(`GET ${at}`, page([]));
-    await userEvent.type(screen.getByLabelText('Search by address'), 'ravi');
-    expect(await screen.findByText('No documents here.')).toBeInTheDocument();
-    expect(Object.fromEntries(api.to(`GET ${at}`).at(-1)!.query)).toEqual({ kind: 'tax', q: 'ravi', page: '1' });
-    expect(api.to(`GET ${at}`).some((c) => c.query.get('page') === '2')).toBe(true);
+    await userEvent.type(screen.getByRole('searchbox', { name: 'Search by address' }), 'ravi');
+    expect(await screen.findByText('No rows match the search and filters.')).toBeInTheDocument();
+    expect(Object.fromEntries(api.to(`GET ${at}`).at(-1)!.query)).toEqual({ kind: 'passport,tax', q: 'ravi', page: '1', pageSize: '25' });
     api.set(`GET ${at}`, { status: 500, body: { error: 'Broken' } });
-    await userEvent.type(screen.getByLabelText('Search by address'), 'x');
+    await userEvent.type(screen.getByRole('searchbox', { name: 'Search by address' }), 'x');
     expect(await screen.findByText('Broken')).toBeInTheDocument();
   });
 
@@ -173,7 +174,7 @@ describe('the review', () => {
       [`POST ${at}/documents/d1/number`]: { number: 'K1234567' }, [`POST ${at}/documents/d1`]: one,
     });
     show();
-    await userEvent.click(await screen.findByRole('row', { name: 'Open Passport of ravi@acme.com' }));
+    await userEvent.click(await screen.findByText('ravi@acme.com'));
     const d = await dialog();
     expect(await d.findByText('Broken')).toBeInTheDocument();
     api.set(`GET ${at}/documents/d1`, one);
@@ -260,18 +261,17 @@ describe('the log and the settings', () => {
   it('shows who did what', async () => {
     const api = mockApi({ [`GET ${at}/log`]: page([line, { ...line, id: 'l2', what: 'moved', label: '', text: 'old@acme.com' }], { total: 60 }) });
     show('/o/acme?selectedtab=log');
-    expect(await screen.findByText('Now signs in with another address', { selector: 'td' })).toBeInTheDocument();
-    await userEvent.click(screen.getByRole('button', { name: 'Go to page 2' }));
+    expect(await screen.findByText('Now signs in with another address')).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: 'Go to next page' }));
     await waitFor(() => expect(api.calls.at(-1)!.query.get('page')).toBe('2'));
-    await userEvent.click(screen.getByLabelText('What happened'));
-    await userEvent.click(await screen.findByRole('option', { name: 'Opened a file' }));
+    await filterBy('what', 'Opened a file');
     await userEvent.click(screen.getByLabelText('Days'));
     api.set(`GET ${at}/log`, page([]));
     await userEvent.click(await screen.findByRole('option', { name: 'Last day' }));
-    expect(await screen.findByText('Nothing happened in these days.')).toBeInTheDocument();
-    expect(Object.fromEntries(api.calls.at(-1)!.query)).toEqual({ what: 'saw-file', days: '1', page: '1' });
+    expect(await screen.findByText('No rows match the search and filters.')).toBeInTheDocument();
+    expect(Object.fromEntries(api.calls.at(-1)!.query)).toEqual({ what: 'saw-file', days: '1', page: '1', pageSize: '25' });
     api.set(`GET ${at}/log`, { status: 500, body: { error: 'Broken' } });
-    await userEvent.type(screen.getByLabelText('Search by address'), 'x');
+    await userEvent.type(screen.getByRole('searchbox', { name: 'Search by address' }), 'x');
     expect(await screen.findByText('Broken')).toBeInTheDocument();
   });
 

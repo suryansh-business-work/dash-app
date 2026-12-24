@@ -122,6 +122,7 @@ And each portal hears these through the engine, but not those it sends itself:
 | `admin.option-lists.updated` | Admin | The organization changed a list of choices | own code |
 | `superadmin.partners.requested` | Super-admin | Partners | own code |
 | `communications.messages.*` | Communications | Messages | own code |
+| `finance.payments.*` | Finance | Payments | own code |
 | `communications.otp-logs.*` | Communications | OTP logs | own code |
 | `integrations.connection-answers.created` | Integrations | Connection answers | own code |
 | `integrations.ai-answers.created` | Integrations | AI answers | own code |
@@ -689,7 +690,7 @@ And each portal hears these through the engine, but not those it sends itself:
 | `finance.budgets.*` | Budgets | Finance |
 | `finance.ledger.*` | Ledger | Finance |
 | `finance.expense-options.*` | Expense settings | Finance |
-| `finance.payments.*` | Payments | Marketing, Finance, Support |
+| `finance.payments.*` | Payments | Admin, Marketing, Finance, Support |
 | `finance.failed-payments.*` | Failed payments | Finance |
 | `finance.refunds.*` | Refunds | Finance, Support |
 | `finance.payouts.*` | Payment releases | Finance, Client, Ecomm, Laundry, Salon |

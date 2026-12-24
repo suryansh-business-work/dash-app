@@ -3,7 +3,7 @@
 
 use super::files::{self, Held};
 use super::log::{self, Line};
-use super::{DOCUMENTS, coll, settings};
+use super::{DOCUMENTS, chosen, coll, paged, settings};
 use crate::mails::{self, Letter, paragraph};
 use crate::onboarding::{emails_of, literal, say};
 use crate::partners;
@@ -28,7 +28,6 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
 use std::collections::{BTreeSet, HashMap};
 
-const PAGE: i64 = 25;
 /// Told on every change: whose, what and where it stands, never the number, the files or why.
 const CHANGED: &str = "admin.identity-documents.updated";
 const WAITS_FOR_THEM: [&str; 2] = ["asked", "again"];
@@ -214,15 +213,18 @@ pub async fn mine(records: &Records, org: &str, person: &str) -> ApiResult<Value
 #[schemars(crate = "portal_engine::mcp::schemars")]
 #[serde(default)]
 pub struct Which {
-    /// todo (waits for a decision), waiting (for the person) or done; left out, all.
+    /// todo (waits for a decision), waiting (for the person) or done, or more of them with a comma between; left out, all.
     pub state: String,
-    /// The key of a kind of document.
+    /// The key of a kind of document, or more of them with a comma between.
     pub kind: String,
     /// Part of the person's address.
     pub q: String,
     /// The whole address of one person.
     pub person: String,
     pub page: i64,
+    /// 10, 25, 50 or 100; left out, 25.
+    #[serde(rename = "pageSize")]
+    pub page_size: i64,
 }
 
 /// The names people have here, by address.
@@ -247,17 +249,22 @@ pub async fn list(records: &Records, org: &str, who: &Caller, q: &Which) -> ApiR
     if let Some(theirs) = &theirs {
         filter.insert("$and", vec![theirs.clone()]);
     }
-    let wanted: &[&str] = match q.state.as_str() {
-        "todo" => &["sent"],
-        "waiting" => &WAITS_FOR_THEM,
-        "done" => &["approved", "rejected", "withdrawn", "erased"],
-        _ => &[],
-    };
+    let wanted: Vec<&str> = chosen(&q.state)
+        .into_iter()
+        .flat_map(|state| match state {
+            "todo" => &["sent"][..],
+            "waiting" => &WAITS_FOR_THEM,
+            "done" => &["approved", "rejected", "withdrawn", "erased"],
+            _ => &[],
+        })
+        .copied()
+        .collect();
     if !wanted.is_empty() {
         filter.insert("status", doc! { "$in": wanted });
     }
-    if !q.kind.is_empty() {
-        filter.insert("kind", &q.kind);
+    let kinds = chosen(&q.kind);
+    if !kinds.is_empty() {
+        filter.insert("kind", doc! { "$in": kinds });
     }
     let words: String = q.q.trim().chars().take(100).collect();
     if !words.is_empty() {
@@ -270,12 +277,12 @@ pub async fn list(records: &Records, org: &str, who: &Caller, q: &Which) -> ApiR
     let all = rows(records);
     let total = all.count_documents(filter.clone()).await?;
     let way = if q.state == "todo" { 1 } else { -1 };
-    let skip = u64::try_from(q.page.clamp(1, 10_000) - 1).unwrap_or(0) * PAGE.unsigned_abs();
+    let (skip, size) = paged(q.page, q.page_size);
     let mut found = all
         .find(filter)
         .sort(doc! { "sentAt": way, "_id": 1 })
         .skip(skip)
-        .limit(PAGE)
+        .limit(size)
         .await?;
     let today = records.today(org).await;
     let names = names(records, org).await?;
@@ -291,7 +298,7 @@ pub async fn list(records: &Records, org: &str, who: &Caller, q: &Which) -> ApiR
         waiting.extend(theirs);
     }
     let todo = all.count_documents(waiting).await?;
-    Ok(json!({ "items": items, "total": total, "pageSize": PAGE, "todo": todo }))
+    Ok(json!({ "items": items, "total": total, "pageSize": size, "todo": todo }))
 }
 
 /// The same person in both names, whatever the order and the capitals; none when one is not known.

@@ -18,8 +18,8 @@ const show = (session = owner) => renderPage(<ApiKeys title="API keys" />, { def
 describe('the new-key form rules', () => {
   it('match the server: a name of 1 to 80 characters, an expiry from today', () => {
     const schema = keySchema('2026-12-12');
-    expect(checkForm(schema, { name: ' CI ', client: '', scopes: ['read'], expiresOn: '', notes: '' }).value).toEqual({ name: 'CI', client: null, scopes: ['read'], expiresOn: null, notes: '' });
-    const { errors } = checkForm(schema, { name: 'x'.repeat(81), client: '', scopes: ['read'], expiresOn: '2026-12-11', notes: '' });
+    expect(checkForm(schema, { name: ' CI ', client: '', scopes: ['read'], expiresOn: '', notes: '', records: {} }).value).toEqual({ name: 'CI', client: null, scopes: ['read'], expiresOn: null, notes: '', records: {} });
+    const { errors } = checkForm(schema, { name: 'x'.repeat(81), client: '', scopes: ['read'], expiresOn: '2026-12-11', notes: '', records: {} });
     expect(errors).toEqual({ name: 'Key name must be 80 characters or less', expiresOn: 'Pick today or a later day.' });
     expect(isExpired(record({ status: 'active', expiresOn: '2026-12-11' }), '2026-12-12')).toBe(true);
     expect(isExpired(record({ status: 'active', expiresOn: '2026-12-12' }), '2026-12-12')).toBe(false);
@@ -86,7 +86,7 @@ describe('API keys', () => {
     await userEvent.click(await screen.findByRole('option', { name: 'Billing sync' }));
     await userEvent.click(within(dialog).getByRole('button', { name: 'Create key' }));
     const reveal = await screen.findByRole('dialog', { name: 'Key created' });
-    expect(api.to('POST /api/o/acme/keys')[0]?.body).toEqual({ name: 'CI key', client: 'c1', scopes: ['write'], expiresOn: null, notes: '' });
+    expect(api.to('POST /api/o/acme/keys')[0]?.body).toEqual({ name: 'CI key', client: 'c1', scopes: ['write'], expiresOn: null, notes: '', records: {} });
     expect(within(reveal).getByDisplayValue(SECRET)).toBeInTheDocument();
     expect(within(reveal).getByText('Copy this key now. It will not be shown again.')).toBeInTheDocument();
     await userEvent.click(within(reveal).getByRole('button', { name: 'Copy key' }));
@@ -110,7 +110,7 @@ describe('API keys', () => {
     await userEvent.click(within(dialog).getByLabelText('Send events'));
     await userEvent.click(within(dialog).getByRole('button', { name: 'Create key' }));
     const reveal = await screen.findByRole('dialog', { name: 'Key created' });
-    expect(api.to('POST /api/o/acme/keys')[0]?.body).toEqual({ name: 'Nightly', client: null, scopes: [], expiresOn: '2999-01-31', notes: 'For the nightly export' });
+    expect(api.to('POST /api/o/acme/keys')[0]?.body).toEqual({ name: 'Nightly', client: null, scopes: [], expiresOn: '2999-01-31', notes: 'For the nightly export', records: {} });
     await userEvent.click(within(reveal).getByRole('button', { name: 'Copy key' }));
     expect(await within(reveal).findByText('Could not copy. Select the key and copy it yourself.')).toBeInTheDocument();
     expect(within(reveal).queryByText('Copied to the clipboard.')).not.toBeInTheDocument();

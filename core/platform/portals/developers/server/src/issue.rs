@@ -3,6 +3,7 @@
 
 use crate::common::{CLIENTS, HASHES, KEYS, known, live, now, text, today, words};
 use crate::keys::{self, check_expiry, check_name, check_scopes};
+use crate::records::{self, Access};
 use axum::http::StatusCode;
 use mongodb::bson::{DateTime, Document, doc};
 use portal_engine::error::{ApiError, ApiResult};
@@ -28,6 +29,9 @@ pub struct KeyBody {
     pub expires_on: Option<String>,
     #[serde(default)]
     pub notes: Option<String>,
+    /// Records of other portals it may use; none when left out.
+    #[serde(default)]
+    pub records: Access,
 }
 
 /// The record values of a new key from the form, or the field errors. `most`: the scopes its client may have.
@@ -119,7 +123,10 @@ pub async fn create(
     let most = client
         .map(|c| words(&c.values, "scopes"))
         .unwrap_or_default();
-    let values = key_values(body, &most, &today())?;
+    let mut values = key_values(body, &most, &today())?;
+    if !body.records.is_empty() {
+        records::give(records, org, &mut values, &body.records, &actor.email).await?;
+    }
     issue(records, org, values, actor).await
 }
 
@@ -133,6 +140,35 @@ async fn active_key(records: &Records, org: &str, id: &str) -> ApiResult<RecordV
         .await?
         .filter(|r| text(&r.values, "status") == "active")
         .ok_or_else(no_key)
+}
+
+fn changed_meanwhile() -> ApiError {
+    ApiError::new(
+        StatusCode::CONFLICT,
+        "This key was changed a moment ago. Reload and try again.",
+    )
+}
+
+/// Chooses anew which records a working key may use. From now on it works as `actor`.
+pub async fn set_access(
+    records: &Records,
+    org: &str,
+    id: &str,
+    access: &Access,
+    version: i64,
+    actor: &Actor,
+) -> ApiResult<RecordView> {
+    let current = active_key(records, org, id).await?;
+    let mut values = known(records, KEYS, &current.values)?;
+    records::give(records, org, &mut values, access, &actor.email).await?;
+    match records
+        .update(org, KEYS, id, &values, version, actor)
+        .await?
+    {
+        Outcome::Done(r) => Ok(r),
+        Outcome::NotFound => Err(no_key()),
+        Outcome::Conflict(_) => Err(changed_meanwhile()),
+    }
 }
 
 /// Marks the key revoked (now), optionally naming the key that replaced it, and forgets its hash.
@@ -155,12 +191,7 @@ async fn end(
     let updated = match done {
         Outcome::Done(r) => r,
         Outcome::NotFound => return Err(no_key()),
-        Outcome::Conflict(_) => {
-            return Err(ApiError::new(
-                StatusCode::CONFLICT,
-                "This key was changed a moment ago. Reload and try again.",
-            ));
-        }
+        Outcome::Conflict(_) => return Err(changed_meanwhile()),
     };
     hashes(records)
         .delete_many(doc! { "org": org, "key": &current.id })
@@ -196,7 +227,7 @@ pub async fn revoke_all_of(
     Ok(list.len())
 }
 
-/// A new key with the same name, client, scopes and expiry; the old one is revoked and points at the new one.
+/// A new key with the same name, client, scopes, access to records and expiry; the old one is revoked and points at the new one.
 /// Answers the new key, its raw text and the old key.
 pub async fn rotate(
     records: &Records,
@@ -210,6 +241,11 @@ pub async fn rotate(
         if let Some(v) = current.values.get(k).filter(|v| !v.is_null()) {
             values.insert(k.into(), v.clone());
         }
+    }
+    // Whoever rotates a key holds the new one, so it works as them.
+    let access = records::of(&current.values);
+    if !access.is_empty() {
+        records::give(records, org, &mut values, &access, &actor.email).await?;
     }
     values.insert("status".into(), json!("active"));
     let old_prefix = text(&current.values, "keyPrefix");
@@ -246,6 +282,7 @@ mod tests {
             scopes: Some(vec!["write".into(), "read".into()]),
             expires_on: Some("2027-01-31".into()),
             notes: Some("  ".into()),
+            records: Access::new(),
         };
         let v = key_values(&body, &[], "2026-12-12").unwrap();
         assert_eq!(v["name"], "CI");

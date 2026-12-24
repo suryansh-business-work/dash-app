@@ -46,6 +46,9 @@ pub struct Config {
     pub mcp_token: Option<String>,
     /// The secret the platform's own services prove themselves with on internal calls ([`crate::internal`]).
     pub internal_token: Option<String>,
+    /// This portal's own secret for calls about its records on behalf of an app with a key
+    /// ([`crate::internal::records_token`]). It opens no other portal.
+    pub records_token: Option<String>,
     pub static_dir: PathBuf,
     /// Development sign-in: every request is this platform admin (`PORTAL_DEV=1`).
     pub dev_user: Option<String>,
@@ -112,6 +115,7 @@ impl Config {
             website_url: var("WEBSITE_URL").unwrap_or_else(|| format!("https://{domain}/")),
             mcp_token: var("MCP_TOKEN").filter(|t| t.len() >= 24),
             internal_token: var("INTERNAL_TOKEN").filter(|t| t.len() >= 24),
+            records_token: var("RECORDS_TOKEN").filter(|t| t.len() >= 24),
             static_dir: PathBuf::from(var("STATIC_DIR").unwrap_or_else(|| "web/dist".into())),
             dev_user: dev.then(|| {
                 var("DEV_USER")
@@ -154,6 +158,10 @@ impl Config {
             website_url: "https://dashapp.cloud/".into(),
             mcp_token: None,
             internal_token: Some(crate::internal::TEST_TOKEN.into()),
+            records_token: Some(crate::internal::records_token(
+                crate::internal::TEST_TOKEN,
+                portal,
+            )),
             static_dir: PathBuf::from("missing-web"),
             dev_user: Some("dev@localhost".into()),
         }

@@ -7,6 +7,8 @@ const STATUS: Record<string, [string, Tone]> = {
   again: ['Send it again', 'warn'], withdrawn: ['Taken back', 'neutral'], erased: ['Erased', 'neutral'],
 };
 
+export const statusWord = (of: Paper) => STATUS[of.status]![0];
+
 export function PaperStatus({ of }: Readonly<{ of: Paper }>) {
   const [label, tone] = STATUS[of.status]!;
   return (

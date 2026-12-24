@@ -1,5 +1,6 @@
 /** The forms' rules: the same as the server's, which checks everything again (scopes and events against its own lists). */
 import { rules, y } from '@dashapp/platform-ui';
+import type { RecordAccess } from './api.ts';
 
 export const MAX_NAME_LENGTH = 80;
 export const MAX_PER_MINUTE = 6000;
@@ -7,10 +8,13 @@ export const MAX_PER_MINUTE = 6000;
 const name = (what: string) => y.string().trim().required(`${what} is required`).max(MAX_NAME_LENGTH, `${what} must be ${MAX_NAME_LENGTH} characters or less`);
 const scopes = y.array(y.string().defined()).defined();
 const notes = rules.text(10_000);
+const records = y.mixed<RecordAccess>().defined();
 /** A day from today on, or nothing. */
 const lastDay = (today: string) => rules.textOrNull().test('from-today', 'Pick today or a later day.', (day) => !day || day >= today);
 
-export const keySchema = (today: string) => y.object({ name: name('Key name'), client: rules.textOrNull(), scopes, expiresOn: lastDay(today), notes });
+export const keySchema = (today: string) => y.object({ name: name('Key name'), client: rules.textOrNull(), scopes, expiresOn: lastDay(today), notes, records });
+
+export const accessSchema = y.object({ records });
 
 export const clientSchema = (today: string) =>
   y.object({

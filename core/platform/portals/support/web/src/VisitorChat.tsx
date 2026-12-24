@@ -4,6 +4,8 @@
  *
  * Starting a chat answers a key, which only this browser keeps and sends with every call, so closing the window loses
  * nothing. While AI has the chat the page asks for its answer after each message.
+ *
+ * A live stream says when the chat changed, and the page looks at once. Without the stream it looks every few seconds.
  */
 import { ApiError, errorMessage, Form, FormScope, FormSubmit, FormText, Loading, request, usePolling, useSchemaForm } from '@dashapp/platform-ui';
 import Alert from '@mui/material/Alert';
@@ -16,6 +18,7 @@ import { ByDay, wasRead } from './common.tsx';
 import { FormFiles, keysOf, type VisitorFile } from './files.tsx';
 import { Bubble, RateBox, Trap, type Said } from './publicKit.tsx';
 import { startChatSchema, visitorReplySchema } from './schemas.ts';
+import { useVisitorStream } from './visitorStream.ts';
 
 type VisitorView = {
   status: 'waiting' | 'active' | 'closed';
@@ -32,6 +35,8 @@ type VisitorView = {
 /** Files of one message; the server also limits a whole chat. */
 const MOST_FILES = 5;
 const POLL_MS = 4_000;
+/** How long the page may go without looking while the stream is open: the team sees the visitor as there for 20 seconds. */
+const REST_MS = 15_000;
 /** "Typing" is said while a key was pressed this lately. */
 const TYPING_MS = 5_000;
 
@@ -102,6 +107,10 @@ function Conversation({ base, chatKey, maxMb, onGone }: Readonly<{ base: string;
   const [thinking, setThinking] = useState(false);
   const asking = useRef(false);
   const pressed = useRef(0);
+  const looking = useRef(false);
+  const looked = useRef(0);
+  /** The chat changed and the page did not look yet. */
+  const due = useRef(false);
   const end = useRef<HTMLDivElement>(null);
 
   const call = (step: string, more: Record<string, unknown> = {}) =>
@@ -128,7 +137,10 @@ function Conversation({ base, chatKey, maxMb, onGone }: Readonly<{ base: string;
     }
   };
 
-  usePolling(async () => {
+  const look = async () => {
+    looking.current = true;
+    due.current = false;
+    looked.current = Date.now();
     try {
       const now = await call('look', { typing: Date.now() - pressed.current < TYPING_MS });
       setView(now);
@@ -136,8 +148,21 @@ function Conversation({ base, chatKey, maxMb, onGone }: Readonly<{ base: string;
       await turn(now);
     } catch (error) {
       failed(error, setLost);
+    } finally {
+      looking.current = false;
     }
-  }, { intervalMs: POLL_MS, immediate: !view, enabled: !busy });
+  };
+  // A page that nobody sees reads nothing: it looks when it is shown again.
+  const streaming = useVisitorStream(`${base}/chats/live`, chatKey, () => {
+    due.current = true;
+    if (!busy && !looking.current && document.visibilityState === 'visible') void look();
+  });
+  /** Nothing to ask for: the stream would say so, nobody types, and the team still sees the visitor. */
+  const rests = () => {
+    const now = Date.now();
+    return streaming.current && !due.current && !lost && !view?.typing && now - pressed.current > TYPING_MS + POLL_MS && now - looked.current < REST_MS;
+  };
+  usePolling(() => (looking.current || rests() ? undefined : look()), { intervalMs: POLL_MS, immediate: !view, enabled: !busy });
 
   const count = view?.messages.length ?? 0;
   useEffect(() => end.current?.scrollIntoView?.({ block: 'nearest' }), [count]);

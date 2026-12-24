@@ -1282,6 +1282,11 @@ its own `Dockerfile` (and `Dockerfile.ci` for a binary CI already built); `docke
 events with `portal_engine::workers::serve` and calls a portal's internal routes (`/api/internal/...`, or the routes that accept
 `portal_engine::internal::or_signed_in`) as the person it works for; Nginx answers 404 to `/api/internal/` from outside.
 
+**Records for an app with a key.** `/api/internal/o/{org}/m/{module}` (`engine/src/internal.rs`) reads, makes and changes
+records as the person who gave the key its access, under the same rules as the portal's own API. It takes only the portal's
+`RECORDS_TOKEN`, which is made from the `RECORDS_KEY` of the Developers portal and the portal's id: one portal's secrets open
+no other portal's records.
+
 So a new portal host goes live in two steps: add its DNS A record, then run the deploy workflow on `main`.
 Adding a portal: add it to `catalog/apps.json`, `portals/<id>/` (`npm run gen:web`, `node scripts/gen-servers.mjs`),
 the bake matrix, and `core/dashapp/deploy/tests/regression.sh` tells you every deploy file still to update.

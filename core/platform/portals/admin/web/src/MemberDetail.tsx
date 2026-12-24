@@ -16,6 +16,7 @@ import { PersonBadges } from './BadgeAwards.tsx';
 import { useManager } from './common.tsx';
 import { useEmailChecks } from './emailChecks.tsx';
 import { PersonHealth } from './Health.tsx';
+import { PersonPayments } from './Payments.tsx';
 import { MyAddressBook, MyData, SignInCodes } from './OwnSettings.tsx';
 import { AccessDialog, CancelDialog, PlacesDialog, placesOf, ProfileDialog, RolesDialog, TakeDialog, type Take } from './MemberDialogs.tsx';
 import { ACTION, issueText, Lines, Moves, nameOf, PersonChip, RoleChip, roleLabel, StepChip, useOpens, usePortalNames } from './people.tsx';
@@ -38,6 +39,7 @@ export function MemberDetail({ email }: Readonly<{ email: string }>) {
         { value: 'access', label: 'Access', content: <Access person={full} onRoles={() => setOpen('roles')} onPlaces={() => setOpen('places')} /> },
         { value: 'activity', label: 'Activity', content: <YearOf email={full.email} /> },
         { value: 'health', label: 'Health', content: <PersonHealth email={full.email} /> },
+        { value: 'payments', label: 'Payments', content: <PersonPayments email={full.email} /> },
         { value: 'badges', label: 'Badges', content: <PersonBadges email={full.email} /> },
         { value: 'history', label: 'History', content: <History key={`${full.profile?.version}/${full.waiting?.id}`} email={full.email} /> },
         ...(own

@@ -25,6 +25,7 @@ mod health;
 mod identity;
 mod live;
 mod onboarding;
+mod payments;
 mod people;
 mod place;
 mod places;

@@ -3239,6 +3239,7 @@ dependencies = [
  "calamine",
  "csv",
  "futures",
+ "hmac 0.13.0",
  "http-body-util",
  "jsonwebtoken",
  "lapin",
@@ -3545,6 +3546,7 @@ name = "portal-support"
 version = "0.1.0"
 dependencies = [
  "axum",
+ "futures",
  "mongodb",
  "portal-engine",
  "regex",

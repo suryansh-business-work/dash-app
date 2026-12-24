@@ -2,7 +2,8 @@
 //! a module page cannot do on its own: the people of the organization with their profiles, access and history, the
 //! roles' permission matrix, deciding approval requests, the settings records (branding, app settings) with their
 //! rules, the category tree's levels and cascade delete, the zones a place serves, the badges people hold, the public
-//! list of plans, the people who wait for a place to open, who was here on which day and who is here now (the live board), the points of an account, the people
+//! list of plans, the people who wait for a place to open, who was here on which day and who is here now (the live board), the points of an account, what
+//! a person paid (told by Finance), the people
 //! of partner companies, approval requests of other portals and the changes of access they ask for, the identity
 //! documents people send and their review, email validation (DNS and SMTP checks, kept as a log), and team chat with
 //! audio and video calls between the people of the organization.
@@ -31,6 +32,7 @@ mod locations;
 mod mails;
 mod onboarding;
 mod partners;
+mod payments;
 mod people;
 mod people_routes;
 mod place;
@@ -78,6 +80,7 @@ impl Extension for Admin {
             signup::ensure(records).await.map_err(|e| e.message)?;
             calls::ensure(records).await.map_err(|e| e.to_string())?;
             health::ensure(records).await.map_err(|e| e.to_string())?;
+            payments::ensure(records).await.map_err(|e| e.message)?;
             waitlist::ensure(records).await.map_err(|e| e.message)?;
             plan_letters::ensure(records).await.map_err(|e| e.message)?;
             identity::ensure(records).await.map_err(|e| e.message)?;
@@ -91,6 +94,7 @@ impl Extension for Admin {
             .merge(code_channels::router())
             .merge(addresses::router())
             .merge(export::router())
+            .merge(payments::router())
             .merge(places::router())
     }
 
@@ -139,6 +143,7 @@ impl Extension for Admin {
         all.extend(health::bindings());
         all.extend(onboarding::bindings());
         all.push(waitlist::binding());
+        all.push(payments::binding());
         all.push(contact::RESULTS.to_owned());
         all.push(portal_engine::asks::HEARD.to_owned());
         all
@@ -154,6 +159,9 @@ impl Extension for Admin {
                 .await
                 .map_err(|e| e.message)?
                 || signup::on_event(records, ev).await.map_err(|e| e.message)?
+                || payments::on_event(records, ev)
+                    .await
+                    .map_err(|e| e.message)?
             {
                 return Ok(());
             }

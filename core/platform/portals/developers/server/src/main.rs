@@ -19,6 +19,9 @@ mod logs;
 mod mask;
 mod mcp;
 mod net;
+mod records;
+#[cfg(test)]
+mod records_tests;
 mod routes;
 mod stats;
 #[cfg(test)]
@@ -38,6 +41,7 @@ use std::time::Duration;
 #[derive(Default)]
 pub struct Developers {
     net: net::Net,
+    inside: records::Inside,
 }
 
 impl Extension for Developers {
@@ -99,5 +103,9 @@ impl Extension for Developers {
 const DEFINITION: &str = include_str!("../../portal.json");
 
 fn main() -> ExitCode {
-    portal_engine::run_with(DEFINITION, Some(Arc::new(Developers::default())))
+    let ext = Developers {
+        inside: records::Inside::from_env(),
+        ..Developers::default()
+    };
+    portal_engine::run_with(DEFINITION, Some(Arc::new(ext)))
 }

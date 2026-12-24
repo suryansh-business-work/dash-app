@@ -16,6 +16,7 @@ use crate::routes::{
 };
 use crate::rules::{self, Settings, iso, now_ms, number, parse_ms, text};
 use crate::uploads::{self, Purpose};
+use crate::visitor_live;
 use axum::extract::{Path, State};
 use axum::http::{HeaderMap, StatusCode};
 use axum::response::Response;
@@ -162,8 +163,24 @@ async fn for_visitor(
     }))
 }
 
+/// The row of a key that still opens its chat.
+fn by_key(org: &str, key: &str) -> Document {
+    doc! {
+        "tokenHash": token_hash(key), "orgId": org,
+        "createdAt": { "$gt": DateTime::from_millis(now_ms() - VALID_MS) },
+    }
+}
+
+/// Whether a key still opens a chat, without counting the visitor as there.
+pub async fn is_open(records: &Records, org: &str, key: &str) -> ApiResult<bool> {
+    Ok(visitors(records)
+        .find_one(by_key(org, key))
+        .await?
+        .is_some())
+}
+
 /// The chat a key opens, its visitor row and the settings.
-async fn opened(
+pub async fn opened(
     state: &AppState,
     headers: &HeaderMap,
     org: &str,
@@ -174,10 +191,7 @@ async fn opened(
     let records = &state.records;
     let row = visitors(records)
         .find_one_and_update(
-            doc! {
-                "tokenHash": token_hash(key), "orgId": org,
-                "createdAt": { "$gt": DateTime::from_millis(now_ms() - VALID_MS) },
-            },
+            by_key(org, key),
             doc! { "$set": { "seenAt": DateTime::now() } },
         )
         .return_document(ReturnDocument::After)
@@ -235,8 +249,8 @@ fn short(message: &str) -> ApiResult<()> {
 
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
-struct KeyInput {
-    key: String,
+pub struct KeyInput {
+    pub key: String,
     #[serde(default)]
     typing: Option<bool>,
     #[serde(default)]
@@ -531,6 +545,7 @@ pub fn public_router() -> Router<AppState> {
     Router::new()
         .route(&at(""), post(start))
         .route(&at("/look"), post(look))
+        .route(&at("/live"), post(visitor_live::listen))
         .route(&at("/messages"), post(say))
         .route(&at("/file"), post(file))
         .route(&at("/assistant"), post(assistant))
@@ -554,6 +569,13 @@ async fn agent_typing(
             doc! { "$set": { "agentTypingAt": DateTime::now() } },
         )
         .await?;
+    // For the visitor's open page alone: no colleague is in the audience.
+    let data = json!({ "chat": id });
+    state
+        .records
+        .live()
+        .publish(&org, visitor_live::TYPING, data, Audience::default())
+        .await;
     Ok(StatusCode::NO_CONTENT)
 }
 

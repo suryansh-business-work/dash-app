@@ -39,6 +39,10 @@ export const catalogue: Catalogue = {
     { id: 'write', label: 'Send events', about: 'Send events in from another app.' },
     { id: 'webhooks', label: 'Webhooks', about: 'Make and test webhooks.' },
   ],
+  recordScopes: [
+    { id: 'records:read', label: 'Read', about: 'List and read the records of a portal.' },
+    { id: 'records:write', label: 'Read and change', about: 'Also make and change records there.' },
+  ],
   errors: [{ status: 401, code: 'missing_key', about: 'No key was sent.' }, { status: 429, code: 'rate_limited', about: 'Too many calls in a minute.' }],
   events: [
     { id: 'crm', name: 'CRM', modules: [{ id: 'deals', name: 'Deals', all: 'crm.deals.*', events: events('crm', 'deals', 'Deal') }] },

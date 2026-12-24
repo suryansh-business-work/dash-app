@@ -2,7 +2,9 @@
 import { orgApi, request, type PortalRecord } from '@dashapp/platform-ui';
 import type { ApiEndpoint } from './apiReference.ts';
 
-export type KeyInput = { name: string; client: string | null; scopes: string[]; expiresOn: string | null; notes: string };
+/** What a key may do with the records of each portal; a portal that is not in it is closed. `write` reads too. */
+export type RecordAccess = Record<string, 'read' | 'write'>;
+export type KeyInput = { name: string; client: string | null; scopes: string[]; expiresOn: string | null; notes: string; records: RecordAccess };
 export type Issued = { key: PortalRecord; secret: string };
 export type Rotated = Issued & { previous: PortalRecord };
 
@@ -34,7 +36,7 @@ export type EventPortal = { id: string; name: string; modules: EventModule[] };
 export type ModelField = { key: string; label: string; type: string; options?: string[] };
 export type ModelPortal = { id: string; name: string; modules: Array<{ id: string; name: string; titleField: string; fields: ModelField[] }> };
 export type Catalogue = {
-  origin: string; base: string; header: string; endpoints: ApiEndpoint[]; scopes: Scope[]; errors: ApiFault[]; events: EventPortal[]; model: ModelPortal[];
+  origin: string; base: string; header: string; endpoints: ApiEndpoint[]; scopes: Scope[]; recordScopes: Scope[]; errors: ApiFault[]; events: EventPortal[]; model: ModelPortal[];
 };
 export type EndpointTest = {
   id: string; title: string; method: string; path: string; ok: boolean; status: number; ms: number; error: string | null; correlationId: string; response?: string;
@@ -56,6 +58,7 @@ const one = (org: string, what: string, id: string) => `${orgApi(org)}/${what}/$
 export const createKey = (org: string, body: KeyInput) => post<Issued>(`${orgApi(org)}/keys`, body);
 export const rotateKey = (org: string, id: string) => post<Rotated>(`${one(org, 'keys', id)}/rotate`);
 export const revokeKey = (org: string, id: string) => post<{ key: PortalRecord }>(`${one(org, 'keys', id)}/revoke`);
+export const setKeyAccess = (org: string, id: string, body: { records: RecordAccess; version: number }) => request<{ key: PortalRecord }>(`${one(org, 'keys', id)}/records`, { method: 'PUT', body });
 
 export const createClient = (org: string, body: ClientInput) => post<Issued & { client: PortalRecord }>(`${orgApi(org)}/clients`, body);
 export const changeClient = (org: string, id: string, body: ClientInput & { version: number }) => request<{ client: PortalRecord }>(one(org, 'clients', id), { method: 'PUT', body });
@@ -84,3 +87,8 @@ export function localToday(now = new Date()): string {
 
 export const str = (v: unknown): string => (typeof v === 'string' ? v : '');
 export const list = (v: unknown): string[] => (Array.isArray(v) ? (v as string[]) : []);
+/** The access to records a key has now. */
+export const accessOf = (key: PortalRecord): RecordAccess => Object.fromEntries([
+  ...list(key.values.readPortals).map((p) => [p, 'read'] as const),
+  ...list(key.values.writePortals).map((p) => [p, 'write'] as const),
+]);

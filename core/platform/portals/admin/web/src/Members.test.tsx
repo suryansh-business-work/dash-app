@@ -279,6 +279,13 @@ describe('One member', () => {
     expect(await screen.findByText('Everyone starts with 100 points.')).toBeInTheDocument();
   });
 
+  it('shows what the person paid', async () => {
+    mockApi({ [`GET ${ONE}`]: detail(), [`GET ${ONE}/payments`]: { currency: 'INR', paid: { count: 0, total: 0 }, refunded: { count: 0, total: 0 }, kept: 0, items: [], total: 0 } });
+    open();
+    await userEvent.click(await screen.findByRole('tab', { name: 'Payments' }));
+    expect(await screen.findByText('No payments yet.')).toBeInTheDocument();
+  });
+
   it('shows the days a person was here', async () => {
     mockApi({ [`GET ${ONE}`]: detail(), [`GET ${ONE}/activity`]: { from: '2025-12-20', to: '2026-12-19', days: [] } });
     open();

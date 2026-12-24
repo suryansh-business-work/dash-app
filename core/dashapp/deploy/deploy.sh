@@ -147,6 +147,19 @@ for id in marketing uploads; do
   install -m 600 "platform/$id.env.tmp" "platform/$id.env"
   rm -f "platform/$id.env.tmp"
 done
+# Records for apps with an organization's API key: the Developers portal holds RECORDS_KEY, every other portal only the
+# token made from it for that portal (HMAC-SHA256 of its id), so what one portal holds opens no other.
+if ! grep -q '^RECORDS_KEY=' platform/developers.env; then
+  printf 'RECORDS_KEY=%s\n' "$(rand 48)" >> platform/developers.env
+fi
+records_key=$(sed -n 's/^RECORDS_KEY=//p' platform/developers.env)
+for id in $PORTALS; do
+  [ "$id" = developers ] && continue
+  grep -v '^RECORDS_TOKEN=' "platform/$id.env" > "platform/$id.env.tmp" || true
+  printf 'RECORDS_TOKEN=%s\n' "$(printf %s "$id" | openssl dgst -sha256 -hmac "$records_key" -r | cut -d' ' -f1)" >> "platform/$id.env.tmp"
+  install -m 600 "platform/$id.env.tmp" "platform/$id.env"
+  rm -f "platform/$id.env.tmp"
+done
 # Integrations seals provider keys with AES-256-GCM. Losing this key means reconnecting every provider.
 if ! grep -q '^INTEGRATIONS_KEY=' platform/integrations.env; then
   printf 'INTEGRATIONS_KEY=%s\n' "$(openssl rand -base64 32)" >> platform/integrations.env

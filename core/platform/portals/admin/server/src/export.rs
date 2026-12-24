@@ -9,7 +9,7 @@ use crate::code_channels::{self, own};
 use crate::identity;
 use crate::people::{self, Caller, HISTORY};
 use crate::routes::{now_rfc3339, str_of};
-use crate::{activity, health};
+use crate::{activity, health, payments};
 use axum::extract::{Path, State};
 use axum::http::{HeaderMap, HeaderValue, header};
 use axum::response::{IntoResponse, Response};
@@ -119,6 +119,7 @@ pub async fn collect(records: &Records, org: &str, who: &Caller, email: &str) ->
         "accountHealth": health::read(records, org, who, &email).await?,
         "daysYouWereHere": activity::year(records, org, who, &email).await?,
         "identityDocuments": own_docs,
+        "payments": payments::all(records, org, &email).await?,
         "addresses": addresses::list(records, org, &email).await?["items"],
         "signInCodes": codes,
         "plansYouWaitFor": list(&about(records, org, "membership-subscribers", "email", &email).await?),

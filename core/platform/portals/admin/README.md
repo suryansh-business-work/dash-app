@@ -8,7 +8,7 @@ the super-admin's event says it is applied. The person's details and custom role
 
 | Group | Section | Kind | What it does |
 | --- | --- | --- | --- |
-| People | Members | custom (`member-profiles`) | Everyone with role, portals, details, what is missing and what waits; `/members/<email>` is the person's page (details, access, the days they were here in the last year, the health of the account, badges, history). Plain members see a short list and can ask for portals. |
+| People | Members | custom (`member-profiles`) | Everyone with role, portals, details, what is missing and what waits; `/members/<email>` is the person's page (details, access, the days they were here in the last year, the health of the account, what they paid, badges, history). Plain members see a short list and can ask for portals. |
 | People | Access changes | custom (`member-changes`) | Invites, access changes, suspensions, removals; waiting ones can be taken back. |
 | People | Member history | custom (`member-history`) | What changed, who did it and why. Private values only say that they changed. |
 | People | Members dashboard | custom | A dot map of the cities (places of Locations with a latitude and a longitude), counts by role, portal and department, and who needs attention. For owners and admins also who joined, left and was active in 7, 30, 90 or 365 days next to the period before, against the targets of the app settings, and the cities. |
@@ -59,7 +59,7 @@ module API refuses to write them, so their rules cannot be skipped. For the othe
 | `GET identity/mine`, `POST identity/send`, `POST identity/files`, `POST identity/files/{file}/{n}` | Anyone: what is asked of them, and sending a number and files, in pieces. |
 | `GET identity`, `POST identity/ask`, `GET/POST identity/documents/{id}` | Owners and admins: the list (numbers masked), asking people for documents, one document and the decision about it. |
 | `POST identity/documents/{id}/number`, `GET identity/files/{file}` | The whole number, or a file. Each look is a line in the log. |
-| `GET identity/log`, `GET/PUT identity/settings` | Owners and admins: the log; the kinds of document and the limit for a day. |
+| `GET identity/log`, `GET/PUT identity/settings` | Owners and admins: the log (it and the list take `page`, `pageSize` 10 to 100, and several choices with commas between them); the kinds of document and the limit for a day. |
 | `GET waitlist`, `GET waitlist/people?place=&city=&q=&page=`, `POST waitlist/launch`, `POST waitlist/remove` | Owners and admins: the counts, the people, the launch email (once per person and place, never after an unsubscribe) and taking somebody off. |
 | `POST categories`, `PUT/DELETE categories/{id}` | Level rules for the parent, unique names among siblings, slug from the name; level and parent are fixed after creation; delete takes the branch. |
 | `PUT categories/{id}/lock` | `{ locked, version }`, owners only: a locked category keeps its name and state and cannot be deleted. |
@@ -79,6 +79,7 @@ module API refuses to write them, so their rules cannot be skipped. For the othe
 | `GET member-stats?days=` | Owners and admins: who joined, left and was active per day over 7 to 365 days, with the totals of the period before, the cities and the targets. Joins come from the "Joined on" date; `undated` says how many have none. |
 | `GET members/{email}/activity` | The days of the last year a person was here; their own, or for owners and admins. |
 | `GET members/{email}/health` | The health of an account: `{ base, sum, score, band, items }`. Everyone starts with 100. Their own, or for owners and admins. |
+| `GET members/{email}/payments` | What the person paid, as Finance told it: `{ currency, paid, refunded, kept, items, total }`, `paid` and `refunded` with `count` and `total`, and a page (`page`, `pageSize`) of payments, the newest first. Their own, or for owners and admins. |
 | `POST members/{email}/health`, `PUT members/{email}/health/{id}`, `POST members/{email}/health/{id}/remove` | Owners and admins, never for themselves: `{ points, reason }` gives (1 to 100) or takes (-1 to -100) points or corrects an entry, `{ reason }` takes one back. Nothing is deleted. |
 | `GET boards/live` (under `/api/o/{org}`) | The live board. |
 | `GET live-figures?city=&date=&tz=` | Owners and admins: the live board for one city (as people wrote it in their profile), an earlier day up to 399 days ago, or both. `{ kpis, charts }`. Hours and portals only for today and yesterday. |
@@ -103,7 +104,7 @@ Own pages, only for the person they are about (everybody else, owners too, gets 
 | `GET code-channels`, `PUT code-channels` | Where sign-in codes go (email, WhatsApp, SMS): `{ channel, enabled }`. A number carries codes only after a code proved it, and not any more when it changes. Email is always possible, and the last way cannot be turned off. |
 | `POST code-channels/verify` | `{ channel }`: asks Communications for a code to the number, so the person proves it is theirs. The code never passes through Admin; `check.page` is where it is typed. |
 | `GET addresses`, `POST addresses`, `PUT addresses/{id}`, `DELETE addresses/{id}`, `POST addresses/{id}/default` | The address book (20 at most; the first is the default): label, receiver, phone, lines, landmark, city, state, postal code, country, pin (`lat`, `lng`) and `placeId`. |
-| `GET export` | "Download my data": one JSON file with everything Admin holds about the person (details with the private values, history, access changes, badges, account health, days here, identity documents masked, addresses, sign-in code choices, plans and places they wait for, their team chat messages), what is not included, and which other portals they open. |
+| `GET export` | "Download my data": one JSON file with everything Admin holds about the person (details with the private values, history, access changes, badges, account health, payments, days here, identity documents masked, addresses, sign-in code choices, plans and places they wait for, their team chat messages), what is not included, and which other portals they open. |
 | `POST /o/{org}/admin/places/search`, `POST /o/{org}/admin/places/details` | `{ q }` and `{ placeId }`: any member; the places provider is asked of Integrations (`places.search`, `places.details`), and only the fields of an address come back. |
 
 Sign-up, without signing in (`server/src/signup.rs`, `contact.rs`, limited per address). An organization switches it on in its app settings (`openSignup`; `truecallerSignup` for Truecaller). A person ends with one token, once; the sign-in portal checks it against the hash it hears in `admin.contact-proofs.created`:
@@ -162,7 +163,8 @@ person compares them by hand. Nobody decides about their own, unless nobody else
 | `admin.partner-joined.created` (sent) | `{ partner, name, contactName, email, phone, kind, application, joinedAt }`: an application was approved. A CRM can mark the lead with that email as won. |
 | `client.partner-cases.*` (read) | What came in. Admin keeps its own copy with the checks, notes and decision; from the Client portal only a withdrawal and new lines count. |
 | `superadmin.member.upserted` / `.removed` (read) | The access someone really has: settles the waiting change and adds a history line. |
-| `superadmin.member.email-changed` (read) | `{ org, from, to }`: details, custom roles, badges, waiting requests, activity, health points and the people they manage move to the new address; the old one is marked as left. |
+| `finance.payments.*` (read) | A payment that was made, changed, deleted or brought back. `payments.rs` keeps who, how much, how it stands and what went back in `_member_payments`, one line per payment; the latest `occurredAt` counts. Finance does not send old payments again, so the list starts with those made or changed since Admin listens. A refund counts as soon as it is asked for in Finance. |
+| `superadmin.member.email-changed` (read) | `{ org, from, to }`: details, custom roles, badges, waiting requests, activity, payments, health points and the people they manage move to the new address; the old one is marked as left. |
 | `superadmin.member.seen` (read) | `{ org, email, day }`: someone was here that day. Kept for 400 days in `member_days`, without time, place or device. |
 | `<portal>.presence.snapshot` (read) | Who used a portal in the last half minute. Kept as who was where in which half hour, for two days (`presence`); only counts are shown. |
 | `legal.appeals.*` (read) | An appeal by a person that quotes the number of a deduction (`P-…`) in its subject, account, remark or message shows with the points; once accepted, they no longer count. |
@@ -234,10 +236,10 @@ Members, their history, details and custom roles, the figures of the members das
 asking for, taking back and deciding approvals; organization settings; categories and their lock; service areas and zones;
 interest in plans and telling those who wait for a plan (`tell_plan_subscribers`, needs a confirmation); limiting an admin to places (`set_member_places`, owners); badges (progress, give, revoke); sign-in codes (`get_code_channels`, `set_code_channel`, `verify_code_channel`), one's own addresses (`list_my_addresses`, `save_my_address`, `set_default_address`, `remove_my_address`, which needs a confirmation) and `export_my_data`, all only for the caller; checking an address, the counts and the log. Every tool checks the
 caller's role on the server; members only get `list_approvals`, `raise_approval`, `withdraw_approval`, `check_service_area`,
-`get_member_activity`, `get_member_health` and `get_badge_progress` of these new ones, with their own data, and the tools of one's own codes, addresses and data.
+`get_member_activity`, `get_member_health`, `get_member_payments` and `get_badge_progress` of these new ones, with their own data, and the tools of one's own codes, addresses and data.
 
 The rules live in `access.rs`, `access_requests.rs`, `people.rs`, `rbac.rs`, `approvals.rs`, `categories.rs`, `settings.rs`, `email.rs`,
-`email_reports.rs`, `roles.rs`, `locations.rs`, `plans.rs`, `awards.rs`, `activity.rs`, `live.rs`, `health.rs`, `intake.rs`, `partners.rs`, `identity/`, `waitlist.rs`, `mails.rs`, `chat.rs`, `calls.rs`, `contact.rs`, `code_channels.rs`, `signup.rs`, `addresses.rs`, `export.rs`, `share.rs`, `places.rs` and `onboarding/`; `tests.rs` and `tests/` run the routes end to end against MongoDB (`TEST_MONGODB_URI`) with a fake mail verifier.
+`email_reports.rs`, `roles.rs`, `locations.rs`, `plans.rs`, `awards.rs`, `activity.rs`, `live.rs`, `health.rs`, `payments.rs`, `intake.rs`, `partners.rs`, `identity/`, `waitlist.rs`, `mails.rs`, `chat.rs`, `calls.rs`, `contact.rs`, `code_channels.rs`, `signup.rs`, `addresses.rs`, `export.rs`, `share.rs`, `places.rs` and `onboarding/`; `tests.rs` and `tests/` run the routes end to end against MongoDB (`TEST_MONGODB_URI`) with a fake mail verifier.
 
 ## Web (`web/src`)
 
