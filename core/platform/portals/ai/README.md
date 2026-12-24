@@ -249,6 +249,10 @@ MCP: `get_meeting_sharing`, `share_meeting` (and `list_meetings` takes `scope`).
 
 The Note Taker's prompts are shipped with the portal and tuned per organization. They are also in the prompt library (kind "feature", the tab "AI features") so that people find them with the others and see what they cost: the library lists them whenever it is opened (`GET prompts`, the dashboard) and keeps each in step with the engine's prompt of the organization. The AI feature of each request (`ai.notetaker.notes.<kind>`, made on its first call or when the library is opened) links to its prompt and to the rules, which is how the library shows calls, tokens and cost per prompt (admins). A change made in the library (text or model, also the reset button and restoring a version) becomes the organization's prompt at once, so the next meeting is written with it; the engine's own rules apply (the request must keep `{{transcript}}`; a refusal names the library field `prompt`). Changing it on the engine's prompt page works too and the library follows. Only admins change a feature prompt.
 
+### On the phone (`screens.rs`)
+
+The CRM's phone app holds the Note Taker as screens this server sends (`sdui/README.md`): `GET notetaker/screens/*route` with `home` (the four tabs, search, whose meetings), `new` (book one), `meeting/{id}`, `meeting/{id}/edit` (summary, action items and the other lists), `meeting/{id}/transcript` and `meeting/{id}/words` (paste a transcript). Under `notetaker/phone/` are what their lists and forms call (`GET|POST meetings`, `PUT meetings/{id}/notes`, `GET meetings/{id}/transcript`) and the Markdown files for the phone's share sheet (`GET meetings/{id}/notes.md`, `GET meetings/{id}/notes-and-transcript.md`). All of it goes through the functions of the routes above, so who sees and changes what is the same as on the web.
+
 ### For other portals
 
 All of it is events; this portal never calls another portal and never reads its data.

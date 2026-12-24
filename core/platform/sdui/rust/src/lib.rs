@@ -6,7 +6,10 @@
 //! `core/platform/sdui/README.md`; every renderer reads the same JSON.
 
 mod check;
+pub mod form;
 mod forms;
+#[cfg(any(test, feature = "testing"))]
+pub mod testing;
 pub mod ui;
 
 pub use check::{KNOWN_TYPES, QR_MAX, check};

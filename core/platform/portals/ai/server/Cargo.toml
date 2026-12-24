@@ -7,6 +7,7 @@ description = "dashapp.cloud AI portal: AI features, the prompt library, automat
 
 [dependencies]
 axum = "0.8.9"
+dashapp-sdui = { path = "../../../sdui/rust" }
 hmac = "0.13.0"
 lopdf = { version = "0.48.0", default-features = false }
 mongodb = { version = "3.11.0", default-features = false, features = ["compat-3-0-0", "rustls-tls"] }
@@ -20,5 +21,6 @@ tokio = { version = "1.54.2", features = ["rt", "time"] }
 zip = { version = "9.9.0", default-features = false, features = ["deflate"] }
 
 [dev-dependencies]
+dashapp-sdui = { path = "../../../sdui/rust", features = ["testing"] }
 portal-engine = { path = "../../../engine", features = ["testing"] }
 tokio = { version = "1.54.2", features = ["macros", "rt-multi-thread"] }

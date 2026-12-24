@@ -310,7 +310,13 @@ Event the CRM sends: `crm.meeting-requests.created` with `{ title, meetUrl, sche
 | `GET meetings/:meeting` | One meeting with its notes. |
 | `DELETE meeting-requests/:id` | Removes a refused request, or one with no answer for ten minutes. |
 
-Every member of the organization may use them. MCP: `crm_lead_meetings`, `crm_list_meetings`, `crm_get_meeting_notes` (read), `crm_send_note_taker` (write, needs a yes), `crm_keep_meeting_notes`, `crm_dismiss_note_taker_request` (write, with a reason). Not built: joining meetings found in a calendar, and the CRM phone app's Note Taker.
+Every member of the organization may use them. MCP: `crm_lead_meetings`, `crm_list_meetings`, `crm_get_meeting_notes` (read), `crm_send_note_taker` (write, needs a yes), `crm_keep_meeting_notes`, `crm_dismiss_note_taker_request` (write, with a reason). Not built: joining meetings found in a calendar.
+
+## The phone app (`server/src/leads/phone/`)
+
+The shared DashApp phone app shows the CRM as screens this server sends (`sdui/README.md`), so a new field or button needs no new app. `GET /api/o/:org/crm/screens/*route`: Today (`home`), `leads`, `lead/:id` (details, activity, reminders, meetings, more) with its forms, `reminders`, `calendar`, `dashboard`, and `more`, where every other page of the portal is a list with a page and a form per record. Reads and writes go through the functions and routes the web pages use. The few routes under `crm/phone/` only turn a phone form's texts into what those functions take, and lists into list items.
+
+Times are shown and typed in the organization's time zone. A route that starts with `notetaker` belongs to the AI portal and the app asks it there; the calendar shows the way to it to people who may open that portal.
 
 ## Members and customers (known people)
 

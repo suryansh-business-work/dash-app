@@ -5,6 +5,10 @@ edition.workspace = true
 publish.workspace = true
 description = "DashApp server-driven UI: typed builders for the screens every DashApp client (React web, Kotlin app) renders, and their checks."
 
+[features]
+# Helpers for the tests of portals with screens (`testing`); never in a release build.
+testing = []
+
 [dependencies]
 serde = { version = "1.0.230", features = ["derive"] }
 serde_json = "1.0.157"

@@ -18,6 +18,7 @@ mod notes;
 mod requests;
 mod retention;
 mod routes;
+mod screens;
 pub mod settings;
 mod sharing;
 mod speakers;
@@ -47,7 +48,7 @@ pub async fn ensure_indexes(
 pub use {engine::tick, retention::sweep};
 
 pub fn router() -> axum::Router<AppState> {
-    routes::router()
+    routes::router().merge(screens::router())
 }
 
 /// Routes the capture worker calls: no session, signed instead.

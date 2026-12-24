@@ -18,7 +18,7 @@ pub const LOW_QUALITY: f64 = 50.0;
 #[serde(default)]
 pub struct Filter {
     pub field: String,
-    /// contains, eq, ne, in, gte, lte, between, is_true, is_false
+    /// contains, eq, ne, in, gte, lte, between, is_true, is_false, empty
     pub op: String,
     pub value: Option<String>,
     pub values: Option<Vec<String>>,
@@ -216,6 +216,7 @@ pub fn passes(row: &Row, f: &Filter) -> bool {
         }
         "is_true" => v == Value::Bool(true),
         "is_false" => v != Value::Bool(true),
+        "empty" => as_text(&v).is_none(),
         _ => true,
     }
 }

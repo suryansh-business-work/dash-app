@@ -10,6 +10,7 @@ description = "dashapp.cloud CRM portal: Leads, deals and contacts through the s
 ammonia = "4.2.6"
 axum = "0.8.9"
 base64 = "0.23.1"
+dashapp-sdui = { path = "../../../sdui/rust" }
 futures = "0.3.34"
 mongodb = { version = "3.11.0", default-features = false, features = ["compat-3-0-0", "rustls-tls"] }
 mrml = { version = "7.0.0", default-features = false, features = ["parse", "render"] }
@@ -25,4 +26,5 @@ url = "2.5.9"
 uuid = { version = "1.29.3", features = ["v4"] }
 
 [dev-dependencies]
+dashapp-sdui = { path = "../../../sdui/rust", features = ["testing"] }
 portal-engine = { path = "../../../engine", features = ["testing"] }

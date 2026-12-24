@@ -51,6 +51,7 @@ mod open_tests;
 pub mod people;
 #[cfg(test)]
 mod people_tests;
+mod phone;
 pub mod places;
 pub mod reminders;
 mod report_mcp;
@@ -107,6 +108,7 @@ pub fn router() -> Router<AppState> {
         .merge(import::router())
         .merge(calling_routes::router())
         .merge(meetings_api::router())
+        .merge(phone::router())
 }
 
 pub fn jobs() -> Vec<JobKind> {

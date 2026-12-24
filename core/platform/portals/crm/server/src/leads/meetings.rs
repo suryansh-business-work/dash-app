@@ -401,7 +401,7 @@ fn request_item(d: &Document) -> Value {
 }
 
 /// When an item is about: its start, else the time it was asked for.
-fn when(item: &Value) -> String {
+pub(super) fn when(item: &Value) -> String {
     match item["scheduledAt"].as_str().filter(|s| !s.is_empty()) {
         Some(s) => s.to_owned(),
         None => item["requestedAt"]
@@ -413,7 +413,11 @@ fn when(item: &Value) -> String {
 }
 
 /// The meetings of an organization (of one lead when given) and the requests still waiting or refused.
-async fn gather(records: &Records, org: &str, lead: Option<&str>) -> ApiResult<Vec<Value>> {
+pub(super) async fn gather(
+    records: &Records,
+    org: &str,
+    lead: Option<&str>,
+) -> ApiResult<Vec<Value>> {
     let mut by = doc! { "org": org };
     if let Some(l) = lead {
         by.insert("lead", l);

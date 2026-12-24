@@ -3036,6 +3036,7 @@ name = "portal-ai"
 version = "0.1.0"
 dependencies = [
  "axum",
+ "dashapp-sdui",
  "hmac 0.13.0",
  "lopdf",
  "mongodb",
@@ -3130,6 +3131,7 @@ dependencies = [
  "ammonia",
  "axum",
  "base64 0.23.1",
+ "dashapp-sdui",
  "futures",
  "mongodb",
  "mrml",

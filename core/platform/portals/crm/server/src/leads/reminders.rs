@@ -371,7 +371,7 @@ pub async fn calendar(records: &Records, org: &str, f: &Filter) -> ApiResult<Val
     Ok(json!({ "items": events }))
 }
 
-async fn one(records: &Records, org: &str, id: &str) -> ApiResult<RecordView> {
+pub(super) async fn one(records: &Records, org: &str, id: &str) -> ApiResult<RecordView> {
     records
         .get(org, MODULE, id)
         .await?

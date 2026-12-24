@@ -81,6 +81,12 @@ A list stops at the first action that fails or a cancelled confirm. A request se
 repeat clicks; a 422 answer's `fields` go to the `errors` signal; another failure shows its `error` as a toast unless
 `onError` is given. URLs must start with `/api/`.
 
+## In Rust
+
+`ui::*` builds nodes. `form::Form` puts a phone form together: its fields, first values, error names, body and submit
+button. The feature `testing` (dev-dependencies only) has `testing::submit(screen, label, typed)`, which answers the
+request a button sends after the fields were typed in, so a portal's tests press buttons instead of repeating bodies.
+
 ## Tests
 
 `cargo test -p dashapp-sdui`; `npx vitest run --root sdui/web` (from `core/platform`); in `mobile`,
