@@ -23,6 +23,7 @@ pub mod definitions;
 pub mod error;
 pub mod events;
 pub mod extension;
+pub mod file_checks;
 mod file_events;
 pub mod files;
 pub mod geo;

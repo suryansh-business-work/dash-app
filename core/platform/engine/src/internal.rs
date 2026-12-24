@@ -40,8 +40,22 @@ pub const ACTOR: &str = "x-internal-actor";
 #[cfg(any(test, feature = "testing"))]
 pub const TEST_TOKEN: &str = "internal-token-of-the-tests-0123456789";
 
+/// Where a portal's service is on the private network (`PRIVATE_URL_PATTERN`, with `{id}` for the portal). In development
+/// it is the portal's own address.
+pub fn address(portal: &str) -> String {
+    let set = |name: &str| std::env::var(name).ok().filter(|v| !v.trim().is_empty());
+    if let Some(pattern) = set("PRIVATE_URL_PATTERN") {
+        return pattern.replace("{id}", portal);
+    }
+    if set("PORTAL_DEV").is_some_and(|v| v == "1" || v == "true") {
+        return crate::config::portal_url(portal);
+    }
+    format!("http://portal-{portal}:8080")
+}
+
 /// The secret that opens the records of `portal`, made from the key (`RECORDS_KEY`) that only the Developers portal
-/// holds. deploy.sh gives each portal its own as `RECORDS_TOKEN`.
+/// holds. deploy.sh gives each portal its own as `RECORDS_TOKEN`. The AI portal's `FILES_KEY` and the `FILES_TOKEN` of
+/// each portal are made the same way ([`crate::file_checks`]).
 pub fn records_token(key: &str, portal: &str) -> String {
     let mut mac = Hmac::<Sha256>::new_from_slice(key.as_bytes())
         .unwrap_or_else(|_| unreachable!("HMAC takes a key of any length"));

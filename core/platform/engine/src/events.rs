@@ -107,6 +107,7 @@ pub fn bindings(records: &Records) -> Vec<String> {
     keys.extend(crate::lookups::bindings(records));
     keys.extend(crate::record_actions::bindings(records));
     keys.extend(crate::file_events::bindings(records));
+    keys.extend(crate::file_checks::bindings(records));
     keys.extend(crate::mcp_access::bindings(records));
     keys.extend(crate::i18n::bindings(records));
     keys.push(crate::tours::SEEN.to_owned());
@@ -529,6 +530,7 @@ pub async fn handle(records: &Records, ev: &Envelope) -> Result<(), String> {
     crate::lookups::on_event(records, ev).await?;
     crate::record_actions::on_event(records, ev).await?;
     crate::file_events::on_event(records, ev).await?;
+    crate::file_checks::on_event(records, ev).await?;
     crate::mcp_access::on_event(records, ev).await?;
     crate::i18n::on_event(records, ev).await?;
     crate::tours::on_event(records, ev).await?;

@@ -84,6 +84,14 @@ fn check(was: Option<&Map<String, Value>>, values: &mut Map<String, Value>) -> A
 }
 
 /// The rules for writes that do not come through this file: the record form, MCP, workflows.
+/// Is this person a member of the organization who neither owns nor administers it?
+pub async fn is_plain_member(records: &Records, org: &str, email: &str) -> ApiResult<bool> {
+    let members = tenancy::members(&records.db, org).await?;
+    Ok(members
+        .iter()
+        .any(|m| m.email.eq_ignore_ascii_case(email) && m.role == "member"))
+}
+
 pub async fn before_write(records: &Records, draft: &mut Draft) -> ApiResult<()> {
     if draft.module != "prompts" {
         return Ok(());
@@ -91,11 +99,7 @@ pub async fn before_write(records: &Records, draft: &mut Draft) -> ApiResult<()>
     let was = draft.current.as_ref().map(|c| c.values.clone());
     let feature = is_feature(&draft.values) || was.as_ref().is_some_and(is_feature);
     if feature && matches!(draft.via, Via::Api | Via::Workflow) {
-        let members = tenancy::members(&records.db, &draft.org).await?;
-        let plain = members
-            .iter()
-            .any(|m| m.email.eq_ignore_ascii_case(&draft.actor) && m.role == "member");
-        if plain {
+        if is_plain_member(records, &draft.org, &draft.actor).await? {
             return Err(ApiError::forbidden(FEATURE_ADMINS));
         }
     }

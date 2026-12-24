@@ -180,6 +180,7 @@ pub fn router(state: AppState) -> Router {
         .route("/o/{org}/live", get(crate::live::stream))
         .route("/o/{org}/staff", get(crate::staff::list))
         .merge(crate::internal::routes())
+        .merge(crate::file_checks::routes())
         .merge(crate::jobs::routes())
         .merge(crate::ai::routes())
         .merge(crate::views::routes())

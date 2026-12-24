@@ -15,7 +15,7 @@ The engine sends these for each portal, when they apply:
 
 | Event | What | Heard by |
 | --- | --- | --- |
-| `<portal>.files.created` | A file was added | Uploads |
+| `<portal>.files.created` | A file was added | AI, Uploads |
 | `<portal>.files.updated` | A file was put on a record or taken off | Uploads |
 | `<portal>.files.deleted` | A file is gone | Uploads |
 | `<portal>.option-lists.updated` | The organization changed a list of choices | Localization |
@@ -192,6 +192,7 @@ And each portal hears these through the engine, but not those it sends itself:
 | `integrations.numbers.*` | Integrations | Numbers | own code |
 | `*.meeting-requests.created` | Every portal | Meeting requests | own code |
 | `tech.notetaker.snapshot` | Tech | Notetaker | own code |
+| `*.files.created` | Every portal | A file was added | own code |
 
 ## Analytics
 

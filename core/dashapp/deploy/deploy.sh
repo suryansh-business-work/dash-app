@@ -176,6 +176,19 @@ grep -v '^SERVER_TOOLS_' platform/tech.env > platform/tech.env.tmp || true
 } >> platform/tech.env.tmp
 install -m 600 platform/tech.env.tmp platform/tech.env
 rm -f platform/tech.env.tmp
+
+# The AI portal's look at new pictures: it holds FILES_KEY, every other portal only its own token made from it.
+if ! grep -q '^FILES_KEY=' platform/ai.env; then
+  printf 'FILES_KEY=%s\n' "$(rand 48)" >> platform/ai.env
+fi
+files_key=$(sed -n 's/^FILES_KEY=//p' platform/ai.env)
+for id in $PORTALS; do
+  [ "$id" = ai ] && continue
+  grep -v '^FILES_TOKEN=' "platform/$id.env" > "platform/$id.env.tmp" || true
+  printf 'FILES_TOKEN=%s\n' "$(printf %s "$id" | openssl dgst -sha256 -hmac "$files_key" -r | cut -d' ' -f1)" >> "platform/$id.env.tmp"
+  install -m 600 "platform/$id.env.tmp" "platform/$id.env"
+  rm -f "platform/$id.env.tmp"
+done
 # Integrations seals provider keys with AES-256-GCM. Losing this key means reconnecting every provider.
 if ! grep -q '^INTEGRATIONS_KEY=' platform/integrations.env; then
   printf 'INTEGRATIONS_KEY=%s\n' "$(openssl rand -base64 32)" >> platform/integrations.env

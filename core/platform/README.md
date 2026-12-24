@@ -1131,7 +1131,7 @@ automations) hears of it with the texts replaced by "(hidden)".
 | `<portal>.blocked-requests.created`, `<portal>.traffic.snapshot` | every portal | a caller who went over a limit; the counts of a minute |
 | `<portal>.member-access.updated` | a portal where an owner or admin limited a member | `{ title, values: { email, readOnly, pages }, changed }` |
 | `<portal>.tours-seen.updated` | a portal where someone took the short tour | `{ title, email, at }`, without an organization |
-| `<portal>.files.created/updated/deleted` | every portal that stores files | `{ id, title, values: { name, mime, size, width, height, module, field, record, uploadedBy, url } }` (File events) |
+| `<portal>.files.created/updated/deleted` | every portal that stores files | `{ id, title, values: { name, mime, size, width, height, module, field, record, uploadedBy, storedAt, url } }` (File events) |
 | `uploads.sync-requests.created` | Uploads | `{ values: { portal? } }`: the organization's portals (or one) tell about their files again |
 | `workflows.record-actions.created` | Workflows | `{ values: { portal, module, action, record, values, person, platformAdmin?, run } }` (Record actions) |
 | `<portal>.record-action-results.created` | the portal named, as that answer | `{ values: { status, record, before, after, error }, source }` |
@@ -1287,6 +1287,10 @@ events with `portal_engine::workers::serve` and calls a portal's internal routes
 records as the person who gave the key its access, under the same rules as the portal's own API. It takes only the portal's
 `RECORDS_TOKEN`, which is made from the `RECORDS_KEY` of the Developers portal and the portal's id: one portal's secrets open
 no other portal's records.
+
+**Pictures the AI portal checks.** `/api/internal/o/{org}/files/{id}` (`engine/src/file_checks.rs`) gives the AI portal one
+picture, with the portal's `FILES_TOKEN`, made from the AI portal's `FILES_KEY` in the same way. `ai.checks.updated` then
+holds a doubtful picture back: `files::lookup` no longer finds it, so no page shows it, and only owners and admins open it.
 
 So a new portal host goes live in two steps: add its DNS A record, then run the deploy workflow on `main`.
 Adding a portal: add it to `catalog/apps.json`, `portals/<id>/` (`npm run gen:web`, `node scripts/gen-servers.mjs`),

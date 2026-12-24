@@ -14,6 +14,7 @@ const IMAGE_PROMPT_KEY: &str = "monitoring.image-check";
 fn default_monitoring() -> Map<String, Value> {
     obj(json!({
         "name": "default",
+        "autoCheck": false,
         "chipEnabled": true,
         "chipLabel": "AI checks uploads",
         "dialogTitle": "How uploaded images are checked",
@@ -91,6 +92,7 @@ impl Desk {
     pub async fn save_monitoring(&self, input: &Map<String, Value>) -> ApiResult<Value> {
         checked(monitor::check_settings(input))?;
         let mut values: Map<String, Value> = [
+            "autoCheck",
             "chipEnabled",
             "chipLabel",
             "dialogTitle",

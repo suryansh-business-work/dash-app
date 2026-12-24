@@ -30,6 +30,7 @@ mod tests;
 mod uploads;
 mod util;
 mod versions;
+mod watch;
 mod webcall;
 
 use portal_engine::ai::PromptDef;
@@ -66,6 +67,7 @@ impl Extension for Ai {
         let mut all = intake::bindings();
         all.push(notetaker::REQUEST_BINDING.to_owned());
         all.push(notetaker::platform::HEARD.to_owned());
+        all.push(watch::BINDING.to_owned());
         all
     }
 
@@ -83,6 +85,9 @@ impl Extension for Ai {
             if ev.kind == notetaker::platform::HEARD {
                 return notetaker::platform::on_event(records, ev).await;
             }
+            if watch::is_upload(ev) {
+                return watch::on_upload(records, ev).await.map_err(|e| e.message);
+            }
             intake::on_event(records, ev).await
         })
     }
@@ -98,7 +103,10 @@ impl Extension for Ai {
         draft: &'a mut Draft,
     ) -> BoxFuture<'a, ApiResult<()>> {
         prices::before_write(draft);
-        Box::pin(library::before_write(records, draft))
+        Box::pin(async move {
+            watch::before_write(records, draft).await?;
+            library::before_write(records, draft).await
+        })
     }
 
     fn routes(self: Arc<Self>) -> axum::Router<AppState> {

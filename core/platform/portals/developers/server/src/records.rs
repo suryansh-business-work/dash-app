@@ -10,11 +10,10 @@ use crate::common::{text, words};
 use axum::http::StatusCode;
 use portal_engine::auth::User;
 use portal_engine::catalog::catalog;
-use portal_engine::config::Config;
 use portal_engine::definitions::Book;
 use portal_engine::error::{ApiError, ApiResult};
 use portal_engine::http::AppState;
-use portal_engine::internal::{ACTOR, SERVICE, records_token};
+use portal_engine::internal::{ACTOR, SERVICE, address, records_token};
 use portal_engine::links::token_hash;
 use portal_engine::records::Records;
 use portal_engine::tenancy;
@@ -166,18 +165,11 @@ impl Inside {
     }
 
     /// The private address of a portal: Nginx lets no internal call in from outside.
-    fn address(&self, cfg: &Config, portal: &str) -> String {
-        if cfg.dev_user.is_some() && self.pattern.is_none() {
-            return cfg.app_url(portal);
+    fn address(&self, portal: &str) -> String {
+        match &self.pattern {
+            Some(pattern) => pattern.replace("{id}", portal),
+            None => address(portal),
         }
-        let set = std::env::var("PRIVATE_URL_PATTERN")
-            .ok()
-            .filter(|p| !p.trim().is_empty());
-        self.pattern
-            .clone()
-            .or(set)
-            .unwrap_or_else(|| "http://portal-{id}:8080".into())
-            .replace("{id}", portal)
     }
 }
 
@@ -280,10 +272,7 @@ pub async fn run(
     if one && !is_id(id) {
         return Err(ApiError::not_found("This record does not exist.").into());
     }
-    let mut address = format!(
-        "{}/api/internal/o/{org}/m/{module}",
-        inside.address(&state.cfg, portal)
-    );
+    let mut address = format!("{}/api/internal/o/{org}/m/{module}", inside.address(portal));
     if one {
         address = format!("{address}/{id}");
     }

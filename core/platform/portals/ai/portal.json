@@ -432,6 +432,7 @@
       "defaultSort": { "field": "name", "dir": "asc" },
       "fields": [
         { "key": "name", "label": "Name", "type": "text", "required": true, "defaultValue": "default", "list": true },
+        { "key": "autoCheck", "label": "Check pictures as they are uploaded, in every portal", "type": "boolean", "defaultValue": false, "list": true },
         { "key": "chipEnabled", "label": "Show the AI Monitoring chip on upload fields", "type": "boolean", "defaultValue": true, "list": true },
         { "key": "chipLabel", "label": "Chip label", "type": "text" },
         { "key": "dialogTitle", "label": "Dialog title", "type": "text" },

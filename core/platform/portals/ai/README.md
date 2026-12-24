@@ -127,8 +127,15 @@ the run, with what came from the contact as data; an email is a `limit-alerts` r
 The schedule `ai.upload-checks` looks every minute at the pictures of `checks` that wait (PNG, JPEG or WebP, 3 MB), with the
 prompt and the model of the monitoring settings, under the allowance of who uploaded them. Low risk goes through, the rest
 waits for a person. A check that may not run is skipped with the reason, one without a clear verdict fails; neither guesses
-a risk. Pictures of other portals are not sent here yet: a check needs its picture in this portal. So the notice (`web/src/UploadNotice.tsx`) stands where
-owners and admins add a picture here; other portals hear of a change with `ai.monitoring-settings.updated`.
+a risk. The notice (`web/src/UploadNotice.tsx`) stands where owners and admins add a picture here; other portals hear of a change with `ai.monitoring-settings.updated`.
+
+**Pictures of the other portals (`server/src/watch.rs`).** With `autoCheck` of the monitoring settings on (off until an owner
+or admin turns it on: every picture is an AI call), each new picture in any portal (`<portal>.files.created`) makes a check
+whose `source` is `<portal>.files:<id>`. The bytes are read once at that portal (`GET /api/internal/o/{org}/files/{id}`,
+`portal_engine::file_checks`) with the token made from `FILES_KEY`, and are not kept. A picture of a `private` field, or on
+a module where people see only their own records, is never handed out. While the check says flagged or blocked the portal
+holds the picture back from everybody but owners and admins; letting it through lifts that. A portal that does not answer
+is asked again for ten minutes, then the check fails.
 
 ## Where the calls come from (`server/src/intake.rs`)
 

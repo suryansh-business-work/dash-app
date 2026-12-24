@@ -91,6 +91,7 @@ export const pictureSchema = y.object({
 });
 /** The upload notice people see, and the prompt the image check uses. */
 export const monitoringSchema = y.object({
+  autoCheck: y.boolean().defined(),
   chipEnabled: y.boolean().defined(),
   chipLabel: rules.text(80),
   dialogTitle: rules.text(160),

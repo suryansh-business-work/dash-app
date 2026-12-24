@@ -145,6 +145,18 @@ describe('Upload checks', () => {
     expect(screen.queryByRole('button', { name: /AI/ })).not.toBeInTheDocument();
   });
 
+  it('leaves a picture of another portal there', async () => {
+    const away = { ...check({ fileName: 'card.png', image: null, url: 'https://crm.dashapp.cloud/api/o/acme/files/f7', folder: 'crm / leads' }, 'c7'), source: 'crm.files:f7' };
+    open({ [LIST]: pageOf([away]), [`POST ${API}/checks/c7/settle`]: { ...away, values: { ...away.values, action: 'allowed' }, version: 2 } });
+    const drawer = await openRow('card.png');
+    expect(drawer.getByRole('link', { name: 'Open the picture in its portal' })).toHaveAttribute('href', 'https://crm.dashapp.cloud/api/o/acme/files/f7');
+    expect(drawer.getByText(/Its portal holds the picture back/)).toBeInTheDocument();
+    expect(drawer.getByRole('button', { name: 'Check again' })).toBeEnabled();
+    await userEvent.click(drawer.getByRole('button', { name: 'Let it through' }));
+    await confirmWith('Let it through');
+    await waitFor(() => expect(screen.queryByText(/Its portal holds the picture back/)).not.toBeInTheDocument());
+  });
+
   it('has a picture of your own checked', async () => {
     vi.mocked(uploadFile).mockResolvedValue({ id: 'f9', name: 'new.png', mime: 'image/png', size: 3 });
     const api = open({ [`POST ${API}/m/checks`]: { status: 201, body: check() } });

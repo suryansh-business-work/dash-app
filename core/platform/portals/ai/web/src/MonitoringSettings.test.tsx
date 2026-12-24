@@ -8,7 +8,7 @@ import { MonitoringSettings } from './MonitoringSettings.tsx';
 
 const view: MonitoringView = {
   id: null, version: null,
-  values: { chipEnabled: true, chipLabel: 'AI checks uploads', dialogTitle: 'How uploaded images are checked', dialogIntro: 'Images are checked.', dialogPoints: 'Low risk goes through.\nThe rest waits.', dialogFootnote: '', dismissLabel: 'Got it', scanModel: null },
+  values: { autoCheck: false, chipEnabled: true, chipLabel: 'AI checks uploads', dialogTitle: 'How uploaded images are checked', dialogIntro: 'Images are checked.', dialogPoints: 'Low risk goes through.\nThe rest waits.', dialogFootnote: '', dismissLabel: 'Got it', scanModel: null },
   imagePromptText: '',
 };
 
@@ -48,10 +48,11 @@ describe('Monitoring settings', () => {
     const api = mockApi({ [`GET ${API}/monitoring/settings`]: view, [`PUT ${API}/monitoring/settings`]: { ...view, imagePromptText: 'Rate this image as low, medium or high risk.' } });
     renderPage(<MonitoringSettings title="Settings" />, { session: admin });
     await userEvent.type(await screen.findByLabelText('Image check prompt'), 'Rate this image as low, medium or high risk.');
+    await userEvent.click(screen.getByLabelText('Check pictures as they are uploaded, in every portal'));
     await userEvent.click(screen.getByRole('button', { name: 'Save' }));
     expect(await screen.findByText('Monitoring settings saved.')).toBeInTheDocument();
     expect(api.to(`PUT ${API}/monitoring/settings`)[0]?.body).toEqual({
-      chipEnabled: true, chipLabel: 'AI checks uploads', dialogTitle: 'How uploaded images are checked', dialogIntro: 'Images are checked.',
+      autoCheck: true, chipEnabled: true, chipLabel: 'AI checks uploads', dialogTitle: 'How uploaded images are checked', dialogIntro: 'Images are checked.',
       dialogPoints: 'Low risk goes through.\nThe rest waits.', dialogFootnote: '', dismissLabel: 'Got it', scanModel: null,
       imagePromptText: 'Rate this image as low, medium or high risk.',
     });
