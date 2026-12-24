@@ -621,6 +621,8 @@ this portal. Owners, admins and platform admins are never limited. The server de
 - Reading one module may show titles of records it links to in another.
 - The guard covers routes under `/api/o/:org/`. An extension's public or `root_routes` check their own callers.
 - A change is told as `<portal>.member-access.updated`, and takes effect with the next request.
+- A role from the Admin portal whose level here is View does the same as "only read" (`admin.role-readers.snapshot`; the
+  strongest of a member's roles counts). The page shows it, and only the role can lift it.
 
 ### HTTP contracts
 
@@ -1096,6 +1098,7 @@ automations) hears of it with the texts replaced by "(hidden)".
 | `<portal>.board-links.created`, `.deleted` | a portal where someone shared a dashboard, or ended a link | `{ id, title, board, expiresAt }`, never the address |
 | `platform.snapshot.requested` | a portal at start | `{ portal }`: the super-admin republishes every organization and member, Admin the organizations' currencies |
 | `admin.app-settings.snapshot` | Admin, as that answer | `{ id, title, values: { currency } }`; not counted or logged as activity |
+| `admin.role-readers.snapshot` | Admin, after a role or who holds it changed and to every portal that starts | `{ readers: { crm: [email] } }`: the members who only read in a portal by their roles ("Read-only members and pages") |
 | `admin.brand.snapshot` | Admin, after a save of Branding and to every portal that starts | `{ org, at, …texts and colours, tokens, pictures }`; the engine keeps it ("An organization's brand") |
 | `admin.pricing.snapshot` | Admin, after a change of plans or benefits and when Website starts | `{ org, at, plans, benefits }`, the public price list of one organization; without an organization on the event itself |
 | `localization.languages.snapshot`, `localization.texts-<portal>.snapshot`, `localization.people.snapshot` | Localization, after a change and when a portal starts | an organization's languages; a portal's approved texts in one language; who chose which language |

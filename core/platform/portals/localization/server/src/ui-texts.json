@@ -1,6 +1,7 @@
 {
   "screen": [
     "+{{count}} more",
+    "A role from Admin lets them only read, whatever is chosen here.",
     "A row from 1 to {{total}}.",
     "A view with that name exists.",
     "AI: {{summary}}",
@@ -705,6 +706,7 @@
     "{{name}} logo",
     "{{option}} (hidden)",
     "{{pages}}, only to read",
+    "{{pages}}, only to read because of a role from Admin",
     "{{page}} of {{pages}}",
     "{{portal}} is closed for maintenance",
     "{{portal}} is not open yet",

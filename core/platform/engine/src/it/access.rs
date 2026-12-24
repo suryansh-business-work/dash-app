@@ -232,3 +232,49 @@ async fn a_tour_is_offered_once_in_every_portal() {
     assert_eq!(seen(&w.asha).await, json!(["start"]));
     w.h.drop().await;
 }
+
+#[tokio::test]
+async fn a_role_from_admin_lets_a_member_only_read() {
+    let w = world().await;
+    let told = |at: &str, readers: Value| {
+        let data = json!({ "title": "Roles", "values": { "readers": readers } });
+        let mut ev = Envelope::new("admin.role-readers.snapshot", "admin", "acme", "", 0, data);
+        at.clone_into(&mut ev.occurred_at);
+        ev
+    };
+    let both = json!({ "hr": ["Ravi@acme.com", "asha@acme.com"], "crm": ["x@acme.com"] });
+    w.h.send(told("2026-12-02T10:00:00.000Z", both)).await;
+    assert_eq!(w.ravi(Method::POST, "m/teams").await, NO);
+    assert_eq!(w.ravi(Method::GET, "m/teams").await, OK);
+    let team = json!({ "values": { "name": "Owners" } });
+    let made = w.call(&w.asha, Method::POST, "m/teams", team).await;
+    assert_eq!(made.0, StatusCode::CREATED, "an owner is never limited");
+    let (_, list) = w.call(&w.asha, Method::GET, "access", json!({})).await;
+    let people = list["people"].as_array().unwrap().iter();
+    let by_role: Vec<_> = people.map(|p| (&p["role"], &p["byRole"])).collect();
+    assert!(by_role.contains(&(&json!("owner"), &json!(false))));
+    assert!(by_role.contains(&(&json!("member"), &json!(true))));
+
+    // The pages somebody gave stay when the role goes, and an older word changes nothing.
+    assert_eq!(
+        w.limit("ravi@acme.com", json!({ "pages": ["teams"] }))
+            .await,
+        OK
+    );
+    assert_eq!(w.ravi(Method::POST, "m/teams").await, NO);
+    w.h.send(told("2026-12-03T10:00:00.000Z", json!({}))).await;
+    w.h.send(told(
+        "2026-12-01T10:00:00.000Z",
+        json!({ "hr": ["ravi@acme.com"] }),
+    ))
+    .await;
+    let (s, me) = w
+        .call(
+            &w.ravi,
+            Method::POST,
+            "m/teams",
+            json!({ "values": { "name": "Ours" } }),
+        )
+        .await;
+    assert_eq!(s, StatusCode::CREATED, "{me}");
+}

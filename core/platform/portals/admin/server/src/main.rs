@@ -38,6 +38,7 @@ mod places;
 mod plan_letters;
 mod plans;
 mod rbac;
+mod role_readers;
 mod roles;
 mod routes;
 mod settings;
@@ -132,6 +133,7 @@ impl Extension for Admin {
     fn bindings(&self) -> Vec<String> {
         let mut all = vec![setup::SNAPSHOT_REQUEST.to_owned()];
         all.extend(plans::bindings());
+        all.extend(role_readers::bindings());
         all.extend(intake::bindings());
         all.extend(live::bindings());
         all.extend(health::bindings());
@@ -172,6 +174,9 @@ impl Extension for Admin {
             if ev.kind == setup::SNAPSHOT_REQUEST {
                 setup::send_settings(records).await?;
                 brand::tell_all(records).await.map_err(|e| e.message)?;
+                role_readers::tell_all(records)
+                    .await
+                    .map_err(|e| e.message)?;
                 if ev.source == plans::READER {
                     plans::tell_all(records).await.map_err(|e| e.message)?;
                 }
@@ -189,6 +194,10 @@ impl Extension for Admin {
                 return plans::tell(records, &ev.org_id)
                     .await
                     .map_err(|e| e.message);
+            } else if role_readers::heard(ev) {
+                role_readers::tell(records, &ev.org_id)
+                    .await
+                    .map_err(|e| e.message)?;
             }
             people::on_event(records, ev).await
         })

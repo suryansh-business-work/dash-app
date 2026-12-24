@@ -17,7 +17,7 @@ import { DetailDrawer } from '../layout/SideDrawer.tsx';
 import type { MemberLimits, OrgRole } from '../types.ts';
 import { y } from '../yup.ts';
 
-type Colleague = { email: string; name: string; role: OrgRole; limits: MemberLimits | null };
+type Colleague = { email: string; name: string; role: OrgRole; limits: MemberLimits | null; byRole?: boolean };
 type Page = { id: string; label: string; group: string | null };
 type Access = { people: Colleague[]; pages: Page[] };
 
@@ -27,15 +27,17 @@ const LIMITS = y.object({
   pages: y.array().of(y.string().required()).required().when('which', ([which], pages) => (which === 'some' ? pages.min(1, msg('Choose one or more pages.')) : pages)),
 });
 
-function what({ role, limits }: Colleague): string {
+function what({ role, limits, byRole }: Colleague): string {
   if (role !== 'member') return role === 'owner' ? t('Owner: everything') : t('Admin: everything');
-  if (!limits) return t('Every page, and may change what members may change');
-  const pages = limits.pages ? tn(limits.pages.length, 'Only {{count}} page', 'Only {{count}} pages') : t('Every page');
-  return limits.readOnly ? t('{{pages}}, only to read', { pages }) : pages;
+  if (!limits && !byRole) return t('Every page, and may change what members may change');
+  const pages = limits?.pages ? tn(limits.pages.length, 'Only {{count}} page', 'Only {{count}} pages') : t('Every page');
+  if (byRole) return t('{{pages}}, only to read because of a role from Admin', { pages });
+  return limits!.readOnly ? t('{{pages}}, only to read', { pages }) : pages;
 }
 
 function LimitsDialog({ person, pages, onClose, onSaved }: Readonly<{ person: Colleague; pages: Page[]; onClose: () => void; onSaved: () => void }>) {
   const { org } = usePortal();
+  const hint = person.byRole ? t('A role from Admin lets them only read, whatever is chosen here.') : t('They see the pages, and change nothing.');
   const form = useSchemaForm(LIMITS, {
     defaultValues: { readOnly: person.limits?.readOnly ?? false, which: person.limits?.pages ? 'some' : 'all', pages: person.limits?.pages ?? [] },
     onSubmit: async ({ readOnly, which, pages: chosen }) => {
@@ -47,7 +49,7 @@ function LimitsDialog({ person, pages, onClose, onSaved }: Readonly<{ person: Co
   });
   return (
     <FormDialog title={t('What {{person}} may do', { person: person.name })} form={form} onClose={onClose}>
-      <FormSwitch name="readOnly" label={t('Only read')} hint={t('They see the pages, and change nothing.')} />
+      <FormSwitch name="readOnly" label={t('Only read')} hint={hint} />
       <FormRadio name="which" label={t('Pages')} options={[{ value: 'all', label: t('Every page') }, { value: 'some', label: t('Only these') }]} />
       {form.watch('which') === 'some' && <FormCheckboxes name="pages" label={t('Pages they may open')} options={pages.map((page) => ({ value: page.id, label: page.group ? `${page.group}: ${page.label}` : page.label }))} />}
     </FormDialog>

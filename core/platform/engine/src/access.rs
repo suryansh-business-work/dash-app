@@ -2,6 +2,9 @@
 //! open every page and change what the portal lets members change. An owner or admin of the organization can let
 //! someone only read, or only open some pages. Owners, admins and platform admins are never limited.
 //!
+//! A role from the Admin portal can do the same: whoever the roles let only see this portal only reads here. Admin tells
+//! it ([`BY_ROLE`]), and every portal keeps who it is about.
+//!
 //! The server decides, whatever the page shows: [`guard`] stands before every `/api/o/:org/…` route and
 //! [`Limits::opens`] before the tools of AI apps. A page of the portal's own can be given out only when `portal.json`
 //! names the routes it needs (`"paths"`): someone limited to some pages gets nothing that no page of theirs names.
@@ -30,6 +33,11 @@ use serde_json::{Value, json};
 use std::collections::HashMap;
 
 pub const ACCESS: &str = "_access";
+/// Who only reads here because of a role, one document per organization.
+const ROLE_READERS: &str = "_role_readers";
+/// What Admin sends when a role or who holds it changed, and to every portal that starts: `readers`, the emails per
+/// portal of the members whose roles let them only see it.
+pub const BY_ROLE: &str = "admin.role-readers.snapshot";
 /// Routes about the person alone: open to everyone, for writing too.
 const OWN: [&str; 4] = ["views", "layouts", "language", "screen-errors"];
 /// Routes every page needs. Each shows only what its viewer may see.
@@ -129,13 +137,19 @@ pub async fn of(
     }
     let id = key(org, &user.email);
     let rows = records.db.collection::<Document>(ACCESS);
-    let Some(row) = rows.find_one(doc! { "_id": &id }).await? else {
+    let readers = records.db.collection::<Document>(ROLE_READERS);
+    let mine = doc! { "_id": org, "emails": user.email.to_lowercase() };
+    let row = rows.find_one(doc! { "_id": &id });
+    let (row, by_role) = tokio::try_join!(row, readers.count_documents(mine))?;
+    let mut limits = row.as_ref().map(read).unwrap_or_default();
+    limits.read_only |= by_role > 0;
+    if limits == Limits::default() {
         return Ok(None);
-    };
+    }
     // Somebody who became an admin since is an admin.
     let members = records.db.collection::<Document>(MEMBERS);
     let member = members.find_one(doc! { "_id": id, "role": "member" });
-    Ok(member.await?.is_some().then(|| read(&row)))
+    Ok(member.await?.is_some().then_some(limits))
 }
 
 /// The modules `user` may see in `org`, when they may open only some pages.
@@ -151,6 +165,31 @@ pub(crate) async fn modules(
     let all = def.modules.iter().map(|m| m.id.clone());
     let open = all.filter(|m| limits.opens(def, m)).collect();
     Ok(limits.pages.is_some().then_some(open))
+}
+
+/// Keeps who only reads here by a role. What was told before never undoes what was told after it.
+pub async fn on_event(records: &Records, ev: &Envelope) -> Result<(), String> {
+    // `events::check_sender` made sure that only Admin sends it.
+    if ev.kind != BY_ROLE || ev.org_id.is_empty() {
+        return Ok(());
+    }
+    let told = ev.data["values"]["readers"][&records.def.id].as_array();
+    let emails = told.into_iter().flatten().filter_map(Value::as_str);
+    let emails: Vec<String> = emails.map(str::to_lowercase).collect();
+    let at = &ev.occurred_at;
+    let kept = records
+        .db
+        .collection::<Document>(ROLE_READERS)
+        .update_one(
+            doc! { "_id": &ev.org_id, "at": { "$lte": at } },
+            doc! { "$set": { "at": at, "emails": emails } },
+        )
+        .upsert(true)
+        .await;
+    match kept {
+        Err(e) if !crate::tenancy::is_duplicate(&e) => Err(e.to_string()),
+        _ => Ok(()),
+    }
 }
 
 fn read(row: &Document) -> Limits {
@@ -196,10 +235,13 @@ pub(crate) async fn guard(
 }
 
 #[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
 struct Colleague {
     #[serde(flatten)]
     staff: Staff,
     limits: Option<Limits>,
+    /// A role from Admin lets them only read here, whatever `limits` says.
+    by_role: bool,
 }
 
 /// The colleagues who may open this portal, each with their limits, and the pages there are.
@@ -216,15 +258,25 @@ async fn people(records: &Records, org: &str, q: Option<&str>) -> ApiResult<Valu
         .iter()
         .filter_map(|r| Some((r.get_str("email").ok()?, read(r))))
         .collect();
+    let readers = records.db.collection::<Document>(ROLE_READERS);
+    let readers = readers.find_one(doc! { "_id": org }).await?;
+    let readers = readers.as_ref().and_then(|r| r.get_array("emails").ok());
+    let by_role =
+        |email: &str| readers.is_some_and(|r| r.iter().any(|e| e.as_str() == Some(email)));
     let all: Vec<Colleague> = staff
         .into_iter()
         .map(|staff| Colleague {
             limits: limits.get(staff.email.as_str()).cloned(),
+            by_role: by_role(&staff.email),
             staff,
         })
         .map(|c| match c.staff.role.as_str() {
             "member" => c,
-            _ => Colleague { limits: None, ..c },
+            _ => Colleague {
+                limits: None,
+                by_role: false,
+                ..c
+            },
         })
         .collect();
     let pages: Vec<Value> = offered(&records.def)

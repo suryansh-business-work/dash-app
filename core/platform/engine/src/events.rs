@@ -114,6 +114,7 @@ pub fn bindings(records: &Records) -> Vec<String> {
     keys.push(crate::limits::RULES.to_owned());
     keys.extend(crate::modes::bindings(records));
     keys.push(crate::brand::EVENT.to_owned());
+    keys.push(crate::access::BY_ROLE.to_owned());
     // What an organization made its own (`setup`): its currency, and the lists this portal shares with others.
     keys.push("admin.app-settings.*".to_owned());
     if !records.def.option_lists.is_empty() {
@@ -535,6 +536,7 @@ pub async fn handle(records: &Records, ev: &Envelope) -> Result<(), String> {
     crate::limits::on_event(records, ev).await?;
     crate::modes::on_event(records, ev).await?;
     crate::brand::on_event(records, ev).await?;
+    crate::access::on_event(records, ev).await?;
     if records.ext.as_ref().is_some_and(|e| e.customers()) {
         crate::customer::heard(records, ev).await?;
     }
