@@ -49,10 +49,12 @@ impl Shop<'_> {
     fn url(&self, path: &str) -> String {
         format!("/api/public/shop/{}/{path}", self.org)
     }
-    /// A photo of the shop by its id, or nothing.
+    /// The address of a photo of the shop by its id, or nothing.
+    fn photo_url(&self, id: &Value) -> Option<String> {
+        Some(self.url(&format!("images/{}", id.as_str()?)))
+    }
     fn photo(&self, id: &Value, alt: &str) -> Option<Node> {
-        let url = self.url(&format!("images/{}", id.as_str()?));
-        Some(image(url, alt).set("ratio", 1.0))
+        Some(image(self.photo_url(id)?, alt).set("ratio", 1.0))
     }
     /// An amount of an answer as people read it.
     fn cash(&self, amount: &Value) -> String {

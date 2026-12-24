@@ -240,6 +240,7 @@ fn item(shop: &Shop<'_>, p: &Value) -> ListItem {
     ListItem {
         id: word(p, "id").to_owned(),
         title: word(p, "name").to_owned(),
+        image: shop.photo_url(&p["image"]),
         subtitle: (p["compareAtPrice"].as_f64().unwrap_or(0.0) > 0.0)
             .then(|| format!("Before {}", shop.cash(&p["compareAtPrice"]))),
         badge: (p["soldOut"] == true).then(|| Badge::new("Sold out", tone::NEUTRAL)),

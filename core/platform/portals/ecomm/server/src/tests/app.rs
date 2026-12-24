@@ -140,6 +140,8 @@ async fn the_app_shows_the_shop_and_takes_an_order() {
         .unwrap();
     let product = w.screen(&rhea, open).await;
     let photo = |n: usize| format!("/api/public/shop/{ORG}/images/p{n}");
+    let (_, found) = w.app(&rhea, "me/products?q=mug&pageSize=25", None).await;
+    assert_eq!(found["items"][0]["image"], json!(photo(1)));
     let (home, shown) = (
         w.screen(&rhea, "home").await.to_string(),
         product.to_string(),
