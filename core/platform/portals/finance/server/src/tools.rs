@@ -13,6 +13,7 @@ use crate::payees::{self, AccountCheck, Cycle};
 use crate::payments::{self, LogQuery, PlanQuery, RefundRequest, RefundStep};
 use crate::reconcile::{self, Explain};
 use crate::releases::{self, ApproveAll, NewRelease};
+use crate::rental_desk::{self, Thing};
 use crate::rentals::{self, Again, Close, NewRental, PaidWith};
 use crate::report::{self, MailReport};
 use crate::routes::{self, Decision, Paid, Release, Scenario, Settle, one, view};
@@ -361,6 +362,12 @@ fn desk_reads() -> Vec<McpTool> {
             |c: ToolCall, q: RecordQuery| async move {
                 told::offered(&c.state.records, &c.org, &q).await
             },
+        ),
+        look!(
+            "rental_desk",
+            "The rental desk: each thing for rent with how many there are, are out, booked ahead and free, what is out on the day, and what is late.",
+            rental_desk::desk,
+            day
         ),
         look!(
             "rental_detail",
@@ -731,7 +738,8 @@ fn money_tools(sealer: &Sealer) -> Vec<McpTool> {
         decision!("update_salaries", SalaryStep, salaries::step, "Says what happened to salaries of a released payroll run (`id` is the run's, `ids` the salaries')."),
         decision!("mark_payroll_paid", RunPaid, salaries::run_paid, "Marks a whole released run paid, when HR sent no single salaries."),
         decision!("return_payroll", Release, routes::do_payroll_return, "Sends a payroll run back to HR with what to fix (note)."),
-        change!("book_rental", NewRental, rentals::add, "Writes down an item rented out: who has it, the days, the rent and the deposit."),
+        change!("book_rental", NewRental, rentals::add, "Writes down an item rented out: who has it, the days, the rent and the deposit. A thing of the rental desk is refused when not enough pieces are free."),
+        change!("save_rental_item", Thing, rental_desk::save_thing, "Adds a thing for rent to the rental desk, or changes it: its name, how many there are, the rent a day and the deposit. Give every field: one left out goes back to empty."),
         decision!("close_rental", Close, rentals::close, "Closes a rental (outcome: returned, damaged or released), works out the deposit, starts giving it back and tells the renter and the owner."),
         decision!("refund_rental_again", Again, rentals::refund_again, "Asks again for the deposit back of a closed rental whose refund was dropped."),
         decision!("set_rental_payment", PaidWith, rentals::set_payment, "Says which payment a rental was paid with, so its deposit can go back the same way."),

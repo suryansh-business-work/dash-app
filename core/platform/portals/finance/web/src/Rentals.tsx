@@ -54,7 +54,7 @@ export function Rentals({ title }: Readonly<{ title: string }>) {
         action={(r) => <Button size="small" onClick={() => setOpen(r.id)}>Open</Button>} />
       <ModuleDataTable module={module} tableId="finance.rentals" refetchRef={refetch} rowLabel={(r) => str(r.values.item)} onRowClick={(r) => setOpen(r.id)} emptyText="No rental yet." />
       <SettingsForm title="Rental settings" fields={SETTINGS} schema={rentalSettingsSchema} />
-      {booking && <BookDialog module={module} onClose={() => setBooking(false)} onDone={(r) => { setBooking(false); changed(); setOpen(r.id); }} />}
+      {booking && <BookDialog onClose={() => setBooking(false)} onDone={(r) => { setBooking(false); notifySuccess('The rental is booked.'); changed(); setOpen(r.id); }} />}
       {open && <RentalDrawer key={open} id={open} onClose={() => setOpen(null)} onChange={changed} />}
     </Stack>
   );
@@ -63,21 +63,32 @@ export function Rentals({ title }: Readonly<{ title: string }>) {
 type Done = Readonly<{ onClose: () => void; onDone: () => void }>;
 const ASKED = ['item', 'renter', 'renterEmail', 'owner', 'ownerEmail', 'startDate', 'endDate', 'pickUpAt', 'rentAmount', 'depositAmount', 'payment', 'notes'];
 
-/** What a new rental needs; the rest is worked out when it closes. */
-function BookDialog({ module, onClose, onDone }: Readonly<{ module: Module; onClose: () => void; onDone: (r: PortalRecord) => void }>) {
-  const { org } = usePortal();
+/** What the renter is asked for a thing of the rental desk; its name and owner are known, and its price when none is typed. */
+const OF_THING = ['quantity', 'renter', 'renterEmail', 'startDate', 'endDate', 'pickUpAt', 'rentAmount', 'depositAmount', 'payment', 'notes'];
+
+function asked(module: Module, thing?: PortalRecord): Module['fields'] {
+  const keys = thing ? OF_THING : ASKED;
   // A rental without its first day cannot be held to the cutoff.
-  const fields = module.fields.filter((f) => ASKED.includes(f.key)).map((f) => (f.key === 'startDate' ? { ...f, required: true } : f));
+  return module.fields.filter((f) => keys.includes(f.key)).map((f) => {
+    if (f.key === 'startDate') return { ...f, required: true };
+    return thing && f.key.endsWith('Amount') ? { ...f, required: false, help: 'Leave empty for its own price.' } : f;
+  });
+}
+
+/** What a new rental needs; the rest is worked out when it closes. With a `thing`, a rental of that one. */
+export function BookDialog({ thing, onClose, onDone }: Readonly<{ thing?: PortalRecord; onClose: () => void; onDone: (r: PortalRecord) => void }>) {
+  const { org, definition } = usePortal();
+  const module = definition.modules.find((m) => m.id === 'rentals')!;
+  const fields = asked(module, thing);
   const form = useSchemaForm(recordSchema(fields), {
-    defaultValues: Object.fromEntries(fields.map((f) => [f.key, ''])),
+    defaultValues: Object.fromEntries(fields.map((f) => [f.key, f.key === 'quantity' ? 1 : ''])),
     onSubmit: async (values) => {
-      const made = await bookRental(org.slug, values);
-      notifySuccess('The rental is booked.');
+      const made = await bookRental(org.slug, thing ? { ...values, thing: thing.id } : values);
       onDone(made);
     },
   });
   return (
-    <FormDialog form={form} title="New rental" submitLabel="Book" maxWidth="md" onClose={onClose}>
+    <FormDialog form={form} title={thing ? `Rent out ${str(thing.values.name)}` : 'New rental'} submitLabel="Book" maxWidth="md" onClose={onClose}>
       <Box sx={{ display: 'grid', gap: 2, gridTemplateColumns: { xs: '1fr', sm: '1fr 1fr' } }}>
         {fields.map((f) => <Box key={f.key} sx={{ minWidth: 0, gridColumn: f.key === 'notes' ? '1 / -1' : undefined }}><FormRecordInput field={f} module={module.id} /></Box>)}
       </Box>

@@ -309,6 +309,16 @@ export const rentalPhotosSchema = y.object({
   files: y.array().of(y.mixed<FileValue>().required()).default([]).min(1, 'Choose at least one photo.'),
   note: rules.text(500),
 });
+export const rentalThingSchema = y.object({
+  name: words('Enter a name.', 200),
+  stock: rules.whole(0, 100_000),
+  rentPerDay: amount(0, 'Enter an amount of 0 or more.'),
+  deposit: amount(0, 'Enter an amount of 0 or more.'),
+  owner: rules.text(200),
+  ownerEmail: rules.email(),
+  notes: rules.text(2000),
+  paused: y.boolean().required(),
+});
 export const rentalPaymentSchema = y.object({ payment: rules.text(64) });
 
 export const rentalSettingsSchema = y.object({

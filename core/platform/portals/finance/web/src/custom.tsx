@@ -25,6 +25,7 @@ import { Payroll } from './Payroll.tsx';
 import { ProfitCalculator } from './ProfitCalculator.tsx';
 import { Reconcile } from './Reconcile.tsx';
 import { Refunds } from './Refunds.tsx';
+import { RentalDesk } from './RentalDesk.tsx';
 import { Rentals } from './Rentals.tsx';
 import { RoundOffs } from './RoundOffs.tsx';
 import { Salaries } from './Salaries.tsx';
@@ -57,6 +58,7 @@ export const PAGES: CustomSections = {
   'send-money': SendMoney,
   payroll: Payroll,
   salaries: Salaries,
+  'rental-desk': RentalDesk,
   rentals: Rentals,
   ledger: Ledger,
   expenses: Expenses,

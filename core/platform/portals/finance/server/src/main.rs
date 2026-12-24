@@ -31,6 +31,7 @@ mod pdf;
 mod proof;
 mod reconcile;
 mod releases;
+mod rental_desk;
 mod rentals;
 mod report;
 mod routes;
@@ -50,6 +51,8 @@ mod tests_desk;
 mod tests_gateway;
 #[cfg(test)]
 mod tests_money;
+#[cfg(test)]
+mod tests_rental_desk;
 #[cfg(test)]
 mod tests_rentals;
 #[cfg(test)]

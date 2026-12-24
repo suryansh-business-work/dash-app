@@ -10,6 +10,7 @@ use crate::payees::{self, AccountCheck, Cycle};
 use crate::payments::{self, PlanQuery};
 use crate::reconcile::{self, Explain};
 use crate::releases::{self, ApproveAll, NewRelease, Proof};
+use crate::rental_desk::{self, Thing};
 use crate::rentals::{self, Again, Close, PaidWith, Photos};
 use crate::report::{self, MailReport};
 use crate::routes::{Scenario, manager, member, writer};
@@ -313,6 +314,14 @@ fn figures() -> Router<AppState> {
 /// Rented items, from the booking to the deposit that goes back.
 fn rented() -> Router<AppState> {
     Router::new()
+        .route(
+            "/o/{org}/finance/rental-desk",
+            asks_today!(rental_desk::desk),
+        )
+        .route(
+            "/o/{org}/finance/rental-items",
+            does!(put, manager, Thing, rental_desk::save_thing),
+        )
         .route("/o/{org}/finance/rentals/{id}", asks_of!(rentals::detail))
         .route(
             "/o/{org}/finance/rentals/{id}/close",

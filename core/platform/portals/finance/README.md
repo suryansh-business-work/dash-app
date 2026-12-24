@@ -28,6 +28,7 @@
 | Send money | Pay a verified account, or one typed in twice and acknowledged. A form sent twice makes one transfer (`requestId`). A failed one can be sent again. | `SendMoney.tsx`, `FailedList.tsx` |
 | Payroll | Runs HR approved: release them for a date (today to 60 days ahead), or send them back with a note. A run opens with every salary: mark many at once as sent, paid, failed or held, or pay a held one. The run is paid (`completed`) when only held ones are left. | `Payroll.tsx`, `PayrollRun.tsx`, `GET /finance/payroll/{id}`, `POST /finance/payroll/{id}/{release,return,salaries,paid}`, `salaries.rs` |
 | Salary payments | Every salary of every run: who was paid, who waits, whose payment failed and why | `Salaries.tsx`, `SalaryDrawer.tsx` |
+| Rental desk | The things for rent with how many there are, are out, are booked ahead and are free; what is out today, what is late, and marking it back. Renting a thing out fills in its name, owner, rent and deposit, and is refused when not enough pieces are free. | `RentalDesk.tsx`, `GET /finance/rental-desk`, `PUT /finance/rental-items`, `rental_desk.rs` |
 | Rented items | Book an item within the rules (rentals on or off, how long before the start booking closes), then close it: returned, damaged or released. The deposit, the owner's share and the commission are worked out, and what goes back becomes one refund that moves with its steps, through the gateway when the payment is known. Each rental opens with its money, photos, terms, refund and history. A rental nobody closed is released by itself some days after its last day. | `Rentals.tsx`, `RentalDrawer.tsx`, `GET /finance/rentals/{id}`, `POST /finance/rentals/{id}/{close,refund,payment,photos,terms}`, `rentals.rs` |
 | Ledger | Company spend with its bill, who paid it, repayment (the status is worked out from the amounts) and refunds received. Search, filters (also "only without a bill"), paging and totals of what is chosen are on the server. The form offers the project, vendor and people names already used, and links an expense to a CRM customer, a CRM deal or a client project. | `Ledger.tsx`, `Related.tsx`, `LedgerDialogs.tsx`, `LedgerFilters.tsx`, `GET /finance/ledger`, `GET /finance/ledger/names`, `GET /finance/ledger/records`, `DELETE /finance/ledger/{id}?version=`, `ledger.rs` |
 | Employee expenses | Claims from the Employee portal: what waits, what is to pay and what was paid this month; each opens in full; review, then mark paid | `Expenses.tsx`, `GET /finance/expenses/summary` |
@@ -43,7 +44,7 @@
 | Change history | Who changed which money record or setting, when, and the old and new values | `History.tsx`, `GET /finance/history`, `history.rs` |
 
 **Who writes what.** Expenses, ledger, refunds, failed payments, payment releases (payouts), withdrawals, transfers, payroll,
-salaries, rentals, settings, profit scenarios and alert messages are `"writes": "extension"`: the generic records API and MCP
+salaries, rentals, things for rent, settings, profit scenarios and alert messages are `"writes": "extension"`: the generic records API and MCP
 refuse to create, change, delete or restore them (403), so a status, an amount approved or a bank reference can only
 come from the routes above. New failed payments, payment releases, withdrawals and rentals go through
 `POST /api/o/:org/finance/new/:module` (`{ values }`, any member): the record starts undecided (`open`, `pending`,
@@ -139,9 +140,9 @@ and rentals (`tools.rs`). For payroll and spend there are also `payroll_run_deta
 `payments_due`, `expense_claim_totals`, `ledger_expenses`, `expense_dashboard`, `add_expense`, `delete_expense` and
 `save_profit_scenario`. `ledger_records` lists the records an expense can be linked to, and `read_payment_proof` has AI read a customer's proof. The money desk adds, to read: `order_refunds`,
 `cancellations`, `cancellation_plan`, `refund_detail`, `reconcile_payments`, `failed_payment_evidence`, `release_request`, `payees`,
-`bank_account_checks`, `rental_detail`, `gateway_settings`, `ready_for_gateway`, `settlements`, `month_comparison`, `finance_metrics` and `finance_access`; and to change: `refund_order`, `settle_payment`,
+`bank_account_checks`, `rental_desk`, `rental_detail`, `gateway_settings`, `ready_for_gateway`, `settlements`, `month_comparison`, `finance_metrics` and `finance_access`; and to change: `refund_order`, `settle_payment`,
 `verify_failed_payment`, `explain_difference`, `request_releases`, `approve_releases`, `set_payout_cycle`, `check_bank_account`, `set_gateway_settings`, `send_to_gateway`, `check_account_with_bank`, `ask_gateway`,
-`save_finance_metric`, `email_profit_report`, `test_alert`, `retry_payment_steps`, `book_rental`, `close_rental`, `refund_rental_again`, `set_rental_payment` and `set_finance_access`. They run the same code as the routes; those that move or end money ask for a confirmation.
+`save_finance_metric`, `email_profit_report`, `test_alert`, `retry_payment_steps`, `book_rental`, `save_rental_item`, `close_rental`, `refund_rental_again`, `set_rental_payment` and `set_finance_access`. They run the same code as the routes; those that move or end money ask for a confirmation.
 
 ## Payment gateway
 
@@ -254,6 +255,13 @@ Booking, cut-off, commission, what goes back on a cancellation and the days unti
 hourly job `finance.invoices` also closes rentals that are over by that many days (`rentalAutoReleaseDays`, 1 to 60), 200 per organization
 and round, and the deposit goes to Refunds. It leaves by itself only where refunds through the gateway are on `auto`. A
 rental gives its money back once, also when two people close it at the same moment; a refund that was dropped can be asked for again.
+
+The rental desk counts pieces (`rental_desk.rs`). A rental of a thing takes its pieces from its first day until it is closed: a late
+one, and one without a last day, counts as out on every day to come. The last day still counts, so a piece goes out again the day
+after. Counting and saving happen under one lock per thing, for the page, the API and the MCP tools alike, so two people who
+rent at once never get more than there is, and the stock cannot be set below what is out or booked. When a late one keeps a piece
+that is promised to the next renter, the desk says how many are too few. A rental that closed by itself counts as back.
+A rental of something that is not on the desk (free text on Rented items) works as before and takes no stock.
 
 ## Alerts
 

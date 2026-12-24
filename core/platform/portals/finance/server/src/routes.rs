@@ -397,7 +397,9 @@ async fn intake(
         "withdrawals" => with_account(values)?,
         "rentals" => {
             let who = (user.email.as_str(), manager);
-            crate::rentals::book(&state.records, &org, who, values).await?
+            let values = crate::rentals::book(&state.records, &org, who, values).await?;
+            let saved = crate::rental_desk::take(&state.records, &org, &user.email, values).await?;
+            return Ok((StatusCode::CREATED, Json(view(&saved))));
         }
         "payouts" => {
             if let Some((key, why)) =
