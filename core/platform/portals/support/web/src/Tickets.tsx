@@ -19,7 +19,7 @@ import ToggleButtonGroup from '@mui/material/ToggleButtonGroup';
 import Typography from '@mui/material/Typography';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
-  askApproval, changeTickets, linkPayment, num, openTicket, rateTicket, ratingLink, reopenTicket, replyToTicket, setTicketStatus, str, takeBackApproval, ticketPath, triageTicket, type TicketChange, type TicketDetail,
+  askApproval, changeTickets, draftReply, linkPayment, num, openTicket, rateTicket, ratingLink, reopenTicket, replyToTicket, setTicketStatus, str, takeBackApproval, ticketPath, triageTicket, type Draft, type TicketChange, type TicketDetail,
 } from './api.ts';
 import { CannedPicker } from './CannedReplies.tsx';
 import { Attach, ByDay, CHANNELS, Chip, Empty, filesOf, FormRich, labelOf, Loading, Message, PRIORITIES, Problem, SelectField, SLA_TEXT, TICKET_STATUSES, useParam, wasRead, withWords } from './common.tsx';
@@ -179,12 +179,14 @@ export function TicketPage({ id, onBack }: Readonly<{ id: string; onBack: () => 
   const [mode, setMode] = useState<'agent' | 'note'>('agent');
   const [problem, setProblem] = useState<string | null>(null);
   const [acting, setActing] = useState(false);
+  const [drafted, setDrafted] = useState<Draft['sources'] | null>(null);
   const [dialog, setDialog] = useState<'reopen' | 'feedback' | 'approval' | null>(null);
   const form = useSchemaForm(richReplySchema, {
     defaultValues: { body: '', attachments: [] as FileValue[] },
     onSubmit: async ({ body, attachments }) => {
       setFresh(await replyToTicket(org.slug, id, { bodyHtml: body, attachments, role: mode }));
       form.reset();
+      setDrafted(null);
     },
   });
   const busy = acting || form.busy;
@@ -197,17 +199,18 @@ export function TicketPage({ id, onBack }: Readonly<{ id: string; onBack: () => 
   const v = t.values;
   const status = str(v.status);
 
-  const act = async (run: () => Promise<TicketDetail>) => {
+  const work = async (run: () => Promise<void>) => {
     setProblem(null);
     setActing(true);
     try {
-      setFresh(await run());
+      await run();
     } catch (error) {
       setProblem(errorMessage(error));
     } finally {
       setActing(false);
     }
   };
+  const act = (run: () => Promise<TicketDetail>) => work(async () => setFresh(await run()));
 
   const copyLink = async () => {
     try {
@@ -221,6 +224,11 @@ export function TicketPage({ id, onBack }: Readonly<{ id: string; onBack: () => 
 
   /** Puts words after what stands in the reply box, for the agent to change and send. */
   const add = (words: string) => form.setValue('body', withWords(form.getValues('body'), words), { shouldDirty: true });
+  const suggest = () => work(async () => {
+    const { reply, sources } = await draftReply(org.slug, id);
+    add(reply);
+    setDrafted(sources);
+  });
 
   const who = (r: PortalRecord) => str(r.values.author) || 'Someone';
   const kindOf = (r: PortalRecord) => {
@@ -268,7 +276,11 @@ export function TicketPage({ id, onBack }: Readonly<{ id: string; onBack: () => 
             <Stack direction="row" spacing={1} sx={{ flexWrap: 'wrap', alignItems: 'center' }}>
               <FormSubmit busyLabel={mode === 'agent' ? 'Send reply' : 'Add note'} disabled={busy}>{mode === 'agent' ? 'Send reply' : 'Add note'}</FormSubmit>
               <CannedPicker disabled={busy} onPick={add} />
+              {mode === 'agent' && <Button size="small" color="inherit" disabled={busy} onClick={() => void suggest()}>Suggest a reply</Button>}
             </Stack>
+            <Typography variant="caption" color="text.secondary" role="status">
+              {drafted && `AI wrote this draft. Read it before you send it. ${drafted.length ? `It used: ${drafted.map((s) => s.title).join(', ')}.` : 'It found no help article that fits.'}`}
+            </Typography>
           </Form>
         </Card>
         <Stack spacing={2}>

@@ -57,6 +57,7 @@ mod sos;
 mod subtitles;
 #[cfg(test)]
 mod subtitles_tests;
+mod suggest;
 mod sums;
 mod table;
 #[cfg(test)]
@@ -356,6 +357,7 @@ impl Extension for Support {
             .merge(approvals::router())
             .merge(playbook::router())
             .merge(canned::router())
+            .merge(suggest::router())
             .merge(rating::router())
             .merge(customers::router())
             .merge(dashboard::router())
@@ -400,6 +402,7 @@ impl Extension for Support {
         let mut all = ask::prompts();
         all.extend(subtitles::prompts());
         all.extend(playbook::prompts());
+        all.extend(suggest::prompts());
         all
     }
 

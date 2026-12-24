@@ -116,6 +116,9 @@ export const rateTicket = (org: string, ticket: string, body: { rating: number; 
 /** Says which payment, refund or order a ticket is about; '' takes it off. */
 export const linkPayment = (org: string, ticket: string, reference: string) =>
   request<TicketDetail>(`${ticketPath(org, ticket)}/payment`, { method: 'PUT', body: { reference } });
+/** A reply AI wrote for the agent to change and send, with the help texts it is from. */
+export type Draft = { reply: string; sources: Array<{ module: string; id: string; title: string }> };
+export const draftReply = (org: string, ticket: string) => request<Draft>(`${ticketPath(org, ticket)}/draft`, { method: 'POST', body: {} });
 /** Asks owners and admins for a yes, or takes the question back. */
 export const askApproval = (org: string, ticket: string, body: { what: string; why: string; kind: string }) =>
   request<TicketDetail>(`${ticketPath(org, ticket)}/approval`, { method: 'POST', body });

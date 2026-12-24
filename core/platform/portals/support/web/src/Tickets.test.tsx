@@ -100,6 +100,31 @@ describe('Ticket page', () => {
     expect(sent).toEqual([{ bodyHtml: 'We are on it.', role: 'agent', attachments: [] }, { bodyHtml: 'Escalated to billing.', role: 'note', attachments: [] }]);
   });
 
+  it('drafts a reply with AI into the reply box and names what it used', async () => {
+    const DRAFT = `POST ${API}/tickets/t1/draft`;
+    const api = mockApi({
+      [`GET ${API}/tickets/t1`]: ticketAnswer(),
+      [`POST ${API}/tickets/t1/replies`]: ticketAnswer(),
+      [DRAFT]: { reply: 'Hello Asha.', sources: [{ module: 'articles', id: 'a1', title: 'Refund times' }, { module: 'faqs', id: 'f1', title: 'When?' }] },
+    });
+    detail();
+    await userEvent.type(await screen.findByLabelText('Reply'), 'Hi');
+    await userEvent.click(screen.getByRole('button', { name: 'Suggest a reply' }));
+    expect(await screen.findByText(/It used: Refund times, When\?\./)).toBeInTheDocument();
+    expect(screen.getByLabelText('Reply')).toHaveValue('Hi<p>Hello Asha.</p>');
+    expect(api.to(`POST ${API}/tickets/t1/replies`)).toHaveLength(0);
+    await userEvent.click(screen.getByRole('button', { name: 'Send reply' }));
+    await waitFor(() => expect(screen.queryByText(/AI wrote this draft/)).not.toBeInTheDocument());
+    api.set(DRAFT, { reply: 'Which order?', sources: [] });
+    await userEvent.click(screen.getByRole('button', { name: 'Suggest a reply' }));
+    expect(await screen.findByText(/It found no help article that fits/)).toBeInTheDocument();
+    api.set(DRAFT, { status: 422, body: { error: 'AI is not connected.' } });
+    await userEvent.click(screen.getByRole('button', { name: 'Suggest a reply' }));
+    expect(await screen.findByText('AI is not connected.')).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: 'Internal note' }));
+    expect(screen.queryByRole('button', { name: 'Suggest a reply' })).not.toBeInTheDocument();
+  });
+
   it('assigns to me and shows a refused change', async () => {
     const api = mockApi({
       [`GET ${API}/tickets/t1`]: ticketAnswer(),

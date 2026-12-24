@@ -14,6 +14,7 @@ use crate::transcripts::{self, About};
 use crate::visitor_chat::{self, VisitorInput};
 use crate::{
     alerts, approvals, ask, canned, customers, dashboard, inbox, payments, playbook, rating,
+    suggest,
 };
 use portal_engine::error::{ApiError, ApiResult};
 use portal_engine::mcp::{McpTool, ToolCall, schemars};
@@ -453,6 +454,13 @@ fn ticket_tools() -> Vec<McpTool> {
                 let input = ReplyInput { body: a.body, body_html: a.html, role: a.role, ..ReplyInput::default() };
                 let t = routes::reply_to(&call.state.records, &call.org, &a.id, &input, &call.actor.email).await?;
                 whole(&call, t).await
+            },
+        ),
+        McpTool::read(
+            "support_draft_reply",
+            "Let AI draft the next reply to a ticket from its public conversation and the help articles, FAQs and canned replies that fit, which it names. Nothing is sent: use support_reply_to_ticket after a person read it.",
+            |call: ToolCall, a: TicketArgs| async move {
+                suggest::draft(&call.state.records, &call.org, &a.ticket, &call.actor.email).await
             },
         ),
         McpTool::write(
