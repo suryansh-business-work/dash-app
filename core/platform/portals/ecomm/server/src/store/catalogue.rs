@@ -645,6 +645,7 @@ pub async fn product(
         "brand": brand.map(|(slug, name)| json!({ "slug": slug, "name": name })),
         "path": path.collect::<Vec<_>>(), "structured": structured, "tags": v["tags"],
         "returnable": settings.returns_on && yes(v, "returnable"), "returnDays": settings.return_days,
+        "video": super::video::played(s(v, "video")),
         "rating": v["rating"], "reviewCount": v["reviewCount"],
         "seoTitle": v["seoTitle"], "seoDescription": v["seoDescription"],
         "related": related,

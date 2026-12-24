@@ -211,6 +211,7 @@ fn costs(shop: &Shop<'_>, o: &Value) -> Node {
     let mut out = vec![("Products".to_owned(), shop.cash(&o["subtotal"]))];
     for (label, key, sign) in [
         ("Discount", "discount", "−"),
+        ("Discount for paying online", "onlineOff", "−"),
         ("Delivery", "shipping", ""),
         ("Fee", "fee", ""),
         ("Total", "total", ""),

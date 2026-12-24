@@ -101,6 +101,7 @@ impl Cart {
             coupon: self.coupon.clone(),
             shipping_rate: Some(self.shipping_rate.clone()).filter(|r| !r.is_empty()),
             pay_on_delivery: self.pay == Pays::Delivery,
+            pay_online: self.pay == Pays::Online,
             // Who signed in orders with the address they proved.
             // An app's customers may have none; then the one they typed in gets the news of this order.
             email: who
@@ -137,6 +138,14 @@ fn no_cod(settings: &Settings, items: i64, postal: &str, currency: &str) -> Opti
         return Some(NOT_HERE.into());
     }
     None
+}
+
+/// Why the products of these cart lines cannot be paid on delivery, or None.
+fn never_at_the_door(lines: &Value) -> Option<String> {
+    let all = lines.as_array()?;
+    let one = all.iter().find(|l| l["noCod"] == true)?;
+    let name = one["name"].as_str().unwrap_or_default();
+    Some(format!("{name} cannot be paid on delivery."))
 }
 
 async fn has_rates(records: &Records, org: &str) -> ApiResult<bool> {
@@ -191,7 +200,7 @@ async fn line(
         "title": called(p.values(), &v), "image": products::photo(p.values(), &v), "quantity": want.quantity,
         "price": money::major(price), "compareAtPrice": money::major_opt(before),
         "total": money::major(total), "least": least, "most": most, "gone": false, "problem": problem,
-        "subscribed": off.map(|o| o.percent),
+        "subscribed": off.map(|o| o.percent), "noCod": yes(p.values(), "noCod"),
     });
     let good = problem.is_none().then(|| Want {
         price: off.map(|_| price),
@@ -318,6 +327,7 @@ pub(super) async fn work_out(
     for k in [
         "subtotal",
         "discount",
+        "onlineOff",
         "coupon",
         "shipping",
         "fee",
@@ -345,6 +355,7 @@ pub(super) async fn work_out(
     let part = |k: &str| money::of(quote.get(k)).unwrap_or(0);
     let net = part("subtotal") - part("discount");
     let cod = no_cod(settings, net, &cart.delivery.postal_code, &currency)
+        .or_else(|| never_at_the_door(&out["lines"]))
         .or_else(|| (!at_the_door).then(|| NOT_HERE.to_owned()));
     if let Some((from, everywhere)) = orders::free_from(records, org, &cart.delivery).await? {
         let left = (from - net).max(0);
@@ -391,9 +402,10 @@ pub async fn delivery(
         quantity: 1,
         price: None,
     };
-    let (_, _, price) = line(&mut tx, &one, &settings, None).await?;
+    let (shown, _, price) = line(&mut tx, &one, &settings, None).await?;
     let rates = orders::rates_for(&mut tx, &to, price, 0).await?;
-    let cod = no_cod(&settings, price, &to.postal_code, &records.currency(&org));
+    let cod = no_cod(&settings, price, &to.postal_code, &records.currency(&org))
+        .or_else(|| never_at_the_door(&json!([shown])));
     let spot = postcodes::served(records, &org, &to.postal_code).await?;
     let reached = spot.is_some() || !settings.page.postcodes_only;
     let delivers = reached && (!rates.is_empty() || !has_rates(records, &org).await?);

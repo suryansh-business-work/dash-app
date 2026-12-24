@@ -21,18 +21,28 @@ import { SubscribeCard } from './Subscriptions.tsx';
 import { useFacts, useTitle } from './head.ts';
 import { Cards, Picture, Price, Prose, SaveButton, Shown, Stars, Title, To, useAdd, With } from './parts.tsx';
 
-function Gallery({ images, name }: Readonly<{ images: string[]; name: string }>) {
+function Film({ video, name }: Readonly<{ video: NonNullable<Item['video']>; name: string }>) {
+  const title = t('Video of {{name}}', { name });
+  const look = { width: '100%', aspectRatio: '1', border: 0, borderRadius: 1, bgcolor: 'action.hover' };
+  if (video.kind === 'file') return <Box component="video" controls playsInline preload="metadata" aria-label={title} src={video.src} sx={look} />;
+  return <Box component="iframe" title={title} src={video.src} allow="encrypted-media; fullscreen; picture-in-picture" referrerPolicy="strict-origin-when-cross-origin" sx={look} />;
+}
+
+function Gallery({ images, video, name }: Readonly<{ images: string[]; video: Item['video']; name: string }>) {
+  /** The photo that is shown; the video comes after the last one. */
   const [at, setAt] = useState(0);
+  const film = video && at === images.length;
   return (
     <Stack spacing={1}>
-      <Picture id={images[at]} alt={name} />
-      {images.length > 1 && (
+      {film ? <Film video={video} name={name} /> : <Picture id={images[at]} alt={name} />}
+      {images.length + (video ? 1 : 0) > 1 && (
         <Stack direction="row" sx={{ gap: 1, flexWrap: 'wrap' }}>
           {images.map((id, i) => (
             <Button key={id} aria-label={t('Photo {{value}} of {{count}}', { value: i + 1, count: images.length })} aria-pressed={i === at} onClick={() => setAt(i)} sx={{ p: 0.25, minWidth: 0, border: 2, borderColor: i === at ? 'primary.main' : 'transparent' }}>
               <Picture id={id} size={60} />
             </Button>
           ))}
+          {video && <Button variant="outlined" color="inherit" aria-pressed={!!film} onClick={() => setAt(images.length)} sx={{ minHeight: 64 }}>{t('Video')}</Button>}
         </Stack>
       )}
     </Stack>
@@ -131,7 +141,7 @@ function Buy({ item }: Readonly<{ item: Item }>) {
   const images = variant.image ? [variant.image, ...item.images.filter((i) => i !== variant.image)] : item.images;
   return (
     <Box sx={{ display: 'grid', gap: 3, gridTemplateColumns: { xs: 'minmax(0, 1fr)', md: 'repeat(2, minmax(0, 1fr))' } }}>
-      <Gallery key={variant.image} images={images} name={item.name} />
+      <Gallery key={variant.image} images={images} video={item.video} name={item.name} />
       <Stack spacing={2}>
         {item.brand && <Typography variant="body2"><To to={`/shop?brand=${encodeURIComponent(item.brand.slug)}`}>{item.brand.name}</To></Typography>}
         {item.seller && <Typography variant="body2"><With text={t('Sold by {{it}}')} it={<To to={`/sellers/${encodeURIComponent(item.seller.slug)}`}>{item.seller.name}</To>} /></Typography>}

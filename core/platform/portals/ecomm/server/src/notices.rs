@@ -158,6 +158,10 @@ fn items(d: &Detail, currency: &str) -> Vec<(String, String)> {
     if off > 0 {
         rows.push(("Discount".into(), format!("- {}", shown(off))));
     }
+    if d.online_off > 0 {
+        let amount = format!("- {}", shown(d.online_off));
+        rows.push(("Discount for paying online".into(), amount));
+    }
     if d.shipping > 0 {
         rows.push((d.shipping_name.clone(), shown(d.shipping)));
     }

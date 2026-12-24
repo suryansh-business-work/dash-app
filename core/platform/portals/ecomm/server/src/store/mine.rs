@@ -212,7 +212,7 @@ pub(super) async fn view(
     let mut out = json!({
         "number": v["number"], "status": status, "paymentStatus": v["paymentStatus"], "placedAt": o.view.created_at,
         "lines": lines, "events": events, "full": full,
-        "subtotal": money::major(d.subtotal), "discount": money::major(d.discount + d.points_worth), "code": v["discountCode"],
+        "subtotal": money::major(d.subtotal), "discount": money::major(d.discount + d.points_worth), "onlineOff": money::major(d.online_off), "code": v["discountCode"],
         "shipping": money::major(d.shipping), "shippingName": d.shipping_name, "fee": money::major(d.fee),
         "tax": money::major(d.tax), "pricesIncludeTax": d.inclusive, "total": money::major(d.total),
         "due": money::major(due), "creditUsed": money::major(d.credit_used), "payOnDelivery": cod, "payNote": note,

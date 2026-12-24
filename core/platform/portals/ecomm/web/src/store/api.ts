@@ -25,6 +25,8 @@ export type Facts = {
   testOn: boolean; occasion: Occasion | null; links: ShopLinks;
   /** Orders can be paid at the shop's gateway. */
   onlineOn: boolean;
+  /** Percent off the products for paying online. */
+  onlinePercent: number;
   /** Who pays at the door first proves the phone number with a code. */
   codCode: boolean;
   /** After how many quiet minutes a note about the cart shows, and for how many seconds. */
@@ -71,7 +73,7 @@ export type ItemVariant = {
 export type Item = {
   id: string; slug: string; name: string; badge: string | null; shortDescription: string | null; description: string | null; images: string[];
   options: Array<{ name: string; values: string[] }>; variants: ItemVariant[]; content: Content; facts: Pair[]; brand: { slug: string; name: string } | null;
-  path: Array<{ slug: string; name: string }>; returnable: boolean; returnDays: number; rating: number | null; reviewCount: number | null;
+  path: Array<{ slug: string; name: string }>; returnable: boolean; returnDays: number; video: { kind: 'frame' | 'file'; src: string } | null; rating: number | null; reviewCount: number | null;
   seoTitle: string | null; seoDescription: string | null; related: ProductCard[];
   /** What search engines read, as schema.org has it. */
   structured: unknown[];
@@ -99,7 +101,7 @@ export type CartLine = {
 };
 /** The cart as the server works it out. What depends on prices is missing while nothing in it can be ordered. */
 export type Quote = {
-  lines: CartLine[]; subtotal: number; total: number; shippingRates: Rate[]; problem?: string; couponProblem?: string; discount?: number; coupon?: string | null;
+  lines: CartLine[]; subtotal: number; total: number; shippingRates: Rate[]; problem?: string; couponProblem?: string; discount?: number; onlineOff?: number; coupon?: string | null;
   shipping?: number; shippingRate?: string | null; shippingName?: string; fee?: number; tax?: number; pricesIncludeTax?: boolean; delivers?: boolean;
   cod?: { ok: boolean; why: string | null; fee: number };
   /** The shopper's store credit, what of it is used, and what is left to pay. */
@@ -118,7 +120,7 @@ export type OrderReturn = {
 };
 export type Order = {
   number: string; status: string; paymentStatus: string; placedAt: string; lines: OrderLine[]; events: Array<{ at: string; kind: string; text: string }>; full: boolean;
-  subtotal: number; discount: number; code: string | null; shipping: number; shippingName: string; fee: number; tax: number; pricesIncludeTax: boolean; total: number; due: number;
+  subtotal: number; discount: number; onlineOff: number; code: string | null; shipping: number; shippingName: string; fee: number; tax: number; pricesIncludeTax: boolean; total: number; due: number;
   payOnDelivery: boolean; payNote: string | null; courier: string | null; trackingNumber: string | null; trackingUrl: string | null; email: string; city: string;
   canCancel: boolean; canReturn: boolean; returns: OrderReturn[];
   /** It can be paid online now; until when its products are kept for that; what is on its way back to the card or account. */

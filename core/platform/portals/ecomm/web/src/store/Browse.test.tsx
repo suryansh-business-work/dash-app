@@ -279,6 +279,17 @@ describe('a product', () => {
     expect(kept('cart')).toEqual([{ variant: 'mb', quantity: 4 }]);
   });
 
+  test('plays the video of a product after its photos', async () => {
+    const show = (change: object) => visit('/item/mug', { [GET('/products/mug')]: item(change), [GET('/products/mug/reviews')]: { items: [], stars: {}, total: 0, pages: 0 }, [POST('/cart')]: { status: 500, body: {} } });
+    const src = 'https://www.youtube-nocookie.com/embed/dQw4w9WgXcQ';
+    const { unmount } = show({ images: ['a'], video: { kind: 'frame', src } });
+    fireEvent.click(await screen.findByRole('button', { name: 'Video' }));
+    expect(screen.getByTitle('Video of Mug')).toHaveAttribute('src', src);
+    unmount();
+    show({ images: [], variants: [variant({ image: null })], video: { kind: 'file', src: 'https://cdn.example/a.mp4' } });
+    expect(await screen.findByLabelText('Video of Mug')).toHaveAttribute('src', 'https://cdn.example/a.mp4');
+  });
+
   test('goods sold from some pieces on, with the day they keep until', async () => {
     const tin = item({ variants: [variant({ least: 6, most: 24, expiresOn: '2030-03-01' })] });
     visit('/item/mug', { [GET('/products/mug')]: tin, [GET('/products/mug/reviews')]: { items: [], stars: {}, total: 0, pages: 0 }, [POST('/cart')]: { status: 500, body: {} } });

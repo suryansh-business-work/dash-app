@@ -272,6 +272,10 @@ async fn indexes(records: &Records) -> Result<(), mongodb::error::Error> {
 }
 
 impl Extension for Ecomm {
+    fn csp(&self) -> Option<&'static str> {
+        Some(store::video::CSP)
+    }
+
     fn init<'a>(&'a self, records: &'a Records) -> BoxFuture<'a, Result<(), String>> {
         Box::pin(async move { indexes(records).await.map_err(|e| e.to_string()) })
     }

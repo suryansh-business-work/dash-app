@@ -169,6 +169,9 @@ pub struct Detail {
     pub key: Option<String>,
     pub points_used: i64,
     pub points_worth: i64,
+    /// What was taken off for paying online: percent, and minor units.
+    pub online_percent: i64,
+    pub online_off: i64,
     pub points_earned: i64,
     /// Earned points taken back after refunds.
     pub points_taken: i64,
@@ -281,6 +284,7 @@ impl Detail {
             "shippingTax": money::major(self.shipping_tax),
             "pricesIncludeTax": self.inclusive, "taxes": self.taxes(),
             "pointsUsed": self.points_used, "pointsWorth": money::major(self.points_worth),
+            "onlineOff": money::major(self.online_off),
             "pointsEarned": self.points_earned - self.points_taken,
             "subtotal": money::major(self.subtotal), "discount": money::major(self.discount),
             "shipping": money::major(self.shipping), "fee": money::major(self.fee),
@@ -316,7 +320,10 @@ pub fn put_figures(values: &mut Values, d: &Detail) {
         ("units", json!(units)),
         ("items", json!(items)),
         ("subtotal", money::major(d.subtotal)),
-        ("discount", money::major(d.discount + d.points_worth)),
+        (
+            "discount",
+            money::major(d.discount + d.points_worth + d.online_off),
+        ),
         ("shipping", money::major(d.shipping)),
         ("fee", money::major(d.fee)),
         ("tax", money::major(d.tax)),
@@ -368,6 +375,9 @@ pub struct Input {
     pub channel: Option<String>,
     /// Paid when it arrives: the order can be sent before it is paid.
     pub pay_on_delivery: bool,
+    /// Paid online before it counts: the discount for that is taken off.
+    #[serde(skip)]
+    pub pay_online: bool,
     /// The charge for paying on delivery; left out, the shop's own.
     pub fee: Option<Money>,
     /// A coupon code: it is checked and its percentage is taken off, instead of the discount below.

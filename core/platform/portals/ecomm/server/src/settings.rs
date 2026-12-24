@@ -139,6 +139,8 @@ pub struct Online {
     /// Minutes an order waits for its payment before its products go back on the shelf.
     pub minutes: i64,
     pub refunds: Refunds,
+    /// What an order costs less when it is paid online, in whole percent of its products.
+    pub percent: i64,
     /// Who pays on delivery proves their phone number with a code by `sms` or `whatsapp`; empty for no code.
     pub code: String,
     /// The country code of phone numbers written without one, such as +1.
@@ -151,6 +153,7 @@ impl Default for Online {
             on: false,
             minutes: 30,
             refunds: Refunds::Ask,
+            percent: 0,
             code: String::new(),
             country: String::new(),
         }
@@ -498,6 +501,8 @@ pub struct Patch {
     pub online_on: Option<bool>,
     /// Minutes an order waits for its online payment, 30 to 1440.
     pub online_minutes: Option<i64>,
+    /// What an order costs less when it is paid online, in whole percent of its products, 0 to 50.
+    pub online_percent: Option<i64>,
     /// Money back through the gateway: off, ask (when somebody of the shop says so) or auto (also when an order that
     /// was paid online is cancelled).
     pub online_refunds: Option<Refunds>,
@@ -675,7 +680,7 @@ impl Settings {
         });
         let o = &self.online;
         let online = json!({
-            "onlineOn": o.on, "onlineMinutes": o.minutes, "onlineRefunds": o.refunds, "codCode": o.code,
+            "onlineOn": o.on, "onlinePercent": o.percent, "onlineMinutes": o.minutes, "onlineRefunds": o.refunds, "codCode": o.code,
             "phoneCountry": o.country,
         });
         for (k, v) in [page, programs, shipping, online]
@@ -751,7 +756,14 @@ impl Settings {
         let of = |m: Option<Money>| m.map(|m| m.0);
         let parcel = &mut self.shipping;
         let c = &mut self.carts;
-        let numbers: [Number<'_>; 18] = [
+        let numbers: [Number<'_>; 19] = [
+            (
+                "onlinePercent",
+                &mut self.online.percent,
+                p.online_percent,
+                0,
+                50,
+            ),
             (
                 "onlineMinutes",
                 &mut self.online.minutes,
@@ -1261,6 +1273,7 @@ mod tests {
             (&json!("auto"), &json!("+044"))
         );
         problem(json!({ "onlineMinutes": 29 }), "onlineMinutes");
+        problem(json!({ "onlinePercent": 51 }), "onlinePercent");
         problem(json!({ "codCode": "fax" }), "codCode");
         problem(json!({ "phoneCountry": "home" }), "phoneCountry");
         problem(json!({ "phoneCountry": "12345" }), "phoneCountry");

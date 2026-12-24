@@ -93,6 +93,7 @@ fn sums(shop: &Shop<'_>, q: &Value) -> Node {
         }
     };
     more("Discount", "discount", "−");
+    more("Discount for paying online", "onlineOff", "−");
     more("Delivery", "shipping", "");
     more("Fee", "fee", "");
     let tax = if q["pricesIncludeTax"] == true {
@@ -338,7 +339,7 @@ fn way(
     let done = vec![Action::navigate("$event.route")];
     let order = Action::send("POST", shop.url("orders"), body, "order", done);
     let mut parts = Vec::new();
-    if is_some(&q["fee"]) || is_some(&q["creditUsed"]) {
+    if is_some(&q["fee"]) || is_some(&q["onlineOff"]) || is_some(&q["creditUsed"]) {
         parts.push(sums(shop, q));
     }
     let label = format!("{label} · {}", shop.cash(&q["due"]));

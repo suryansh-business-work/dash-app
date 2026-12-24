@@ -217,6 +217,19 @@
           "defaultValue": true
         },
         {
+          "key": "noCod",
+          "label": "No pay on delivery",
+          "type": "boolean",
+          "defaultValue": false,
+          "help": "An order with it cannot be paid at the door on the shop page."
+        },
+        {
+          "key": "video",
+          "label": "Video",
+          "type": "url",
+          "help": "A YouTube or Vimeo link, or the address of an MP4 file."
+        },
+        {
           "key": "sold",
           "label": "Units sold",
           "type": "number"

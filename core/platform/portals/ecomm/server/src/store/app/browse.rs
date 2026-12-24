@@ -326,6 +326,11 @@ pub async fn product(shop: &Shop<'_>, slug: &str) -> ApiResult<Screen> {
     if !facts.is_empty() {
         parts.push(section("Details", [key_values(facts)]));
     }
+    if !super::super::video::played(s(v, "video")).is_null() {
+        let url = s(v, "video").trim().to_owned();
+        let watch = vec![Action::OpenUrl { url }];
+        parts.push(button("Watch the video", "secondary", watch));
+    }
     if shop.settings.returns_on && yes(v, "returnable") {
         let days = shop.settings.return_days;
         let said = if days > 0 {

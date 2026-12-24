@@ -42,6 +42,7 @@ const CARDS: Array<[string, Item[]]> = [
   ]],
   ['Paying', [
     { key: 'onlineOn', label: 'Shoppers may pay online', kind: 'switch', help: 'At the gateway that is connected in the Integrations portal, such as Razorpay or Stripe. Connect it there first.' },
+    { key: 'onlinePercent', label: 'Discount for paying online (%)', kind: 'count', help: '0 to 50, off the products. 0 for none.', when: 'onlineOn' },
     { key: 'onlineMinutes', label: 'Minutes an order waits for the payment', kind: 'count', help: '30 to 1440. So long its products are kept; then it is cancelled.', when: 'onlineOn' },
     { key: 'onlineRefunds', label: 'Refunds of online payments', kind: 'choice', when: 'onlineOn', options: [
       { value: 'ask', label: 'Through the gateway, when somebody here says so' }, { value: 'auto', label: 'Also by themselves when an order is cancelled' }, { value: 'off', label: 'By hand: only written down here' },

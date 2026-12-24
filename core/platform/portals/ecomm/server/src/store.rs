@@ -12,6 +12,7 @@ mod mine;
 mod pay;
 pub mod sections;
 mod sellers;
+pub mod video;
 
 use crate::notices::{SHOPPER, shop_name};
 use crate::settings::Settings;
@@ -273,6 +274,7 @@ async fn facts(State(st): State<AppState>, Path(org): Path<String>, h: HeaderMap
         "testOn": p.test, "dealsOn": cheaper.is_some(), "links": menus::shown(records, &org).await?, "occasion": occasion(records, &org).await?,
     });
     out["onlineOn"] = json!(settings.online.on && !p.test);
+    out["onlinePercent"] = json!(settings.online.percent);
     let topics = questions::TOPICS.map(|(value, label)| json!({ "value": value, "label": label }));
     out["topics"] = json!(topics);
     out["codCode"] = json!(!settings.online.code.is_empty());

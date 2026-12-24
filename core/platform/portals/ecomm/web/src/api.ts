@@ -16,7 +16,7 @@ export type TimelineEvent = { at: string; kind: string; text: string; note: stri
 
 /** The money of an order or of a quote. */
 export type Figures = {
-  subtotal: number; discount: number; pointsUsed: number; pointsWorth: number; pointsEarned: number; shipping: number; shippingName: string;
+  subtotal: number; discount: number; pointsUsed: number; pointsWorth: number; onlineOff: number; pointsEarned: number; shipping: number; shippingName: string;
   /** The charge for paying on delivery. */
   fee: number; shippingTax: number; pricesIncludeTax: boolean; tax: number; taxes: Array<{ name: string; rate: number; taxable: number; tax: number }>;
   roundOff: { minus: boolean; amount: number }; total: number;
@@ -232,7 +232,7 @@ export type Settings = {
   codBlocked: string[]; payLaterOn: boolean; payNote: string; holdDays: number; shoppersCancel: boolean; reviewsOn: boolean; stockAlertsOn: boolean;
   customerEmails: boolean; teamEmail: string;
   /** Paying at the gateway; how refunds go back through it; the code for paying at the door, and the country of phone numbers without one. */
-  onlineOn: boolean; onlineMinutes: number; onlineRefunds: 'off' | 'ask' | 'auto'; codCode: '' | 'sms' | 'whatsapp'; phoneCountry: string;
+  onlineOn: boolean; onlinePercent: number; onlineMinutes: number; onlineRefunds: 'off' | 'ask' | 'auto'; codCode: '' | 'sms' | 'whatsapp'; phoneCountry: string;
   testOn: boolean; postcodesOnly: boolean; accountsOn: boolean; guestCheckout: boolean; creditOn: boolean; creditDays: number;
   giftCardsOn: boolean; giftAmounts: number[]; giftMin: number; giftMax: number; giftDays: number; giftMost: number;
   referralsOn: boolean; referralReward: 'credit' | 'coupon'; referralAmount: number; referralCoupon: string; referralFriendCoupon: string; referralMinOrder: number; referralMessage: string;

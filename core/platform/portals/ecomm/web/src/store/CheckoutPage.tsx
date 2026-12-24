@@ -112,7 +112,7 @@ function Form() {
   const covered = quote.due === 0 && !!quote.creditUsed;
   const pays: Way[] = [
     ...(facts.testOn ? [{ value: 'test', label: t('Pay for the test'), help: t('No money moves.') }] : []),
-    ...(facts.onlineOn && !facts.testOn ? [{ value: 'online', label: t('Pay online now'), help: t('You go to the payment page and come back here.') }] : []),
+    ...(facts.onlineOn && !facts.testOn ? [{ value: 'online', label: facts.onlinePercent > 0 ? t('Pay online now ({{percent}}% off)', { percent: facts.onlinePercent }) : t('Pay online now'), help: t('You go to the payment page and come back here.') }] : []),
     ...(facts.codOn ? [{
       value: 'delivery', label: cod?.fee ? t('Pay when it arrives ({{fee}} more)', { fee: money(cod.fee) }) : t('Pay when it arrives'), help: cod?.why, disabled: !cod?.ok,
     }] : []),

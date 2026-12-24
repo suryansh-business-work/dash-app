@@ -150,6 +150,49 @@ async fn online_shop() -> World {
 }
 
 #[tokio::test]
+async fn paying_online_costs_less() {
+    let w = online_shop().await;
+    w.settings(json!({ "onlinePercent": 10, "codOn": true }))
+        .await;
+    assert_eq!(w.seen("").await["onlinePercent"], 10);
+    let cart = |pay: &str| json!({ "lines": [{ "variant": "MUG", "quantity": 2 }], "pay": pay });
+    let now = w.sent("/cart", cart("online")).await;
+    assert_eq!(
+        (&now["onlineOff"], &now["total"]),
+        (&json!(20), &json!(180)),
+        "{now}"
+    );
+    let door = w.sent("/cart", cart("delivery")).await;
+    assert_eq!(
+        (&door["onlineOff"], &door["total"]),
+        (&json!(0), &json!(200))
+    );
+    let mut c = checkout(&key(1), &[("MUG", 2)]);
+    c["pay"] = json!("online");
+    c["total"] = json!(180);
+    let o = w.sent("/orders", c).await;
+    assert_eq!(o["due"], json!(180), "{o}");
+    let (id, asked) = w.wanted("checkout").await;
+    assert_eq!(asked["amount"], json!(18_000));
+    w.captured(&id, "pay_1", 18_000).await;
+    let o = w.newest().await;
+    let v = &o["record"]["values"];
+    assert_eq!(
+        (&v["status"], &v["discount"], &o["onlineOff"]),
+        (&json!("paid"), &json!(20.0), &json!(20)),
+        "{o}"
+    );
+    let find = json!({ "order": v["number"], "key": key(1) });
+    assert_eq!(w.sent("/orders/find", find).await["onlineOff"], json!(20));
+    let placed = w.letters("placed", "asha@example.com").await;
+    assert!(
+        placed[0].contains("Discount for paying online"),
+        "{placed:?}"
+    );
+    w.h.drop().await;
+}
+
+#[tokio::test]
 async fn an_order_counts_once_it_is_paid() {
     let w = online_shop().await;
     let mug = w.list("products").await[0]["stock"].clone();
