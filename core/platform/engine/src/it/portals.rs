@@ -694,7 +694,14 @@ fn source_values(src: &Module, r: &Reaction, n: usize) -> Map<String, Value> {
                 FieldType::Select => json!(
                     f.options
                         .iter()
-                        .find(|o| json!(o.value) != c.value)
+                        .find(|o| {
+                            // Another condition may rule out another value of the same field.
+                            r.when.iter().all(|x| {
+                                x.op != CondOp::Ne
+                                    || x.field != c.field
+                                    || json!(o.value) != x.value
+                            })
+                        })
                         .unwrap()
                         .value
                 ),
