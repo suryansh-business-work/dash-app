@@ -121,4 +121,4 @@ or admin, as at the counter.
 ## Tests
 
 `cargo test -p portal-laundry` (integration tests in `server/src/tests/` need MongoDB: `TEST_MONGODB_URI`);
-`node scripts/coverage.mjs laundry` from `core/platform` (web pages, 100 %); the apps: `app/README.md`.
+`node scripts/coverage.mjs laundry` from `core/platform` (web pages, 100 %); the phone apps: [`core/platform/mobile`](../../mobile/README.md).

@@ -23,6 +23,7 @@
             {"value": "food", "label": "Food: order and follow it"},
             {"value": "food-team", "label": "Restaurant team: orders and kitchen"},
             {"value": "laundry", "label": "Laundry: pickups and plans"},
+            {"value": "laundry-team", "label": "Laundry team: scan, trips and earnings"},
             {"value": "rider", "label": "Riders: deliveries"},
             {"value": "realestate", "label": "Real estate: units and dues"},
             {"value": "shop", "label": "Shop: browse and buy"},

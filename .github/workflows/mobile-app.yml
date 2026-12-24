@@ -1,0 +1,243 @@
+name: mobile app
+run-name: ${{ github.event_name == 'workflow_dispatch' && format('mobile app {0} {1}', inputs.task, inputs.platform) || 'mobile app check' }}
+# The phone apps of DashApp's businesses (core/platform/mobile).
+# A change on staging or main is checked: tests, coverage, an Android build and the iOS framework.
+# The Mobile Apps portal starts the rest: `build` makes one app and hands its files to the portal; `send`, `percent` and
+# `halt` work on a release in Google Play or App Store Connect. The portal gives a key for that one piece of work.
+#
+# Store keys are secrets of the GitHub environment named by `account` (`mobile` for DashApp's store accounts, `mobile-<org>`
+# for a business with its own), or of the repository:
+#   Android  ANDROID_UPLOAD_KEYSTORE_BASE64, ANDROID_UPLOAD_KEYSTORE_PASSWORD, ANDROID_UPLOAD_KEY_ALIAS,
+#            ANDROID_UPLOAD_KEY_PASSWORD, GOOGLE_SERVICE_ACCOUNT_JSON_BASE64
+#   iPhone   ASC_API_KEY_P8_BASE64, MATCH_PASSWORD, MATCH_GIT_BASIC_AUTHORIZATION, and the variables ASC_API_KEY_ID,
+#            ASC_API_ISSUER_ID, APPLE_TEAM_ID, MATCH_GIT_URL
+# Without the Android key an app is still made: signed for trying it on a phone, which no store takes.
+on:
+  push:
+    branches: [staging, main]
+    paths:
+      - core/platform/mobile/**
+      - core/platform/sdui/kotlin/**
+      - .github/workflows/mobile-app.yml
+  workflow_dispatch:
+    inputs:
+      work:
+        description: Which work of the Mobile Apps portal, like acme/builds/1a2b
+        type: string
+        required: true
+      key:
+        description: The key the portal gave for it
+        type: string
+        required: true
+      platform:
+        type: choice
+        options: [android, ios]
+        required: true
+      task:
+        type: choice
+        options: [build, send, percent, halt]
+        required: true
+      account:
+        description: GitHub environment with the store keys
+        type: string
+        default: mobile
+permissions:
+  contents: read
+concurrency:
+  group: mobile-app-${{ github.event_name == 'workflow_dispatch' && inputs.work || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'push' }}
+defaults:
+  run:
+    shell: bash
+    working-directory: core/platform/mobile
+env:
+  PORTAL: https://mobile.dashapp.cloud
+
+jobs:
+  check:
+    name: Tests, coverage gate and Android build
+    if: github.event_name == 'push'
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+      - uses: gradle/actions/setup-gradle@v4
+      - run: bash gradlew --no-daemon :sdui-compose:jvmTest :composeApp:jvmTest :composeApp:koverVerifyJvm
+      - run: APP_KIND=rider bash gradlew --no-daemon :composeApp:assembleRelease
+      - run: ls -l composeApp/build/outputs/apk/release
+
+  check-ios:
+    name: iOS framework
+    if: github.event_name == 'push'
+    runs-on: macos-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+      - uses: gradle/actions/setup-gradle@v4
+      - run: bash gradlew --no-daemon :composeApp:linkDebugFrameworkIosSimulatorArm64
+
+  work:
+    name: ${{ inputs.task }} ${{ inputs.platform }}
+    if: github.event_name == 'workflow_dispatch'
+    # Android builds on Linux; everything of Apple needs a Mac.
+    runs-on: ${{ inputs.platform == 'ios' && 'macos-latest' || 'ubuntu-latest' }}
+    timeout-minutes: 120
+    environment: ${{ inputs.account }}
+    env:
+      WORK: ${{ inputs.work }}
+      TASK: ${{ inputs.task }}
+      PLATFORM: ${{ inputs.platform }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Read what to do
+        run: |
+          set -euo pipefail
+          key=$(jq -r .inputs.key "$GITHUB_EVENT_PATH")
+          echo "::add-mask::$key"
+          [[ "$WORK" =~ ^([a-z0-9][a-z0-9-]*)/((builds|releases)/[A-Za-z0-9-]+)$ ]] || { echo "::error::This is no work of the portal"; exit 1; }
+          echo "AT=$PORTAL/api/public/mobile/${BASH_REMATCH[1]}/work/${BASH_REMATCH[2]}" >> "$GITHUB_ENV"
+          mkdir -p "$RUNNER_TEMP/work" && cd "$RUNNER_TEMP/work"
+          printf 'header = "x-build-key: %s"\nheader = "x-portal-request: 1"\nfail-with-body\nsilent\nshow-error\nretry = 3\n' "$key" > curl.cfg
+          chmod 600 curl.cfg
+          at="$PORTAL/api/public/mobile/${BASH_REMATCH[1]}/work/${BASH_REMATCH[2]}"
+          curl -K curl.cfg "$at" -o work.json
+          url="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
+          jq -n --arg url "$url" '{status: "running", runUrl: $url}' | curl -K curl.cfg "$at" -H 'content-type: application/json' --data-binary @- -o /dev/null
+          echo "OUT=$RUNNER_TEMP/work" >> "$GITHUB_ENV"
+
+      - name: Write the store keys
+        env:
+          ASC_KEY: ${{ secrets.ASC_API_KEY_P8_BASE64 }}
+          PLAY_KEY: ${{ secrets.GOOGLE_SERVICE_ACCOUNT_JSON_BASE64 }}
+          KEYSTORE: ${{ secrets.ANDROID_UPLOAD_KEYSTORE_BASE64 }}
+        run: |
+          set -euo pipefail
+          mkdir -p "$OUT/keys" && chmod 700 "$OUT/keys"
+          write() { [ -z "$1" ] || printf %s "$1" | base64 --decode > "$OUT/keys/$2"; }
+          if [ "$PLATFORM" = ios ]; then
+            [ -n "$ASC_KEY" ] || { echo "The keys of the App Store are not set up." > "$OUT/why"; exit 1; }
+            write "$ASC_KEY" asc.p8
+          else
+            write "$KEYSTORE" upload.keystore
+            [ "$TASK" = build ] || [ -n "$PLAY_KEY" ] || { echo "The key of Google Play is not set up." > "$OUT/why"; exit 1; }
+            write "$PLAY_KEY" play.json
+          fi
+
+      - if: inputs.task == 'build'
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+      - if: inputs.task == 'build'
+        uses: gradle/actions/setup-gradle@v4
+      - if: inputs.task == 'build'
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
+      - name: Make this the app of the business
+        if: inputs.task == 'build'
+        run: |
+          set -euo pipefail
+          pip install --quiet pillow==12.0.0
+          curl -K "$OUT/curl.cfg" "$AT/icon" -o "$OUT/icon.png"
+          python3 scripts/brand.py "$OUT/work.json" "$OUT/icon.png" > "$OUT/app.env" 2> "$OUT/why" || { cat "$OUT/why"; exit 1; }
+          cat "$OUT/app.env" >> "$GITHUB_ENV"
+          # brand() of build.gradle.kts reads the environment; the version comes from Gradle's own file.
+          sed -i.bak "s/^APP_VERSION_NAME=.*/$(grep ^APP_VERSION_NAME= "$OUT/app.env")/" gradle.properties
+
+      - name: Build for Android
+        if: inputs.task == 'build' && inputs.platform == 'android'
+        env:
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_UPLOAD_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_UPLOAD_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_UPLOAD_KEY_PASSWORD }}
+        run: |
+          set -euo pipefail
+          tasks=(:composeApp:assembleRelease)
+          if [ -s "$OUT/keys/upload.keystore" ]; then
+            export ANDROID_KEYSTORE_PATH="$OUT/keys/upload.keystore"
+            tasks+=(:composeApp:bundleRelease)
+          fi
+          bash gradlew --no-daemon "${tasks[@]}" "-PAPP_BUILD_NUMBER=$APP_BUILD_NUMBER" 2>&1 | tee "$OUT/log"
+          cp composeApp/build/outputs/apk/release/*.apk "$OUT/app.apk"
+          if [ -n "${ANDROID_KEYSTORE_PATH:-}" ]; then
+            cp composeApp/build/outputs/bundle/release/*.aab "$OUT/app.aab"
+            touch "$OUT/signed"
+          fi
+
+      - name: Install fastlane
+        if: inputs.platform == 'ios' || inputs.task != 'build'
+        run: gem install fastlane -v '~> 2.228' --no-document --user-install && echo "$(ruby -e 'print Gem.user_dir')/bin" >> "$GITHUB_PATH"
+
+      - name: Build for iPhone
+        if: inputs.task == 'build' && inputs.platform == 'ios'
+        env:
+          ASC_API_KEY_ID: ${{ vars.ASC_API_KEY_ID }}
+          ASC_API_ISSUER_ID: ${{ vars.ASC_API_ISSUER_ID }}
+          APPLE_TEAM_ID: ${{ vars.APPLE_TEAM_ID }}
+          MATCH_GIT_URL: ${{ vars.MATCH_GIT_URL }}
+          MATCH_PASSWORD: ${{ secrets.MATCH_PASSWORD }}
+          MATCH_GIT_BASIC_AUTHORIZATION: ${{ secrets.MATCH_GIT_BASIC_AUTHORIZATION }}
+        run: |
+          set -euo pipefail
+          bash scripts/lanes.sh
+          fastlane ios build 2>&1 | tee "$OUT/log"
+          touch "$OUT/signed"
+
+      - name: Work on the release
+        if: inputs.task != 'build'
+        env:
+          ASC_API_KEY_ID: ${{ vars.ASC_API_KEY_ID }}
+          ASC_API_ISSUER_ID: ${{ vars.ASC_API_ISSUER_ID }}
+        run: |
+          set -euo pipefail
+          [ "$TASK" != send ] || curl -K "$OUT/curl.cfg" "$AT/file" -o "$OUT/app.$([ "$PLATFORM" = ios ] && echo ipa || echo aab)"
+          bash scripts/lanes.sh
+          fastlane "$PLATFORM" "$TASK" 2>&1 | tee "$OUT/log"
+
+      - name: Hand over the files
+        if: inputs.task == 'build'
+        run: |
+          set -euo pipefail
+          for kind in apk aab ipa; do
+            [ -f "$OUT/app.$kind" ] || continue
+            size=$(wc -c < "$OUT/app.$kind")
+            # The portal keeps files up to 25 MB; a bundle or archive above that stays with this run.
+            if [ "$size" -gt 26000000 ]; then echo "The $kind has $((size / 1048576)) MB, more than the portal keeps." | tee "$OUT/why"; exit 1; fi
+            curl -K "$OUT/curl.cfg" -X PUT "$AT/files/$kind" -H 'content-type: application/octet-stream' --data-binary "@$OUT/app.$kind" -o /dev/null
+          done
+
+      - name: Tell the portal
+        if: always() && env.OUT != ''
+        env:
+          DONE: ${{ job.status == 'success' }}
+        run: |
+          set -euo pipefail
+          touch "$OUT/log" "$OUT/why"
+          case "$DONE/$TASK" in
+            true/build) status=built ;;
+            true/halt) status=halted ;;
+            true/*) status=live ;;
+            *) status=failed ;;
+          esac
+          jq -n --arg status "$status" --rawfile log <(tail -c 14000 "$OUT/log" | iconv -c -t utf-8) --rawfile why "$OUT/why" --argjson signed "$([ -f "$OUT/signed" ] && echo true || echo false)" \
+            '{status: $status, log: (if $status == "failed" then $log else "" end), error: ($why | rtrimstr("\n")), signed: $signed}' |
+            curl -K "$OUT/curl.cfg" "$AT" -H 'content-type: application/json' --data-binary @- -o /dev/null
+
+      - name: Remove the keys
+        if: always() && env.OUT != ''
+        run: rm -rf "$OUT/keys" "$OUT/curl.cfg"

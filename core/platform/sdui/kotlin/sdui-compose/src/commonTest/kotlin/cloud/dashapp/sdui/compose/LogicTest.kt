@@ -19,6 +19,7 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertIs
+import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
@@ -125,6 +126,22 @@ class LogicTest {
         assertEquals(p.accentText, p.tone(Tone.ACCENT))
         assertEquals(p.textSecondary, p.tone(null))
         assertEquals(5, p.series.size)
+    }
+
+    @Test
+    fun aBrandColourStaysReadable() {
+        assertNull(colorOf("blue"))
+        assertNull(colorOf("#12345"))
+        listOf("#1450C8", "#FFEE00", "#000000", "#FFFFFF").forEach { hex ->
+            listOf(DashPalette.Light, DashPalette.Dark).forEach { plain ->
+                val p = plain.branded(assertNotNull(colorOf(hex)))
+                assertTrue(contrastOf(p.accent, p.page) >= 4.5f, "$hex on the page")
+                assertTrue(contrastOf(p.accentText, p.page) >= 6f, "$hex as text")
+                assertTrue(contrastOf(p.onButton, p.button) >= 4.5f, "text on a button of $hex")
+                assertEquals(plain.text, p.text)
+            }
+        }
+        assertEquals(colorOf("#1450C8"), DashPalette.Light.branded(assertNotNull(colorOf("#1450C8"))).accent)
     }
 
     @Test

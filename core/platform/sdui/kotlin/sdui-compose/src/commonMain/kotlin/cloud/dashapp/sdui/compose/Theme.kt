@@ -9,8 +9,11 @@ import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.Immutable
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.unit.dp
 import cloud.dashapp.sdui.Tone
 
@@ -52,6 +55,15 @@ data class DashPalette(
             Tone.ERROR -> error
             else -> textSecondary
         }
+
+    /** This palette in a brand's own colour: moved towards black or white until text in it reads well. */
+    fun branded(color: Color): DashPalette {
+        val end = if (dark) Color.White else Color.Black
+        val shade = { contrast: Float -> (0..STEPS).map { lerp(color, end, it.toFloat() / STEPS) }.first { contrastOf(it, page) >= contrast || it == end } }
+        val main = shade(MAIN_CONTRAST)
+        val on = if (contrastOf(main, Color.White) >= contrastOf(main, Color.Black)) Color.White else Color.Black
+        return copy(accent = main, accentText = shade(TEXT_CONTRAST), accentSoft = main.copy(alpha = SOFT), onAccent = on, button = main, onButton = on)
+    }
 
     /** Series colours for charts, readable on [card]. */
     val series: List<Color> get() = listOf(accent, violet, success, warning, textSecondary)
@@ -109,6 +121,26 @@ data class DashPalette(
     }
 }
 
+private const val STEPS = 20
+private const val MAIN_CONTRAST = 4.5f
+private const val TEXT_CONTRAST = 6f
+private const val SOFT = 0.1f
+private const val FLARE = 0.05f
+private const val HEX = 16
+private const val OPAQUE = 0xFF000000
+
+/** How well [a] reads on [b], from 1 to 21 (WCAG). */
+internal fun contrastOf(
+    a: Color,
+    b: Color,
+): Float {
+    val light = maxOf(a.luminance(), b.luminance()) + FLARE
+    return light / (minOf(a.luminance(), b.luminance()) + FLARE)
+}
+
+/** The colour written as `#aa3300`, or null. */
+fun colorOf(hex: String): Color? = Regex("^#([0-9a-fA-F]{6})$").find(hex.trim())?.let { Color(OPAQUE or it.groupValues[1].toLong(HEX)) }
+
 /** System follows the device setting, like the website's "System" choice. */
 enum class ThemeMode { System, Light, Dark }
 
@@ -125,13 +157,15 @@ fun paletteFor(
         ThemeMode.System -> if (systemDark) DashPalette.Dark else DashPalette.Light
     }
 
-/** Material 3 in the website theme: accent as primary, violet as secondary, 4px corners. */
+/** Material 3 in the website theme: accent as primary, violet as secondary, 4px corners. An app of a business has its [brand] colour. */
 @Composable
 fun DashTheme(
     mode: ThemeMode = ThemeMode.System,
+    brand: Color? = null,
     content: @Composable () -> Unit,
 ) {
-    val p = paletteFor(mode, isSystemInDarkTheme())
+    val plain = paletteFor(mode, isSystemInDarkTheme())
+    val p = remember(plain, brand) { brand?.let(plain::branded) ?: plain }
     val scheme =
         if (p.dark) {
             darkColorScheme(

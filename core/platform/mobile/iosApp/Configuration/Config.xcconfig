@@ -1,0 +1,16 @@
+// Defaults for local builds. One Xcode project builds every app; the build workflow overrides these on the xcodebuild
+// command line (mobile/README.md).
+TEAM_ID=
+PRODUCT_NAME=DashApp
+PRODUCT_BUNDLE_IDENTIFIER=cloud.dashapp.mobile
+MARKETING_VERSION=1.0.0
+CURRENT_PROJECT_VERSION=1
+// The name under the icon.
+APP_NAME=DashApp
+// What the app is for: one of the kinds in Config.kt.
+APP_KIND=shop
+// The organization the app is made for; empty asks for it.
+APP_ORG=
+// Its code at the Mobile Apps portal, and its colour as aa3300 (without the #).
+APP_CODE=
+APP_COLOR=
