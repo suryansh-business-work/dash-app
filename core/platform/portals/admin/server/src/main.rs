@@ -18,6 +18,7 @@ mod brand;
 mod calls;
 mod categories;
 mod chat;
+mod chat_files;
 mod chat_tools;
 mod code_channels;
 mod contact;
@@ -96,6 +97,11 @@ impl Extension for Admin {
             .merge(export::router())
             .merge(payments::router())
             .merge(places::router())
+    }
+
+    /// Photos, videos and documents of team chat.
+    fn uploads(self: Arc<Self>) -> axum::Router<portal_engine::http::AppState> {
+        chat_files::uploads()
     }
 
     /// What anybody asks without signing in: the plans, the list to hear about them, whether a PIN code is served, the
@@ -228,6 +234,7 @@ impl Extension for Admin {
     fn schedules(self: Arc<Self>) -> Vec<Schedule> {
         let mut all = awards::schedules();
         all.push(access_requests::schedule());
+        all.push(chat_files::schedule());
         all
     }
 

@@ -4,6 +4,7 @@
 //! read marks give the unread counts. Every change goes at once to the open pages of the people of the thread through
 //! the engine's live stream (`admin.chat`). Nothing leaves the portal: no other portal is told.
 
+use crate::chat_files;
 use crate::live;
 use crate::people::{Caller, PROFILES};
 use crate::routes::{one, str_of};
@@ -59,6 +60,7 @@ fn duplicate(e: &mongodb::error::Error) -> bool {
 
 pub async fn ensure(records: &Records) -> Result<(), mongodb::error::Error> {
     let db = &records.db;
+    chat_files::ensure(records).await?;
     coll(db, THREADS)
         .create_indexes([
             IndexModel::builder()
@@ -504,7 +506,35 @@ pub fn message_json(m: &Document) -> Value {
         "at": iso(m.get_datetime("at").ok().copied()), "editedAt": iso(m.get_datetime("editedAt").ok().copied()),
         "deletedAt": iso(m.get_datetime("deletedAt").ok().copied()), "pinnedAt": iso(m.get_datetime("pinnedAt").ok().copied()),
         "pinnedBy": m.get_str("pinnedBy").ok(), "edits": m.get_array("edits").map(Vec::len).unwrap_or(0),
+        "files": if deleted { Vec::new() } else { files_of(m) },
     })
+}
+
+fn files_of(m: &Document) -> Vec<Value> {
+    m.get_array("files")
+        .map(|a| {
+            a.iter()
+                .filter_map(Bson::as_document)
+                .map(chat_files::file_json)
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
+/// What a message is in one line: its words, or what came with it.
+fn in_short(m: &Document) -> String {
+    let words = m.get_str("text").unwrap_or_default();
+    if !words.is_empty() {
+        return words.chars().take(120).collect();
+    }
+    let names: Vec<String> = files_of(m)
+        .iter()
+        .filter_map(|f| f["name"].as_str().map(str::to_owned))
+        .collect();
+    format!("File: {}", names.join(", "))
+        .chars()
+        .take(120)
+        .collect()
 }
 
 #[derive(Debug, Default, Deserialize)]
@@ -579,6 +609,18 @@ async fn mentions(
 pub struct NewMessage {
     pub text: String,
     pub reply_to: Option<String>,
+    /// The ids of files added to the conversation (`chat_files`).
+    pub files: Vec<String>,
+}
+
+/// Nothing new is written in an archived channel.
+pub fn still_open(t: &Document) -> ApiResult<()> {
+    if t.get_bool("archived").unwrap_or(false) {
+        return Err(ApiError::bad_request(
+            "This channel is archived: nothing new is written in it.",
+        ));
+    }
+    Ok(())
 }
 
 fn check_text(text: &str) -> ApiResult<String> {
@@ -599,12 +641,14 @@ pub async fn send(
 ) -> ApiResult<Value> {
     let db = &records.db;
     let mut t = thread(db, org, id, &me.email).await?;
-    if t.get_bool("archived").unwrap_or(false) {
-        return Err(ApiError::bad_request(
-            "This channel is archived: nothing new is written in it.",
-        ));
-    }
-    let text = check_text(&m.text)?;
+    still_open(&t)?;
+    let files = chat_files::unsent(db, org, me, id, &m.files).await?;
+    // A file needs no words.
+    let text = if files.is_empty() || !m.text.trim().is_empty() {
+        check_text(&m.text)?
+    } else {
+        String::new()
+    };
     if let Some(r) = &m.reply_to
         && coll(db, MESSAGES)
             .find_one(doc! { "_id": r, "thread": id })
@@ -632,8 +676,10 @@ pub async fn send(
     if let Some(r) = &m.reply_to {
         row.insert("replyTo", r);
     }
+    row.insert("files", &files);
+    chat_files::sent(db, &files, row.get_str("_id").unwrap_or_default()).await?;
     coll(db, MESSAGES).insert_one(&row).await?;
-    let short: String = text.chars().take(120).collect();
+    let short = in_short(&row);
     coll(db, THREADS)
         .update_one(
             doc! { "_id": id },
@@ -711,8 +757,9 @@ pub async fn delete(records: &Records, org: &str, me: &Me, mid: &str) -> ApiResu
         ));
     }
     coll(&records.db, MESSAGES)
-        .update_one(doc! { "_id": mid }, doc! { "$set": { "text": "", "edits": [], "reactions": [], "deletedAt": DateTime::now() }, "$unset": { "pinnedAt": "", "pinnedBy": "" } })
+        .update_one(doc! { "_id": mid }, doc! { "$set": { "text": "", "edits": [], "reactions": [], "files": [], "deletedAt": DateTime::now() }, "$unset": { "pinnedAt": "", "pinnedBy": "" } })
         .await?;
+    chat_files::taken_back(&records.db, org, mid).await?;
     changed(records, org, &t, mid).await
 }
 
@@ -800,7 +847,8 @@ pub async fn search(records: &Records, org: &str, me: &Me, s: &Search) -> ApiRes
         .filter(|id| s.thread.as_deref().is_none_or(|w| w == id.as_str()))
         .collect();
     let pattern = regex_escape(q);
-    let mut f = doc! { "orgId": org, "thread": { "$in": &readable }, "deletedAt": Bson::Null, "text": { "$regex": pattern, "$options": "i" } };
+    let mut f = doc! { "orgId": org, "thread": { "$in": &readable }, "deletedAt": Bson::Null,
+    "$or": [{ "text": { "$regex": &pattern, "$options": "i" } }, { "files.name": { "$regex": &pattern, "$options": "i" } }] };
     if let Some(from) = s.from.as_deref().filter(|f| !f.is_empty()) {
         f.insert("from", from.to_lowercase());
     }
@@ -824,6 +872,17 @@ fn regex_escape(s: &str) -> String {
     })
 }
 
+/// The words of a message with the names of its files.
+fn exported_words(m: &Document) -> String {
+    let words = m.get_str("text").unwrap_or_default();
+    let names = files_of(m);
+    let names = names.iter().filter_map(|f| f["name"].as_str());
+    names
+        .fold(words.to_owned(), |out, n| format!("{out} [file: {n}]"))
+        .trim()
+        .to_owned()
+}
+
 /// The whole thread as text, oldest first: who, when, what (taken-back messages say so).
 pub async fn export(records: &Records, org: &str, me: &Me, id: &str) -> ApiResult<Value> {
     let t = thread(&records.db, org, id, &me.email).await?;
@@ -842,7 +901,7 @@ pub async fn export(records: &Records, org: &str, me: &Me, id: &str) -> ApiResul
     for m in &rows {
         let v = message_json(m);
         let words = if v["deletedAt"].is_null() {
-            v["text"].as_str().unwrap_or_default().to_owned()
+            exported_words(m)
         } else {
             "(taken back)".to_owned()
         };
@@ -1084,6 +1143,7 @@ pub fn router() -> Router<AppState> {
         .route("/o/{org}/admin/chat/messages/{id}/reactions", post(reacted))
         .route("/o/{org}/admin/chat/messages/{id}/pin", post(pinned))
         .merge(crate::calls::router())
+        .merge(chat_files::router())
 }
 
 #[cfg(test)]

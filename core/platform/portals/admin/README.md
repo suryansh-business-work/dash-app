@@ -214,6 +214,12 @@ The people of the organization (members of it; the DashApp team looks in but doe
   manager (the place stays, the words, reactions and pin go), eight reactions that toggle, pins of the conversation,
   read marks with unread counts, search (2 characters or more, 100 results, only conversations one reads), and the whole
   conversation as a text file. Pages of 50, older ones with `before`.
+- **Files** (`chat_files.rs`): photos, videos, PDFs, office documents, CSV and text, at most 25 MB each and 10 in a message; the
+  type is read from the bytes. `POST threads/{id}/files` (multipart, part `file`) keeps one, `POST threads/{id}/messages`
+  sends it (`files`: ids; the words may then be empty), `GET files/{id}` reads it and `DELETE files/{id}` takes off one that
+  was not sent. The bytes are kept as blobs, not as files of records: only who reads the conversation opens one, and before
+  it is sent only who added it. Taking the message back removes its files; the schedule `admin.chat-files` removes every hour
+  what nobody sent for a day. Search finds file names, the text export names them.
 - **Live**: every change goes at once to the pages of the conversation's people as `admin.chat` on the engine's live
   stream, and who is writing (`POST threads/{id}/typing`). Who is here comes from the live board (seen in the last five
   minutes).
@@ -226,7 +232,7 @@ The people of the organization (members of it; the DashApp team looks in but doe
   STUN server is used, so two people behind strict firewalls may not reach each other. Calls are kept 400 days; they are
   not recorded.
 
-Collections: `_chat_threads`, `_chat_messages`, `_chat_reads`, `_chat_calls`. AI tools (`chat_tools.rs`, as the
+Collections: `_chat_threads`, `_chat_messages`, `_chat_reads`, `_chat_files`, `_chat_calls`. AI tools (`chat_tools.rs`, as the
 signed-in person, members too): `list_chat_threads`, `read_chat_thread`, `search_chat`, `send_chat_message`,
 `create_chat_channel`, `open_direct_chat`, `list_team_calls`.
 
@@ -239,7 +245,7 @@ caller's role on the server; members only get `list_approvals`, `raise_approval`
 `get_member_activity`, `get_member_health`, `get_member_payments` and `get_badge_progress` of these new ones, with their own data, and the tools of one's own codes, addresses and data.
 
 The rules live in `access.rs`, `access_requests.rs`, `people.rs`, `rbac.rs`, `approvals.rs`, `categories.rs`, `settings.rs`, `email.rs`,
-`email_reports.rs`, `roles.rs`, `locations.rs`, `plans.rs`, `awards.rs`, `activity.rs`, `live.rs`, `health.rs`, `payments.rs`, `intake.rs`, `partners.rs`, `identity/`, `waitlist.rs`, `mails.rs`, `chat.rs`, `calls.rs`, `contact.rs`, `code_channels.rs`, `signup.rs`, `addresses.rs`, `export.rs`, `share.rs`, `places.rs` and `onboarding/`; `tests.rs` and `tests/` run the routes end to end against MongoDB (`TEST_MONGODB_URI`) with a fake mail verifier.
+`email_reports.rs`, `roles.rs`, `locations.rs`, `plans.rs`, `awards.rs`, `activity.rs`, `live.rs`, `health.rs`, `payments.rs`, `intake.rs`, `partners.rs`, `identity/`, `waitlist.rs`, `mails.rs`, `chat.rs`, `chat_files.rs`, `calls.rs`, `contact.rs`, `code_channels.rs`, `signup.rs`, `addresses.rs`, `export.rs`, `share.rs`, `places.rs` and `onboarding/`; `tests.rs` and `tests/` run the routes end to end against MongoDB (`TEST_MONGODB_URI`) with a fake mail verifier.
 
 ## Web (`web/src`)
 

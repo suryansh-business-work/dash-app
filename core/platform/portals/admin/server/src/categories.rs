@@ -92,7 +92,7 @@ pub fn check_fields(
         e.insert("icon".into(), m);
     }
     if let Some(s) = sort_order
-        && (s.fract() != 0.0 || s < 0.0 || s > 9999.0)
+        && (s.fract() != 0.0 || !(0.0..=9999.0).contains(&s))
     {
         e.insert(
             "sortOrder".into(),

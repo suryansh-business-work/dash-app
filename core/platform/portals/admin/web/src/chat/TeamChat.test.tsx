@@ -74,10 +74,10 @@ describe('TeamChat', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Cancel' }));
     await userEvent.click(screen.getByRole('button', { name: 'Reply' }));
     await userEvent.click(screen.getByRole('button', { name: 'Send' }));
-    await waitFor(() => expect(api.to(SEND)[0]?.body).toEqual({ text: 'Hi', replyTo: 'm1' }));
+    await waitFor(() => expect(api.to(SEND)[0]?.body).toEqual({ text: 'Hi', replyTo: 'm1', files: [] }));
     await userEvent.type(box, 'Again');
     await userEvent.click(screen.getByRole('button', { name: 'Send' }));
-    await waitFor(() => expect(api.to(SEND)[1]?.body).toEqual({ text: 'Again', replyTo: null }));
+    await waitFor(() => expect(api.to(SEND)[1]?.body).toEqual({ text: 'Again', replyTo: null, files: [] }));
 
     tell('admin.chat', { type: 'typing', thread: 'c-1', by: 'owner@acme.com' });
     expect(screen.queryByText(/is writing/)).not.toBeInTheDocument();

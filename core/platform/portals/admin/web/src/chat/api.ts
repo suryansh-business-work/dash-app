@@ -8,9 +8,11 @@ export type Thread = {
   joined: boolean; createdBy: string; archived: boolean; lastAt: string | null; lastText: string; unread: number;
 };
 export type Reaction = { by: string; emoji: string };
+/** A file of a message; its bytes are at `fileApi`. */
+export type ChatFile = { id: string; name: string; mime: string; size: number };
 export type Message = {
   id: string; thread: string; from: string; text: string; replyTo: string | null; mentions: string[]; reactions: Reaction[];
-  at: string; editedAt: string | null; deletedAt: string | null; pinnedAt: string | null; pinnedBy: string | null; edits: number;
+  at: string; editedAt: string | null; deletedAt: string | null; pinnedAt: string | null; pinnedBy: string | null; edits: number; files: ChatFile[];
 };
 export type Overview = { me: string; manages: boolean; people: Person[]; threads: Thread[] };
 export type ThreadPage = { thread: Thread; messages: Message[]; pinned: Message[]; more: boolean };
@@ -35,6 +37,8 @@ export const threadApi = (org: string, thread: string, rest = '') => chatApi(org
 export const messageApi = (org: string, message: string, rest = '') => chatApi(org, `/messages/${id(message)}${rest}`);
 export const callApi = (org: string, call: string, rest: string) => chatApi(org, `/calls/${id(call)}${rest}`);
 
+export const fileApi = (org: string, file: string) => chatApi(org, `/files/${id(file)}`);
+
 export const post = <T>(path: string, body: unknown = {}) => request<T>(path, { method: 'POST', body });
 
 /** The name of someone, or the part of their email before the @. */
@@ -46,3 +50,6 @@ export function nameOf(people: Person[], email: string): string {
 export function titleOf(t: Thread, people: Person[]): string {
   return t.kind === 'channel' ? `# ${t.name}` : nameOf(people, t.with);
 }
+
+/** A message in one line: its words, or the names of its files. */
+export const inShort = (m: Message): string => m.text || m.files.map((f) => f.name).join(', ');

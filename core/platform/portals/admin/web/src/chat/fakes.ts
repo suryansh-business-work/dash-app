@@ -53,6 +53,27 @@ export function stubMedia(refuse = false) {
   return { streams, getUserMedia };
 }
 
+/** Uploads answer with `answers` in turn, each `{ status, body }` (after `wait`); the calls made are given back. */
+export function stubUploads(...answers: Array<{ status?: number; body: unknown; wait?: Promise<unknown> }>) {
+  const sent: Array<{ url: string; name: string }> = [];
+  vi.stubGlobal('XMLHttpRequest', class {
+    status = 0;
+    responseText = '';
+    upload = {};
+    url = '';
+    onload: (() => void) | null = null;
+    open(_method: string, url: string) { this.url = url; }
+    setRequestHeader() { /* not needed */ }
+    send(form: FormData) {
+      const answer = answers[Math.min(sent.length, answers.length - 1)]!;
+      sent.push({ url: this.url, name: (form.get('file') as File).name });
+      this.status = answer.status ?? 201;
+      this.responseText = JSON.stringify(answer.body);
+      void Promise.resolve(answer.wait).then(() => setTimeout(() => this.onload?.(), 0));
+    }
+  });
+  return sent;
+}
 
 /** Sends a live event on the organization's stream. */
 export function tell(event: string, data: unknown) {
@@ -66,7 +87,7 @@ export const thread = (over: Partial<Thread> = {}): Thread => ({
 
 export const message = (over: Partial<Message> = {}): Message => ({
   id: 'm1', thread: 'c-1', from: 'asha@acme.com', text: 'Hello', replyTo: null, mentions: [], reactions: [], at: '2026-12-20T10:00:00Z',
-  editedAt: null, deletedAt: null, pinnedAt: null, pinnedBy: null, edits: 0, ...over,
+  editedAt: null, deletedAt: null, pinnedAt: null, pinnedBy: null, edits: 0, files: [], ...over,
 });
 
 export const overview = (over: Partial<Overview> = {}): Overview => ({

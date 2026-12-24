@@ -19,6 +19,7 @@ mod addresses;
 mod areas;
 mod awards;
 mod chat;
+mod chat_files;
 mod code_channels;
 mod export;
 mod health;
