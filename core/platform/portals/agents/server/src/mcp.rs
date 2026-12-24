@@ -280,7 +280,8 @@ pub fn tools() -> Vec<McpTool> {
         ),
         McpTool::read(
             "list_chats",
-            "Live chats, newest first: who wrote, the last message, whether a person has it or is waited for.",
+            "Live chats, newest first: who wrote, the last message, whether a person has it or is waited for. With view waiting: \
+             the queue for a person, the longest wait first, with why and since when.",
             |c, a: ListArgs| async move {
                 chats::list(&c.state.records, &c.org, &a.query()).await
             },

@@ -9,9 +9,12 @@ export type BusinessNumber = PortalRecord & { bots: LinkedBot[]; chats: number }
 
 export type Chat = {
   id: string; number: string; phone: string; name: string; lastInAt: string | null; lastAt: string | null; lastText: string; lastBy: string;
-  quiet: boolean; quietUntil: string | null; quietWhy: string; quietBy: string; waiting: boolean; freeTextUntil: string | null;
+  quiet: boolean; quietUntil: string | null; quietWhy: string; quietBy: string; waiting: boolean; waitingSince: string | null; waitingWhy: string; freeTextUntil: string | null;
 };
 export type ChatPage = { items: Chat[]; total: number; counts: Record<string, number> };
+/** A chat that waits for a person, as the bell shows it; `new` until this person has seen it. */
+export type WaitingChat = { id: string; name: string; phone: string; why: string; since: string; note: string; new: boolean };
+export type WaitingChats = { items: WaitingChat[]; total: number; new: number };
 export type Choice = { id: string; title: string; description?: string };
 export type Line = {
   seq: number; at: string; by: 'contact' | 'bot' | 'person' | 'system' | 'note'; who: string; kind: string; text: string; choices: Choice[];
@@ -67,6 +70,7 @@ export const paths = {
   templates: (org: string) => `${orgApi(org)}/templates`,
   chats: (org: string, q: Record<string, string>) => withQuery(`${orgApi(org)}/chats`, query(q)),
   chat: (org: string, c: string) => `${orgApi(org)}/chats/${id(c)}`,
+  waiting: (org: string) => `${orgApi(org)}/waiting`,
   runs: (org: string, q: Record<string, string>) => withQuery(`${orgApi(org)}/runs`, query(q)),
   run: (org: string, r: string) => `${orgApi(org)}/runs/${id(r)}`,
   settings: (org: string) => `${orgApi(org)}/bot-settings`,
@@ -97,6 +101,8 @@ export const linkNumber = (org: string, n: string, input: { bots: string[]; defa
 export const replyInChat = (org: string, c: string, reply: Reply) => post<ChatDetail>(`${paths.chat(org, c)}/reply`, reply);
 export const pauseChat = (org: string, c: string, hours: number) => post<ChatDetail>(`${paths.chat(org, c)}/pause`, { hours });
 export const releaseChat = (org: string, c: string) => post<ChatDetail>(`${paths.chat(org, c)}/release`);
+/** This person has seen the chats that waited until then. */
+export const markSeen = (org: string, seenAt: string) => request<WaitingChats>(paths.waiting(org), { method: 'PUT', body: { seenAt } });
 export const olderLines = (org: string, c: string, before: number) => request<ChatDetail>(`${paths.chat(org, c)}?before=${before}`);
 export const listRuns = (org: string, q: Record<string, string>, signal: AbortSignal) => request<Page<Run>>(paths.runs(org, q), { signal });
 export const cancelRun = (org: string, r: string) => post<RunDetail>(`${paths.run(org, r)}/cancel`);

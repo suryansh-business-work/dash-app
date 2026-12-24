@@ -29,6 +29,17 @@ Rules that always hold:
   (4 by default; 0 = until the chat is given back).
 - A run keeps the steps it started with; changing the bot changes only later runs.
 
+## Who waits for a person
+
+A chat waits when a bot gives it away (a handover step), when a bot gives up (a fault, its limit, or answers it does not
+understand with no step for that), or when somebody writes while bots are quiet. The queue is `GET chats?view=waiting`:
+the longest wait first, each with why and since when. A chat leaves it when a person answers, when it is given back, or
+when a bot goes on after one that gave up. Who opted out never waits.
+
+Every page has a bell with the chats that wait and that this person has not seen (`bot_seen`). When a chat comes into
+the queue the open pages ring: a sound, and a notice of the computer when the person allowed it. Both are switches on
+Live chats and count for that browser.
+
 ## What a bot is made of
 
 Steps: start, message, buttons (3 at most), list (10 at most), question (text, number, email, phone, date or file,
@@ -51,7 +62,7 @@ its test contacts. Deleting a bot ends its runs.
 | `handovers` | Chats a bot gave to a person, with what the bot learned first. |
 
 Beside them the server keeps `bot_flows` (the drawn steps), `bot_chats`, `bot_transcript`, `bot_runs`, `bot_inbox`
-(30 days), `bot_log` (180 days), `bot_settings` and `bot_templates` (what Integrations tells about the WhatsApp
+(30 days), `bot_log` (180 days), `bot_settings`, `bot_seen` and `bot_templates` (what Integrations tells about the WhatsApp
 templates).
 
 ## API (`server/`, under `/api/o/{org}`)
@@ -67,11 +78,14 @@ Every member may use these unless marked (A): owners and admins only.
 - `GET chats?view=all|waiting|quiet|bot&q=&number=&page=&pageSize=`, `GET chats/{id}?before=`,
   `POST chats/{id}/reply {text, mediaUrl, mediaType, template}`, `POST chats/{id}/pause {hours}`,
   `POST chats/{id}/release`.
+- `GET waiting` (the newest 30 chats that wait: `{ items: [{ id, name, phone, why, since, note, new }], total, new }`),
+  `PUT waiting {seenAt}` (this person has seen them until then).
 - `GET runs?status=&bot=&q=`, `GET runs/{id}`, `POST runs/{id}/cancel`.
 - `GET log?type=&q=`; (A) `GET tool-log?outcome=&q=` (what AI assistants did through MCP).
 - `GET bot-settings`; (A) `PUT bot-settings {stopWords, startWords, stopText, startText, takeoverHours, version}`.
 
-Open pages hear `agents.chat {chat, waiting}` on the live stream when a chat moves.
+Open pages hear `agents.chat {chat, waiting, rings}` on the live stream when a chat moves; `rings` when it just came
+into the queue.
 
 ## Events
 
@@ -90,7 +104,7 @@ chat needs a person), and the usual record events of the modules.
 
 ## Pages (`web/src/`)
 
-Bots (list and builder: `Bots.tsx`, `Builder.tsx`, `Canvas.tsx`, `flowKinds.tsx`), numbers, live chats, runs, the event
+Bots (list and builder: `Bots.tsx`, `Builder.tsx`, `Canvas.tsx`, `flowKinds.tsx`), numbers, live chats, the bell of who waits (`Waiting.tsx`), runs, the event
 log with the AI tools' log, and settings. The tests are beside them.
 
 ## Checks

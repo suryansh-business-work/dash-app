@@ -109,6 +109,8 @@ pub struct Turn {
     bot_sent: Option<u64>,
     /// A handover record this turn moves on: its id, what it becomes and by whom.
     closes: Option<(String, &'static str, String)>,
+    /// The chat came into the queue in this turn, so open pages ring.
+    rings: bool,
 }
 
 /// Runs a MongoDB action inside the session when there is one.
@@ -513,6 +515,7 @@ impl Turn {
             item: None,
             bot_sent: None,
             closes: None,
+            rings: false,
             records: records.clone(),
         }))
     }
@@ -525,6 +528,22 @@ impl Turn {
 
     pub fn window_open(&self) -> bool {
         self.now - self.chat.last_in < flow::WINDOW_MS
+    }
+
+    /// The chat waits for a person from now. One that waits already keeps its place; a bot that gives it away rings
+    /// again.
+    fn wait(&mut self, why: &str) {
+        // Nobody may write to a person who opted out.
+        if self.opted_out() {
+            return;
+        }
+        if !self.chat.waiting {
+            self.chat.waiting = true;
+            self.chat.waiting_since = self.now;
+            self.rings = true;
+        }
+        self.rings |= why == "handover";
+        why.clone_into(&mut self.chat.waiting_why);
     }
 
     // ---- What a turn writes ----
@@ -867,7 +886,8 @@ impl Turn {
                 tracing::warn!(error = %e.message, "a handover could not be closed");
             }
         }
-        let data = json!({ "chat": self.chat.id, "waiting": self.chat.waiting });
+        let data =
+            json!({ "chat": self.chat.id, "waiting": self.chat.waiting, "rings": self.rings });
         self.records
             .live()
             .publish(&self.org, "chat", data, Audience::everyone())
@@ -987,7 +1007,7 @@ impl Turn {
             return Ok(None);
         }
         if self.chat.quiet(self.now) {
-            self.chat.waiting = true;
+            self.wait("message");
             self.log("ignored", "A person has the chat.", None, "");
             return Ok(None);
         }
@@ -1157,6 +1177,10 @@ impl Turn {
             ..Run::default()
         };
         self.chat.bot.clone_from(&bot.id);
+        // A bot that gave up is followed by one that goes on.
+        if ["failed", "lost"].contains(&self.chat.waiting_why.as_str()) {
+            self.chat.served();
+        }
         if let Some(l) = self.lines.last_mut() {
             l.run.clone_from(&run.id);
         }
@@ -1263,6 +1287,7 @@ impl Turn {
     fn fail(&mut self, run: &mut Run, why: &str) {
         run.end("failed", "", self.now);
         run.error = flow::cut(why, 500);
+        self.wait("failed");
         self.log("failed", why, Some(run), "");
         let note = format!("The bot stopped: {why}");
         self.line("note", "", "note", &note, &run.id);
@@ -1285,7 +1310,10 @@ impl Turn {
         if next.is_none() {
             let result = match exit {
                 "timeout" => "No answer in time",
-                "other" => "No answer the bot understands",
+                "other" => {
+                    self.wait("lost");
+                    "No answer the bot understands"
+                }
                 _ => "Finished",
             };
             self.finish(&mut run, result);
@@ -1302,7 +1330,6 @@ impl Turn {
                 Effect::Send(out) => {
                     if self.too_many().await? {
                         self.hush(1.0, "limit", "", &run.id).await?;
-                        self.chat.waiting = true;
                         self.fail(
                             run,
                             "More than 40 bot messages within 5 minutes. Bots are quiet here for an hour.",
@@ -1437,7 +1464,7 @@ impl Turn {
         });
         self.close_handover("done", "bot@agents");
         self.chat.handover = self.make("handovers", &values, &[], &bot_actor().email)?;
-        self.chat.waiting = true;
+        self.wait("handover");
         self.hush(hours, "handover", &run.bot_name, &run.id).await?;
         let said = if note.trim().is_empty() {
             "The bot gave the chat to a person.".to_owned()

@@ -3,7 +3,7 @@
 //! and stop a run.
 
 use crate::bots::{self, LinkInput, SaveInput};
-use crate::chats::{self, Query as Filter, SayInput, StartInput};
+use crate::chats::{self, Query as Filter, SayInput, SeenInput, StartInput};
 use crate::flow::{self, Graph, TestInput, Vars};
 use crate::store::{self, Settings, text};
 use crate::templates;
@@ -41,6 +41,7 @@ pub fn router() -> Router<AppState> {
         .route("/o/{org}/chats/{id}/reply", post(chat_reply))
         .route("/o/{org}/chats/{id}/pause", post(chat_pause))
         .route("/o/{org}/chats/{id}/release", post(chat_release))
+        .route("/o/{org}/waiting", get(waiting_read).put(waiting_seen))
         .route("/o/{org}/runs", get(run_list))
         .route("/o/{org}/runs/{id}", get(run_read))
         .route("/o/{org}/runs/{id}/cancel", post(run_cancel))
@@ -329,6 +330,28 @@ async fn chat_release(
     let user = member(&s, &headers, &org).await?;
     Ok(Json(
         chats::release(&s.records, &org, &id, &user.email).await?,
+    ))
+}
+
+/// Who waits for a person, for the bell.
+async fn waiting_read(
+    State(s): State<AppState>,
+    headers: HeaderMap,
+    Path(org): Path<String>,
+) -> Answer {
+    let user = member(&s, &headers, &org).await?;
+    Ok(Json(chats::waiting(&s.records, &org, &user.email).await?))
+}
+
+async fn waiting_seen(
+    State(s): State<AppState>,
+    headers: HeaderMap,
+    Path(org): Path<String>,
+    Json(input): Json<SeenInput>,
+) -> Answer {
+    let user = member(&s, &headers, &org).await?;
+    Ok(Json(
+        chats::seen(&s.records, &org, &user.email, &input).await?,
     ))
 }
 

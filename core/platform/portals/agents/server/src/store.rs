@@ -21,6 +21,8 @@ pub const LINES: &str = "bot_transcript";
 pub const RUNS: &str = "bot_runs";
 pub const INBOX: &str = "bot_inbox";
 pub const LOG: &str = "bot_log";
+/// Until when each person has seen the chats that wait.
+pub const SEEN: &str = "bot_seen";
 pub const SETTINGS: &str = "bot_settings";
 
 /// The event log keeps this many days.
@@ -80,6 +82,11 @@ pub struct Chat {
     pub quiet_by: String,
     /// The person wrote or was handed over and no person answered yet.
     pub waiting: bool,
+    /// Since when (0: nobody waits).
+    pub waiting_since: i64,
+    /// Why: handover (a bot gave the chat away), message (they wrote while bots are quiet), failed (the bot stopped on
+    /// a fault or on its limit) or lost (it did not understand the answers).
+    pub waiting_why: String,
     /// The open `handovers` record.
     pub handover: String,
     pub seq: i64,
@@ -90,6 +97,13 @@ pub struct Chat {
 }
 
 impl Chat {
+    /// Somebody looked after the chat, or a bot goes on in it: it leaves the queue.
+    pub fn served(&mut self) {
+        self.waiting = false;
+        self.waiting_since = 0;
+        self.waiting_why.clear();
+    }
+
     pub fn quiet(&self, now: i64) -> bool {
         self.quiet_until > now
     }
@@ -102,7 +116,7 @@ impl Chat {
             "quietUntil": (self.quiet(now) && self.quiet_until < FOREVER).then(|| iso(self.quiet_until)).flatten(),
             "quietWhy": if self.quiet(now) { self.quiet_why.as_str() } else { "" },
             "quietBy": if self.quiet(now) { self.quiet_by.as_str() } else { "" },
-            "waiting": self.waiting,
+            "waiting": self.waiting, "waitingSince": iso(self.waiting_since), "waitingWhy": self.waiting_why,
             "freeTextUntil": (self.last_in + crate::flow::WINDOW_MS > now).then(|| iso(self.last_in + crate::flow::WINDOW_MS)).flatten(),
         })
     }
@@ -304,6 +318,7 @@ pub async fn ensure(records: &Records) -> Result<(), mongodb::error::Error> {
         .create_indexes([
             keys(doc! { "orgId": 1, "lastAt": -1 }),
             keys(doc! { "orgId": 1, "waiting": 1, "lastAt": -1 }),
+            keys(doc! { "orgId": 1, "waiting": 1, "waitingSince": 1 }),
         ])
         .await?;
     on(LINES)

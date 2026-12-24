@@ -96,7 +96,7 @@ fn paging(q: &Query) -> ApiResult<(u64, i64)> {
 async fn page<T: DeserializeOwned + Send + Sync + Unpin>(
     coll: Collection<T>,
     filter: Document,
-    newest: &str,
+    order: Document,
     (page, size): (u64, i64),
 ) -> ApiResult<(Vec<T>, u64)> {
     let total = coll.count_documents(filter.clone()).await?;
@@ -104,13 +104,17 @@ async fn page<T: DeserializeOwned + Send + Sync + Unpin>(
     let skip = (page - 1) * size as u64;
     let rows = coll
         .find(filter)
-        .sort(doc! { newest: -1, "_id": 1 })
+        .sort(order)
         .skip(skip)
         .limit(size)
         .await?
         .try_collect()
         .await?;
     Ok((rows, total))
+}
+
+fn newest(field: &str) -> Document {
+    doc! { field: -1, "_id": 1 }
 }
 
 /// The filter of a list: those of `keys` (parameter, field) that were given, and a search of plain text in `fields`.
@@ -164,10 +168,81 @@ pub async fn list(records: &Records, org: &str, q: &Query) -> ApiResult<Value> {
         let n = store::chats(records).count_documents(view(name)).await?;
         counts.insert(name.into(), json!(n));
     }
-    let shown = view(q.get("view").map_or("", String::as_str));
-    let (rows, total) = page(store::chats(records), shown, "lastAt", paging(q)?).await?;
+    let shown = q.get("view").map_or("", String::as_str);
+    // Who waits is a queue: the one who waits longest is first.
+    let order = if shown == "waiting" {
+        doc! { "waitingSince": 1, "_id": 1 }
+    } else {
+        newest("lastAt")
+    };
+    let (rows, total) = page(store::chats(records), view(shown), order, paging(q)?).await?;
     let items: Vec<Value> = rows.iter().map(|c| c.json(now)).collect();
     Ok(json!({ "items": items, "total": total, "counts": counts }))
+}
+
+/// How many waiting chats the bell reads.
+const RINGS: i64 = 30;
+
+/// The chats that wait for a person, the newest first, with what the bot learned and what this person has not seen.
+pub async fn waiting(records: &Records, org: &str, who: &str) -> ApiResult<Value> {
+    let f = doc! { "orgId": org, "waiting": true };
+    let seen = records.db.collection::<Document>(store::SEEN);
+    let seen = seen
+        .find_one(doc! { "_id": format!("{org}|{who}") })
+        .await?;
+    let seen = seen.and_then(|d| d.get_i64("at").ok()).unwrap_or(0);
+    let chats = store::chats(records);
+    let total = chats.count_documents(f.clone()).await?;
+    let mut fresh = f.clone();
+    fresh.insert("waitingSince", doc! { "$gt": seen });
+    let unseen = chats.count_documents(fresh).await?;
+    let rows: Vec<store::Chat> = chats
+        .find(f)
+        .sort(newest("waitingSince"))
+        .limit(RINGS)
+        .await?
+        .try_collect()
+        .await?;
+    let mut items = Vec::new();
+    for c in rows {
+        let handover = if c.handover.is_empty() {
+            None
+        } else {
+            records.get(org, "handovers", &c.handover).await?
+        };
+        let note = handover.map(|h| text(&h.values, "note").to_owned());
+        let said = Some(&c.last_text).filter(|_| c.last_by == "contact");
+        items.push(json!({
+            "id": c.id, "name": c.name, "phone": c.phone, "why": c.waiting_why, "since": iso(c.waiting_since),
+            "note": note.filter(|n| !n.is_empty()).or_else(|| said.cloned()).unwrap_or_default(), "new": c.waiting_since > seen,
+        }));
+    }
+    Ok(json!({ "items": items, "total": total, "new": unseen }))
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct SeenInput {
+    /// The `since` of the newest chat the person was shown.
+    pub seen_at: String,
+}
+
+/// The person has seen the queue up to a moment.
+pub async fn seen(records: &Records, org: &str, who: &str, input: &SeenInput) -> ApiResult<Value> {
+    let at = DateTime::parse_rfc3339_str(&input.seen_at)
+        .map_err(|_| ApiError::bad_request("seenAt must be a time."))?
+        .timestamp_millis()
+        .min(now_ms());
+    records
+        .db
+        .collection::<Document>(store::SEEN)
+        .update_one(
+            doc! { "_id": format!("{org}|{who}") },
+            doc! { "$set": { "orgId": org }, "$max": { "at": at } },
+        )
+        .upsert(true)
+        .await?;
+    waiting(records, org, who).await
 }
 
 /// Transcript lines as people see them, with what became of the sent ones.
@@ -378,7 +453,7 @@ pub async fn say(
             // A pause that lasts longer stays.
             t.chat.quiet_until = t.chat.quiet_until.max(before);
         }
-        t.chat.waiting = false;
+        t.chat.served();
         t.close_handover("taken", by);
         t.log("person", &flow::describe(&out), None, by);
         if t.commit().await? {
@@ -422,7 +497,7 @@ pub async fn release(records: &Records, org: &str, id: &str, by: &str) -> ApiRes
             return read(records, org, id, None).await;
         }
         t.chat.quiet_until = 0;
-        t.chat.waiting = false;
+        t.chat.served();
         t.unhold().await?;
         t.close_handover("done", by);
         t.line("note", by, "note", "Gave the chat back to the bots.", "");
@@ -534,7 +609,7 @@ pub async fn runs(records: &Records, org: &str, q: &Query) -> ApiResult<Value> {
         "active" => f.insert("status", doc! { "$in": store::ACTIVE.to_vec() }),
         s => f.insert("status", s),
     };
-    let (rows, total) = page(store::runs(records), f, "startedAt", paging(q)?).await?;
+    let (rows, total) = page(store::runs(records), f, newest("startedAt"), paging(q)?).await?;
     let items: Vec<Value> = rows.iter().map(Run::json).collect();
     Ok(json!({ "items": items, "total": total, "counts": counts }))
 }
@@ -586,7 +661,7 @@ pub async fn events(records: &Records, org: &str, q: &Query) -> ApiResult<Value>
         &[("type", "type"), ("bot", "bot"), ("chat", "chat")],
         &["name", "phone", "botName", "note"],
     );
-    let (rows, total) = page(store::log(records), f, "at", paging(q)?).await?;
+    let (rows, total) = page(store::log(records), f, newest("at"), paging(q)?).await?;
     let items: Vec<Value> = rows
         .iter()
         .map(|r| {
@@ -606,7 +681,7 @@ pub async fn tool_log(records: &Records, org: &str, q: &Query) -> ApiResult<Valu
         _ => None,
     };
     let audit = records.db.collection::<Document>("_mcp_audit");
-    let (rows, total) = page(audit, f, "at", paging(q)?).await?;
+    let (rows, total) = page(audit, f, newest("at"), paging(q)?).await?;
     let items: Vec<Value> = rows
         .iter()
         .map(|d| {

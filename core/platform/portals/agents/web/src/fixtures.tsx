@@ -1,9 +1,10 @@
 /** Sample answers of the Agents API for the page tests. */
 import type { FlowGraph } from '@dashapp/platform-ui';
 import { record, renderPage, sessionAs } from '@dashapp/platform-ui/testing';
+import { act } from '@testing-library/react';
 import type { ReactElement } from 'react';
 import { useLocation } from 'react-router-dom';
-import type { Bot, BusinessNumber, Chat, ChatDetail, Line, LogRow, Run, Template, Values } from './api.ts';
+import type { Bot, BusinessNumber, Chat, ChatDetail, Line, LogRow, Run, Template, Values, WaitingChat, WaitingChats } from './api.ts';
 
 export const admin = sessionAs('agents', 'admin', 'asha@acme.com');
 export const member = sessionAs('agents', 'member', 'max@acme.com');
@@ -37,8 +38,13 @@ export const template = (over: Partial<Template> = {}): Template => ({
 
 export const chat = (over: Partial<Chat> = {}): Chat => ({
   id: 'c1', number: NUMBER, phone: '+919876543210', name: 'Ravi', lastInAt: AT, lastAt: AT, lastText: 'Hello', lastBy: 'contact', quiet: false, quietUntil: null, quietWhy: '',
-  quietBy: '', waiting: false, freeTextUntil: '2026-12-11T10:00:00Z', ...over,
+  quietBy: '', waiting: false, waitingSince: null, waitingWhy: '', freeTextUntil: '2026-12-11T10:00:00Z', ...over,
 });
+
+export const waits = (over: Partial<WaitingChat> = {}): WaitingChat => ({
+  id: 'c1', name: 'Ravi', phone: '+919876543210', why: 'handover', since: AT, note: 'Wants a refund', new: true, ...over,
+});
+export const waiting = (items = [waits()]): WaitingChats => ({ items, total: items.length, new: items.filter((c) => c.new).length });
 
 export const line = (seq: number, over: Partial<Line> = {}): Line => ({
   seq, at: AT, by: 'contact', who: 'Ravi', kind: 'text', text: `Message ${seq}`, choices: [], mediaUrl: '', mediaType: '', run: '', status: '', error: '', ...over,
@@ -57,6 +63,18 @@ export const detail = (over: Partial<ChatDetail> = {}): ChatDetail => ({
 export const logRow = (over: Partial<LogRow> = {}): LogRow => ({
   id: 'l1', at: AT, type: 'started', note: 'Hello', bot: 'b1', botName: 'Front desk', number: NUMBER, phone: '+919876543210', name: 'Ravi', chat: 'c1', run: 'r1', by: '', ...over,
 });
+
+/** A stand-in for the browser's EventSource (jsdom has none). */
+export class FakeStream extends EventTarget {
+  static all: FakeStream[] = [];
+  static readonly CLOSED = 2;
+  readyState = 0;
+  onopen: (() => void) | null = null;
+  onerror: (() => void) | null = null;
+  constructor(readonly url: string) { super(); FakeStream.all.push(this); }
+  close() { this.readyState = 2; }
+  tell(event: string, data: unknown) { act(() => { this.dispatchEvent(new MessageEvent(event, { data: JSON.stringify(data) })); }); }
+}
 
 function Where() {
   const at = useLocation();
