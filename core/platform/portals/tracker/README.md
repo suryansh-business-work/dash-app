@@ -82,6 +82,7 @@ app's files, without signing in.
 | --- | --- | --- |
 | `tracker.attendance.created`, `.updated` | first session of a day or the person's own mark, if the organization wants it | employee, day, time, mark (no note, no place) |
 | `tracker.daily-totals.*` | a day changed | employee, day, hours, target, status; no details |
+| `tracker.pay-rates.updated` | what an hour earns somebody changed, and all of them when the Employee portal starts | employee, rate, currency, for Employee, which shows it to that person only |
 | `tracker.notices.created` | an email is due (access, claim, report) | recipient and text, for Communications |
 | `tracker.invoice-requests.created` | an owner asks for a draft invoice | client, project, days, hours, amount, currency, for Finance |
 | `tracker.policy-acceptances.created` | somebody accepted the policy in the consent text | employee, policy, revision, contentHash, signedName, acceptedAt, for Legal |

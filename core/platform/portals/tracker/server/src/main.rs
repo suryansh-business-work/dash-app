@@ -51,6 +51,7 @@ use portal_engine::mail::MailOutbox;
 use portal_engine::mcp::McpTool;
 use portal_engine::records::Records;
 use portal_engine::schedule::Schedule;
+use portal_engine::setup::SNAPSHOT_REQUEST;
 use std::process::ExitCode;
 use std::sync::Arc;
 use std::time::Duration;
@@ -79,6 +80,7 @@ impl Extension for Tracker {
             invoices::BINDING.into(),
             policies::BINDING.into(),
             arrangements::BINDING.into(),
+            SNAPSHOT_REQUEST.into(),
         ]
     }
 
@@ -102,6 +104,9 @@ impl Extension for Tracker {
                 arrangements::BINDING => arrangements::heard(records, ev)
                     .await
                     .map_err(|e| e.message),
+                SNAPSHOT_REQUEST if ev.source == "employee" => {
+                    billing::tell_all_pay(records).await.map_err(|e| e.message)
+                }
                 kind if kind.starts_with("legal.policies.") => {
                     policies::heard(records, ev).await.map_err(|e| e.message)
                 }

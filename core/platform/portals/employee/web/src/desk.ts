@@ -41,7 +41,7 @@ export type Papers = { policies: Policy[]; papers: Paper[] };
 
 export type Minutes = { workedMinutes: number; activeMinutes: number; offComputerMinutes: number; idleMinutes: number; targetMinutes: number };
 /** `details`: my page in the Time Tracker, when I may open it. */
-export type TrackedMonth = { month: string; today: string; total: Minutes; days: Array<Minutes & { day: string }>; details: string | null };
+export type TrackedMonth = { month: string; today: string; total: Minutes; earned?: { rate: number; currency: string; amount: number } | null; days: Array<Minutes & { day: string }>; details: string | null };
 
 const at = encodeURIComponent;
 const post = <T = { ticket: PortalRecord }>(path: string, body: unknown) => request<T>(path, { method: 'POST', body });

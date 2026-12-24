@@ -32,7 +32,7 @@ its own too, because everyone may see only a part of them. `_notice_choices` hol
 `_policies` and `_papers_to_sign` are copies of Legal's published policies and signature requests, `_accepted` is who
 accepted which wording, and `_paper_texts` the wording of the documents and contracts someone here is asked to sign, with their
 answer until Legal confirms it. When this portal starts, Legal tells what it had before (`.snapshot`), without a notice to anybody.
-`_tracked_days` is the Time Tracker's total of each day; it starts with the first event that arrives.
+`_tracked_days` is the Time Tracker's total of each day; it starts with the first event that arrives. `_tracked_pay` is what an hour earns somebody (`tracker.pay-rates.updated`), shown to that person only.
 
 Every module except `expense-claims` and `requests` is `"writes": "extension"`: the generic records API and MCP
 refuse to write them (403). People change them only through the routes below, and HR's records arrive through
@@ -85,7 +85,7 @@ creates it. The portal does not start without it; `PORTAL_DEV=1` uses a developm
 | `POST me/policies/{id}/accept` | Accept the wording I read (`contentHash`) with my name; 409 when it changed meanwhile |
 | `GET me/papers/{id}` | A document or contract I am asked to sign: wording, facts, who signs, and my answer while it travels |
 | `POST me/papers/{id}/sign`, `decline` | Sign the wording I read (`fingerprint`, `signedName`, `designation`, `initials`, `agree`), or say why not (`reason`); 409 when it changed or was answered |
-| `GET me/tracked` | My tracked hours of a `month`, by day, and what was expected |
+| `GET me/tracked` | My tracked hours of a `month`, by day, what was expected and, when the Time Tracker has a rate for me, what they earned |
 | `GET me/team/overview` | A manager's page: people with today's attendance and leave, goals, trainings and reviews of the own reports, and what waits |
 | `POST me/team/requests/{id}/decision` | A manager's answer on a request; whoever runs the desk has the last word |
 | `POST me/team/goals/{id}/note`, `POST me/team/reviews/{id}` | A note on a report's goal; finish their review (`rating`, `score`, `assessment`, `actionPlan`) |

@@ -14,11 +14,14 @@ use portal_engine::tenancy;
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
 
-pub const EVENTS: [&str; 3] = [
+pub const EVENTS: [&str; 4] = [
     "tracker.daily-totals.created",
     "tracker.daily-totals.updated",
     "tracker.daily-totals.deleted",
+    PAY,
 ];
+/// What an hour earns somebody. Only that person sees it here.
+const PAY: &str = "tracker.pay-rates.updated";
 /// Minutes of a day: the names of the Time Tracker.
 const COUNTED: [&str; 5] = [
     "workedMinutes",
@@ -39,6 +42,44 @@ struct Day {
     minutes: [f64; 5],
 }
 
+#[derive(Debug, Clone, Serialize, Deserialize)]
+struct Pay {
+    #[serde(rename = "_id")]
+    key: String,
+    rate: f64,
+    currency: String,
+}
+
+fn pays(records: &Records) -> Collection<Pay> {
+    records.db.collection("_tracked_pay")
+}
+
+fn pay_key(org: &str, email: &str) -> String {
+    format!("{org}|{}", email.to_lowercase())
+}
+
+/// Keeps what an hour earns; no rate takes it away.
+async fn heard_pay(records: &Records, ev: &Envelope) -> ApiResult<()> {
+    let v = &ev.data["values"];
+    let Some(email) = v["employee"].as_str().filter(|e| !e.is_empty()) else {
+        return Ok(());
+    };
+    let key = pay_key(&ev.org_id, email);
+    let one = doc! { "_id": &key };
+    let (Some(rate), Some(currency)) = (v["rate"].as_f64(), v["currency"].as_str()) else {
+        pays(records).delete_one(one).await?;
+        return Ok(());
+    };
+    let currency = currency.to_owned();
+    let row = Pay {
+        key,
+        rate,
+        currency,
+    };
+    pays(records).replace_one(one, &row).upsert(true).await?;
+    Ok(())
+}
+
 fn days(records: &Records) -> Collection<Day> {
     records.db.collection("_tracked_days")
 }
@@ -51,6 +92,9 @@ pub async fn ensure_indexes(records: &Records) -> Result<(), mongodb::error::Err
 }
 
 pub async fn on_event(records: &Records, ev: &Envelope) -> ApiResult<()> {
+    if ev.kind == PAY {
+        return heard_pay(records, ev).await;
+    }
     let id = ev.data["id"].as_str().unwrap_or_default();
     let key = format!("{}|{id}", ev.org_id);
     let one = doc! { "_id": &key };
@@ -98,6 +142,13 @@ pub async fn month(me: &Me<'_>, month: Option<String>) -> ApiResult<Value> {
             *total += n;
         }
     }
+    let key = pay_key(me.org, me.email);
+    let pay = pays(me.records).find_one(doc! { "_id": key }).await?;
+    // As the Time Tracker does it: today's rate for every hour.
+    let earned = pay.map(|p| {
+        let amount = (p.rate * sum[0] / 60.0 * 100.0).round() / 100.0;
+        json!({ "rate": p.rate, "currency": p.currency, "amount": amount })
+    });
     let row = |d: &Day| {
         let mut out = counted(d.minutes);
         out.insert("day".into(), json!(d.day));
@@ -112,6 +163,7 @@ pub async fn month(me: &Me<'_>, month: Option<String>) -> ApiResult<Value> {
         "month": month,
         "today": today,
         "total": counted(sum),
+        "earned": earned,
         "days": all.iter().map(row).collect::<Vec<_>>(),
         // Where they see what was recorded, when they may open the Time Tracker.
         "details": opens.then(|| notices::link("tracker", me.org, "my-time")),

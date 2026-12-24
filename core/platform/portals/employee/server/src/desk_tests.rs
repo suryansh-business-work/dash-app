@@ -416,6 +416,17 @@ async fn tracked_hours_are_counted_by_month() {
     assert_eq!(v["total"]["targetMinutes"].as_f64(), Some(960.0));
     assert_eq!(v["days"][0]["day"], "2026-11-03", "newest first");
     assert_eq!(v["details"], Value::Null, "no Time Tracker for her");
+    assert_eq!(v["earned"], Value::Null, "no rate");
+    let paid = "tracker.pay-rates.updated";
+    let rate = |rate: Value| json!({ "employee": ASHA, "rate": rate, "currency": "INR" });
+    w.hears(paid, ASHA, &[], rate(json!(300))).await;
+    assert_eq!(
+        w.see(&w.asha, november).await["earned"],
+        json!({ "rate": 300.0, "currency": "INR", "amount": 4600.0 })
+    );
+    assert_eq!(w.see(&w.ravi, november).await["earned"], Value::Null);
+    w.hears(paid, ASHA, &[], rate(Value::Null)).await;
+    assert_eq!(w.see(&w.asha, november).await["earned"], Value::Null);
     w.h.send(member_event(
         ORG,
         ASHA,

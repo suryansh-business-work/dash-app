@@ -1324,6 +1324,18 @@ async fn pay_is_between_the_person_and_the_owners() {
         ask(&h, OWNER, "PUT", "/billing/rates", Some(body)).await.0,
         200
     );
+    assert_eq!(events(&h, "tracker.pay-rates.updated").await.len(), 1);
+    let started =
+        |portal: &str| Envelope::new("platform.snapshot.requested", portal, "", "", 0, json!({}));
+    h.send(started("hr")).await;
+    h.send(started("employee")).await;
+    let told = events(&h, "tracker.pay-rates.updated").await;
+    assert_eq!(told.len(), 2, "again for a portal that starts");
+    let body: Value = serde_json::from_str(told[1].get_str("body").unwrap()).unwrap();
+    assert_eq!(
+        body["data"]["values"],
+        json!({ "employee": ANA, "rate": 20.0, "currency": "INR" })
+    );
     assert_eq!(seen(ANA).await["amount"], json!(6.0));
     assert_eq!(seen(OWNER).await["rate"], json!(20.0));
     assert_eq!(seen(LEE).await, Value::Null, "her manager does not see it");
