@@ -94,6 +94,7 @@ pub async fn heard(records: &Records, ev: &Envelope) -> Result<(), String> {
     let done = match ev.kind.as_str() {
         PAID => captured(cx, &crate::cx::values(ev.data["values"].clone())).await,
         asks::ANSWERED => asks::answered(cx, ev).await,
+        k if crate::salon::VISITS.contains(&k) => crate::salon::heard(records, ev).await,
         crate::chat::ASKED => crate::chat::asked(records, ev).await,
         _ => Ok(()),
     };

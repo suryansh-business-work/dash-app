@@ -4,6 +4,7 @@
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { checkCapabilities } from './lib/capabilities.mjs';
 
 const root = fileURLToPath(new URL('..', import.meta.url));
 const catalog = JSON.parse(readFileSync(join(root, 'catalog/apps.json'), 'utf8'));
@@ -292,6 +293,7 @@ for (const app of catalog.apps) {
   checkPortal(portal, app);
 }
 checkReactions(portals);
+problems.push(...checkCapabilities(JSON.parse(readFileSync(join(root, 'catalog/capabilities.json'), 'utf8')), portals));
 if (problems.length) {
   console.error(problems.map((p) => `- ${p}`).join('\n'));
   console.error(`\n${problems.length} problem${problems.length === 1 ? '' : 's'} in ${portals.size} portal definitions.`);

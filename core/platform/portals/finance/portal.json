@@ -754,6 +754,84 @@
       }
     },
     {
+      "on": "salon.commissions.updated",
+      "when": [
+        {
+          "field": "status",
+          "op": "changed"
+        },
+        {
+          "field": "status",
+          "op": "eq",
+          "value": "approved"
+        }
+      ],
+      "action": "create",
+      "module": "payouts",
+      "set": {
+        "payee": "$values.name",
+        "payeeEmail": "$values.person",
+        "kind": "contractor",
+        "description": "$title",
+        "periodStart": "$values.from",
+        "periodEnd": "$values.until",
+        "amountRequested": "$values.net",
+        "gross": "$values.net",
+        "net": "$values.net",
+        "breakdown": "$values.breakdown",
+        "status": "pending"
+      }
+    },
+    {
+      "on": "salon.payments.created",
+      "when": [
+        {
+          "field": "method",
+          "op": "in",
+          "value": [
+            "cash",
+            "card",
+            "upi"
+          ]
+        }
+      ],
+      "action": "create",
+      "module": "payments",
+      "set": {
+        "reference": "$title",
+        "customer": "$values.clientName",
+        "method": "$values.method",
+        "total": "$values.amount",
+        "status": "success",
+        "paidAt": "$values.paidAt",
+        "notes": "Salon"
+      }
+    },
+    {
+      "on": "salon.payments.created",
+      "when": [
+        {
+          "field": "method",
+          "op": "in",
+          "value": [
+            "online",
+            "other"
+          ]
+        }
+      ],
+      "action": "create",
+      "module": "payments",
+      "set": {
+        "reference": "$title",
+        "customer": "$values.clientName",
+        "method": "other",
+        "total": "$values.amount",
+        "status": "success",
+        "paidAt": "$values.paidAt",
+        "notes": "Salon"
+      }
+    },
+    {
       "on": "pos.sales.created",
       "when": [
         {

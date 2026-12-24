@@ -29,6 +29,7 @@ pub mod internal;
 #[cfg(test)]
 mod it;
 pub mod jobs;
+pub mod kit;
 pub mod limits;
 pub mod links;
 pub mod live;

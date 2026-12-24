@@ -1,12 +1,11 @@
 //! The rules each organization sets for itself: what a worker earns for a piece at each stage, what a rider earns for
 //! a stop, loyalty points, who hears about low stock, and whether customers get WhatsApp updates.
 
-use crate::kit::{Desk, invalid, now_ms, stamp};
+use crate::kit::{Desk, invalid, load_rules, now_ms, save_rules, stamp};
 use axum::Json;
 use axum::extract::{Path, State};
 use axum::http::HeaderMap;
-use mongodb::bson::{self, Document, doc};
-use portal_engine::error::{ApiError, ApiResult};
+use portal_engine::error::ApiResult;
 use portal_engine::http::AppState;
 use portal_engine::records::Records;
 use schemars::JsonSchema;
@@ -121,16 +120,7 @@ impl Settings {
 }
 
 pub async fn load(records: &Records, org: &str) -> ApiResult<Settings> {
-    let found = records
-        .db
-        .collection::<Document>(COLL)
-        .find_one(doc! { "_id": org })
-        .await?;
-    let Some(mut d) = found else {
-        return Ok(Settings::default());
-    };
-    d.remove("_id");
-    Ok(bson::from_document(d).unwrap_or_default())
+    load_rules(records, org, COLL).await
 }
 
 pub async fn get(
@@ -161,13 +151,7 @@ pub async fn save(records: &Records, org: &str, body: Value, by: &str) -> ApiRes
     s.tracking_url = s.tracking_url.trim().to_owned();
     s.saved_at = stamp(now_ms());
     s.saved_by = by.to_owned();
-    let d = bson::to_document(&s).map_err(|e| ApiError::internal(&e))?;
-    records
-        .db
-        .collection::<Document>(COLL)
-        .replace_one(doc! { "_id": org }, d)
-        .upsert(true)
-        .await?;
+    save_rules(records, org, COLL, &s).await?;
     Ok(s)
 }
 

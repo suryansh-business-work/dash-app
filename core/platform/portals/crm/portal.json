@@ -2545,6 +2545,18 @@
       }
     },
     {
+      "on": "salon.clients.created",
+      "action": "create",
+      "module": "contacts",
+      "set": {
+        "name": "$title",
+        "email": "$values.email",
+        "phone": "$values.phone",
+        "type": "customer",
+        "notes": "Salon client"
+      }
+    },
+    {
       "on": "laundry.customers.created",
       "action": "create",
       "module": "contacts",

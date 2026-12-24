@@ -415,6 +415,13 @@ services:
     ports:
       - "127.0.0.1:9130:8080"
 
+  portal-salon:
+    <<: *portal
+    image: suryanshbusiness/dashapp-portal-salon:${IMAGE_TAG:-latest}
+    env_file: platform/salon.env
+    ports:
+      - "127.0.0.1:9131:8080"
+
   # Workers of the platform (core/platform/workers): no web page, no port, no host. The reel renderer hears Marketing's
   # export jobs on RabbitMQ, reads them through Marketing's internal route, makes the videos with FFmpeg and keeps them
   # in Uploads.

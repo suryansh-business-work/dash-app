@@ -17,6 +17,7 @@ mod outcome;
 mod price;
 mod proof;
 mod public;
+mod salon;
 mod series;
 mod setup;
 mod slots;
@@ -131,6 +132,8 @@ impl Extension for Bookings {
             clock::PAID.to_owned(),
             asks::ANSWERED.to_owned(),
             chat::ASKED.to_owned(),
+            salon::VISITS[0].to_owned(),
+            salon::VISITS[1].to_owned(),
         ]
     }
 

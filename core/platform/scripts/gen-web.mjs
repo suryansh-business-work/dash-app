@@ -6,7 +6,7 @@
 // "ownMain": true in web.json keeps a hand-written src/main.tsx (a portal with public pages outside the sign-in).
 // "ownTests": true keeps a hand-written vitest.config.ts that measures the coverage itself (one scripts/coverage.mjs skips).
 // Such a portal also gets vitest: `npm test` runs its src/**/*.test.tsx with @dashapp/platform-ui/testing.
-//   node scripts/gen-web.mjs
+//   node scripts/gen-web.mjs [portal id ...]     (default: every portal; some have edits of their own, so name yours)
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -177,7 +177,9 @@ createRoot(document.getElementById('root')!).render(
   };
 }
 
-for (const app of catalog.apps) {
+const only = process.argv.slice(2);
+const chosen = catalog.apps.filter((a) => !only.length || only.includes(a.id));
+for (const app of chosen) {
   const web = join(root, 'portals', app.id, 'web');
   for (const [name, content] of Object.entries(files(app))) {
     const file = join(web, name);
@@ -189,4 +191,4 @@ for (const app of catalog.apps) {
 }
 // The super-admin (core/portal) shows its own icon in the browser tab too.
 writeFileSync(join(root, '../portal/public/favicon.svg'), iconSvg(catalog.superadmin.id));
-console.log(`Generated ${catalog.apps.length} web apps in portals/<id>/web.`);
+console.log(`Generated ${chosen.length} web apps in portals/<id>/web.`);

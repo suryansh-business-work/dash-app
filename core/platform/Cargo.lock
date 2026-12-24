@@ -3312,6 +3312,20 @@ dependencies = [
 ]
 
 [[package]]
+name = "portal-salon"
+version = "0.1.0"
+dependencies = [
+ "axum",
+ "mongodb",
+ "portal-engine",
+ "schemars",
+ "serde",
+ "serde_json",
+ "tokio",
+ "tracing",
+]
+
+[[package]]
 name = "portal-support"
 version = "0.1.0"
 dependencies = [

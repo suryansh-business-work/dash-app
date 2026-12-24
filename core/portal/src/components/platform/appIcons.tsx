@@ -11,6 +11,7 @@ import Campaign from '@mui/icons-material/CampaignOutlined';
 import ChatBubble from '@mui/icons-material/ChatBubbleOutlineOutlined';
 import CloudUpload from '@mui/icons-material/CloudUploadOutlined';
 import Code from '@mui/icons-material/CodeOutlined';
+import ContentCut from '@mui/icons-material/ContentCutOutlined';
 import Description from '@mui/icons-material/DescriptionOutlined';
 import EventAvailable from '@mui/icons-material/EventAvailableOutlined';
 import FactCheck from '@mui/icons-material/FactCheckOutlined';
@@ -40,6 +41,7 @@ const ICONS: Record<string, SvgIconComponent> = {
   support: HeadsetMic, tech: ViewInAr, developers: Code, hr: Badge, employee: Person, client: Handshake,
   ecomm: Storefront, uploads: CloudUpload, workflows: AccountTree, agents: SmartToy, intel: Insights,
   localization: Translate, mcp: Hub, tests: FactCheck, tracker: Timer, bookings: EventAvailable, realstate: Apartment, laundry: LocalLaundryService, pos: PointOfSale,
+  salon: ContentCut,
 };
 
 export function appIconFor(icon: string): SvgIconComponent {

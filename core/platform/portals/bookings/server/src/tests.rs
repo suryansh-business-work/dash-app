@@ -6,6 +6,7 @@ mod chat;
 mod event;
 mod money;
 mod page;
+mod salon;
 mod team;
 
 use crate::cx::{DAY, Read, Values, iso, now, values};

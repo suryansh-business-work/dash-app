@@ -1,0 +1,9 @@
+[
+  { "id": "till", "name": "Counter bills and registers", "owner": "pos/sales" },
+  { "id": "online-booking", "name": "Booking a time online", "owner": "bookings/bookings", "copies": ["realstate"] },
+  { "id": "salon-diary", "name": "Salon appointments", "owner": "salon/appointments" },
+  { "id": "salon-commission", "name": "Commission on services", "owner": "salon/commissions" },
+  { "id": "laundry-orders", "name": "Garment care orders", "owner": "laundry/batches" },
+  { "id": "payouts", "name": "Paying people", "owner": "finance/payouts" },
+  { "id": "messages", "name": "Sending messages", "owner": "communications/messages", "copies": ["agents", "workflows"] }
+]
