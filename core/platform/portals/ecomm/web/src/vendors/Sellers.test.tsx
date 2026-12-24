@@ -6,7 +6,8 @@ import { SellersPage } from './SellersPage.tsx';
 
 vi.mock('react-chartjs-2', () => import('../test/charts.tsx'));
 
-const gone = () => waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+/** Waits until the dialog is unmounted, not just hidden: a closing dialog keeps the page aria-hidden until its exit transition ends. */
+const gone = () => waitFor(() => expect(screen.queryByRole('dialog', { hidden: true })).not.toBeInTheDocument());
 const refused = (fields: Record<string, string>) => ({ status: 422, body: { error: 'Look again.', fields } });
 const list = <T,>(items: T[]) => ({ ...page(items), counts: {} });
 const show = (tab = 'sellers', role: 'admin' | 'member' = 'admin') => open(<SellersPage title="Sellers" />, `/o/acme/sellers?selectedtab=${tab}`, role);
