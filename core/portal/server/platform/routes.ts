@@ -9,6 +9,7 @@ import {
 } from './tenants.ts';
 import { z } from 'zod';
 import { HttpError, parseInput } from '../validate.ts';
+import { growth } from './growth.ts';
 import { listOrgHistory } from './orgHistory.ts';
 import { getOrgProfile, saveOrgProfile } from './orgProfile.ts';
 import { assignPlan, createPlan, deletePlan, listPlans, updatePlan } from './plans.ts';
@@ -106,6 +107,9 @@ export const platformRoutes: Route[] = [
   { method: 'POST', pattern: new RegExp(`^/api/platform/orgs/${SLUG}/plan/cancel$`), member: true, handler: async (c) => cancelPayment(c.params[0] ?? '', (await requireUser(c.req)).email) },
   { method: 'POST', pattern: /^\/api\/pay\/(stripe|razorpay)$/, public: true, signed: true, handler: async (c) => hearPayment(c.params[0] ?? '', c.body as Buffer, c.req.headers) },
   { method: 'PUT', pattern: new RegExp(`^/api/platform/orgs/${SLUG}/plan$`), handler: async (c) => { const actor = await admin(c); await assignPlan(c.params[0] ?? '', c.body, actor); return getBilling(c.params[0] ?? '', actor); } },
+
+  // How the platform grows (growth.ts).
+  { method: 'GET', pattern: /^\/api\/platform\/growth$/, handler: async (c) => { await admin(c); return growth(); } },
 
   // A company signs itself up (companySignUp.ts): closed until a super-admin opens it.
   { method: 'GET', pattern: /^\/api\/platform\/company-sign-up$/, handler: async (c) => { await admin(c); return readCompanySettings(); } },

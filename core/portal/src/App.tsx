@@ -37,6 +37,7 @@ const AccountRulesPage = lazy(() => import('./pages/AccountRules.tsx').then((m) 
 const AccountSetupPage = lazy(() => import('./pages/AccountSetup.tsx').then((m) => ({ default: m.AccountSetupPage })));
 const OrgSecurityPage = lazy(() => import('./pages/OrgSecurity.tsx').then((m) => ({ default: m.OrgSecurityPage })));
 const OrgProfilePage = lazy(() => import('./pages/OrgProfile.tsx').then((m) => ({ default: m.OrgProfilePage })));
+const GrowthPage = lazy(() => import('./pages/Growth.tsx').then((m) => ({ default: m.GrowthPage })));
 const PlansPage = lazy(() => import('./pages/Plans.tsx').then((m) => ({ default: m.PlansPage })));
 const OrgPlanPage = lazy(() => import('./pages/OrgPlan.tsx').then((m) => ({ default: m.OrgPlanPage })));
 const PortalLooksPage = lazy(() => import('./pages/PortalLooks.tsx').then((m) => ({ default: m.PortalLooksPage })));
@@ -133,6 +134,7 @@ function SignedInLayout({ mode, onToggleMode }: Readonly<{ mode: ThemeMode; onTo
                 <Route path="/organizations/:slug/security" element={<AdminOnly><OrgSecurityPage back="/organizations" /></AdminOnly>} />
                 <Route path="/organizations/:slug/details" element={<AdminOnly><OrgProfilePage back="/organizations" /></AdminOnly>} />
                 <Route path="/organizations/:slug/plan" element={<AdminOnly><OrgPlanPage back="/organizations" /></AdminOnly>} />
+                <Route path="/growth" element={<AdminOnly><GrowthPage /></AdminOnly>} />
                 <Route path="/plans" element={<AdminOnly><PlansPage /></AdminOnly>} />
                 <Route path="/standards" element={<AdminOnly><StandardsPage /></AdminOnly>} />
                 <Route path="/create" element={<AdminOnly><CreateAppPage /></AdminOnly>} />

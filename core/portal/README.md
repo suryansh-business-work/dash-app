@@ -97,6 +97,8 @@ On app.dashapp.cloud the portal is also the super-admin of the multi-tenant [org
   - A late payment leaves everything open for 14 days and is told to the owners by email. Cancelling keeps it open to the
     end of what is paid. Changing the plan is a new checkout; when it is paid the older subscription ends at once.
   - While it is paid online nobody can give the organization another plan or delete it (409): cancel first.
+- **Growth** (`/growth`, super-admins only): organizations by state and country, new ones per month for a year, the ten
+  largest by people, and how many people and accounts there are. Counted when the page opens; nothing is stored.
 - **New companies** (Plans → New companies): a company can set itself up at `/signup/company`. **Off until a super-admin
   turns it on**, because it lets anybody make an organization; that needs working email and an offered plan with trial
   days. The company's name, its first person and the plan are kept only in a challenge until the code from the email is
@@ -124,6 +126,7 @@ On app.dashapp.cloud the portal is also the super-admin of the multi-tenant [org
 | `POST /api/platform/orgs/:org/plan/cancel` | owners, admins, super-admins | Stops paying at the end of what is paid |
 | `POST /api/pay/stripe`, `…/razorpay` | the service, by its signature | Webhooks; 400 with a wrong signature, 404 while it is off |
 | `GET`, `PUT /api/platform/company-sign-up` | super-admins | May companies sign themselves up |
+| `GET /api/platform/growth` | super-admins | The figures of the Growth page |
 | `GET /api/auth/company` | public | Whether it is open, and the plans to start with |
 | `POST /api/auth/company`, `…/send`, `…/confirm` | public | The form, another code, and the code that makes the company |
 | `GET /api/platform/orgs/:org/history` | super-admins | The newest 200 lines of its history |

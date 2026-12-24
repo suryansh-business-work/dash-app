@@ -386,6 +386,18 @@ test('paying online: choose a plan and a service, what is paid now, and cancelli
   await b.page.findByText(/It was cancelled and is not paid again/);
 });
 
+test('growth: every number can be read without the bars', async () => {
+  const months = Array.from({ length: 12 }, (_, i) => ({ month: `2026-${String(i + 1).padStart(2, '0')}`, count: i === 4 ? 7 : 1 }));
+  await b.show('/src/pages/Growth.tsx', 'GrowthPage', {}, { answers: { 'GET /platform/growth': {
+    organizations: 1234, fresh: 3, people: 56, accounts: 78, states: { open: 1200, trial: 30, pastDue: 0, ended: 3, suspended: 1 },
+    countries: [{ country: 'IN', count: 5 }, { country: '', count: 4 }], months, largest: [{ slug: 'oven', name: 'Oven', people: 12 }],
+  } } });
+  await b.page.findByText('1,234');
+  b.page.getByLabelText('May 2026: 7');
+  for (const text of ['India', 'Not said', 'Payment late']) b.page.getByText(text);
+  assert.equal(b.page.getByRole('link', { name: 'Oven' }).getAttribute('href'), '/organizations/oven');
+});
+
 test('a company sets itself up: the form, the plan it tries and the code; or a closed door', async () => {
   await b.show('/src/pages/CompanySignUp.tsx', 'CompanySignUpPage', {}, { answers: { 'GET /auth/company': { open: false, plans: [] } } });
   await b.page.findByText(/New companies cannot sign up here at the moment/);
