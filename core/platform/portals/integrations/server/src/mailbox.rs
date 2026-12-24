@@ -1,5 +1,5 @@
-//! Incoming email: the inbox of a Gmail or Microsoft 365 connection is read every two minutes when its "Read incoming
-//! email" is on, and each new mail becomes one `integrations.inbound-emails.created` event with an id that stays the
+//! Incoming email: the inbox of a Gmail, Microsoft 365 or (over IMAP) SMTP connection is read every two minutes when
+//! its "Read incoming email" is on, and each new mail becomes one `integrations.inbound-emails.created` event with an id that stays the
 //! same however often the mail is read. Nothing is marked, moved or kept here, only which mails were told.
 //!
 //! What came before reading was switched on is never told. The inbox is asked for what came since the last run, and
@@ -9,6 +9,7 @@ use crate::Integrations;
 use crate::calls::logged;
 use crate::health::tester;
 use crate::http::{Ctx, json_or_error, truncate};
+use crate::imap::Inbox;
 use crate::inbound::queue;
 use crate::oauth::{self, value_str};
 use crate::routes::{Ext, opened};
@@ -22,6 +23,7 @@ use base64::Engine;
 use base64::alphabet;
 use base64::engine::{DecodePaddingMode, GeneralPurpose, GeneralPurposeConfig};
 use futures::{StreamExt, TryStreamExt};
+use mail_parser::{AddressList, MessageParser, TextList};
 use mongodb::Database;
 use mongodb::bson::{DateTime, Document, doc};
 use portal_engine::error::{ApiError, ApiResult};
@@ -35,6 +37,9 @@ use std::sync::Arc;
 use std::time::Duration;
 
 const MAIL: &str = "integrations.inbound-emails.created";
+/// Whose inbox can be read. SMTP itself only sends: those are read over IMAP, with the same password.
+pub const PROVIDERS: [&str; 3] = ["gmail", "microsoft365", SMTP];
+pub const SMTP: &str = "smtp";
 /// The setting that switches reading on.
 pub const SETTING: &str = "read_mail";
 /// Mails that were told, by the id of their event.
@@ -64,11 +69,21 @@ pub async fn init(db: &Database) -> mongodb::error::Result<()> {
 }
 
 pub fn supported(provider: &str) -> bool {
-    matches!(provider, "gmail" | "microsoft365")
+    PROVIDERS.contains(&provider)
 }
 
 pub fn on(conn: &Conn) -> bool {
     supported(&conn.provider.id) && conn.cfg(SETTING) == "yes"
+}
+
+/// The address of the mailbox: the account that signed in, or the one an SMTP connection sends as.
+pub fn address(conn: &Conn) -> String {
+    let own = if conn.provider.id == SMTP {
+        conn.cfg("from_email")
+    } else {
+        conn.account("name")
+    };
+    own.to_lowercase()
 }
 
 /// The permission a mailbox has to be authorized with to be read.
@@ -399,6 +414,70 @@ fn from_graph(v: &Value, files: &Value) -> Option<Mail> {
     })
 }
 
+/// A mail as it travels (RFC 5322 and MIME), as IMAP gives it.
+fn from_raw(at: Option<i64>, raw: &[u8]) -> Option<Mail> {
+    let m = MessageParser::default().parse(raw)?;
+    let many = |list: Option<AddressList>| -> Vec<(String, String)> {
+        let list = list.into_iter().flat_map(|l| l.mailboxes());
+        list.filter_map(|p| {
+            let address = p.address()?.trim().to_lowercase();
+            let name = p.name().unwrap_or_default().trim().to_owned();
+            address.contains('@').then_some((name, address))
+        })
+        .collect()
+    };
+    let to = |list| many(list).into_iter().map(|(_, a)| a).collect::<Vec<_>>();
+    let ids = |list: Option<TextList>| -> Vec<String> {
+        let list = list.into_iter().flat_map(|l| l.iter());
+        list.map(|id| format!("<{id}>")).collect()
+    };
+    let headers: Value = m
+        .headers()
+        .iter()
+        .map(|h| json!({ "name": h.raw_name(), "value": String::from_utf8_lossy(h.raw_value()) }))
+        .collect();
+    let from = many(m.from()).into_iter().next()?;
+    let message_id = m.message_id().map(|id| format!("<{id}>"));
+    let message_id = message_id.unwrap_or_default();
+    let (answers, references) = (ids(m.in_reply_to()), ids(m.references()));
+    let in_reply_to = answers.into_iter().next().unwrap_or_default();
+    // IMAP knows no threads: the mail that began it names one.
+    let thread = [references.first(), Some(&in_reply_to), Some(&message_id)]
+        .into_iter()
+        .flatten()
+        .find(|id| !id.is_empty())
+        .cloned()
+        .unwrap_or_default();
+    Some(Mail {
+        thread,
+        references: references.join(" "),
+        to: to(m.to()),
+        cc: to(m.cc()),
+        reply_to: to(m.reply_to()).into_iter().next().unwrap_or_default(),
+        subject: m.subject().unwrap_or_default().to_owned(),
+        text: m.body_text(0).unwrap_or_default().trim().to_owned(),
+        at,
+        automated: automated(&headers, &from.1),
+        files: m
+            .attachments()
+            .map(|p| {
+                let kind = p.content_type().map(|t| match t.subtype() {
+                    Some(sub) => format!("{}/{sub}", t.ctype()).to_lowercase(),
+                    None => t.ctype().to_lowercase(),
+                });
+                (
+                    p.attachment_name().unwrap_or("attachment").to_owned(),
+                    kind.unwrap_or_else(|| "application/octet-stream".into()),
+                    i64::try_from(p.decoded_len()).unwrap_or(0),
+                )
+            })
+            .collect(),
+        message_id,
+        in_reply_to,
+        from,
+    })
+}
+
 /// One mail; nothing when it is not one that came in, or is gone already.
 pub async fn read(ctx: &Ctx, conn: &Conn, token: &str, id: &str) -> Result<Option<Mail>, String> {
     let id = crate::storage::encode(id);
@@ -456,7 +535,7 @@ async fn tell(records: &Records, conn: &Conn, key: &str, m: &Mail) -> Result<(),
         "integrations@events",
         0,
         json!({ "id": key, "title": truncate(&m.subject, 200), "changed": [], "source": null, "values": {
-            "channel": "email", "connection": conn.id, "mailbox": conn.account("name").to_lowercase(),
+            "channel": "email", "connection": conn.id, "mailbox": address(conn),
             "from": m.from.1, "name": some(&m.from.0), "to": m.to, "cc": m.cc, "replyTo": some(&m.reply_to),
             "subject": truncate(&m.subject, 500), "text": truncate(&m.text, TEXT),
             "cut": m.text.chars().count() > TEXT, "messageId": some(&m.message_id), "threadId": some(&m.thread),
@@ -469,13 +548,17 @@ async fn tell(records: &Records, conn: &Conn, key: &str, m: &Mail) -> Result<(),
     queue(records, &ev).await.map_err(|e| e.message)
 }
 
-/// Reads one inbox: how many mails were told, and whether more wait.
-async fn inbox(
-    ext: &Integrations,
-    records: &Records,
-    conn: &mut Conn,
-    since: i64,
-) -> Result<(usize, bool), String> {
+/// Where the mails come from.
+enum Source {
+    /// Google's or Microsoft's web API, with this token.
+    Web(String),
+    Imap(Box<Inbox>),
+}
+
+async fn source(ext: &Integrations, records: &Records, conn: &mut Conn) -> Result<Source, String> {
+    if conn.provider.id == SMTP {
+        return Ok(Source::Imap(Box::new(Inbox::open(&ext.ctx, conn).await?)));
+    }
     let before = conn.secrets.clone();
     let (token, _) = oauth::access_token(&ext.ctx, conn).await?;
     if conn.secrets != before {
@@ -483,9 +566,23 @@ async fn inbox(
             .await
             .map_err(|e| e.to_string())?;
     }
+    Ok(Source::Web(token))
+}
+
+/// Reads one inbox: how many mails were told, and whether more wait.
+async fn inbox(
+    ext: &Integrations,
+    records: &Records,
+    conn: &mut Conn,
+    since: i64,
+) -> Result<(usize, bool), String> {
+    let mut source = source(ext, records, conn).await?;
     let seen = records.db.collection::<Document>(SEEN);
     let key_of = |id: &str| hex::encode(&Sha256::digest(format!("{}|{id}", conn.id))[..16]);
-    let mut ids = list(&ext.ctx, conn, &token, since).await?;
+    let mut ids = match &mut source {
+        Source::Web(token) => list(&ext.ctx, conn, token, since).await?,
+        Source::Imap(inbox) => inbox.since(since).await?,
+    };
     // Pages shift while new mail comes in: one may be on two of them.
     let mut once = HashSet::new();
     ids.retain(|id| once.insert(id.clone()));
@@ -502,10 +599,16 @@ async fn inbox(
         .zip(&keys)
         .filter(|(_, k)| !known.iter().any(|d| d.get_str("_id") == Ok(k.as_str())))
         .collect();
-    let own = conn.account("name").to_lowercase();
+    let own = address(conn);
     let mut told = 0;
     for (id, key) in fresh.iter().take(BATCH) {
-        let mail = read(&ext.ctx, conn, &token, id).await?;
+        let mail = match &mut source {
+            Source::Web(token) => read(&ext.ctx, conn, token, id).await?,
+            Source::Imap(inbox) => inbox
+                .mail(id)
+                .await?
+                .and_then(|(at, raw)| from_raw(at, &raw)),
+        };
         // A mail from the mailbox itself is one of ours: answering it would never end.
         if let Some(m) = mail.filter(|m| m.from.1 != own) {
             tell(records, conn, key, &m).await?;
@@ -516,6 +619,9 @@ async fn inbox(
             Err(e) if !store::duplicate(&e) => return Err(e.to_string()),
             _ => {}
         }
+    }
+    if let Source::Imap(inbox) = source {
+        inbox.close().await;
     }
     Ok((told, fresh.len() > BATCH))
 }
@@ -589,7 +695,7 @@ async fn one(
 /// The schedule: every mailbox that is due.
 pub async fn sweep(ext: &Integrations, records: &Records) -> Result<(), String> {
     let due = doc! {
-        "provider": { "$in": ["gmail", "microsoft365"] }, "active": { "$ne": false }, "status": Status::Connected.as_str(),
+        "provider": { "$in": PROVIDERS.to_vec() }, "active": { "$ne": false }, "status": Status::Connected.as_str(),
         format!("config.{SETTING}"): "yes",
         "$or": [{ "mail.nextAt": { "$exists": false } }, { "mail.nextAt": { "$lte": DateTime::now() } }],
     };
@@ -628,7 +734,7 @@ pub async fn at_once(
 ) -> ApiResult<Value> {
     if !supported(&conn.provider.id) {
         return Err(ApiError::bad_request(
-            "Only Gmail and Microsoft 365 mailboxes can be read.",
+            "Only Gmail, Microsoft 365 and SMTP connections can be read.",
         ));
     }
     if !on(conn) {

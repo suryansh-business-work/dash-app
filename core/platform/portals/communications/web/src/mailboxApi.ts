@@ -7,7 +7,7 @@ export type Mailbox = {
   id: string;
   name: string;
   provider: string;
-  kind: 'gmail' | 'microsoft365';
+  kind: 'gmail' | 'microsoft365' | 'smtp';
   address: string;
   state: 'connected' | 'disconnected' | 'error' | 'off';
   problem: string;

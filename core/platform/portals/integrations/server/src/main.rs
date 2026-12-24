@@ -49,6 +49,9 @@ mod health;
 #[cfg(test)]
 mod health_tests;
 mod http;
+mod imap;
+#[cfg(test)]
+mod imap_tests;
 mod inbound;
 #[cfg(test)]
 mod inbound_tests;

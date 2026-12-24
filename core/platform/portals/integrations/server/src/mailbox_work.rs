@@ -22,14 +22,16 @@ use serde_json::{Map, Value, json};
 /// The portal a sign-in can begin in, and its page the browser goes back to.
 pub const FROM: &str = "communications";
 pub const PAGE: &str = "mailboxes";
-const PROVIDERS: [&str; 2] = ["gmail", "microsoft365"];
 const MOST: u64 = 50;
 /// What another mailbox takes along from the connection it is added like: the developer app.
 const APP: [&str; 2] = ["client_id", "tenant"];
 
 fn mine(org: &str) -> Document {
     let mut filter = shared(org);
-    filter.insert("provider", doc! { "$in": PROVIDERS.to_vec() });
+    // An SMTP connection is a mailbox only when it says where to read.
+    let web = doc! { "provider": { "$in": [mailbox::PROVIDERS[0], mailbox::PROVIDERS[1]] } };
+    let imap = doc! { "provider": mailbox::SMTP, "config.imap_host": { "$nin": ["", null] } };
+    filter.insert("$and", vec![doc! { "$or": [web, imap] }]);
     filter
 }
 
@@ -71,7 +73,7 @@ fn account(ext: &Integrations, d: &Document) -> Result<Value, String> {
     let status = d.get_str("status").unwrap_or_default();
     let state = if !d.get_bool("active").unwrap_or(true) {
         "off"
-    } else if conn.secret("access_token").is_empty() {
+    } else if conn.provider.id != mailbox::SMTP && conn.secret("access_token").is_empty() {
         "disconnected"
     } else if status == Status::Connected.as_str() {
         "connected"
@@ -88,7 +90,7 @@ fn account(ext: &Integrations, d: &Document) -> Result<Value, String> {
     let error = mail.get_str("error").unwrap_or_default();
     Ok(json!({
         "id": conn.id, "name": conn.name, "provider": conn.provider.name, "kind": conn.provider.id,
-        "address": conn.account("name").to_lowercase(), "state": state, "problem": problem, "reads": mailbox::on(&conn),
+        "address": mailbox::address(&conn), "state": state, "problem": problem, "reads": mailbox::on(&conn),
         "reading": is_busy(d), "lastReadAt": iso(mail, "at"), "lastError": error, "connectedAt": iso(d, "signedInAt"),
         "added": is_added(d), "warmup": warmup::state(&conn),
     }))
@@ -374,6 +376,9 @@ pub async fn run(
     }
     let both = opened(ext, records, org, arg(args, "connection")).await?;
     match what {
+        "connect" | "disconnect" if both.1.provider.id == mailbox::SMTP => {
+            Err("It signs in with a password: change that in Integrations, Connections.".into())
+        }
         "connect" => connect(ext, records, both, args, by).await,
         "read" => mailbox::at_once(ext, records, &both.0, &both.1)
             .await

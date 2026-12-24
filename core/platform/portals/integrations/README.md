@@ -254,14 +254,19 @@ with `rzp_test_` or `sk_test_` moves no real money; the test of the connection s
 
 ## Incoming email
 
-With **Read incoming email** on, the inbox of a Gmail or Microsoft 365 connection is read every two minutes (`mailbox.rs`), and
+With **Read incoming email** on, the inbox of a Gmail, Microsoft 365 or SMTP connection is read every two minutes (`mailbox.rs`), and
 each new mail is one `integrations.inbound-emails.created`. Its id stays the same however often the mail is read. Values:
 `channel` (`email`), `connection`, `mailbox`, `from`, `name`, `to`, `cc`, `replyTo`, `subject`, `text` (at most 20,000 characters; `cut` says
 whether it was longer), `messageId`, `threadId`, `inReplyTo`, `references`, `automated` (a newsletter, bounce or auto-reply: never
 answer one by itself), `attachments` (`name`, `type`, `size`; not their content) and `at`.
 
 Nothing in the mailbox is changed, and no mail is kept here. Mails that were there before, that the mailbox sent itself, and
-drafts, spam and trash are not told. SMTP connections cannot be read: IMAP would need a new library.
+drafts, spam and trash are not told. An SMTP connection is read over IMAP
+(`imap.rs`): the IMAP host with TLS from the start (port 993), and the same user name and password. The inbox is opened read only
+(`EXAMINE`, `BODY.PEEK`), the first megabyte of a mail is read, and `threadId` is the id of the mail that began the exchange. Testing
+the connection signs in there too.
+
+SMTP connections with an IMAP host are among the mailboxes Communications shows, to read and to stop; their password is changed here.
 
 Communications shows and manages the mailboxes it may use (`mailbox.accounts`, `connect`, `add`, `read`, `stop`, `disconnect`). It gets
 the address of the provider's sign-in page and never a token. The sign-in is the same as **Authorize**: a state that works once and

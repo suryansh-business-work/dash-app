@@ -332,11 +332,13 @@ pub async fn test(ctx: &Ctx, conn: &mut Conn) -> Result<String, String> {
                 .test_connection()
                 .await
                 .map_err(|e| e.to_string())?;
-            if ok {
-                Ok(format!("Signed in to {}.", conn.cfg("host")))
-            } else {
-                Err("The SMTP server did not accept the connection.".into())
+            if !ok {
+                return Err("The SMTP server did not accept the connection.".into());
             }
+            if crate::mailbox::on(conn) {
+                crate::imap::Inbox::open(ctx, conn).await?.close().await;
+            }
+            Ok(format!("Signed in to {}.", conn.cfg("host")))
         }
         "mailflare" => {
             // No ping endpoint: an empty send is rejected for its body (400) only after the key and scope pass (401).

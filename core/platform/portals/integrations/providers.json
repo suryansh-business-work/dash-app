@@ -1104,7 +1104,7 @@
       "icon": null,
       "monogram": "SMTP",
       "auth": "key",
-      "summary": "Any mail server that accepts SMTP submission.",
+      "summary": "Any mail server that accepts SMTP submission. Its inbox can be read over IMAP.",
       "docs": "https://www.rfc-editor.org/rfc/rfc6409",
       "fields": [
         {
@@ -1168,6 +1168,36 @@
           "required": false,
           "type": "email",
           "help": "Where answers go when the message names no other address."
+        },
+        {
+          "key": "read_mail",
+          "label": "Read incoming email",
+          "secret": false,
+          "required": false,
+          "type": "select",
+          "options": [
+            "no",
+            "yes"
+          ],
+          "default": "no",
+          "help": "New mail in the inbox is told to the portals that answer it. Needs the IMAP host, and the user name and password above."
+        },
+        {
+          "key": "imap_host",
+          "label": "IMAP host",
+          "secret": false,
+          "required": false,
+          "placeholder": "imap.example.com",
+          "type": "host"
+        },
+        {
+          "key": "imap_port",
+          "label": "IMAP port",
+          "secret": false,
+          "required": false,
+          "type": "number",
+          "default": "993",
+          "help": "Always with TLS from the start."
         }
       ],
       "setup": [
