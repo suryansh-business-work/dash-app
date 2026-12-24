@@ -97,8 +97,14 @@ export type NotetakerSettings = {
   transcriptRetentionDays: number;
   viewerEmails: string[];
   allowSharing: boolean;
+  /** Meetings of the calendars connected in Integrations are joined without anybody booking them. */
+  calendarJoin: boolean;
   workerConfigured: boolean;
 };
+
+/** A connected calendar: whose meetings it holds, how many the next day has, and what is wrong with it. */
+export type CalendarAccount = { id: string; name: string; owner: string | null; meetings: number; problem: string | null };
+export type Calendars = { at: string | null; error: string | null; accounts: CalendarAccount[]; setup: string };
 
 export type Choice = { value: string; label: string };
 export type NotetakerOptions = { uses: Choice[]; languages: Choice[]; defaultLanguage: string; enabled: boolean; botName: string; workerConfigured: boolean };
@@ -118,6 +124,7 @@ const api = (org: string) => `/api/o/${encodeURIComponent(org)}/notetaker`;
 const meetingPart = (org: string, id: string, part = '') => `${api(org)}/meetings/${encodeURIComponent(id)}${part}`;
 
 export const optionsPath = (org: string) => `${api(org)}/options`;
+export const calendarsPath = (org: string) => `${api(org)}/calendars`;
 export const settingsPath = (org: string) => `${api(org)}/settings`;
 export const meetingPath = (org: string, id: string) => meetingPart(org, id);
 export const activityPath = (org: string, id: string) => meetingPart(org, id, '/activity');
@@ -143,4 +150,5 @@ export const exportMeeting = (org: string, id: string, format: 'markdown' | 'tex
 export const saveSharing = (org: string, id: string, emails: string[]) => request<Sharing>(meetingPart(org, id, '/sharing'), { method: 'PUT', body: { emails } });
 /** Gives a speaker another name on every line of the meeting. */
 export const renameSpeaker = (org: string, id: string, from: string, to: string) => request<Speakers>(speakersPath(org, id), { method: 'PUT', body: { from, to } });
+export const readCalendars = (org: string) => request<Calendars>(calendarsPath(org), { method: 'POST' });
 export const saveNotetakerSettings = (org: string, body: Record<string, unknown>) => request<NotetakerSettings>(settingsPath(org), { method: 'PUT', body });

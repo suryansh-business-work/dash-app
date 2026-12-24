@@ -30,6 +30,8 @@ pub struct Settings {
     pub viewers: Vec<String>,
     /// A person may let other members read a meeting of theirs.
     pub allow_sharing: bool,
+    /// The meetings of the connected calendars are joined on their own (`calendar.rs`).
+    pub calendar_join: bool,
 }
 
 /// A whole number of a value, inside the range, else the default.
@@ -100,6 +102,7 @@ impl Settings {
             transcript_days: whole(v, "transcriptRetentionDays", 180, (0, 3650)),
             viewers: emails(v.get("viewerEmails")),
             allow_sharing: flag(v, "allowSharing", true),
+            calendar_join: flag(v, "calendarJoin", false),
         }
     }
 
@@ -121,7 +124,7 @@ impl Settings {
             "consentMessage": self.consent_message, "consentWords": self.consent_words(),
             "maxMinutes": self.max_minutes, "segmentSeconds": self.segment_seconds, "aloneMinutes": self.alone_minutes,
             "maxQueue": self.max_queue, "audioRetentionHours": self.audio_hours, "transcriptRetentionDays": self.transcript_days,
-            "viewerEmails": self.viewers, "allowSharing": self.allow_sharing, "workerConfigured": super::worker::configured(),
+            "viewerEmails": self.viewers, "allowSharing": self.allow_sharing, "calendarJoin": self.calendar_join, "workerConfigured": super::worker::configured(),
         })
     }
 }
@@ -206,7 +209,7 @@ pub fn check(input: &Map<String, Value>) -> Map<String, Value> {
     errors
 }
 
-const SAVED: [&str; 12] = [
+const SAVED: [&str; 13] = [
     "enabled",
     "botName",
     "defaultLanguage",
@@ -219,6 +222,7 @@ const SAVED: [&str; 12] = [
     "transcriptRetentionDays",
     "viewerEmails",
     "allowSharing",
+    "calendarJoin",
 ];
 
 impl Desk {

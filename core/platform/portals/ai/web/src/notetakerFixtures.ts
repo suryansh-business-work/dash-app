@@ -50,5 +50,5 @@ export const options = (over: Partial<NotetakerOptions> = {}): NotetakerOptions 
 
 export const settings = (over: Partial<NotetakerSettings> = {}): NotetakerSettings => ({
   enabled: true, botName: 'Note Taker', defaultLanguage: 'mixed', consentMessage: '', consentWords: 'This meeting is being recorded to write notes.', maxMinutes: 120, segmentSeconds: 300,
-  aloneMinutes: 5, maxQueue: 20, audioRetentionHours: 0, transcriptRetentionDays: 180, viewerEmails: ['hr@acme.com'], allowSharing: true, workerConfigured: true, ...over,
+  aloneMinutes: 5, maxQueue: 20, audioRetentionHours: 0, transcriptRetentionDays: 180, viewerEmails: ['hr@acme.com'], allowSharing: true, calendarJoin: false, workerConfigured: true, ...over,
 });

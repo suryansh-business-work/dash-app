@@ -67,6 +67,7 @@ impl Extension for Ai {
         let mut all = intake::bindings();
         all.push(notetaker::REQUEST_BINDING.to_owned());
         all.push(notetaker::platform::HEARD.to_owned());
+        all.push(portal_engine::asks::HEARD.to_owned());
         all.push(watch::BINDING.to_owned());
         all
     }
@@ -81,6 +82,12 @@ impl Extension for Ai {
                 return notetaker::on_request(records, ev)
                     .await
                     .map_err(|e| e.message);
+            }
+            if ev.kind == portal_engine::asks::HEARD {
+                return notetaker::CALENDARS
+                    .heard(records, ev)
+                    .await
+                    .map_err(|e| e.to_string());
             }
             if ev.kind == notetaker::platform::HEARD {
                 return notetaker::platform::on_event(records, ev).await;

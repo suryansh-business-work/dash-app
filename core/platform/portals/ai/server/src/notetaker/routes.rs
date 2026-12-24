@@ -19,7 +19,7 @@ type Query = Params<HashMap<String, String>>;
 type Answer = ApiResult<Json<Value>>;
 
 pub fn router() -> Router<AppState> {
-    let routes: [(&str, MethodRouter<AppState>); 16] = [
+    let routes: [(&str, MethodRouter<AppState>); 17] = [
         ("meetings", get(list).post(schedule)),
         ("meetings/{id}", get(detail).merge(delete(remove))),
         ("meetings/{id}/join", post(join)),
@@ -40,6 +40,7 @@ pub fn router() -> Router<AppState> {
         ("meetings/{id}/sharing", get(sharing).put(share)),
         ("meetings/{id}/speakers", get(speakers).put(rename_speaker)),
         ("settings", get(settings).put(save_settings)),
+        ("calendars", get(calendars).post(read_calendars)),
         ("options", get(options)),
     ];
     routes.into_iter().fold(Router::new(), |r, (path, to)| {
@@ -117,6 +118,14 @@ async fn activity(Member(d): Member) -> Answer {
 async fn export(Member(d): Member, Params(q): Query) -> Answer {
     let with = matches!(pick(&q, "transcript"), Some("1" | "true"));
     Ok(Json(d.export_meeting(pick(&q, "format"), with).await?))
+}
+
+async fn calendars(Member(d): Member) -> Answer {
+    Ok(Json(d.calendars().await?))
+}
+
+async fn read_calendars(Member(d): Member) -> Answer {
+    Ok(Json(d.read_calendars().await?))
 }
 
 #[derive(serde::Deserialize)]

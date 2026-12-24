@@ -50,7 +50,7 @@ describe('the forms of the note taker', () => {
 
   it('holds the settings to their limits', () => {
     const settings = {
-      enabled: true, allowSharing: true, botName: 'Note Taker', defaultLanguage: 'mixed', consentMessage: '', maxMinutes: '120', segmentSeconds: '300', aloneMinutes: '5', maxQueue: '20',
+      enabled: true, allowSharing: true, calendarJoin: false, botName: 'Note Taker', defaultLanguage: 'mixed', consentMessage: '', maxMinutes: '120', segmentSeconds: '300', aloneMinutes: '5', maxQueue: '20',
       audioRetentionHours: '0', transcriptRetentionDays: '180', viewerEmails: 'a@b.co, c@d.co',
     };
     expect(checkForm(notetakerSettingsSchema, settings).value).toMatchObject({ maxMinutes: 120, viewerEmails: ['a@b.co', 'c@d.co'] });

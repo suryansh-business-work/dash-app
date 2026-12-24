@@ -177,7 +177,7 @@ On top of the record tools every module has. Writes need a reason; those marked 
 | Assistant (any member, about their own) | `ask_ai_assistant`, `list_my_assistant_chats`, `get_my_assistant_chat`, `delete_my_assistant_chat`*, `rate_assistant_answer`, `list_my_assistant_memory`, `remember_for_assistant`, `forget_assistant_memory`, `hand_assistant_chat_over`, `list_my_ai_alerts`, `search_ai_articles`, `find_dashapp_page` |
 | Note Taker (any member, their own meetings; owners and admins all) | `list_meetings`, `get_meeting`, `get_meeting_notes`, `get_meeting_transcript`, `get_meeting_activity`, `get_meeting_sharing`, `get_meeting_speakers`, `export_meeting_notes`, `schedule_meeting`, `share_meeting`, `rename_meeting_speaker`, `join_meeting_now`, `stop_meeting`, `cancel_meeting`, `retry_meeting`, `regenerate_meeting_notes`, `update_meeting_notes`, `add_meeting_transcript`, `review_meeting_notes`, `remove_meeting_transcript`*, `delete_meeting`* |
 
-| Note Taker (admins) | `get_notetaker_settings`, `update_notetaker_settings` |
+| Note Taker (admins) | `get_notetaker_settings`, `update_notetaker_settings`, `get_notetaker_calendars`, `read_notetaker_calendars` |
 
 | Assistant (admins) | `list_ai_articles`, `get_ai_article`, `save_ai_article`, `restore_ai_article`, `delete_ai_article`*, `list_assistant_notes`, `save_assistant_note`*, `delete_assistant_note`*, `preview_assistant_prompt`, `get_assistant_settings`, `save_assistant_settings`*, `save_assistant_models`*, `stop_assistant`*, `test_assistant_guard`, `list_assistant_tools`, `list_assistant_people`, `set_assistant_access`*, `lift_assistant_suspension`*, `get_assistant_report`, `get_assistant_cost`, `list_assistant_questions`, `list_assistant_audit`, `verify_assistant_audit`, `list_assistant_feedback`, `review_assistant_feedback`, `answer_assistant_handover`* |
 
@@ -224,6 +224,7 @@ Routes under `/api/o/{org}/notetaker` (any member unless marked; pages count fro
 - `GET|PUT meetings/{id}/notes` (a person's own version of every part; editing asks for a new review), `GET|POST|DELETE meetings/{id}/transcript?q=&page=` (100 lines a page; POST takes at most 200,000 characters), `GET meetings/{id}/activity`, `GET meetings/{id}/export?format=markdown|text&transcript=0|1` → `{fileName, mime, content}`.
 
 - `GET|PUT meetings/{id}/sharing {emails}` and `GET|PUT meetings/{id}/speakers {from, to}`: see Sharing and Speakers below.
+- `GET calendars` (owners and admins; how the last reading went: `{ at, error, accounts: [{ id, name, owner, meetings, problem }], setup }`), `POST calendars` reads them now: see Calendars below.
 - `GET options` (kinds, languages, whether it is on and the worker is set up), `GET settings`, `PUT settings` (owners and admins; `allowSharing` is one of its switches).
 
 
@@ -241,6 +242,10 @@ commitments, completed work, outputs and follow-ups.
 
 
 Events: the meetings and settings send the usual `ai.meetings.created|updated|deleted` and `ai.notetaker-settings.*`; the exact words other portals can rely on are under "For other portals" below.
+
+### Calendars
+
+With `notetaker-settings.calendarJoin` on (off until an owner or admin turns it on; doing so says that everyone in those meetings is told about the recording) the note taker joins the meetings of the calendars connected in Integrations (`calendar.rs`; the provider is Google Calendar, read only). Every person connects their own calendar. Schedule `ai.notetaker-calendar` asks `calendar.accounts` and `calendar.events` every five minutes for the next 24 hours: an event with a Google Meet link is booked for the member whose account the calendar is (else the member who connected it), a moved event moves its meeting, and one that is gone or declined cancels it as long as the note taker has not joined. Whole days and other video links are left out, the same link in two calendars is joined once, and a meeting somebody cancelled here stays cancelled. A calendar that cannot be read keeps what was booked from it. Turning the switch off or disconnecting the calendar cancels what was booked from it. `_notetaker_calendar` holds which event became which meeting.
 
 ### Sharing
 
@@ -302,7 +307,7 @@ service, meetings by state, the last 24 hours and what the notes cost, never a t
 
 Schedules: `ai.notetaker` (every 20 s: queue what is due, start up to 5 queued meetings, follow the live ones, write the notes
 
-when every part is in; a queued meeting that could not start for 30 minutes fails), `ai.notetaker-health` (every 15 s: tells Tech how it does) and `ai.notetaker-retention` (hourly: drops
+when every part is in; a queued meeting that could not start for 30 minutes fails), `ai.notetaker-health` (every 15 s: tells Tech how it does), `ai.notetaker-calendar` (every 5 minutes: books what the connected calendars have) and `ai.notetaker-retention` (hourly: drops
 
 recorded audio after `audioRetentionHours`, removes transcripts after `transcriptRetentionDays` (0 keeps them), cleans what is
 
@@ -380,7 +385,7 @@ automatically (needs the Google connection in Integrations), and the screens in 
 
 | Meetings: the four tabs (all, mine, shared with me), booking, sharing, one meeting (notes, action items, transcript, speakers and renaming them, activity, export, add or remove the words) | `Notetaker.tsx`, `NotetakerDetail.tsx`, `meetingForms.tsx`, `meetingTabs.tsx`, `notetakerParts.tsx` |
 
-| Note taker settings | `NotetakerSettings.tsx` |
+| Note taker settings, the connected calendars | `NotetakerSettings.tsx`, `Calendars.tsx` |
 | Settings: stop buttons, switches, models, guard, context and prompt preview | `AssistantSetup.tsx`, `assistantSettingsForm.tsx`, `assistantContext.tsx` |
 
 Pieces they share are in `common.tsx`. Areas of features and categories of prompts are option lists the organization

@@ -507,7 +507,8 @@
         { "key": "audioRetentionHours", "label": "Keep the audio for, in hours", "type": "number", "help": "0 deletes the audio as soon as it is transcribed." },
         { "key": "transcriptRetentionDays", "label": "Keep transcripts for, in days", "type": "number", "help": "0 keeps them until a person deletes the meeting." },
         { "key": "viewerEmails", "label": "People who may read every meeting", "type": "longtext", "help": "Email addresses, one per line. Owners and admins always can." },
-        { "key": "allowSharing", "label": "People may share their meetings", "type": "boolean", "defaultValue": true, "help": "A person names colleagues who may read a meeting of theirs. Off: no meeting can be shared and shared ones are read by their owner only." }
+        { "key": "allowSharing", "label": "People may share their meetings", "type": "boolean", "defaultValue": true, "help": "A person names colleagues who may read a meeting of theirs. Off: no meeting can be shared and shared ones are read by their owner only." },
+        { "key": "calendarJoin", "label": "Join the meetings of connected calendars", "type": "boolean", "defaultValue": false, "help": "Meetings with a Google Meet link in the calendars connected in Integrations. Everyone in them is told they are recorded." }
       ]
     }
   ],

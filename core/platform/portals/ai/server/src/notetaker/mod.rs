@@ -9,6 +9,7 @@
 
 mod access;
 mod actions;
+mod calendar;
 mod callback;
 mod engine;
 mod export;
@@ -35,6 +36,7 @@ use portal_engine::mcp::McpTool;
 use portal_engine::schedule::Schedule;
 use std::time::Duration;
 
+pub use calendar::LINE as CALENDARS;
 pub use library::{push as push_prompt, sync as sync_prompts};
 pub use requests::{BINDING as REQUEST_BINDING, is_request, on_event as on_request};
 
@@ -42,11 +44,12 @@ pub async fn ensure_indexes(
     records: &portal_engine::records::Records,
 ) -> Result<(), mongodb::error::Error> {
     store::ensure_indexes(records).await?;
-    requests::ensure_indexes(records).await
+    requests::ensure_indexes(records).await?;
+    calendar::ensure_indexes(records).await
 }
 
 #[cfg(test)]
-pub use {engine::tick, retention::sweep};
+pub use {calendar::sweep as read_calendars, engine::tick, retention::sweep};
 
 pub fn router() -> axum::Router<AppState> {
     routes::router().merge(screens::router())
@@ -79,6 +82,12 @@ pub fn schedules() -> Vec<Schedule> {
             Duration::from_secs(3600),
             retention::sweep,
         ),
+        Schedule::every(
+            "ai.notetaker-calendar",
+            Duration::from_secs(300),
+            calendar::sweep,
+        )
+        .lease(Duration::from_secs(600)),
     ]
 }
 

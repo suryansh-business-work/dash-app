@@ -192,6 +192,7 @@ And each portal hears these through the engine, but not those it sends itself:
 | `integrations.numbers.*` | Integrations | Numbers | own code |
 | `*.meeting-requests.created` | Every portal | Meeting requests | own code |
 | `tech.notetaker.snapshot` | Tech | Notetaker | own code |
+| `integrations.connection-answers.created` | Integrations | Connection answers | own code |
 | `*.files.created` | Every portal | A file was added | own code |
 
 ## Analytics
@@ -871,7 +872,7 @@ And each portal hears these through the engine, but not those it sends itself:
 | `integrations.account-checks.updated` | Account checks | Finance |
 | `integrations.ai-answers.created` | AI answers | Admin, Analytics, AI, CRM, Marketing, Communications, Finance, Legal, Support, Tech, Ecomm, Workflows, Agents, Intel, Localization, Laundry |
 | `integrations.checkouts.updated` | Checkouts | Ecomm, Laundry, Counter POS, Dine |
-| `integrations.connection-answers.created` | Connection answers | Admin, CRM, Marketing, Website, Finance, Support, Tech, Ecomm, Tests, Mobile Apps |
+| `integrations.connection-answers.created` | Connection answers | Admin, AI, CRM, Marketing, Website, Finance, Support, Tech, Ecomm, Tests, Mobile Apps |
 | `integrations.inbound-calls.created` | Inbound calls | CRM |
 | `integrations.inbound-emails.created` | Inbound emails | AI, CRM, Support |
 | `integrations.inbound-messages.created` | Inbound messages | AI, CRM, Agents |

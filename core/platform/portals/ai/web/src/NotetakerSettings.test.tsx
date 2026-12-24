@@ -1,9 +1,10 @@
 import { mockApi, renderPage } from '@dashapp/platform-ui/testing';
-import { fireEvent, screen } from '@testing-library/react';
+import { fireEvent, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it } from 'vitest';
 import { admin, FAILED, member, show } from './fixtures.ts';
 import { NT, settings } from './notetakerFixtures.ts';
+import type { Calendars } from './notetakerApi.ts';
 import { NotetakerSettings } from './NotetakerSettings.tsx';
 
 const GET = `GET ${NT}/settings`;
@@ -50,7 +51,7 @@ describe('the note taker settings', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Save' }));
     expect(await screen.findByText('Note taker settings saved.')).toBeInTheDocument();
     expect(api.to(PUT)[0]?.body).toEqual({
-      enabled: false, allowSharing: false, botName: 'Scribe', defaultLanguage: 'mixed', consentMessage: 'We record this meeting.', maxMinutes: 60, segmentSeconds: 300, aloneMinutes: 5, maxQueue: 20,
+      enabled: false, allowSharing: false, calendarJoin: false, botName: 'Scribe', defaultLanguage: 'mixed', consentMessage: 'We record this meeting.', maxMinutes: 60, segmentSeconds: 300, aloneMinutes: 5, maxQueue: 20,
       audioRetentionHours: 24, transcriptRetentionDays: 0, viewerEmails: ['hr@acme.com', 'cfo@acme.com', 'HR@acme.com'],
     });
   });
@@ -85,6 +86,56 @@ describe('the note taker settings', () => {
     await screen.findByLabelText(/^Name it joins with/);
     await userEvent.click(screen.getByRole('button', { name: 'Save' }));
     expect(await screen.findByText('"x@y" is not an email address.')).toBeInTheDocument();
+  });
+
+  describe('joining the meetings of calendars', () => {
+    const CALENDARS = `GET ${NT}/calendars`;
+    const READ = `POST ${NT}/calendars`;
+    const calendars = (over: Partial<Calendars> = {}): Calendars => ({
+      at: '2026-12-24T09:30:00.000Z', error: null, setup: 'https://integrations.example/o/acme/connections',
+      accounts: [
+        { id: 'c1', name: 'asha@acme.com', owner: 'asha@acme.com', meetings: 1, problem: null },
+        { id: 'c2', name: 'ravi@acme.com', owner: 'ravi@acme.com', meetings: 3, problem: null },
+        { id: 'c3', name: 'Old calendar', owner: null, meetings: 0, problem: 'Sign in again.' },
+      ], ...over,
+    });
+
+    it('shows the calendars once it is switched on', async () => {
+      const api = mockApi({ [GET]: settings(), [PUT]: settings({ calendarJoin: true }), [CALENDARS]: calendars() });
+      show(<NotetakerSettings title="Settings" />);
+      await userEvent.click(await screen.findByLabelText('Join the meetings of connected calendars'));
+      expect(screen.queryByText('Connected calendars')).not.toBeInTheDocument();
+      await userEvent.click(screen.getByRole('button', { name: 'Save' }));
+      const list = await screen.findByRole('list', { name: 'Connected calendars' });
+      expect(within(list).getAllByRole('listitem').map((li) => li.textContent)).toEqual([
+        'asha@acme.com Read1 meeting in the next 24 hours, for asha@acme.com',
+        'ravi@acme.com Read3 meetings in the next 24 hours, for ravi@acme.com',
+        'Old calendar Needs attentionSign in again.',
+      ]);
+      expect(api.to(PUT)[0]?.body).toMatchObject({ calendarJoin: true });
+      expect(screen.getByRole('link', { name: 'Connect a calendar' })).toHaveAttribute('href', 'https://integrations.example/o/acme/connections');
+      expect(screen.getByText(/^Last read .* every five minutes\.$/)).toBeInTheDocument();
+    });
+
+    it('reads them now, and says when that fails', async () => {
+      const api = mockApi({ [GET]: settings({ calendarJoin: true }), [CALENDARS]: calendars({ at: null, accounts: [] }), [READ]: calendars() });
+      show(<NotetakerSettings title="Settings" />);
+      expect(await screen.findByText(/No calendar is connected yet/)).toBeInTheDocument();
+      api.set(CALENDARS, calendars({ error: 'Integrations is busy.', accounts: [] }));
+      await userEvent.click(screen.getByRole('button', { name: 'Read them now' }));
+      expect(await screen.findByText('The calendars were read.')).toBeInTheDocument();
+      expect(await screen.findByText('Integrations is busy.')).toBeInTheDocument();
+      expect(screen.queryByText(/No calendar is connected yet/)).not.toBeInTheDocument();
+      api.set(READ, FAILED);
+      await userEvent.click(screen.getByRole('button', { name: 'Read them now' }));
+      expect(await screen.findByText(/Something went wrong on our side/)).toBeInTheDocument();
+    });
+
+    it('says when they cannot be shown', async () => {
+      mockApi({ [GET]: settings({ calendarJoin: true }), [CALENDARS]: FAILED });
+      show(<NotetakerSettings title="Settings" />);
+      expect(await screen.findByText(/Something went wrong on our side/)).toBeInTheDocument();
+    });
   });
 
   it('says when it cannot be loaded', async () => {

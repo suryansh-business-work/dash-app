@@ -22,6 +22,7 @@ export type CategoryId =
   | 'speech'
   | 'stock'
   | 'kyc'
+  | 'calendar'
   | 'payments'
   | 'data';
 export type AuthKind = 'key' | 'oauth' | 'none';

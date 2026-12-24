@@ -13,6 +13,7 @@ const NOTES: &str = r#"{"summary":"The team agreed to ship on Friday.","decision
 const HOUR: i64 = 3_600_000;
 const DAY: i64 = 24 * HOUR;
 
+mod calendar;
 mod contract;
 mod platform;
 mod prompts;

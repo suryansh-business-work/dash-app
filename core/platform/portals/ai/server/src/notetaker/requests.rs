@@ -8,18 +8,17 @@
 //! meeting cannot be booked (not a Google Meet link, a time too far away, the same link booked already). The same request
 //! sent twice books one meeting and gets the same answer.
 
-use super::access::use_refusal;
+use super::access::{desk_of, use_refusal};
 use super::actions::{Linked, ScheduleInput};
 use super::platform::Rules;
 use super::{settings, tell};
 use crate::calls::{expiring, in_days};
-use crate::desk::{Desk, obj};
+use crate::desk::obj;
 use crate::util::{flag, text, text_or};
 use mongodb::bson::{Document, doc};
 use portal_engine::error::{ApiError, ApiResult};
 use portal_engine::events::Envelope;
 use portal_engine::records::Records;
-use portal_engine::tenancy;
 use serde_json::{Map, Value, json};
 
 /// Every portal may ask: the routing key has the asking portal's id in front.
@@ -43,7 +42,7 @@ pub fn is_request(ev: &Envelope) -> bool {
 }
 
 /// What went wrong, as a person reads it: the fields of a refused form, else the message.
-fn why(e: &ApiError) -> String {
+pub fn why(e: &ApiError) -> String {
     match &e.extra {
         Some(("fields", Value::Object(f))) if !f.is_empty() => f
             .values()
@@ -122,16 +121,7 @@ async fn decide(
         consent: true,
         transcript: None,
     };
-    let desk = Desk {
-        records: records.clone(),
-        org: org.clone(),
-        email: who.clone(),
-        platform: false,
-        manages: member.role == "owner" || member.role == "admin",
-        id: String::new(),
-        org_name: tenancy::org_name(&records.db, org).await?,
-        portals: member.portals,
-    };
+    let desk = desk_of(records, org, member).await?;
     match desk.schedule_meeting(&input).await {
         Ok(meeting) => Ok(Ok(text_or(&obj(meeting), "id"))),
         Err(e) if e.status.is_server_error() => Err(e),

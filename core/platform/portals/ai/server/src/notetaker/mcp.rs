@@ -132,6 +132,8 @@ args!(SettingsArgs {
     viewer_emails: Option<Vec<String>>,
     /// Whether people may share their meetings with colleagues.
     allow_sharing: Option<bool>,
+    /// Whether the note taker joins the meetings of the calendars connected in Integrations. Turning it on says that everyone in them is told about the recording.
+    calendar_join: Option<bool>,
 });
 
 args!(NoArgs {});
@@ -217,6 +219,7 @@ fn settings_input(a: SettingsArgs) -> Map<String, Value> {
     );
     put("viewerEmails", a.viewer_emails.map(Value::from));
     put("allowSharing", a.allow_sharing.map(Value::from));
+    put("calendarJoin", a.calendar_join.map(Value::from));
     m
 }
 
@@ -372,6 +375,16 @@ fn settings_tools() -> Vec<McpTool> {
                     .save_notetaker_settings(&settings_input(a))
                     .await
             },
+        ),
+        McpTool::read(
+            "get_notetaker_calendars",
+            "The connected calendars whose meetings the note taker joins: whose meetings each holds, how many the next day has, and what is wrong with one that cannot be read.",
+            |c: ToolCall, _: NoArgs| async move { Desk::of(&c).calendars().await },
+        ),
+        McpTool::write(
+            "read_notetaker_calendars",
+            "Reads the connected calendars now instead of within five minutes, and books, moves or cancels the note taker's meetings by them.",
+            |c: ToolCall, _: NoArgs| async move { Desk::of(&c).read_calendars().await },
         ),
     ]
 }

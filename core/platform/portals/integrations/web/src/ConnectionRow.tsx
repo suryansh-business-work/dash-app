@@ -62,7 +62,7 @@ const STATUS: Record<Connection['status'], { label: string; color: 'success' | '
 };
 
 /** Kinds of connection that only answer a test: nothing is sent through them from here. */
-const TEST_ONLY = new Set<Provider['category']>(['maps', 'store', 'code', 'domains', 'analytics', 'search', 'verify', 'shipping', 'login', 'speech', 'stock', 'kyc', 'payments', 'data']);
+const TEST_ONLY = new Set<Provider['category']>(['maps', 'store', 'code', 'domains', 'analytics', 'search', 'verify', 'shipping', 'login', 'speech', 'stock', 'kyc', 'calendar', 'payments', 'data']);
 
 /** The one thing a connection can do besides a test: send, ask or upload. Maps, stores, code, DNS, analytics, couriers, payment gateways and the services portals ask only test. */
 export function primaryAction(provider: Provider): { action: RowAction; label: string } | null {

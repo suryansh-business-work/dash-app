@@ -23,6 +23,9 @@ mod asks;
 #[cfg(test)]
 mod asks_tests;
 mod attachments;
+mod calendar;
+#[cfg(test)]
+mod calendar_tests;
 mod call_costs;
 mod calls;
 mod carrier;

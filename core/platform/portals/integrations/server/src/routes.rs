@@ -658,6 +658,7 @@ pub fn test_outbound(
         | Category::Speech
         | Category::Stock
         | Category::Kyc
+        | Category::Calendar
         | Category::Payments => {
             return Err(ApiError::bad_request(
                 "This connection does not send anything: use Test.",

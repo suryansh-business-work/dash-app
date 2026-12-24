@@ -32,7 +32,7 @@
     {
       "id": "communications",
       "name": "Communications",
-      "summary": "Team chat, email, SMS, sign-in codes, WhatsApp, calls and push.",
+      "summary": "Team chat, email, SMS, sign-in codes, WhatsApp, calls, push and calendars.",
       "slots": [
         "chat",
         "email",
@@ -42,7 +42,8 @@
         "voice",
         "voice-agent",
         "push",
-        "web-push"
+        "web-push",
+        "calendar"
       ]
     },
     {
@@ -320,6 +321,11 @@
       "summary": "Visitors sign in with their Facebook account."
     },
     {
+      "id": "calendar",
+      "name": "Calendar",
+      "summary": "Calendars the note taker reads to join the meetings in them."
+    },
+    {
       "id": "login-truecaller",
       "name": "Sign-in with Truecaller",
       "summary": "Visitors on Android sign in with one tap in Truecaller."
@@ -524,6 +530,61 @@
       ],
       "setup": [
         "Uploads use path-style addresses (endpoint/bucket/key), which every S3-compatible service accepts."
+      ]
+    },
+    {
+      "id": "google-calendar",
+      "name": "Google Calendar",
+      "category": "calendar",
+      "color": "#4285F4",
+      "icon": "googlecalendar",
+      "auth": "oauth",
+      "summary": "The meetings in a person's Google Calendar, read only. The note taker can join the ones with a Google Meet link.",
+      "docs": "https://developers.google.com/workspace/calendar/api/guides/overview",
+      "oauth": {
+        "authorize": "https://accounts.google.com/o/oauth2/v2/auth",
+        "token": "https://oauth2.googleapis.com/token",
+        "scopes": [
+          "openid",
+          "email",
+          "https://www.googleapis.com/auth/calendar.events.readonly"
+        ],
+        "params": {
+          "access_type": "offline",
+          "prompt": "consent",
+          "include_granted_scopes": "true"
+        },
+        "pkce": false,
+        "tokenAuth": "post",
+        "scopeSeparator": " "
+      },
+      "fields": [
+        {
+          "key": "client_id",
+          "label": "OAuth client ID",
+          "secret": false,
+          "required": true,
+          "help": "Google Cloud Console → APIs & Services → Credentials → Create OAuth client ID (Web application). Enable the Google Calendar API in the same project."
+        },
+        {
+          "key": "client_secret",
+          "label": "OAuth client secret",
+          "secret": true,
+          "required": true,
+          "help": "Shown with the client ID."
+        },
+        {
+          "key": "calendar_id",
+          "label": "Calendar ID",
+          "secret": false,
+          "required": false,
+          "help": "Leave it empty for the main calendar of the account. Google Calendar → the calendar's settings → Integrate calendar.",
+          "placeholder": "team@group.calendar.google.com"
+        }
+      ],
+      "setup": [
+        "Every person whose meetings should be joined connects their own calendar here, with their Google account.",
+        "In the AI portal, open Note Taker → Settings and switch on \"Join the meetings of connected calendars\"."
       ]
     },
     {

@@ -80,5 +80,6 @@ export const notetakerSettingsSchema = y.object({
   audioRetentionHours: whole(0, 720, 'hours'),
   transcriptRetentionDays: whole(0, 3650, 'days'),
   allowSharing: y.boolean().defined(),
+  calendarJoin: y.boolean().defined(),
   viewerEmails: people(50, 'Name 50 people at most.'),
 });

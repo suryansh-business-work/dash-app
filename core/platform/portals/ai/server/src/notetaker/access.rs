@@ -79,6 +79,20 @@ impl Desk {
     }
 }
 
+/// The Note Taker as this member uses it, for work that comes from an event or a schedule and not from their screen.
+pub async fn desk_of(records: &Records, org: &str, member: Member) -> ApiResult<Desk> {
+    Ok(Desk {
+        records: records.clone(),
+        org: org.to_owned(),
+        email: member.email.to_lowercase(),
+        platform: false,
+        manages: member.role == "owner" || member.role == "admin",
+        id: String::new(),
+        org_name: tenancy::org_name(&records.db, org).await?,
+        portals: member.portals,
+    })
+}
+
 /// The member of the organization, or why this person may not use the Note Taker: not a member, not let into the AI
 /// portal, only allowed to read there, or limited to other pages. The answer is a sentence a person can read.
 pub async fn use_refusal(

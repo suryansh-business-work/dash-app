@@ -199,7 +199,7 @@ async fn get(ctx: &Ctx, url: &str, token: &str) -> Result<Value, String> {
 pub async fn identify(ctx: &Ctx, conn: &mut Conn) -> Result<(), String> {
     let (token, _) = oauth::access_token(ctx, conn).await?;
     let (id, name) = match conn.provider.id.as_str() {
-        "gmail" => {
+        "gmail" | "google-calendar" => {
             let me = get(
                 ctx,
                 "https://openidconnect.googleapis.com/v1/userinfo",
@@ -275,6 +275,7 @@ pub async fn test(ctx: &Ctx, conn: &mut Conn) -> Result<String, String> {
         Category::Domains => return domains::test(ctx, conn).await,
         Category::Analytics => return analytics::test(ctx, conn).await,
         Category::Data => return crate::data::test(ctx, conn).await,
+        Category::Calendar => return crate::calendar::test(ctx, conn).await,
         Category::Search | Category::Verify => return lookups::test(ctx, conn).await,
         Category::Login | Category::Speech | Category::Stock | Category::Kyc => {
             return services::test(ctx, conn).await;
@@ -664,6 +665,7 @@ pub async fn send(ctx: &Ctx, conn: &mut Conn, out: &Outbound) -> Result<Sent, St
         | Category::Domains
         | Category::Analytics
         | Category::Data
+        | Category::Calendar
         | Category::Shipping
         | Category::Payments => Err(format!(
             "{} connections are tested, not sent through.",
