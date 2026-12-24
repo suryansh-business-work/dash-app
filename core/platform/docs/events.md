@@ -1019,6 +1019,12 @@ And each portal hears these through the engine, but not those it sends itself:
 | `legal.reports.*` | Reported content |  |
 | `legal.content-checks.*` | Content checks |  |
 | `legal.blocked-accounts.*` | Blocked accounts |  |
+| `legal.risks.*` | Risks |  |
+| `legal.audits.*` | Audits |  |
+| `legal.findings.*` | Findings |  |
+| `legal.objectives.*` | Objectives |  |
+| `legal.management-reviews.*` | Management reviews |  |
+| `legal.review-actions.*` | Review actions |  |
 | `legal.*.snapshot` | … | Admin, HR, Employee, Client, Time Tracker |
 | `legal.paper-signatures.refused` | Paper signatures | Employee |
 | `legal.papers-to-sign.snapshot` | Papers to sign | Employee |

@@ -32,6 +32,21 @@ export type AcceptanceDetail = {
   sameWordingCount: number;
   sameWording: PortalRecord[];
 };
+export type Band = 'low' | 'medium' | 'high' | 'critical';
+/** One square of a heat map: how many open risks stand there. */
+export type HeatCell = { likelihood: number; impact: number; count: number; band: Band };
+/** What is past its day: how many, and the first of them. */
+export type LateList = { count: number; items: Array<{ id: string; title: string; number: string; due: string; owner: string }> };
+export type RiskOverviewData = {
+  findings: LateList;
+  risks: LateList;
+  actions: LateList;
+  before: HeatCell[];
+  after: HeatCell[];
+  /** `standard` is blank for audits without one. */
+  audits: Array<{ standard: string; label: string; done: number; planned: number }>;
+  lastReview: { id: string; title: string; heldOn: string; decisions: string; nextOn: string } | null;
+};
 export type Officer = { officer: PortalRecord | null };
 
 export type SignMethod = 'draw' | 'type' | 'upload';
@@ -122,6 +137,7 @@ export const api = {
   decideReport: (org: string, report: string, body: unknown) => post<{ report: PortalRecord; closed: number }>(`${legalPath(org)}/reports/${id(report)}/verdict`, body),
   mailAboutReport: (org: string, report: string, body: unknown) => post<PortalRecord>(`${legalPath(org)}/reports/${id(report)}/mail`, body),
   types: (org: string) => `${legalPath(org)}/types`,
+  riskOverview: (org: string) => `${legalPath(org)}/risk-overview`,
   keys: (org: string) => `${legalPath(org)}/api-keys`,
   makeKey: (org: string, body: unknown) => post<ApiKey & { key: string }>(`${legalPath(org)}/api-keys`, body),
   revokeKey: (org: string, key: string) => request<unknown>(`${legalPath(org)}/api-keys/${id(key)}`, { method: 'DELETE' }),

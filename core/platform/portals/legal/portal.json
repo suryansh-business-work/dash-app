@@ -52,6 +52,17 @@
       ]
     },
     {
+      "id": "compliance-standards", "name": "Standards",
+      "description": "The standards your company works to.",
+      "options": [
+        { "value": "iso-9001", "label": "ISO 9001 (quality)" },
+        { "value": "iso-27001", "label": "ISO 27001 (information security)" },
+        { "value": "iso-45001", "label": "ISO 45001 (health and safety)" },
+        { "value": "iso-14001", "label": "ISO 14001 (environment)" },
+        { "value": "other", "label": "Other" }
+      ]
+    },
+    {
       "id": "report-reasons", "name": "Reasons to report content",
       "description": "What people can say is wrong with a post, a comment or a listing.",
       "options": [
@@ -565,6 +576,144 @@
         { "key": "blockedAt", "label": "Blocked at", "type": "datetime", "list": true },
         { "key": "unblockedAt", "label": "Unblocked at", "type": "datetime", "list": true }
       ]
+    },
+    {
+      "id": "risks",
+      "name": "Risks",
+      "singular": "Risk",
+      "description": "What could go wrong, how likely and how bad it is before and after your controls, who owns it and when it is looked at again.",
+      "titleField": "title", "boardField": "status", "unique": [["riskNo"]],
+      "defaultSort": { "field": "score", "dir": "desc" },
+      "fields": [
+        { "key": "title", "label": "Risk", "type": "text", "required": true, "list": true, "search": true },
+        { "key": "riskNo", "label": "Number", "type": "text", "list": true, "search": true, "help": "Given by the portal." },
+        { "key": "standard", "label": "Standard", "type": "select", "list": true, "filter": true, "optionList": "compliance-standards" },
+        { "key": "description", "label": "What could happen", "type": "longtext", "search": true },
+        { "key": "ownerEmail", "label": "Owner", "type": "email", "list": true, "search": true, "help": "Someone of your organization. They are told when the review is late." },
+        { "key": "likelihood", "label": "Likelihood before controls", "type": "select", "required": true, "defaultValue": "3", "options": [{ "value": "1", "label": "1 Rare" }, { "value": "2", "label": "2 Unlikely" }, { "value": "3", "label": "3 Possible" }, { "value": "4", "label": "4 Likely" }, { "value": "5", "label": "5 Almost certain" }] },
+        { "key": "impact", "label": "Impact before controls", "type": "select", "required": true, "defaultValue": "3", "options": [{ "value": "1", "label": "1 Negligible" }, { "value": "2", "label": "2 Minor" }, { "value": "3", "label": "3 Moderate" }, { "value": "4", "label": "4 Major" }, { "value": "5", "label": "5 Severe" }] },
+        { "key": "score", "label": "Score before", "type": "number", "help": "Worked out by the portal. Likelihood times impact." },
+        { "key": "band", "label": "Band before", "type": "select", "filter": true, "options": [{ "value": "low", "label": "Low" }, { "value": "medium", "label": "Medium" }, { "value": "high", "label": "High" }, { "value": "critical", "label": "Critical" }], "help": "Worked out by the portal." },
+        { "key": "treatment", "label": "Treatment", "type": "select", "required": true, "defaultValue": "reduce", "list": true, "filter": true, "options": [{ "value": "reduce", "label": "Reduce" }, { "value": "avoid", "label": "Avoid" }, { "value": "transfer", "label": "Transfer" }, { "value": "accept", "label": "Accept" }] },
+        { "key": "controls", "label": "Controls", "type": "longtext", "search": true, "help": "What you do so that it happens less often or hurts less." },
+        { "key": "likelihoodAfter", "label": "Likelihood after controls", "type": "select", "options": [{ "value": "1", "label": "1 Rare" }, { "value": "2", "label": "2 Unlikely" }, { "value": "3", "label": "3 Possible" }, { "value": "4", "label": "4 Likely" }, { "value": "5", "label": "5 Almost certain" }] },
+        { "key": "impactAfter", "label": "Impact after controls", "type": "select", "options": [{ "value": "1", "label": "1 Negligible" }, { "value": "2", "label": "2 Minor" }, { "value": "3", "label": "3 Moderate" }, { "value": "4", "label": "4 Major" }, { "value": "5", "label": "5 Severe" }] },
+        { "key": "scoreAfter", "label": "Score now", "type": "number", "list": true, "help": "Worked out by the portal. The same as before until you rate it after the controls." },
+        { "key": "bandAfter", "label": "Band now", "type": "select", "list": true, "filter": true, "options": [{ "value": "low", "label": "Low" }, { "value": "medium", "label": "Medium" }, { "value": "high", "label": "High" }, { "value": "critical", "label": "Critical" }], "help": "Worked out by the portal." },
+        { "key": "nextReview", "label": "Next review", "type": "date", "list": true },
+        { "key": "status", "label": "Status", "type": "select", "required": true, "defaultValue": "open", "list": true, "filter": true, "options": [{ "value": "open", "label": "Open" }, { "value": "closed", "label": "Closed" }] },
+        { "key": "reminded", "label": "Reminder sent for", "type": "text", "help": "Kept by the reminders." }
+      ]
+    },
+    {
+      "id": "audits",
+      "name": "Audits",
+      "singular": "Audit",
+      "description": "The audit programme: internal, external and supplier audits, planned and done, with their conclusion.",
+      "titleField": "title", "boardField": "status", "unique": [["auditNo"]],
+      "defaultSort": { "field": "plannedOn", "dir": "desc" },
+      "fields": [
+        { "key": "title", "label": "Audit", "type": "text", "required": true, "list": true, "search": true },
+        { "key": "auditNo", "label": "Number", "type": "text", "list": true, "search": true, "help": "Given by the portal." },
+        { "key": "type", "label": "Type", "type": "select", "required": true, "defaultValue": "internal", "list": true, "filter": true, "options": [{ "value": "internal", "label": "Internal" }, { "value": "external", "label": "External" }, { "value": "supplier", "label": "Supplier" }] },
+        { "key": "standard", "label": "Standard", "type": "select", "list": true, "filter": true, "optionList": "compliance-standards" },
+        { "key": "scope", "label": "Scope", "type": "longtext", "search": true, "help": "The teams, sites and processes it looks at." },
+        { "key": "criteria", "label": "Criteria", "type": "longtext", "help": "What they are measured against: clauses, laws, your own rules." },
+        { "key": "leadAuditor", "label": "Lead auditor", "type": "text", "list": true, "search": true },
+        { "key": "auditee", "label": "Who is audited", "type": "text", "search": true },
+        { "key": "plannedOn", "label": "Planned for", "type": "date", "required": true, "list": true },
+        { "key": "doneOn", "label": "Done on", "type": "date", "list": true, "help": "Today when you leave it blank and set the audit to done." },
+        { "key": "status", "label": "Status", "type": "select", "required": true, "defaultValue": "planned", "list": true, "filter": true, "options": [{ "value": "planned", "label": "Planned" }, { "value": "in-progress", "label": "In progress" }, { "value": "done", "label": "Done" }, { "value": "cancelled", "label": "Cancelled" }] },
+        { "key": "conclusion", "label": "Conclusion", "type": "longtext", "search": true, "help": "Needed before the audit can be done." },
+        { "key": "evidence", "label": "Evidence", "type": "file", "multiple": true }
+      ]
+    },
+    {
+      "id": "findings",
+      "name": "Findings",
+      "singular": "Finding",
+      "description": "What an audit, a risk or a person found, why it happened, how it is put right and who checked that it stays right.",
+      "titleField": "title", "boardField": "status", "unique": [["findingNo"]],
+      "defaultSort": { "field": "createdAt", "dir": "desc" },
+      "fields": [
+        { "key": "title", "label": "Finding", "type": "text", "required": true, "list": true, "search": true },
+        { "key": "findingNo", "label": "Number", "type": "text", "list": true, "search": true, "help": "Given by the portal." },
+        { "key": "kind", "label": "Kind", "type": "select", "required": true, "defaultValue": "minor", "list": true, "filter": true, "options": [{ "value": "major", "label": "Major" }, { "value": "minor", "label": "Minor" }, { "value": "observation", "label": "Observation" }, { "value": "opportunity", "label": "Opportunity" }] },
+        { "key": "standard", "label": "Standard", "type": "select", "list": true, "filter": true, "optionList": "compliance-standards" },
+        { "key": "clause", "label": "Clause", "type": "text", "search": true, "help": "Like 8.5.1 or A.5.15." },
+        { "key": "audit", "label": "Audit", "type": "ref", "module": "audits" },
+        { "key": "risk", "label": "Risk", "type": "ref", "module": "risks" },
+        { "key": "description", "label": "What was found", "type": "longtext", "search": true },
+        { "key": "rootCause", "label": "Root cause", "type": "longtext", "help": "Why it happened. A major or minor finding needs it before it can close." },
+        { "key": "action", "label": "Corrective action", "type": "longtext", "help": "What is done so that it does not happen again." },
+        { "key": "ownerEmail", "label": "Owner", "type": "email", "list": true, "search": true, "help": "Someone of your organization who puts it right. They are told when it is late." },
+        { "key": "dueDate", "label": "Due", "type": "date", "list": true },
+        { "key": "evidence", "label": "Evidence", "type": "file", "multiple": true },
+        { "key": "status", "label": "Status", "type": "select", "required": true, "defaultValue": "open", "list": true, "filter": true, "options": [{ "value": "open", "label": "Open" }, { "value": "in-progress", "label": "In progress" }, { "value": "fixed", "label": "Fixed, to be checked" }, { "value": "closed", "label": "Closed" }] },
+        { "key": "checkNote", "label": "What the check showed", "type": "longtext", "help": "Somebody other than the owner checks that the fix works and writes it here. Then the finding can close." },
+        { "key": "checkedBy", "label": "Checked by", "type": "email", "help": "Kept by the portal." },
+        { "key": "checkedAt", "label": "Checked at", "type": "datetime", "help": "Kept by the portal." },
+        { "key": "reminded", "label": "Reminder sent for", "type": "text", "help": "Kept by the reminders." }
+      ]
+    },
+    {
+      "id": "objectives",
+      "name": "Objectives",
+      "singular": "Objective",
+      "description": "What the company wants to reach for each standard: where it started, the target and where it is now.",
+      "titleField": "title", "boardField": "status",
+      "defaultSort": { "field": "dueDate", "dir": "asc" },
+      "fields": [
+        { "key": "title", "label": "Objective", "type": "text", "required": true, "list": true, "search": true },
+        { "key": "standard", "label": "Standard", "type": "select", "list": true, "filter": true, "optionList": "compliance-standards" },
+        { "key": "ownerEmail", "label": "Owner", "type": "email", "list": true, "search": true, "help": "Someone of your organization." },
+        { "key": "unit", "label": "Measured in", "type": "text", "help": "Like days, % or complaints a month." },
+        { "key": "baseline", "label": "Starting value", "type": "number", "required": true, "list": true },
+        { "key": "target", "label": "Target", "type": "number", "required": true, "list": true, "help": "Lower than the starting value when the aim is to bring a number down." },
+        { "key": "actual", "label": "Value now", "type": "number", "list": true },
+        { "key": "percent", "label": "Reached (%)", "type": "number", "list": true, "help": "Worked out by the portal." },
+        { "key": "frequency", "label": "Measured", "type": "select", "required": true, "defaultValue": "quarterly", "filter": true, "options": [{ "value": "monthly", "label": "Monthly" }, { "value": "quarterly", "label": "Quarterly" }, { "value": "half-yearly", "label": "Half-yearly" }, { "value": "yearly", "label": "Yearly" }] },
+        { "key": "measuredOn", "label": "Last measured", "type": "date" },
+        { "key": "dueDate", "label": "Reach it by", "type": "date", "list": true },
+        { "key": "plan", "label": "Plan", "type": "longtext", "search": true, "help": "What is done, by whom and with what." },
+        { "key": "status", "label": "Status", "type": "select", "required": true, "defaultValue": "open", "list": true, "filter": true, "options": [{ "value": "open", "label": "Open" }, { "value": "reached", "label": "Reached" }, { "value": "dropped", "label": "Dropped" }] }
+      ]
+    },
+    {
+      "id": "management-reviews",
+      "name": "Management reviews",
+      "singular": "Management review",
+      "description": "The minutes of the management reviews: who was there, what was looked at and what was decided.",
+      "titleField": "title",
+      "defaultSort": { "field": "heldOn", "dir": "desc" },
+      "fields": [
+        { "key": "title", "label": "Review", "type": "text", "required": true, "list": true, "search": true },
+        { "key": "heldOn", "label": "Held on", "type": "date", "required": true, "list": true },
+        { "key": "standard", "label": "Standard", "type": "select", "list": true, "filter": true, "optionList": "compliance-standards" },
+        { "key": "attendees", "label": "Who attended", "type": "longtext", "required": true, "list": true, "search": true, "help": "One person a line." },
+        { "key": "inputs", "label": "What was looked at", "type": "longtext", "search": true, "help": "Audit results, feedback, how the objectives are doing, risks, earlier actions." },
+        { "key": "decisions", "label": "Decisions", "type": "longtext", "search": true },
+        { "key": "nextOn", "label": "Next review", "type": "date" },
+        { "key": "evidence", "label": "Files", "type": "file", "multiple": true }
+      ]
+    },
+    {
+      "id": "review-actions",
+      "name": "Review actions",
+      "singular": "Review action",
+      "description": "What the management reviews asked somebody to do.",
+      "titleField": "title", "boardField": "status",
+      "defaultSort": { "field": "dueDate", "dir": "asc" },
+      "fields": [
+        { "key": "title", "label": "Action", "type": "text", "required": true, "list": true, "search": true },
+        { "key": "review", "label": "Management review", "type": "ref", "required": true, "list": true, "module": "management-reviews" },
+        { "key": "ownerEmail", "label": "Owner", "type": "email", "list": true, "search": true, "help": "Someone of your organization. They are told when it is late." },
+        { "key": "dueDate", "label": "Due", "type": "date", "required": true, "list": true },
+        { "key": "status", "label": "Status", "type": "select", "required": true, "defaultValue": "open", "list": true, "filter": true, "options": [{ "value": "open", "label": "Open" }, { "value": "done", "label": "Done" }] },
+        { "key": "doneOn", "label": "Done on", "type": "date", "list": true, "help": "Kept by the portal." },
+        { "key": "notes", "label": "Notes", "type": "longtext" },
+        { "key": "reminded", "label": "Reminder sent for", "type": "text", "help": "Kept by the reminders." }
+      ]
     }
   ],
   "kpis": [
@@ -576,6 +725,8 @@
     { "id": "obligations-overdue", "label": "Obligations overdue", "module": "obligations", "kind": "count", "where": [{ "field": "status", "op": "in", "value": ["pending", "in-progress"] }, { "field": "dueDate", "op": "lte", "value": "$today" }], "format": "number", "hint": "Open contract obligations due today or earlier" },
     { "id": "open-requests", "label": "Requests waiting", "module": "legal-requests", "kind": "count", "where": [{ "field": "status", "op": "in", "value": ["new", "in-progress", "waiting"] }], "format": "number", "hint": "Requests to legal nobody has closed" },
     { "id": "signatures-waiting", "label": "Signatures waiting", "module": "signature-requests", "kind": "count", "where": [{ "field": "status", "op": "in", "value": ["sent", "opened"] }], "format": "number", "hint": "People asked to sign who have not answered" },
+    { "id": "findings-late", "label": "Findings overdue", "module": "findings", "kind": "count", "where": [{ "field": "status", "op": "in", "value": ["open", "in-progress", "fixed"] }, { "field": "dueDate", "op": "lte", "value": "$today" }], "format": "number", "hint": "Corrective actions due today or earlier that nobody has checked and closed" },
+    { "id": "risks-to-review", "label": "Risks to review", "module": "risks", "kind": "count", "where": [{ "field": "status", "op": "eq", "value": "open" }, { "field": "nextReview", "op": "lte", "value": "$today" }], "format": "number", "hint": "Open risks whose review day has come" },
     { "id": "contract-value", "label": "Active contract value", "module": "contracts", "kind": "sum", "field": "value", "where": [{ "field": "status", "op": "eq", "value": "active" }], "format": "currency", "hint": "Value of contracts in force" },
     { "id": "ending", "label": "Contracts at end date", "module": "contracts", "kind": "count", "where": [{ "field": "status", "op": "eq", "value": "active" }, { "field": "endDate", "op": "lte", "value": "$today" }], "format": "number", "hint": "Active contracts whose end date is today or earlier" },
     { "id": "documents", "label": "Active documents", "module": "documents", "kind": "count", "where": [{ "field": "active", "op": "eq", "value": true }], "format": "number", "hint": "Documents not taken down" },
@@ -594,7 +745,8 @@
     { "id": "requests-by-kind", "title": "Requests by kind", "module": "legal-requests", "kind": "group", "field": "kind", "chart": "bar", "description": "What the business asks legal for." },
     { "id": "obligations-due", "title": "Obligation due dates", "module": "obligations", "kind": "trend", "field": "dueDate", "chart": "bar", "description": "Contract obligations due each day." },
     { "id": "compliance-by-regulation", "title": "Compliance by regulation", "module": "compliance", "kind": "group", "field": "regulation", "chart": "doughnut", "description": "Tasks under each law." },
-    { "id": "compliance-due", "title": "Compliance due dates", "module": "compliance", "kind": "trend", "field": "dueDate", "chart": "bar", "description": "Compliance tasks due each day." }
+    { "id": "compliance-due", "title": "Compliance due dates", "module": "compliance", "kind": "trend", "field": "dueDate", "chart": "bar", "description": "Compliance tasks due each day." },
+    { "id": "risks-by-band", "title": "Risks by band", "module": "risks", "kind": "group", "field": "bandAfter", "chart": "bar", "description": "How serious the risks are after your controls." }
   ],
   "sections": [
     { "id": "overview", "label": "Overview", "kind": "overview" },
@@ -618,6 +770,13 @@
     { "id": "blocked-accounts", "label": "Blocked accounts", "kind": "module", "module": "blocked-accounts", "group": "Content" },
     { "id": "obligations", "label": "Obligations", "kind": "module", "module": "obligations", "group": "Compliance" },
     { "id": "compliance", "label": "Compliance", "kind": "module", "module": "compliance", "group": "Compliance" },
+    { "id": "risk-overview", "label": "Risk overview", "kind": "custom", "module": "risks", "group": "Risks and audits", "paths": ["legal/risk-overview"] },
+    { "id": "risks", "label": "Risks", "kind": "module", "module": "risks", "group": "Risks and audits" },
+    { "id": "audits", "label": "Audits", "kind": "module", "module": "audits", "group": "Risks and audits" },
+    { "id": "findings", "label": "Findings", "kind": "module", "module": "findings", "group": "Risks and audits" },
+    { "id": "objectives", "label": "Objectives", "kind": "module", "module": "objectives", "group": "Risks and audits" },
+    { "id": "management-reviews", "label": "Management reviews", "kind": "module", "module": "management-reviews", "group": "Risks and audits" },
+    { "id": "review-actions", "label": "Review actions", "kind": "module", "module": "review-actions", "group": "Risks and audits" },
     { "id": "settings", "label": "Legal settings", "kind": "custom", "module": "legal-settings", "group": "Settings" },
     { "id": "lists", "label": "Lists", "kind": "lists", "group": "Settings" }
   ],

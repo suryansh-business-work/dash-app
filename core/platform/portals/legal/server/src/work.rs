@@ -1,6 +1,7 @@
 //! The legal team's own work: templates with variables, requests from the rest of the business, and the clock that
 //! reminds people of obligations, filings, contracts about to end and signatures still owed.
 
+use crate::compliance;
 use crate::html::is_html;
 use crate::mail::{Letter, org_name};
 use crate::routes::{
@@ -640,6 +641,11 @@ pub async fn sweep(records: &Records, org: &str, now: &str) -> ApiResult<()> {
     for contract in records.all(org, "contracts", &active).await? {
         contract_ending(records, org, &chosen, &contract, today).await?;
     }
+    let published = Map::from_iter([("status".to_owned(), json!("published"))]);
+    for policy in records.all(org, "policies", &published).await? {
+        policy_review(records, org, &chosen, &policy, today).await?;
+    }
+    compliance::sweep(records, org, &chosen, today).await?;
     signing::sweep(records, org, &chosen, now).await
 }
 
@@ -666,6 +672,74 @@ async fn say_once(
     save(records, org, module, record, set, None, CLOCK)
         .await
         .map(|_| ())
+}
+
+/// Emails `letter` to the record's owner and to every alert address, and notes `key` so that it is said once. With
+/// nobody to tell it is not noted, like [`say_once`].
+pub async fn tell_owner_and_team(
+    records: &Records,
+    org: &str,
+    chosen: &Settings,
+    module: &str,
+    record: &RecordView,
+    key: &str,
+    letter: Letter,
+) -> ApiResult<()> {
+    let mut to = chosen.alert_emails.clone();
+    if let Some(owner) = text(&record.values, "ownerEmail")
+        && !to.iter().any(|a| rules::same_email(a, &owner))
+    {
+        to.push(owner);
+    }
+    if part(record, "reminded") == key || to.is_empty() {
+        return Ok(());
+    }
+    for email in &to {
+        letter.send(records, org, email, &[], CLOCK).await?;
+    }
+    let set = Map::from_iter([("reminded".to_owned(), json!(key))]);
+    save(records, org, module, record, set, None, CLOCK)
+        .await
+        .map(|_| ())
+}
+
+/// How many days before its review a policy's owner hears of it.
+const POLICY_DAYS: i64 = 14;
+
+/// A published policy is looked at again: said two weeks before the day and once it passed.
+async fn policy_review(
+    records: &Records,
+    org: &str,
+    chosen: &Settings,
+    policy: &RecordView,
+    today: &str,
+) -> ApiResult<()> {
+    let due = part(policy, "nextReview");
+    let Some(left) = days_left(today, &due).filter(|l| *l <= POLICY_DAYS) else {
+        return Ok(());
+    };
+    let title = part(policy, "title");
+    let (stage, news) = if left < 0 {
+        ("over", format!("should have been reviewed by {due}"))
+    } else {
+        ("soon", format!("is to be reviewed by {due}"))
+    };
+    let letter = Letter {
+        kind: "reminder",
+        subject: format!("{title} {news}"),
+        lines: vec![
+            format!("The policy “{title}” {news}."),
+            "Read it again, correct what is out of date and set the day of the next review.".into(),
+        ],
+        button: Some(("Open policies", page_url(org, "policies"))),
+        facts: vec![
+            ("Reference", part(policy, "policyNo")),
+            ("Owner", part(policy, "ownerEmail")),
+        ],
+        ..Letter::default()
+    };
+    let key = format!("{due} {stage}");
+    tell_owner_and_team(records, org, chosen, "policies", policy, &key, letter).await
 }
 
 async fn remind_task(

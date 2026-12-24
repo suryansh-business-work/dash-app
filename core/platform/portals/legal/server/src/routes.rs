@@ -8,7 +8,7 @@ use crate::rules::{
     self, AcceptanceInput, AppealInput, CleanAcceptance, ContractInput, DocumentInput,
     GrievanceInput, OfficerInput, PolicyInput, Wording, text,
 };
-use crate::{Legal, apikeys, copies, reports, settings, signing, types, work};
+use crate::{Legal, apikeys, compliance, copies, reports, settings, signing, types, work};
 use axum::extract::{Path, Query, State};
 use axum::http::{HeaderMap, StatusCode};
 use axum::routing::{delete, get, post, put};
@@ -78,6 +78,7 @@ pub fn router(_ext: Arc<Legal>) -> Router<AppState> {
         .merge(signing::router())
         .merge(copies::router())
         .merge(work::router())
+        .merge(compliance::router())
 }
 
 pub const MANAGERS_ONLY: &str = "Only owners and admins of the organization can do this";

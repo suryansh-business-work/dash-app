@@ -1,6 +1,6 @@
 # Legal portal
 
-Documents and their versions, contracts and their obligations, templates, signatures by email, policies with acceptance logs, consent forms, requests to legal, grievances and the grievance officer, appeals, reported content, blocked accounts, and compliance tasks. The organization's own apps reach policies, reports and blocks with a key.
+Documents and their versions, contracts and their obligations, templates, signatures by email, policies with acceptance logs, consent forms, requests to legal, grievances and the grievance officer, appeals, reported content, blocked accounts, compliance tasks, and risks, audits, findings, objectives and management reviews. The organization's own apps reach policies, reports and blocks with a key.
 
 Where this page says owners and admins, a Legal manager counts too: a member with this portal whose role from Admin gives Manage in Legal.
 
@@ -27,8 +27,14 @@ Where this page says owners and admins, a Legal manager counts too: a member wit
 | blocked-accounts | Which account of the organization's app blocked which other, since when, and when it stopped. Written by the app with a key. |
 | obligations | What a contract makes somebody do, by when and how often, with who is reminded and how many days before. |
 | compliance | Compliance tasks by regulation and due date, with the same reminders. |
+| risks | The risk register (`RSK-000001`): standard, owner, likelihood and impact (1 to 5) before and after the controls, the score and band the portal works out (low under 5, medium under 10, high under 15, critical), treatment, controls and the next review. |
+| audits | The audit programme (`AUD-000001`): internal, external and supplier audits with scope, criteria, who audits whom, planned and done days, conclusion and evidence. Done needs a conclusion. |
+| findings | Findings (`FND-000001`): major, minor, observation or opportunity, with the clause, the audit or risk they belong to, root cause, corrective action, owner, due day and evidence. It closes only with the note of somebody other than its owner who checked the fix (the portal stamps who and when); opening it again takes that check away. |
+| objectives | What to reach for each standard: starting value, target, value now, how often it is measured and the plan. The percent reached works downwards too. |
+| management-reviews | The minutes of a management review: day, who attended, what was looked at, decisions and the next one. |
+| review-actions | What a management review asked somebody to do, by when, and when it was done. |
 
-Pages: Documents, Contracts, Templates, Signature requests, Requests to legal, Policies, Consents, Acceptance log, Grievances, Grievance officer, Appeals, By type, Reported content, Content checks and Legal settings (with the keys of the apps) are custom pages (`web/src/`). Document history, policy history, emails sent, blocked accounts, obligations and compliance use the generic module pages. `?open=<id>` in the address of Documents, Contracts, Templates, Policies, Requests and Reported content opens that record.
+Pages: Documents, Contracts, Templates, Signature requests, Requests to legal, Policies, Consents, Acceptance log, Grievances, Grievance officer, Appeals, By type, Reported content, Content checks, Risk overview and Legal settings (with the keys of the apps) are custom pages (`web/src/`). Document history, policy history, emails sent, blocked accounts, obligations, compliance and the lists under Risks and audits use the generic module pages (`server/src/compliance.rs` checks and completes what is written there). `?open=<id>` in the address of Documents, Contracts, Templates, Policies, Requests and Reported content opens that record.
 
 Who can see a published policy: one for everyone (`public`, also a policy without a choice) is on the public pages, in the apps
 with a key and on the Client portal; one for all staff only on the Employee portal; one for HR only nowhere but here, except on the
@@ -64,6 +70,7 @@ Employee portal of a person who is asked to accept it. The Tracker offers no pol
 | `POST policies/{id}/notify` | Owners and admins: queue a change notice, once per wording |
 | `POST acceptances` | Record that someone accepted the current wording of published policies; the same wording again refreshes the record |
 | `GET acceptances/{id}/detail` | The accepted wording, the policy's history, the person's other acceptances, what they still have to accept, and who else accepted the same wording |
+| `GET risk-overview` | Any member: findings, risk reviews and review actions past their day, open risks by likelihood and impact before and after controls, audits by standard in the last year, and the last management review |
 | `GET types` | How many documents and policies there are of each type, how many are signed or published, and the first hundred of each |
 | `GET`, `PUT grievance-officer` | Read the officer; owners and admins publish it |
 | `POST grievances` | Log a grievance (phone optional only when it came by email) |
@@ -78,7 +85,7 @@ Employee portal of a person who is asked to accept it. The Tracker offers no pol
 | `POST reports/{id}/mail` | Owners and admins: write to the reporter or the owner; the history keeps it |
 | `GET`, `POST api-keys`, `DELETE api-keys/{id}` | Owners and admins: the keys of the organization's apps (at most 20). A key is shown once, when it is made. |
 
-Every module but `obligations` and `compliance` is `"writes": "extension"`: the generic records API and MCP refuse to create, change,
+Every module but `obligations`, `compliance` and those of Risks and audits is `"writes": "extension"`: the generic records API and MCP refuse to create, change,
 delete or restore its records (403), so the signing lock, numbering, versions, acceptances once per wording and
 appeals decided once cannot be bypassed. Only the routes above (and the reactions) write them; the generic module
 pages for document history, policy history and notices are read-only.
@@ -116,7 +123,7 @@ Numbers are never reused: the next one counts from the highest ever handed out, 
 
 ## Emails and reminders
 
-Emails leave through `notices`. A schedule goes over each organization every hour and says everything once: it reminds people who have not signed (at most five times), ends requests whose time is up, warns before a contract ends and before an obligation or a compliance task is due, and expires a contract past its end that does not renew by itself. Where a record names nobody the alert addresses are told. A repeating obligation or compliance task that is done gets its next one. New grievances, appeals, requests and reports of content alert them at once (a report only the first time its content is reported), and the person gets a receipt and an email for every change of status.
+Emails leave through `notices`. A schedule goes over each organization every hour and says everything once: it reminds people who have not signed (at most five times), ends requests whose time is up, warns before a contract ends and before an obligation or a compliance task is due, and expires a contract past its end that does not renew by itself. A risk review, a finding's corrective action or a management review action past its day is told to its owner and to the alert addresses, once for each due day. Where a record names nobody the alert addresses are told. A repeating obligation or compliance task that is done gets its next one. New grievances, appeals, requests and reports of content alert them at once (a report only the first time its content is reported), and the person gets a receipt and an email for every change of status.
 
 A support ticket in the category `grievance` opens a grievance here by itself, also when an agent moves it there later: one per ticket, with the ticket number as its reference. A ticket without an email stays with Support.
 
@@ -166,5 +173,5 @@ Reading the modules works through the generic tools. Besides them: `create_docum
 
 - `server/src/content_check.rs` (the rules: phones, addresses, links, ways to pay, words) and `tests/check.rs` (apps with a key, the team, the organization's own words and sites, the AI second look, MCP, and the event of a decided appeal).
 - `server/src/rules.rs`: unit tests for every rule (numbers, fingerprints, slugs, signatures, policy history, acceptances, grievances, appeals).
-- `server/src/tests.rs`, `tests/flows.rs` (signing, templates, requests, reminders, MCP), `tests/from_hr.rs` and `tests/from_employee.rs` (what those portals ask and tell), `tests/content.rs` (reports, keys, the API for apps, blocks, types) and `tests/public.rs` (pages without sign-in): the routes end to end against MongoDB (`TEST_MONGODB_URI`).
+- `server/src/tests.rs`, `tests/flows.rs` (signing, templates, requests, reminders, MCP), `tests/from_hr.rs` and `tests/from_employee.rs` (what those portals ask and tell), `tests/compliance.rs` (risks, audits, findings, objectives, reviews), `tests/content.rs` (reports, keys, the API for apps, blocks, types) and `tests/public.rs` (pages without sign-in): the routes end to end against MongoDB (`TEST_MONGODB_URI`).
 - `web/src/*.test.tsx`: every custom page (`npx vitest run --root portals/legal/web` from `core/platform`).

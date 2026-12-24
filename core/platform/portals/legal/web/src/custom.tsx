@@ -9,6 +9,7 @@ import { Grievances } from './Grievances.tsx';
 import { Consents, Policies } from './Policies.tsx';
 import { Reports } from './Reports.tsx';
 import { Requests } from './Requests.tsx';
+import { RiskOverview } from './RiskOverview.tsx';
 import { Settings } from './Settings.tsx';
 import { SignatureRequests } from './SignatureRequests.tsx';
 import { Templates } from './Templates.tsx';
@@ -30,5 +31,6 @@ export const custom: CustomSections = {
   types: Types,
   reports: Reports,
   'content-checks': ContentChecks,
+  'risk-overview': RiskOverview,
   settings: Settings,
 };
