@@ -1350,6 +1350,16 @@ And each portal hears these through the engine, but not those it sends itself:
 | `tech.login-verifications.*` | Login verifications | Communications |
 | `tech.package-updates.*` | Package updates |  |
 | `tech.payment-gateways.*` | Payment gateways | Client |
+| `tech.it-assets.*` | Devices |  |
+| `tech.it-licences.*` | Licences |  |
+| `tech.it-apps.*` | Applications |  |
+| `tech.it-holdings.*` | Who has what |  |
+| `tech.it-access.*` | Access requests |  |
+| `tech.it-purchases.*` | Purchase requests |  |
+| `tech.it-changes.*` | Change requests |  |
+| `tech.it-vulnerabilities.*` | Vulnerabilities |  |
+| `tech.it-cloud.*` | Cloud resources |  |
+| `tech.it-network.*` | Network |  |
 | `tech.bug-requests.created` | Bug requests | Tests |
 | `tech.dns-changes.created` | DNS changes |  |
 | `tech.mails.created` | Mails | Communications |

@@ -31,7 +31,7 @@ const SECTION_KINDS = ['overview', 'module', 'members', 'events', 'activity', 'l
 const NUMERIC = ['number', 'currency'];
 const CHOICE = ['select', 'multiselect'];
 // The engine's def::MAX_MODULES and def::MAX_FIELDS.
-const MAX_MODULES = 20;
+const MAX_MODULES = 32;
 const MAX_FIELDS = 40;
 
 function checkValue(where, field, value) {

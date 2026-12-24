@@ -1,7 +1,7 @@
 {
   "id": "tech",
   "name": "Tech",
-  "description": "Engineering issues, releases and incidents, with feature flags, domains, rate limits, security and backups.",
+  "description": "Engineering issues, releases and incidents, with feature flags, domains, rate limits, security, backups and the IT register.",
   "modules": [
     {
       "id": "issues",
@@ -2734,6 +2734,1424 @@
           "help": "The key secret and webhook secret, encrypted with PAYMENTS_KEY. Never shown."
         }
       ]
+    },
+    {
+      "id": "it-assets",
+      "name": "Devices",
+      "singular": "Device",
+      "description": "Every laptop, phone and other device the organization owns, who holds it and when its warranty ends.",
+      "titleField": "tag",
+      "unique": [
+        [
+          "tag"
+        ]
+      ],
+      "boardField": "status",
+      "defaultSort": {
+        "field": "tag",
+        "dir": "asc"
+      },
+      "fields": [
+        {
+          "key": "tag",
+          "label": "Tag",
+          "type": "text",
+          "required": true,
+          "help": "The number on its sticker, such as LAP-014.",
+          "list": true,
+          "search": true
+        },
+        {
+          "key": "name",
+          "label": "Make and model",
+          "type": "text",
+          "required": true,
+          "list": true,
+          "search": true
+        },
+        {
+          "key": "kind",
+          "label": "Kind",
+          "type": "select",
+          "options": [
+            {
+              "value": "laptop",
+              "label": "Laptop"
+            },
+            {
+              "value": "desktop",
+              "label": "Desktop"
+            },
+            {
+              "value": "phone",
+              "label": "Phone"
+            },
+            {
+              "value": "tablet",
+              "label": "Tablet"
+            },
+            {
+              "value": "monitor",
+              "label": "Monitor"
+            },
+            {
+              "value": "printer",
+              "label": "Printer"
+            },
+            {
+              "value": "network",
+              "label": "Network device"
+            },
+            {
+              "value": "accessory",
+              "label": "Accessory"
+            },
+            {
+              "value": "other",
+              "label": "Other"
+            }
+          ],
+          "required": true,
+          "defaultValue": "laptop",
+          "list": true,
+          "filter": true
+        },
+        {
+          "key": "serial",
+          "label": "Serial number",
+          "type": "text",
+          "search": true
+        },
+        {
+          "key": "status",
+          "label": "Status",
+          "type": "select",
+          "options": [
+            {
+              "value": "in-stock",
+              "label": "In stock"
+            },
+            {
+              "value": "assigned",
+              "label": "With somebody"
+            },
+            {
+              "value": "repair",
+              "label": "In repair"
+            },
+            {
+              "value": "retired",
+              "label": "Retired"
+            },
+            {
+              "value": "lost",
+              "label": "Lost"
+            }
+          ],
+          "required": true,
+          "defaultValue": "in-stock",
+          "help": "Giving it to somebody and taking it back change this.",
+          "list": true,
+          "filter": true
+        },
+        {
+          "key": "holder",
+          "label": "With",
+          "type": "email",
+          "help": "Filled by itself.",
+          "list": true,
+          "search": true
+        },
+        {
+          "key": "purchasedOn",
+          "label": "Bought on",
+          "type": "date"
+        },
+        {
+          "key": "cost",
+          "label": "Price",
+          "type": "number"
+        },
+        {
+          "key": "currency",
+          "label": "Currency",
+          "type": "select",
+          "options": [
+            {
+              "value": "inr",
+              "label": "INR"
+            },
+            {
+              "value": "usd",
+              "label": "USD"
+            },
+            {
+              "value": "eur",
+              "label": "EUR"
+            },
+            {
+              "value": "gbp",
+              "label": "GBP"
+            },
+            {
+              "value": "aed",
+              "label": "AED"
+            },
+            {
+              "value": "sgd",
+              "label": "SGD"
+            }
+          ],
+          "defaultValue": "inr",
+          "required": true
+        },
+        {
+          "key": "vendor",
+          "label": "Seller",
+          "type": "text",
+          "search": true
+        },
+        {
+          "key": "warrantyEnds",
+          "label": "Warranty ends",
+          "type": "date",
+          "list": true
+        },
+        {
+          "key": "place",
+          "label": "Place",
+          "type": "text",
+          "search": true
+        },
+        {
+          "key": "notes",
+          "label": "Notes",
+          "type": "longtext",
+          "search": true
+        }
+      ]
+    },
+    {
+      "id": "it-licences",
+      "name": "Licences",
+      "singular": "Licence",
+      "description": "Software the organization pays for: how many seats, who has one, what it costs and when it renews.",
+      "titleField": "name",
+      "unique": [
+        [
+          "name"
+        ]
+      ],
+      "defaultSort": {
+        "field": "name",
+        "dir": "asc"
+      },
+      "fields": [
+        {
+          "key": "name",
+          "label": "Software",
+          "type": "text",
+          "required": true,
+          "list": true,
+          "search": true
+        },
+        {
+          "key": "vendor",
+          "label": "Vendor",
+          "type": "text",
+          "list": true,
+          "search": true
+        },
+        {
+          "key": "seats",
+          "label": "Seats bought",
+          "type": "number",
+          "help": "Leave it empty when there is no limit.",
+          "list": true
+        },
+        {
+          "key": "used",
+          "label": "Seats used",
+          "type": "number",
+          "defaultValue": 0,
+          "help": "Filled by itself.",
+          "list": true
+        },
+        {
+          "key": "cost",
+          "label": "Price",
+          "type": "number",
+          "help": "For all seats together, each time you pay.",
+          "list": true
+        },
+        {
+          "key": "currency",
+          "label": "Currency",
+          "type": "select",
+          "options": [
+            {
+              "value": "inr",
+              "label": "INR"
+            },
+            {
+              "value": "usd",
+              "label": "USD"
+            },
+            {
+              "value": "eur",
+              "label": "EUR"
+            },
+            {
+              "value": "gbp",
+              "label": "GBP"
+            },
+            {
+              "value": "aed",
+              "label": "AED"
+            },
+            {
+              "value": "sgd",
+              "label": "SGD"
+            }
+          ],
+          "defaultValue": "inr",
+          "required": true
+        },
+        {
+          "key": "cycle",
+          "label": "Paid",
+          "type": "select",
+          "options": [
+            {
+              "value": "monthly",
+              "label": "Every month"
+            },
+            {
+              "value": "quarterly",
+              "label": "Every quarter"
+            },
+            {
+              "value": "yearly",
+              "label": "Every year"
+            },
+            {
+              "value": "once",
+              "label": "Once"
+            }
+          ],
+          "required": true,
+          "defaultValue": "yearly",
+          "list": true,
+          "filter": true
+        },
+        {
+          "key": "renewsOn",
+          "label": "Renews on",
+          "type": "date",
+          "list": true
+        },
+        {
+          "key": "autoRenew",
+          "label": "Renews by itself",
+          "type": "boolean",
+          "defaultValue": false
+        },
+        {
+          "key": "owner",
+          "label": "Owner",
+          "type": "email",
+          "search": true,
+          "help": "Gets the reminder before it renews."
+        },
+        {
+          "key": "status",
+          "label": "Status",
+          "type": "select",
+          "options": [
+            {
+              "value": "active",
+              "label": "Active"
+            },
+            {
+              "value": "cancelled",
+              "label": "Cancelled"
+            }
+          ],
+          "required": true,
+          "defaultValue": "active",
+          "list": true,
+          "filter": true
+        },
+        {
+          "key": "url",
+          "label": "Address",
+          "type": "url"
+        },
+        {
+          "key": "notes",
+          "label": "Notes",
+          "type": "longtext",
+          "search": true,
+          "help": "Never write a licence key or a password here."
+        }
+      ]
+    },
+    {
+      "id": "it-apps",
+      "name": "Applications",
+      "singular": "Application",
+      "description": "Tools outside DashApp that people ask access to.",
+      "titleField": "name",
+      "unique": [
+        [
+          "name"
+        ]
+      ],
+      "defaultSort": {
+        "field": "name",
+        "dir": "asc"
+      },
+      "fields": [
+        {
+          "key": "name",
+          "label": "Application",
+          "type": "text",
+          "required": true,
+          "list": true,
+          "search": true
+        },
+        {
+          "key": "url",
+          "label": "Address",
+          "type": "url",
+          "list": true
+        },
+        {
+          "key": "owner",
+          "label": "Owner",
+          "type": "email",
+          "help": "Who gives and takes away access there.",
+          "list": true,
+          "search": true
+        },
+        {
+          "key": "forEveryone",
+          "label": "Every new person gets it",
+          "type": "boolean",
+          "defaultValue": false,
+          "list": true,
+          "filter": true
+        },
+        {
+          "key": "notes",
+          "label": "Notes",
+          "type": "longtext",
+          "search": true
+        }
+      ]
+    },
+    {
+      "id": "it-holdings",
+      "name": "Who has what",
+      "singular": "Handover",
+      "description": "Every device, seat and access somebody has or had, from which day to which.",
+      "titleField": "title",
+      "writes": "extension",
+      "defaultSort": {
+        "field": "since",
+        "dir": "desc"
+      },
+      "fields": [
+        {
+          "key": "title",
+          "label": "What",
+          "type": "text",
+          "required": true,
+          "list": true,
+          "search": true
+        },
+        {
+          "key": "kind",
+          "label": "Kind",
+          "type": "select",
+          "options": [
+            {
+              "value": "device",
+              "label": "Device"
+            },
+            {
+              "value": "seat",
+              "label": "Seat"
+            },
+            {
+              "value": "access",
+              "label": "Access"
+            }
+          ],
+          "required": true,
+          "list": true,
+          "filter": true
+        },
+        {
+          "key": "item",
+          "label": "Record",
+          "type": "text"
+        },
+        {
+          "key": "person",
+          "label": "Person",
+          "type": "email",
+          "required": true,
+          "list": true,
+          "search": true
+        },
+        {
+          "key": "role",
+          "label": "Role",
+          "type": "text",
+          "list": true
+        },
+        {
+          "key": "since",
+          "label": "Since",
+          "type": "datetime",
+          "required": true,
+          "list": true
+        },
+        {
+          "key": "endsOn",
+          "label": "Ends on",
+          "type": "date",
+          "list": true
+        },
+        {
+          "key": "endedAt",
+          "label": "Given back",
+          "type": "datetime",
+          "list": true
+        },
+        {
+          "key": "note",
+          "label": "Note",
+          "type": "longtext"
+        },
+        {
+          "key": "givenBy",
+          "label": "Given by",
+          "type": "email"
+        },
+        {
+          "key": "endedBy",
+          "label": "Taken back by",
+          "type": "email"
+        },
+        {
+          "key": "endNote",
+          "label": "Note when it came back",
+          "type": "longtext"
+        }
+      ]
+    },
+    {
+      "id": "it-access",
+      "name": "Access requests",
+      "singular": "Access request",
+      "description": "Asking for access to an application, another role, a new password or the end of access.",
+      "titleField": "title",
+      "boardField": "status",
+      "defaultSort": {
+        "field": "createdAt",
+        "dir": "desc"
+      },
+      "fields": [
+        {
+          "key": "title",
+          "label": "Request",
+          "type": "text",
+          "required": true,
+          "help": "Filled by itself.",
+          "list": true,
+          "search": true
+        },
+        {
+          "key": "kind",
+          "label": "What is needed",
+          "type": "select",
+          "options": [
+            {
+              "value": "access",
+              "label": "Access"
+            },
+            {
+              "value": "role",
+              "label": "Another role"
+            },
+            {
+              "value": "password",
+              "label": "A new password"
+            },
+            {
+              "value": "remove",
+              "label": "Take access away"
+            }
+          ],
+          "required": true,
+          "defaultValue": "access",
+          "list": true,
+          "filter": true
+        },
+        {
+          "key": "application",
+          "label": "Application",
+          "type": "ref",
+          "module": "it-apps",
+          "required": true
+        },
+        {
+          "key": "person",
+          "label": "For",
+          "type": "email",
+          "required": true,
+          "list": true,
+          "search": true
+        },
+        {
+          "key": "role",
+          "label": "Role",
+          "type": "text",
+          "help": "Such as viewer or editor."
+        },
+        {
+          "key": "until",
+          "label": "Only until",
+          "type": "date",
+          "help": "Access ends by itself on this day. Leave it empty when it stays."
+        },
+        {
+          "key": "reason",
+          "label": "Why it is needed",
+          "type": "longtext",
+          "search": true
+        },
+        {
+          "key": "status",
+          "label": "Status",
+          "type": "select",
+          "options": [
+            {
+              "value": "requested",
+              "label": "Asked"
+            },
+            {
+              "value": "approved",
+              "label": "Approved"
+            },
+            {
+              "value": "rejected",
+              "label": "Rejected"
+            },
+            {
+              "value": "withdrawn",
+              "label": "Taken back"
+            },
+            {
+              "value": "done",
+              "label": "Done"
+            }
+          ],
+          "required": true,
+          "defaultValue": "requested",
+          "help": "Moved with the buttons of the request.",
+          "list": true,
+          "filter": true
+        },
+        {
+          "key": "requestedBy",
+          "label": "Asked by",
+          "type": "email",
+          "search": true,
+          "list": true,
+          "help": "Filled by itself."
+        },
+        {
+          "key": "decidedBy",
+          "label": "Decided by",
+          "type": "email",
+          "help": "Filled by itself."
+        },
+        {
+          "key": "decidedAt",
+          "label": "Decided",
+          "type": "datetime",
+          "help": "Filled by itself."
+        },
+        {
+          "key": "decisionNote",
+          "label": "Why",
+          "type": "longtext",
+          "help": "Filled with the decision."
+        },
+        {
+          "key": "doneBy",
+          "label": "Finished by",
+          "type": "email",
+          "help": "Filled by itself."
+        },
+        {
+          "key": "doneAt",
+          "label": "Finished",
+          "type": "datetime",
+          "help": "Filled by itself."
+        },
+        {
+          "key": "doneNote",
+          "label": "How it went",
+          "type": "longtext",
+          "help": "Filled when it is finished."
+        }
+      ]
+    },
+    {
+      "id": "it-purchases",
+      "name": "Purchase requests",
+      "singular": "Purchase request",
+      "description": "Hardware and software somebody asks the organization to buy.",
+      "titleField": "title",
+      "boardField": "status",
+      "defaultSort": {
+        "field": "createdAt",
+        "dir": "desc"
+      },
+      "fields": [
+        {
+          "key": "title",
+          "label": "What to buy",
+          "type": "text",
+          "required": true,
+          "list": true,
+          "search": true
+        },
+        {
+          "key": "kind",
+          "label": "Kind",
+          "type": "select",
+          "options": [
+            {
+              "value": "hardware",
+              "label": "Hardware"
+            },
+            {
+              "value": "software",
+              "label": "Software"
+            },
+            {
+              "value": "service",
+              "label": "Service"
+            }
+          ],
+          "required": true,
+          "defaultValue": "hardware",
+          "list": true,
+          "filter": true
+        },
+        {
+          "key": "quantity",
+          "label": "How many",
+          "type": "number",
+          "required": true,
+          "defaultValue": 1,
+          "list": true
+        },
+        {
+          "key": "estimate",
+          "label": "Expected price",
+          "type": "number",
+          "help": "For all of them together.",
+          "list": true
+        },
+        {
+          "key": "currency",
+          "label": "Currency",
+          "type": "select",
+          "options": [
+            {
+              "value": "inr",
+              "label": "INR"
+            },
+            {
+              "value": "usd",
+              "label": "USD"
+            },
+            {
+              "value": "eur",
+              "label": "EUR"
+            },
+            {
+              "value": "gbp",
+              "label": "GBP"
+            },
+            {
+              "value": "aed",
+              "label": "AED"
+            },
+            {
+              "value": "sgd",
+              "label": "SGD"
+            }
+          ],
+          "defaultValue": "inr",
+          "required": true
+        },
+        {
+          "key": "neededBy",
+          "label": "Needed by",
+          "type": "date",
+          "list": true
+        },
+        {
+          "key": "quotes",
+          "label": "Quotes",
+          "type": "longtext",
+          "help": "One per line: the seller and the price."
+        },
+        {
+          "key": "reason",
+          "label": "Why it is needed",
+          "type": "longtext",
+          "search": true
+        },
+        {
+          "key": "status",
+          "label": "Status",
+          "type": "select",
+          "options": [
+            {
+              "value": "requested",
+              "label": "Asked"
+            },
+            {
+              "value": "approved",
+              "label": "Approved"
+            },
+            {
+              "value": "rejected",
+              "label": "Rejected"
+            },
+            {
+              "value": "withdrawn",
+              "label": "Taken back"
+            },
+            {
+              "value": "ordered",
+              "label": "Ordered"
+            },
+            {
+              "value": "received",
+              "label": "Received"
+            }
+          ],
+          "required": true,
+          "defaultValue": "requested",
+          "help": "Moved with the buttons of the request.",
+          "list": true,
+          "filter": true
+        },
+        {
+          "key": "requestedBy",
+          "label": "Asked by",
+          "type": "email",
+          "search": true,
+          "list": true,
+          "help": "Filled by itself."
+        },
+        {
+          "key": "decidedBy",
+          "label": "Decided by",
+          "type": "email",
+          "help": "Filled by itself."
+        },
+        {
+          "key": "decidedAt",
+          "label": "Decided",
+          "type": "datetime",
+          "help": "Filled by itself."
+        },
+        {
+          "key": "decisionNote",
+          "label": "Why",
+          "type": "longtext",
+          "help": "Filled with the decision."
+        },
+        {
+          "key": "doneBy",
+          "label": "Finished by",
+          "type": "email",
+          "help": "Filled by itself."
+        },
+        {
+          "key": "doneAt",
+          "label": "Finished",
+          "type": "datetime",
+          "help": "Filled by itself."
+        },
+        {
+          "key": "doneNote",
+          "label": "How it went",
+          "type": "longtext",
+          "help": "Filled when it is finished."
+        }
+      ]
+    },
+    {
+      "id": "it-changes",
+      "name": "Change requests",
+      "singular": "Change request",
+      "description": "Planned changes to systems, with the plan, the way back and who agreed.",
+      "titleField": "title",
+      "boardField": "status",
+      "defaultSort": {
+        "field": "createdAt",
+        "dir": "desc"
+      },
+      "fields": [
+        {
+          "key": "title",
+          "label": "Change",
+          "type": "text",
+          "required": true,
+          "list": true,
+          "search": true
+        },
+        {
+          "key": "kind",
+          "label": "Kind",
+          "type": "select",
+          "options": [
+            {
+              "value": "standard",
+              "label": "Standard: done often, agreed in advance"
+            },
+            {
+              "value": "normal",
+              "label": "Normal"
+            },
+            {
+              "value": "emergency",
+              "label": "Emergency"
+            }
+          ],
+          "required": true,
+          "defaultValue": "normal",
+          "list": true,
+          "filter": true
+        },
+        {
+          "key": "risk",
+          "label": "Risk",
+          "type": "select",
+          "options": [
+            {
+              "value": "low",
+              "label": "Low"
+            },
+            {
+              "value": "medium",
+              "label": "Medium"
+            },
+            {
+              "value": "high",
+              "label": "High"
+            }
+          ],
+          "required": true,
+          "defaultValue": "medium",
+          "list": true,
+          "filter": true
+        },
+        {
+          "key": "environment",
+          "label": "Environment",
+          "type": "select",
+          "options": [
+            {
+              "value": "development",
+              "label": "Development"
+            },
+            {
+              "value": "staging",
+              "label": "Staging"
+            },
+            {
+              "value": "production",
+              "label": "Production"
+            }
+          ],
+          "required": true,
+          "defaultValue": "production",
+          "filter": true
+        },
+        {
+          "key": "system",
+          "label": "System",
+          "type": "text",
+          "list": true,
+          "search": true
+        },
+        {
+          "key": "plannedFor",
+          "label": "Planned for",
+          "type": "datetime",
+          "list": true
+        },
+        {
+          "key": "plan",
+          "label": "Plan",
+          "type": "longtext",
+          "required": true,
+          "search": true
+        },
+        {
+          "key": "rollbackPlan",
+          "label": "How to go back",
+          "type": "longtext",
+          "required": true
+        },
+        {
+          "key": "status",
+          "label": "Status",
+          "type": "select",
+          "options": [
+            {
+              "value": "requested",
+              "label": "Asked"
+            },
+            {
+              "value": "approved",
+              "label": "Approved"
+            },
+            {
+              "value": "rejected",
+              "label": "Rejected"
+            },
+            {
+              "value": "withdrawn",
+              "label": "Taken back"
+            },
+            {
+              "value": "done",
+              "label": "Done"
+            },
+            {
+              "value": "failed",
+              "label": "Failed"
+            },
+            {
+              "value": "rolled-back",
+              "label": "Rolled back"
+            }
+          ],
+          "required": true,
+          "defaultValue": "requested",
+          "help": "Moved with the buttons of the request.",
+          "list": true,
+          "filter": true
+        },
+        {
+          "key": "requestedBy",
+          "label": "Asked by",
+          "type": "email",
+          "search": true,
+          "list": true,
+          "help": "Filled by itself."
+        },
+        {
+          "key": "decidedBy",
+          "label": "Decided by",
+          "type": "email",
+          "help": "Filled by itself."
+        },
+        {
+          "key": "decidedAt",
+          "label": "Decided",
+          "type": "datetime",
+          "help": "Filled by itself."
+        },
+        {
+          "key": "decisionNote",
+          "label": "Why",
+          "type": "longtext",
+          "help": "Filled with the decision."
+        },
+        {
+          "key": "doneBy",
+          "label": "Finished by",
+          "type": "email",
+          "help": "Filled by itself."
+        },
+        {
+          "key": "doneAt",
+          "label": "Finished",
+          "type": "datetime",
+          "help": "Filled by itself."
+        },
+        {
+          "key": "doneNote",
+          "label": "How it went",
+          "type": "longtext",
+          "help": "Filled when it is finished."
+        }
+      ]
+    },
+    {
+      "id": "it-vulnerabilities",
+      "name": "Vulnerabilities",
+      "singular": "Vulnerability",
+      "description": "Known weaknesses, which system has them, who fixes them and by when.",
+      "titleField": "title",
+      "boardField": "status",
+      "defaultSort": {
+        "field": "dueDate",
+        "dir": "asc"
+      },
+      "fields": [
+        {
+          "key": "title",
+          "label": "Weakness",
+          "type": "text",
+          "required": true,
+          "list": true,
+          "search": true
+        },
+        {
+          "key": "cve",
+          "label": "CVE",
+          "type": "text",
+          "pattern": "^CVE-[0-9]{4}-[0-9]{4,}$",
+          "patternMessage": "Use a number such as CVE-2026-12345.",
+          "list": true,
+          "search": true
+        },
+        {
+          "key": "severity",
+          "label": "Severity",
+          "type": "select",
+          "options": [
+            {
+              "value": "critical",
+              "label": "Critical"
+            },
+            {
+              "value": "high",
+              "label": "High"
+            },
+            {
+              "value": "medium",
+              "label": "Medium"
+            },
+            {
+              "value": "low",
+              "label": "Low"
+            }
+          ],
+          "required": true,
+          "defaultValue": "medium",
+          "list": true,
+          "filter": true
+        },
+        {
+          "key": "system",
+          "label": "System",
+          "type": "text",
+          "required": true,
+          "list": true,
+          "search": true
+        },
+        {
+          "key": "owner",
+          "label": "Owner",
+          "type": "email",
+          "list": true,
+          "search": true
+        },
+        {
+          "key": "dueDate",
+          "label": "Fix by",
+          "type": "date",
+          "list": true
+        },
+        {
+          "key": "status",
+          "label": "Status",
+          "type": "select",
+          "options": [
+            {
+              "value": "open",
+              "label": "Open"
+            },
+            {
+              "value": "fixing",
+              "label": "Being fixed"
+            },
+            {
+              "value": "fixed",
+              "label": "Fixed"
+            },
+            {
+              "value": "accepted",
+              "label": "Accepted"
+            }
+          ],
+          "required": true,
+          "defaultValue": "open",
+          "list": true,
+          "filter": true
+        },
+        {
+          "key": "resolution",
+          "label": "What was done, or why it is accepted",
+          "type": "longtext"
+        },
+        {
+          "key": "notes",
+          "label": "Notes",
+          "type": "longtext",
+          "search": true
+        }
+      ]
+    },
+    {
+      "id": "it-cloud",
+      "name": "Cloud resources",
+      "singular": "Cloud resource",
+      "description": "Servers, databases and other things rented from a provider, and what they cost a month.",
+      "titleField": "name",
+      "defaultSort": {
+        "field": "name",
+        "dir": "asc"
+      },
+      "fields": [
+        {
+          "key": "name",
+          "label": "Name",
+          "type": "text",
+          "required": true,
+          "list": true,
+          "search": true
+        },
+        {
+          "key": "kind",
+          "label": "Kind",
+          "type": "select",
+          "options": [
+            {
+              "value": "server",
+              "label": "Server"
+            },
+            {
+              "value": "database",
+              "label": "Database"
+            },
+            {
+              "value": "cluster",
+              "label": "Cluster"
+            },
+            {
+              "value": "storage",
+              "label": "Storage"
+            },
+            {
+              "value": "domain",
+              "label": "Domain"
+            },
+            {
+              "value": "other",
+              "label": "Other"
+            }
+          ],
+          "required": true,
+          "defaultValue": "server",
+          "list": true,
+          "filter": true
+        },
+        {
+          "key": "provider",
+          "label": "Provider",
+          "type": "text",
+          "required": true,
+          "list": true,
+          "search": true
+        },
+        {
+          "key": "region",
+          "label": "Region",
+          "type": "text",
+          "list": true
+        },
+        {
+          "key": "owner",
+          "label": "Owner",
+          "type": "email",
+          "search": true
+        },
+        {
+          "key": "monthlyCost",
+          "label": "Cost a month",
+          "type": "number",
+          "list": true
+        },
+        {
+          "key": "currency",
+          "label": "Currency",
+          "type": "select",
+          "options": [
+            {
+              "value": "inr",
+              "label": "INR"
+            },
+            {
+              "value": "usd",
+              "label": "USD"
+            },
+            {
+              "value": "eur",
+              "label": "EUR"
+            },
+            {
+              "value": "gbp",
+              "label": "GBP"
+            },
+            {
+              "value": "aed",
+              "label": "AED"
+            },
+            {
+              "value": "sgd",
+              "label": "SGD"
+            }
+          ],
+          "defaultValue": "inr",
+          "required": true
+        },
+        {
+          "key": "expiresOn",
+          "label": "Expires on",
+          "type": "date",
+          "list": true
+        },
+        {
+          "key": "status",
+          "label": "Status",
+          "type": "select",
+          "options": [
+            {
+              "value": "active",
+              "label": "Active"
+            },
+            {
+              "value": "stopped",
+              "label": "Stopped"
+            },
+            {
+              "value": "removed",
+              "label": "Removed"
+            }
+          ],
+          "required": true,
+          "defaultValue": "active",
+          "list": true,
+          "filter": true
+        },
+        {
+          "key": "notes",
+          "label": "Notes",
+          "type": "longtext",
+          "search": true,
+          "help": "Never write a key or a password here."
+        }
+      ]
+    },
+    {
+      "id": "it-network",
+      "name": "Network",
+      "singular": "Network entry",
+      "description": "Wi-Fi, VPN, firewalls, address ranges and network devices.",
+      "titleField": "name",
+      "defaultSort": {
+        "field": "name",
+        "dir": "asc"
+      },
+      "fields": [
+        {
+          "key": "name",
+          "label": "Name",
+          "type": "text",
+          "required": true,
+          "list": true,
+          "search": true
+        },
+        {
+          "key": "kind",
+          "label": "Kind",
+          "type": "select",
+          "options": [
+            {
+              "value": "wifi",
+              "label": "Wi-Fi"
+            },
+            {
+              "value": "vpn",
+              "label": "VPN"
+            },
+            {
+              "value": "firewall",
+              "label": "Firewall"
+            },
+            {
+              "value": "range",
+              "label": "Address range"
+            },
+            {
+              "value": "device",
+              "label": "Device"
+            },
+            {
+              "value": "other",
+              "label": "Other"
+            }
+          ],
+          "required": true,
+          "defaultValue": "wifi",
+          "list": true,
+          "filter": true
+        },
+        {
+          "key": "address",
+          "label": "Address or range",
+          "type": "text",
+          "list": true,
+          "search": true
+        },
+        {
+          "key": "place",
+          "label": "Place",
+          "type": "text",
+          "list": true,
+          "search": true
+        },
+        {
+          "key": "owner",
+          "label": "Owner",
+          "type": "email",
+          "list": true
+        },
+        {
+          "key": "notes",
+          "label": "Notes",
+          "type": "longtext",
+          "search": true,
+          "help": "Never write a password here."
+        }
+      ]
     }
   ],
   "kpis": [
@@ -2965,6 +4383,39 @@
       "format": "number",
       "hint": "Different errors that are not resolved yet",
       "featured": true
+    },
+    {
+      "id": "it-waiting",
+      "label": "Access requests",
+      "module": "it-access",
+      "kind": "count",
+      "where": [
+        {
+          "field": "status",
+          "op": "eq",
+          "value": "requested"
+        }
+      ],
+      "format": "number",
+      "hint": "Waiting for a decision"
+    },
+    {
+      "id": "it-weak",
+      "label": "Open vulnerabilities",
+      "module": "it-vulnerabilities",
+      "kind": "count",
+      "where": [
+        {
+          "field": "status",
+          "op": "in",
+          "value": [
+            "open",
+            "fixing"
+          ]
+        }
+      ],
+      "format": "number",
+      "hint": "Weaknesses not fixed yet"
     }
   ],
   "widgets": [
@@ -3040,6 +4491,15 @@
       "field": "status",
       "chart": "doughnut",
       "description": "Completed, failed and expired backups."
+    },
+    {
+      "id": "it-devices",
+      "title": "Devices by status",
+      "module": "it-assets",
+      "kind": "group",
+      "field": "status",
+      "chart": "doughnut",
+      "description": "In stock, with somebody, in repair, retired or lost."
     }
   ],
   "sections": [
@@ -3223,6 +4683,88 @@
       "admin": true
     },
     {
+      "id": "it-desk",
+      "label": "IT desk",
+      "kind": "custom",
+      "group": "IT"
+    },
+    {
+      "id": "it-people",
+      "label": "Person",
+      "kind": "custom",
+      "group": "IT"
+    },
+    {
+      "id": "it-assets",
+      "label": "Devices",
+      "kind": "custom",
+      "module": "it-assets",
+      "group": "IT"
+    },
+    {
+      "id": "it-licences",
+      "label": "Licences",
+      "kind": "custom",
+      "module": "it-licences",
+      "group": "IT"
+    },
+    {
+      "id": "it-apps",
+      "label": "Applications",
+      "kind": "custom",
+      "module": "it-apps",
+      "group": "IT"
+    },
+    {
+      "id": "it-holdings",
+      "label": "Who has what",
+      "kind": "module",
+      "module": "it-holdings",
+      "group": "IT"
+    },
+    {
+      "id": "it-access",
+      "label": "Access requests",
+      "kind": "custom",
+      "module": "it-access",
+      "group": "IT"
+    },
+    {
+      "id": "it-purchases",
+      "label": "Purchase requests",
+      "kind": "custom",
+      "module": "it-purchases",
+      "group": "IT"
+    },
+    {
+      "id": "it-changes",
+      "label": "Change requests",
+      "kind": "custom",
+      "module": "it-changes",
+      "group": "IT"
+    },
+    {
+      "id": "it-vulnerabilities",
+      "label": "Vulnerabilities",
+      "kind": "module",
+      "module": "it-vulnerabilities",
+      "group": "IT"
+    },
+    {
+      "id": "it-cloud",
+      "label": "Cloud resources",
+      "kind": "module",
+      "module": "it-cloud",
+      "group": "IT"
+    },
+    {
+      "id": "it-network",
+      "label": "Network",
+      "kind": "module",
+      "module": "it-network",
+      "group": "IT"
+    },
+    {
       "id": "domains",
       "label": "Domains",
       "kind": "custom",
@@ -3335,14 +4877,18 @@
       "label": "Transcription",
       "kind": "custom",
       "group": "Engineering",
-      "paths": ["speech"]
+      "paths": [
+        "speech"
+      ]
     },
     {
       "id": "live-transcription",
       "label": "Live transcription",
       "kind": "custom",
       "group": "Engineering",
-      "paths": ["speech"]
+      "paths": [
+        "speech"
+      ]
     },
     {
       "id": "settings",

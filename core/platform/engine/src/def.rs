@@ -685,7 +685,7 @@ impl PortalDef {
 }
 
 /// The most modules one portal holds.
-pub const MAX_MODULES: usize = 20;
+pub const MAX_MODULES: usize = 32;
 /// The most fields one module holds.
 pub const MAX_FIELDS: usize = 40;
 

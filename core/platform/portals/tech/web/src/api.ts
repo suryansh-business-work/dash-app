@@ -170,6 +170,8 @@ export type NoteTaker = {
   server: { cpu: number; memory: number; disk: number | null } | null; portals: Array<{ id: string; name: string }>; history: Line[];
 };
 export const noteTakerPath = (org: string) => at(org, '/note-taker');
+/** Days before something ends that people hear of it, and who hears; nobody named: the owners and admins. */
+export type ItSettings = { warnDays: number; tell: string[] };
 export type Settings = {
   builds: BuildSettings;
   'rate-limits': RateLimitSettings;
@@ -181,6 +183,7 @@ export type Settings = {
   'note-taker': NoteTakerRules;
   'status-page': StatusPageSettings;
   releases: ReleaseSettings;
+  it: ItSettings;
 };
 /** The sections the person may see: an organization gets its own, the platform team all of them. */
 export type SettingsAnswer = { settings: Partial<Settings>; canManage: boolean };
