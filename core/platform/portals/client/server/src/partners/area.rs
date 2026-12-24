@@ -3,6 +3,7 @@
 //! the same 404, also owners and admins: they work in the Admin portal. Every read filters by organization and partner.
 
 use super::cases::{self, Ask, MODULE, Reply, get, shown};
+use super::hear::VIDEOS;
 use super::uploads::{self, Piece};
 use super::{ACCOUNTS, Form, READING, form_of, gigs, money, rows, text, withdraw as ask_money};
 use crate::store::{Values, field_error, live};
@@ -13,6 +14,7 @@ use axum::response::Response;
 use axum::routing::{get as reads, post};
 use axum::{Json, Router};
 use mongodb::bson::doc;
+use portal_engine::config::portal_url;
 use portal_engine::error::{ApiError, ApiResult};
 use portal_engine::files;
 use portal_engine::http::AppState;
@@ -171,7 +173,7 @@ async fn dashboard(
         "papers": cases::papers(&me.form.papers, &oldest), "maxMb": uploads::MAX_MB, "maxFiles": uploads::MAX_FILES,
         "open": count(&["open", "in-review"]), "waiting": count(&["waiting"]),
         "money": { "currency": money["currency"], "paid": money["paid"], "coming": money["coming"], "waiting": money["waiting"] },
-        "trend": money["trend"], "gigs": gigs::setup(records, &org).await?.is_some(),
+        "trend": money["trend"], "gigs": gigs::setup(records, &org).await?.is_some(), "videos": videos(records, &org).await?,
         "recent": all.iter().take(5).map(shown).collect::<Vec<_>>(),
     })))
 }
@@ -342,6 +344,13 @@ struct Text {
     order: f64,
 }
 
+/// The learning videos on the organization's help page, when it shows them.
+async fn videos(records: &Records, org: &str) -> ApiResult<Option<String>> {
+    let on = doc! { "orgId": org, "kind": VIDEOS, "shown": true };
+    let on = super::coll(records, READING).find_one(on).await?.is_some();
+    Ok(on.then(|| format!("{}/help/{org}?tab=learnings", portal_url("support"))))
+}
+
 /// The organization's published policies, and the answers it shows everyone.
 async fn reading(
     State(state): State<AppState>,
@@ -349,7 +358,7 @@ async fn reading(
     headers: HeaderMap,
 ) -> ApiResult<Json<Value>> {
     let me = me(&state, &headers, &org, &id).await?;
-    let shown = doc! { "orgId": &me.org, "shown": true };
+    let shown = doc! { "orgId": &me.org, "shown": true, "kind": { "$ne": VIDEOS } };
     let all: Vec<Text> = rows(
         &state.records,
         READING,

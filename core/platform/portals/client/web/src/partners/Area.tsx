@@ -3,6 +3,7 @@
  * no member of the organization: the server answers only what is their partner's own.
  */
 import { Card, dates, Empty, formatDateTime, formatMoney, Loading, msg, Problem, Stat, t, TrendChart, UrlTabs, useApi } from '@dashapp/platform-ui';
+import OndemandVideoOutlined from '@mui/icons-material/OndemandVideoOutlined';
 import Alert from '@mui/material/Alert';
 import Box from '@mui/material/Box';
 import Button from '@mui/material/Button';
@@ -62,6 +63,7 @@ function Side() {
   return (
     <>
       <Head org={data.org} logo={data.logo} title={data.name} intro={t('You are signed in as {{email}}.', { email: data.email })} />
+      {data.videos && <Box><Button href={data.videos} target="_blank" rel="noopener noreferrer" variant="outlined" color="inherit" startIcon={<OndemandVideoOutlined />}>{t('Learning videos')}</Button></Box>}
       <UrlTabs
         label={t('Your side')}
         items={[

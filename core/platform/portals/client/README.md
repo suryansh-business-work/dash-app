@@ -124,6 +124,7 @@ trusts as well (`server/src/tests/partners_gigs.rs`).
 | `website.gig-posts.snapshot` (read) | The answer to a gig request, and how a post stands; an older one never replaces a newer one |
 | `client.gig-requests.created` (sent) | `{ request, post, action, email, name, phone, gig, interest, reason }`; `email` is always the address of the session |
 | `legal.policies.*`, `support.faqs.*` (read) | Published policies; active answers for everyone |
+| `support.settings.*` (read) | Whether the help page shows learning videos: a button on the partner's page then opens them |
 | `client.partner-cases.*` (sent) | A request came in or got new lines; Admin reads it |
 | `client.mails.created` (sent, secret) | A letter (code, received, question, decision) for Communications to send |
 

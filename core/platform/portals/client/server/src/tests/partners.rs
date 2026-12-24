@@ -984,6 +984,28 @@ async fn money_and_reading_come_from_the_other_portals_for_this_partner_alone() 
     );
     assert_eq!(v["faqs"][0]["topic"], "Money");
 
+    let videos = async || {
+        let home = w.mine("gita@rao.test", Method::GET, "/acme/rao", None);
+        home.await.1["videos"].clone()
+    };
+    assert_eq!(videos().await, Value::Null);
+    let offers = |extras: Value| {
+        let kind = "support.settings.updated";
+        w.h.send(record(kind, "acme", "s", json!({ "helpExtras": extras })))
+    };
+    offers(json!(["chat", "learnings"])).await;
+    let link = videos().await;
+    assert!(
+        link.as_str().unwrap().ends_with("/help/acme?tab=learnings"),
+        "{link}"
+    );
+    let (_, v) = w
+        .mine("gita@rao.test", Method::GET, "/acme/rao/reading", None)
+        .await;
+    assert_eq!(v["faqs"].as_array().unwrap().len(), 1);
+    offers(json!(["chat"])).await;
+    assert_eq!(videos().await, Value::Null);
+
     // The organization closes the partners' side.
     let mut off = form();
     off["area"] = json!(false);

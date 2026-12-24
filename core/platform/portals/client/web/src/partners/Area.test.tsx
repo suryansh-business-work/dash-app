@@ -116,6 +116,17 @@ describe("the partner's side", () => {
     expect(await screen.findByText('P-0003 Late payment')).toBeInTheDocument();
   });
 
+  it('leads to the learning videos when there are any', async () => {
+    const api = mockApi({ [`GET ${at}`]: home });
+    const first = open();
+    expect(await screen.findByRole('tab', { name: 'Money' })).toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: 'Learning videos' })).toBeNull();
+    first.unmount();
+    api.set(`GET ${at}`, { ...home, videos: 'https://support.test/help/acme?tab=learnings' });
+    open();
+    expect(await screen.findByRole('link', { name: 'Learning videos' })).toHaveAttribute('href', 'https://support.test/help/acme?tab=learnings');
+  });
+
   it('says what went wrong in a tab', async () => {
     mockApi({ [`GET ${at}`]: home, [`GET ${at}/cases`]: broken('Broken'), [`GET ${at}/money`]: broken('Money broke'), [`GET ${at}/reading`]: broken('Reading broke') });
     const first = open('/partner/acme/rao?selectedtab=requests');

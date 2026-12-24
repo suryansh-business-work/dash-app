@@ -27,6 +27,8 @@ export type Home = {
   maxMb: number; maxFiles: number; open: number; waiting: number; money: Sums; trend: Trend; recent: Case[];
   /** Partners may post gigs here. */
   gigs: boolean;
+  /** Where the organization's learning videos are, when it shows them. */
+  videos?: string | null;
 };
 export type Sums = { currency: string; paid: number; coming: number; waiting: number };
 /** A month (its first day) with what was earned and paid out in it. */

@@ -11,6 +11,7 @@
 //! | `website.gig-setup.snapshot` | Whether partners may post gigs, and the kinds of work |
 //! | `website.gig-posts.snapshot` | What became of a gig somebody posted here, and who is interested ([`super::gigs`]) |
 //! | `legal.policies.*`, `support.faqs.*` | What a partner may read: published policies, shown answers for everyone |
+//! | `support.settings.*` | Whether the organization's help page has learning videos |
 
 use super::cases::{self, get};
 use super::letters::{self, Letter};
@@ -32,7 +33,7 @@ const GIG_SETTINGS: &str = "website.gig-setup.snapshot";
 const GIG: &str = "website.gig-posts.snapshot";
 const MONEY_MODULES: [&str; 2] = ["payouts", "withdrawals"];
 
-pub const BINDINGS: [&str; 11] = [
+pub const BINDINGS: [&str; 12] = [
     FORM,
     ACCOUNT,
     ANSWER,
@@ -44,6 +45,7 @@ pub const BINDINGS: [&str; 11] = [
     GIG,
     "legal.policies.*",
     "support.faqs.*",
+    "support.settings.*",
 ];
 
 /// When it was said, in milliseconds: events can come out of order.
@@ -263,6 +265,17 @@ async fn reading(records: &Records, ev: &Envelope, policy: bool) -> ApiResult<()
     keep(records, READING, &key, said_at(ev), row).await
 }
 
+/// The kind of the one row that says whether the help page has learning videos.
+pub const VIDEOS: &str = "videos";
+
+async fn help_page(records: &Records, ev: &Envelope) -> ApiResult<()> {
+    let offered = ev.data["values"]["helpExtras"].as_array();
+    let shown = offered.is_some_and(|all| all.iter().any(|e| e == "learnings"));
+    let row = doc! { "orgId": &ev.org_id, "kind": VIDEOS, "shown": shown };
+    let key = format!("{}:{VIDEOS}", ev.org_id);
+    keep(records, READING, &key, said_at(ev), row).await
+}
+
 /// Keeps what an event says; false when it is not about partners.
 pub async fn on_event(records: &Records, ev: &Envelope) -> ApiResult<bool> {
     let parts: Vec<&str> = ev.kind.split('.').collect();
@@ -283,6 +296,7 @@ pub async fn on_event(records: &Records, ev: &Envelope) -> ApiResult<bool> {
         }
         (_, ["legal", "policies", _]) => reading(records, ev, true).await?,
         (_, ["support", "faqs", _]) => reading(records, ev, false).await?,
+        (_, ["support", "settings", _]) => help_page(records, ev).await?,
         _ => return Ok(false),
     }
     Ok(true)
