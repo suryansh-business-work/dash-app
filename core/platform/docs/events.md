@@ -439,7 +439,9 @@ And each portal hears these through the engine, but not those it sends itself:
 | Sends | What | Heard by |
 | --- | --- | --- |
 | `crm.leads.*` | Leads | Marketing, Website, Finance, Client |
-| `crm.deals.*` | Deals | Finance, Legal, Client |
+| `crm.companies.*` | Companies |  |
+| `crm.deals.*` | Deals | CRM, Finance, Legal, Client |
+| `crm.activities.*` | Activities |  |
 | `crm.contacts.*` | Contacts | Finance |
 | `crm.calls.*` | Calls | Integrations |
 | `crm.reminders.*` | Reminders |  |
@@ -470,7 +472,7 @@ And each portal hears these through the engine, but not those it sends itself:
 | `integrations.inbound-emails.created` | Integrations | Inbound emails | own code |
 | `marketing.website-leads.*` | Marketing | Website leads | own code |
 | `marketing.chat-leads.created` | Marketing | Chat leads | own code |
-| `support.chats.updated` | Support | Chats | own code |
+| `support.chats.updated`, `.*` | Support | Chats | own code |
 | `admin.partner-joined.created` | Admin | Partner joined | own code |
 | `bookings.outcomes.*` | Bookings | Results | own code |
 | `bookings.bookings.*` | Bookings | Bookings | own code |
@@ -478,6 +480,8 @@ And each portal hears these through the engine, but not those it sends itself:
 | `integrations.templates.*` | Integrations | WhatsApp templates | own code |
 | `integrations.inbound-calls.created` | Integrations | Inbound calls | own code |
 | `integrations.connection-answers.created` | Integrations | Connection answers | own code |
+| `crm.deals.*` | CRM | Deals | own code |
+| `support.tickets.*` | Support | Tickets | own code |
 | `ai.meetings.*` | AI | Meetings | own code |
 | `ai.meeting-notes.*` | AI | Meeting notes | own code |
 | `ai.meeting-requests.*` | AI | Meeting requests | own code |
@@ -1258,7 +1262,7 @@ And each portal hears these through the engine, but not those it sends itself:
 
 | Sends | What | Heard by |
 | --- | --- | --- |
-| `support.tickets.*` | Tickets | Website, Communications, Legal, Tech, Customers |
+| `support.tickets.*` | Tickets | CRM, Website, Communications, Legal, Tech, Customers |
 | `support.ticket-replies.*` | Ticket replies |  |
 | `support.articles.*` | Articles |  |
 | `support.callbacks.*` | Callback requests | Communications |

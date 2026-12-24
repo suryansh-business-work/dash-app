@@ -22,6 +22,40 @@ const page = (over: Partial<WebsitePage> = {}): WebsitePage => ({
 const limit = { min: 1, max: 200, initial: 20 };
 
 describe('Website tab', () => {
+  it('finds the addresses on the website and keeps the picked ones', async () => {
+    const E = `${L}/website-emails`;
+    const api = mockApi({
+      [`GET ${L}/website-pages`]: { website: 'blue.in', pages: [], unfetched: 0, limit },
+      [`GET ${E}`]: { status: 400, body: { error: 'This website could not be opened.' } },
+      [`PUT ${E}`]: { status: 409, body: { error: 'Somebody else changed it.' } },
+    });
+    const changed = vi.fn();
+    renderPage(<WebsiteTab leadId="l1" mapQuery="" onChanged={changed} />, { session: member, definition });
+    await userEvent.click(await screen.findByRole('button', { name: 'Find emails' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Emails on the website' });
+    expect(await within(dialog).findByText('This website could not be opened.')).toBeInTheDocument();
+    api.set(`GET ${E}`, { pages: 1, closed: 0, emails: [] });
+    await userEvent.click(within(dialog).getByRole('button', { name: /again/i }));
+    expect(await within(dialog).findByText('No email address was found.')).toBeInTheDocument();
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Close' }));
+    api.set(`GET ${E}`, { pages: 3, closed: 1, emails: [{ email: 'a@blue.in', page: 'https://blue.in/', known: true }, { email: 'b@blue.in', page: 'https://blue.in/contact', known: false }] });
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+    await userEvent.click(screen.getByRole('button', { name: 'Find emails' }));
+    expect(await screen.findByText('Pages read: 3. Pages the website keeps closed to programs: 1.')).toBeInTheDocument();
+    expect(screen.getByRole('checkbox', { name: /a@blue.in/ })).toBeDisabled();
+    const other = screen.getByRole('checkbox', { name: /b@blue.in/ });
+    await userEvent.click(other);
+    await userEvent.click(other);
+    expect(screen.getByRole('button', { name: 'Save the picked' })).toBeDisabled();
+    await userEvent.click(other);
+    await userEvent.click(screen.getByRole('button', { name: 'Save the picked' }));
+    await toasted('Somebody else changed it.');
+    api.set(`PUT ${E}`, { added: ['b@blue.in'] });
+    await userEvent.click(screen.getByRole('button', { name: 'Save the picked' }));
+    await waitFor(() => expect(changed).toHaveBeenCalled());
+    expect(api.to(`PUT ${E}`).at(-1)!.body).toEqual({ emails: ['b@blue.in'] });
+  });
+
   it('fetches one page, views empty content, re-fetches it and keeps pages the delete did not remove', async () => {
     const fetched = page({ id: 'p2', url: 'https://blue.in/menu', status: 'FETCHED', fetchedAt: '2026-12-11T10:00:00Z' });
     const api = mockApi({
@@ -31,7 +65,7 @@ describe('Website tab', () => {
       [`POST ${CRM}/website-pages/p2/fetch`]: { ...fetched, title: 'Menu', contentText: 'Coffee 120' },
       [`DELETE ${CRM}/website-pages/p1`]: { status: 500, body: { error: 'Could not delete.' } },
     });
-    renderPage(<WebsiteTab leadId="l1" mapQuery="" />, { session: member, definition });
+    renderPage(<WebsiteTab leadId="l1" mapQuery="" onChanged={() => undefined} />, { session: member, definition });
     expect(await screen.findByRole('link', { name: 'https://blue.in' })).toHaveAttribute('href', 'https://blue.in');
     expect(screen.queryByRole('heading', { name: 'Location' })).not.toBeInTheDocument();
     expect(screen.getAllByText('Error')).toHaveLength(2);
@@ -73,7 +107,7 @@ describe('Website tab', () => {
       [`POST ${CRM}/website-pages/p2/fetch`]: page({ id: 'p2', status: 'FETCHED' }),
       [`POST ${L}/website-pages`]: { discovered: 1, saved: 1, pages: [] },
     });
-    renderPage(<WebsiteTab leadId="l1" mapQuery="" />, { session: member, definition });
+    renderPage(<WebsiteTab leadId="l1" mapQuery="" onChanged={() => undefined} />, { session: member, definition });
     await userEvent.click(await screen.findByRole('button', { name: 'Fetch all (2)' }));
     await toasted('Fetched every page.');
     expect(toasts).not.toContain('Boom');
@@ -95,14 +129,14 @@ describe('Website tab', () => {
       [`GET ${L}/website-pages`]: { website: 'blue.in', pages: [page()], unfetched: 1, limit },
       [`POST ${CRM}/website-pages/p1/fetch`]: { status: 500, body: { error: 'Fetch failed.' } },
     });
-    renderPage(<WebsiteTab leadId="l1" mapQuery="" />, { session: member, definition });
+    renderPage(<WebsiteTab leadId="l1" mapQuery="" onChanged={() => undefined} />, { session: member, definition });
     await userEvent.click(await screen.findByRole('button', { name: 'Fetch content of https://blue.in/' }));
     await toasted('Fetch failed.');
   });
 
   it('shows a failed load', async () => {
     mockApi({ [`GET ${L}/website-pages`]: { status: 500, body: { error: 'Pages are down.' } } });
-    renderPage(<WebsiteTab leadId="l1" mapQuery="" />, { session: member, definition });
+    renderPage(<WebsiteTab leadId="l1" mapQuery="" onChanged={() => undefined} />, { session: member, definition });
     expect(await screen.findByText('Pages are down.')).toBeInTheDocument();
   });
 });

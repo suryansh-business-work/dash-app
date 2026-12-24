@@ -3,6 +3,7 @@
  * social chats, form responses, surveys and website pages (`/api/o/:org/crm/…`).
  */
 import { orgApi, request } from '@dashapp/platform-ui';
+import type { SurveyQuestion } from '@dashapp/platform-ui';
 import { crmPath } from '../../api.ts';
 
 const enc = encodeURIComponent;
@@ -122,12 +123,14 @@ export const formResponsesPath = (org: string, id: string) => `${lead(org, id)}/
 
 // ---- Surveys ----
 
-export type SurveyQuestionDef = { qid: string; type: 'SECTION' | 'TEXT' | 'TEXTAREA' | 'DATE' | 'MCQ' | 'RATING' | 'NPS'; label: string; help: string; required: boolean; multi: boolean; options: string[]; pictures?: string[] };
-export type StepperSection = { key: string; title: string; questions: Array<{ key: string; label: string; kind: 'text' | 'textarea' | 'date' | 'single' | 'multi'; required: boolean; options: string[]; pictures?: string[]; hint: string | null }> };
+export type SurveyQuestionDef = { qid: string; type: 'SECTION' | 'TEXT' | 'TEXTAREA' | 'EMAIL' | 'PHONE' | 'NUMBER' | 'DATE' | 'MCQ' | 'DROPDOWN' | 'YESNO' | 'RATING' | 'NPS'; label: string; help: string; required: boolean; multi: boolean; options: string[]; pictures?: string[]; placeholder?: string; min?: number | null; max?: number | null };
+export type StepperSection = { key: string; title: string; questions: Array<{ key: string; label: string; kind: SurveyQuestion['kind']; required: boolean; options: string[]; pictures?: string[]; hint: string | null; placeholder?: string; min?: number | null; max?: number | null }> };
+/** What is around the questions: the bar of how much is answered, and the page after sending. */
+export type SurveyFrame = { progress?: boolean; thanksTitle?: string; thanksButton?: string; thanksLink?: string };
 /** The survey's link for everybody. */
 export type SurveyShare = { state: 'none' | 'live' | 'closed'; mode: 'anonymous' | 'verified'; thanks: string; url: string | null; sharedAt: string | null; closedAt: string | null };
-export type Survey = { id: string; title: string; description: string; category: string; subCategory: string; active: boolean; cover?: string; questions: SurveyQuestionDef[]; sections: StepperSection[]; createdAt: string | null; updatedAt: string | null; share?: SurveyShare };
-export type SurveyInput = { title: string; description: string; category: string; subCategory: string; active: boolean; cover: string; questions: SurveyQuestionDef[] };
+export type Survey = { id: string; title: string; description: string; category: string; subCategory: string; active: boolean; cover?: string; questions: SurveyQuestionDef[]; sections: StepperSection[]; createdAt: string | null; updatedAt: string | null; share?: SurveyShare } & SurveyFrame;
+export type SurveyInput = { title: string; description: string; category: string; subCategory: string; active: boolean; cover: string; questions: SurveyQuestionDef[] } & Required<SurveyFrame>;
 export type SurveyEntry = {
   id: string; lead: string; survey: string; surveyTitle: string; source: 'MANUAL' | 'LINK' | 'APP' | 'OPEN'; status: 'pending' | 'filled' | 'revoked';
   link: string | null; answers: Record<string, string | string[]>; generatedBy: string; generatedAt: string | null;

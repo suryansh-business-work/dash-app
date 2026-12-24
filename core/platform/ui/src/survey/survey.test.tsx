@@ -3,7 +3,7 @@ import userEvent from '@testing-library/user-event';
 import { useState } from 'react';
 import { describe, expect, it, vi } from 'vitest';
 import { ColorModeProvider } from '../colorMode.tsx';
-import { SurveyStepper, missingAnswers, type SurveyAnswers, type SurveySection, type SurveyStepperProps } from './SurveyStepper.tsx';
+import { SurveyStepper, missingAnswers, wrongAnswers, type SurveyAnswers, type SurveySection, type SurveyStepperProps } from './SurveyStepper.tsx';
 
 const sections: SurveySection[] = [
   {
@@ -50,6 +50,32 @@ describe('SurveyStepper', () => {
     await userEvent.click(screen.getByRole('checkbox', { name: 'Blue' }));
     await userEvent.click(screen.getByRole('button', { name: 'Submit' }));
     expect(onSubmit).toHaveBeenCalledWith({ single: 'Blue', multi: ['Blue'] });
+  });
+
+  it('asks for an address, a phone number, a number and one of a list, and shows how much is answered', async () => {
+    const onSubmit = vi.fn();
+    const questions: SurveySection['questions'] = [
+      { key: 'mail', label: 'Mail', kind: 'email', placeholder: 'you@green.test' }, { key: 'phone', label: 'Phone', kind: 'phone' },
+      { key: 'seats', label: 'Seats', kind: 'number', min: 2, max: 9 }, { key: 'city', label: 'City', kind: 'dropdown', options: ['Delhi', 'Pune'] },
+      { key: 'day', label: 'Day', kind: 'dropdown', options: ['Sat'], required: true },
+    ];
+    render(<Survey progress sections={[{ key: 'x', title: 'All', questions }]} initial={{ mail: 'asha', phone: 'call me', seats: 'many', day: 'Sat' }} onSubmit={onSubmit} />);
+    expect(screen.getByRole('progressbar', { name: 'Answered' })).toHaveAttribute('aria-valuenow', '80');
+    await userEvent.click(screen.getByRole('button', { name: 'Submit' }));
+    for (const problem of ['Enter an email address', 'Enter a phone number', 'Enter a number']) expect(screen.getByText(problem)).toBeInTheDocument();
+    expect(screen.getByPlaceholderText('you@green.test')).toHaveFocus();
+    await userEvent.type(screen.getByLabelText('Mail'), '@green.test');
+    await userEvent.clear(screen.getByLabelText('Phone'));
+    await userEvent.clear(screen.getByLabelText('Seats'));
+    await userEvent.type(screen.getByLabelText('Seats'), '4');
+    await userEvent.click(screen.getByRole('combobox', { name: 'City' }));
+    expect(screen.getByRole('option', { name: 'No answer' })).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('option', { name: 'Pune' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Submit' }));
+    expect(onSubmit).toHaveBeenCalledWith({ mail: 'asha@green.test', phone: '', seats: '4', city: 'Pune', day: 'Sat' });
+    const bounds = (seats: string) => wrongAnswers({ key: 'x', title: 'All', questions }, { seats });
+    expect([bounds('1'), bounds('10'), bounds('9')]).toEqual([{ seats: 'Enter 2 or more' }, { seats: 'Enter 9 or less' }, {}]);
+    expect(wrongAnswers({ key: 'x', title: 'All', questions: [{ key: 'n', label: 'N', kind: 'number' }] }, { n: '5' })).toEqual({});
   });
 
   it('asks for a day', async () => {

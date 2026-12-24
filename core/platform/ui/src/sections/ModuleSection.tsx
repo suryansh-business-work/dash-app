@@ -30,9 +30,10 @@ let lastNotice = 0;
  * A module's records: search, filters, sort, table or board, create, edit, delete with undo, and restore.
  * `createUrl`: for a module written by its extension (`writes: 'extension'`), the extension's route that takes a new
  * record; its records stay read-only here, but "New" works through that route.
+ * `onOpen`: what a click on a record does instead of opening its form (a page of its own).
  * `level`: 1 when it is the whole page; a part of a portal's own page has an h2.
  */
-export function ModuleSection({ module, title, createUrl, level = 2 }: Readonly<{ module: Module; title: string; createUrl?: string; level?: 1 | 2 }>) {
+export function ModuleSection({ module, title, createUrl, level = 2, onOpen }: Readonly<{ module: Module; title: string; createUrl?: string; level?: 1 | 2; onOpen?: (record: PortalRecord) => void }>) {
   const { org, session } = usePortal();
   const base = moduleApi(org.slug, module.id);
   const [view, setView] = useState<ModuleView>('table');
@@ -42,6 +43,7 @@ export function ModuleSection({ module, title, createUrl, level = 2 }: Readonly<
   const [paging, setPaging] = useState({ page: 1, pageSize: 25 });
   const [sort, setSort] = useState<Sort>(module.defaultSort);
   const [editing, setEditing] = useState<PortalRecord | 'new' | null>(null);
+  const open = onOpen ?? setEditing;
   const [problem, setProblem] = useState<{ message: string; conflict: boolean } | null>(null);
   const [notices, setNotices] = useState<Notice[]>([]);
   const search = useDebounced(query, 300);
@@ -95,7 +97,7 @@ export function ModuleSection({ module, title, createUrl, level = 2 }: Readonly<
       <SectionHeader title={title} description={module.description} level={level} />
       {selecting ? (
         <ModuleDataTable
-          module={module} tableId={`select.${module.id}`} bulkActions={bulkActions} savedViews={false} onRowClick={setEditing}
+          module={module} tableId={`select.${module.id}`} bulkActions={bulkActions} savedViews={false} onRowClick={open}
           toolbarActions={<Button variant="contained" color="inherit" onClick={() => { setSelecting(false); reload(); }}>{t('Done')}</Button>}
         />
       ) : <ModuleToolbar
@@ -118,10 +120,10 @@ export function ModuleSection({ module, title, createUrl, level = 2 }: Readonly<
           module={module} page={table.data} apps={session.apps} deleted={deleted}
           sort={sort} onSort={(next) => { setSort(next); firstPage(); }}
           onPage={(page, pageSize) => setPaging({ page, pageSize })}
-          onOpen={setEditing} onDelete={writable ? (record) => void remove(record) : undefined} onRestore={writable ? (record) => void restore(record) : undefined}
+          onOpen={open} onDelete={writable ? (record) => void remove(record) : undefined} onRestore={writable ? (record) => void restore(record) : undefined}
         />
       )}
-      {board && columns.data && <RecordBoard module={module} columns={columns.data.columns} apps={session.apps} onOpen={setEditing} onMove={writable ? (record, value) => void move(record, value) : undefined} />}
+      {board && columns.data && <RecordBoard module={module} columns={columns.data.columns} apps={session.apps} onOpen={open} onMove={writable ? (record, value) => void move(record, value) : undefined} />}
       {editing && (
         <RecordDialog
           org={org.slug} module={module} record={editing === 'new' ? null : editing} apps={session.apps} createUrl={createUrl}

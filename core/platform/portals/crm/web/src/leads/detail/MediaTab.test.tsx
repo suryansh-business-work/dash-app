@@ -68,7 +68,7 @@ describe('survey and calendar calls', () => {
     expect(calendarPath('acme', { from: '2026-12-01', status: '' })).toBe(`${CRM}/calendar?from=2026-12-01`);
     expect(surveysPath('acme')).toBe(`${CRM}/surveys`);
     const api = mockApi({ [`POST ${CRM}/surveys`]: { id: 's1' }, [`PUT ${CRM}/surveys/s1`]: { id: 's1' }, [`DELETE ${CRM}/surveys/s1`]: { ok: true } });
-    const input: SurveyInput = { title: 'Fit', description: '', category: '', subCategory: '', active: true, cover: '', questions: [] };
+    const input: SurveyInput = { title: 'Fit', description: '', category: '', subCategory: '', active: true, cover: '', progress: false, thanksTitle: '', thanksButton: '', thanksLink: '', questions: [] };
     await saveSurvey('acme', input);
     await saveSurvey('acme', input, 's1');
     await deleteSurvey('acme', 's1');

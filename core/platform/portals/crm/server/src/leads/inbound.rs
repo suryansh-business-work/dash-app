@@ -184,7 +184,7 @@ struct Known {
     contact: Option<RecordView>,
 }
 
-pub(super) async fn matching(
+pub(crate) async fn matching(
     records: &Records,
     org: &str,
     module: &str,
@@ -203,7 +203,7 @@ pub(super) async fn matching(
     Ok(found.iter().map(RecordView::from_doc).collect())
 }
 
-fn exactly(value: &str) -> Document {
+pub(crate) fn exactly(value: &str) -> Document {
     doc! { "$regex": format!("^\\s*{}\\s*$", regex::escape(value.trim())), "$options": "i" }
 }
 

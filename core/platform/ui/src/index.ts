@@ -30,6 +30,7 @@ export { Wizard, type WizardStep } from './kit/Wizard.tsx';
 export { FieldInput } from './records/FieldInput.tsx';
 export { FileChips } from './records/FileChips.tsx';
 export { fileList, initialFormValues } from './fields.ts';
+export { RecordDialog } from './records/RecordDialog.tsx';
 export { ModuleSection } from './sections/ModuleSection.tsx';
 export { SectionHeader } from './sections/SectionHeader.tsx';
 export { hiddenText, makeTheme, palettes, paletteOf, theme, themes, tokens, type Density, type Mode, type Palette } from './theme.ts';
@@ -116,7 +117,7 @@ export { PartsChart, partsSummary, type ChartPart, type PartsChartProps } from '
 export { ScoreQuickView, ScoreRing, scoreBand, type ScoreBand, type ScoreFactor, type ScoreQuickViewProps } from './charts/ScoreRing.tsx';
 // Calendar, surveys, media, email status, jobs.
 export { dueUrgency, EventCalendar, EventDrawer, type CalEvent, type CalendarView, type EventCalendarProps, type Urgency } from './calendar/EventCalendar.tsx';
-export { missingAnswers, SurveyStepper, type SurveyAnswers, type SurveyQuestion, type SurveySection, type SurveyStepperProps } from './survey/SurveyStepper.tsx';
+export { missingAnswers, SurveyStepper, wrongAnswers, type SurveyAnswers, type SurveyQuestion, type SurveySection, type SurveyStepperProps } from './survey/SurveyStepper.tsx';
 export { fileSize, ImageLibrary, uploadProblem, type ImageLibraryProps, type LibraryImage } from './media/ImageLibrary.tsx';
 export {
   createEmailStatusStore, EMAIL_STATUS_LABEL, EmailStatusBadge, EmailStatusProvider, useEmailStatus, type EmailState, type EmailStatus, type EmailStatusStore,

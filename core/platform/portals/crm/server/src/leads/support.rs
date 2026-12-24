@@ -8,19 +8,19 @@ use portal_engine::testing::{Harness, member_event, org_event, sso};
 use serde_json::{Value, json};
 use std::sync::Arc;
 
-pub(super) const DEFINITION: &str = include_str!("../../../portal.json");
-pub(super) const ORG: &str = "acme";
+pub(crate) const DEFINITION: &str = include_str!("../../../portal.json");
+pub(crate) const ORG: &str = "acme";
 
-pub(super) struct Crew {
-    pub(super) h: Harness,
-    pub(super) owner: String,
-    pub(super) member: String,
-    pub(super) other: String,
+pub(crate) struct Crew {
+    pub(crate) h: Harness,
+    pub(crate) owner: String,
+    pub(crate) member: String,
+    pub(crate) other: String,
 }
 
 impl Crew {
     /// The organization `acme` with its owner and member Sam; `third` adds Ravi, a second member.
-    pub(super) async fn new(events: bool, third: bool) -> Self {
+    pub(crate) async fn new(events: bool, third: bool) -> Self {
         let ext = Crm::new("http://127.0.0.1:9/dns-query");
         let h = Harness::with_ext(DEFINITION, true, events, Some(Arc::new(ext))).await;
         h.send(org_event(ORG, 1, "Acme")).await;
@@ -41,7 +41,7 @@ impl Crew {
     }
 
     /// A call to the organization's API; `path` starts after `/api/o/acme`.
-    pub(super) async fn raw(
+    pub(crate) async fn raw(
         &self,
         who: &str,
         method: Method,
@@ -54,7 +54,7 @@ impl Crew {
     }
 
     /// A call to the CRM's routes.
-    pub(super) async fn call(
+    pub(crate) async fn call(
         &self,
         who: &str,
         method: Method,
@@ -64,7 +64,7 @@ impl Crew {
         self.raw(who, method, &format!("/crm{path}"), body).await
     }
 
-    pub(super) async fn ok(
+    pub(crate) async fn ok(
         &self,
         who: &str,
         method: Method,
@@ -75,7 +75,7 @@ impl Crew {
     }
 
     /// [`Self::raw`] that must succeed, and its answer.
-    pub(super) async fn raw_ok(
+    pub(crate) async fn raw_ok(
         &self,
         who: &str,
         method: Method,
@@ -88,12 +88,12 @@ impl Crew {
     }
 
     /// Delivers an event of another portal about one record, as the queue would.
-    pub(super) async fn hear(&self, kind: &str, id: &str, values: Value) {
+    pub(crate) async fn hear(&self, kind: &str, id: &str, values: Value) {
         self.hear_titled(kind, id, id, values).await;
     }
 
     /// The same, for a record whose title is not its id.
-    pub(super) async fn hear_titled(&self, kind: &str, id: &str, title: &str, values: Value) {
+    pub(crate) async fn hear_titled(&self, kind: &str, id: &str, title: &str, values: Value) {
         let source = kind.split('.').next().unwrap_or_default();
         let data =
             json!({ "id": id, "title": title, "values": values, "changed": [], "source": null });
@@ -102,7 +102,7 @@ impl Crew {
     }
 
     /// Creates a lead as Sam from `values`, with every key of `extra` set over them, and returns its id.
-    pub(super) async fn create(&self, mut values: Value, extra: Value) -> String {
+    pub(crate) async fn create(&self, mut values: Value, extra: Value) -> String {
         for (k, v) in extra.as_object().unwrap() {
             values[k] = v.clone();
         }

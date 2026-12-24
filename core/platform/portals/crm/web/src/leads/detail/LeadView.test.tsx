@@ -466,6 +466,21 @@ describe('changing the stage from the lead page', () => {
     return stages.map((s, i) => ({ ...s, allowed: i >= at }));
   };
 
+  it('turns the lead into a contact, a company and a deal', async () => {
+    const api = base({
+      [`GET ${CRM}/leads/l1/convert`]: { company: null, contact: 'Asha', email: '', phone: '', deal: 'Blue Cafe', value: null, found: { company: null, contact: null, deal: null }, converted: false },
+      [`POST ${CRM}/leads/l1/convert`]: { company: null, contact: { id: 'p1', name: 'Asha' }, deal: null },
+    });
+    open();
+    await userEvent.click(await screen.findByRole('button', { name: 'Convert' }));
+    await userEvent.click(await screen.findByRole('button', { name: 'Cancel' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+    await userEvent.click(screen.getByRole('button', { name: 'Convert' }));
+    await userEvent.click(within(await screen.findByRole('dialog', { name: 'Convert this lead' })).getByRole('button', { name: 'Convert' }));
+    await waitFor(() => expect(api.to(`POST ${CRM}/leads/l1/convert`)).toHaveLength(1));
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Convert this lead' })).not.toBeInTheDocument());
+  });
+
   it('moves the lead forward, and shows why a move failed', async () => {
     const api = base({ [`POST ${CRM}/leads/l1/status`]: { status: 409, body: { error: 'Someone else changed this lead.' } } });
     open();

@@ -32,6 +32,8 @@ export type Field = {
   currency?: string;
   /** ref: the module of this portal the field links to. */
   module?: string;
+  /** `ref`: the picker offers to make a missing record from its title. */
+  addNew?: boolean;
   /** file: accepted types (`image/*`, `application/pdf`, …); default images, PDF and office documents. */
   accept?: string[];
   /** file: the largest file in MB (default 10, at most 25). */

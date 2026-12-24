@@ -94,12 +94,12 @@ pub struct Received {
 }
 
 /// A text of a stored record, empty when it has none.
-pub(super) fn s(d: &Document, k: &str) -> String {
+pub(crate) fn s(d: &Document, k: &str) -> String {
     d.get_str(k).unwrap_or_default().to_owned()
 }
 
 /// A time of a stored record as RFC 3339, null when it has none.
-pub(super) fn iso(d: &Document, k: &str) -> Value {
+pub(crate) fn iso(d: &Document, k: &str) -> Value {
     match d.get(k) {
         Some(Bson::DateTime(t)) => json!(t.try_to_rfc3339_string().unwrap_or_default()),
         _ => Value::Null,

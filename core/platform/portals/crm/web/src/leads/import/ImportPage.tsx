@@ -5,7 +5,7 @@
  * and the result lists an error per row. The template and the export download as Excel; Fill with AI reads pasted
  * text into rows to fix in a grid and create at once.
  */
-import { orgApi, request, ScrollBox, SectionHeader, UrlTabs, useApi, usePortal } from '@dashapp/platform-ui';
+import { Loaded, orgApi, request, ScrollBox, SectionHeader, UrlTabs, useApi, usePortal } from '@dashapp/platform-ui';
 import Alert from '@mui/material/Alert';
 import Button from '@mui/material/Button';
 import MenuItem from '@mui/material/MenuItem';
@@ -50,7 +50,7 @@ export const missingRequired = (map: Record<number, string>, fields: ImportField
 export const mappedRows = (sheet: Sheet, map: Record<number, string>): Row[] =>
   sheet.rows.map((r) => Object.fromEntries(Object.entries(map).filter(([, f]) => f).map(([i, f]) => [f, r[Number(i)] ?? ''])));
 
-const importRows = (org: string, rows: Row[], firstRow = 2) => request<ImportResult>(`${crmPath(org)}/leads/import`, { method: 'POST', body: { rows, firstRow } });
+const importRows = (org: string, rows: Row[], firstRow = 2, module = 'leads') => request<ImportResult>(`${crmPath(org)}/${module === 'leads' ? 'leads/import' : `import/${module}`}`, { method: 'POST', body: { rows, firstRow } });
 
 async function inspect(org: string, file: File): Promise<Sheet> {
   const body = new FormData();
@@ -61,10 +61,10 @@ async function inspect(org: string, file: File): Promise<Sheet> {
   return data;
 }
 
-function Result({ r, onAgain }: Readonly<{ r: ImportResult; onAgain: () => void }>) {
+function Result({ r, onAgain, what = 'leads' }: Readonly<{ r: ImportResult; onAgain: () => void; what?: string }>) {
   return (
     <Stack spacing={1} aria-label="Import result">
-      <Alert severity={r.failed === 0 ? 'success' : r.inserted === 0 ? 'error' : 'warning'}>Imported {r.inserted} leads. {r.failed} rows failed.</Alert>
+      <Alert severity={r.failed === 0 ? 'success' : r.inserted === 0 ? 'error' : 'warning'}>Imported {r.inserted} {what}. {r.failed} rows failed.</Alert>
       {r.errors.length > 0 && (
         <ScrollBox label="Row errors">
           <Table size="small" aria-label="Row errors">
@@ -78,7 +78,8 @@ function Result({ r, onAgain }: Readonly<{ r: ImportResult; onAgain: () => void 
   );
 }
 
-export function FileImport({ fields }: Readonly<{ fields: ImportField[] }>) {
+/** `module`: what the rows become; leads can also be taken out again here. */
+export function FileImport({ fields, module = 'leads' }: Readonly<{ fields: ImportField[]; module?: string }>) {
   const { org } = usePortal();
   const [step, setStep] = useState<'file' | 'map' | 'done'>('file');
   const [sheet, setSheet] = useState<Sheet | null>(null);
@@ -87,6 +88,7 @@ export function FileImport({ fields }: Readonly<{ fields: ImportField[] }>) {
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
   const base = `${crmPath(org.slug)}/leads`;
+  const leads = module === 'leads';
 
   const pickFile = async (file: File | undefined) => {
     if (!file) return;
@@ -110,7 +112,7 @@ export function FileImport({ fields }: Readonly<{ fields: ImportField[] }>) {
     setBusy(true);
     setError('');
     try {
-      setResult(await importRows(org.slug, mappedRows(sheet!, map)));
+      setResult(await importRows(org.slug, mappedRows(sheet!, map), 2, module));
       setStep('done');
     } catch (e) {
       setError((e as Error).message);
@@ -127,11 +129,11 @@ export function FileImport({ fields }: Readonly<{ fields: ImportField[] }>) {
         <Stack spacing={1} direction={{ xs: 'column', sm: 'row' }}>
           <Button variant="contained" component="label" disabled={busy}>
             {busy ? 'Reading…' : 'Choose a file'}
-            <input hidden type="file" accept=".xlsx,.xls,.csv" aria-label="Lead file" onChange={(e) => void pickFile(e.target.files?.[0])} />
+            <input hidden type="file" accept=".xlsx,.xls,.csv" aria-label={leads ? 'Lead file' : 'File'} onChange={(e) => void pickFile(e.target.files?.[0])} />
           </Button>
-          <Button href={`${base}/import-template`}>Download template</Button>
-          <Button href={`${base}/export?format=xlsx`}>Export leads to Excel</Button>
-          <Button href={`${base}/export?format=csv`}>Export as CSV</Button>
+          <Button href={leads ? `${base}/import-template` : `${crmPath(org.slug)}/import/${module}/template`}>Download template</Button>
+          {leads && <Button href={`${base}/export?format=xlsx`}>Export leads to Excel</Button>}
+          {leads && <Button href={`${base}/export?format=csv`}>Export as CSV</Button>}
         </Stack>
       )}
       {step === 'map' && sheet && (
@@ -164,7 +166,7 @@ export function FileImport({ fields }: Readonly<{ fields: ImportField[] }>) {
           </Stack>
         </Stack>
       )}
-      {step === 'done' && result && <Result r={result} onAgain={() => { setStep('file'); setSheet(null); setResult(null); }} />}
+      {step === 'done' && result && <Result r={result} what={module} onAgain={() => { setStep('file'); setSheet(null); setResult(null); }} />}
     </Stack>
   );
 }
@@ -243,19 +245,27 @@ export function useImportFields() {
   return useApi<{ fields: ImportField[]; maxRows: number }>(`${crmPath(org.slug)}/leads/import-fields`);
 }
 
+/** Companies, contacts or deals from a file. */
+function RecordImport({ module }: Readonly<{ module: string }>) {
+  const { org } = usePortal();
+  const state = useApi<{ fields: ImportField[] }>(`${crmPath(org.slug)}/import/${module}`);
+  return <Loaded state={state}>{(f) => <FileImport fields={f.fields} module={module} />}</Loaded>;
+}
+
 export function ImportPage({ title }: Readonly<{ title: string }>) {
   const f = useImportFields();
   return (
     <Stack spacing={2}>
-      <SectionHeader title={title} description="Bring leads in from a spreadsheet or from text, and take them out to Excel." />
+      <SectionHeader title={title} description="Bring leads, companies, contacts and deals in from a spreadsheet, or leads from text, and take leads out to Excel." />
       {f.error && !f.data && <Problem error={f.error} retry={f.reload} />}
       {f.loading && !f.data && <Loading />}
       {f.data && (
         <UrlTabs
           label="Import"
           items={[
-            { value: 'file', label: 'From a file', content: <FileImport fields={f.data.fields} /> },
+            { value: 'file', label: 'Leads from a file', content: <FileImport fields={f.data.fields} /> },
             { value: 'ai', label: 'Fill with AI', content: <FillWithAi fields={f.data.fields} /> },
+            ...[['companies', 'Companies'], ['contacts', 'Contacts'], ['deals', 'Deals']].map(([value, label]) => ({ value: value!, label: label!, content: <RecordImport key={value} module={value!} /> })),
           ]}
         />
       )}

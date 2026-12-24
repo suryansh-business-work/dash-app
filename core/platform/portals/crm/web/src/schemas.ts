@@ -335,6 +335,7 @@ export const locationsSchema = y.object({
   })).default([]).test('once', once('This city is already on the list')),
 });
 
+const bound = () => y.number().transform((v: number, given: unknown) => (given === '' || given === null || given === undefined ? null : v)).typeError('Enter a number.').nullable().default(null);
 export const surveySchema = y.object({
   title: plain().required('Give the survey a title.'),
   description: y.string().default(''),
@@ -342,6 +343,11 @@ export const surveySchema = y.object({
   subCategory: y.string().default(''),
   active: y.boolean().default(true),
   cover: y.string().trim().default('').matches(/^https:\/\/\S+$/, { message: 'Give an address that starts with https://', excludeEmptyString: true }),
+  progress: y.boolean().default(true),
+  thanksTitle: under('title', 200).trim(),
+  thanksButton: under('button', 60).trim(),
+  thanksLink: y.string().trim().default('').matches(/^https:\/\/\S+$/, { message: 'Give an address that starts with https://', excludeEmptyString: true })
+    .test('both', 'Give the button its words and its link, or neither.', (link, { parent }) => !link === !parent.thanksButton),
   questions: y.array(y.object({
     qid: y.string().default(''),
     type: y.string<SurveyQuestionDef['type']>().required(),
@@ -349,7 +355,11 @@ export const surveySchema = y.object({
     help: y.string().default(''),
     required: y.boolean().default(false),
     multi: y.boolean().default(false),
-    options: lines().test('two', 'A choice needs at least two options.', (options, { parent }) => parent.type !== 'MCQ' || choicesOf(options).options.length >= 2),
+    options: lines().test('two', 'A choice needs at least two options.', (options, { parent }) => !['MCQ', 'DROPDOWN'].includes(parent.type) || choicesOf(options).options.length >= 2),
+    placeholder: under('example', 200).trim(),
+    min: bound(),
+    max: bound().test('order', 'The largest is below the smallest.', (max, { parent }) => parent.type !== 'NUMBER' || max === null || parent.min === null || max >= parent.min)
+      .test('scale', 'Pick 3 to 10.', (max, { parent }) => parent.type !== 'RATING' || max === null || (max >= 3 && max <= 10)),
   })).default([]).test('some', 'Add at least one question.', (list) => list.some((q) => q.type !== 'SECTION')),
 });
 

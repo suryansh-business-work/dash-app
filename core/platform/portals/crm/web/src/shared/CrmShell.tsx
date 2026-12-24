@@ -152,7 +152,7 @@ export function CrmTheme({ children }: Readonly<{ children: ReactNode }>) {
 }
 
 /** Sections whose pages own the addresses under them (a lead at `/leads/:id`, a contact at `/audience/:id`). */
-export const OWNS_SUBPATHS = new Set(['leads', 'audience', 'email-templates', 'survey-results']);
+export const OWNS_SUBPATHS = new Set(['leads', 'companies', 'contacts', 'deals', 'audience', 'email-templates', 'survey-results']);
 
 export function PageNotFound({ backTo, backLabel }: Readonly<{ backTo: string; backLabel: string }>) {
   const navigate = useNavigate();

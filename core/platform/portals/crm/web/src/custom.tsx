@@ -25,7 +25,9 @@ import { Reminders } from './Reminders.tsx';
 import { Research } from './Research.tsx';
 import { EmailTemplateSettings } from './templates/settings/EmailTemplateSettings.tsx';
 import { TemplatesPage } from './templates/TemplatesPage.tsx';
+import { salesPage } from './sales/SalesPage.tsx';
 import { ProfilePage, withCrmShell } from './shared/CrmShell.tsx';
+import { DueBell } from './shared/DueBell.tsx';
 
 /** Pages for the `custom` sections in portal.json, before the CRM shell goes round them. */
 const pages: CustomSections = {
@@ -52,11 +54,14 @@ const pages: CustomSections = {
   'email-settings': EmailTemplateSettings,
   'call-scripts': CallPrompts,
   'call-workflows': CallWorkflows,
+  companies: salesPage('companies'),
+  contacts: salesPage('contacts'),
+  deals: salesPage('deals'),
   'services-offered': ServicesOffered,
   'option-lists': OptionLists,
   'lead-locations': LocationsPage,
   profile: ProfilePage,
 };
 
-/** Every page inside the CRM shell: the picked colour theme, the call window for the whole portal and "Page not found". */
-export const custom: CustomSections = Object.fromEntries(Object.entries(pages).map(([id, Page]) => [id, withCrmShell(id, Page)]));
+/** The bell in the header, and every page inside the CRM shell: the picked colour theme, the call window for the whole portal and "Page not found". */
+export const custom: CustomSections = { header: DueBell, ...Object.fromEntries(Object.entries(pages).map(([id, Page]) => [id, withCrmShell(id, Page)])) };

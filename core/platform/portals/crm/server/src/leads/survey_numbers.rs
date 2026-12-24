@@ -195,11 +195,11 @@ fn trend(list: &[Visit], w: Window, now: i64, offset: i32) -> Value {
 #[allow(clippy::cast_precision_loss)]
 fn question(q: &Question, done: &[&Visit]) -> Value {
     let given: Vec<&Value> = done.iter().filter_map(|v| v.answers.get(&q.qid)).collect();
+    let offered = surveys::options_of(q);
     let mut out = json!({
-        "qid": q.qid, "type": q.kind, "label": q.label, "multi": q.multi, "answered": given.len(), "skipped": done.len() - given.len(),
+        "qid": q.qid, "type": q.kind, "scale": if q.kind == "RATING" { json!(offered.len()) } else { Value::Null }, "label": q.label, "multi": q.multi, "answered": given.len(), "skipped": done.len() - given.len(),
         "options": [], "average": null, "nps": null, "texts": [],
     });
-    let offered = surveys::options_of(q);
     if offered.is_empty() {
         let texts: Vec<String> = given
             .iter()
@@ -207,6 +207,14 @@ fn question(q: &Question, done: &[&Visit]) -> Value {
             .map(|a| open::answer_text(a))
             .collect();
         out["texts"] = json!(texts);
+        if q.kind == "NUMBER" {
+            let given: Vec<f64> = given
+                .iter()
+                .filter_map(|a| a.as_str()?.parse().ok())
+                .collect();
+            let mean = given.iter().sum::<f64>() / given.len() as f64;
+            out["average"] = json!((!given.is_empty()).then_some(mean));
+        }
         return out;
     }
     let picked = |o: &str| {

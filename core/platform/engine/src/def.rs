@@ -102,6 +102,10 @@ pub struct Field {
     pub currency: Option<String>,
     /// `ref`: the module of this portal whose records the field links to.
     pub module: Option<String>,
+    /// `ref`: the picker offers to make the record that is missing, from its title alone (the module may ask for
+    /// nothing else).
+    #[serde(default)]
+    pub add_new: bool,
     /// `file`: accepted types (`image/*`, `application/pdf`, …); by default every type in `files::KNOWN_TYPES`.
     pub accept: Option<Vec<String>>,
     /// `file`: the largest file in MB (1–25, default 10).

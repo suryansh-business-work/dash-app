@@ -28,6 +28,7 @@ import Tooltip from '@mui/material/Tooltip';
 import Typography from '@mui/material/Typography';
 import { useState } from 'react';
 import { pagesSchema } from '../../schemas.ts';
+import { FindEmailsButton } from '../../shared/FindEmails.tsx';
 import { MapEmbed } from './ProfileTabs.tsx';
 import { deleteWebsitePage, fetchPageContent, scrapeWebsite, websitePagesPath, type WebsitePage, type WebsitePages } from './tabsApi.ts';
 
@@ -74,7 +75,7 @@ function ContentDialog({ page, onClose, onRefetch }: Readonly<{ page: WebsitePag
   );
 }
 
-export function WebsiteTab({ leadId, mapQuery }: Readonly<{ leadId: string; mapQuery: string }>) {
+export function WebsiteTab({ leadId, mapQuery, onChanged }: Readonly<{ leadId: string; mapQuery: string; onChanged: () => void }>) {
   const { org } = usePortal();
   const confirm = useConfirm();
   const data = useApi<WebsitePages>(websitePagesPath(org.slug, leadId));
@@ -130,6 +131,7 @@ export function WebsiteTab({ leadId, mapQuery }: Readonly<{ leadId: string; mapQ
           <Typography variant="body2" color="text.secondary" sx={{ flexGrow: 1 }}>
             Pages of <Link href={/^https?:\/\//i.test(website) ? website : `https://${website}`} target="_blank" rel="noopener noreferrer">{website}</Link>, saved as text for Ask AI and quality checks.
           </Typography>
+          <FindEmailsButton module="leads" id={leadId} onKept={onChanged} />
           <Button variant="contained" color="inherit" onClick={() => setScraping(true)} disabled={progress !== null}>Scrape pages</Button>
           <Button variant="outlined" color="inherit" disabled={unfetched.length === 0 || progress !== null} onClick={() => void fetchAll()}>
             {progress ? `Fetching ${progress.done}/${progress.total}` : `Fetch all (${unfetched.length})`}

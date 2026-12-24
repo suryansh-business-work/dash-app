@@ -7,6 +7,8 @@ import FormControlLabel from '@mui/material/FormControlLabel';
 import FormGroup from '@mui/material/FormGroup';
 import FormHelperText from '@mui/material/FormHelperText';
 import FormLabel from '@mui/material/FormLabel';
+import LinearProgress from '@mui/material/LinearProgress';
+import MenuItem from '@mui/material/MenuItem';
 import Radio from '@mui/material/Radio';
 import RadioGroup from '@mui/material/RadioGroup';
 import Stack from '@mui/material/Stack';
@@ -23,12 +25,17 @@ import { t } from '../i18n/texts.ts';
 export type SurveyQuestion = {
   key: string;
   label: string;
-  kind: 'text' | 'textarea' | 'date' | 'single' | 'multi';
+  kind: 'text' | 'textarea' | 'email' | 'phone' | 'number' | 'date' | 'dropdown' | 'single' | 'multi';
   required?: boolean;
   options?: readonly string[];
   /** A picture's address for each option, in the same order; empty for one without. */
   pictures?: readonly string[];
   hint?: string;
+  /** An example in an empty box. */
+  placeholder?: string;
+  /** The smallest and the largest number. */
+  min?: number;
+  max?: number;
   /** Most characters for text answers. */
   maxLength?: number;
 };
@@ -42,6 +49,31 @@ export function missingAnswers(section: SurveySection, answers: SurveyAnswers): 
   return Object.fromEntries(section.questions.filter((q) => q.required && !answered(answers[q.key])).map((q) => [q.key, t('Please answer {{question}}', { question: q.label })]));
 }
 
+const EMAIL = /^[^\s@<>]+@[^\s@<>.]+(\.[^\s@<>.]+)+$/;
+const wrong = (q: SurveyQuestion, value: string): string | null => {
+  if (q.kind === 'email' && !EMAIL.test(value)) return t('Enter an email address');
+  if (q.kind === 'phone' && !/^\+?\d[\d -]{5,18}$/.test(value)) return t('Enter a phone number');
+  if (q.kind !== 'number') return null;
+  const given = Number(value);
+  if (Number.isNaN(given)) return t('Enter a number');
+  if (q.min !== undefined && given < q.min) return t('Enter {{number}} or more', { number: q.min });
+  return q.max !== undefined && given > q.max ? t('Enter {{number}} or less', { number: q.max }) : null;
+};
+
+/** What is wrong with the answers given in a section: no email address, a number out of bounds. Keyed by question. */
+export function wrongAnswers(section: SurveySection, answers: SurveyAnswers): Record<string, string> {
+  return Object.fromEntries(section.questions.flatMap((q) => {
+    const value = answers[q.key];
+    const problem = typeof value === 'string' && value.trim() ? wrong(q, value.trim()) : null;
+    return problem ? [[q.key, problem]] : [];
+  }));
+}
+
+/** The box a typed answer goes in, by kind. */
+const BOX: Partial<Record<SurveyQuestion['kind'], { type?: string; inputMode?: 'numeric' | 'decimal' | 'tel' | 'email' }>> = {
+  text: {}, textarea: {}, date: { type: 'date' }, email: { type: 'email', inputMode: 'email' }, phone: { type: 'tel', inputMode: 'tel' }, number: { inputMode: 'decimal' }, dropdown: {},
+};
+
 export type SurveyStepperProps = Readonly<{
   sections: readonly SurveySection[];
   answers: SurveyAnswers;
@@ -49,13 +81,15 @@ export type SurveyStepperProps = Readonly<{
   onSubmit: (answers: SurveyAnswers) => void | Promise<void>;
   submitLabel?: string;
   disabled?: boolean;
+  /** Shows a bar with how much is answered. */
+  progress?: boolean;
 }>;
 
 /**
- * A questionnaire one section per step: text, long text, date (`YYYY-MM-DD`), one-choice and many-choice questions. Next checks the
+ * A questionnaire one section per step: text, long text, date (`YYYY-MM-DD`), email, phone, number, dropdown, one-choice and many-choice questions. Next checks the
  * step's required questions ("Please answer …") before moving on; steps already reached can be revisited.
  */
-export function SurveyStepper({ sections, answers, onChange, onSubmit, submitLabel = t('Submit'), disabled }: SurveyStepperProps) {
+export function SurveyStepper({ sections, answers, onChange, onSubmit, submitLabel = t('Submit'), disabled, progress }: SurveyStepperProps) {
   const theme = useTheme();
   const narrow = useMediaQuery(theme.breakpoints.down('sm'));
   const [active, setActive] = useState(0);
@@ -66,6 +100,8 @@ export function SurveyStepper({ sections, answers, onChange, onSubmit, submitLab
   const heading = useRef<HTMLHeadingElement>(null);
   const section = sections[active]!;
   const last = active === sections.length - 1;
+  const all = sections.flatMap((s) => s.questions);
+  const done = Math.round((all.filter((q) => answered(answers[q.key])).length / all.length) * 100);
 
   const set = (key: string, value: string | string[]) => {
     onChange({ ...answers, [key]: value });
@@ -77,9 +113,9 @@ export function SurveyStepper({ sections, answers, onChange, onSubmit, submitLab
     requestAnimationFrame(() => heading.current?.focus());
   };
   const next = async () => {
-    const missing = missingAnswers(section, answers);
+    const missing = { ...missingAnswers(section, answers), ...wrongAnswers(section, answers) };
     setErrors(missing);
-    const first = Object.keys(missing)[0];
+    const first = section.questions.find((q) => missing[q.key])?.key;
     if (first) {
       document.getElementById(`survey-${first}`)?.focus();
       return;
@@ -104,14 +140,18 @@ export function SurveyStepper({ sections, answers, onChange, onSubmit, submitLab
     const id = `survey-${q.key}`;
     const error = errors[q.key];
     const value = answers[q.key];
-    if (q.kind === 'text' || q.kind === 'textarea' || q.kind === 'date') {
+    const box = BOX[q.kind];
+    const options = q.options ?? [];
+    if (box) {
       return (
         <TextField key={q.key} id={id} label={q.label} required={q.required} value={typeof value === 'string' ? value : ''} onChange={(e) => set(q.key, e.target.value)}
           multiline={q.kind === 'textarea'} minRows={q.kind === 'textarea' ? 3 : undefined} error={Boolean(error)} helperText={error ?? q.hint} disabled={disabled}
-          type={q.kind === 'date' ? 'date' : undefined} slotProps={{ htmlInput: { maxLength: q.maxLength }, inputLabel: q.kind === 'date' ? { shrink: true } : undefined }} fullWidth />
+          type={box.type} placeholder={q.placeholder} select={q.kind === 'dropdown'} fullWidth
+          slotProps={{ htmlInput: { maxLength: q.maxLength, inputMode: box.inputMode }, inputLabel: q.kind === 'date' ? { shrink: true } : undefined }}>
+          {q.kind === 'dropdown' && [...(q.required ? [] : ['']), ...options].map((o) => <MenuItem key={o} value={o}>{o || t('No answer')}</MenuItem>)}
+        </TextField>
       );
     }
-    const options = q.options ?? [];
     const list = Array.isArray(value) ? value : [];
     const pictured = q.pictures?.some(Boolean);
     const grid = pictured ? { display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(150px, 1fr))', gap: 1.5, mt: 1 } : undefined;
@@ -143,6 +183,12 @@ export function SurveyStepper({ sections, answers, onChange, onSubmit, submitLab
 
   return (
     <Box>
+      {progress && (
+        <Stack direction="row" spacing={1.5} sx={{ alignItems: 'center', mb: 2 }}>
+          <LinearProgress variant="determinate" value={done} aria-label={t('Answered')} sx={{ flexGrow: 1, height: 6, borderRadius: 3 }} />
+          <Typography variant="caption" color="text.secondary">{done}%</Typography>
+        </Stack>
+      )}
       <Stepper nonLinear activeStep={active} orientation={narrow ? 'vertical' : 'horizontal'} sx={{ mb: 3 }}>
         {sections.map((s, i) => (
           <Step key={s.key} completed={i < reached && i !== active} disabled={i > reached}>

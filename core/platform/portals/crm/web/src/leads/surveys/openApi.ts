@@ -1,12 +1,12 @@
 /** Open survey links: what the public page sends, and the dashboard, insights, responses and sharing of a survey. */
 import { request, type SurveyAnswers } from '@dashapp/platform-ui';
 import { crmPath } from '../../api.ts';
-import type { StepperSection, Survey, SurveyQuestionDef } from '../detail/tabsApi.ts';
+import type { StepperSection, Survey, SurveyFrame, SurveyQuestionDef } from '../detail/tabsApi.ts';
 import { query, utcOffset } from '../reports/api.ts';
 
 // ---- The public page ----
 
-export type OpenPage = { title: string; description: string; cover?: string; mode: 'anonymous' | 'verified'; thanks: string; sections: StepperSection[] };
+export type OpenPage = { title: string; description: string; cover?: string; mode: 'anonymous' | 'verified'; thanks: string; sections: StepperSection[] } & SurveyFrame;
 export type VisitState = 'seen' | 'started' | 'waiting' | 'done';
 export type Begun = { visit: string; state: VisitState; answers: SurveyAnswers };
 export type Sent = { state: VisitState; email?: string; copied?: boolean };
@@ -40,7 +40,7 @@ export type SurveyDashboard = Numbers & {
   surveys: Array<{ id: string; title: string; state: ShareState; mode: OpenPage['mode']; totals: Totals }>;
 };
 export type QuestionNumbers = {
-  qid: string; type: SurveyQuestionDef['type']; label: string; multi: boolean; answered: number; skipped: number;
+  qid: string; type: SurveyQuestionDef['type']; label: string; multi: boolean; scale?: number | null; answered: number; skipped: number;
   options: Array<{ label: string; count: number; share: number | null }>;
   average: number | null; nps: { score: number; promoters: number; passives: number; detractors: number } | null; texts: string[];
 };

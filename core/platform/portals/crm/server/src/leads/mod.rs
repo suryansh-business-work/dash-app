@@ -27,6 +27,9 @@ mod detail_mcp;
 mod detail_routes;
 #[cfg(test)]
 mod detail_tests;
+pub mod due;
+#[cfg(test)]
+mod due_tests;
 pub mod form;
 pub mod import;
 pub mod inbound;
@@ -61,9 +64,10 @@ pub mod reports;
 mod routes;
 pub mod service;
 pub mod settings;
+pub mod site_emails;
 pub mod social;
 #[cfg(test)]
-mod support;
+pub(crate) mod support;
 mod survey_mcp;
 mod survey_numbers;
 mod survey_routes;
@@ -109,6 +113,7 @@ pub fn router() -> Router<AppState> {
         .merge(calling_routes::router())
         .merge(meetings_api::router())
         .merge(phone::router())
+        .merge(due::router())
 }
 
 pub fn jobs() -> Vec<JobKind> {
@@ -146,10 +151,11 @@ pub fn senders() -> Vec<portal_engine::sender::SenderKind> {
     vec![broadcasts::sender_kind()]
 }
 
-/// The minute sweep of running broadcasts (done, auto-pause).
+/// The minute sweep of running broadcasts (done, auto-pause), AI calls, and the emails about what is due.
 pub fn schedules() -> Vec<portal_engine::schedule::Schedule> {
     let mut all = broadcasts::schedules();
     all.extend(ai_calls::schedules());
+    all.extend(due::schedules());
     all
 }
 

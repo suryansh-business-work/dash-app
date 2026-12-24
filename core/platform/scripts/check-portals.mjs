@@ -118,7 +118,7 @@ function checkModule(portal, module) {
     if (field.private !== undefined && typeof field.private !== 'boolean') fail(fw, 'private must be true or false');
     if (field.private && (field.filter || field.key === module.titleField)) fail(fw, 'a private field cannot be a filter or the title');
     checkLinkField(portal, module, field, fw);
-    for (const k of Object.keys(field)) if (!['key', 'label', 'type', 'help', 'required', 'options', 'optionList', 'pattern', 'patternMessage', 'defaultValue', 'list', 'search', 'filter', 'currency', 'module', 'accept', 'maxSizeMb', 'maxLength', 'multiple', 'private'].includes(k)) fail(fw, `unknown property ${k}`);
+    for (const k of Object.keys(field)) if (!['key', 'label', 'type', 'help', 'required', 'options', 'optionList', 'pattern', 'patternMessage', 'defaultValue', 'list', 'search', 'filter', 'currency', 'module', 'accept', 'maxSizeMb', 'maxLength', 'multiple', 'private', 'addNew'].includes(k)) fail(fw, `unknown property ${k}`);
   }
   const title = module.fields?.find((f) => f.key === module.titleField);
   if (!title || !['text', 'email'].includes(title.type) || !title.required) fail(where, 'titleField must be a required text field');

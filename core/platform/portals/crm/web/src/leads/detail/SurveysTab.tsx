@@ -4,7 +4,7 @@
  * shown once), and every generation in a table: source (Manual, Link, App), status, generated and submitted times.
  * A row opens its answers to fill or edit; a pending link can be revoked; an entry can be deleted (confirmed).
  */
-import { Empty, errorMessage, formatDateTime, Loading, notifyError, notifySuccess, OpenRow, Problem, ScrollBox, StatusChip, SurveyStepper, useApi, useConfirm, usePortal, type SurveyAnswers, type SurveySection, type Tone } from '@dashapp/platform-ui';
+import { Empty, errorMessage, formatDateTime, Loading, notifyError, notifySuccess, OpenRow, Problem, ScrollBox, StatusChip, SurveyStepper, useApi, useConfirm, usePortal, type SurveyAnswers, type Tone } from '@dashapp/platform-ui';
 import Alert from '@mui/material/Alert';
 import Button from '@mui/material/Button';
 import Dialog from '@mui/material/Dialog';
@@ -21,6 +21,7 @@ import TableRow from '@mui/material/TableRow';
 import TextField from '@mui/material/TextField';
 import Typography from '@mui/material/Typography';
 import { useEffect, useState } from 'react';
+import { toSections } from '../surveys/publicParts.tsx';
 import {
   createSurveyLink, deleteSurveyEntry, leadSurveysPath, revokeSurveyLink, saveSurveyResponse,
   type LeadSurveys, type Survey, type SurveyEntry,
@@ -32,9 +33,6 @@ const STATUS: Record<SurveyEntry['status'], { label: string; tone: Tone }> = {
   filled: { label: 'Filled', tone: 'good' },
   revoked: { label: 'Revoked', tone: 'neutral' },
 };
-
-export const toSections = (s: Survey): SurveySection[] =>
-  s.sections.map((x) => ({ key: x.key, title: x.title, questions: x.questions.map((q) => ({ key: q.key, label: q.label, kind: q.kind, required: q.required, options: q.options, hint: q.hint ?? undefined })) }));
 
 async function copy(text: string): Promise<boolean> {
   try {
@@ -55,7 +53,8 @@ function FillDialog({ survey, entry, onClose, onSave }: Readonly<{ survey: Surve
       <DialogContent dividers>
         {survey.description && <Typography variant="body2" color="text.secondary" sx={{ mb: 2 }}>{survey.description}</Typography>}
         <SurveyStepper
-          sections={toSections(survey)}
+          sections={toSections(survey.sections)}
+          progress={survey.progress}
           answers={answers}
           onChange={setAnswers}
           disabled={busy}

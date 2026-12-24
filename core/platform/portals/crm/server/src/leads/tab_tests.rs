@@ -1117,3 +1117,89 @@ async fn the_tab_mcp_tools_read_write_and_confirm() {
     );
     w.h.drop().await;
 }
+
+#[tokio::test]
+async fn addresses_on_a_website_are_found_and_kept() {
+    use axum::response::Html;
+    use axum::routing::get;
+    let w = world(false).await;
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let base = format!("http://{}", listener.local_addr().unwrap());
+    let site = axum::Router::new()
+        .route(
+            "/robots.txt",
+            get(|| async { "User-agent: *\nDisallow: /team" }),
+        )
+        .route(
+            "/",
+            get(|| async {
+                Html(r#"<a href="/contact">C</a><a href="/team">T</a> hello@green.test"#)
+            }),
+        )
+        .route(
+            "/contact",
+            get(|| async {
+                Html(r#"<a href="mailto:sales@green.test">Sales</a> hello@green.test"#)
+            }),
+        )
+        .route("/team", get(|| async { Html("boss@green.test") }));
+    tokio::spawn(async move { axum::serve(listener, site).await });
+    let id = w.lead(json!({ "website": base })).await;
+    let path = format!("/leads/{id}/website-emails");
+    let found = w.ok(&w.member, Method::GET, &path, None).await;
+    assert_eq!((&found["pages"], &found["closed"]), (&json!(2), &json!(1)));
+    assert_eq!(
+        found["emails"],
+        json!([
+            { "email": "hello@green.test", "page": format!("{base}/"), "known": false },
+            { "email": "sales@green.test", "page": format!("{base}/contact"), "known": false },
+        ])
+    );
+    let pick = |e: &str| Some(json!({ "emails": [e] }));
+    let (s, _) = w.call(&w.member, Method::PUT, &path, pick("not one")).await;
+    assert_eq!(s, StatusCode::BAD_REQUEST);
+    w.ok(&w.member, Method::PUT, &path, pick("Sales@green.test"))
+        .await;
+    let again = w.ok(&w.member, Method::GET, &path, None).await;
+    assert_eq!(again["emails"][1]["known"], true);
+
+    let body = json!({ "values": { "name": "Green", "status": "prospect", "website": base } });
+    let made =
+        w.h.records
+            .create(
+                ORG,
+                "companies",
+                body["values"].as_object().unwrap(),
+                None,
+                &portal_engine::records::Actor::person("sam@acme.com"),
+            )
+            .await
+            .unwrap();
+    let path = format!("/companies/{}/website-emails", made.id);
+    let both = json!({ "emails": ["hello@green.test", "sales@green.test"] });
+    w.ok(&w.member, Method::PUT, &path, Some(both)).await;
+    let again = w.ok(&w.member, Method::GET, &path, None).await;
+    assert!(
+        again["emails"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .all(|e| e["known"] == true)
+    );
+    let (s, _) = w
+        .call(&w.member, Method::GET, "/deals/x/website-emails", None)
+        .await;
+    assert_eq!(s, StatusCode::NOT_FOUND);
+    let nowhere = w
+        .lead(json!({ "name": "Two", "contacts": [{ "name": "R", "phone": "+91 91234 56780" }] }))
+        .await;
+    let (s, _) = w
+        .call(
+            &w.member,
+            Method::GET,
+            &format!("/leads/{nowhere}/website-emails"),
+            None,
+        )
+        .await;
+    assert_eq!(s, StatusCode::BAD_REQUEST);
+}

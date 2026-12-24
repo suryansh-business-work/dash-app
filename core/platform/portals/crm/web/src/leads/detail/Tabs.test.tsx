@@ -284,7 +284,7 @@ describe('Website tab', () => {
       [`POST ${CRM}/website-pages/p2/fetch`]: page({ id: 'p2', status: 'ERROR', error: 'HTTP 404' }),
       [`DELETE ${CRM}/website-pages/p3`]: { ok: true },
     });
-    renderPage(<WebsiteTab leadId="l1" mapQuery="Blue Cafe, Pune" />, { session: member, definition });
+    renderPage(<WebsiteTab leadId="l1" mapQuery="Blue Cafe, Pune" onChanged={() => undefined} />, { session: member, definition });
     expect(await screen.findByTitle('Map of Blue Cafe, Pune')).toBeInTheDocument();
     expect(screen.getByText('8 chars')).toBeInTheDocument();
 
@@ -319,7 +319,7 @@ describe('Website tab', () => {
 
   it('asks for a website first', async () => {
     mockApi({ [`GET ${L}/website-pages`]: { website: null, pages: [], unfetched: 0, limit: { min: 1, max: 200, initial: 20 } } });
-    renderPage(<WebsiteTab leadId="l1" mapQuery="" />, { session: member, definition });
+    renderPage(<WebsiteTab leadId="l1" mapQuery="" onChanged={() => undefined} />, { session: member, definition });
     expect(await screen.findByText('This lead has no website on record. Add one via Edit first.')).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Scrape pages' })).not.toBeInTheDocument();
   });
@@ -329,7 +329,7 @@ describe('Website tab', () => {
       [`GET ${L}/website-pages`]: { website: 'blue.in', pages: [page()], unfetched: 1, limit: { min: 1, max: 200, initial: 20 } },
       [`POST ${CRM}/website-pages/p1/fetch`]: page({ status: 'ERROR', error: 'Request timed out' }),
     });
-    renderPage(<WebsiteTab leadId="l1" mapQuery="" />, { session: member, definition });
+    renderPage(<WebsiteTab leadId="l1" mapQuery="" onChanged={() => undefined} />, { session: member, definition });
     await userEvent.click(await screen.findByRole('button', { name: 'Fetch content of https://blue.in/' }));
     expect(await screen.findByText('Request timed out')).toBeInTheDocument();
   });

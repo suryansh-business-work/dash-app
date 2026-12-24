@@ -10,21 +10,20 @@ import Box from '@mui/material/Box';
 import CircularProgress from '@mui/material/CircularProgress';
 import Paper from '@mui/material/Paper';
 import Stack from '@mui/material/Stack';
-import Typography from '@mui/material/Typography';
 import { useEffect, useState } from 'react';
-import type { StepperSection } from '../detail/tabsApi.ts';
+import type { StepperSection, SurveyFrame } from '../detail/tabsApi.ts';
 import type { OpenPage } from './openApi.ts';
 import { OpenSurvey } from './OpenSurvey.tsx';
-import { Brand, SurveyIntro, toSections, type PublicOrg } from './publicParts.tsx';
+import { Brand, SurveyIntro, Thanks, toSections, type PublicOrg } from './publicParts.tsx';
 
 /** The engine's name of the page behind a link for everybody. */
 const OPEN = 'open-survey';
 
-type Page = { kind: string; org: PublicOrg; page: { title: string; description: string; cover?: string; sections: StepperSection[]; submitted: boolean } };
+type Page = { kind: string; org: PublicOrg; page: { title: string; description: string; cover?: string; sections: StepperSection[]; submitted: boolean } & SurveyFrame };
 type State =
   | { at: 'loading' }
   | { at: 'invalid'; message: string; org?: Page['org'] }
-  | { at: 'done'; org: Page['org']; title: string; already: boolean }
+  | { at: 'done'; org: Page['org']; title: string; already: boolean; frame: SurveyFrame }
   | { at: 'everybody'; org: PublicOrg; page: OpenPage }
   | { at: 'open'; data: Page };
 
@@ -51,13 +50,13 @@ export function PublicSurveyPage({ token }: Readonly<{ token: string }>) {
       .then((d) => {
         if (!live) return;
         if (isOpen(d)) setState({ at: 'everybody', org: d.org, page: d.page });
-        else if (d.page.submitted) setState({ at: 'done', org: d.org, title: d.page.title, already: true });
+        else if (d.page.submitted) setState({ at: 'done', org: d.org, title: d.page.title, already: true, frame: d.page });
         else setState({ at: 'open', data: d });
       })
       .catch((e: unknown) => {
         if (!live) return;
         const body = (e as { body?: { status?: string; org?: Page['org'] } }).body;
-        if (body?.status === 'used' && body.org) setState({ at: 'done', org: body.org, title: '', already: true });
+        if (body?.status === 'used' && body.org) setState({ at: 'done', org: body.org, title: '', already: true, frame: {} });
         else setState({ at: 'invalid', message: INVALID, org: body?.org });
       });
     return () => { live = false; };
@@ -76,8 +75,7 @@ export function PublicSurveyPage({ token }: Readonly<{ token: string }>) {
         {state.at === 'done' && (
           <>
             <Brand org={state.org} />
-            {state.title && <Typography variant="h5" component="h1" sx={{ mb: 1 }}>{state.title}</Typography>}
-            <Alert severity="success">{state.already ? 'This survey has already been submitted. Thank you!' : 'Thank you! Your answers were sent.'}</Alert>
+            <Thanks title={state.title} frame={state.frame} note={state.already ? 'This survey has already been submitted. Thank you!' : 'Thank you! Your answers were sent.'} />
           </>
         )}
         {state.at === 'everybody' && (
@@ -94,6 +92,7 @@ export function PublicSurveyPage({ token }: Readonly<{ token: string }>) {
               <SurveyStepper
                 sections={toSections(state.data.page.sections)}
                 answers={answers}
+                progress={state.data.page.progress}
                 onChange={setAnswers}
                 disabled={busy}
                 onSubmit={async (a) => {
@@ -101,7 +100,7 @@ export function PublicSurveyPage({ token }: Readonly<{ token: string }>) {
                   setProblem(null);
                   try {
                     await request(path, { method: 'POST', body: { answers: a } });
-                    setState({ at: 'done', org: state.data.org, title: state.data.page.title, already: false });
+                    setState({ at: 'done', org: state.data.org, title: state.data.page.title, already: false, frame: state.data.page });
                   } catch (e) {
                     setProblem(errorMessage(e));
                   } finally {

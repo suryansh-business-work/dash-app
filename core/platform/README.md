@@ -94,7 +94,7 @@ the person it is about, unless the organization has no other owner or admin.
 its own key) and logs every look, and the record keeps `•••• 9012`. The event log masks one that still arrives in full.
 The shared web component is `RevealNumber`.
 
-**Field** `{ key, label, type, help?, required?, options?, optionList?, pattern?, patternMessage?, defaultValue?, list?, search?, filter?, currency?, module?, accept?, maxSizeMb?, multiple?, maxLength?, private? }`
+**Field** `{ key, label, type, help?, required?, options?, optionList?, pattern?, patternMessage?, defaultValue?, list?, search?, filter?, currency?, module?, accept?, maxSizeMb?, multiple?, maxLength?, private?, addNew? }`
 - `key` camelCase; not `id orgId createdAt updatedAt createdBy updatedBy version deletedAt values source`.
 - `type`: `text longtext email phone url number currency date datetime select multiselect tags boolean ref file`.
 - `options` (select, multiselect only): `[{ "value": "in-progress", "label": "In progress" }]`, values lowercase-kebab.

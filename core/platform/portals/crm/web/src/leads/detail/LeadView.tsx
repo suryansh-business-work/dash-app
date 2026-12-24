@@ -13,6 +13,7 @@ import ArrowDropDown from '@mui/icons-material/ArrowDropDown';
 import CallOutlined from '@mui/icons-material/CallOutlined';
 import EastOutlined from '@mui/icons-material/EastOutlined';
 import EditOutlined from '@mui/icons-material/EditOutlined';
+import HandshakeOutlined from '@mui/icons-material/HandshakeOutlined';
 import EmailOutlined from '@mui/icons-material/EmailOutlined';
 import WhatsApp from '@mui/icons-material/WhatsApp';
 import Box from '@mui/material/Box';
@@ -32,6 +33,7 @@ import { useEmailStatusStore } from '../useEmailStatusStore.ts';
 import { DynamicValuesView } from '../DynamicFields.tsx';
 import { groupOn, valuesOf } from '../model.ts';
 import { StageDialog } from '../StageDialog.tsx';
+import { ConvertDialog } from '../../sales/ConvertDialog.tsx';
 import { CampaignsTab, RemindersTab } from './ActivityTabs.tsx';
 import { BookingsTab } from './BookingsTab.tsx';
 import { KnownPeopleBox, knownLabel } from './KnownPeople.tsx';
@@ -115,6 +117,7 @@ export function LeadView({ id, sectionPath, onEdit }: Readonly<{ id: string; sec
   const [asking, setAsking] = useState(false);
   const [calling, setCalling] = useState<CallPick | null>(null);
   const [moving, setMoving] = useState(false);
+  const [converting, setConverting] = useState(false);
   const [aiKey, setAiKey] = useState(0);
   const [remindersKey, setRemindersKey] = useState(0);
   const store = useEmailStatusStore(org.slug);
@@ -172,6 +175,7 @@ export function LeadView({ id, sectionPath, onEdit }: Readonly<{ id: string; sec
             onClick={() => setMoving(true)}
             disabledReason={view.stages.some((s) => s.allowed && s.key !== values.pipelineStage) ? null : 'This lead is in its last stage.'}
           />
+          <ActionButton label="Convert" icon={<HandshakeOutlined />} onClick={() => setConverting(true)} />
           <ActionButton label="Edit" icon={<EditOutlined />} onClick={onEdit} variant="contained" />
         </>
       )}
@@ -227,7 +231,7 @@ export function LeadView({ id, sectionPath, onEdit }: Readonly<{ id: string; sec
       case 'chats': return <SocialChatsTab leadId={id} />;
       case 'survey': return <SurveysTab leadId={id} />;
       case 'external-surveys': return <FormResponsesTab leadId={id} />;
-      case 'website': return <WebsiteTab leadId={id} mapQuery={mapQuery(vals)} />;
+      case 'website': return <WebsiteTab leadId={id} mapQuery={mapQuery(vals)} onChanged={data.reload} />;
       case 'manual-logs': return <ManualLogsTab leadId={id} onOpenUser={setUser} onChanged={data.reload} />;
       case 'campaigns': return <CampaignsTab leadId={id} />;
       case 'bookings': return <BookingsTab leadId={id} />;
@@ -275,6 +279,7 @@ export function LeadView({ id, sectionPath, onEdit }: Readonly<{ id: string; sec
         onRetry={data.reload}
       />
       </ShiftingDrawer>
+      {converting && <ConvertDialog lead={id} onClose={() => setConverting(false)} onDone={() => setConverting(false)} />}
       {moving && view && values && (
         <StageDialog
           lead={{ id, name, version: view.lead.version }}

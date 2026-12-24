@@ -25,6 +25,26 @@ Leads, deals and contacts through the sales pipeline (crm.dashapp.cloud).
   has a social profile, email passes the verifier, website opens. The score, band and qualification are written back
   to the lead. Publishing a model scores the leads it covers again.
 
+## Companies, contacts, deals and activities (`server/src/sales`, `web/src/sales`)
+
+- **Links**: a contact has a company (`account`), a deal a company (`account`) and a contact (`person`), an activity any
+  of the three, and each knows the lead it came from (`lead`). The pickers can make a missing company or contact
+  (`addNew`). `company` and `contact` stay as text, because Finance, Legal and other portals' reactions read them:
+  `sales::complete` fills them from the links, and links a name that is a company here.
+- **Clients** are companies with status `client`, with currency, tax ID, state and billing address. Winning a deal makes
+  its company a client.
+- **Activities**: notes, tasks, calls and meetings with a time, an owner and a status. A call or meeting without a time
+  was just had; a note is never open.
+- **Pages** (`GET crm/{companies|contacts|deals}/:id/page`): the record, what is linked, and one timeline: activities,
+  emails and calls, deals, notes, reminders, meetings and campaigns of their leads, website forms, and support tickets and
+  website chats, of which the CRM keeps a line from Support's events (`crm_touches`, by email address).
+- **Convert** (`GET/POST crm/leads/:id/convert`): a lead becomes a contact, a company and a deal and is won. What is
+  already there (same address, same company name, or made from this lead before) is linked, not made again.
+- **Import** (`GET/POST crm/import/{module}`, `GET …/template`): rows of a file; a company a row names is made when it is
+  missing. Wrong rows are told by number, the others go in.
+- **What is due** (`leads/due.rs`): an email for each reminder and activity at its time, one email a morning (08:30 to
+  12:00, the organization's clock) with that day's follow-ups and to-dos, and the bell (`GET/PUT crm/due`).
+
 ## Leads model
 
 One Leads section for every kind of lead, one set of dynamic fields. Every CRM area builds on this shape.
@@ -170,6 +190,8 @@ Audience, bulk sends and import write (with a reason): `crm_save_list`, `crm_bul
 
 `server/src/leads/open_surveys.rs` and `survey_numbers.rs`; pages in `web/src/leads/surveys` (Settings → Survey results).
 
+- Questions: section, text, long text, email, phone, number (with bounds), date, choice, dropdown, yes or no, rating
+  (1 to 3..10) and recommend us. A survey can show a progress bar, and end on a page with its own title and button.
 - A survey can have one link for everybody next to the one-use links of a lead. The public page (`/s/<token>`, engine
   page `open-survey`) sends `{ action }` to `POST /api/t/:token`: `open` (with `source` from `?source=` or
   `?utm_source=`, and the device), `save` while somebody types, `finish`, and for proven answers `verify` and `resend`.

@@ -11,6 +11,7 @@ mod quality;
 mod research;
 mod routes;
 mod rules;
+mod sales;
 mod stages;
 mod store;
 mod templates;
@@ -79,6 +80,12 @@ impl Extension for Crm {
             leads::meetings::ensure_indexes(&records.db)
                 .await
                 .map_err(|e| e.to_string())?;
+            sales::ensure_indexes(records)
+                .await
+                .map_err(|e| e.message)?;
+            leads::due::ensure_indexes(&records.db)
+                .await
+                .map_err(|e| e.to_string())?;
             leads::people::ensure_indexes(&records.db)
                 .await
                 .map_err(|e| e.to_string())?;
@@ -93,6 +100,7 @@ impl Extension for Crm {
         routes::router(self.clone())
             .merge(quality::routes::router(self.clone()))
             .merge(leads::router())
+            .merge(sales::router())
             .merge(templates::router())
             .merge(data::router())
             .merge(research::router(self.clone()))
@@ -167,10 +175,20 @@ impl Extension for Crm {
             leads::whatsapp::TEMPLATE_EVENTS.to_owned(),
             leads::calling::INBOUND.to_owned(),
             portal_engine::asks::HEARD.to_owned(),
+            sales::DEAL_EVENTS.to_owned(),
         ];
+        all.extend(sales::page::EVENTS.map(str::to_owned));
         all.extend(leads::meetings::EVENTS.map(str::to_owned));
         all.extend(leads::people::events());
         all
+    }
+
+    fn before_write<'a>(
+        &'a self,
+        records: &'a Records,
+        draft: &'a mut portal_engine::extension::Draft,
+    ) -> BoxFuture<'a, portal_engine::error::ApiResult<()>> {
+        Box::pin(sales::before_write(records, draft))
     }
 
     fn on_event<'a>(
@@ -179,6 +197,7 @@ impl Extension for Crm {
         ev: &'a portal_engine::events::Envelope,
     ) -> BoxFuture<'a, Result<(), String>> {
         Box::pin(async move {
+            sales::on_event(records, ev).await?;
             leads::social::on_event(records, ev).await?;
             leads::campaigns::on_event(records, ev).await?;
             leads::comms::on_event(records, ev).await?;
