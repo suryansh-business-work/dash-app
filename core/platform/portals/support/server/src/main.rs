@@ -51,6 +51,7 @@ mod sos;
 mod subtitles;
 #[cfg(test)]
 mod subtitles_tests;
+mod sums;
 mod table;
 #[cfg(test)]
 mod tests;
@@ -215,6 +216,7 @@ impl Extension for Support {
         Box::pin(async move {
             visitor_chat::init(records).await?;
             uploads::init(records).await?;
+            sums::init(records).await?;
             video::init(records).await?;
             feed::init(records).await?;
             subtitles::init(records).await?;

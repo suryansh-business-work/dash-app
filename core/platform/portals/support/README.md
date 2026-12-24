@@ -36,7 +36,7 @@ page, once it is turned on in Settings; with live chat, My tickets and urgent he
 | `alert-rules` | Which event alerts which Slack channel, email, WhatsApp or SMS destination, in the usual text or in the rule's own words (`message`, with `{{title}}` and `{{detail}}`). |
 | `chats`, `chat-messages` | Live chat sessions (`CH-XXXXXX`) and their messages. |
 | `sos-alerts` | Urgent alerts (`SOS-XXXXXX`): how to reach the person, where they are, who took it and how it ended. |
-| `settings` | One record: first-reply hours by priority, reopen window and its time zone, the Report a Problem form, learning rules, what the help page also offers (live chat, My tickets, urgent help), the first line of a chat, and switches that start off: WhatsApp updates to customers, the AI check of callback reasons, AI answering chats first, the public help page. |
+| `settings` | One record: first-reply hours by priority, reopen window and its time zone, the Report a Problem form, learning rules, what the help page also offers (live chat, My tickets, urgent help, learning videos, a small sum on its forms), the first line of a chat, and switches that start off: WhatsApp updates to customers, the AI check of callback reasons, AI answering chats first, the public help page. |
 
 ## API of its own (`/api/o/:org/support/...`)
 
@@ -229,7 +229,7 @@ inbox** in its rule; it is off until then, and members cannot change it through 
 - The reopen window counts calendar days in a fixed offset from UTC (Settings), not a named time zone.
 - Video size and orientation cannot be checked for linked videos; length and format are.
 - Files in a reply are kept with the ticket. The customer's email says they were added but does not carry them.
-- The help page has no captcha; the hidden box and the limits above stand in for it. Files are not scanned for viruses: only
+- The help page's forms can ask a small sum (Settings, off at first; `GET /api/public/o/:org/support/sum`, then `sum` and `sumAnswer` with the form); a picture captcha of another company is not used. Files are not scanned for viruses: only
   pictures, PDFs and office files without macros are taken, and browsers open them in a sandbox or download them.
 - AI uses the organization's own connection in Integrations. Without one, replies use the template, callback reasons are
   taken as they are, and a chat that AI was to answer goes to the team.

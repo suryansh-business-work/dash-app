@@ -34,6 +34,8 @@ const EXTRAS: Array<[string, string, string]> = [
   ['chat', 'Live chat', 'Visitors chat with the team on the help page, and on your own website with the chat button.'],
   ['tickets', 'My tickets', 'Customers get a personal link to read and answer their tickets. Emails about a ticket carry one too.'],
   ['sos', 'Urgent help', 'Someone in trouble sends an alert with their place. It rings on every open Support page until a colleague takes it.'],
+  ['learnings', 'Learning videos', 'Published videos for everyone or for customers can be watched on the help page. Your partners get a link to them too.'],
+  ['sum', 'A small sum on the forms', 'Against robots: "How much is 3 plus 4?" is asked before a question, a problem report or a call request is sent.'],
 ];
 const SWITCHES: Array<[string, string]> = [
   ['learningThumbnail', 'A thumbnail is required'],

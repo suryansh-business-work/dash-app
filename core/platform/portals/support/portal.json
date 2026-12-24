@@ -516,7 +516,7 @@
         { "key": "customerWhatsapp", "label": "WhatsApp updates to customers", "type": "boolean", "defaultValue": false },
         { "key": "callbackAiCheck", "label": "AI checks callback reasons", "type": "boolean", "defaultValue": false },
         { "key": "publicHelp", "label": "Public help page", "type": "boolean", "defaultValue": false },
-        { "key": "helpExtras", "label": "The help page also offers", "type": "multiselect", "defaultValue": [], "options": [{ "value": "chat", "label": "Live chat" }, { "value": "tickets", "label": "My tickets" }, { "value": "sos", "label": "Urgent help" }, { "value": "learnings", "label": "Learning videos" }] },
+        { "key": "helpExtras", "label": "The help page also offers", "type": "multiselect", "defaultValue": [], "options": [{ "value": "chat", "label": "Live chat" }, { "value": "tickets", "label": "My tickets" }, { "value": "sos", "label": "Urgent help" }, { "value": "learnings", "label": "Learning videos" }, { "value": "sum", "label": "A small sum on the forms" }] },
         { "key": "chatAi", "label": "AI answers chats first", "type": "boolean", "defaultValue": false },
         { "key": "chatWelcome", "label": "Chat welcome", "type": "text", "defaultValue": "Hi! How can we help?" },
         { "key": "problemCategories", "label": "Problem categories", "type": "longtext", "help": "Kept by the Settings page." },

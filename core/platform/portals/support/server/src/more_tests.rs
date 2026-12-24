@@ -658,6 +658,39 @@ async fn a_customer_has_one_history() {
 }
 
 #[tokio::test]
+async fn the_forms_ask_a_sum_when_settings_say_so() {
+    let w = world().await;
+    w.settings(json!({ "publicHelp": true, "helpExtras": ["sum"] }))
+        .await;
+    let (_, info) = w.public(Method::GET, "", None).await;
+    assert_eq!(info["sum"], true);
+    let ask = |sum: &Value, answer: String| json!({ "question": "Do you open on Sunday?", "sum": sum["id"], "sumAnswer": answer });
+    let shown = async || {
+        let (_, sum) = w.public(Method::GET, "/sum", None).await;
+        let said = sum["question"].as_str().unwrap().to_owned();
+        let right: i64 = said
+            .split(|c: char| !c.is_ascii_digit())
+            .filter_map(|n| n.parse::<i64>().ok())
+            .sum();
+        (sum, right)
+    };
+    let send = async |path: &str, body: Value| w.public(Method::POST, path, Some(body)).await;
+    let (sum, right) = shown().await;
+    let (s, no) = send("/questions", ask(&sum, (right + 1).to_string())).await;
+    assert_eq!(s, StatusCode::UNPROCESSABLE_ENTITY, "{no}");
+    assert!(no["fields"]["sumAnswer"].is_string(), "{no}");
+    // The right answer comes too late: one sum, one try.
+    let (s, _) = send("/questions", ask(&sum, right.to_string())).await;
+    assert_eq!(s, StatusCode::UNPROCESSABLE_ENTITY);
+    let (sum, right) = shown().await;
+    let (s, done) = send("/questions", ask(&sum, format!(" {right} "))).await;
+    assert_eq!(s, StatusCode::CREATED, "{done}");
+    let call = json!({ "name": "Asha", "phone": "+91 98765 43210" });
+    let (s, no) = send("/callbacks", call).await;
+    assert_eq!(s, StatusCode::UNPROCESSABLE_ENTITY, "{no}");
+}
+
+#[tokio::test]
 async fn the_help_page_is_closed_until_settings_open_it() {
     let w = world().await;
     let ask = json!({ "question": "Where is my order now?" });

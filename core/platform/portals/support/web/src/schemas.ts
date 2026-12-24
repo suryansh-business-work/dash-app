@@ -131,6 +131,8 @@ export const problemSchema = (minLength: number) => y.object({
   platform: y.string(),
   website,
 });
+/** A form of the help page that also asks a small sum. */
+export const withSum = (schema: ReturnType<typeof y.object>) => schema.shape({ sumAnswer: text(10).required('Answer the sum') });
 /** The same on the help page, with screenshots. */
 export const visitorProblemSchema = (minLength: number) => problemSchema(minLength).shape({ files: allSent });
 
