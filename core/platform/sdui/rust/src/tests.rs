@@ -380,3 +380,12 @@ fn a_form_declares_what_its_request_uses() {
         "{wrong}"
     );
 }
+
+#[test]
+fn a_screen_may_load_itself_again() {
+    let s = || Screen::new("s", "S", text("Now", "body"));
+    assert_eq!(s().json().get("refresh"), None);
+    assert_eq!(s().every(15).checked().unwrap()["refresh"], 15);
+    let wrong = s().every(1).checked().unwrap_err();
+    assert!(wrong.contains("5 to 300 seconds"), "{wrong}");
+}

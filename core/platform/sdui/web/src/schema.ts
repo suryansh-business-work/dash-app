@@ -61,6 +61,8 @@ export type Screen = {
   state?: Record<string, Json>;
   root: Node;
   on?: Record<string, Action[]>;
+  /** Seconds after which the screen loads itself again. */
+  refresh?: number;
 };
 
 export type Badge = { text: string; tone: Tone };

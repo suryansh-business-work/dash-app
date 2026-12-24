@@ -8,13 +8,17 @@ description = "dashapp.cloud Dine portal: menu, tables, kitchen tickets, reserva
 [dependencies]
 axum = "0.8.9"
 dashapp-sdui = { path = "../../../sdui/rust" }
+image = { version = "0.25.10", default-features = false, features = ["jpeg", "png"] }
 mongodb = { version = "3.11.0", default-features = false, features = ["compat-3-0-0", "rustls-tls"] }
 portal-engine = { path = "../../../engine" }
+rqrr = { version = "0.11.0", default-features = false }
 schemars = "1.2.3"
 serde = { version = "1.0.230", features = ["derive"] }
 serde_json = "1.0.157"
+tokio = { version = "1.54.2", features = ["rt"] }
 tracing = "0.1.44"
 
 [dev-dependencies]
 portal-engine = { path = "../../../engine", features = ["testing"] }
+qrcode = { version = "0.15.0", default-features = false }
 tokio = { version = "1.54.2", features = ["macros", "rt-multi-thread"] }

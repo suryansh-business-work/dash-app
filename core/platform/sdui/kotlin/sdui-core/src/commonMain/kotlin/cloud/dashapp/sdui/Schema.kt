@@ -40,6 +40,8 @@ data class Screen(
     val state: JsonObject = JsonObject(emptyMap()),
     val root: Node,
     val on: Map<String, @Serializable(with = ActionListSerializer::class) List<Action>> = emptyMap(),
+    /** Seconds after which the screen loads itself again; 0 for never. */
+    val refresh: Int = 0,
 ) {
     val supported: Boolean get() = schema <= SCHEMA_VERSION
 

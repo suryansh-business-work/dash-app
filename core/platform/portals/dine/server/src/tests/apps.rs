@@ -198,9 +198,11 @@ async fn a_guest_orders_in_the_app() {
         "where the last one went"
     );
     let cart = w.tap(ida, &cart, "Takeaway").await;
-    assert!(cart.says("₹703") && !cart.says("Where it goes") && cart.says("Now, online"));
+    assert!(cart.says("₹703") && !cart.says("Where it goes") && cart.says("Now, by UPI or card"));
     let order = w.send(ida, &cart, "Order now").await;
-    assert!(order.says("Being made") && order.says("The payment page is being made."));
+    assert!(order.says("Being made") && order.screen["refresh"] == 15);
+    let early = w.act(ida, order.button("Pay ₹703 online"), &order).await;
+    assert_eq!(early.0, 409, "the gateway has not answered yet");
     let asked = w.h.told("dine.payment-requests.created").await;
     let source = json!(format!(
         "dine.payment-requests:{}",
@@ -213,7 +215,11 @@ async fn a_guest_orders_in_the_app() {
     )
     .await;
     let order = w.page(ida, &order.route).await;
-    assert_eq!(order.button("Pay ₹703")["url"], "https://pay.test/1");
+    let pay = order.button("Pay ₹703 online");
+    let page = ok(w.act(ida, pay, &order).await);
+    assert_eq!(page["url"], "https://pay.test/1");
+    assert_eq!(pay["onSuccess"][0]["url"], "$event.url", "and it opens");
+    assert_eq!(w.act(eve, pay, &order).await.0, 404);
     let home = w.page(ida, "home").await;
     assert_eq!(
         home.goes("Open"),
@@ -248,9 +254,11 @@ async fn a_guest_follows_rates_and_books() {
     w.tell("fleet.jobs.updated", json!(null), job("delivered", 743.0))
         .await;
     let mut page = w.page(ida, &route).await;
+    assert_eq!(w.page(ida, "home").await.goes("Rate it"), route);
     page.set("rate.rating", "4");
     let page = w.tap(ida, &page, "Send").await;
     assert!(page.says("You gave it 4 of 5."));
+    assert!(!w.page(ida, "home").await.says("Rate it"));
 
     // A table for tomorrow: the free times, one tapped, and given back.
     let mut book = w.page(ida, "book").await;
@@ -559,5 +567,192 @@ async fn dishes_and_restaurants_show_their_photos() {
     assert_eq!(pictures(&home), [shown(1, "Villa")]);
     let menu = w.page(ida, &format!("menu/{villa}")).await;
     assert_eq!(pictures(&menu), [shown(1, "Villa"), shown(0, "Soup")]);
+    w.h.drop().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_guest_orders_at_the_table_in_the_app() {
+    let w = World::new().await;
+    let (ida, eve) = (&w.guest("c1").await, &w.guest("c2").await);
+    let code = w.code(&w.two).await;
+    let mut ask = w
+        .page(ida, &w.page(ida, "home").await.goes("I am at a table"))
+        .await;
+    ask.set("table.code", "nothing");
+    let wrong = w.act(ida, ask.button("Open"), &ask).await;
+    assert!(field(&wrong, "code").starts_with("No table has this code"));
+    ask.set("table.code", &format!("https://dine.test/t/{ORG}/{code}"));
+    let table = w.send(ida, &ask, "Open").await;
+    assert_eq!(table.route, format!("table/{code}"));
+    assert!(table.says("T1") && table.says("Casa") && table.says("Cola"));
+
+    // Dishes for the table; what the phone says about the restaurant and the kind does not count.
+    let mut put = table.button("Add").clone();
+    put["body"]["kind"] = json!("delivery");
+    put["body"]["branch"] = json!("elsewhere");
+    ok(w.act(ida, &put, &table).await);
+    let pizza = w.page(ida, &table.goes("Choose")).await;
+    w.tap(ida, &pizza, "Add to the order").await;
+    let table = w.page(ida, &table.route).await;
+    let cart = w.page(ida, &table.goes("Your order: 2 dishes")).await;
+    assert!(cart.says("At T1") && !cart.says("Where it goes"));
+    assert_eq!(cart.goes("Add more dishes"), table.route);
+    let menu = w.page(ida, &format!("menu/{}", w.place)).await;
+    assert!(
+        menu.says("Start a new order?"),
+        "the menu of a delivery is another order"
+    );
+    let order = w.send(ida, &cart, "Order now").await;
+    let o = w.all("orders").await.remove(0);
+    assert_eq!((o.s("kind"), o.s("table")), ("dine-in", w.two.as_str()));
+    assert!(order.says("Waiting for a yes") && !order.says("On its way"));
+
+    // Everybody at the table sees what it has; only the guest who ordered opens it.
+    let mine = w.page(ida, &table.route).await;
+    assert_eq!(mine.goes("Open"), order.route);
+    assert!(mine.says("Still to pay: ₹269") && mine.screen["refresh"] == 20);
+    let other = w.page(eve, &table.route).await;
+    assert!(other.says("On this table") && !other.says(&order.route));
+    let called = w.tap(eve, &other, "The bill, please").await;
+    assert!(called.says("Somebody comes to you"));
+    assert_eq!(w.one("tables", &w.two).await.s("call"), "bill");
+
+    // A renewed code ends what the old one opened.
+    w.tap(ida, &table, "Add").await;
+    let old = w.page(ida, "cart").await;
+    let renew = json!({ "set": "renew" });
+    let path = format!("dine/tables/{}", w.two);
+    ok(w.call(BOSS, Method::POST, &path, renew).await);
+    assert_eq!(w.look(ida, &table.route).await.0, 404);
+    assert_eq!(w.act(ida, old.button("Order now"), &old).await.0, 404);
+    let cart = w.page(ida, "cart").await;
+    assert!(cart.says("has changed") && !cart.says("Order now"));
+    assert_eq!(cart.goes("Find my table"), "table");
+    w.h.drop().await;
+}
+
+/// A photo with the QR code of `text` somewhere in it.
+fn photo_of(text: &str) -> Vec<u8> {
+    let code = qrcode::QrCode::new(text).unwrap();
+    let (n, dots) = (code.width(), code.to_colors());
+    let grey = image::GrayImage::from_fn(2400, 1800, |x, y| {
+        let at = |v: u32| (v as usize).checked_sub(400).map(|v| v / 24);
+        let dark = match (at(x), at(y)) {
+            (Some(x), Some(y)) if x < n && y < n => dots[y * n + x] == qrcode::Color::Dark,
+            _ => false,
+        };
+        image::Luma([if dark { 30 } else { 220 }])
+    });
+    let mut out = std::io::Cursor::new(vec![]);
+    grey.write_to(&mut out, image::ImageFormat::Jpeg).unwrap();
+    out.into_inner()
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_photo_of_the_code_finds_the_table() {
+    let w = World::new().await;
+    let ida = &w.guest("c1").await;
+    let code = w.code(&w.four).await;
+    let mut ask = w.page(ida, "table").await;
+    let mut found = vec![];
+    all(&ask.screen, "type", "capture", &mut found);
+    let url = found[0]["url"].as_str().unwrap().to_owned();
+    let send = async |who: &str, bytes: Vec<u8>| -> Said {
+        let mut body =
+            b"--b\r\nContent-Disposition: form-data; name=\"file\"; filename=\"photo.jpg\"\r\n\r\n"
+                .to_vec();
+        body.extend(bytes);
+        body.extend(b"\r\n--b--\r\n");
+        let kind = ("content-type", "multipart/form-data; boundary=b");
+        let headers = [kind, (HEADER, who)];
+        let said =
+            w.h.with_headers(Method::POST, &url, body.into(), &headers)
+                .await;
+        (said.0, serde_json::from_slice(&said.1).unwrap_or_default())
+    };
+    let good = photo_of(&format!("https://dine.dashapp.cloud/t/{ORG}/{code}"));
+    assert_eq!(send("nobody", good.clone()).await.0, 401);
+    let read = ok(send(ida, good).await);
+    assert_eq!(read, json!({ "id": code, "name": "T2" }));
+    ask.state.insert("table.photo".into(), read);
+    let table = w.send(ida, &ask, "Go to my table").await;
+    assert_eq!(table.route, format!("table/{code}"));
+
+    for (bytes, why) in [
+        (
+            photo_of("https://example.test/menu"),
+            "This is not the code",
+        ),
+        (b"words".to_vec(), "This is no photo"),
+    ] {
+        let said = send(ida, bytes).await;
+        assert_eq!(said.0, 409);
+        assert!(
+            said.1["error"].as_str().unwrap().starts_with(why),
+            "{said:?}"
+        );
+    }
+    let mut blank = std::io::Cursor::new(vec![]);
+    let white = image::GrayImage::from_pixel(300, 300, image::Luma([255]));
+    white.write_to(&mut blank, image::ImageFormat::Png).unwrap();
+    let said = send(ida, blank.into_inner()).await;
+    assert!(said.1["error"].as_str().unwrap().starts_with("No QR code"));
+    w.h.drop().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_guest_finds_dishes_and_restaurants() {
+    let w = World::new().await;
+    let ida = &w.guest("c1").await;
+    w.make("dishes", json!({ "name": "Kheer", "category": "desserts", "price": 70, "diet": "vegan", "description": "Rice with saffron" })).await;
+    w.make("dishes", json!({ "name": "Kebab", "category": "mains", "price": 250, "diet": "meat", "available": false })).await;
+    let villa = json!({ "name": "Villa", "city": "Kanpur", "cuisines": ["Italian"], "opens": "00:00", "closes": "23:59", "takes": ["dine-in"], "active": true });
+    w.make("branches", villa).await;
+    let page = w
+        .page(ida, &w.page(ida, "home").await.goes("Find a dish"))
+        .await;
+    let mut lists = vec![];
+    all(&page.screen, "type", "list", &mut lists);
+    let url = lists[0]["source"]["url"].as_str().unwrap().to_owned();
+    let find = async |query: &str| -> Vec<(String, String)> {
+        let said = w
+            .ask(
+                ida,
+                Method::GET,
+                &format!("{url}?page=1&pageSize=25&{query}"),
+                json!({}),
+            )
+            .await;
+        let of = |i: &Value| {
+            let route = i["onClick"][0]["route"].as_str().unwrap().to_owned();
+            (i["title"].as_str().unwrap().to_owned(), route)
+        };
+        ok(said)["items"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(of)
+            .collect()
+    };
+    let names =
+        |found: &[(String, String)]| -> Vec<String> { found.iter().map(|f| f.0.clone()).collect() };
+    let saffron = find("q=SAFFRON").await;
+    assert_eq!(names(&saffron), ["Kheer"]);
+    assert!(w.page(ida, &saffron[0].1).await.says("Rice with saffron"));
+    assert_eq!(
+        names(&find("q=ital").await),
+        ["Villa"],
+        "it serves at its tables only"
+    );
+    assert_eq!(names(&find("q=kanpur").await), ["Villa"]);
+    let veg = names(&find("diet=veg").await);
+    assert!(veg.len() == 3 && veg.contains(&"Kheer".to_owned()));
+    let every = names(&find("").await);
+    assert_eq!(
+        (every.len(), every[3].as_str()),
+        (4, "Kebab"),
+        "what is out comes last"
+    );
+    assert!(find("q=sushi").await.is_empty());
     w.h.drop().await;
 }

@@ -19,7 +19,8 @@ format, three runtimes:
   "title": "Website rebuild",
   "state": { "tab": "milestones", "ms.title": "", "ms.busy": false, "ms.errors": {} },  // state signals
   "root": { "type": "column", "children": [ … ] },
-  "on": { "project.updated": [{ "type": "reload" }] }   // server signals: exact, "family.*" or "*"
+  "on": { "project.updated": [{ "type": "reload" }] },  // server signals: exact, "family.*" or "*"
+  "refresh": 15                                          // optional: loads itself again every 5 to 300 seconds
 }
 ```
 

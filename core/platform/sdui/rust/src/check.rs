@@ -52,6 +52,9 @@ pub fn check(screen: &Screen) -> Vec<String> {
         problems: Vec::new(),
     };
     c.node(&screen.root, "root");
+    if screen.refresh.is_some_and(|s| !(5..=300).contains(&s)) {
+        c.problems.push("`refresh` is 5 to 300 seconds".into());
+    }
     for (name, actions) in &screen.on {
         if name.is_empty() {
             c.problems.push("an `on` entry has no signal name".into());

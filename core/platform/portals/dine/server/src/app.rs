@@ -1,6 +1,6 @@
 //! The food app of the guests (`GET /api/public/dine/{org}/me/screens/{route}`, header `x-customer-session`): `home` (the
-//! restaurants, or the menu of the only one), `menu/{branch}`, `dish/{branch}/{dish}`, `cart`, `orders`, `order/{id}` and
-//! `book`. Its profile is a screen of the Customers portal. The chosen dishes are kept in [`crate::cart`].
+//! restaurants, or the menu of the only one), `menu/{branch}`, `dish/{branch}/{dish}`, `cart`, `orders`, `order/{id}`,
+//! `book`, `find` ([`crate::seek`]), and `table` and `table/{code}[/{dish}]` ([`crate::seat`]). Its profile is a screen of the Customers portal. The chosen dishes are kept in [`crate::cart`].
 
 use crate::cart::{self, Cart, Put};
 use crate::kit::{Get, find, missing, must, now_ms, stamp, vals};
@@ -9,6 +9,7 @@ use crate::orders::{self, From, NewOrder};
 use crate::public::{self, LOOK, WRITE, app as system, guest, theirs};
 use crate::screens::{self, Free, Shelf, call, go, line, many, opens, sent, wrapped};
 use crate::settings;
+use crate::{floor, seat, seek};
 use axum::extract::{Path, Query, State};
 use axum::http::HeaderMap;
 use axum::routing::{get, post};
@@ -39,24 +40,32 @@ pub fn router() -> Router<AppState> {
         .route(&at("cart/kind"), post(kind))
         .route(&at("cart/order"), post(order))
         .route(&at("again/{id}"), post(again))
+        .route(&at("pay/{id}"), post(pay))
         .route(&at("times"), get(times))
+        .route(&at("find"), get(seek::find))
         .route(&at("reservations"), post(public::reserve))
 }
 
-fn api(org: &str) -> String {
+pub fn api(org: &str) -> String {
     format!("/api/public/dine/{org}/me")
 }
 
-fn owner(c: &Customer) -> String {
+pub fn owner(c: &Customer) -> String {
     format!("guest:{}", c.id)
 }
 
 async fn put(State(st): St, h: HeaderMap, Path(org): Path<String>, Json(p): Json<Put>) -> Answer {
     let c = guest(&st, &h, &org, WRITE).await?;
-    // A guest orders for themselves; the QR code of a table has its own page.
-    let p = Put {
-        table: String::new(),
-        ..p
+    // Somebody at a table says so with its code, and orders from the restaurant it stands in.
+    let p = if p.table.is_empty() {
+        p
+    } else {
+        let t = floor::by_code(&st.records, &org, &p.table).await?;
+        Put {
+            branch: t.s("branch").to_owned(),
+            kind: "dine-in".into(),
+            ..p
+        }
     };
     let cart = cart::put(&st.records, &org, &owner(&c), p).await?;
     Ok(Json(json!({ "count": cart.count() })))
@@ -115,13 +124,24 @@ async fn order(
 ) -> Answer {
     let c = guest(&st, &h, &org, WRITE).await?;
     let made = cart::change(&st.records, &org, &owner(&c), async |cart| {
-        if !KINDS.contains(&s.kind.as_str()) {
+        let table = if cart.table.is_empty() {
+            None
+        } else {
+            Some(floor::by_code(&st.records, &org, &cart.table).await?.id)
+        };
+        if table.is_none() && !KINDS.contains(&s.kind.as_str()) {
             return Err(crate::kit::conflict("Choose takeaway or delivery."));
         }
-        let delivery = s.kind == "delivery";
+        let kind = if table.is_some() {
+            "dine-in".to_owned()
+        } else {
+            s.kind
+        };
+        let delivery = kind == "delivery";
         let n = NewOrder {
             branch: cart.branch.clone(),
-            kind: s.kind,
+            kind,
+            table: table.unwrap_or_default(),
             address: if delivery { s.address } else { String::new() },
             note: s.note,
             cash_on_delivery: delivery && s.pay == "cash",
@@ -142,6 +162,20 @@ async fn order(
     }
     let route = format!("order/{}", made.id);
     Ok(Json(json!({ "id": made.id, "route": route })))
+}
+
+/// The page to pay an order at, once there is one.
+async fn pay(State(st): St, h: HeaderMap, Path((org, id)): One) -> Answer {
+    let c = guest(&st, &h, &org, WRITE).await?;
+    let o = theirs(&st.records, &org, "orders", &id, &c).await?;
+    let _ = public::pay(&st.records, &org, &o, "").await?;
+    let page = checkout::ready(&st.records, &org, &o.id).await?.map(vals);
+    let url = page.as_ref().map_or("", |p| p.s("url"));
+    if !url.starts_with("https://") {
+        let why = "The payment page is not ready yet. Try again in a moment.";
+        return Err(crate::kit::conflict(why));
+    }
+    Ok(Json(json!({ "url": url })))
 }
 
 async fn again(State(st): St, h: HeaderMap, Path((org, id)): One) -> Answer {
@@ -183,6 +217,15 @@ async fn screen(State(st): St, h: HeaderMap, Path((org, route)): One) -> Answer 
             screens::dish(&all, id, &shelf, &cart)?
         }
         ["cart"] => basket(r, org, &c).await?,
+        ["find"] => seek::page(org),
+        ["table"] => seat::find_table(org),
+        ["table", code] => seat::table(r, org, code, &c).await?,
+        ["table", code, id] => {
+            let shelf = seat::shelf(r, org, code).await?;
+            let cart = cart::load(r, org, &owner(&c)).await?;
+            let all = screens::categories(r, org, &shelf.branch, &shelf.kind).await?;
+            screens::dish(&all, id, &shelf, &cart)?
+        }
         ["orders"] => mine(r, org, &c).await?,
         ["order", id] => {
             let o = theirs(r, org, "orders", id, &c).await?;
@@ -207,6 +250,9 @@ async fn screen(State(st): St, h: HeaderMap, Path((org, route)): One) -> Answer 
     sent(&screen)
 }
 
+/// Seconds between two looks at an order that is on its way.
+const LOOKS: u32 = 15;
+
 /// What the app takes orders for.
 const KINDS: [&str; 2] = ["delivery", "takeaway"];
 
@@ -223,7 +269,7 @@ fn seats(b: &RecordView) -> bool {
 }
 
 /// How the guest orders here: as they chose, else the first way the restaurant offers.
-fn shelf(records: &Records, org: &str, branch: RecordView, cart: &Cart) -> Shelf {
+pub fn shelf(records: &Records, org: &str, branch: RecordView, cart: &Cart) -> Shelf {
     let ways = takes(&branch);
     let kind = ways.iter().find(|k| **k == cart.kind).or(ways.first());
     Shelf {
@@ -251,6 +297,20 @@ fn row_of(o: &RecordView, currency: &str) -> Value {
     )
 }
 
+/// The last order that came in the past week, until the guest has said how it was.
+async fn unrated(records: &Records, org: &str, c: &Customer) -> ApiResult<Option<Node>> {
+    let week = stamp(now_ms() - 7 * 86_400_000);
+    let f = json!({ "customer": c.id, "status": "completed", "closedAt": { "$gt": week } });
+    let mut over = find(records, org, "orders", f).await?;
+    over.sort_by(|a, b| a.s("closedAt").cmp(b.s("closedAt")));
+    let last = over.pop().filter(|o| o.f("rating") <= 0.0);
+    Ok(last.map(|o| {
+        let what = text(o.s("items").replace('\n', ", "), "caption");
+        let to = go("Rate it", "primary", format!("order/{}", o.id));
+        card(Some("How was your last order?"), [what, to])
+    }))
+}
+
 /// The guest's orders that are not over.
 async fn live(records: &Records, org: &str, c: &Customer) -> ApiResult<Vec<Value>> {
     let f = json!({ "customer": c.id, "status": { "$in": orders::LIVE } });
@@ -266,8 +326,17 @@ async fn home(records: &Records, org: &str, c: &Customer) -> ApiResult<Screen> {
     if !live.is_empty() {
         head.push(section("On the way to you", [timeline(live)]));
     }
+    head.extend(unrated(records, org, c).await?);
+    let mut ways = vec![];
+    if !places.is_empty() {
+        ways.push(go("Find a dish", "secondary", "find"));
+    }
     if places.iter().any(seats) {
-        head.push(go("Book a table", "secondary", "book"));
+        ways.push(go("I am at a table", "secondary", "table"));
+        ways.push(go("Book a table", "secondary", "book"));
+    }
+    if !ways.is_empty() {
+        head.push(wrapped(ways));
     }
     if places.len() == 1 {
         return menu(records, org, c, places.remove(0), head).await;
@@ -389,19 +458,45 @@ async fn basket(records: &Records, org: &str, c: &Customer) -> ApiResult<Screen>
         return Ok(Screen::new("dine-cart", title, root));
     };
     let rules = settings::load(records, org).await?;
-    let ways = takes(&branch);
-    // The way of ordering that the menu showed, also when nothing was tapped.
-    shelf(records, org, branch.clone(), &cart)
-        .kind
-        .clone_into(&mut cart.kind);
+    // The code of a table may have been renewed since; its order then cannot be sent.
+    let table = if cart.table.is_empty() {
+        None
+    } else {
+        Some(floor::by_code(records, org, &cart.table).await)
+    };
+    let ways = if table.is_some() {
+        "dine-in".clone_into(&mut cart.kind);
+        vec![]
+    } else {
+        // The way of ordering that the menu showed, also when nothing was tapped.
+        shelf(records, org, branch.clone(), &cart)
+            .kind
+            .clone_into(&mut cart.kind);
+        takes(&branch)
+    };
     let delivery = cart.kind == "delivery";
     let mut parts = vec![text(branch.s("name"), "title")];
+    match &table {
+        Some(Ok(t)) => parts.push(text(format!("At {}", t.s("name")), "heading")),
+        Some(Err(_)) => {
+            let why = "The code of your table has changed. Photograph it again.";
+            parts.push(banner(why, tone::WARNING));
+            parts.push(go("Find my table", "primary", "table"));
+        }
+        None => {}
+    }
     if ways.len() > 1 {
         parts.push(ways_of(&api(org), &cart.kind, &ways));
     }
     let (lines, fine) = screens::chosen(records, org, &cart, &api(org), true).await?;
     parts.extend(lines);
-    parts.push(go("Add more dishes", "text", format!("menu/{}", branch.id)));
+    let fine = fine && !matches!(table, Some(Err(_)));
+    let more = if cart.table.is_empty() {
+        format!("menu/{}", branch.id)
+    } else {
+        format!("table/{}", cart.table)
+    };
+    parts.push(go("Add more dishes", "text", more));
     if delivery {
         let field = text_field("order.address", "Where it goes", "order.errors", "address");
         parts.push(field.set("multiline", true));
@@ -414,7 +509,7 @@ async fn basket(records: &Records, org: &str, c: &Customer) -> ApiResult<Screen>
     ));
     let mut pay: Vec<(&str, &str)> = vec![];
     if rules.pay_online {
-        pay.push(("online", "Now, online"));
+        pay.push(("online", online(&records.currency(org))));
     }
     if !delivery {
         pay.push(("later", "At the restaurant"));
@@ -456,6 +551,15 @@ async fn basket(records: &Records, org: &str, c: &Customer) -> ApiResult<Screen>
     Ok(Screen::new("dine-cart", title, column(parts))
         .form("cart", &[])
         .form("order", &fields))
+}
+
+/// What the payment page takes: in rupees also UPI.
+fn online(currency: &str) -> &'static str {
+    if currency == "INR" {
+        "Now, by UPI or card"
+    } else {
+        "Now, by card"
+    }
 }
 
 async fn mine(records: &Records, org: &str, c: &Customer) -> ApiResult<Screen> {
@@ -571,7 +675,7 @@ async fn one(records: &Records, org: &str, o: &RecordView) -> ApiResult<Screen> 
         parts.push(card(Some("Your rider"), rider));
     }
     if is_live && o.f("due") > 0.0 {
-        parts.extend(to_pay(records, org, o, url("pay"), &currency).await?);
+        parts.push(to_pay(records, org, o, &currency).await?);
     }
     let lines = orders::lines(records, org, &o.id).await?;
     parts.push(section(
@@ -618,24 +722,21 @@ async fn one(records: &Records, org: &str, o: &RecordView) -> ApiResult<Screen> 
     if is_live {
         parts.push(button("Look again", "text", vec![Action::Reload]));
     }
-    let screen = Screen::new(
+    let mut screen = Screen::new(
         &format!("dine-order-{}", o.id),
         o.s("number"),
         column(parts),
     );
+    if is_live {
+        screen = screen.every(LOOKS);
+    }
     Ok(screen
         .form("work", &[])
         .form("rate", &[("rating", json!("5")), ("note", json!(""))]))
 }
 
-/// Paying what is left online: the payment page takes a moment to come.
-async fn to_pay(
-    records: &Records,
-    org: &str,
-    o: &RecordView,
-    url: String,
-    currency: &str,
-) -> ApiResult<Vec<Node>> {
+/// Paying what is left: a tap opens the payment page.
+async fn to_pay(records: &Records, org: &str, o: &RecordView, currency: &str) -> ApiResult<Node> {
     let due = money(o.f("due"), currency);
     if !settings::load(records, org).await?.pay_online {
         let how = if o.yes("cashOnDelivery") {
@@ -643,28 +744,14 @@ async fn to_pay(
         } else {
             format!("{due} is to be paid to the restaurant.")
         };
-        return Ok(vec![banner(how, tone::INFO)]);
+        return Ok(banner(how, tone::INFO));
     }
-    let page = checkout::page(records, org, &o.id).await?.map(vals);
-    let state = page.as_ref().map_or("", |p| p.s("status"));
-    let address = page.as_ref().map_or("", |p| p.s("url"));
-    Ok(match state {
-        "open" if address.starts_with("https://") => {
-            let open = Action::OpenUrl {
-                url: address.to_owned(),
-            };
-            vec![button(&format!("Pay {due}"), "primary", vec![open])]
-        }
-        "waiting" => vec![banner(
-            "The payment page is being made. Look again in a moment.",
-            tone::INFO,
-        )],
-        _ => {
-            let ask = Action::send("POST", url, json!({}), "work", vec![Action::Reload]);
-            let pay = format!("Pay {due} online");
-            vec![button(&pay, "primary", vec![ask]).set("busy", "work.busy")]
-        }
-    })
+    let url = format!("{}/pay/{}", api(org), o.id);
+    let open = Action::OpenUrl {
+        url: "$event.url".into(),
+    };
+    let ask = Action::send("POST", url, json!({}), "work", vec![open]);
+    Ok(button(&format!("Pay {due} online"), "primary", vec![ask]).set("busy", "work.busy"))
 }
 
 fn rate(url: String) -> Node {

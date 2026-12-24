@@ -50,12 +50,17 @@ release. What somebody chooses is kept by the server (`server/src/cart.rs`) for 
 
 | App | Screens | Code |
 | --- | --- | --- |
-| Guests: `GET /api/public/dine/{org}/me/screens/{route}` (header `x-customer-session`) | `home` (the restaurants, or the menu of the only one), `menu/{branch}`, `dish/{branch}/{dish}`, `cart`, `orders`, `order/{id}`, `book`; `profile` is the Customers portal's | `server/src/app.rs` |
+| Guests: `GET /api/public/dine/{org}/me/screens/{route}` (header `x-customer-session`) | `home` (the restaurants, or the menu of the only one), `menu/{branch}`, `dish/{branch}/{dish}`, `cart`, `orders`, `order/{id}`, `book`, `find`, `table`, `table/{code}[/{dish}]`; `profile` is the Customers portal's | `server/src/app.rs`, `seek.rs` (find), `seat.rs` (table) |
 | Team: `GET /api/o/{org}/dine/screens/{route}` (DashApp sign-in) | `home`, `order/{id}`, `kitchen`, `tables`, `table/{id}`, `take/{table or counter}[/{dish}]`, `cart`, `menu`, `bookings`, `book`, `place` | `server/src/team.rs` |
 
 The buttons of both use `cart/lines`, `cart/lines/{id}` `{quantity}`, `cart/order` and `times?branch=&day=&guests=` next to
-their screens; guests also `cart/kind` and `again/{order}` (choose the dishes of an earlier order), the team `place`
-`{branch}` (the restaurant they work in).
+their screens; guests also `cart/kind`, `again/{order}` (choose the dishes of an earlier order), `pay/{order}` (answers the address of the
+payment page) and `find?q=&diet=`; the team `place` `{branch}` (the restaurant they work in).
+
+At a table a guest photographs its QR code (`POST table-photo`, read by the server and not kept) or writes it (`POST table`),
+then orders from `table/{code}`. The cart keeps the code, so a renewed code ends it. A phone's own camera opens the web page.
+
+Orders, the kitchen and the tables load themselves again every 15 to 20 seconds (`Screen::every`).
 
 Dishes and restaurants show their photo (`/photo/{id}`) when they have one; the list the team orders from has none, so
 it stays short.

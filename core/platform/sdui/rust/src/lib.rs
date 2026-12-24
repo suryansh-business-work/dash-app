@@ -42,6 +42,9 @@ pub struct Screen {
     pub root: Node,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub on: BTreeMap<String, Vec<Action>>,
+    /// Seconds after which the client loads the screen again by itself, for one whose news comes from elsewhere.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub refresh: Option<u32>,
 }
 
 impl Screen {
@@ -53,7 +56,15 @@ impl Screen {
             state: Map::new(),
             root,
             on: BTreeMap::new(),
+            refresh: None,
         }
+    }
+
+    /// Loads itself again every `seconds` (5 to 300), keeping what was typed.
+    #[must_use]
+    pub fn every(mut self, seconds: u32) -> Self {
+        self.refresh = Some(seconds);
+        self
     }
 
     /// Declares a state signal and its first value.

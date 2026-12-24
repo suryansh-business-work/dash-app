@@ -761,6 +761,7 @@ export function SduiScreen({ screensUrl, route, signalsUrl, fetcher, navigate, b
   const loaded = useRef<string | null>(null);
   const region = useRef<HTMLDivElement>(null);
   const moved = useRef(false);
+  const quiet = useRef(false);
 
   const get = useCallback(async <T,>(url: string): Promise<T> => {
     const a = await fetcher('GET', url, undefined).catch(() => ({ ok: false, status: 0, data: null }));
@@ -784,6 +785,8 @@ export function SduiScreen({ screensUrl, route, signalsUrl, fetcher, navigate, b
 
   useEffect(() => {
     let live = true;
+    const byItself = quiet.current;
+    quiet.current = false;
     setError(null);
     get<unknown>(`${screensUrl}/${route}`)
       .then((value) => {
@@ -796,9 +799,20 @@ export function SduiScreen({ screensUrl, route, signalsUrl, fetcher, navigate, b
         moved.current = before !== null && before !== route;
         onScreen?.(s);
       })
-      .catch((e: Error) => live && setError(e));
+      // What is shown stays when only a refresh nobody asked for failed: the next one may work.
+      .catch((e: Error) => live && (!byItself || loaded.current !== route) && setError(e));
     return () => { live = false; };
   }, [get, screensUrl, route, tick, store]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  useEffect(() => {
+    if (!screen?.refresh) return;
+    const timer = setInterval(() => {
+      if (document.hidden) return;
+      quiet.current = true;
+      setTick((t) => t + 1);
+    }, screen.refresh * 1000);
+    return () => clearInterval(timer);
+  }, [screen]);
 
   // What was pressed to come to another screen is gone: go on at the new one, which a screen reader then names.
   useEffect(() => {

@@ -214,6 +214,33 @@ class ScreenHostTest {
         }
 
     @Test
+    fun aScreenLoadsItselfAgainAsOftenAsItSays() =
+        runComposeUiTest {
+            val server = FakeServer()
+            var n = 0
+            server.routes["/api/screens/order"] = {
+                n++
+                if (n == 2) {
+                    cloud.dashapp.sdui.Reply(500)
+                } else {
+                    cloud.dashapp.sdui.Reply(
+                        200,
+                        cloud.dashapp.sdui.SduiJson
+                            .parseToJsonElement("""{"schema":1,"id":"o","refresh":15,"root":{"type":"text","text":"Version $n"}}"""),
+                    )
+                }
+            }
+            show(server, FakeEnv(), route = "order")
+            waitForText("Version 1")
+            // One that fails changes nothing; the next one brings the news.
+            mainClock.advanceTimeBy(15_100)
+            waitUntil(timeoutMillis = 5_000) { n == 2 }
+            onNodeWithText("Version 1").assertExists()
+            mainClock.advanceTimeBy(15_100)
+            waitForText("Version 3")
+        }
+
+    @Test
     fun aChatSendsAndReloads() =
         runComposeUiTest {
             val server = FakeServer()

@@ -17,6 +17,8 @@ mod orders;
 mod public;
 mod reserve;
 mod screens;
+mod seat;
+mod seek;
 mod settings;
 mod team;
 #[cfg(test)]
@@ -140,7 +142,11 @@ impl Extension for Dine {
     }
 
     fn public_routes(self: Arc<Self>) -> axum::Router<AppState> {
-        public::router().merge(app::router())
+        public::router().merge(app::router()).merge(seat::router())
+    }
+
+    fn public_uploads(self: Arc<Self>) -> axum::Router<AppState> {
+        seat::uploads()
     }
 
     fn mcp_tools(self: Arc<Self>) -> Vec<McpTool> {

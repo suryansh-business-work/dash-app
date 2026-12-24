@@ -25,11 +25,16 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import cloud.dashapp.sdui.SignalBus
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+
+private const val SHORTEST_SECONDS = 5
+private const val MILLIS = 1_000L
 
 /**
  * One server-driven screen: `GET <screensUrl>/<route>`, rendered with [registry]. The screen's `on` handlers run
- * when [bus] carries a matching event signal (the app feeds it from the server's long poll).
+ * when [bus] carries a matching event signal (the app feeds it from the server's long poll). A screen
+ * with `refresh` loads itself again that often, and a failure then leaves what is shown.
  */
 @Composable
 fun ScreenHost(
@@ -50,6 +55,13 @@ fun ScreenHost(
     val asking by controller.confirming.collectAsState()
     LaunchedEffect(controller, route) { controller.open(route) }
     LaunchedEffect(controller) { bus.all.collect { controller.onSignal(it) } }
+    val every = (state as? ScreenState.Ready)?.screen?.refresh ?: 0
+    LaunchedEffect(controller, route, every) {
+        while (every > 0) {
+            delay(every.coerceAtLeast(SHORTEST_SECONDS) * MILLIS)
+            controller.reloadNow()
+        }
+    }
 
     Box(modifier.fillMaxSize().testTag("screen:$route")) {
         when (val s = state) {

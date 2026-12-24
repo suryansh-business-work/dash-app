@@ -227,6 +227,9 @@ fn places_screen(org: &str, places: &[RecordView]) -> Screen {
     Screen::new("dine-place", "Restaurant", column(parts)).form("place", &[])
 }
 
+/// Seconds between two looks at what waits: new orders, tickets and calls of tables.
+const LOOKS: u32 = 15;
+
 fn ticket_step(status: &str) -> (&'static str, &'static str) {
     match status {
         "new" => ("New", "Start"),
@@ -373,7 +376,9 @@ impl Shift<'_> {
             go("Bookings", "secondary", "bookings"),
             button("Look again", "text", vec![Action::Reload]),
         ]));
-        Ok(Screen::new("dine-team-home", "Today", column(parts)).form("work", &[]))
+        Ok(Screen::new("dine-team-home", "Today", column(parts))
+            .every(LOOKS)
+            .form("work", &[]))
     }
 
     async fn order(&self, id: &str) -> ApiResult<Screen> {
@@ -689,7 +694,8 @@ impl Shift<'_> {
         }
         parts.push(button("Look again", "text", vec![Action::Reload]));
         let screen = Screen::new("dine-team-kitchen", "Kitchen", column(parts));
-        Ok(screen.form("work", &[]).state("kitchen.station", "all"))
+        let screen = screen.every(LOOKS).form("work", &[]);
+        Ok(screen.state("kitchen.station", "all"))
     }
 
     async fn tables(&self) -> ApiResult<Screen> {
@@ -725,7 +731,7 @@ impl Shift<'_> {
             }
         }
         parts.push(go("Bookings", "secondary", "bookings"));
-        Ok(Screen::new("dine-team-tables", "Tables", column(parts)))
+        Ok(Screen::new("dine-team-tables", "Tables", column(parts)).every(LOOKS))
     }
 
     async fn tile(&self, t: &Value) -> Node {
