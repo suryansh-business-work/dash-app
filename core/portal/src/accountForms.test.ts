@@ -7,7 +7,7 @@ let b: Browser;
 before(async () => { b = await openBrowser(); });
 after(() => b.close());
 
-const USER = { email: 'asha@acme.com', name: 'Asha', dob: '1990-01-31', phone: null };
+const USER = { email: 'asha@acme.com', name: 'Asha', dob: '1990-01-31', phone: null, formats: { timeZone: '', dateFormat: '', timeFormat: '' } };
 const VIEW = { app: null, message: null, recoveryLeft: 0, channels: [], required: { rule: 'off', orgs: [] } };
 const noop = () => undefined;
 
@@ -384,6 +384,25 @@ test('paying online: choose a plan and a service, what is paid now, and cancelli
   await b.press('Cancel the plan');
   await b.sends('POST', '/platform/orgs//plan/cancel', undefined);
   await b.page.findByText(/It was cancelled and is not paid again/);
+});
+
+test('dates and times: a person chooses how they read them, and the page follows', async () => {
+  const chosen = { timeZone: 'Pacific/Kiritimati', dateFormat: 'yyyy-MM-dd', timeFormat: 'HH:mm' };
+  await b.show('/src/components/profile/FormatsForm.tsx', 'FormatsForm', { user: USER, onSaved: noop }, { answers: { 'PUT /profile/formats': { ...USER, formats: chosen } } });
+  await b.change(b.page.getByLabelText('Time zone'), chosen.timeZone);
+  await b.change(b.page.getByLabelText('Date format'), chosen.dateFormat);
+  await b.change(b.page.getByLabelText('Time format'), chosen.timeFormat);
+  b.page.getByText('2026-12-31');
+  await b.press('Save formats');
+  await b.sends('PUT', '/profile/formats', chosen);
+  await b.page.findByText(/Your formats were saved/);
+});
+
+test('a moment is shown in the time zone and format of the person', async () => {
+  const user = { ...USER, photoVersion: null, createdAt: Date.UTC(2026, 0, 1, 23, 30), formats: { timeZone: 'Asia/Kolkata', dateFormat: 'dd/MM/yyyy', timeFormat: 'HH:mm' } };
+  const answers = { 'GET /auth/me': { user, admin: false, db: null }, 'GET /profile': { user, loginHistory: [], activeSessions: 1, codesByEmail: false } };
+  await b.show('/src/pages/Profile.tsx', 'ProfilePage', {}, { answers });
+  await b.page.findByText(/Member since 02\/01\/2026/);
 });
 
 test('growth: every number can be read without the bars', async () => {

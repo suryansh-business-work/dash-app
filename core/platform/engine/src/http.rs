@@ -366,7 +366,8 @@ async fn session(State(s): State<AppState>, headers: HeaderMap) -> ApiResult<Jso
     crate::staff::remember(&s.records, &user).await;
     let orgs = tenancy::orgs_for(&s.records.db, &user, &s.records.def.id, &s.portals()).await?;
     let slugs: Vec<String> = orgs.iter().map(|o| o.slug.clone()).collect();
-    let languages = crate::i18n::for_session(&s.records, &user, &slugs).await?;
+    let own = s.auth.formats(&headers);
+    let languages = crate::i18n::for_session(&s.records, &user, &own, &slugs).await?;
     let brands = crate::brand::all(&s.records.db, &slugs).await?;
     let mut limits = HashMap::new();
     for slug in &slugs {

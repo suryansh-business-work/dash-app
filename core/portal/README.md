@@ -332,6 +332,9 @@ Open **Profile** from the sidebar or the account menu in the header.
 - Turn on [two-step sign-in](#two-step-sign-in) and choose where the codes go.
 - Change your password (for example the temporary one from an access email); your other sessions are signed out.
 - Upload, change or remove a profile photo. The browser crops it to a square and resizes it to 256 px, which also removes metadata such as location. The server accepts PNG, JPEG or WebP up to 512 KB and checks the file signature.
+- Choose your own time zone, date format and time format (`PUT /api/profile/formats`). The account pages and the mail about
+  a new device use all three. The portals get the two formats in the sign-in token (`dfm`, `tfm`) and use them before the
+  organization's; they show times in the time zone of the device.
 - See your last sign-ins (time, result, browser and OS, IP address) and every device that is signed in. Sign out one, all
   others or everywhere (`GET /api/profile/sessions`, `DELETE …/sessions/:id`, `POST …/revoke-others`, `…/revoke-all`). Login
   history is deleted automatically after 90 days.
@@ -503,7 +506,7 @@ Back up `data/secret.key`: without it, saved API keys cannot be decrypted and mu
 
 ## Dates
 
-Date inputs use MUI X pickers with date-fns, and displayed dates use date-fns with the browser locale (English (India), Hindi or US English).
+Date inputs use MUI X pickers with date-fns, and displayed dates use date-fns with the browser locale (English (India), Hindi or US English), in the [format and time zone](#profile) the person chose. Use `formatDay` for a calendar day: it does not move with the time zone.
 
 ## Layout
 

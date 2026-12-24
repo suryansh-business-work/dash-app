@@ -33,6 +33,18 @@ struct Claims {
     /// The sign-in at the super-admin it belongs to.
     #[serde(default)]
     sid: Option<String>,
+    /// How the person reads dates and times, when they chose it in their profile.
+    #[serde(default)]
+    dfm: Option<String>,
+    #[serde(default)]
+    tfm: Option<String>,
+}
+
+/// The date and time patterns a person chose for themselves (`dd/MM/yyyy`, `HH:mm`): they beat the organization's.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Formats {
+    pub date: Option<String>,
+    pub time: Option<String>,
 }
 
 pub enum Auth {
@@ -70,6 +82,24 @@ impl Auth {
             email: email.to_owned(),
             name: "Developer".into(),
             admin: true,
+        })
+    }
+
+    /// How the person of a sign-in that [`Self::user`] took reads dates and times.
+    pub fn formats(&self, headers: &HeaderMap) -> Formats {
+        let Self::Sso {
+            key, validation, ..
+        } = self
+        else {
+            return Formats::default();
+        };
+        let claims = cookie(headers, COOKIE)
+            .or_else(|| bearer(headers))
+            .and_then(|token| decode::<Claims>(token, key, validation).ok())
+            .map(|t| t.claims);
+        claims.map_or_else(Formats::default, |c| Formats {
+            date: c.dfm.filter(|f| !f.is_empty()),
+            time: c.tfm.filter(|f| !f.is_empty()),
         })
     }
 

@@ -53,7 +53,7 @@ export type BillingView = OrgPlanView & { services: Array<{ id: ProviderId; name
 
 export async function getBilling(org: string, email: string): Promise<BillingView> {
   const view = await getOrgPlan(org, email);
-  const lines = await payments().find({ org, gone: { $exists: false } }).sort({ at: -1 }).limit(50).toArray();
+  const lines = await payments().find({ org, gone: { $exists: false } }).sort({ at: -1, _id: -1 }).limit(50).toArray();
   return {
     ...view, services: ready().map(({ id, name }) => ({ id, name })),
     payments: lines.map(({ _id, amount, currency, paid, at, url }) => ({ id: _id, amount, currency, paid, at: at.getTime(), url })),

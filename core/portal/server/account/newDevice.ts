@@ -63,7 +63,7 @@ export async function noteDevice(req: IncomingMessage, res: ServerResponse | nul
     name: user.name, subject: 'New sign-in to your DashApp account',
     lines: [
       'Someone signed in to your account from a device it was not used on before.',
-      `When: ${whenText(new Date())}`, `Device: ${device}${res ? '' : ' (the app)'}`, `IP address: ${ip}`,
+      `When: ${whenText(new Date(), user.formats?.timeZone)}`, `Device: ${device}${res ? '' : ' (the app)'}`, `IP address: ${ip}`,
       'If this was you, there is nothing to do.',
       'If it was not you, choose a new password now: that signs everyone out of your account. Then turn on two-step sign-in under Profile, Security.',
     ],
@@ -71,7 +71,11 @@ export async function noteDevice(req: IncomingMessage, res: ServerResponse | nul
   });
 }
 
-export const whenText = (at: Date): string => `${new Intl.DateTimeFormat('en-GB', { dateStyle: 'medium', timeStyle: 'short', timeZone: 'UTC' }).format(at)} UTC`;
+/** "24 Dec 2026, 15:05 (Asia/Kolkata)": in the time zone the person chose, else UTC. */
+export const whenText = (at: Date, timeZone?: string): string => {
+  const text = new Intl.DateTimeFormat('en-GB', { dateStyle: 'medium', timeStyle: 'short', timeZone: timeZone || 'UTC' }).format(at);
+  return timeZone ? `${text} (${timeZone})` : `${text} UTC`;
+};
 
 /** After a new password no device is trusted any more, except the one it was changed on. */
 export async function forgetDevices(userId: ObjectId, req?: IncomingMessage): Promise<void> {

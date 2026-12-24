@@ -207,6 +207,33 @@ async fn dates_read_as_the_organization_set_them() {
     h.drop().await;
 }
 
+/// Who chose a format in their profile reads it everywhere, also where the organization chose nothing.
+#[tokio::test]
+async fn the_formats_of_a_person_beat_those_of_the_organization() {
+    let h = harness(crate::testdata::SAMPLE).await;
+    let now = jsonwebtoken::get_current_timestamp();
+    let asha = crate::testing::token(json!({
+        "sub": "u1", "email": "asha@acme.com", "name": "Asha", "dfm": "yyyy-MM-dd",
+        "iss": crate::auth::ISSUER, "aud": crate::auth::AUDIENCE, "iat": now, "exp": now + 600
+    }));
+    let read = async || {
+        let (_, s) = h.call(Method::GET, "/api/session", None, Some(&asha)).await;
+        let i18n = &s["orgs"][0]["i18n"];
+        (i18n["dateFormat"].clone(), i18n["timeFormat"].clone())
+    };
+    assert_eq!(read().await, (json!("yyyy-MM-dd"), Value::Null));
+    let formats = json!({ "dateFormat": "dd/MM/yyyy", "timeFormat": "HH:mm" });
+    h.send(from(
+        "admin",
+        "admin.app-settings.updated",
+        "acme",
+        json!({ "values": formats }),
+    ))
+    .await;
+    assert_eq!(read().await, (json!("yyyy-MM-dd"), json!("HH:mm")));
+    h.drop().await;
+}
+
 #[tokio::test]
 async fn admin_answers_a_portal_that_starts_with_the_formats() {
     let def = crate::testdata::SAMPLE

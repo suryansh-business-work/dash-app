@@ -19,6 +19,7 @@ import { platformRoutes } from './platform/routes.ts';
 import { portalRoutes } from './portals/routes.ts';
 import { removePortalData } from './portals/service.ts';
 import { requestPasswordReset, resetPassword } from './passwordReset.ts';
+import { saveFormats } from './account/formats.ts';
 import { deletePhoto, getProfile, sendPhoto, updateProfile, uploadPhoto } from './profile.ts';
 import { getProjectConfig, removeProjectConfig } from './projectConfig.ts';
 import { readSettings, settingsSchema, writeSettings } from './settings.ts';
@@ -72,6 +73,7 @@ export const routes: Route[] = [
   },
   { method: 'POST', pattern: /^\/api\/auth\/signout$/, member: true, setup: true, handler: async ({ req, res }) => signOut(req, res) },
   { member: true, setup: true, method: 'GET', pattern: /^\/api\/profile$/, handler: async ({ req }) => getProfile(req) },
+  { member: true, method: 'PUT', pattern: /^\/api\/profile\/formats$/, handler: async ({ req, res, body }) => saveFormats(req, res, body) },
   { member: true, setup: true, method: 'PUT', pattern: /^\/api\/profile$/, handler: async ({ req, body }) => updateProfile(req, body) },
   { member: true, setup: true, method: 'PUT', pattern: /^\/api\/profile\/password$/, handler: async ({ req, body }) => changePassword(req, body) },
   { member: true, method: 'POST', pattern: /^\/api\/profile\/photo$/, handler: async ({ req, body }) => uploadPhoto(req, body) },

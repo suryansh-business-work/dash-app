@@ -6,6 +6,8 @@ import { z } from 'zod';
 import {
   confirmAppSchema, confirmContactSchema, confirmMessageSchema, contactSchema, deletionSchema, orgSecuritySchema, policySchema, proofSchema, resetSchema, secondStepSchema,
 } from '../../server/account/schemas.ts';
+import { DATE_FORMATS, TIME_FORMATS } from '../../server/account/formatRules.ts';
+import { formatsSchema } from '../../server/account/formats.ts';
 import { emailChangeSchema, passwordChangeSchema, passwordResetSchema, profileSchema, resetRequestSchema, signInSchema, signUpSchema } from '../../server/authSchemas.ts';
 import { CATALOG, fieldsFor, type IntegrationDef } from '../../server/catalog/index.ts';
 import { buildSchema } from '../../server/catalog/schema.ts';
@@ -22,6 +24,7 @@ import { confirmAppForm, confirmContactForm, confirmMessageForm, contactForms, d
 import { emailChangeForm, passwordChangeForm, passwordResetForm, profileForm, resetRequestForm, signInForm, signUpForm } from './auth.ts';
 import { check, checkWith } from './check.ts';
 import { companyForm } from './company.ts';
+import { formatsForm } from './formats.ts';
 import { integrationForm } from './integration.ts';
 import { linkSlug, loginPageForm, portalLookForm, standardPageForm } from './loginPage.ts';
 import { orgProfileForm } from './orgProfile.ts';
@@ -83,6 +86,7 @@ test('signing in and up, passwords and the profile', async () => {
   await same(resetRequestSchema.omit({ page: true }), resetRequestForm, { email: 'a@b.co' }, { email: EMAILS });
   await same(passwordResetSchema.omit({ token: true }), passwordResetForm, { password: 'long enough' }, { password: PASSWORDS });
   await same(passwordChangeSchema, passwordChangeForm, { currentPassword: 'x', newPassword: 'long enough' }, { currentPassword: PASSWORDS, newPassword: PASSWORDS });
+  await same(formatsSchema, formatsForm, { timeZone: '', dateFormat: '', timeFormat: '' }, { timeZone: ['UTC', 'Asia/Kolkata', 'Mars/Base', '<b>'], dateFormat: [...DATE_FORMATS, 'QQQ'], timeFormat: [...TIME_FORMATS, 'x'] });
   await same(profileSchema, profileForm, { name: 'Asha', dob: '' }, { name: NAMES, dob: DAYS });
   await same(emailChangeSchema, emailChangeForm, { email: 'a@b.co', currentPassword: 'x' }, { email: EMAILS, currentPassword: PASSWORDS });
 });

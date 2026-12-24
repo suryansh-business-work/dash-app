@@ -12,16 +12,18 @@ import { endSessions } from './account/sessions.ts';
 import { signInLength } from './account/signInLength.ts';
 import { checkCurrentPassword } from './account/twoFactor.ts';
 import { seenSoon } from './platform/seen.ts';
+import { NO_FORMATS, type Formats } from './account/formatRules.ts';
 import { appendCookie, clearSso, issueSso, SSO_TTL_SECONDS, type SsoUser } from './platform/sso.ts';
 import { isPlatformAdmin } from './platform/tenants.ts';
 import { HttpError, parseInput } from './validate.ts';
 
-export type PublicUser = { id: string; name: string; email: string; phone: string | null; dob: string | null; photoVersion: number | null; createdAt: number };
+export type PublicUser = { id: string; name: string; email: string; phone: string | null; dob: string | null; photoVersion: number | null; createdAt: number; /** Their own time zone and formats (account/formats.ts). */ formats: Formats };
 export type UserDoc = {
   _id: ObjectId; name: string; email: string; passwordHash: string; createdAt: Date; updatedAt: Date;
   dob?: string | null; photoUpdatedAt?: Date | null;
   /** A number that was proved with a code (account/contact.ts). */
   phone?: string | null;
+  formats?: Formats;
 };
 /** `app`: a sign-in of the mobile app, which holds a token of its own and never this session's. */
 export type SessionDoc = { tokenHash: string; userId: ObjectId; createdAt: Date; lastSeenAt: Date; expiresAt: Date; userAgent: string; ip?: string; app?: boolean };
@@ -46,6 +48,7 @@ export function toPublic(user: UserDoc): PublicUser {
   return {
     id: user._id.toHexString(), name: user.name, email: user.email, phone: user.phone ?? null, dob: user.dob ?? null,
     photoVersion: user.photoUpdatedAt ? user.photoUpdatedAt.getTime() : null, createdAt: user.createdAt.getTime(),
+    formats: user.formats ?? NO_FORMATS,
   };
 }
 
@@ -132,6 +135,7 @@ export async function startSession(req: IncomingMessage, res: ServerResponse, us
 
 export const ssoUser = (user: UserDoc, session: ObjectId): SsoUser => ({
   id: user._id.toHexString(), email: user.email, name: user.name, admin: isPlatformAdmin(user.email), session: session.toHexString(),
+  ...(user.formats?.dateFormat ? { dateFormat: user.formats.dateFormat } : {}), ...(user.formats?.timeFormat ? { timeFormat: user.formats.timeFormat } : {}),
 });
 
 /**
