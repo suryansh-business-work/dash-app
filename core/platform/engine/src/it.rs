@@ -21,6 +21,7 @@ mod portals;
 mod revoked;
 mod search;
 mod setup;
+mod writes;
 
 use crate::auth::Auth;
 use crate::events::{self, Envelope, EventStatus, OUTBOX};
