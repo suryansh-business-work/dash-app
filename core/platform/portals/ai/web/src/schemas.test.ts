@@ -12,7 +12,7 @@ const settings = {
   keepCallsDays: '180', keepTexts: false,
 };
 const rate = { model: 'gpt', provider: '', inputPer1m: '1', outputPer1m: '2' };
-const monitoring = {
+const monitoring = { autoCheck: false,
   chipEnabled: true, chipLabel: '', dialogTitle: '', dialogIntro: '', dialogPoints: '', dialogFootnote: '', dismissLabel: '', scanModel: '',
   imagePromptText: 'Check the image for anything unsafe.',
 };
