@@ -537,6 +537,9 @@ async fn an_announcement_of_hr_reaches_a_department_or_chosen_people() {
             .extend(more.as_object().unwrap().clone());
         v
     };
+    let asha = w.only("profiles", "email", ASHA).await;
+    w.set("profiles", &asha, json!({ "department": "Engineering" }))
+        .await;
     let made = "hr.announcements.created";
     let tech = json!({ "audience": "department", "department": "engineering" });
     let none = json!({ "audience": "department", "department": "" });
