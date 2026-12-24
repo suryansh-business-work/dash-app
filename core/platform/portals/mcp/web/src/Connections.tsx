@@ -22,7 +22,7 @@ import TextField from '@mui/material/TextField';
 import Typography from '@mui/material/Typography';
 import { useState } from 'react';
 import { api, endConnection, portalName, type Connection, type ConnectionPage, type ConnectInfo } from './api.ts';
-import { AccessChip, ConnectionStatus, when } from './parts.tsx';
+import { AccessChip, ConnectionStatus, ListFilters, ListState, when } from './parts.tsx';
 
 const SIZE = 25;
 
@@ -65,19 +65,11 @@ export function ConnectionTable({ kind, empty, label }: Props) {
 
   return (
     <Stack spacing={1.5}>
-      <Stack direction="row" sx={{ gap: 1.5, flexWrap: 'wrap', alignItems: 'center' }}>
-        <TextField size="small" label={t('Search')} value={q} onChange={(e) => filter(() => setQ(e.target.value))} placeholder={t('Name or person')} />
-        <TextField select size="small" label={t('Status')} value={status} onChange={(e) => filter(() => setStatus(e.target.value))} sx={{ minWidth: 130 }} slotProps={{ select: { displayEmpty: true }, inputLabel: { shrink: true } }}>
-          <MenuItem value="active">{t('Active')}</MenuItem>
-          <MenuItem value="expired">{t('Expired')}</MenuItem>
-          <MenuItem value="revoked">{t('Removed')}</MenuItem>
-          <MenuItem value="">{t('All')}</MenuItem>
-        </TextField>
-        {all && <FormControlLabel control={<Switch checked={mine} onChange={(_, on) => filter(() => setMine(on))} />} label={t('Only mine')} />}
-      </Stack>
-      {list.loading && !list.data && <Loading />}
-      {list.error && <Problem error={list.error} retry={list.reload} />}
-      {list.data && items.length === 0 && <Empty>{search || status !== 'active' ? t('Nothing matches.') : empty}</Empty>}
+      <ListFilters
+        q={q} onQ={(v) => filter(() => setQ(v))} status={status} onStatus={(v) => filter(() => setStatus(v))} width={130} all={all} mine={mine} onMine={(v) => filter(() => setMine(v))}
+        statuses={[['active', 'Active'], ['expired', 'Expired'], ['revoked', 'Removed'], ['', 'All']]}
+      />
+      <ListState loading={list.loading} loaded={Boolean(list.data)} error={list.error} reload={list.reload} count={items.length} empty={search || status !== 'active' ? t('Nothing matches.') : empty} />
       {items.length > 0 && (
         <Box sx={{ overflowX: 'auto' }}>
           <ScrollBox label={label}>

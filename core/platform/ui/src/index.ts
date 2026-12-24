@@ -8,6 +8,7 @@ export { msg, t, tn, uiLanguage, uiLocale, type Translated, type UiLanguage, typ
 export { countryName, dateText, dateTimeText, formatPattern, numberText, relativeText } from './i18n/formats.ts';
 export { offered, useChoices, withSetup, type Choices } from './setup.ts';
 export { useDebounced, useParam } from './hooks.ts';
+export { MEETING_KINDS, MEETING_LANGUAGES, MEETING_STATUSES, meetingKindLabel } from './meetingKinds.ts';
 export { Card, Empty, formatMoney, KeyValues, Loading, Problem, Stat, StatusChip, type Tone } from './kit/display.tsx';
 export { act, Line, Lines, Loaded, Page, Side } from './kit/pieces.tsx';
 export { ChartGrid, SpecChart } from './charts/SpecChart.tsx';

@@ -29,7 +29,7 @@ import TextField from '@mui/material/TextField';
 import Typography from '@mui/material/Typography';
 import { useState } from 'react';
 import { api, makeShare, portalName, stopShare, type ConnectInfo, type Share, type SharePage, type Tool, type ToolList } from './api.ts';
-import { AccessChip, CopyText, KindChip, ShareStatus, when } from './parts.tsx';
+import { AccessChip, CopyText, KindChip, ListFilters, ListState, ShareStatus, when } from './parts.tsx';
 
 const SIZE = 25;
 const OPEN: ReadonlyArray<Share['status']> = ['waiting', 'active'];
@@ -159,21 +159,11 @@ export function Shared({ title }: Readonly<{ title: string }>) {
         actions={<Button variant="contained" color="inherit" disabled={closed} onClick={() => setMaking(true)}>{t('Share a connector')}</Button>}
       />
       {closed && info && <Alert severity="info">{info.portals[0]?.problem}</Alert>}
-      <Stack direction="row" sx={{ gap: 1.5, flexWrap: 'wrap', alignItems: 'center' }}>
-        <TextField size="small" label={t('Search')} value={q} onChange={(e) => filter(() => setQ(e.target.value))} placeholder={t('Name or person')} />
-        <TextField select size="small" label={t('Status')} value={status} onChange={(e) => filter(() => setStatus(e.target.value))} sx={{ minWidth: 170 }} slotProps={{ select: { displayEmpty: true }, inputLabel: { shrink: true } }}>
-          <MenuItem value="">{t('All')}</MenuItem>
-          <MenuItem value="waiting">{t('Waiting for an answer')}</MenuItem>
-          <MenuItem value="active">{t('Working')}</MenuItem>
-          <MenuItem value="declined">{t('Not allowed')}</MenuItem>
-          <MenuItem value="expired">{t('Over')}</MenuItem>
-          <MenuItem value="revoked">{t('Stopped')}</MenuItem>
-        </TextField>
-        {all && <FormControlLabel control={<Switch checked={mine} onChange={(_, on) => filter(() => setMine(on))} />} label={t('Only mine')} />}
-      </Stack>
-      {list.loading && !list.data && <Loading />}
-      {list.error && <Problem error={list.error} retry={list.reload} />}
-      {list.data && items.length === 0 && <Empty>{search || status ? t('Nothing matches.') : t('Nothing is shared yet.')}</Empty>}
+      <ListFilters
+        q={q} onQ={(v) => filter(() => setQ(v))} status={status} onStatus={(v) => filter(() => setStatus(v))} width={170} all={all} mine={mine} onMine={(v) => filter(() => setMine(v))}
+        statuses={[['', 'All'], ['waiting', 'Waiting for an answer'], ['active', 'Working'], ['declined', 'Not allowed'], ['expired', 'Over'], ['revoked', 'Stopped']]}
+      />
+      <ListState loading={list.loading} loaded={Boolean(list.data)} error={list.error} reload={list.reload} count={items.length} empty={search || status ? t('Nothing matches.') : t('Nothing is shared yet.')} />
       {items.length > 0 && (
         <Box sx={{ overflowX: 'auto' }}>
           <ScrollBox label={t('Shared connectors')}>

@@ -1,5 +1,5 @@
 /** The team's meetings a note taker joined (`/api/o/:org/tech/meetings`): their shapes and the rules of the form that sends one. */
-import { request, rules, y, type Tone } from '@dashapp/platform-ui';
+import { MEETING_KINDS, request, rules, y } from '@dashapp/platform-ui';
 import { techPath } from './api.ts';
 
 /** What a meeting is about: an incident, a release, an issue, or (module `meetings`) nothing but itself. */
@@ -20,22 +20,8 @@ export type ActionItem = { index: number; text: string; owner: string; due: stri
 export type MeetingNotes = { summary: string; decisions: string[]; actionItems: ActionItem[]; followUps: string[]; blockers: string[]; reviewedBy: string };
 export type MeetingPage = { meeting: MeetingRow; notes: MeetingNotes | null };
 
-export const KINDS = [
-  { value: 'general', label: 'General' }, { value: 'standup', label: 'Standup' }, { value: 'interview', label: 'Interview' },
-  { value: 'sales', label: 'Sales' }, { value: 'support', label: 'Support' },
-];
-export const LANGUAGES = [
-  { value: 'mixed', label: 'Mixed languages' }, { value: 'auto', label: 'Detect it' }, { value: 'hi', label: 'Hindi' }, { value: 'en', label: 'English' },
-];
-export const kindLabel = (use: string) => KINDS.find((k) => k.value === use)?.label ?? use;
-
-/** How far a meeting has come, as the Note Taker tells it. */
-export const STATUSES: Record<string, { label: string; tone: Tone }> = {
-  scheduled: { label: 'Scheduled', tone: 'info' }, queued: { label: 'Waiting to join', tone: 'info' }, joining: { label: 'Joining', tone: 'info' },
-  'waiting-admission': { label: 'Waiting to be let in', tone: 'warn' }, recording: { label: 'Recording', tone: 'warn' },
-  processing: { label: 'Writing notes', tone: 'info' }, completed: { label: 'Done', tone: 'good' }, failed: { label: 'Failed', tone: 'bad' },
-  cancelled: { label: 'Cancelled', tone: 'neutral' },
-};
+/** The words of a note taker are the same in every portal that sends one. */
+export { MEETING_KINDS as KINDS, MEETING_LANGUAGES as LANGUAGES, MEETING_STATUSES as STATUSES, meetingKindLabel as kindLabel } from '@dashapp/platform-ui';
 
 const base = (org: string) => `${techPath(org)}/meetings`;
 /** The meetings; with `about`, only those about one record. */
@@ -55,7 +41,7 @@ export const sendSchema = y.object({
   title: rules.text(120).required('Give the meeting a name.'),
   meetUrl: y.string().trim().required('Paste the Google Meet link.').matches(MEET, 'Use a Google Meet link, like https://meet.google.com/abc-defg-hij.'),
   scheduledAt: y.string().ensure(),
-  use: y.string().oneOf(KINDS.map((k) => k.value)).required('Choose the kind of meeting.'),
+  use: y.string().oneOf(MEETING_KINDS.map((k) => k.value)).required('Choose the kind of meeting.'),
   language: y.string().ensure(),
   consent: y.boolean().oneOf([true], TOLD).required(TOLD),
 });
