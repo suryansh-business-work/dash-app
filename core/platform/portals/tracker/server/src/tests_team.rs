@@ -937,6 +937,76 @@ async fn the_platform_team_keeps_the_releases() {
 }
 
 #[tokio::test]
+async fn installers_the_build_left_on_the_server_are_releases_without_anybody_adding_them() {
+    use crate::releases::list_in;
+    let h = desk().await;
+    let dir =
+        std::env::temp_dir().join(format!("tracker-builds-{}", portal_engine::seal::token(8)));
+    for (version, system, arch, ext) in [
+        ("1.8.0", "win", "x64", "exe"),
+        ("1.9.0", "win", "x64", "exe"),
+        ("1.9.0", "mac", "arm64", "dmg"),
+    ] {
+        let folder = dir.join(version);
+        std::fs::create_dir_all(&folder).unwrap();
+        std::fs::write(
+            folder.join(format!(
+                "DashApp-Time-Tracker-{version}-{system}-{arch}.{ext}"
+            )),
+            "installer",
+        )
+        .unwrap();
+    }
+    let one = async |platform: Option<&str>, published: bool| {
+        list_in(&h.records, &dir, "https://t.test", published, platform)
+            .await
+            .unwrap()
+    };
+    let versions = |all: &[Value]| {
+        all.iter()
+            .map(|r| r["version"].as_str().unwrap().to_owned())
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(
+        versions(&one(None, true).await),
+        ["1.9.0", "1.8.0"],
+        "newest first, nobody added them"
+    );
+    assert_eq!(
+        versions(&one(Some("darwin"), true).await),
+        ["1.9.0"],
+        "only a version with a file for the system"
+    );
+    assert!(one(Some("linux"), true).await.is_empty());
+    let newest = &one(Some("win32"), true).await[0];
+    assert_eq!(
+        newest["files"][1]["url"],
+        "https://t.test/downloads/files/1.9.0/DashApp-Time-Tracker-1.9.0-win-x64.exe"
+    );
+    assert_eq!(newest["id"], "build-1.9.0");
+
+    // A release written by hand for a version takes its place, even a withdrawn one.
+    let file = json!({ "platform": "win32", "arch": "x64", "name": "app.exe", "url": "https://x.test/app.exe", "size": 5, "sha256": "" });
+    let (status, made) = call(
+        &h,
+        ROOT,
+        "POST",
+        "/api/releases",
+        Some(json!({ "version": "1.9.0", "minimumVersion": "1.8.5", "notes": "By hand", "published": false, "files": [file] })),
+    )
+    .await;
+    assert_eq!(status, 200, "{made}");
+    assert_eq!(
+        versions(&one(None, true).await),
+        ["1.8.0"],
+        "withdrawn by hand stays withdrawn"
+    );
+    assert_eq!(versions(&one(None, false).await), ["1.9.0", "1.8.0"]);
+    std::fs::remove_dir_all(dir).unwrap();
+    h.drop().await;
+}
+
+#[tokio::test]
 async fn projects_are_kept_by_owners_and_chosen_by_those_they_are_for() {
     let h = desk().await;
     let make = async |who: &str, module: &str, values: Value| {

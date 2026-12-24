@@ -69,6 +69,10 @@ if the person may work on it.
 | People, Devices, Settings, Emails sent, Lists | managers read, owners and admins change | Access, computers, rules |
 | App releases | platform team | Versions of the desktop and phone apps for every organization |
 
+The installers need nobody to add them: the build leaves them in `/builds` (`TRACKER_BUILDS_DIR`; on the server a read-only mount of
+`/srv/dashapp-builds/tracker`), one folder per version, and `server/src/builds.rs` reads them. A release written under *App releases* for the
+same version takes the folder's place. See [the app's README](../../../tracker-app/README.md), "From a build to the download page".
+
 Two pages stand outside the portal (`web/src/main.tsx`): `/connect` for the sign-in of the app, and `/downloads` with the
 app's files, without signing in.
 

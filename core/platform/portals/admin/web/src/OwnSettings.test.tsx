@@ -200,6 +200,24 @@ describe('The address book', () => {
     expect(await screen.findByText('The provider could not be reached. Try again in a moment.')).toBeInTheDocument();
   });
 
+  it('closes the form of an address without saving it', async () => {
+    const api = mockApi({ [`GET ${BOOK}`]: book([]) });
+    draw(<MyAddressBook email="owner@acme.com" />);
+    await userEvent.click(await screen.findByRole('button', { name: 'Add an address' }));
+    await userEvent.click(dialog().getByRole('button', { name: 'Cancel' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+    expect(api.to(`POST ${BOOK}`)).toHaveLength(0);
+  });
+
+  it('shows the pin of an address that has one when it is changed', async () => {
+    mockApi({ [`GET ${BOOK}`]: book([home]) });
+    draw(<MyAddressBook email="owner@acme.com" />);
+    await userEvent.click(await screen.findByRole('button', { name: 'Change Home' }));
+    expect(dialog().getByLabelText('Pin: latitude (optional)')).toHaveValue('26.85');
+    await userEvent.click(dialog().getByRole('button', { name: 'Cancel' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+  });
+
   it('changes the one offered first, and deletes after asking', async () => {
     const api = mockApi({
       [`GET ${BOOK}`]: book([home, work]),

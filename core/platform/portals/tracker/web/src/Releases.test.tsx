@@ -60,3 +60,14 @@ test('a version is changed or deleted', async () => {
   await confirm('Delete');
   expect(await screen.findByText(/^No version yet/)).toBeInTheDocument();
 });
+
+test('a version the build left on the server is shown, and saving it writes one of our own', async () => {
+  const built = release({ id: 'build-1.9.0', version: '1.9.0', auto: true, notes: 'Built from abc1234.' });
+  const { api } = show([built], { 'POST /api/releases': {} });
+  fireEvent.click((await screen.findAllByText('1.9.0')).at(0)!);
+  expect(screen.getByText(/^The build put these files on the server/)).toBeInTheDocument();
+  expect(screen.queryByText('Delete this version')).toBeNull();
+  click('Save');
+  await waitFor(() => expect(api.to('POST /api/releases')[0]?.body).toMatchObject({ version: '1.9.0', published: true }));
+  expect(api.to('PUT /api/releases/build-1.9.0')).toHaveLength(0);
+});

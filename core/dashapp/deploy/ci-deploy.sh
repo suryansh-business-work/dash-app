@@ -2,7 +2,8 @@
 # The only command the GitHub Actions deploy key may run on the VPS. In /root/.ssh/authorized_keys:
 #   restrict,command="/opt/dashapp/ci-deploy.sh" ssh-ed25519 AAAA... github-actions-dashapp-deploy
 # The workflow runs `ssh root@<host> deploy <commit sha> < bundle.tgz`, where the bundle holds this folder's
-# deployment files, or `renew-certificates` without any. Only the files listed below are installed: the secrets on the server (*.env, mongo/keyfile)
+# deployment files, `renew-certificates` without any, or `publish-installers <version>` with a tar of the Time Tracker's installers.
+# Only the files listed below are installed: the secrets on the server (*.env, mongo/keyfile)
 # are never replaced. Images are pinned to the commit; if the API is not healthy afterwards the previous tag
 # is restored and the command fails.
 set -euo pipefail
@@ -14,6 +15,47 @@ if [ "${verb:-}" = renew-certificates ] && [ -z "${sha:-}" ]; then
   # certbot.timer does this twice a day; the certificates workflow asks for it when a certificate is about to end.
   certbot renew --non-interactive
   nginx -t && systemctl reload nginx
+  exit 0
+fi
+if [ "${verb:-}" = publish-installers ]; then
+  # The Time Tracker's installers from the build: tracker.dashapp.cloud/downloads lists whatever is in $BUILDS, newest first.
+  # Only plain files with the names the build gives them are taken, nothing else is written, and the last five versions stay.
+  version=${sha:-}
+  if [[ ! "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || [ -n "${extra:-}" ]; then
+    echo "usage: publish-installers <version like 1.2.3> < installers.tar" >&2
+    exit 2
+  fi
+  BUILDS=/srv/dashapp-builds/tracker
+  exec 8>/var/lock/dashapp-builds.lock
+  flock -w 300 8 || { echo "another upload is still running" >&2; exit 1; }
+  install -d -m 0755 /srv/dashapp-builds
+  free_mb=$(df -Pm /srv/dashapp-builds | awk 'NR==2 {print $4}')
+  [ "${free_mb:-0}" -ge 2500 ] || { echo "only ${free_mb} MB free: an upload needs 2500 MB" >&2; exit 1; }
+  stage=$(mktemp -d /srv/dashapp-builds/stage.XXXXXX)
+  trap 'rm -rf "$stage"' EXIT
+  head -c 1500000000 | tar -xf - -C "$stage" --no-same-owner --no-same-permissions
+  [ -z "$(find "$stage" -mindepth 1 ! -type f)" ] || { echo "only plain files are accepted" >&2; exit 1; }
+  [ -z "$(find "$stage" -mindepth 2)" ] || { echo "files must not be in folders" >&2; exit 1; }
+  name_ok='^DashApp-Time-Tracker-'"${version//./\.}"'-(win|mac|linux)-(x64|arm64|amd64|x86_64|aarch64)\.(exe|dmg|AppImage|deb)(\.sha256)?$'
+  count=0
+  for f in "$stage"/*; do
+    [ -e "$f" ] || { echo "no files" >&2; exit 1; }
+    base=$(basename "$f")
+    if [ "$base" = notes.txt ]; then continue; fi
+    [[ "$base" =~ $name_ok ]] || { echo "not an installer of $version: $base" >&2; exit 1; }
+    case "$base" in *.sha256) ;; *) count=$((count + 1)) ;; esac
+  done
+  [ "$count" -gt 0 ] || { echo "no installer in the upload" >&2; exit 1; }
+  install -d -m 0755 "$BUILDS"
+  rm -rf "${BUILDS:?}/$version.new"
+  install -d -m 0755 "$BUILDS/$version.new"
+  for f in "$stage"/*; do install -m 0644 "$f" "$BUILDS/$version.new/$(basename "$f")"; done
+  rm -rf "${BUILDS:?}/$version"
+  mv "$BUILDS/$version.new" "$BUILDS/$version"
+  # The five newest versions stay.
+  ls -1 "$BUILDS" | grep -E '^[0-9]+\.[0-9]+\.[0-9]+$' | sort -V | head -n -5 | while read -r old; do rm -rf "${BUILDS:?}/$old"; done
+  echo "published $version:"
+  ls -l "$BUILDS/$version"
   exit 0
 fi
 if [ "${verb:-}" != deploy ] || [[ ! "${sha:-}" =~ ^[0-9a-f]{40}$ ]] || [ -n "${extra:-}" ]; then
@@ -75,6 +117,8 @@ healthy() {
   return 1
 }
 
+# The folder the downloads page reads the installers from (compose mounts it into portal-tracker, nginx serves the files).
+install -d -m 0755 /srv/dashapp-builds/tracker
 cd "$DIR"
 if bash deploy.sh && healthy; then
   docker image prune -af >/dev/null 2>&1 || true  # the previous release is no longer needed

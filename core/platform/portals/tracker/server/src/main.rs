@@ -6,6 +6,7 @@ mod arrangements;
 mod attend;
 mod billing;
 mod breaks;
+mod builds;
 mod claims;
 mod consent;
 mod device;

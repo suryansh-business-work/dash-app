@@ -126,7 +126,7 @@ async fn all_releases(State(s): State<AppState>, headers: HeaderMap) -> Answer {
         "all",
         PUBLIC_LIMIT,
     )?;
-    let mut list = releases::list(&s.records, true).await?;
+    let mut list = releases::list(&s.records, &s.cfg.public_origin, true).await?;
     for r in list.iter_mut().filter_map(Value::as_object_mut) {
         r.remove("by");
     }

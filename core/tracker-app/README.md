@@ -97,15 +97,22 @@ To sign on GitHub, add them as secrets to the `npm run package` step of `.github
 
 ## From a build to the download page
 
-1. Run the workflow with the new version and download its files.
-2. Install each one and try it. Sign-in, a short recording and a screenshot are enough.
-3. Put the files where everybody can fetch them over https.
-4. Add the release in the tracker portal for each system and processor: version, notes, address, size, and the sha256 from the workflow. The
-   portal's download page and the update check of installed apps both read that record.
-5. Set the minimum version only when older apps must stop recording. They still send what is waiting.
+Nobody copies files or adds a record. A push to `main` that changes this folder (or **Run workflow** on the workflow `tracker app`) builds the
+installers and puts them on the server:
 
-An installed app asks for updates at its start and every 6 hours. It downloads a file only when the record has a sha256, and opens it only when
-the sum fits; without one it sends the person to the download page.
+1. The workflow gives the build a version: the first two numbers of `package.json` and the number of the run (`1.0.57`), or the version typed
+   when it is run by hand. To move on to `1.1`, change `package.json`.
+2. Windows, macOS and Linux are built, each file with its sha256.
+3. The `publish` job sends them over the deploy key, which may only run `publish-installers <version>` (`core/dashapp/deploy/ci-deploy.sh`): plain
+   files with the names the build gives them, nothing else. They land in `/srv/dashapp-builds/tracker/<version>/`; the five newest versions stay.
+4. nginx serves the files (`tracker.dashapp.cloud/downloads/files/<version>/<name>`), and the portal finds them by itself: the public download page
+   and the update check of installed apps show the newest version with a file for each system and processor, with its size and sha256.
+5. The platform team can still write a version by hand under *App releases*: it takes the place of the folder with the same number. That is how
+   a minimum version is set (older apps must stop recording; they still send what is waiting), how notes are written, and how a version is taken back.
+
+Try the installers before you tell people: install one, sign in, record a little and take a screenshot. An installed app asks for updates at its
+start and every 6 hours. It downloads a file only when the release has a sha256 (the builds always have), and opens it only when the sum fits;
+without one it sends the person to the download page.
 
 ## Limits that are known
 

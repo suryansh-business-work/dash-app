@@ -380,6 +380,10 @@ services:
     <<: *portal
     image: suryanshbusiness/dashapp-portal-tracker:${IMAGE_TAG:-latest}
     env_file: platform/tracker.env
+    # The installers of the build, read for the downloads page and the update check; nginx serves the files themselves.
+    volumes:
+      - ./sso/public.pem:/run/sso/public.pem:ro
+      - /srv/dashapp-builds/tracker:/builds:ro
     ports:
       - "127.0.0.1:9126:8080"
 
