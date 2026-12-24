@@ -20,7 +20,7 @@ An audit trail of every change in every portal, the apps' telemetry and errors, 
 
 | Route | What it does |
 | --- | --- |
-| `GET monitoring?days=` or `?from=&to=` | Telemetry by level and day with the noisiest errors, delivery rates and cost per channel, payment success, blocked requests per rule, events per portal, how often each enabled alert rule matched and told somebody, the period before, and the targets. At most 366 days. Any member. |
+| `GET monitoring?days=` or `?from=&to=` | Telemetry by level and day with the noisiest errors, delivery rates and cost per channel, payment success, blocked requests per rule, events per portal, refunds, accepted policies and AI use counted from those events (`happened`), how often each enabled alert rule matched and told somebody, the period before, and the targets. At most 366 days. Any member. |
 | `POST logs/{module}/search` | `telemetry`, `message-logs`, `payment-logs`, `campaign-logs` or `campaign-recipient-logs` (filter the people of a campaign by its `campaign` key) by words (`q`), `filters` on any field, `sort`, `page` and `pageSize`. Answers `{ items, total, page, pageSize, at }`, and `totals` per status for payments. Any member. |
 | `POST logs/{module}/delete` | `{ ids }` (at most 1,000), or the words and filters of a search with its `at` as `before`: logs that came in later stay. Payments and campaign logs cannot be deleted. Owners and admins. |
 | `POST telemetry/import` | Load a logs file (the explorer's export, `{ dashapp_logs_export: 1, ... }`, or a plain list) into telemetry. Logs keep their `logId`, so the same file loads once; a file with one unreadable log is refused whole. Owners and admins. |

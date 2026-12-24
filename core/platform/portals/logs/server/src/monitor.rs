@@ -18,6 +18,15 @@ const NOT_ARRIVED: &[&str] = &["bounced", "failed"];
 pub const MAX_DAYS: i64 = 366;
 /// How many error groups and rules the page lists.
 const TOP: usize = 5;
+/// What the page counts from the events of other portals: what happened, and the event that tells it.
+const HAPPENED: [(&str, &str); 6] = [
+    ("Refunds started", "finance.refunds.created"),
+    ("Failed payments claimed", "finance.failed-payments.created"),
+    ("Policies accepted", "legal.acceptances.created"),
+    ("AI flow runs", "ai.flow-runs.created"),
+    ("AI limits close or used up", "ai.limit-alerts.created"),
+    ("People asking for more AI", "ai.limit-requests.created"),
+];
 
 /// Does a routing key match a topic pattern? `*` is exactly one word, `#` zero or more (RabbitMQ topic rules).
 pub fn topic_matches(pattern: &str, key: &str) -> bool {
@@ -167,6 +176,14 @@ pub struct Named {
     pub count: u64,
 }
 
+/// How often something happened, and in the days before.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct Happened {
+    pub name: String,
+    pub count: u64,
+    pub before: u64,
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct BlockedFigures {
@@ -218,6 +235,7 @@ pub struct Monitoring {
     pub payments: Payments,
     pub blocked: BlockedFigures,
     pub events: Events,
+    pub happened: Vec<Happened>,
     pub alerts: Vec<AlertMatch>,
     pub before: Before,
     pub targets: Targets,
@@ -392,6 +410,22 @@ fn before(input: &Input, from: &str, until: &str) -> Before {
     }
 }
 
+/// Each of [`HAPPENED`] from `from` to `today`, against the days from `earlier` until `from`.
+fn happened(events: &[Event], earlier: &str, from: &str, today: &str) -> Vec<Happened> {
+    let count = |kind: &str, within: &dyn Fn(&str) -> bool| {
+        let of = events.iter().filter(|e| e.kind == kind && within(&e.day));
+        of.map(|e| e.count).sum()
+    };
+    HAPPENED
+        .iter()
+        .map(|(name, kind)| Happened {
+            name: (*name).to_owned(),
+            count: count(kind, &|day| day >= from && day <= today),
+            before: count(kind, &|day| day >= earlier && day < from),
+        })
+        .collect()
+}
+
 /// How often what a rule watches happened in these days.
 fn matched(rule: &Rule, logs: &[&Log], msgs: &[&Message], events: &[&Event]) -> u64 {
     let fits = |want: &str, is: &str| want.is_empty() || want == is;
@@ -468,6 +502,7 @@ pub fn summarize(input: &Input, today: &str, days: i64) -> Monitoring {
     };
     Monitoring {
         before: before(input, &add_days(&from, -days), &from),
+        happened: happened(&input.events, &add_days(&from, -days), &from, today),
         targets: input.targets.clone(),
         telemetry: telemetry(&input.logs, &from, today, days),
         messages: messages(&msgs),
@@ -693,6 +728,29 @@ mod tests {
         assert_eq!(s.alerts.len(), 2, "disabled rules are left out");
         assert_eq!((s.alerts[0].id.as_str(), s.alerts[0].matched), ("1", 2));
         assert_eq!((s.alerts[1].matched, s.alerts[1].raised), (1, 4));
+    }
+
+    #[test]
+    fn counts_what_other_portals_told_against_the_days_before() {
+        let e = |day: &str, kind: &str, count: u64| Event {
+            day: day.into(),
+            kind: kind.into(),
+            source: "legal".into(),
+            count,
+        };
+        let input = Input {
+            events: vec![
+                e("2026-12-12", "legal.acceptances.created", 14),
+                e("2026-12-11", "legal.acceptances.updated", 5),
+                e("2026-12-10", "legal.acceptances.created", 3),
+                e("2026-12-08", "legal.acceptances.created", 9),
+            ],
+            ..Input::default()
+        };
+        let s = summarize(&input, "2026-12-12", 2);
+        assert_eq!(s.happened.len(), HAPPENED.len());
+        let accepted = s.happened.iter().find(|h| h.name == "Policies accepted");
+        assert_eq!(accepted.map(|h| (h.count, h.before)), Some((14, 3)));
     }
 
     #[test]
