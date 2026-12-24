@@ -11,10 +11,13 @@ mod answer_tests;
 mod approvals;
 mod ask;
 mod audience;
+mod canned;
 mod customers;
 mod dashboard;
 #[cfg(test)]
 mod dashboard_tests;
+#[cfg(test)]
+mod desk_tests;
 mod feed;
 #[cfg(test)]
 mod feed_tests;
@@ -225,6 +228,7 @@ impl Extension for Support {
             sums::init(records).await?;
             orders::init(records).await?;
             video::init(records).await?;
+            canned::init(records).await?;
             feed::init(records).await?;
             subtitles::init(records).await?;
             progress::init(records).await?;
@@ -351,6 +355,7 @@ impl Extension for Support {
             .merge(ask::router())
             .merge(approvals::router())
             .merge(playbook::router())
+            .merge(canned::router())
             .merge(rating::router())
             .merge(customers::router())
             .merge(dashboard::router())

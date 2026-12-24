@@ -1,6 +1,7 @@
 import type { CustomSections } from '@dashapp/platform-ui';
 import { AlertRules } from './AlertRules.tsx';
 import { Callbacks } from './Callbacks.tsx';
+import { CannedReplies } from './CannedReplies.tsx';
 import { Customers } from './Customers.tsx';
 import { Dashboard } from './Dashboard.tsx';
 import { FaqSubmissions } from './FaqSubmissions.tsx';
@@ -25,6 +26,7 @@ export const PAGES: CustomSections = {
   problems: Problems,
   customers: Customers,
   playbook: Playbook,
+  'canned-replies': CannedReplies,
   'faq-submissions': FaqSubmissions,
   learn: Learn,
   learnings: Learnings,

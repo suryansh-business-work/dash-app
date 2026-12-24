@@ -21,7 +21,8 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   askApproval, changeTickets, linkPayment, num, openTicket, rateTicket, ratingLink, reopenTicket, replyToTicket, setTicketStatus, str, takeBackApproval, ticketPath, triageTicket, type TicketChange, type TicketDetail,
 } from './api.ts';
-import { Attach, ByDay, CHANNELS, Chip, Empty, filesOf, FormRich, labelOf, Loading, Message, PRIORITIES, Problem, SelectField, SLA_TEXT, TICKET_STATUSES, useParam, wasRead } from './common.tsx';
+import { CannedPicker } from './CannedReplies.tsx';
+import { Attach, ByDay, CHANNELS, Chip, Empty, filesOf, FormRich, labelOf, Loading, Message, PRIORITIES, Problem, SelectField, SLA_TEXT, TICKET_STATUSES, useParam, wasRead, withWords } from './common.tsx';
 import { CustomerCard, CustomerPicker } from './Customers.tsx';
 import { chime, useLiveReload } from './live.ts';
 import { QueueTable, sayDone, type Cells } from './QueueTable.tsx';
@@ -218,6 +219,9 @@ export function TicketPage({ id, onBack }: Readonly<{ id: string; onBack: () => 
     }
   };
 
+  /** Puts words after what stands in the reply box, for the agent to change and send. */
+  const add = (words: string) => form.setValue('body', withWords(form.getValues('body'), words), { shouldDirty: true });
+
   const who = (r: PortalRecord) => str(r.values.author) || 'Someone';
   const kindOf = (r: PortalRecord) => {
     const role = str(r.values.role);
@@ -261,7 +265,10 @@ export function TicketPage({ id, onBack }: Readonly<{ id: string; onBack: () => 
               hint={mode === 'note' ? 'Only your team sees notes.' : str(v.email) ? `Emailed to ${str(v.email)}.` : 'The customer has no email on file.'}
             />
             <Attach module="ticket-replies" />
-            <Box><FormSubmit busyLabel={mode === 'agent' ? 'Send reply' : 'Add note'} disabled={busy}>{mode === 'agent' ? 'Send reply' : 'Add note'}</FormSubmit></Box>
+            <Stack direction="row" spacing={1} sx={{ flexWrap: 'wrap', alignItems: 'center' }}>
+              <FormSubmit busyLabel={mode === 'agent' ? 'Send reply' : 'Add note'} disabled={busy}>{mode === 'agent' ? 'Send reply' : 'Add note'}</FormSubmit>
+              <CannedPicker disabled={busy} onPick={add} />
+            </Stack>
           </Form>
         </Card>
         <Stack spacing={2}>

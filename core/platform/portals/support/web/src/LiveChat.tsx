@@ -23,6 +23,7 @@ import Tabs from '@mui/material/Tabs';
 import TextField from '@mui/material/TextField';
 import { useEffect, useRef, useState } from 'react';
 import { chatAction, chatPath, listPath, nameVisitor, num, reopenChat, sayTyping, sendChatMessage, str, type ChatDetail } from './api.ts';
+import { CannedPicker } from './CannedReplies.tsx';
 import { Attach, ByDay, Chip, Empty, filesOf, Loading, Message, Problem, useParam, wasRead } from './common.tsx';
 import { chime, useLiveReload } from './live.ts';
 import { replySchema, visitorSchema } from './schemas.ts';
@@ -203,7 +204,10 @@ export function ChatPane({ id, onChanged }: Readonly<{ id: string; onChanged: ()
         <Form form={form} spacing={1}>
           <FormText name="body" label="Message" size="small" multiline minRows={2} onChange={tellTyping} hint={str(v.agent) ? undefined : 'Answering picks the chat up for you.'} />
           <Attach module="chat-messages" />
-          <Box><FormSubmit busyLabel="Send" disabled={busy}>Send</FormSubmit></Box>
+          <Stack direction="row" spacing={1} sx={{ alignItems: 'center' }}>
+            <FormSubmit busyLabel="Send" disabled={busy}>Send</FormSubmit>
+            <CannedPicker disabled={busy} onPick={(words) => form.setValue('body', [form.getValues('body').trim(), words].filter(Boolean).join('\n\n'), { shouldDirty: true })} />
+          </Stack>
         </Form>
       </Stack>
       {naming && (

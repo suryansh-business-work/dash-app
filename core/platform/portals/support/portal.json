@@ -577,6 +577,7 @@
     { "id": "ticket-replies", "label": "Ticket replies", "kind": "module", "module": "ticket-replies", "group": "Queues" },
     { "id": "chat-messages", "label": "Chat messages", "kind": "module", "module": "chat-messages", "group": "Queues" },
     { "id": "playbook", "label": "Playbook", "kind": "custom", "module": "playbook", "group": "Knowledge" },
+    { "id": "canned-replies", "label": "Canned replies", "kind": "custom", "group": "Knowledge" },
     { "id": "articles", "label": "Articles", "kind": "module", "module": "articles", "group": "Knowledge" },
     { "id": "faqs", "label": "FAQs", "kind": "module", "module": "faqs", "group": "Knowledge" },
     { "id": "faq-submissions", "label": "FAQ submissions", "kind": "custom", "module": "faq-submissions", "group": "Knowledge", "waiting": "faq-questions" },

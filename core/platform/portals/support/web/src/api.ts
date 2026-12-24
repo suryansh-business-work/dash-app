@@ -125,6 +125,17 @@ export const ratingLink = (org: string, ticket: string) =>
 /** Emails a transcript (`path` is the ticket's or the chat's); the address it went to. */
 export const emailTranscript = (path: string, to: string) => request<{ to: string }>(`${path}/transcript/email`, { method: 'POST', body: { to } });
 
+// ---- canned replies ----
+
+/** An answer the team wrote once; `category` is a ticket category, or '' for any. */
+export type Canned = { id: string; title: string; category: string; body: string; active: boolean; updatedAt: string };
+const cannedAt = (org: string, reply: string) => `${supportApi(org)}/canned-replies/${id(reply)}`;
+/** The replies by name; `offered` leaves out the ones that are switched off. */
+export const cannedPath = (org: string, asked: Record<string, string> = {}) => withQuery(`${supportApi(org)}/canned-replies`, new URLSearchParams(asked).toString());
+export const saveCanned = (org: string, reply: string | null, body: { title: string; category: string; body: string; active: boolean }) =>
+  request<Canned>(reply ? cannedAt(org, reply) : cannedPath(org), { method: reply ? 'PUT' : 'POST', body });
+export const deleteCanned = (org: string, reply: string) => request<null>(cannedAt(org, reply), { method: 'DELETE' });
+
 // ---- customers ----
 
 export type HistoryItem = { module: 'tickets' | 'callbacks' | 'chats' | 'problems' | 'faq-submissions'; id: string; no: string | null; title: string; status: string; at: string };

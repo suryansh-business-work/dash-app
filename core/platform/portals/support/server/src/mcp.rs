@@ -12,7 +12,9 @@ use crate::subtitles::{self, Cue, TrackInput};
 use crate::table::{self, Change, Filter, Selection};
 use crate::transcripts::{self, About};
 use crate::visitor_chat::{self, VisitorInput};
-use crate::{alerts, approvals, ask, customers, dashboard, inbox, payments, playbook, rating};
+use crate::{
+    alerts, approvals, ask, canned, customers, dashboard, inbox, payments, playbook, rating,
+};
 use portal_engine::error::{ApiError, ApiResult};
 use portal_engine::mcp::{McpTool, ToolCall, schemars};
 use portal_engine::records::RecordView;
@@ -310,6 +312,30 @@ args!(PlaybookArgs {
     /// What the customer asks, in their words.
     question: String,
 });
+args!(CannedArgs {
+    /// Words of its name or text; leave out for all.
+    #[serde(default)]
+    q: String,
+});
+args!(SaveCannedArgs {
+    /// The id of the reply to change; leave out for a new one.
+    #[serde(default)]
+    reply: Option<String>,
+    /// What the team finds it by.
+    title: String,
+    /// One of the ticket categories of this organization; leave out for any.
+    #[serde(default)]
+    category: String,
+    /// The words, in plain text.
+    body: String,
+    /// false to keep it but not offer it.
+    #[serde(default)]
+    active: Option<bool>,
+});
+args!(CannedReplyArgs {
+    /// The canned reply's id.
+    reply: String,
+});
 args!(NothingArgs {});
 args!(LearningArgs {
     /// The learning's id.
@@ -361,6 +387,7 @@ pub fn tools() -> Vec<McpTool> {
     all.extend(other_tools());
     all.extend(urgent_tools());
     all.extend(upkeep_tools());
+    all.extend(canned_tools());
     all.extend(crate::learn_mcp::tools());
     all
 }
@@ -624,6 +651,49 @@ fn urgent_tools() -> Vec<McpTool> {
                 whole(&call, ticket).await
             },
         ),
+    ]
+}
+
+fn canned_tools() -> Vec<McpTool> {
+    vec![
+        McpTool::read(
+            "support_canned_replies",
+            "The team's ready answers for tickets and chats, by name, with whether each is offered in the reply box.",
+            |call: ToolCall, a: CannedArgs| async move {
+                let items = canned::list(&call.state.records, &call.org, &a.q, false).await?;
+                Ok(json!({ "items": items }))
+            },
+        ),
+        McpTool::write(
+            "support_save_canned_reply",
+            "Add a ready answer for tickets and chats, or change one. It is only offered to agents; nothing is sent.",
+            |call: ToolCall, a: SaveCannedArgs| async move {
+                let input = canned::Canned {
+                    title: a.title,
+                    category: a.category,
+                    body: a.body,
+                    active: a.active.unwrap_or(true),
+                };
+                let by = &call.actor.email;
+                canned::save(
+                    &call.state.records,
+                    &call.org,
+                    a.reply.as_deref(),
+                    &input,
+                    by,
+                )
+                .await
+            },
+        ),
+        McpTool::write(
+            "support_delete_canned_reply",
+            "Delete a ready answer. To only stop offering it, save it with active false.",
+            |call: ToolCall, a: CannedReplyArgs| async move {
+                canned::delete(&call.state.records, &call.org, &a.reply).await?;
+                Ok(json!({ "deleted": a.reply }))
+            },
+        )
+        .confirmed(),
     ]
 }
 

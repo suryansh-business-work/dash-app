@@ -1,6 +1,6 @@
 /** Pieces every Support page shares: loading and error states, the `?id=` detail parameter, labels and chips. */
 import {
-  dates, type Field, fileUrl, type FileValue, formatDate, FormRecordInput, FormText, RichTextEditor, RichTextView, StatusChip, type Tone, useFormField, usePortal,
+  dates, type Field, fileUrl, type FileValue, formatDate, FormRecordInput, FormText, plainTextOf, RichTextEditor, RichTextView, StatusChip, type Tone, useFormField, usePortal,
 } from '@dashapp/platform-ui';
 import Box from '@mui/material/Box';
 import Link from '@mui/material/Link';
@@ -102,6 +102,11 @@ export function FormRich({ name, label, hint, disabled }: Readonly<{ name: strin
   const { value, onChange, error } = useFormField<string>(name);
   return <RichTextEditor label={label} value={value} onChange={onChange} maxLength={10000} disabled={disabled} error={Boolean(error)} helperText={error ?? hint} />;
 }
+
+const MARKS: Record<string, string> = { '&': '&amp;', '<': '&lt;', '>': '&gt;' };
+/** What stands in the rich editor with plain `words` after it, as paragraphs of their own. */
+export const withWords = (html: string, words: string): string =>
+  (plainTextOf(html).trim() ? html : '') + words.split(/\n{2,}/).map((part) => `<p>${part.replace(/[&<>]/g, (c) => MARKS[c]!).replaceAll('\n', '<br>')}</p>`).join('');
 
 /** The files a record's field holds. */
 export const filesOf = (v: unknown): FileValue[] =>

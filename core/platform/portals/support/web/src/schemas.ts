@@ -150,6 +150,12 @@ export const playbookSchema = y.object({
   tags: y.array(y.string().defined()).default([]),
   active: flag,
 });
+export const cannedSchema = y.object({
+  title: text(120).required('Give the reply a name'),
+  category: text(),
+  body: text(5000).required('Write the reply'),
+  active: flag,
+});
 export const askPlaybookSchema = y.object({ question: text(500).required('Enter a question') });
 
 export const ruleSchema = y.object({

@@ -3,6 +3,7 @@ import { screen } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
 import { AlertRules } from './AlertRules.tsx';
 import { Callbacks } from './Callbacks.tsx';
+import { CannedReplies } from './CannedReplies.tsx';
 import { custom, PAGES } from './custom.tsx';
 import { Customers } from './Customers.tsx';
 import { Dashboard } from './Dashboard.tsx';
@@ -31,6 +32,7 @@ describe('custom sections', () => {
       problems: Problems,
       customers: Customers,
       playbook: Playbook,
+      'canned-replies': CannedReplies,
       'faq-submissions': FaqSubmissions,
       learn: Learn,
       learnings: Learnings,
