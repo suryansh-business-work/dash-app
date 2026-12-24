@@ -7,6 +7,7 @@ use crate::mail_in::{InboundInput, receive_mail};
 use crate::mail_rules;
 use crate::playlists;
 use crate::probe;
+use crate::promises;
 use crate::rich::Words;
 use crate::rules::{
     self, Activity, LearningFacts, LearningInput, Settings, SettingsInput, TicketInput,
@@ -322,14 +323,10 @@ pub async fn start_ticket(
     let s = settings(records, org).await?;
     let opened = parse_ms(&ticket.created_at).unwrap_or_else(now_ms);
     let priority = text(&ticket.values, "priority").unwrap_or_else(|| "medium".into());
-    let due = rules::first_reply_due(opened, s.sla.hours(&priority));
     let no = rules::ticket_no("ST", &ticket.id);
-    let mut set = obj(json!({
-        "ticketNo": no,
-        "firstResponseDue": iso(due),
-        "dueBy": rules::day_at(due, s.utc_offset_minutes),
-        "lastMessageAt": iso(opened),
-    }));
+    let mut set = promises::dues(&s, &priority, opened, false);
+    set.insert("ticketNo".into(), json!(no));
+    set.insert("lastMessageAt".into(), json!(iso(opened)));
     if text(&ticket.values, "status").is_none() {
         set.insert("status".into(), json!("open"));
     }
@@ -523,6 +520,11 @@ pub async fn ticket_answer(records: &Records, org: &str, ticket: RecordView) -> 
             "dueAt": text(v, "firstResponseDue"),
             "firstResponseAt": text(v, "firstResponseAt"),
             "hours": s.sla.hours(&text(v, "priority").unwrap_or_default()),
+        },
+        "resolve": {
+            "state": promises::resolution(&ticket, now),
+            "dueAt": text(v, "resolveDue"),
+            "hours": s.promises.hours(&text(v, "priority").unwrap_or_default()),
         },
         "reopen": {
             "days": s.reopen_days,
@@ -1027,6 +1029,22 @@ pub async fn tell_assignee(
     Ok(())
 }
 
+/// The times a new priority sets: to resolve while the ticket is not done, and to answer while nobody has yet.
+pub async fn new_dues(
+    records: &Records,
+    org: &str,
+    ticket: &RecordView,
+    priority: &str,
+) -> ApiResult<Values> {
+    if rules::is_done(&text(&ticket.values, "status").unwrap_or_default()) {
+        return Ok(Map::new());
+    }
+    let s = settings(records, org).await?;
+    let opened = parse_ms(&ticket.created_at).unwrap_or_else(now_ms);
+    let replied = text(&ticket.values, "firstResponseAt").is_some();
+    Ok(promises::dues(&s, priority, opened, replied))
+}
+
 /// Changes a ticket's priority, category or assignee. A new assignee is told, and the conversation says who it is.
 pub async fn triage(
     records: &Records,
@@ -1042,17 +1060,7 @@ pub async fn triage(
             return Err(field_error("priority", "Choose one of the options."));
         }
         set.insert("priority".into(), json!(p));
-        // A new priority sets a new response time while nobody has answered yet.
-        if text(&ticket.values, "firstResponseAt").is_none() {
-            let s = settings(records, org).await?;
-            let opened = parse_ms(&ticket.created_at).unwrap_or_else(now_ms);
-            let due = rules::first_reply_due(opened, s.sla.hours(p));
-            set.insert("firstResponseDue".into(), json!(iso(due)));
-            set.insert(
-                "dueBy".into(),
-                json!(rules::day_at(due, s.utc_offset_minutes)),
-            );
-        }
+        set.extend(new_dues(records, org, &ticket, p).await?);
     }
     if let Some(c) = &input.category {
         set.insert("category".into(), json!(c));

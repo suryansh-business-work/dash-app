@@ -48,6 +48,8 @@ export const actOnRows = (org: string, module: string, selection: TableSelection
 export type Category = { key: string; label: string; active: boolean; sortOrder: number };
 export type SupportSettings = {
   sla: { urgent: number; high: number; medium: number; low: number };
+  /** Hours to resolve by priority, and the priorities without any promise. */
+  promises: { urgent: number; high: number; medium: number; low: number; off: string[] };
   reopenDays: number;
   utcOffsetMinutes: number;
   customerWhatsapp: boolean;
@@ -85,6 +87,7 @@ export type TicketDetail = {
   ticketNo: string;
   replies: PortalRecord[];
   sla: { state: SlaState; dueAt: string | null; firstResponseAt: string | null; hours: number };
+  resolve: { state: SlaState; dueAt: string | null; hours: number | null };
   reopen: { days: number; deadline: string | null; expired: boolean };
 };
 export type NewTicket = {

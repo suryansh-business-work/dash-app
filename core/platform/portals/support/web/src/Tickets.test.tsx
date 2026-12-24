@@ -75,7 +75,7 @@ describe('Ticket page', () => {
     detail();
     expect(await screen.findByText('I was charged twice.')).toBeInTheDocument();
     expect(screen.getByText(/internal note/)).toBeInTheDocument();
-    expect(screen.getAllByText('On track')).toHaveLength(2);
+    expect(screen.getAllByText('On track')).toHaveLength(3);
     await userEvent.click(screen.getByRole('button', { name: 'Transcript' }));
     expect(screen.getByRole('menuitem', { name: 'Word file' })).toHaveAttribute('href', `${API}/tickets/t1/transcript?format=docx`);
     fireEvent.keyDown(screen.getByRole('menu'), { key: 'Escape' });
@@ -209,9 +209,9 @@ describe('Tickets queue, more', () => {
     list();
     const first = await screen.findByLabelText('Open By email only');
     expect(within(first).getByText('kiran@example.com')).toBeInTheDocument();
-    expect(within(first).getAllByText('—')).toHaveLength(3); // number, channel, last message
+    expect(within(first).getAllByText('—')).toHaveLength(4); // number, channel, last message
     const second = screen.getByLabelText('Open Nobody');
-    expect(within(second).getAllByText('—')).toHaveLength(4);
+    expect(within(second).getAllByText('—')).toHaveLength(5);
     expect(within(second).getByText('sam@acme.com')).toBeInTheDocument();
     expect(within(second).getByText('P9')).toBeInTheDocument();
     fireEvent.change(screen.getByLabelText('Subject, customer or email'), { target: { value: 'kiran' } });
@@ -235,7 +235,7 @@ describe('Ticket page, more', () => {
   it('shows a ticket with no messages, no contact details and a reply already made', async () => {
     mockApi({
       [`GET ${API}/tickets/t1`]: ticketAnswer(
-        { replies: [], sla: { state: 'met', dueAt: null, firstResponseAt: '2026-12-10T11:00:00Z', hours: 4 } },
+        { replies: [], sla: { state: 'met', dueAt: null, firstResponseAt: '2026-12-10T11:00:00Z', hours: 4 }, resolve: { state: 'none', dueAt: null, hours: null } },
         { customer: '', email: '', rating: 3, feedback: 'Slow but fine', status: 'resolved', channel: 'fax' },
       ),
     });

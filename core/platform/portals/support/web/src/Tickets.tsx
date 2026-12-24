@@ -5,7 +5,7 @@
  * history, and the transcript. Both keep themselves up to date, and a ticket given to you says so with a sound.
  */
 import {
-  type BulkAction, Card, type ColumnFilter, errorMessage, type FileValue, Form, formatDateTime, FormDialog, FormNumber, FormSelect, FormStaff, FormSubmit, FormText, KeyValues,
+  type BulkAction, Card, type ColumnFilter, type DataColumn, errorMessage, type FileValue, Form, formatDateTime, FormDialog, FormNumber, FormSelect, FormStaff, FormSubmit, FormText, KeyValues,
   notify, notifySuccess, type PortalRecord, SectionHeader, StaffPicker, type TableSelection, useApi, useChoices, useOrgStream, usePortal, useSchemaForm,
 } from '@dashapp/platform-ui';
 import Alert from '@mui/material/Alert';
@@ -22,7 +22,7 @@ import {
   askApproval, changeTickets, draftReply, linkPayment, num, openTicket, rateTicket, ratingLink, reopenTicket, replyToTicket, setTicketStatus, str, takeBackApproval, ticketPath, triageTicket, type Draft, type TicketChange, type TicketDetail,
 } from './api.ts';
 import { CannedPicker } from './CannedReplies.tsx';
-import { Attach, ByDay, CHANNELS, Chip, Empty, filesOf, FormRich, labelOf, Loading, Message, PRIORITIES, Problem, SelectField, SLA_TEXT, TICKET_STATUSES, useParam, wasRead, withWords } from './common.tsx';
+import { Attach, ByDay, CHANNELS, Chip, Empty, filesOf, FormRich, labelOf, Loading, Message, PRIORITIES, Problem, RESOLUTIONS, SelectField, SLA_TEXT, TICKET_STATUSES, useParam, wasRead, withWords } from './common.tsx';
 import { CustomerCard, CustomerPicker } from './Customers.tsx';
 import { chime, useLiveReload } from './live.ts';
 import { QueueTable, sayDone, type Cells } from './QueueTable.tsx';
@@ -49,6 +49,11 @@ const CELLS: Cells = {
   status: (t) => <Chip value={t.values.status} />,
   assignee: (t) => str(t.values.assignee) || 'Unassigned',
 };
+
+/** Where a ticket stands against its time to resolve: the server works it out, so it cannot be sorted by. */
+const MORE: DataColumn<PortalRecord>[] = [{
+  field: 'resolution', header: 'Time to resolve', type: 'enum', sortable: false, options: RESOLUTIONS, value: (t) => t.values.resolution, render: (t) => <Chip value={t.values.resolution} />,
+}];
 
 const tickets = (n: number) => `${n} ${n === 1 ? 'ticket' : 'tickets'}`;
 
@@ -83,6 +88,7 @@ function TicketQueue({ title, onOpen }: Readonly<{ title: string; onOpen: (id: s
         ariaLabel="Tickets"
         shown={SHOWN}
         cells={CELLS}
+        more={MORE}
         createdLabel="Opened"
         statuses={TICKET_STATUSES}
         filters={filters}
@@ -309,6 +315,8 @@ export function TicketPage({ id, onBack }: Readonly<{ id: string; onBack: () => 
                 ['First reply due', data.sla.dueAt ? formatDateTime(data.sla.dueAt) : '—'],
                 ['First replied', data.sla.firstResponseAt ? formatDateTime(data.sla.firstResponseAt) : 'Not yet'],
                 ['Response time', <Chip key="sla" value={data.sla.state} />],
+                ['Resolve by', data.resolve.dueAt ? formatDateTime(data.resolve.dueAt) : '—'],
+                ['Time to resolve', <Chip key="resolve" value={data.resolve.state} />],
                 ['Reopened', String(num(v.reopenCount) ?? 0)],
                 ['Rating', num(v.rating) === null ? '—' : `${num(v.rating)}/5${str(v.feedback) ? ` · ${str(v.feedback)}` : ''}`],
                 ...(data.reopen.deadline ? [['Can reopen until', formatDateTime(data.reopen.deadline)] as [string, string]] : []),

@@ -1,5 +1,5 @@
 /**
- * Support settings: first-reply times by priority, the reopen window and the time zone it is counted in, what
+ * Support settings: first-reply and resolve times by priority, the reopen window and the time zone it is counted in, what
  * customers get (WhatsApp updates, the public help page, the AI check of callback reasons), the Report a Problem form (categories, prompt, minimum length, screenshots) and the rules for learnings. Everyone
  * sees them; owners and admins change them.
  */
@@ -19,7 +19,7 @@ import TextField from '@mui/material/TextField';
 import Typography from '@mui/material/Typography';
 import { useState } from 'react';
 import { saveSettings, settingsPath, type SupportSettings } from './api.ts';
-import { Loading, Problem } from './common.tsx';
+import { Loading, PRIORITIES, Problem } from './common.tsx';
 import { settingsSchema, VIDEO_FORMATS } from './schemas.ts';
 
 type Row = { key?: string; label: string; active: boolean };
@@ -56,6 +56,11 @@ export function valuesOf({ learning: l, problem: p, ...s }: SupportSettings) {
     slaHighHours: String(s.sla.high),
     slaMediumHours: String(s.sla.medium),
     slaLowHours: String(s.sla.low),
+    resolveUrgentHours: String(s.promises.urgent),
+    resolveHighHours: String(s.promises.high),
+    resolveMediumHours: String(s.promises.medium),
+    resolveLowHours: String(s.promises.low),
+    slaOff: s.promises.off,
     reopenDays: String(s.reopenDays),
     utcOffsetMinutes: String(s.utcOffsetMinutes),
     customerWhatsapp: s.customerWhatsapp,
@@ -153,6 +158,17 @@ function SettingsForm({ title, settings }: Readonly<{ title: string; settings: S
           {num('slaMediumHours', 'Medium')}
           {num('slaLowHours', 'Low')}
         </Box>
+      </Card>
+      <Card title="Time to resolve by priority (hours)">
+        <Stack spacing={1.5}>
+          <Box sx={{ display: 'grid', gap: 1.5, gridTemplateColumns: { xs: '1fr 1fr', md: 'repeat(4, 1fr)' } }}>
+            {num('resolveUrgentHours', 'Resolve urgent')}
+            {num('resolveHighHours', 'Resolve high')}
+            {num('resolveMediumHours', 'Resolve medium')}
+            {num('resolveLowHours', 'Resolve low')}
+          </Box>
+          <FormCheckboxes name="slaOff" label="No promise for" hint="These tickets have no time to reply and no time to resolve." options={PRIORITIES.map((p) => ({ value: p.value, label: `${p.label} tickets` }))} disabled={readOnly} />
+        </Stack>
       </Card>
       <Card title="Reopening">
         <Box sx={{ display: 'grid', gap: 1.5, gridTemplateColumns: { xs: '1fr', md: '1fr 1fr' } }}>

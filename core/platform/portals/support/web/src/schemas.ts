@@ -312,7 +312,10 @@ export const windowSchema = y.object({
 });
 
 const SLA = 'Use more than 0 and at most 720 hours';
-const slaHours = () => y.number().typeError(SLA).required(SLA).moreThan(0, SLA).max(720, SLA);
+function slaHours(most = 720) {
+  const wrong = SLA.replace('720', String(most));
+  return y.number().typeError(wrong).required(wrong).moreThan(0, wrong).max(most, wrong);
+}
 const whole = (min: number, max: number) => rules.whole(min, max, `Use a whole number from ${min} to ${max}`);
 
 export const settingsSchema = y.object({
@@ -320,6 +323,11 @@ export const settingsSchema = y.object({
   slaHighHours: slaHours(),
   slaMediumHours: slaHours(),
   slaLowHours: slaHours(),
+  resolveUrgentHours: slaHours(2160),
+  resolveHighHours: slaHours(2160),
+  resolveMediumHours: slaHours(2160),
+  resolveLowHours: slaHours(2160),
+  slaOff: y.array(y.string().defined()).default([]),
   reopenDays: whole(0, 30),
   utcOffsetMinutes: whole(-720, 840),
   customerWhatsapp: flag,

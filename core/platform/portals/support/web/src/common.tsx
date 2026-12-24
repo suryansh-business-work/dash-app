@@ -70,6 +70,12 @@ export const SLA_TEXT: Record<string, string> = {
   met: 'First reply on time', late: 'First reply was late', overdue: 'First reply overdue', 'due-soon': 'First reply due soon', 'on-track': 'On track', none: 'No response time',
 };
 
+/** Where a ticket stands against its time to resolve. */
+export const RESOLUTIONS: Option[] = [
+  { value: 'overdue', label: 'Overdue' }, { value: 'due-soon', label: 'Due soon' }, { value: 'on-track', label: 'On track' },
+  { value: 'met', label: 'Finished on time' }, { value: 'late', label: 'Finished late' }, { value: 'none', label: 'No promise' },
+];
+
 /** A select over `options`, with an "All" choice when `all` is given (for list filters). */
 export function SelectField({ label, value, onChange, options, all, error, disabled }: Readonly<{
   label: string;

@@ -45,6 +45,20 @@ describe('Support settings', () => {
     ]);
   });
 
+  it('keeps the time to resolve, and which priorities have no promise', async () => {
+    const api = mockApi({ [`GET ${API}/settings`]: { ...settings, canEdit: true }, [`PUT ${API}/settings`]: { ...settings, canEdit: true } });
+    renderPage(<Settings title="Settings" />, { session: owner });
+    const high = await screen.findByLabelText('Resolve high');
+    fireEvent.change(high, { target: { value: '2161' } });
+    await userEvent.click(screen.getByRole('button', { name: 'Save settings' }));
+    expect(await screen.findByText('Use more than 0 and at most 2160 hours')).toBeInTheDocument();
+    fireEvent.change(high, { target: { value: '12' } });
+    await userEvent.click(screen.getByLabelText('Low tickets'));
+    await userEvent.click(screen.getByRole('button', { name: 'Save settings' }));
+    expect(await screen.findByText('Settings saved.')).toBeInTheDocument();
+    expect(api.to(`PUT ${API}/settings`)[0]?.body).toMatchObject({ resolveUrgentHours: 8, resolveHighHours: 12, slaOff: ['low'] });
+  });
+
   it('shows the server refusing a change', async () => {
     mockApi({
       [`GET ${API}/settings`]: { ...settings, canEdit: true },

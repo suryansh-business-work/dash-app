@@ -48,6 +48,7 @@ mod playbook;
 mod playlists;
 mod probe;
 mod progress;
+mod promises;
 mod rating;
 mod rich;
 mod routes;

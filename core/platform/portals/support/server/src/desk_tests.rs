@@ -1,9 +1,12 @@
 //! What helps the team answer in time: canned replies, a drafted reply, the promise to resolve with its warnings and
 //! escalations, the opening hours of live chat and who gets a new chat.
 
+use crate::promises::dues;
+use crate::routes::settings;
+use crate::rules::now_ms;
 use crate::tests::{ORG, World, world_with};
 use axum::http::{Method, StatusCode};
-use mongodb::bson::{Document, doc};
+use mongodb::bson::{DateTime, Document, doc};
 use serde_json::{Value, json};
 
 const WRONG: StatusCode = StatusCode::UNPROCESSABLE_ENTITY;
@@ -131,8 +134,12 @@ async fn ai_drafts_a_reply_and_sends_nothing() {
         used,
         [("canned-replies", &canned["id"]), ("faqs", &json!(faq))]
     );
-    let asked = w.h.records.db.collection::<Document>("_ai_requests");
-    let asked = asked.find_one(doc! {}).await.unwrap().unwrap();
+    let asked = w.h.records.db.collection::<Document>("_outbox");
+    let asked = asked
+        .find_one(doc! { "routingKey": "support.ai-requests.created" })
+        .await
+        .unwrap()
+        .unwrap();
     let asked = format!("{asked:?}");
     assert!(asked.contains("charged twice") && asked.contains("Within five days"));
     assert!(!asked.contains("Secret") && !asked.contains("Refund rules"));
@@ -165,5 +172,142 @@ async fn ai_drafts_a_reply_and_sends_nothing() {
         w.h.ai_reply(ORG, Ok(&said), 10)
     );
     assert_eq!(v.unwrap()["reply"], "Hello Asha.");
+    w.h.drop().await;
+}
+
+const HOUR: i64 = 3_600_000;
+
+impl World {
+    /// Ticket `id` as if it was opened `hours` ago, with the times its priority promises.
+    async fn aged(&self, id: &str, hours: f64) {
+        let records = &self.h.records;
+        let t = records.get(ORG, "tickets", id).await.unwrap().unwrap();
+        #[allow(clippy::cast_possible_truncation)]
+        let opened = now_ms() - (hours * HOUR as f64) as i64;
+        let s = settings(records, ORG).await.unwrap();
+        let priority = t.values["priority"].as_str().unwrap();
+        let replied = t
+            .values
+            .get("firstResponseAt")
+            .is_some_and(Value::is_string);
+        let mut set = doc! { "createdAt": DateTime::from_millis(opened) };
+        for (key, at) in dues(&s, priority, opened, replied) {
+            set.insert(format!("values.{key}"), at.as_str());
+        }
+        records
+            .coll("tickets")
+            .update_one(doc! { "_id": id }, doc! { "$set": set })
+            .await
+            .unwrap();
+    }
+}
+
+#[tokio::test]
+async fn a_ticket_is_to_be_resolved_by_its_priority() {
+    let w = world_with(false).await;
+    let bad = json!({ "resolveHighHours": 3000, "resolveLowHours": 0 });
+    let (s, v) = w.call(&w.owner, Method::PUT, "/settings", Some(bad)).await;
+    assert_eq!(s, WRONG);
+    assert!(
+        v["fields"]["resolveHighHours"].is_string() && v["fields"]["resolveLowHours"].is_string()
+    );
+    w.settings(json!({ "resolveUrgentHours": 10, "slaOff": ["low", "odd"] }))
+        .await;
+    let (_, kept) = w.get("/settings").await;
+    let promises =
+        json!({ "urgent": 10.0, "high": 24.0, "medium": 72.0, "low": 168.0, "off": ["low"] });
+    for (key, value) in promises.as_object().unwrap() {
+        assert_eq!(&kept["promises"][key], value);
+    }
+
+    // Each state, in the ticket and in the table's filter.
+    let soon = w
+        .ticket(json!({ "subject": "Soon", "priority": "urgent" }))
+        .await;
+    w.aged(&soon, 8.0).await;
+    let past = w
+        .ticket(json!({ "subject": "Past", "priority": "urgent" }))
+        .await;
+    w.aged(&past, 11.0).await;
+    let late = w
+        .ticket(json!({ "subject": "Late", "priority": "urgent" }))
+        .await;
+    w.aged(&late, 11.0).await;
+    let met = w
+        .ticket(json!({ "subject": "Met", "priority": "urgent" }))
+        .await;
+    for id in [&late, &met] {
+        let to = json!({ "status": "resolved" });
+        w.done(Method::POST, &format!("/tickets/{id}/status"), to)
+            .await;
+    }
+    let free = w
+        .ticket(json!({ "subject": "Free", "priority": "low" }))
+        .await;
+    let fresh = w
+        .ticket(json!({ "subject": "Fresh", "priority": "high" }))
+        .await;
+    for (id, state, subject) in [
+        (&soon, "due-soon", "Soon"),
+        (&past, "overdue", "Past"),
+        (&late, "late", "Late"),
+        (&met, "met", "Met"),
+        (&free, "none", "Free"),
+        (&fresh, "on-track", "Fresh"),
+    ] {
+        let (_, t) = w.get(&format!("/tickets/{id}")).await;
+        assert_eq!(t["resolve"]["state"], state, "{t}");
+        let only = json!({ "filters": [{ "field": "resolution", "op": "eq", "value": state }] });
+        assert_eq!(w.table("tickets", only.clone()).await, [subject]);
+        let (_, page) = w.post("/table/tickets", only).await;
+        assert_eq!(page["items"][0]["values"]["resolution"], state);
+    }
+    let two = json!({ "filters": [{ "field": "resolution", "op": "in", "values": ["late", "met"] }], "sort": "subject" });
+    assert_eq!(w.table("tickets", two).await, ["Late", "Met"]);
+    let nothing = json!({ "filters": [{ "field": "resolution", "op": "in", "values": [] }] });
+    assert_eq!(w.table("tickets", nothing).await.len(), 6);
+    let odd = json!({ "filters": [{ "field": "resolution", "op": "ne", "value": "late" }] });
+    let (s, _) = w.post("/table/tickets", odd).await;
+    assert_eq!(s, StatusCode::BAD_REQUEST);
+    let first = json!({ "urgentFirst": true, "sort": "subject" });
+    assert_eq!(w.table("tickets", first).await[0], "Past");
+
+    // The dashboard counts them with the same filters.
+    let (_, board) = w.get("/dashboard").await;
+    let number = |list: &str, id: &str| {
+        let found = board[list]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|t| t["id"] == id);
+        found.unwrap()["value"].clone()
+    };
+    assert_eq!(
+        (number("now", "unresolved"), number("period", "late")),
+        (json!(1), json!(1))
+    );
+
+    // No promise at all means no first reply is due either; a new priority sets the times again until it is done.
+    let (_, t) = w.get(&format!("/tickets/{free}")).await;
+    assert_eq!(
+        (&t["sla"]["state"], &t["resolve"]["hours"]),
+        (&json!("none"), &Value::Null)
+    );
+    let high = json!({ "priority": "high" });
+    let t = w
+        .done(
+            Method::POST,
+            &format!("/tickets/{free}/triage"),
+            high.clone(),
+        )
+        .await;
+    assert_eq!(
+        (&t["sla"]["state"], &t["resolve"]["hours"]),
+        (&json!("on-track"), &json!(24.0))
+    );
+    let t = w
+        .done(Method::POST, &format!("/tickets/{late}/triage"), high)
+        .await;
+    assert_eq!(t["resolve"]["state"], "late");
     w.h.drop().await;
 }
