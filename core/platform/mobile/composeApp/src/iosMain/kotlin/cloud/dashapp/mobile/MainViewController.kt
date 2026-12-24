@@ -126,6 +126,10 @@ class IosPlatform : Platform {
     override suspend fun photo(): ByteArray? = camera.take()
 }
 
+/** A photo's longer side in pixels, and how good its JPEG is. The camera is an Objective-C class: no companion object. */
+private const val SIDE = 1600.0
+private const val QUALITY = 0.8
+
 /** The phone's camera, one picture at a time. */
 private class Camera :
     NSObject(),
@@ -179,11 +183,6 @@ private class Camera :
     }
 
     private fun bytesOf(data: NSData): ByteArray = data.bytes?.readBytes(data.length.toInt()) ?: ByteArray(0)
-
-    private companion object {
-        const val SIDE = 1600.0
-        const val QUALITY = 0.8
-    }
 }
 
 /** One look at where the phone is; the first one asks the person. */

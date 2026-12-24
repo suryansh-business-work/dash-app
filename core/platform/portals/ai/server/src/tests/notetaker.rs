@@ -229,7 +229,8 @@ async fn takes_a_meeting_from_booking_to_written_notes() {
         false
     );
     assert_eq!(w.meeting(&w.asha, &id).await["status"], "waiting-admission");
-    let admitted = iso(now_ms() - 5000);
+    // Milliseconds that end in no zero: a time is kept without those.
+    let admitted = iso((now_ms() / 1000 - 5) * 1000 + 123);
     w.worker_says(json!({ "event": "status", "session": session, "state": "IN_MEETING", "admittedAt": admitted })).await;
     let m = w.meeting(&w.asha, &id).await;
     assert_eq!(
