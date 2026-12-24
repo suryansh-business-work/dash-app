@@ -165,7 +165,7 @@ pub fn module_of<'a>(def: &'a PortalDef, id: &str) -> ApiResult<&'a Module> {
         .ok_or_else(|| ApiError::not_found("No such module."))
 }
 
-fn escape(s: &str) -> String {
+pub fn escape(s: &str) -> String {
     regex::escape(s)
 }
 
@@ -225,6 +225,9 @@ impl Records {
                 );
             }
             self.coll(&m.id).create_indexes(indexes).await?;
+        }
+        if self.ext.as_ref().is_some_and(|e| e.customers()) {
+            crate::customer::ensure_indexes(&self.db).await?;
         }
         Ok(())
     }

@@ -15,6 +15,7 @@ pub mod calendar;
 pub mod catalog;
 pub mod changes;
 pub mod config;
+pub mod customer;
 pub mod def;
 pub mod definitions;
 pub mod error;

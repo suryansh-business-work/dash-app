@@ -23,6 +23,7 @@ import Hub from '@mui/icons-material/HubOutlined';
 import Insights from '@mui/icons-material/InsightsOutlined';
 import Link from '@mui/icons-material/LinkOutlined';
 import Person from '@mui/icons-material/PersonOutlineOutlined';
+import Loyalty from '@mui/icons-material/LoyaltyOutlined';
 import Shield from '@mui/icons-material/ShieldOutlined';
 import SmartToy from '@mui/icons-material/SmartToyOutlined';
 import Storefront from '@mui/icons-material/StorefrontOutlined';
@@ -41,7 +42,7 @@ const ICONS: Record<string, SvgIconComponent> = {
   support: HeadsetMic, tech: ViewInAr, developers: Code, hr: Badge, employee: Person, client: Handshake,
   ecomm: Storefront, uploads: CloudUpload, workflows: AccountTree, agents: SmartToy, intel: Insights,
   localization: Translate, mcp: Hub, tests: FactCheck, tracker: Timer, bookings: EventAvailable, realstate: Apartment, laundry: LocalLaundryService, pos: PointOfSale,
-  salon: ContentCut,
+  salon: ContentCut, customers: Loyalty,
 };
 
 export function appIconFor(icon: string): SvgIconComponent {

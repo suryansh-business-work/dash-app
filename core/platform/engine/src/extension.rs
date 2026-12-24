@@ -98,6 +98,11 @@ pub trait Extension: Send + Sync + 'static {
         Vec::new()
     }
 
+    /// Whether this portal answers the organization's customers: it then knows who is signed in ([`crate::customer`]).
+    fn customers(&self) -> bool {
+        false
+    }
+
     /// Every write of the generic module API, the generic MCP tools, the reactions and workflows, before it is checked and
     /// saved: change `draft.values`, or answer an error to refuse it (a reaction logs the reason and skips).
     /// The extension's own calls to [`Records`] do not come through here.

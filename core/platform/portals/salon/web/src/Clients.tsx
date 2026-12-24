@@ -1,11 +1,11 @@
 /** Clients: everyone, and one with what they like, what to be careful about, their visits, packages and memberships. */
-import { Card, Form, FormRecordInput, formatMoney, KeyValues, Loaded, ModuleSection, Page, Rows, Side, UrlTabs, useApi, useDesk, usePortal, useSchemaForm, useWatch, y } from '@dashapp/platform-ui';
+import { Card, Form, formatMoney, FormRecordInput, KeyValues, Loaded, ModuleSection, moment, Page, refTitle, Rows, Side, UrlTabs, useApi, useDesk, usePortal, useSchemaForm, useWatch, y } from '@dashapp/platform-ui';
 import Alert from '@mui/material/Alert';
 import Stack from '@mui/material/Stack';
 import { useEffect } from 'react';
 import type { ClientPage } from './api.ts';
 import { CLIENT } from './BookForm.tsx';
-import { Choice, moment, refTitle } from './common.tsx';
+import { Choice } from './common.tsx';
 
 const text = (v: unknown): string => String(v ?? '') || '—';
 

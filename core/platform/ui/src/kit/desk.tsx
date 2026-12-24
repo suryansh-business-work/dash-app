@@ -11,8 +11,10 @@ import { useLocation, useNavigate } from 'react-router-dom';
 import { listQuery, moduleApi, orgApi, request, useApi, withQuery } from '../api.ts';
 import { canManage, sectionPath, usePortal } from '../context.ts';
 import type { FormOption } from '../forms/FormFields.tsx';
-import type { RecordPage } from '../types.ts';
-import { Empty } from './display.tsx';
+import { dateTimeText } from '../i18n/formats.ts';
+import { useChoices } from '../setup.ts';
+import type { PortalRecord, RecordPage } from '../types.ts';
+import { Empty, StatusChip, type Tone } from './display.tsx';
 import { OpenRow } from './OpenRow.tsx';
 import { ScrollBox } from './ScrollBox.tsx';
 
@@ -43,6 +45,40 @@ export function useOptions(module: string, label = 'name', filters: Query = {}):
   const { org } = usePortal();
   const { data } = useApi<RecordPage>(withQuery(moduleApi(org.slug, module), listQuery({ filters, pageSize: 100 })));
   return (data?.items ?? []).map((r) => ({ value: r.id, label: String(r.values[label]) }));
+}
+
+/** Up to a hundred records of a module, newest first. */
+export function useRecords(module: string, field = 'createdAt') {
+  const { org } = usePortal();
+  const state = useApi<RecordPage>(withQuery(moduleApi(org.slug, module), listQuery({ pageSize: 100, sort: { field, dir: 'desc' } })));
+  return { items: state.data?.items ?? [], reload: state.reload };
+}
+
+/** The title of a record a `ref` field links to. */
+export const refTitle = (r: Pick<PortalRecord, 'refs'>, field: string): string => r.refs?.[field]?.title ?? '';
+
+/** A record's choice (a status) as a coloured label, named as the organization names it. */
+export function RecordChoice({ module, field = 'status', value, tones }: Readonly<{ module: string; field?: string; value: unknown; tones: Readonly<Record<string, Tone>> }>) {
+  const { label } = useChoices(module, field);
+  return <StatusChip label={label(String(value))} tone={tones[String(value)]} />;
+}
+
+/** An ISO moment as people here write one. */
+export const moment = (iso: string): string => dateTimeText(new Date(iso));
+
+const two = (n: number): string => String(n).padStart(2, '0');
+/** The day of a moment in the browser's zone, `YYYY-MM-DD`. */
+export const dayOf = (at: Date): string => `${at.getFullYear()}-${two(at.getMonth() + 1)}-${two(at.getDate())}`;
+/** `09:05` in the browser's zone. */
+export function clock(iso: string): string {
+  const at = new Date(iso);
+  return `${two(at.getHours())}:${two(at.getMinutes())}`;
+}
+/** The day `by` days after (or before) a day. */
+export function dayAfter(day: string, by: number): string {
+  const at = new Date(`${day}T12:00:00`);
+  at.setDate(at.getDate() + by);
+  return dayOf(at);
 }
 
 /** A list to choose one record from, outside a form (which project a page shows). */

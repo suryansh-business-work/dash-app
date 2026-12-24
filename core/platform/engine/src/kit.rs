@@ -4,7 +4,10 @@
 use crate::error::{ApiError, ApiResult};
 use crate::http::{AppState, limited};
 use crate::records::{Actor, Outcome, RecordView, Records};
+use axum::Json;
+use axum::extract::{Path, State};
 use axum::http::{HeaderMap, StatusCode};
+use axum::routing::{MethodRouter, get};
 use mongodb::bson::{self, DateTime, Document, doc};
 use mongodb::options::ReturnDocument;
 use serde::Serialize;
@@ -344,6 +347,49 @@ pub async fn save_rules<T: Serialize>(
         .upsert(true)
         .await?;
     Ok(())
+}
+
+/// The rules an organization sets for a portal: one document of `COLL` for each.
+pub trait Rules: Serialize + DeserializeOwned + Default + Send + Sync + 'static {
+    const COLL: &'static str;
+    fn check(&self) -> ApiResult<()>;
+    /// Who saved them, and when.
+    fn sign(&mut self, at: String, by: String);
+}
+
+pub async fn rules_of<T: Rules>(records: &Records, org: &str) -> ApiResult<T> {
+    load_rules(records, org, T::COLL).await
+}
+
+pub async fn set_rules<T: Rules>(
+    records: &Records,
+    org: &str,
+    mut rules: T,
+    by: &str,
+) -> ApiResult<T> {
+    rules.check()?;
+    rules.sign(stamp(now_ms()), by.to_owned());
+    save_rules(records, org, T::COLL, &rules).await?;
+    Ok(rules)
+}
+
+/// The route of the rules: members read them, owners and admins save them.
+pub fn rules_route<T: Rules>() -> MethodRouter<AppState> {
+    let read = async |State(st): State<AppState>, h: HeaderMap, Path(org): Path<String>| {
+        Desk::of(&st, &h, &org).await?;
+        rules_of::<T>(&st.records, &org).await.map(Json)
+    };
+    let save = async |State(st): State<AppState>,
+                      h: HeaderMap,
+                      Path(org): Path<String>,
+                      Json(rules): Json<T>| {
+        let d = Desk::of(&st, &h, &org).await?;
+        d.boss("change the rules")?;
+        set_rules(&st.records, &org, rules, &d.email)
+            .await
+            .map(Json)
+    };
+    get(read).put(save)
 }
 
 /// The record of `module` with this phone, however the number was typed: the last ten digits count.

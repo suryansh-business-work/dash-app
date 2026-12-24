@@ -1,7 +1,6 @@
 /** Appointments: the latest ones, and one with its services, what happens next, moving it, and its bill. */
 import {
-  act, Card, Form, FormDateTime, FormDialog, FormMoney, FormSelect, formatMoney, FormSubmit, FormSwitch, FormText, KeyValues, Loaded, Page, Rows, rules, send, Side, useApi, useConfirm, useDebounced, useDesk,
-  useOptions, useSchemaForm, y,
+  act, Card, clock, Form, formatMoney, FormDateTime, FormDialog, FormMoney, FormSelect, FormSubmit, FormSwitch, FormText, KeyValues, Loaded, moment, Page, refTitle, Rows, rules, send, Side, useApi, useConfirm, useDebounced, useDesk, useOptions, useRecords, useSchemaForm, y,
 } from '@dashapp/platform-ui';
 import Box from '@mui/material/Box';
 import Button from '@mui/material/Button';
@@ -9,7 +8,7 @@ import Stack from '@mui/material/Stack';
 import Typography from '@mui/material/Typography';
 import { useEffect, useState } from 'react';
 import type { AppointmentPage, Quote } from './api.ts';
-import { Choice, clock, METHODS, moment, refTitle, useRecords } from './common.tsx';
+import { Choice, METHODS } from './common.tsx';
 
 const OPEN = ['booked', 'confirmed', 'arrived', 'in-service'];
 /** What can happen next, in the order it does (`diary.rs`). */

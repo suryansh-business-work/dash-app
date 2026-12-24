@@ -1,6 +1,6 @@
+import { clock, dayAfter, dayOf } from '@dashapp/platform-ui';
 import { screen, waitFor, within } from '@testing-library/react';
 import type { DayPage } from '../api.ts';
-import { clock, dayAfter, dayOf } from '../common.tsx';
 import { custom } from '../custom.tsx';
 import { span } from '../Diary.tsx';
 import { API, at, click, here, line, open, pick, type } from './fixtures.tsx';

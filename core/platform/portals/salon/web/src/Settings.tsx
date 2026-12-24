@@ -1,8 +1,7 @@
 /** Rules: how far apart the offered times are, and what clients hear. */
-import { act, Card, Form, FormNumber, FormSubmit, FormSwitch, Loaded, Page, rules, send, Side, useApi, useDesk, useSchemaForm, y } from '@dashapp/platform-ui';
+import { act, Card, Form, FormNumber, FormSubmit, FormSwitch, Loaded, moment, Page, rules, send, Side, useApi, useDesk, useSchemaForm, y } from '@dashapp/platform-ui';
 import Typography from '@mui/material/Typography';
 import type { Settings as Rules } from './api.ts';
-import { moment } from './common.tsx';
 
 export const settingsSchema = y.object({
   slotMinutes: rules.whole(5, 120, 'Use 5 to 120.').required('Use 5 to 120.'), reminderHours: rules.whole(0, 168, 'Use 0 to 168.').required('Use 0 to 168.'), notifyClients: y.boolean().required(),

@@ -1,7 +1,7 @@
 import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 import { mockApi, record, renderPage } from '../testing.tsx';
-import { Picker, Rows, send, useDesk, useOptions } from './desk.tsx';
+import { clock, dayAfter, dayOf, moment, Picker, RecordChoice, refTitle, Rows, send, useDesk, useOptions, useRecords } from './desk.tsx';
 
 const api = '/api/o/acme';
 
@@ -23,7 +23,26 @@ function Choose({ onChange }: Readonly<{ onChange: (v: string) => void }>) {
   return <><Picker label="Company" value="" options={options} onChange={onChange} none="Every company" /><Picker label="One" value="" options={[]} onChange={onChange} /></>;
 }
 
+const Newest = () => <>{useRecords('companies').items.map((r) => <p key={r.id}>{`${r.id} ${refTitle(r, 'owner')}`}</p>)}</>;
+
 describe('a portal’s own pages', () => {
+  it('show the newest records, with what they link to', async () => {
+    const calls = mockApi({ [`GET ${api}/m/companies`]: { items: [{ ...record, id: 'c1', refs: { owner: { id: 'u1', title: 'Ida', deleted: false } } }, { ...record, id: 'c2', refs: undefined }], total: 2, page: 1, pageSize: 100 } });
+    renderPage(<><Newest /><RecordChoice module="companies" field="stage" value="won" tones={{ won: 'good' }} /><RecordChoice module="companies" value="open" tones={{}} /></>);
+    expect(await screen.findByText('c1 Ida')).toBeInTheDocument();
+    expect(screen.getByText('c2')).toBeInTheDocument();
+    expect(screen.getByText('open')).toBeInTheDocument();
+    expect(calls.to(`GET ${api}/m/companies`)[0]!.query.get('sort')).toContain('createdAt');
+  });
+
+  it('write moments and days', () => {
+    const at = new Date(2026, 11, 31, 9, 5);
+    expect(clock(at.toISOString())).toBe('09:05');
+    expect(dayOf(at)).toBe('2026-12-31');
+    expect(dayAfter('2026-12-31', 1)).toBe('2027-01-01');
+    expect(moment(at.toISOString())).toContain('2026');
+  });
+
   it('know their address and go to others', async () => {
     renderPage(<Look />, { path: '/o/acme/orders/o1?tab=pay' });
     expect(screen.getByText('acme true o1 pay')).toBeInTheDocument();

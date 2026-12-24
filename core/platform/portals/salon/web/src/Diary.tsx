@@ -1,5 +1,5 @@
 /** The diary: a day of a branch, a column for each team member with the hours they work and what they are booked for. */
-import { ActionButton, Empty, Loaded, Page, Picker, ScrollBox, tokens, useApi, useDesk, useOptions, usePolling } from '@dashapp/platform-ui';
+import { ActionButton, clock, dayAfter, dayOf, Empty, Loaded, Page, Picker, ScrollBox, tokens, useApi, useDesk, useOptions, usePolling } from '@dashapp/platform-ui';
 import ChevronLeft from '@mui/icons-material/ChevronLeft';
 import ChevronRight from '@mui/icons-material/ChevronRight';
 import Box from '@mui/material/Box';
@@ -10,7 +10,6 @@ import TextField from '@mui/material/TextField';
 import Typography from '@mui/material/Typography';
 import type { DayAppointment, DayPage, DayStaff, Line } from './api.ts';
 import { BookForm } from './BookForm.tsx';
-import { clock, dayAfter, dayOf } from './common.tsx';
 
 const HOUR = 3_600_000;
 /** Pixels of an hour: a quarter of an hour still holds a line of text. */

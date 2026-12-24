@@ -1,10 +1,8 @@
 /** Commission: owners work a period's sheets out (drafts) and approve them; approved sheets go to Finance to be paid. */
-import {
-  act, Card, Form, FormDate, formatMoney, FormSubmit, notifySuccess, notifyWarning, Page, Rows, rules, send, Side, useDesk, useSchemaForm, y, type PortalRecord,
-} from '@dashapp/platform-ui';
+import { act, Card, dayOf, Form, formatMoney, FormDate, FormSubmit, notifySuccess, notifyWarning, Page, Rows, rules, send, Side, useDesk, useRecords, useSchemaForm, y, type PortalRecord } from '@dashapp/platform-ui';
 import Button from '@mui/material/Button';
 import type { CommissionRun } from './api.ts';
-import { Choice, dayOf, useRecords } from './common.tsx';
+import { Choice } from './common.tsx';
 
 export const periodSchema = y.object({
   from: rules.day().required('Choose the first day.'),

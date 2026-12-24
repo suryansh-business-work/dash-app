@@ -99,6 +99,9 @@ pub fn bindings(records: &Records) -> Vec<String> {
     keys.extend(records.def.subscribe.iter().cloned());
     if let Some(ext) = &records.ext {
         keys.extend(ext.bindings());
+        if ext.customers() {
+            keys.extend(crate::customer::HEARD.map(str::to_owned));
+        }
     }
     keys.extend(crate::ai::bindings(records));
     keys.extend(crate::lookups::bindings(records));
@@ -532,6 +535,9 @@ pub async fn handle(records: &Records, ev: &Envelope) -> Result<(), String> {
     crate::limits::on_event(records, ev).await?;
     crate::modes::on_event(records, ev).await?;
     crate::brand::on_event(records, ev).await?;
+    if records.ext.as_ref().is_some_and(|e| e.customers()) {
+        crate::customer::heard(records, ev).await?;
+    }
     if let Some(ext) = &records.ext {
         let dressed = crate::brand::dressed(records, ev).await;
         ext.on_event(records, dressed.as_ref().unwrap_or(ev))

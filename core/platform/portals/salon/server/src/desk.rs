@@ -3,9 +3,9 @@
 
 use crate::commission::{self, Period};
 use crate::diary::{self, Ask, Book, Move, Status};
-use crate::kit::{Desk, Get, find, must, refused};
+use crate::kit::{Desk, Get, find, must, refused, rules_route};
 use crate::plans::{self, MEMBERSHIP, PACKAGE, Sell};
-use crate::settings::{self, Settings};
+use crate::settings::Settings;
 use crate::till::{self, Bill, Paid};
 use axum::extract::{Path, Query, State};
 use axum::http::HeaderMap;
@@ -24,7 +24,7 @@ type One = Path<(String, String)>;
 pub fn router() -> Router<AppState> {
     let at = |path: &str| format!("/o/{{org}}/salon/{path}");
     Router::new()
-        .route(&at("settings"), get(rules).put(save_rules))
+        .route(&at("settings"), rules_route::<Settings>())
         .route(&at("diary"), get(day))
         .route(&at("slots"), post(slots))
         .route(&at("appointments"), post(book))
@@ -41,22 +41,6 @@ pub fn router() -> Router<AppState> {
         .route(&at("memberships/{id}/cancel"), post(cancel_membership))
         .route(&at("commissions/run"), post(run))
         .route(&at("commissions/{id}/approve"), post(approve))
-}
-
-async fn rules(State(st): St, h: HeaderMap, Path(org): Path<String>) -> ApiResult<Json<Settings>> {
-    Desk::of(&st, &h, &org).await?;
-    Ok(Json(settings::load(&st.records, &org).await?))
-}
-
-async fn save_rules(
-    State(st): St,
-    h: HeaderMap,
-    Path(org): Path<String>,
-    Json(s): Json<Settings>,
-) -> ApiResult<Json<Settings>> {
-    let d = Desk::of(&st, &h, &org).await?;
-    d.boss("change the rules")?;
-    Ok(Json(settings::save(&st.records, &org, s, &d.email).await?))
 }
 
 #[derive(Deserialize, Default)]

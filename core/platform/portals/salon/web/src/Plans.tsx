@@ -1,8 +1,8 @@
 /** Packages and memberships: sell one, see who has what, and (owners) cancel one. */
-import { act, Card, Form, FormRadio, FormRecordInput, FormSelect, FormSubmit, Page, Rows, send, Side, useConfirm, useDesk, useOptions, useSchemaForm, y, type PortalRecord } from '@dashapp/platform-ui';
+import { act, Card, Form, FormRadio, FormRecordInput, FormSelect, FormSubmit, Page, refTitle, Rows, send, Side, useConfirm, useDesk, useOptions, useRecords, useSchemaForm, y, type PortalRecord } from '@dashapp/platform-ui';
 import Button from '@mui/material/Button';
 import { CLIENT } from './BookForm.tsx';
-import { Choice, METHODS, refTitle, useRecords } from './common.tsx';
+import { Choice, METHODS } from './common.tsx';
 
 const KINDS = [{ value: 'packages', label: 'Package of sessions' }, { value: 'memberships', label: 'Membership' }];
 const LIVE = ['active', 'used-up'];

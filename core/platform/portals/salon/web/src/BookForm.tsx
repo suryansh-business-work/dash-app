@@ -1,7 +1,6 @@
 /** A new appointment: who comes, what is done and by whom, and one of the times when all of it fits; or a walk-in, now. */
 import {
-  act, Card, errorMessage, Form, FormDate, FormPhone, FormRadio, FormRecordInput, FormRows, FormSelect, FormSubmit, FormSwitch, FormText, formatMoney, rules, send, Side, useDebounced, useDesk, useFormScope,
-  useOptions, useSchemaForm, y, type Field,
+  act, Card, clock, errorMessage, Form, formatMoney, FormDate, FormPhone, FormRadio, FormRecordInput, FormRows, FormSelect, FormSubmit, FormSwitch, FormText, rules, send, Side, useDebounced, useDesk, useFormScope, useOptions, useSchemaForm, y, type Field,
 } from '@dashapp/platform-ui';
 import Alert from '@mui/material/Alert';
 import Box from '@mui/material/Box';
@@ -10,7 +9,6 @@ import Stack from '@mui/material/Stack';
 import Typography from '@mui/material/Typography';
 import { useEffect, useState } from 'react';
 import type { AppointmentPage, Slots } from './api.ts';
-import { clock } from './common.tsx';
 
 const WHO = [{ value: 'known', label: 'A client we know' }, { value: 'new', label: 'A new client' }];
 export const CLIENT: Field = { key: 'client', label: 'Client', type: 'ref', module: 'clients', required: true, help: 'Type a name or a phone number.' };

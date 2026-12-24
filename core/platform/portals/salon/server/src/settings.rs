@@ -1,12 +1,10 @@
 //! The rules each organization sets for itself: how far apart the offered times are, and what clients hear.
 
-use crate::kit::{invalid, load_rules, now_ms, save_rules, stamp};
+use crate::kit::{Rules, invalid, rules_of};
 use portal_engine::error::ApiResult;
 use portal_engine::records::Records;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
-
-const COLL: &str = "_salon_settings";
 
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema, PartialEq)]
 #[serde(rename_all = "camelCase", default, deny_unknown_fields)]
@@ -33,22 +31,25 @@ impl Default for Settings {
     }
 }
 
-pub async fn load(records: &Records, org: &str) -> ApiResult<Settings> {
-    load_rules(records, org, COLL).await
+impl Rules for Settings {
+    const COLL: &'static str = "_salon_settings";
+
+    fn check(&self) -> ApiResult<()> {
+        if !(5..=120).contains(&self.slot_minutes) {
+            return Err(invalid("slotMinutes", "Use 5 to 120."));
+        }
+        if self.reminder_hours > 168 {
+            return Err(invalid("reminderHours", "Use 0 to 168."));
+        }
+        Ok(())
+    }
+
+    fn sign(&mut self, at: String, by: String) {
+        self.saved_at = at;
+        self.saved_by = by;
+    }
 }
 
-pub async fn save(records: &Records, org: &str, s: Settings, by: &str) -> ApiResult<Settings> {
-    if !(5..=120).contains(&s.slot_minutes) {
-        return Err(invalid("slotMinutes", "Use 5 to 120."));
-    }
-    if s.reminder_hours > 168 {
-        return Err(invalid("reminderHours", "Use 0 to 168."));
-    }
-    let s = Settings {
-        saved_at: stamp(now_ms()),
-        saved_by: by.to_owned(),
-        ..s
-    };
-    save_rules(records, org, COLL, &s).await?;
-    Ok(s)
+pub async fn load(records: &Records, org: &str) -> ApiResult<Settings> {
+    rules_of(records, org).await
 }

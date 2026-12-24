@@ -3010,6 +3010,20 @@ dependencies = [
 ]
 
 [[package]]
+name = "portal-customers"
+version = "0.1.0"
+dependencies = [
+ "axum",
+ "mongodb",
+ "portal-engine",
+ "schemars",
+ "serde",
+ "serde_json",
+ "tokio",
+ "tracing",
+]
+
+[[package]]
 name = "portal-developers"
 version = "0.1.0"
 dependencies = [
@@ -3182,7 +3196,6 @@ dependencies = [
  "schemars",
  "serde",
  "serde_json",
- "sha2 0.11.3",
  "tokio",
  "tower",
  "tracing",

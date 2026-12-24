@@ -9,7 +9,7 @@
 | internal only | Postfix relay that DKIM-signs Mailflare's outgoing mail | `postfix` |
 | `app.dashapp.cloud` | [Standards Portal](../portal/README.md#run-on-a-server); sign-up only for `PORTAL_ALLOWED_EMAILS` | `portal` (`suryanshbusiness/dashapp-portal`) |
 | internal only | MongoDB 8 for the portal (it creates a database per app, so it is kept apart from the leads) | `portal-mongo` |
-| `<id>.dashapp.cloud` (31 hosts: admin, analytics, logs, ai, integrations, crm, marketing, website, communications, finance, legal, support, tech, developers, hr, employee, client, ecomm, uploads, workflows, agents, intel, localization, mcp, tests, tracker, bookings, realstate, laundry, pos, salon) | [Organization portals](../platform/README.md), one Rust + React/MUI service each, signed in through app.dashapp.cloud | `portal-<id>` (`suryanshbusiness/dashapp-portal-<id>`) |
+| `<id>.dashapp.cloud` (32 hosts: admin, analytics, logs, ai, integrations, crm, marketing, website, communications, finance, legal, support, tech, developers, hr, employee, client, ecomm, uploads, workflows, agents, intel, localization, mcp, tests, tracker, bookings, realstate, laundry, pos, salon, customers) | [Organization portals](../platform/README.md), one Rust + React/MUI service each, signed in through app.dashapp.cloud | `portal-<id>` (`suryanshbusiness/dashapp-portal-<id>`) |
 | internal only | RabbitMQ 4: events between the portals and the super-admin | `rabbitmq` |
 | internal only | MongoDB 8 for the organization portals (one database and user per portal) | `platform-mongo` |
 
