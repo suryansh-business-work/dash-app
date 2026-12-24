@@ -315,7 +315,7 @@ pub fn feature_key(portal: &str, prompt: &str) -> String {
 }
 
 /// The feature a portal's call belongs to; the first call of a feature adds it to the catalogue, switched on.
-async fn known_feature(
+pub(crate) async fn known_feature(
     records: &Records,
     org: &str,
     portal: &str,

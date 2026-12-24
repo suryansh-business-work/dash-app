@@ -162,7 +162,7 @@ On top of the record tools every module has. Writes need a reason; those marked 
 | Upload checks (admins) | `check_upload_again`, `settle_upload_check`* |
 | Flows (admins) | `list_ai_flow_options`, `check_ai_flow`, `set_ai_flow_status`*, `test_ai_flow`, `run_ai_flow`*, `cancel_ai_flow_run`* |
 | Assistant (any member, about their own) | `ask_ai_assistant`, `list_my_assistant_chats`, `get_my_assistant_chat`, `delete_my_assistant_chat`*, `rate_assistant_answer`, `list_my_assistant_memory`, `remember_for_assistant`, `forget_assistant_memory`, `hand_assistant_chat_over`, `list_my_ai_alerts`, `search_ai_articles`, `find_dashapp_page` |
-| Note Taker (any member, their own meetings; owners and admins all) | `list_meetings`, `get_meeting`, `get_meeting_notes`, `get_meeting_transcript`, `get_meeting_activity`, `export_meeting_notes`, `schedule_meeting`, `join_meeting_now`, `stop_meeting`, `cancel_meeting`, `retry_meeting`, `regenerate_meeting_notes`, `update_meeting_notes`, `add_meeting_transcript`, `review_meeting_notes`, `remove_meeting_transcript`*, `delete_meeting`* |
+| Note Taker (any member, their own meetings; owners and admins all) | `list_meetings`, `get_meeting`, `get_meeting_notes`, `get_meeting_transcript`, `get_meeting_activity`, `get_meeting_sharing`, `get_meeting_speakers`, `export_meeting_notes`, `schedule_meeting`, `share_meeting`, `rename_meeting_speaker`, `join_meeting_now`, `stop_meeting`, `cancel_meeting`, `retry_meeting`, `regenerate_meeting_notes`, `update_meeting_notes`, `add_meeting_transcript`, `review_meeting_notes`, `remove_meeting_transcript`*, `delete_meeting`* |
 | Note Taker (admins) | `get_notetaker_settings`, `update_notetaker_settings` |
 | Assistant (admins) | `list_ai_articles`, `get_ai_article`, `save_ai_article`, `restore_ai_article`, `delete_ai_article`*, `list_assistant_notes`, `save_assistant_note`*, `delete_assistant_note`*, `preview_assistant_prompt`, `get_assistant_settings`, `save_assistant_settings`*, `save_assistant_models`*, `stop_assistant`*, `test_assistant_guard`, `list_assistant_tools`, `list_assistant_people`, `set_assistant_access`*, `lift_assistant_suspension`*, `get_assistant_report`, `get_assistant_cost`, `list_assistant_questions`, `list_assistant_audit`, `verify_assistant_audit`, `list_assistant_feedback`, `review_assistant_feedback`, `answer_assistant_handover`* |
 
@@ -178,16 +178,19 @@ Status: `scheduled` → `queued` → `joining` → `waiting-admission` → `reco
 end it too (`retry` starts it again, `add-transcript` gives the words by hand). The tabs of the console are Upcoming
 (scheduled, queued), Live (joining, waiting, recording, processing), Completed and Failed (failed, cancelled).
 
-Who sees what: a person sees and changes their own meetings; owners and admins see and change all; the people named in
-`notetaker-settings.viewerEmails` read all and change none. A meeting somebody may not read answers `404`. Every query is
-filtered by organization.
+Who sees what: a person sees and changes their own meetings; owners and admins see and change all; the people named in
+`notetaker-settings.viewerEmails` read all and change none; the colleagues the owner of a meeting (or an admin) shares it with
+read that one meeting and change nothing (see Sharing). A meeting somebody may not read answers `404`. Every query is
+filtered by organization. There is no "managers see their team" rule: the portal has no reporting lines, and it never reads
+another portal's data. Owners and admins see everything; for a team, name the manager in `viewerEmails` or share the meeting.
 
 Routes under `/api/o/{org}/notetaker` (any member unless marked; pages count from 0):
 
-- `GET meetings?bucket=upcoming|live|completed|failed&q=&page=&pageSize=` (with the count of every tab), `POST meetings {title, meetUrl, consent, scheduledAt?, language?, use?, linked?}` books a Meet (`consent` must be true: the person says everyone was told); `POST meetings {title, transcript: {text, name?}, use?, language?, linked?}` writes notes from words. `linked {portal, module, id, label}` says what the meeting is about (a lead, an interview, a candidate); other portals set it, this one only keeps it.
+- `GET meetings?bucket=upcoming|live|completed|failed&scope=mine|shared&q=&page=&pageSize=` (with the count of every tab; `scope=mine` is the meetings the person owns, `scope=shared` the ones others shared with them; each row says `sharedWithMe`), `POST meetings {title, meetUrl, consent, scheduledAt?, language?, use?, linked?}` books a Meet (`consent` must be true: the person says everyone was told); `POST meetings {title, transcript: {text, name?}, use?, language?, linked?}` writes notes from words. `linked {portal, module, id, label}` says what the meeting is about (a lead, an interview, a candidate); other portals set it, this one only keeps it.
 - `GET meetings/{id}`, `DELETE meetings/{id}` (a meeting that is not over cannot be deleted), `POST meetings/{id}/join|stop|cancel|retry|regenerate|review`; each answers `409` when the status does not allow it. The `actions` of a meeting say what is allowed now.
 - `GET|PUT meetings/{id}/notes` (a person's own version of every part; editing asks for a new review), `GET|POST|DELETE meetings/{id}/transcript?q=&page=` (100 lines a page; POST takes at most 200,000 characters), `GET meetings/{id}/activity`, `GET meetings/{id}/export?format=markdown|text&transcript=0|1` → `{fileName, mime, content}`.
-- `GET options` (kinds, languages, whether it is on and the worker is set up), `GET settings`, `PUT settings` (owners and admins).
+- `GET|PUT meetings/{id}/sharing {emails}` and `GET|PUT meetings/{id}/speakers {from, to}`: see Sharing and Speakers below.
+- `GET options` (kinds, languages, whether it is on and the worker is set up), `GET settings`, `PUT settings` (owners and admins; `allowSharing` is one of its switches).
 
 Notes are written by `records.ai()` (Integrations holds the provider and its key; no key lives here) with the prompts
 `notetaker.notes.rules` and one request per kind of meeting (`notetaker.notes.general|sales|standup|interview|support`), which an
@@ -195,9 +198,53 @@ organization may tune like any prompt. What is sent and answered is never kept i
 like the assistant's. Notes are summary, decisions, action items (text, owner, due, done), blockers, requirements, objections,
 commitments, completed work, outputs and follow-ups.
 
-Events: the meetings and settings send the usual `ai.meetings.created|updated|deleted` and `ai.notetaker-settings.*`. When a person reviews the notes
-of a meeting that is linked, `ai.meeting-notes.created` says `{id, title, values: {meetingAt, reviewedBy, link: {portal, module, id, label}, summary, decisions, actionItems, followUps, blockers}}`:
-CRM, Onboarding, Employees and Tech listen to it and show the notes on their own record (the listening and the screens are theirs).
+Events: the meetings and settings send the usual `ai.meetings.created|updated|deleted` and `ai.notetaker-settings.*`; the exact words other portals can rely on are under "For other portals" below.
+
+### Sharing
+
+The owner of a meeting and the admins name colleagues who may read it (`PUT meetings/{id}/sharing {emails}` replaces the list; an empty list stops sharing). Each address must belong to a member who may use the Note Taker (a member of the organization with the AI portal, not read-only, not limited to other pages); at most 20 people; the owner is never on the list. A person who is named reads the meeting, its notes, words, speakers and trail, and exports it, but changes nothing and cannot share it on. `GET meetings/{id}/sharing` answers `{enabled, canShare, max, sharedWithMe, sharedWith}`; the list of people is shown only to those who may change it. The organization can switch sharing off (`notetaker-settings.allowSharing`): shared meetings are then read by their owner and the admins only, nothing new can be shared, and a list can still be emptied. The people are kept in `_notetaker_shares` (the meeting record has no room for a list) and go with the meeting when it is deleted. Sharing and unsharing are in the trail of the meeting.
+
+MCP: `get_meeting_sharing`, `share_meeting` (and `list_meetings` takes `scope`).
+
+### Speakers
+
+`GET meetings/{id}/speakers` answers `{items: [{name, lines, words, seconds, share}], unnamed: {lines, words, seconds}, lines, renamed}`: who spoke (the most first), how many lines and words, and for how long (a line with no end time counts up to the next line, at most 30 s; `share` is the percent of the time named speakers spoke). Lines with no name are counted apart and never guessed. `PUT meetings/{id}/speakers {from, to}` gives the name `from` another one on every line of the meeting (the transcript shows it at once); a name that is already there joins the two speakers. Only whoever may change the meeting can rename, and only when the meeting is over (`409` before); `to` is 1 to 60 characters. Notes that were written before a rename keep the old name until they are written again. MCP: `get_meeting_speakers`, `rename_meeting_speaker`.
+
+### Prompts in the library
+
+The Note Taker's prompts are shipped with the portal and tuned per organization. They are also in the prompt library (kind "feature", the tab "AI features") so that people find them with the others and see what they cost: the library lists them whenever it is opened (`GET prompts`, the dashboard) and keeps each in step with the engine's prompt of the organization. The AI feature of each request (`ai.notetaker.notes.<kind>`, made on its first call or when the library is opened) links to its prompt and to the rules, which is how the library shows calls, tokens and cost per prompt (admins). A change made in the library (text or model, also the reset button and restoring a version) becomes the organization's prompt at once, so the next meeting is written with it; the engine's own rules apply (the request must keep `{{transcript}}`; a refusal names the library field `prompt`). Changing it on the engine's prompt page works too and the library follows. Only admins change a feature prompt.
+
+### For other portals
+
+All of it is events; this portal never calls another portal and never reads its data.
+
+**Ask for a note taker**: any portal sends `<portal>.meeting-requests.created` (the event must carry its own portal id, e.g. `crm.meeting-requests.created`, and be sent by that portal) with
+
+```json
+{ "id": "<the asking portal's id of the request>", "title": "Call with Ravi",
+  "values": { "title": "Call with Ravi", "meetUrl": "https://meet.google.com/abc-defg-hij", "scheduledAt": "2026-12-30T09:30:00Z",
+    "language": "mixed", "use": "sales", "consent": true, "requestedBy": "asha@acme.com",
+    "link": { "portal": "crm", "module": "leads", "id": "lead-1", "label": "Ravi Kumar" } },
+  "changed": [], "source": "" }
+```
+
+`scheduledAt`, `language` and `use` are optional (no time: the note taker joins now; `use` is one of the kinds the organization offers). `requestedBy` is the person asking; without it the person who acted (the event's actor, an email) is the one. `link.portal` must be the asking portal and `link.id` is required: it is kept as the `linked` record of the meeting. Only Google Meet links are accepted (not Zoom or Teams). The same request id sent again books nothing new and gets the same answer.
+
+The request is refused, politely and with the reason in the answer, when the person is not a member of the organization, may not open the AI portal, can only read there or is limited to other pages; when the organization switched the Note Taker off; when `consent` is not `true` (the asking portal must have told the person that everyone in the meeting is told it is recorded); when the Meet link is missing or not Google Meet; when the time is not a time or is over a year away; when the kind is not offered; when the same link is booked for about the same time; or when the queue is full.
+
+**The answer**: `ai.meeting-requests.answered` (sent by `ai`, one step further along the chain of the request) with
+
+```json
+{ "id": "<request id>", "title": "Call with Ravi", "source": "crm.meeting-requests:<request id>", "changed": [],
+  "values": { "requestId": "<request id>", "ok": true, "meetingId": "<id of the meeting>", "error": null,
+    "link": { "portal": "crm", "module": "leads", "id": "lead-1", "label": "Ravi Kumar" } } }
+```
+
+When refused: `ok: false`, `meetingId: null` and `error` is a sentence a person can read. `source` names the asking portal's own record, so a reaction there can update it. Answers are kept 400 days (to answer a request that is sent again).
+
+**What happens to the meeting**: `ai.meetings.created|updated|deleted` carry, in `values`, `title`, `status` (`scheduled`, `queued`, `joining`, `waiting-admission`, `recording`, `processing`, `completed`, `failed`, `cancelled`), `scheduledAt`, `meetUrl` (the Google Meet link), `language`, `use`, `owner` and the record it is about as `linkedPortal`, `linkedModule`, `linkedId` and `linkedLabel`. A portal matches a meeting to its own record with `linkedPortal` and `linkedId`.
+
+**The notes**: when a person reviews the notes of a meeting, `ai.meeting-notes.created` (`source: "ai.meetings:<meeting id>"`) carries in `values`: `meetingId`, `title`, `use`, `meetingAt` (the meeting's time), `reviewedBy`, `link {portal, module, id, label}` (empty strings when the meeting is not about a record), `summary`, `decisions[]`, `actionItems[] {text, owner, due, done}`, `followUps[]`, `blockers[]`, and also `requirements[]`, `objections[]`, `commitments[]`, `completedWork[]` and `outputs[]`. CRM, Onboarding, Employees and Tech can listen to it and show the notes on their own record (the listening and the screens are theirs).
 
 Schedules: `ai.notetaker` (every 20 s: queue what is due, start up to 5 queued meetings, follow the live ones, write the notes
 when every part is in; a queued meeting that could not start for 30 minutes fails) and `ai.notetaker-retention` (hourly: drops
@@ -248,7 +295,7 @@ automatically (needs the Google connection in Integrations), and the screens in 
 | Articles the assistant answers from | `AssistantKnowledge.tsx` |
 | Reports and cost; log of questions, chats, violations and the sealed audit; feedback | `AssistantReport.tsx`, `AssistantLog.tsx`, `AssistantFeedback.tsx` |
 | Access per role, person and tool | `AssistantAccess.tsx` |
-| Meetings: the four tabs, booking, one meeting (notes, action items, transcript, activity, export, add or remove the words) | `Notetaker.tsx`, `NotetakerDetail.tsx`, `meetingForms.tsx`, `meetingTabs.tsx`, `notetakerParts.tsx` |
+| Meetings: the four tabs (all, mine, shared with me), booking, sharing, one meeting (notes, action items, transcript, speakers and renaming them, activity, export, add or remove the words) | `Notetaker.tsx`, `NotetakerDetail.tsx`, `meetingForms.tsx`, `meetingTabs.tsx`, `notetakerParts.tsx` |
 | Note taker settings | `NotetakerSettings.tsx` |
 | Settings: stop buttons, switches, models, guard, context and prompt preview | `AssistantSetup.tsx`, `assistantSettingsForm.tsx`, `assistantContext.tsx` |
 

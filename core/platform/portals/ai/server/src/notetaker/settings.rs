@@ -27,6 +27,8 @@ pub struct Settings {
     pub audio_hours: i64,
     pub transcript_days: i64,
     pub viewers: Vec<String>,
+    /// A person may let other members read a meeting of theirs.
+    pub allow_sharing: bool,
 }
 
 /// A whole number of a value, inside the range, else the default.
@@ -65,7 +67,7 @@ pub fn emails(value: Option<&Value>) -> Vec<String> {
     seen
 }
 
-fn is_email(email: &str) -> bool {
+pub fn is_email(email: &str) -> bool {
     email.split_once('@').is_some_and(|(a, b)| {
         !a.is_empty()
             && b.contains('.')
@@ -96,6 +98,7 @@ impl Settings {
             audio_hours: whole(v, "audioRetentionHours", 0, (0, 720)),
             transcript_days: whole(v, "transcriptRetentionDays", 180, (0, 3650)),
             viewers: emails(v.get("viewerEmails")),
+            allow_sharing: flag(v, "allowSharing", true),
         }
     }
 
@@ -117,7 +120,7 @@ impl Settings {
             "consentMessage": self.consent_message, "consentWords": self.consent_words(),
             "maxMinutes": self.max_minutes, "segmentSeconds": self.segment_seconds, "aloneMinutes": self.alone_minutes,
             "maxQueue": self.max_queue, "audioRetentionHours": self.audio_hours, "transcriptRetentionDays": self.transcript_days,
-            "viewerEmails": self.viewers, "workerConfigured": super::worker::configured(),
+            "viewerEmails": self.viewers, "allowSharing": self.allow_sharing, "workerConfigured": super::worker::configured(),
         })
     }
 }
@@ -198,7 +201,7 @@ pub fn check(input: &Map<String, Value>) -> Map<String, Value> {
     errors
 }
 
-const SAVED: [&str; 11] = [
+const SAVED: [&str; 12] = [
     "enabled",
     "botName",
     "defaultLanguage",
@@ -210,6 +213,7 @@ const SAVED: [&str; 11] = [
     "audioRetentionHours",
     "transcriptRetentionDays",
     "viewerEmails",
+    "allowSharing",
 ];
 
 impl Desk {
@@ -237,7 +241,7 @@ impl Desk {
                 { "value": "hi", "label": "Hindi" }, { "value": "en", "label": "English" },
             ],
             "defaultLanguage": s.default_language, "enabled": s.enabled, "botName": s.bot_name,
-            "workerConfigured": super::worker::configured(),
+            "allowSharing": s.allow_sharing, "workerConfigured": super::worker::configured(),
         }))
     }
 

@@ -7,7 +7,7 @@ import { notetakerSettingsSchema } from './notetakerSchemas.ts';
 
 function valuesOf(s: Settings) {
   return {
-    enabled: s.enabled, botName: s.botName, defaultLanguage: s.defaultLanguage, consentMessage: s.consentMessage,
+    enabled: s.enabled, botName: s.botName, defaultLanguage: s.defaultLanguage, consentMessage: s.consentMessage, allowSharing: s.allowSharing,
     maxMinutes: String(s.maxMinutes), segmentSeconds: String(s.segmentSeconds), aloneMinutes: String(s.aloneMinutes), maxQueue: String(s.maxQueue),
     audioRetentionHours: String(s.audioRetentionHours), transcriptRetentionDays: String(s.transcriptRetentionDays), viewerEmails: s.viewerEmails.join('\n'),
   };
@@ -51,6 +51,7 @@ function SettingsForm({ settings }: Readonly<{ settings: Settings }>) {
             name="viewerEmails" label="People who read every meeting" multiline minRows={3}
             hint="Email addresses, separated by commas or lines. They read all meetings but change none. Owners and admins always read all."
           />
+          <FormSwitch name="allowSharing" label="People may share their meetings with colleagues" />
           <FormSubmit color="primary" sx={{ alignSelf: 'flex-start' }} />
         </Form>
       </Card>

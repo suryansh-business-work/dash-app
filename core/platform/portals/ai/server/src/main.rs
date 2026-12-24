@@ -63,7 +63,9 @@ impl Extension for Ai {
     }
 
     fn bindings(&self) -> Vec<String> {
-        intake::bindings()
+        let mut all = intake::bindings();
+        all.push(notetaker::REQUEST_BINDING.to_owned());
+        all
     }
 
     fn on_event<'a>(
@@ -71,7 +73,14 @@ impl Extension for Ai {
         records: &'a Records,
         ev: &'a Envelope,
     ) -> BoxFuture<'a, Result<(), String>> {
-        Box::pin(intake::on_event(records, ev))
+        Box::pin(async move {
+            if notetaker::is_request(ev) {
+                return notetaker::on_request(records, ev)
+                    .await
+                    .map_err(|e| e.message);
+            }
+            intake::on_event(records, ev).await
+        })
     }
 
     /// The help knows the pages of every portal from what the portals say they are made of.

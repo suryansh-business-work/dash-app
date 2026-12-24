@@ -5,13 +5,13 @@
 use super::notes::Notes;
 use super::settings;
 use super::store::{self, MEETINGS};
+use super::tell;
 use super::transcript::{self, MAX_CHARS};
 use super::worker;
-use crate::desk::{Desk, bad_field, checked, clash, refuse};
+use crate::desk::{Desk, bad_field, checked, clash, obj, refuse};
 use crate::util::{flag, instant_ms, iso, now_ms, text, text_or};
 use mongodb::bson::{Bson, doc};
 use portal_engine::error::{ApiError, ApiResult};
-use portal_engine::events::{Envelope, OUTBOX};
 use portal_engine::records::RecordView;
 use serde::Deserialize;
 use serde_json::{Map, Value, json};
@@ -515,39 +515,23 @@ impl Desk {
         self.detail_of(&done).await
     }
 
-    /// `ai.meeting-notes.created`: the reviewed notes of a meeting about a record of another portal.
+    /// `ai.meeting-notes.created`: the reviewed notes of a meeting about a record of another portal, with everything
+    /// that portal needs to show them (the README says which parts).
     async fn tell_notes(&self, m: &RecordView) -> ApiResult<()> {
-        if !self.records.events {
-            return Ok(());
-        }
         let notes = store::read_notes(&self.records, &self.org, &m.id)
             .await?
             .unwrap_or_default();
         let v = &m.values;
-        let values = json!({
+        let mut values = obj(serde_json::to_value(&notes).unwrap_or_default());
+        values.extend(obj(json!({
+            "meetingId": m.id, "title": text_or(v, "title"), "use": text_or(v, "use"),
             "meetingAt": text(v, "scheduledAt"), "reviewedBy": text(v, "reviewedBy"),
             "link": { "portal": text_or(v, "linkedPortal"), "module": text_or(v, "linkedModule"), "id": text_or(v, "linkedId"),
                 "label": text_or(v, "linkedLabel") },
-            "summary": notes.summary, "decisions": notes.decisions, "actionItems": notes.action_items,
-            "followUps": notes.follow_ups, "blockers": notes.blockers,
-        });
+        })));
         let data = json!({ "id": m.id, "title": text_or(v, "title"), "values": values, "changed": [],
             "source": format!("ai.meetings:{}", m.id) });
-        let ev = Envelope::new(
-            "ai.meeting-notes.created",
-            "ai",
-            &self.org,
-            &self.email,
-            0,
-            data,
-        );
-        self.records
-            .db
-            .collection::<mongodb::bson::Document>(OUTBOX)
-            .insert_one(ev.outbox_doc())
-            .await?;
-        self.records.outbox_ready.notify_one();
-        Ok(())
+        tell::send(&self.records, tell::NOTES, &self.org, &self.email, 0, data).await
     }
 
     /// Adds the words of a meeting by hand (pasted, or the text of a file) and writes the notes from them.

@@ -5,7 +5,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { FAILED, show } from './fixtures.ts';
 import { NotetakerDetail } from './NotetakerDetail.tsx';
 import type { MeetingDetail } from './notetakerApi.ts';
-import { detail, NT } from './notetakerFixtures.ts';
+import { detail, NT, sharing } from './notetakerFixtures.ts';
 
 const ONE = `${NT}/meetings/m1`;
 const GET = `GET ${ONE}`;
@@ -273,5 +273,82 @@ describe('a meeting that cannot be opened', () => {
     api.set(GET, detail());
     await userEvent.click(screen.getByRole('button', { name: 'Try again' }));
     expect(await screen.findByRole('heading', { name: 'Weekly sync' })).toBeInTheDocument();
+  });
+});
+
+describe('sharing a meeting', () => {
+  const SHARE = `PUT ${ONE}/sharing`;
+  const named = detail({ sharing: sharing({ sharedWith: ['ravi@acme.com', 'mia@acme.com'] }) });
+  const share = async (found = named, routes: Record<string, unknown> = {}) => {
+    const { api } = open(found, { [SHARE]: sharing(), ...routes });
+    await userEvent.click(await screen.findByRole('button', { name: 'Share' }));
+    return { api, dialog: screen.getByRole('dialog', { name: 'Share Weekly sync' }) };
+  };
+  const type = (dialog: HTMLElement, value: string) => fireEvent.change(within(dialog).getByLabelText(/^People who may read it/), { target: { value } });
+
+  it('says how many people it is shared with and has a tab for who spoke', async () => {
+    open(named);
+    expect(await screen.findByText('Shared with 2')).toBeInTheDocument();
+    expect(screen.getByRole('tab', { name: 'Speakers' })).toBeInTheDocument();
+  });
+
+  it('names the colleagues who may read it and saves the list', async () => {
+    const { api, dialog } = await share();
+    expect(within(dialog).getByLabelText(/^People who may read it/)).toHaveValue('ravi@acme.com\nmia@acme.com');
+    expect(within(dialog).getByText(/Name up to 20 colleagues/)).toBeInTheDocument();
+    expect(within(dialog).queryByText(/switched off/)).not.toBeInTheDocument();
+    type(dialog, 'ravi@acme.com, lena@acme.com\n');
+    const before = api.to(GET).length;
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(api.to(SHARE)).toHaveLength(1));
+    expect(api.to(SHARE)[0]?.body).toEqual({ emails: ['ravi@acme.com', 'lena@acme.com'] });
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+    await waitFor(() => expect(api.to(GET).length).toBeGreaterThan(before));
+  });
+
+  it('stops sharing with an empty list', async () => {
+    const { api, dialog } = await share();
+    type(dialog, '');
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(api.to(SHARE)[0]?.body).toEqual({ emails: [] }));
+  });
+
+  it('asks for email addresses, and not too many', async () => {
+    const { api, dialog } = await share(detail());
+    type(dialog, 'nobody');
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Save' }));
+    expect(await within(dialog).findByText('Enter email addresses separated by commas or lines.')).toBeInTheDocument();
+    type(dialog, Array.from({ length: 21 }, (_, i) => `p${i}@acme.com`).join('\n'));
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Save' }));
+    expect(await within(dialog).findByText('Share with 20 people at most.')).toBeInTheDocument();
+    expect(api.to(SHARE)).toHaveLength(0);
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+  });
+
+  it('keeps the dialog open with the reason when the server refuses', async () => {
+    const { dialog } = await share(named, { [SHARE]: { status: 422, body: { error: 'The note taker cannot share this.', fields: { emails: '"ghost@x.com" is not a member of this organization.' } } } });
+    type(dialog, 'ghost@x.com');
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Save' }));
+    expect(await within(dialog).findByText('"ghost@x.com" is not a member of this organization.')).toBeInTheDocument();
+  });
+
+  it('warns that sharing is off when people can only be taken off the list', async () => {
+    const { dialog } = await share(detail({ sharing: sharing({ enabled: false, sharedWith: ['ravi@acme.com'] }) }));
+    expect(within(dialog).getByText(/Sharing is switched off for this organization\. You can only remove people\./)).toBeInTheDocument();
+  });
+
+  it('offers no sharing when it is off and nobody is on the list, or when it is not the person\'s to share', async () => {
+    open(detail({ sharing: sharing({ enabled: false }) }));
+    await screen.findByRole('heading', { name: 'Weekly sync' });
+    expect(screen.queryByRole('button', { name: 'Share' })).not.toBeInTheDocument();
+    expect(screen.queryByText(/^Shared with/)).not.toBeInTheDocument();
+  });
+
+  it('tells a colleague who shared it, and lets them read and nothing more', async () => {
+    open(detail({ canChange: false, sharedWithMe: true, owner: 'ravi@acme.com', sharing: sharing({ canShare: false, sharedWithMe: true }) }));
+    expect(await screen.findByText('ravi@acme.com shared this meeting with you. You can read it but not change it.')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Share' })).not.toBeInTheDocument();
+    expect(screen.queryByText(/^Shared with/)).not.toBeInTheDocument();
   });
 });

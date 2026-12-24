@@ -5,6 +5,7 @@ import { NOTE_LISTS } from './notetakerApi.ts';
 const MEET = /^https:\/\/meet\.google\.com\/[a-z]{3}-[a-z]{4}-[a-z]{3}(?:[?#].*)?$/;
 export const MAX_WORDS = 200_000;
 const ROWS = 60;
+const MAX_SHARED = 20;
 const POINT = 600;
 
 /** A text typed one point to a line. */
@@ -52,6 +53,18 @@ export const notesSchema = y.object({
 });
 
 const EMAIL = /^[^@\s]+@[^@\s]+\.[^@\s]+$/;
+/** Email addresses typed one to a line or separated by commas. */
+const people = (most: number, tooMany: string) => y.array(y.string().defined()).defined()
+  .transform((_, typed: string) => typed.split(/[\s,]+/).map((s) => s.trim()).filter(Boolean))
+  .max(most, tooMany)
+  .test('emails', 'Enter email addresses separated by commas or lines.', (all) => all.every((e) => EMAIL.test(e)));
+
+/** The colleagues a meeting is shared with, one address to a line. */
+export const sharingSchema = y.object({ emails: people(MAX_SHARED, `Share with ${MAX_SHARED} people at most.`) });
+
+/** A speaker's new name. */
+export const speakerSchema = y.object({ to: rules.text(60).required('Give the speaker a name.') });
+
 const whole = (min: number, max: number, unit: string) => rules.whole(min, max, `Enter a whole number of ${unit} from ${min} to ${max}.`);
 
 /** How the note taker works for the organization. */
@@ -66,8 +79,6 @@ export const notetakerSettingsSchema = y.object({
   maxQueue: whole(1, 200, 'meetings'),
   audioRetentionHours: whole(0, 720, 'hours'),
   transcriptRetentionDays: whole(0, 3650, 'days'),
-  viewerEmails: y.array(y.string().defined()).defined()
-    .transform((_, typed: string) => typed.split(/[\s,]+/).map((s) => s.trim()).filter(Boolean))
-    .max(50, 'Name 50 people at most.')
-    .test('emails', 'Enter email addresses separated by commas or lines.', (all) => all.every((e) => EMAIL.test(e))),
+  allowSharing: y.boolean().defined(),
+  viewerEmails: people(50, 'Name 50 people at most.'),
 });

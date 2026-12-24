@@ -537,7 +537,8 @@ async fn previews_a_prompt_and_summarises_the_library() {
             lib["featurePrompts"].as_u64(),
             lib["editedFeaturePrompts"].as_u64()
         ),
-        (Some(1), Some(1))
+        // The six prompts of the Note Taker are in the library too.
+        (Some(7), Some(1))
     );
 }
 

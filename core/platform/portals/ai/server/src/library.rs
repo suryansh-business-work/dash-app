@@ -103,6 +103,8 @@ pub async fn before_write(records: &Records, draft: &mut Draft) -> ApiResult<()>
         (WriteKind::Create, _) => check(None, &mut draft.values),
         (WriteKind::Update, Some(current)) => {
             check(was.as_ref(), &mut draft.values)?;
+            // A Note Taker prompt is the engine's prompt too: what a person writes here is what the next meeting sends.
+            crate::notetaker::push_prompt(records, &draft.org, &draft.values, &draft.actor).await?;
             keep_version(records, &draft.org, current, &draft.values).await
         }
         (WriteKind::Delete, _) if feature => Err(refuse(
@@ -131,6 +133,7 @@ impl Desk {
         let mut values = current.values.clone();
         values.extend(changes);
         check(Some(&current.values), &mut values)?;
+        crate::notetaker::push_prompt(&self.records, &self.org, &values, &self.email).await?;
         keep_version(&self.records, &self.org, current, &values).await?;
         self.patch("prompts", current, values).await
     }
@@ -208,6 +211,7 @@ fn library_filter(org: &str, q: &HashMap<String, String>) -> Document {
 impl Desk {
     /// One page of the library, with how often each prompt was used and its score.
     pub async fn prompt_list(&self, q: &HashMap<String, String>) -> ApiResult<Value> {
+        crate::notetaker::sync_prompts(&self.records, &self.org).await?;
         let coll = self.records.coll("prompts");
         let mut counts = Map::new();
         for name in ["feature", "library", "archived"] {

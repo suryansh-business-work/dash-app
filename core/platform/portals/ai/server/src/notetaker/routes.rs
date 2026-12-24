@@ -4,6 +4,7 @@
 
 use super::actions::{ScheduleInput, TranscriptInput};
 use super::notes::Notes;
+use super::speakers::RenameInput;
 use crate::desk::{Desk, Member, pick};
 use axum::extract::Query as Params;
 use axum::http::StatusCode;
@@ -18,7 +19,7 @@ type Query = Params<HashMap<String, String>>;
 type Answer = ApiResult<Json<Value>>;
 
 pub fn router() -> Router<AppState> {
-    let routes: [(&str, MethodRouter<AppState>); 14] = [
+    let routes: [(&str, MethodRouter<AppState>); 16] = [
         ("meetings", get(list).post(schedule)),
         ("meetings/{id}", get(detail).merge(delete(remove))),
         ("meetings/{id}/join", post(join)),
@@ -36,6 +37,8 @@ pub fn router() -> Router<AppState> {
         ),
         ("meetings/{id}/activity", get(activity)),
         ("meetings/{id}/export", get(export)),
+        ("meetings/{id}/sharing", get(sharing).put(share)),
+        ("meetings/{id}/speakers", get(speakers).put(rename_speaker)),
         ("settings", get(settings).put(save_settings)),
         ("options", get(options)),
     ];
@@ -114,6 +117,28 @@ async fn activity(Member(d): Member) -> Answer {
 async fn export(Member(d): Member, Params(q): Query) -> Answer {
     let with = matches!(pick(&q, "transcript"), Some("1" | "true"));
     Ok(Json(d.export_meeting(pick(&q, "format"), with).await?))
+}
+
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct ShareInput {
+    emails: Vec<String>,
+}
+
+async fn sharing(Member(d): Member) -> Answer {
+    Ok(Json(d.read_sharing().await?))
+}
+
+async fn share(Member(d): Member, Json(input): Json<ShareInput>) -> Answer {
+    Ok(Json(d.share_meeting(&input.emails).await?))
+}
+
+async fn speakers(Member(d): Member) -> Answer {
+    Ok(Json(d.read_speakers().await?))
+}
+
+async fn rename_speaker(Member(d): Member, Json(input): Json<RenameInput>) -> Answer {
+    Ok(Json(d.rename_speaker(&input).await?))
 }
 
 async fn settings(Member(d): Member) -> Answer {

@@ -13,6 +13,11 @@ const NOTES: &str = r#"{"summary":"The team agreed to ship on Friday.","decision
 const HOUR: i64 = 3_600_000;
 const DAY: i64 = 24 * HOUR;
 
+mod contract;
+mod prompts;
+mod sharing;
+mod speakers;
+
 fn nt(path: &str) -> String {
     format!("/notetaker{path}")
 }

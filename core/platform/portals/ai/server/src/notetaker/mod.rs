@@ -12,12 +12,17 @@ mod actions;
 mod callback;
 mod engine;
 mod export;
+mod library;
 mod mcp;
 mod notes;
+mod requests;
 mod retention;
 mod routes;
 pub mod settings;
+mod sharing;
+mod speakers;
 mod store;
+mod tell;
 pub mod transcript;
 mod view;
 pub mod worker;
@@ -28,7 +33,15 @@ use portal_engine::mcp::McpTool;
 use portal_engine::schedule::Schedule;
 use std::time::Duration;
 
-pub use store::ensure_indexes;
+pub use library::{push as push_prompt, sync as sync_prompts};
+pub use requests::{BINDING as REQUEST_BINDING, is_request, on_event as on_request};
+
+pub async fn ensure_indexes(
+    records: &portal_engine::records::Records,
+) -> Result<(), mongodb::error::Error> {
+    store::ensure_indexes(records).await?;
+    requests::ensure_indexes(records).await
+}
 
 #[cfg(test)]
 pub use {engine::tick, retention::sweep};

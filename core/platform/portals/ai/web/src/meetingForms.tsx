@@ -1,11 +1,12 @@
 /** The two forms that bring a meeting in: book one (a Google Meet link, now or later) or add the words of one that is over. */
 import { FormDateTime, FormDialog, FormRadio, FormSelect, FormSwitch, FormText, notifyError, usePortal, useSchemaForm, type AnyForm, type InferType } from '@dashapp/platform-ui';
+import Alert from '@mui/material/Alert';
 import Button from '@mui/material/Button';
 import Stack from '@mui/material/Stack';
 import Typography from '@mui/material/Typography';
 import type { ChangeEvent } from 'react';
-import { addWords, bookMeeting, type Booking, type MeetingDetail, type NotetakerOptions } from './notetakerApi.ts';
-import { meetingSchema, wordsSchema } from './notetakerSchemas.ts';
+import { addWords, bookMeeting, saveSharing, type Booking, type MeetingDetail, type NotetakerOptions } from './notetakerApi.ts';
+import { meetingSchema, sharingSchema, wordsSchema } from './notetakerSchemas.ts';
 
 type Form = AnyForm;
 
@@ -97,6 +98,29 @@ export function WordsDialog({ id, title, onDone, onClose }: WordsProps) {
   return (
     <FormDialog title={`Add the words of ${title}`} maxWidth="md" onClose={onClose} form={form} submitLabel="Write the notes" busyLabel="Writing the notes…">
       <WordsFields form={form} />
+    </FormDialog>
+  );
+}
+
+type ShareProps = Readonly<{ meeting: MeetingDetail; onDone: () => void; onClose: () => void }>;
+
+/** The colleagues who may read a meeting. They change nothing; the list can be emptied even when sharing is switched off. */
+export function ShareDialog({ meeting, onDone, onClose }: ShareProps) {
+  const { org } = usePortal();
+  const form = useSchemaForm(sharingSchema, {
+    defaultValues: { emails: meeting.sharing.sharedWith.join('\n') },
+    onSubmit: async (values) => {
+      await saveSharing(org.slug, meeting.id, values.emails);
+      onDone();
+    },
+  });
+  return (
+    <FormDialog
+      title={`Share ${meeting.title}`} onClose={onClose} form={form}
+      description={`The people you name can read this meeting, its notes and its words. They cannot change anything. Name up to ${meeting.sharing.max} colleagues who can open the AI portal.`}
+    >
+      {!meeting.sharing.enabled && <Alert severity="warning">Sharing is switched off for this organization. You can only remove people.</Alert>}
+      <FormText name="emails" label="People who may read it" hint="One email address to a line." multiline minRows={4} />
     </FormDialog>
   );
 }

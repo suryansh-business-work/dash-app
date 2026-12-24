@@ -1,5 +1,5 @@
 /** Sample answers of the Note Taker API for the page tests. */
-import type { Counts, Line, Meeting, MeetingDetail, MeetingPage, Notes, NotetakerOptions, NotetakerSettings, Step, TranscriptPage } from './notetakerApi.ts';
+import type { Counts, Line, Meeting, MeetingDetail, MeetingPage, Notes, NotetakerOptions, NotetakerSettings, Sharing, Speaker, Speakers, Step, TranscriptPage } from './notetakerApi.ts';
 import { API } from './fixtures.ts';
 
 export const NT = `${API}/notetaker`;
@@ -13,11 +13,13 @@ export const notes = (over: Partial<Notes> = {}): Notes => ({
 export const meeting = (over: Partial<Meeting> = {}): Meeting => ({
   id: 'm1', version: 2, title: 'Weekly sync', status: 'completed', scheduledAt: '2026-12-20T09:00:00.000Z', language: 'mixed', use: 'general', owner: 'asha@acme.com',
   linked: null, hasLink: true, notesStatus: 'ready', transcriptFrom: 'bot', durationSeconds: 1800, startedAt: '2026-12-20T09:01:00.000Z', endedAt: '2026-12-20T09:31:00.000Z',
-  failureCode: null, failureReason: null, canChange: true, createdAt: '2026-12-19T09:00:00.000Z', updatedAt: '2026-12-20T09:35:00.000Z', ...over,
+  failureCode: null, failureReason: null, canChange: true, sharedWithMe: false, createdAt: '2026-12-19T09:00:00.000Z', updatedAt: '2026-12-20T09:35:00.000Z', ...over,
 });
 
+export const sharing = (over: Partial<Sharing> = {}): Sharing => ({ enabled: true, canShare: true, max: 20, sharedWithMe: false, sharedWith: [], ...over });
+
 export const detail = (over: Partial<MeetingDetail> = {}): MeetingDetail => ({
-  ...meeting(), meetUrl: 'https://meet.google.com/abc-defg-hij', consent: { given: true, by: 'asha@acme.com', at: '2026-12-19T09:00:00.000Z' }, joinAttempts: 1, stopRequested: false,
+  ...meeting(), sharing: sharing(), meetUrl: 'https://meet.google.com/abc-defg-hij', consent: { given: true, by: 'asha@acme.com', at: '2026-12-19T09:00:00.000Z' }, joinAttempts: 1, stopRequested: false,
   segmentsTotal: 6, segmentsDone: 6, transcriptLines: 120, transcriptPurgedAt: null, transcriptDays: 180, notesError: null, reviewedBy: null, reviewedAt: null,
   admittedAt: '2026-12-20T09:01:30.000Z', actions: ['regenerate', 'review', 'export', 'remove-transcript', 'delete'], notes: notes(), active: false, ...over,
 });
@@ -28,6 +30,11 @@ export const meetings = (items: Meeting[] = [meeting()], over: Partial<MeetingPa
 export const line = (over: Partial<Line> = {}): Line => ({ seg: 0, n: 0, startMs: 5000, endMs: 9000, speaker: 'Asha', text: 'We ship on Friday.', ...over });
 export const words = (items: Line[] = [line(), line({ n: 1, startMs: 3_725_000, speaker: '', text: 'Fine with me.' })], over: Partial<TranscriptPage> = {}): TranscriptPage => ({
   items, total: items.length, page: 0, pageSize: 100, purgedAt: null, from: 'bot', ...over,
+});
+export const speaker = (over: Partial<Speaker> = {}): Speaker => ({ name: 'Asha', lines: 14, words: 220, seconds: 330, share: 65, ...over });
+export const speakers = (over: Partial<Speakers> = {}): Speakers => ({
+  items: [speaker(), speaker({ name: 'Ravi', lines: 8, words: 90, seconds: 175, share: 35 })],
+  unnamed: speaker({ name: '', lines: 2, words: 12, seconds: 9, share: 0 }), lines: 24, renamed: 0, ...over,
 });
 export const steps = (): { items: Step[] } => ({
   items: [
@@ -43,5 +50,5 @@ export const options = (over: Partial<NotetakerOptions> = {}): NotetakerOptions 
 
 export const settings = (over: Partial<NotetakerSettings> = {}): NotetakerSettings => ({
   enabled: true, botName: 'Note Taker', defaultLanguage: 'mixed', consentMessage: '', consentWords: 'This meeting is being recorded to write notes.', maxMinutes: 120, segmentSeconds: 300,
-  aloneMinutes: 5, maxQueue: 20, audioRetentionHours: 0, transcriptRetentionDays: 180, viewerEmails: ['hr@acme.com'], workerConfigured: true, ...over,
+  aloneMinutes: 5, maxQueue: 20, audioRetentionHours: 0, transcriptRetentionDays: 180, viewerEmails: ['hr@acme.com'], allowSharing: true, workerConfigured: true, ...over,
 });

@@ -1,7 +1,7 @@
 import { checkForm } from '@dashapp/platform-ui/testing';
 import { describe, expect, it } from 'vitest';
 import { clock, lengthOf } from './notetakerParts.tsx';
-import { meetingSchema, notesSchema, notetakerSettingsSchema, wordsSchema } from './notetakerSchemas.ts';
+import { meetingSchema, notesSchema, notetakerSettingsSchema, sharingSchema, speakerSchema, wordsSchema } from './notetakerSchemas.ts';
 
 const errors = (...form: Parameters<typeof checkForm>) => checkForm(...form).errors;
 
@@ -50,11 +50,24 @@ describe('the forms of the note taker', () => {
 
   it('holds the settings to their limits', () => {
     const settings = {
-      enabled: true, botName: 'Note Taker', defaultLanguage: 'mixed', consentMessage: '', maxMinutes: '120', segmentSeconds: '300', aloneMinutes: '5', maxQueue: '20',
+      enabled: true, allowSharing: true, botName: 'Note Taker', defaultLanguage: 'mixed', consentMessage: '', maxMinutes: '120', segmentSeconds: '300', aloneMinutes: '5', maxQueue: '20',
       audioRetentionHours: '0', transcriptRetentionDays: '180', viewerEmails: 'a@b.co, c@d.co',
     };
     expect(checkForm(notetakerSettingsSchema, settings).value).toMatchObject({ maxMinutes: 120, viewerEmails: ['a@b.co', 'c@d.co'] });
     expect(errors(notetakerSettingsSchema, { ...settings, viewerEmails: Array.from({ length: 51 }, (_, i) => `p${i}@x.co`).join(' ') })).toEqual({ viewerEmails: 'Name 50 people at most.' });
+  });
+
+  it('turns the people a meeting is shared with into a list of addresses, at most twenty', () => {
+    expect(checkForm(sharingSchema, { emails: 'a@b.co, c@d.co\nE@f.co ' }).value).toEqual({ emails: ['a@b.co', 'c@d.co', 'E@f.co'] });
+    expect(checkForm(sharingSchema, { emails: '' }).value).toEqual({ emails: [] });
+    expect(errors(sharingSchema, { emails: 'nobody' })).toEqual({ emails: 'Enter email addresses separated by commas or lines.' });
+    expect(errors(sharingSchema, { emails: Array.from({ length: 21 }, (_, i) => `p${i}@x.co`).join(' ') })).toEqual({ emails: 'Share with 20 people at most.' });
+  });
+
+  it('asks for a name for a speaker, not too long', () => {
+    expect(checkForm(speakerSchema, { to: ' Ravi Kumar ' }).value).toEqual({ to: 'Ravi Kumar' });
+    expect(errors(speakerSchema, { to: '  ' })).toEqual({ to: 'Give the speaker a name.' });
+    expect(Object.keys(errors(speakerSchema, { to: 'x'.repeat(61) }))).toEqual(['to']);
   });
 
   it('writes lengths and times the way people say them', () => {

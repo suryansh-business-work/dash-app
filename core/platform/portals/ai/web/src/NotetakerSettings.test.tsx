@@ -24,6 +24,7 @@ describe('the note taker settings', () => {
     expect(screen.getByLabelText('Longest meeting, in minutes')).toHaveValue(120);
     expect(screen.getByLabelText('Keep the words, in days')).toHaveValue(180);
     expect(screen.getByLabelText('People who read every meeting')).toHaveValue('hr@acme.com');
+    expect(screen.getByLabelText('People may share their meetings with colleagues')).toBeChecked();
     expect(screen.getByText(/Leave it empty to say: "This meeting is being recorded to write notes\."/)).toBeInTheDocument();
     expect(screen.queryByText(/recording service is not connected/)).not.toBeInTheDocument();
   });
@@ -45,10 +46,11 @@ describe('the note taker settings', () => {
     type('What it writes in the meeting chat', 'We record this meeting.');
     type('People who read every meeting', 'hr@acme.com, cfo@acme.com\nHR@acme.com');
     await userEvent.click(screen.getByLabelText('The note taker may join meetings'));
+    await userEvent.click(screen.getByLabelText('People may share their meetings with colleagues'));
     await userEvent.click(screen.getByRole('button', { name: 'Save' }));
     expect(await screen.findByText('Note taker settings saved.')).toBeInTheDocument();
     expect(api.to(PUT)[0]?.body).toEqual({
-      enabled: false, botName: 'Scribe', defaultLanguage: 'mixed', consentMessage: 'We record this meeting.', maxMinutes: 60, segmentSeconds: 300, aloneMinutes: 5, maxQueue: 20,
+      enabled: false, allowSharing: false, botName: 'Scribe', defaultLanguage: 'mixed', consentMessage: 'We record this meeting.', maxMinutes: 60, segmentSeconds: 300, aloneMinutes: 5, maxQueue: 20,
       audioRetentionHours: 24, transcriptRetentionDays: 0, viewerEmails: ['hr@acme.com', 'cfo@acme.com', 'HR@acme.com'],
     });
   });

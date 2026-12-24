@@ -4,6 +4,8 @@ import Button from '@mui/material/Button';
 import Stack from '@mui/material/Stack';
 import Tab from '@mui/material/Tab';
 import Tabs from '@mui/material/Tabs';
+import ToggleButton from '@mui/material/ToggleButton';
+import ToggleButtonGroup from '@mui/material/ToggleButtonGroup';
 import { useCallback, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { count, OpenName, useIsAdmin, useOpened } from './common.tsx';
@@ -15,6 +17,8 @@ import { lengthOf, MeetingStatus, NotesStatus, useNotetakerOptions } from './not
 const TABS = [
   { value: 'upcoming', label: 'Upcoming' }, { value: 'live', label: 'Live' }, { value: 'completed', label: 'Completed' }, { value: 'failed', label: 'Failed' },
 ] as const;
+
+const SCOPES = [{ value: 'all', label: 'All I can see' }, { value: 'mine', label: 'Mine' }, { value: 'shared', label: 'Shared with me' }] as const;
 
 const EMPTY: Record<(typeof TABS)[number]['value'], string> = {
   upcoming: 'No meetings are waiting. Schedule one and the note taker joins it.',
@@ -31,6 +35,7 @@ function List({ title, onOpen }: Readonly<{ title: string; onOpen: (id: string) 
   const tab = useTabParam(TABS, 'upcoming', 'list');
   const [counts, setCounts] = useState<Counts>({ upcoming: 0, live: 0, completed: 0, failed: 0 });
   const [booking, setBooking] = useState(false);
+  const [scope, setScope] = useState<(typeof SCOPES)[number]['value']>('all');
   const refetch = useRef<(() => void) | null>(null);
   // A meeting that is being recorded changes quickly: its tab reads itself again.
   usePolling(() => refetch.current!(), { intervalMs: 5000, enabled: tab.value === 'live' });
@@ -40,11 +45,11 @@ function List({ title, onOpen }: Readonly<{ title: string; onOpen: (id: string) 
     setCounts(page.counts);
     return { rows: page.items, total: page.total };
   }, [org.slug]);
-  const filters: ColumnFilter[] = [{ field: 'bucket', op: 'eq', value: tab.value }];
+  const filters: ColumnFilter[] = [{ field: 'bucket', op: 'eq', value: tab.value }, ...(scope === 'all' ? [] : [{ field: 'scope', op: 'eq' as const, value: scope }])];
   const columns: DataColumn<Meeting>[] = [
     {
       field: 'title', header: 'Meeting', hideable: false, minWidth: 220,
-      render: (m: Meeting) => <OpenName name={m.title} hint={m.linked ? `About ${m.linked.label || m.linked.id}` : m.hasLink ? undefined : 'Words only'} onOpen={() => onOpen(m.id)} />,
+      render: (m: Meeting) => <OpenName name={m.title} hint={m.sharedWithMe ? `Shared by ${m.owner}` : m.linked ? `About ${m.linked.label || m.linked.id}` : m.hasLink ? undefined : 'Words only'} onOpen={() => onOpen(m.id)} />,
     },
     { field: 'status', header: 'Status', render: (m: Meeting) => <MeetingStatus status={m.status} /> },
     { field: 'scheduledAt', header: 'When', type: 'datetime' as const },
@@ -71,6 +76,9 @@ function List({ title, onOpen }: Readonly<{ title: string; onOpen: (id: string) 
       <Tabs value={tab.value} onChange={(_, v: string) => tab.onChange(v)} variant="scrollable" allowScrollButtonsMobile aria-label="Which meetings">
         {TABS.map((t) => <Tab key={t.value} value={t.value} label={`${t.label} (${count(counts[t.value])})`} />)}
       </Tabs>
+      <ToggleButtonGroup exclusive size="small" value={scope} onChange={(_, v: typeof scope | null) => v && setScope(v)} aria-label="Whose meetings" sx={{ alignSelf: 'flex-start' }}>
+        {SCOPES.map((s) => <ToggleButton key={s.value} value={s.value}>{s.label}</ToggleButton>)}
+      </ToggleButtonGroup>
       <DataTable<Meeting>
         tableId="ai.meetings" ariaLabel="Meetings" columns={columns} fetchRows={fetchRows} externalFilters={filters} refetchRef={refetch} getRowId={(m) => m.id} rowLabel={(m) => m.title}
         onRowClick={(m) => onOpen(m.id)} searchPlaceholder="Name of the meeting or the person" emptyText={EMPTY[tab.value as keyof typeof EMPTY]}

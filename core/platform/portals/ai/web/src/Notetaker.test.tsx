@@ -62,6 +62,23 @@ describe('the meetings console', () => {
     await waitFor(() => expect(lastQuery(api)).toEqual({ bucket: 'failed', q: 'ravi', page: '0', pageSize: '25' }));
   });
 
+  it('narrows the list to my meetings or to the ones shared with me, and back to all', async () => {
+    const api = open({ [LIST]: meetings([meeting({ id: 'm5', title: 'Ravi call', owner: 'ravi@acme.com', sharedWithMe: true, canChange: false }), meeting()]) });
+    const table = await screen.findByRole('table', { name: 'Meetings' });
+    expect(await within(table).findByText('Shared by ravi@acme.com')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'All I can see' })).toHaveAttribute('aria-pressed', 'true');
+    expect(lastQuery(api)).toEqual({ bucket: 'upcoming', page: '0', pageSize: '25' });
+    await userEvent.click(screen.getByRole('button', { name: 'Shared with me' }));
+    await waitFor(() => expect(lastQuery(api)).toEqual({ bucket: 'upcoming', scope: 'shared', page: '0', pageSize: '25' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Mine' }));
+    await waitFor(() => expect(lastQuery(api)).toEqual({ bucket: 'upcoming', scope: 'mine', page: '0', pageSize: '25' }));
+    // Pressing the one that is chosen keeps it.
+    await userEvent.click(screen.getByRole('button', { name: 'Mine' }));
+    expect(screen.getByRole('button', { name: 'Mine' })).toHaveAttribute('aria-pressed', 'true');
+    await userEvent.click(screen.getByRole('button', { name: 'All I can see' }));
+    await waitFor(() => expect(lastQuery(api)).toEqual({ bucket: 'upcoming', page: '0', pageSize: '25' }));
+  });
+
   it('reads the live tab again every few seconds', async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
     const api = open({}, '?list=live');
