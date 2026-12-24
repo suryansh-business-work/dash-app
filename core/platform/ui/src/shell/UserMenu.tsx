@@ -2,6 +2,7 @@ import AdminPanelSettings from '@mui/icons-material/AdminPanelSettingsOutlined';
 import AccountCircle from '@mui/icons-material/AccountCircleOutlined';
 import Logout from '@mui/icons-material/Logout';
 import ManageAccounts from '@mui/icons-material/ManageAccountsOutlined';
+import Settings from '@mui/icons-material/SettingsOutlined';
 import Tour from '@mui/icons-material/TourOutlined';
 import Translate from '@mui/icons-material/Translate';
 import Avatar from '@mui/material/Avatar';
@@ -21,15 +22,17 @@ import { playTour } from '../tours/tours.ts';
 import type { Session, SessionOrg, Tour as GuidedTour } from '../types.ts';
 import { AccessDrawer } from './AccessDrawer.tsx';
 import { LanguageMenu } from './LanguageMenu.tsx';
+import { SettingsDrawer } from './SettingsDrawer.tsx';
 
 type Props = Readonly<{ session: Session; org?: SessionOrg | null; tours?: readonly GuidedTour[] }>;
 
 /**
- * Who is signed in, their profile (name, photo, password and devices, kept by DashApp itself), the language of the screens (where `org` offers more than one), who may do what for the owners and
+ * Who is signed in, their profile (name, photo, password and devices, kept by DashApp itself), their settings (theme and spacing), the language of the screens (where `org` offers more than one), who may do what for the owners and
  * admins of `org`, the tours to take again, a link to the super-admin for platform admins, and sign out.
  */
 export function UserMenu({ session, org = null, tours = [] }: Props) {
   const [access, setAccess] = useState(false);
+  const [settings, setSettings] = useState(false);
   const [languagesAt, setLanguagesAt] = useState<HTMLElement | null>(null);
   const [anchor, setAnchor] = useState<HTMLElement | null>(null);
   const { user } = session;
@@ -50,6 +53,10 @@ export function UserMenu({ session, org = null, tours = [] }: Props) {
         <MenuItem component="a" href={`${session.superadmin.url.replace(/\/$/, '')}/profile`}>
           <ListItemIcon><AccountCircle fontSize="small" /></ListItemIcon>
           {t('Your profile')}
+        </MenuItem>
+        <MenuItem onClick={() => { setAnchor(null); setSettings(true); }}>
+          <ListItemIcon><Settings fontSize="small" /></ListItemIcon>
+          {t('Settings')}
         </MenuItem>
         {user.admin && (
           <MenuItem component="a" href={session.superadmin.url}>
@@ -80,6 +87,7 @@ export function UserMenu({ session, org = null, tours = [] }: Props) {
           {t('Sign out')}
         </MenuItem>
       </Menu>
+      <SettingsDrawer open={settings} onClose={() => setSettings(false)} brand={org?.brand} />
       {access && <AccessDrawer onClose={() => setAccess(false)} />}
       {languages && <LanguageMenu org={org!} anchorEl={languagesAt} onClose={() => setLanguagesAt(null)} />}
     </>

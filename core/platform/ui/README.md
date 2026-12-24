@@ -33,7 +33,8 @@ An organization's brand (colours, logo, tab icon, name, links) is applied by the
 "An organization's brand"). Pages take colours from `tokens` in `sx` and from `paletteOf(theme)` where a concrete colour is
 needed, never from `palettes[mode]`, so they follow it.
 
-Next to light and dark, the header's theme menu (`ThemeToggle`) offers colour themes: DashApp, Ocean, Forest, Violet, Amber
+Next to light and dark, the header's theme menu (`ThemeToggle`) and "Settings" in the account menu (`SettingsDrawer`, with a
+small picture of each) offer colour themes: DashApp, Ocean, Forest, Violet, Amber
 and Graphite (`COLOR_THEMES` in `src/brand/colorThemes.ts`, the phone app's), and "Brand colours" where the organization has
 its own. A person's choice wins over the brand; until they choose, the brand's colours show, else DashApp's. It is kept like
 the density: `localStorage.dashapp_colors` and the cookie of the same name on `.dashapp.cloud`, read before the first paint
