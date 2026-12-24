@@ -6,7 +6,7 @@ import { query, utcOffset } from '../reports/api.ts';
 
 // ---- The public page ----
 
-export type OpenPage = { title: string; description: string; mode: 'anonymous' | 'verified'; thanks: string; sections: StepperSection[] };
+export type OpenPage = { title: string; description: string; cover?: string; mode: 'anonymous' | 'verified'; thanks: string; sections: StepperSection[] };
 export type VisitState = 'seen' | 'started' | 'waiting' | 'done';
 export type Begun = { visit: string; state: VisitState; answers: SurveyAnswers };
 export type Sent = { state: VisitState; email?: string; copied?: boolean };

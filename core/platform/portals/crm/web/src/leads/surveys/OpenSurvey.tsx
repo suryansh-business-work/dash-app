@@ -117,7 +117,7 @@ export function OpenSurvey({ token, page }: Readonly<{ token: string; page: Open
     case 'failed':
       return (
         <>
-          <SurveyIntro title={page.title} description={page.description} />
+          <SurveyIntro title={page.title} description={page.description} cover={page.cover} />
           <Alert severity="error" sx={{ mt: 2 }} action={<Button color="inherit" size="small" onClick={() => void begin(visits.read(token))}>Try again</Button>}>{step.message}</Alert>
         </>
       );
@@ -132,7 +132,7 @@ export function OpenSurvey({ token, page }: Readonly<{ token: string; page: Open
     case 'answers':
       return (
         <>
-          <SurveyIntro title={page.title} description={page.description} />
+          <SurveyIntro title={page.title} description={page.description} cover={page.cover} />
           <Typography variant="body2" color="text.secondary" sx={{ mt: 1 }}>
             {page.mode === 'verified' ? 'At the end we ask for your email address and send a code to it.' : 'We do not ask who you are.'}
           </Typography>

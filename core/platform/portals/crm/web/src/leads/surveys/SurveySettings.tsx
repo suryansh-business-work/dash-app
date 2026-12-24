@@ -30,7 +30,7 @@ const KIND_LABEL: Record<SurveyQuestionDef['type'], string> = { SECTION: 'Sectio
 
 export const blankQuestion = (type: SurveyQuestionDef['type'] = 'TEXT'): SurveyQuestionDef => ({ qid: '', type, label: '', help: '', required: false, multi: false, options: [] });
 /** A question as its inputs hold it: the options as lines. */
-const typed = (q: SurveyQuestionDef) => ({ ...q, options: q.options.join('\n') });
+const typed = ({ pictures = [], ...q }: SurveyQuestionDef) => ({ ...q, options: q.options.map((o, i) => (pictures[i] ? `${o} | ${pictures[i]}` : o)).join('\n') });
 
 function QuestionRow({ index, count, onMove, onRemove }: Readonly<{ index: number; count: number; onMove: (to: number) => void; onRemove: () => void }>) {
   const at = `questions.${index}`;
@@ -54,7 +54,7 @@ function QuestionRow({ index, count, onMove, onRemove }: Readonly<{ index: numbe
             {type === 'MCQ' && <FormCheckbox name={`${at}.multi`} label="Several answers" />}
           </Stack>
         )}
-        {type === 'MCQ' && <FormText name={`${at}.options`} multiline minRows={2} label="Options (one per line)" />}
+        {type === 'MCQ' && <FormText name={`${at}.options`} multiline minRows={2} label="Options (one per line)" hint="For a picture, write its address after the option: Red | https://…" />}
       </Stack>
     </Paper>
   );
@@ -63,10 +63,10 @@ function QuestionRow({ index, count, onMove, onRemove }: Readonly<{ index: numbe
 function SurveyEditor({ survey, onClose, onSaved }: Readonly<{ survey: Survey | null; onClose: () => void; onSaved: () => void }>) {
   const types = useOfferedLeadTypes(survey?.category);
   const { org } = usePortal();
-  const start = survey ?? { title: '', description: '', category: '', subCategory: '', active: true, questions: [blankQuestion()] };
+  const start = survey ?? { title: '', description: '', category: '', subCategory: '', active: true, cover: '', questions: [blankQuestion()] };
   const form = useSchemaForm(surveySchema, {
     defaultValues: {
-      title: start.title, description: start.description, category: start.category, subCategory: start.subCategory, active: start.active,
+      title: start.title, description: start.description, category: start.category, subCategory: start.subCategory, active: start.active, cover: start.cover ?? '',
       questions: start.questions.map(typed),
     },
     onSubmit: async (values) => {
@@ -89,6 +89,7 @@ function SurveyEditor({ survey, onClose, onSaved }: Readonly<{ survey: Survey | 
       <FormDialog title={survey ? 'Edit survey' : 'New survey'} maxWidth="md" form={form} onClose={onClose}>
         <FormText name="title" label="Title" required />
         <FormText name="description" label="Description (optional)" multiline minRows={2} />
+        <FormText name="cover" label="Cover picture address (optional)" hint="A wide picture above the survey, for example a public link from Uploads." />
         <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1}>
           <FormSelect name="category" label="Lead type" none="Every type" fullWidth={false} sx={{ minWidth: 200 }} options={types} />
           <FormText name="subCategory" label="Category (optional)" />
@@ -105,7 +106,7 @@ function SurveyEditor({ survey, onClose, onSaved }: Readonly<{ survey: Survey | 
           <Button size="small" color="inherit" disabled={steps.length === 0} onClick={() => setPreviewing(true)}>Preview</Button>
         </Stack>
       </FormDialog>
-      {previewing && <SurveyPreview title={title} description={form.watch('description')} steps={steps} onClose={() => setPreviewing(false)} />}
+      {previewing && <SurveyPreview title={title} description={form.watch('description')} cover={form.watch('cover').trim()} steps={steps} onClose={() => setPreviewing(false)} />}
     </>
   );
 }

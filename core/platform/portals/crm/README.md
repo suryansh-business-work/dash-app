@@ -178,6 +178,7 @@ Audience, bulk sends and import write (with a reason): `crm_save_list`, `crm_bul
 - `verified`: six digits by email, good for 10 minutes and 5 tries, a new one after a minute, 5 an hour for an address. Then
   a copy of the answers goes to that address, and the first lead with it gets the answers on its Survey tab (source
   OPEN). Nobody is matched by an address that was not proven.
+- A survey can have a `cover` and a Choice a picture for an option (`pictures`, in the order of `options`): https addresses, written after the option in Settings (`Red | https://…`).
 - The emails are `survey-mails` records (`kind` `code` or `copy`). What they say is only in the event
   `crm.survey-mails.created` (`secret: true` for a code), never in the record; `communications.messages.updated`
   brings back whether they were sent.

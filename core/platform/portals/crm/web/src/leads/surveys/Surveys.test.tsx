@@ -54,6 +54,26 @@ describe('Lead surveys settings', () => {
     expect(api.to(`POST ${CRM}/surveys`)).toHaveLength(0);
   });
 
+  it('keeps a cover and the pictures of options', async () => {
+    const pictured: Survey = { ...survey, cover: 'https://cdn.test/top.jpg', questions: [{ ...survey.questions[1]!, options: ['10', '20'], pictures: ['', 'https://cdn.test/20.jpg'] }] };
+    const api = mockApi({ [`GET ${CRM}/surveys`]: { surveys: [pictured] }, [`PUT ${CRM}/surveys/s1`]: pictured });
+    renderPage(<SurveySettings title="Lead surveys" />, { session: owner, definition });
+    await userEvent.click(await screen.findByRole('button', { name: 'Edit' }));
+    const editor = await screen.findByRole('dialog', { name: 'Edit survey' });
+    const options = within(editor).getByLabelText('Options (one per line)');
+    expect(options).toHaveValue('10\n20 | https://cdn.test/20.jpg');
+    await userEvent.type(options, '{Enter}30 | about{Enter}20');
+    await userEvent.click(within(editor).getByRole('button', { name: 'Preview' }));
+    const preview = await screen.findByRole('dialog', { name: 'Preview' });
+    expect([...preview.querySelectorAll('img')].map((i) => i.getAttribute('src'))).toEqual(['https://cdn.test/top.jpg', 'https://cdn.test/20.jpg']);
+    await userEvent.click(within(preview).getByRole('button', { name: 'Close the preview' }));
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Preview' })).not.toBeInTheDocument());
+    await userEvent.click(within(editor).getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(api.to(`PUT ${CRM}/surveys/s1`)[0]?.body).toMatchObject({
+      cover: 'https://cdn.test/top.jpg', questions: [{ options: ['10', '20', '30 | about'], pictures: ['', 'https://cdn.test/20.jpg', ''] }],
+    }));
+  });
+
   it('makes the same steps of the questions as the server', () => {
     const q = (type: SurveyQuestionDef['type'], label: string, more: Partial<TypedQuestion> = {}): TypedQuestion => ({ qid: '', type, label, help: '', required: false, multi: false, options: '', ...more });
     const steps = stepsOf('Venue fit', [
@@ -96,10 +116,10 @@ describe('Lead surveys settings', () => {
     await userEvent.click(within(dialog).getByRole('button', { name: 'Save' }));
     await waitFor(() => expect(api.to(`POST ${CRM}/surveys`)).toHaveLength(1));
     expect(api.to(`POST ${CRM}/surveys`)[0]!.body).toEqual({
-      title: 'Host fit', description: '', category: 'partner', subCategory: '', active: true,
+      title: 'Host fit', description: '', category: 'partner', subCategory: '', active: true, cover: '',
       questions: [
-        { qid: '', type: 'TEXT', label: 'Your name', help: '', required: true, multi: false, options: [] },
-        { qid: '', type: 'MCQ', label: 'Days', help: '', required: false, multi: true, options: ['Sat', 'Sun'] },
+        { qid: '', type: 'TEXT', label: 'Your name', help: '', required: true, multi: false, options: [], pictures: [] },
+        { qid: '', type: 'MCQ', label: 'Days', help: '', required: false, multi: true, options: ['Sat', 'Sun'], pictures: ['', ''] },
       ],
     });
 

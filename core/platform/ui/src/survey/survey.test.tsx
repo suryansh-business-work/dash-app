@@ -41,6 +41,17 @@ describe('missingAnswers', () => {
 });
 
 describe('SurveyStepper', () => {
+  it('shows a picture with an option that has one', async () => {
+    const onSubmit = vi.fn();
+    const questions = (['single', 'multi'] as const).map((kind) => ({ key: kind, label: `Bike ${kind}`, kind, options: ['Red', 'Blue'], pictures: ['', 'https://cdn.test/blue.jpg'] }));
+    const { container } = render(<Survey sections={[{ key: 'b', title: 'Bikes', questions }]} onSubmit={onSubmit} />);
+    expect([...container.querySelectorAll('img')].map((i) => i.getAttribute('src'))).toEqual(['https://cdn.test/blue.jpg', 'https://cdn.test/blue.jpg']);
+    await userEvent.click(screen.getByRole('radio', { name: 'Blue' }));
+    await userEvent.click(screen.getByRole('checkbox', { name: 'Blue' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Submit' }));
+    expect(onSubmit).toHaveBeenCalledWith({ single: 'Blue', multi: ['Blue'] });
+  });
+
   it('asks for a day', async () => {
     const onSubmit = vi.fn();
     render(<Survey sections={[{ key: 'd', title: 'Dates', questions: [{ key: 'day', label: 'Opening day', kind: 'date', required: true }] }]} onSubmit={onSubmit} />);

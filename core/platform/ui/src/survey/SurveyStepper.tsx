@@ -26,6 +26,8 @@ export type SurveyQuestion = {
   kind: 'text' | 'textarea' | 'date' | 'single' | 'multi';
   required?: boolean;
   options?: readonly string[];
+  /** A picture's address for each option, in the same order; empty for one without. */
+  pictures?: readonly string[];
   hint?: string;
   /** Most characters for text answers. */
   maxLength?: number;
@@ -111,17 +113,26 @@ export function SurveyStepper({ sections, answers, onChange, onSubmit, submitLab
     }
     const options = q.options ?? [];
     const list = Array.isArray(value) ? value : [];
+    const pictured = q.pictures?.some(Boolean);
+    const grid = pictured ? { display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(150px, 1fr))', gap: 1.5, mt: 1 } : undefined;
+    const label = (option: string, i: number) => (q.pictures?.[i] ? (
+      <>
+        <Box component="img" src={q.pictures[i]} alt="" loading="lazy" sx={{ display: 'block', width: '100%', height: 110, objectFit: 'cover', borderRadius: 1, mb: 0.5 }} />
+        {option}
+      </>
+    ) : option);
+    const card = pictured ? { m: 0, p: 1, border: 1, borderColor: 'divider', borderRadius: 1, alignItems: 'flex-end', '& .MuiFormControlLabel-label': { flexGrow: 1, minWidth: 0 } } : undefined;
     return (
       <FormControl key={q.key} component="fieldset" error={Boolean(error)} required={q.required} disabled={disabled}>
         <FormLabel component="legend">{q.label}</FormLabel>
         {q.kind === 'single' ? (
-          <RadioGroup value={typeof value === 'string' ? value : ''} onChange={(e) => set(q.key, e.target.value)}>
-            {options.map((o, i) => <FormControlLabel key={o} value={o} control={<Radio id={i === 0 ? id : undefined} />} label={o} />)}
+          <RadioGroup sx={grid} value={typeof value === 'string' ? value : ''} onChange={(e) => set(q.key, e.target.value)}>
+            {options.map((o, i) => <FormControlLabel key={o} value={o} sx={card} control={<Radio id={i === 0 ? id : undefined} />} label={label(o, i)} />)}
           </RadioGroup>
         ) : (
-          <FormGroup>
+          <FormGroup sx={grid}>
             {options.map((o, i) => (
-              <FormControlLabel key={o} label={o} control={<Checkbox id={i === 0 ? id : undefined} checked={list.includes(o)} onChange={(e) => set(q.key, e.target.checked ? [...list, o] : list.filter((x) => x !== o))} />} />
+              <FormControlLabel key={o} sx={card} label={label(o, i)} control={<Checkbox id={i === 0 ? id : undefined} checked={list.includes(o)} onChange={(e) => set(q.key, e.target.checked ? [...list, o] : list.filter((x) => x !== o))} />} />
             ))}
           </FormGroup>
         )}

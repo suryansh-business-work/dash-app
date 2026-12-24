@@ -359,7 +359,7 @@ impl Open {
 
     fn view(&self) -> Value {
         json!({
-            "title": self.title(), "description": s(&self.survey, "description"), "mode": self.asks("mode"),
+            "title": self.title(), "description": s(&self.survey, "description"), "cover": s(&self.survey, "cover"), "mode": self.asks("mode"),
             "thanks": self.asks("thanks"), "sections": surveys::sections(&self.title(), &self.questions),
         })
     }

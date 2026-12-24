@@ -20,7 +20,7 @@ import { Brand, SurveyIntro, toSections, type PublicOrg } from './publicParts.ts
 /** The engine's name of the page behind a link for everybody. */
 const OPEN = 'open-survey';
 
-type Page = { kind: string; org: PublicOrg; page: { title: string; description: string; sections: StepperSection[]; submitted: boolean } };
+type Page = { kind: string; org: PublicOrg; page: { title: string; description: string; cover?: string; sections: StepperSection[]; submitted: boolean } };
 type State =
   | { at: 'loading' }
   | { at: 'invalid'; message: string; org?: Page['org'] }
@@ -89,7 +89,7 @@ export function PublicSurveyPage({ token }: Readonly<{ token: string }>) {
         {state.at === 'open' && (
           <>
             <Brand org={state.data.org} />
-            <SurveyIntro title={state.data.page.title} description={state.data.page.description} />
+            <SurveyIntro title={state.data.page.title} description={state.data.page.description} cover={state.data.page.cover} />
             <Box sx={{ mt: 3 }}>
               <SurveyStepper
                 sections={toSections(state.data.page.sections)}

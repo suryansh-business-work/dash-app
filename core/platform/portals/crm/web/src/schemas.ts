@@ -6,7 +6,7 @@ import { HEX_COLOR, mentionsOf, plainTextOf, rules, y, type FilterTree } from '@
 import type { FieldKind, Option, Shown, Stage, StagesAnswer } from './api.ts';
 import { CALL_PROMPT_LIMITS, normalizeTitles } from './data/api.ts';
 import type { EmailMode } from './leads/detail/api.ts';
-import type { SurveyQuestionDef } from './leads/detail/tabsApi.ts';
+import { choicesOf, type SurveyQuestionDef } from './leads/detail/tabsApi.ts';
 import type { Evidence } from './quality/api.ts';
 import { MAX_NOTE } from './research/api.ts';
 import { slugify, type AiPrompt, type AssetKind, type EmailSettingsView, type Variable } from './templates/api.ts';
@@ -340,6 +340,7 @@ export const surveySchema = y.object({
   category: y.string().default(''),
   subCategory: y.string().default(''),
   active: y.boolean().default(true),
+  cover: y.string().trim().default('').matches(/^https:\/\/\S+$/, { message: 'Give an address that starts with https://', excludeEmptyString: true }),
   questions: y.array(y.object({
     qid: y.string().default(''),
     type: y.string<SurveyQuestionDef['type']>().required(),
@@ -347,7 +348,7 @@ export const surveySchema = y.object({
     help: y.string().default(''),
     required: y.boolean().default(false),
     multi: y.boolean().default(false),
-    options: lines().test('two', 'A choice needs at least two options.', (options, { parent }) => parent.type !== 'MCQ' || options.length >= 2),
+    options: lines().test('two', 'A choice needs at least two options.', (options, { parent }) => parent.type !== 'MCQ' || choicesOf(options).options.length >= 2),
   })).default([]).test('some', 'Add at least one question.', (list) => list.some((q) => q.type !== 'SECTION')),
 });
 

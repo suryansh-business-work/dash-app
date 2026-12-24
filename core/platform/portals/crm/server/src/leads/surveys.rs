@@ -32,6 +32,7 @@ pub const TITLE_MAX: usize = 200;
 pub const LABEL_MAX: usize = 500;
 pub const ANSWER_MAX: usize = 5000;
 pub const QUESTIONS_MAX: usize = 200;
+const PICTURE_MAX: usize = 2000;
 
 /// One question (a SECTION starts a new step).
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
@@ -49,6 +50,8 @@ pub struct Question {
     pub multi: bool,
     /// MCQ only.
     pub options: Vec<String>,
+    /// MCQ only: the https address of a picture for each option, in the same order; empty for one without.
+    pub pictures: Vec<String>,
 }
 
 /// A survey as Settings saves it.
@@ -62,6 +65,8 @@ pub struct SurveyInput {
     /// A lead category within the type, or empty.
     pub sub_category: String,
     pub active: Option<bool>,
+    /// The https address of a wide picture above the survey, or empty.
+    pub cover: String,
     pub questions: Vec<Question>,
 }
 
@@ -90,6 +95,18 @@ pub fn options_of(q: &Question) -> Vec<String> {
     }
 }
 
+/// The address of a picture a public page loads: https, or empty.
+fn picture(given: &str, of: &str) -> ApiResult<String> {
+    let url = given.trim();
+    let plain = url.len() <= PICTURE_MAX && !url.contains(|c: char| c.is_whitespace() || c == '"');
+    if url.is_empty() || (plain && url.len() > 8 && url.starts_with("https://")) {
+        return Ok(url.to_owned());
+    }
+    Err(ApiError::bad_request(format!(
+        "{of}: a picture is an address that starts with https://"
+    )))
+}
+
 /// Checks and tidies a survey.
 pub fn check(input: &SurveyInput) -> ApiResult<SurveyInput> {
     let mut out = input.clone();
@@ -102,6 +119,7 @@ pub fn check(input: &SurveyInput) -> ApiResult<SurveyInput> {
             "Keep the title under {TITLE_MAX} characters."
         )));
     }
+    out.cover = picture(&input.cover, "Cover")?;
     if input.questions.len() > QUESTIONS_MAX {
         return Err(ApiError::bad_request(format!(
             "A survey has at most {QUESTIONS_MAX} questions."
@@ -138,13 +156,16 @@ pub fn check(input: &SurveyInput) -> ApiResult<SurveyInput> {
         while !seen.insert(q.qid.clone()) {
             q.qid = format!("{}_{}", q.qid, i + 1);
         }
-        q.options = q
-            .options
-            .iter()
-            .map(|o| o.trim().to_owned())
-            .filter(|o| !o.is_empty())
-            .collect();
-        q.options.dedup();
+        let given = std::mem::take(&mut q.options);
+        let pictures = std::mem::take(&mut q.pictures);
+        for (at, option) in given.iter().map(|o| o.trim()).enumerate() {
+            if !option.is_empty() && !q.options.iter().any(|o| o == option) {
+                q.options.push(option.to_owned());
+                let url = pictures.get(at).map_or("", String::as_str);
+                q.pictures
+                    .push(picture(url, &format!("Question {}", i + 1))?);
+            }
+        }
         if q.kind == "MCQ" && q.options.len() < 2 {
             return Err(ApiError::bad_request(format!(
                 "Question {}: a choice needs at least two options.",
@@ -154,6 +175,9 @@ pub fn check(input: &SurveyInput) -> ApiResult<SurveyInput> {
         if q.kind != "MCQ" {
             q.options.clear();
             q.multi = false;
+        }
+        if q.options.is_empty() || q.pictures.iter().all(String::is_empty) {
+            q.pictures.clear();
         }
         if q.kind == "SECTION" {
             q.required = false;
@@ -186,6 +210,7 @@ pub fn sections(title: &str, questions: &[Question]) -> Vec<Value> {
         };
         out.last_mut().expect("pushed").2.push(json!({
             "key": q.qid, "label": q.label, "kind": kind, "required": q.required, "options": options_of(q),
+            "pictures": q.pictures,
             "hint": if q.help.is_empty() { Value::Null } else { json!(q.help) },
         }));
     }
@@ -283,7 +308,7 @@ pub fn survey_view(d: &Document) -> Value {
     let qs = questions_of(d);
     json!({
         "id": s(d, "_id"), "title": s(d, "title"), "description": s(d, "description"), "category": s(d, "category"),
-        "subCategory": s(d, "subCategory"), "active": d.get_bool("active").unwrap_or(true),
+        "subCategory": s(d, "subCategory"), "active": d.get_bool("active").unwrap_or(true), "cover": s(d, "cover"),
         "questions": qs, "sections": sections(&s(d, "title"), &qs), "share": open_surveys::share_view(d),
         "createdAt": iso(d, "createdAt"), "updatedAt": iso(d, "updatedAt"),
     })
@@ -320,7 +345,7 @@ pub async fn save_survey(
     let now = DateTime::now();
     let set = doc! {
         "title": &c.title, "description": c.description.trim(), "category": c.category.trim(),
-        "subCategory": c.sub_category.trim(), "active": c.active.unwrap_or(true), "questions": qs,
+        "subCategory": c.sub_category.trim(), "active": c.active.unwrap_or(true), "questions": qs, "cover": &c.cover,
         "updatedAt": now, "updatedBy": by,
     };
     let id = match id {
@@ -576,7 +601,7 @@ pub fn public_page() -> PublicPage {
         let (e, sd) = page_survey(&ctx).await?;
         let qs = questions_of(&sd);
         Ok(json!({
-            "title": s(&sd, "title"), "description": s(&sd, "description"),
+            "title": s(&sd, "title"), "description": s(&sd, "description"), "cover": s(&sd, "cover"),
             "sections": sections(&s(&sd, "title"), &qs), "submitted": s(&e, "status") == "filled",
         }))
     })
@@ -656,6 +681,31 @@ mod unit {
         assert_eq!(
             Value::Object(ok),
             json!({ "q1": "Asha", "q3": "20", "q4": ["Sun"] })
+        );
+        let mut bikes = q("MCQ", "Bike", false, false, &["Red", "", "Red", "Blue"]);
+        bikes.pictures = ["", "", "", " https://cdn.test/blue.jpg "]
+            .map(str::to_owned)
+            .into();
+        let shown = |question: Question, cover: &str| {
+            check(&SurveyInput {
+                title: "x".into(),
+                cover: cover.into(),
+                questions: vec![question],
+                ..Default::default()
+            })
+        };
+        let kept = shown(bikes.clone(), " https://cdn.test/top.jpg ").unwrap();
+        assert_eq!(kept.cover, "https://cdn.test/top.jpg");
+        assert_eq!(kept.questions[0].options, ["Red", "Blue"]);
+        assert_eq!(
+            sections("x", &kept.questions)[0]["questions"][0]["pictures"],
+            json!(["", "https://cdn.test/blue.jpg"])
+        );
+        assert!(shown(bikes.clone(), "http://cdn.test/top.jpg").is_err());
+        bikes.pictures[3] = "javascript:alert(1)".into();
+        assert_eq!(
+            shown(bikes, "").unwrap_err().message,
+            "Question 1: a picture is an address that starts with https://"
         );
         let scales = check(&SurveyInput {
             title: "x".into(),
