@@ -206,6 +206,36 @@ describe('Files', () => {
     expect(api.to(`POST ${M}/import`).at(-1)?.body).toEqual({ url: 'https://a.example/shop.png', name: '', folder: '', kind: 'photo', tags: ['door'], altText: '' });
   });
 
+  it('come from a stock service', async () => {
+    const photo = (title: string, n: number, more = {}) => ({ title, author: '', license: '', link: '', source: { kind: 'stock', url: `https://stock.example/${n}.jpg`, name: title, mime: 'image/jpeg', thumb: '', ms: 0 }, ...more });
+    const bean = photo('Beans', 1, { author: 'Ann', license: 'Free', link: 'https://stock.example/1' });
+    const S = `POST ${API}/reels/stock`;
+    const api = show({ [S]: { items: [bean, photo('', 2)] }, [`POST ${M}/import`]: { file: shop } });
+    await press('Stock photos and videos');
+    const d = await dialog('Stock photos and videos');
+    await press('Search', d);
+    expect(await within(d).findByText('Say what you look for')).toBeInTheDocument();
+    await userEvent.type(within(d).getByLabelText('Look for'), 'coffee');
+    await press('Search', d);
+    expect(await within(d).findByRole('link', { name: 'Ann · Free' })).toHaveAttribute('href', 'https://stock.example/1');
+    expect(within(d).getByText('Where it comes from')).toBeInTheDocument();
+    expect(api.to(S)[0]?.body).toEqual({ query: 'coffee', kind: 'photos' });
+    await press('Add Beans', d);
+    await waitFor(() => expect(within(d).getByRole('button', { name: 'Add Beans' })).toHaveTextContent('In the library'));
+    expect(api.to(`POST ${M}/import`)[0]?.body).toEqual({ url: 'https://stock.example/1.jpg', name: 'Beans', folder: '', kind: 'photo', tags: ['stock'], altText: 'Beans' });
+    api.set(`POST ${M}/import`, { status: 422, body: { error: 'That file is too large.' } });
+    await press('Add File without a title', d);
+    expect(await screen.findByText('That file is too large.')).toBeInTheDocument();
+    expect(api.to(`POST ${M}/import`)[1]?.body).toMatchObject({ name: 'Stock file', altText: '' });
+    api.set(S, { items: [] });
+    await choose('Kind', 'Videos', d);
+    await press('Search', d);
+    expect(await within(d).findByText('Nothing found for that.')).toBeInTheDocument();
+    expect(api.to(S)[1]?.body).toEqual({ query: 'coffee', kind: 'videos' });
+    await press('Close', d);
+    await gone();
+  });
+
   it('move and are deleted together, after a warning when they are in use', async () => {
     const api = show({ [`POST ${M}/move`]: { moved: 2 }, [`POST ${M}/remove`]: { deleted: 1 } });
     const pick = async (...names: string[]) => {

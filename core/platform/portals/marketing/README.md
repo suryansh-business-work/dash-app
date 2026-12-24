@@ -112,7 +112,9 @@ portal's own origin. Public routes (`/r/...`, `/p/...`) need no session.
 | `GET whatsapp/templates`, `GET/PUT whatsapp/price`, `GET/PUT whatsapp/media`, `GET campaigns/:id/cost` | The provider's templates; the organization's own price of a message; the picture, video and document a template header takes when a campaign names none; what a WhatsApp campaign costs, per country code. |
 | `GET/POST campaigns/:id/series`, `POST campaigns/:id/series/stop` | Repeat a campaign every few days, weeks or months (changes: managers). |
 | `POST sequences/draft` | AI writes one email or direct message of a sequence; nothing is saved (managers). |
-| `GET analytics?from&to&networks&tz`, `GET insights`, `GET runs?status&page` | Analytics (overview, funnel, content, social, contacts, automation, links), insights for the overview, automation runs. The Automation tab also shows what AI cost (dollars, calls, tokens) in all and by agent and feature; questions to a model without a price in Integrations are counted apart. |
+| `GET analytics?from&to&networks&tz`, `GET insights`, `GET runs?status&page` | Analytics (overview, funnel, content, social with each account's followers by day, contacts, automation, links), insights for the overview, automation runs. The Automation tab also shows what AI cost (dollars, calls, tokens) in all and by agent and feature; questions to a model without a price in Integrations are counted apart. |
+| `GET workload?tz` | For each person and for nobody in particular: open and overdue tasks, approvals to decide, open comments and chats, contacts to get back to. |
+| `GET winback?days&called&everyone&q&page`, `GET/POST winback/:id/calls`, `POST winback/audience` | The win-back desk: who was not seen for 1 to 365 days, the log of calls with a person, up to 100 of them onto an audience list. |
 | `GET analytics/funnel?from&to&tz&leadType&origin`, `POST links/page` | The funnel of one lead type, one source or both (the Funnel tab has a picker for each, and tables of every lead type and source with their share of customers); the title, text and picture a link's destination shows of itself, read by the server from public https pages only (every address of the host public, no redirect followed blindly, 30 reads a minute), which fills the card of a link. |
 
 ## Approvals
@@ -213,7 +215,7 @@ its boards, its rewards and what counts: paid orders, published reviews, complet
 leads, contest entries and contest wins, each a fixed number or so many for every full amount, with limits. Months, years
 and the limit for a day follow the organization's clock.
 
-It hears `ecomm.orders.*`, `ecomm.reviews.*`, `bookings.bookings.*`, `finance.payments.*` and `crm.leads.*`, and tells:
+It hears `ecomm.orders.*`, `ecomm.reviews.*`, `bookings.bookings.*`, `finance.payments.*`, `crm.leads.*` and `customers.customers.*`, and tells:
 
 | Event | Values |
 | --- | --- |
@@ -286,6 +288,10 @@ An import opens an address a person typed, so it takes https only, without user 
 be public, the connection goes to exactly those, and no redirect is followed. At most 10 MB of PNG, JPEG, WebP, GIF or PDF, told by the
 bytes and not by what the site says. The address is kept in `cameFrom`.
 
+"Stock photos and videos" searches the stock service connected in Integrations (the reel studio's route) and brings a picked one into the open
+folder, with its title as the alt text (a photo is copied, a video is kept by its address). A picture for a post, an email or a chat can also be uploaded where it is asked for: it goes to the library first,
+which gives it the public address the network reads.
+
 **Google Drive** (`server/src/media/drive.rs`, `web/src/media/Drive.tsx`, the "Google Drive" section). The Drive is connected in
 Integrations (provider `google-drive`); this portal holds no key and asks with `marketing.connection-requests.created` (kinds `drive.*`),
 answered by `integrations.connection-answers.created`. The connection's access says what it reaches: `own` only files made through it,
@@ -346,6 +352,24 @@ portals are not held back.
 The profile link of every active account is on its record (`profileUrl`, with `network`), so other portals read it from the `marketing.channels.*`
 events; the footer of Marketing's own emails made of blocks lists them (network name, linked) under the closing lines, and the "Social profiles" live block of a Website page or footer shows them.
 
+## Win back
+
+`server/src/winback.rs` and `web/src/Winback.tsx` (section `winback`, group Audience): customers nobody has seen for a while.
+
+- **Who.** Contacts who converted or bought, and the customers the Customers portal tells of (`customers.customers.*`). The same email
+  address, or the same last ten digits of a phone number, is the same person. "Also contacts who never bought" shows the other contacts too.
+- **Last seen** is the newest of the Customers portal's own date, an order, a booking and a payment. Of the last three only the address and
+  the time are kept (`_winback_heard`), for a year and a day. A contact's `lastActivity` counts only when no portal saw them, because our own messages move it.
+- **Calls** are lines in `_winback_notes`: how it went, what was said, who wrote it. They stay with a person who becomes a contact.
+- **On a list.** Up to 100 picked people go on a list that is not fixed; who is no contact yet becomes one. Left out: who opted out of
+  marketing here (also as a contact in the bin), who gets no offers in the Customers portal, and who has no email address or phone number.
+  A no to WhatsApp there is kept on the new contact.
+- The Customers portal tells of a customer when something about them changes, and does not answer a request for all of them. So a customer
+  from before this desk shows up with their next change there.
+
+The campaign dashboard is a board everybody arranges for themselves (`marketing-campaigns` in the engine's layouts). `server/src/workload.rs` counts for its
+"Team workload" card.
+
 ## Comments, direct messages and mentions
 
 `server/src/social/` and `web/src/social/`. Integrations alone talks to the networks: it reads the accounts (every 15 minutes, or at once
@@ -368,6 +392,7 @@ there (reply, hide, delete, send, look up, read now) is a `marketing.social-requ
 - **Tracked links in a message**: each address (up to five) becomes a short link made for that chat, so every open belongs to one person.
 - **Direct messages** can be answered within 24 hours of the person's last message; with the Human Agent permission of Meta a person
   (never a rule) may for 7 days. Saved replies and rules fill in `{name}`, `{first_name}`, `{handle}` and `{business}`.
+  A message is text and one picture (a web address, one from the media library, or an upload); the network adapters in Integrations send no video, sound or document.
 - **Hashtags**: Instagram allows 30 different ones per account in 7 days; the portal counts them.
 
 ### Followers
@@ -413,11 +438,11 @@ Next to the generic tools of every module: `check_campaign_audience`, `preview_c
 `list_web_campaigns`, `get_web_campaign`, `list_web_leads`, `get_website_safety`, `get_link_journeys`, `list_marketing_alerts`,
 `list_whatsapp_templates`, `estimate_campaign_cost`, `get_campaign_series`, `list_campaign_conversions`, `get_whatsapp_default_media`,
 `simulate_website_visit`, `list_website_issues`, `list_social_accounts`, `list_account_posts`, `get_comment_context`,
-`get_social_automation`, `list_auto_reply_rules`, `list_automatic_answers`, `get_chat_overview`, `list_chats`, `read_chat`, `list_saved_replies`, `list_mentions`, `list_hashtags`, `browse_media_library`, `get_media_file`, `get_banner`, `get_chat_person`, `list_chat_reviews`, `get_approval_rules`, `get_social_campaign`, `list_personal_fields`, `get_email_theme` and `preview_email_design` read; `write_captions`, `suggest_content_ideas`, `check_post_quality`, `analyse_post_results`,
+`get_social_automation`, `list_auto_reply_rules`, `list_automatic_answers`, `get_chat_overview`, `list_chats`, `read_chat`, `list_saved_replies`, `list_mentions`, `list_hashtags`, `browse_media_library`, `get_media_file`, `get_banner`, `get_chat_person`, `list_chat_reviews`, `get_approval_rules`, `get_social_campaign`, `list_personal_fields`, `get_email_theme`, `preview_email_design`, `list_inactive_customers` and `get_team_workload` read; `write_captions`, `suggest_content_ideas`, `check_post_quality`, `analyse_post_results`,
 `ask_to_publish_by_hand`, `mark_post_published`, `get_media_address`, `remove_campaign_followup`, `set_campaign_people`, `submit_campaign_for_approval`, `submit_web_campaign_for_approval`, `withdraw_approval`, `duplicate_campaign`, `set_social_campaign_posts`, `plan_social_campaign`,
 `suggest_banner_design` (AI, nothing saved), `look_up_public_profile` (a web search that costs money, so it writes with a reason), `save_campaign_audience`, `save_competitor`, `record_competitor_figures`, `refresh_competitor`, `analyse_competitor`, `find_competitors`,
 `decide_found_competitor`, `update_competitor_suggestion`, `save_web_campaign`, `handle_web_lead`,
-`mark_marketing_alerts_seen`, `sync_social_account`, `read_comments_with_ai`, `update_chat`, `draft_chat_replies`, `save_saved_reply`, `mark_mention`, `look_up_hashtag`, `update_comments`, `judge_chat`, `review_chats`, `make_media_folder`, `move_media_folder`, `move_media_files`, `import_media`, `set_whatsapp_price`, `set_whatsapp_default_media` and `draft_sequence_step` write with a reason; `send_campaign_test`, `launch_campaign`, `change_campaign_run`,
+`mark_marketing_alerts_seen`, `sync_social_account`, `read_comments_with_ai`, `update_chat`, `draft_chat_replies`, `save_saved_reply`, `mark_mention`, `look_up_hashtag`, `update_comments`, `judge_chat`, `review_chats`, `make_media_folder`, `move_media_folder`, `move_media_files`, `import_media`, `set_whatsapp_price`, `set_whatsapp_default_media`, `log_customer_call`, `add_inactive_customers_to_audience` and `draft_sequence_step` write with a reason; `send_campaign_test`, `launch_campaign`, `change_campaign_run`,
 `update_campaign_settings`, `decide_approval`, `update_approval_rules`, `update_contact_fields`, `update_email_theme`, `send_customer_notification`, `compose_social_post`, `change_social_posts`, `delete_post_at_network`,
 `stop_publishing`, `update_post_planner`, `send_push_test`, `add_campaign_followup`, `remove_competitor`, `update_competitor_settings`, `change_web_campaign`,
 `pick_web_campaign_version`, `reply_to_comment`, `moderate_comment`, `save_social_automation`, `save_auto_reply_rule`, `remove_auto_reply_rule`, `decide_automatic_answer`,
@@ -456,5 +481,5 @@ open task and wait for it to be finished.
 
 - Rust: unit tests next to each calculation (`links.rs`, `coupons.rs`, `sequences.rs`, `audiences.rs`,
   `analytics.rs`, `rules.rs`, `util.rs`, `api_public.rs`, `api_social.rs`, `api_preferences.rs`) and integration
-  tests over the engine with the extension in `server/src/tests.rs`, `tests_campaigns.rs`, `tests_engagement.rs`, `tests_planner.rs`, `tests_social_campaigns.rs`, `media/tests.rs` and `social/tests.rs` (with `social/tests/people.rs`).
+  tests over the engine with the extension in `server/src/tests.rs`, `tests_campaigns.rs`, `tests_engagement.rs`, `tests_planner.rs`, `tests_social_campaigns.rs`, `tests_winback.rs`, `media/tests.rs` and `social/tests.rs` (with `social/tests/people.rs`).
 - Web: a vitest file next to every custom page (`npx vitest run --root portals/marketing/web` from `core/platform`).

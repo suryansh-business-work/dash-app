@@ -25,7 +25,7 @@ const data: Data = {
     byNetwork: [], byHour: Array.from({ length: 24 }, (_, h) => (h === 18 ? 50 : 1)), bestHour: 18, byWeekday: [1, 2, 3, 4, 5, 9, 1], bestWeekday: 5,
     byStatus: [{ key: 'published', count: 8 }], byFormat: [{ key: 'image', count: 6 }, { key: 'video', count: 2 }],
   },
-  social: { accounts: [{ id: 'c1', name: 'Main page', network: 'facebook', handle: null, followers: 1200, growth: -5, posts: 4, engagement: 100, engagementRate: 2.5, status: 'active' }], sentiment: [], inboxByStatus: [{ key: 'open', count: 3 }] },
+  social: { accounts: [{ id: 'c1', name: 'Main page', network: 'facebook', handle: null, followers: 1200, growth: -5, history: [null, 1200], posts: 4, engagement: 100, engagementRate: 2.5, status: 'active' }, { id: 'c2', name: null, network: 'x', handle: 'acme', followers: 7, growth: 1, history: [6, 7], posts: 0, engagement: 0, engagementRate: 0, status: 'active' }, { id: 'c3', name: null, network: 'youtube', handle: null, followers: 0, growth: 0, history: [null, null], posts: 0, engagement: 0, engagementRate: 0, status: 'active' }], sentiment: [], inboxByStatus: [{ key: 'open', count: 3 }] },
   contacts: { byOrigin: [{ key: 'crm', count: 9 }], byStage: [{ key: 'new', count: 9 }], byCity: [{ key: '', count: 9 }], total: 9, withEmail: 7, withPhone: 4, optedOut: 1 },
   automation: { runs: 12, completed: 10, partial: 1, failed: 1, successRate: 83.3, ai: { calls: 9, failed: 1, tokens: 12000, usd: 0.42, unpriced: 0, byFeature: [{ key: 'social-captions', name: 'Social captions', calls: 9, failed: 1, tokens: 12000, usd: 0.42, unpriced: 0 }], byPerson: [], byModel: [], byAgent: [{ key: 'a1', name: 'Reply agent', calls: 9, failed: 1, tokens: 12000, usd: 0.42, unpriced: 0 }] }, byWorkflow: [{ key: 'publishing', count: 12 }], enrollments: [{ key: 'active', count: 5 }], tasks: [] },
   links: [{ id: 'l1', label: 'Spring sale', clicks: 40 }],
@@ -87,8 +87,15 @@ describe('Analytics', () => {
     expect(screen.getByText('Saturday')).toBeInTheDocument();
     expect(screen.getByRole('link', { name: 'Winter menu' })).toHaveAttribute('href', 'https://social.example.com/p/1');
     await userEvent.click(screen.getByRole('tab', { name: 'Social' }));
-    expect(screen.getByText('Main page · Facebook')).toBeInTheDocument();
+    expect(screen.getByRole('cell', { name: 'Main page · Facebook' })).toBeInTheDocument();
     expect(screen.getByText('-5')).toBeInTheDocument();
+    // An account nobody counted yet has no chart.
+    expect(screen.getByRole('cell', { name: 'Account · YouTube' })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'Followers of Main page · Facebook' })).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('combobox', { name: 'Account' }));
+    expect(screen.getAllByRole('option')).toHaveLength(2);
+    await userEvent.click(screen.getByRole('option', { name: 'acme · X' }));
+    expect(screen.getByRole('heading', { name: 'Followers of acme · X' })).toBeInTheDocument();
     await userEvent.click(screen.getByRole('tab', { name: 'Contacts' }));
     expect(screen.getByText('Not set')).toBeInTheDocument();
     await userEvent.click(screen.getByRole('tab', { name: 'Automation' }));
@@ -184,8 +191,8 @@ describe('Analytics, more', () => {
       funnel: { steps: [{ stage: 'new', reached: 0, conversion: 0 }, { stage: 'won-back', reached: 0, conversion: 0 }], timeInStage: [{ stage: 'new', hours: 5 }] },
       content: { ...data.content, topPosts: [], bestWeekday: 9 },
       social: { ...data.social, accounts: [
-        { id: 'a1', name: null, network: 'x', handle: '@acme', followers: 1, growth: 0, posts: 0, engagement: 0, engagementRate: 0, status: null },
-        { id: 'a2', name: null, network: null, handle: null, followers: 1, growth: 2, posts: 0, engagement: 0, engagementRate: 0, status: null },
+        { id: 'a1', name: null, network: 'x', handle: '@acme', followers: 1, growth: 0, history: [], posts: 0, engagement: 0, engagementRate: 0, status: null },
+        { id: 'a2', name: null, network: null, handle: null, followers: 1, growth: 2, history: [], posts: 0, engagement: 0, engagementRate: 0, status: null },
       ] },
     };
     mockApi({ [`GET ${API}/analytics`]: odd, [`GET ${API}/insights`]: noInsights });

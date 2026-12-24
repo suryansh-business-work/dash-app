@@ -290,6 +290,25 @@ function Content({ d }: Readonly<{ d: Data }>) {
   );
 }
 
+const accountName = (a: Data['social']['accounts'][number]) => `${a.name ?? a.handle ?? 'Account'} · ${networkName(a.network)}`;
+
+/** The followers of one account, from the first day they were counted. */
+function Growth({ d }: Readonly<{ d: Data }>) {
+  const counted = d.social.accounts.filter((a) => a.history.some((x) => x !== null));
+  const [id, setId] = useState('');
+  const a = counted.find((x) => x.id === id) ?? counted[0];
+  if (!a) return null;
+  const start = a.history.findIndex((x) => x !== null);
+  return (
+    <Stack spacing={1}>
+      <TextField select size="small" label="Account" value={a.id} onChange={(e) => setId(e.target.value)} sx={{ maxWidth: 360 }}>
+        {counted.map((x) => <MenuItem key={x.id} value={x.id}>{accountName(x)}</MenuItem>)}
+      </TextField>
+      <TrendChart title={`Followers of ${accountName(a)}`} labels={d.series.days.slice(start)} series={[{ key: 'followers', label: 'Followers', data: a.history.slice(start) as number[] }]} />
+    </Stack>
+  );
+}
+
 function Social({ d }: Readonly<{ d: Data }>) {
   const s = d.social;
   return (
@@ -304,7 +323,7 @@ function Social({ d }: Readonly<{ d: Data }>) {
               <TableBody>
                 {s.accounts.map((a) => (
                   <TableRow key={a.id}>
-                    <TableCell>{a.name ?? a.handle ?? 'Account'} · {networkName(a.network)}</TableCell>
+                    <TableCell>{accountName(a)}</TableCell>
                     <TableCell align="right">{n(a.followers)}</TableCell>
                     <TableCell align="right">{a.growth >= 0 ? '+' : ''}{n(a.growth)}</TableCell>
                     <TableCell align="right">{n(a.posts)}</TableCell>
@@ -316,6 +335,7 @@ function Social({ d }: Readonly<{ d: Data }>) {
           </ScrollBox>
         )}
       </Card>
+      <Growth d={d} />
       <Box sx={{ display: 'grid', gap: 2, gridTemplateColumns: { md: '1fr 1fr' } }}>
         <TallyTable title="Comment sentiment" rows={s.sentiment} />
         <TallyTable title="Inbox" rows={s.inboxByStatus} />

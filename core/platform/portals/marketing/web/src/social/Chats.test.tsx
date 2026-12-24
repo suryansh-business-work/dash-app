@@ -1,5 +1,5 @@
 import { mockApi, record, renderPage } from '@dashapp/platform-ui/testing';
-import { screen, waitFor, within } from '@testing-library/react';
+import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
 import { API, definition, member } from '../fixtures.ts';
@@ -188,6 +188,41 @@ describe('One chat', () => {
     expect(await screen.findByText('Dropped.')).toBeInTheDocument();
     expect(api.to(`POST ${SOCIAL}/actions/a1/decide`)[0]?.body).toEqual({ yes: true });
     expect(api.to(`POST ${SOCIAL}/actions/a2/decide`)[0]?.body).toEqual({ yes: false });
+  });
+
+  it('puts an emoji where the cursor is, and sends an uploaded picture', async () => {
+    class FakeXhr {
+      status = 200;
+      responseText = JSON.stringify({ id: 'f9', name: 'cup.png', mime: 'image/png', size: 1 });
+      upload = {};
+      onload = () => {};
+      open() {}
+      setRequestHeader() {}
+      send() { setTimeout(() => this.onload(), 0); }
+    }
+    vi.stubGlobal('XMLHttpRequest', FakeXhr);
+    const api = mockApi({
+      [`GET ${C}`]: listed(some), [`GET ${C}/c1`]: thread({}), [`GET ${SOCIAL}/replies`]: { replies: [] },
+      [`POST ${API}/m/media`]: record({ name: 'cup.png' }, { id: 'm9' }), [`POST ${API}/media/m9/address`]: { url: 'https://cdn.x/cup.png' }, [`POST ${C}/c1/send`]: action(),
+    });
+    show('/o/acme/chats?chat=c1');
+    const box = await screen.findByRole<HTMLTextAreaElement>('textbox', { name: 'Your message' });
+    await userEvent.type(box, 'Hi there');
+    box.setSelectionRange(2, 2);
+    await press('Add an emoji');
+    await userEvent.click(within(await screen.findByRole('dialog', { name: 'Emoji' })).getByRole('button', { name: 'Wave' }));
+    expect(box).toHaveValue('Hi👋 there');
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    await press('Add an emoji');
+    await userEvent.keyboard('{Escape}');
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    await userEvent.click(screen.getByRole('button', { name: 'Upload a picture' }));
+    fireEvent.change(screen.getByTestId('picture-upload'), { target: { files: [] } });
+    await userEvent.upload(screen.getByTestId('picture-upload'), new File(['x'], 'cup.png', { type: 'image/png' }));
+    await waitFor(() => expect(screen.getByLabelText('Picture (web address)')).toHaveValue('https://cdn.x/cup.png'));
+    await press('Send');
+    await waitFor(() => expect(api.to(`POST ${C}/c1/send`)[0]?.body).toEqual({ text: 'Hi👋 there', picture: 'https://cdn.x/cup.png', track: false }));
+    vi.unstubAllGlobals();
   });
 
   it('cannot answer when the time is over or the account cannot send, and says why it did not load', async () => {

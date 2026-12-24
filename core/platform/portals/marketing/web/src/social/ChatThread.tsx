@@ -19,6 +19,7 @@ import { Loading, networkName, Problem, useRun } from '../common.tsx';
 import { Picture } from '../planner/Composer.tsx';
 import { messageSchema, placeSchema } from '../schemas.ts';
 import { PersonPanel } from './PersonPanel.tsx';
+import { Emojis } from './Emojis.tsx';
 import {
   changeChat, chatPath, decideAction, draftReplies, personName, sendMessage, social, when, type Action, type ChatChange, type Drafts, type Message, type Saved, type Thread,
 } from './api.ts';
@@ -172,6 +173,12 @@ function Composer({ thread: { chat, limit }, onSent }: Readonly<{ thread: Thread
   });
   const text = form.watch('text');
   const put = (v: string) => form.setValue('text', v, { shouldDirty: true, shouldValidate: true });
+  const box = useRef<HTMLDivElement>(null);
+  /** Puts an emoji where the cursor is. */
+  const insert = (emoji: string) => {
+    const at = box.current!.querySelector('textarea')!.selectionStart;
+    put(text.slice(0, at) + emoji + text.slice(at));
+  };
   const suggest = () => run(async () => {
     setDrafts(await draftReplies(org.slug, chat.id, text.trim()));
     onSent();
@@ -186,7 +193,7 @@ function Composer({ thread: { chat, limit }, onSent }: Readonly<{ thread: Thread
           ))}
         </Stack>
       )}
-      <FormText name="text" label="Your message" hint={`${text.trim().length} / ${limit}. {name}, {first_name}, {handle} and {business} are filled in.`} multiline minRows={2} />
+      <Box ref={box}><FormText name="text" label="Your message" hint={`${text.trim().length} / ${limit}. {name}, {first_name}, {handle} and {business} are filled in.`} multiline minRows={2} /></Box>
       <Picture address={form.watch('picture')} field={<FormText name="picture" label="Picture (web address)" hint="Optional. A public address that starts with https://" />} onPicked={(address) => form.setValue('picture', address, { shouldValidate: true })} />
       {/https?:\/\//.test(text) && <FormSwitch name="track" label="Say when links are opened" hint="Each address becomes a short link made for this chat. See the opens under Person." />}
       <Stack direction="row" spacing={1} sx={{ flexWrap: 'wrap', rowGap: 1 }}>
@@ -194,6 +201,7 @@ function Composer({ thread: { chat, limit }, onSent }: Readonly<{ thread: Thread
         <Button onClick={suggest} disabled={busy}>{busy ? 'Reading the chat…' : 'Suggest replies'}</Button>
         <Button onClick={(e) => setMenu(e.currentTarget)} aria-haspopup="menu">Saved replies</Button>
         <Button onClick={() => setPlacing(true)}>Add a location</Button>
+        <Emojis onPick={insert} />
       </Stack>
       <Menu anchorEl={menu} open={Boolean(menu)} onClose={() => setMenu(null)}>
         {replies.length === 0 && <MenuItem disabled>No saved replies yet</MenuItem>}

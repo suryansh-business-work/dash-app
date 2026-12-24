@@ -8,7 +8,7 @@
 mod accounts;
 mod api;
 mod automation;
-mod chats;
+pub mod chats;
 pub mod comments;
 pub mod followers;
 mod mentions;

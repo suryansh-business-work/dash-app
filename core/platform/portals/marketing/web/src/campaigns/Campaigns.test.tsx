@@ -24,11 +24,14 @@ const board = {
   attention: [card('x1', { status: 'failed', error: 'The audience was deleted' })], drafts: [card('d1', { status: 'planned' })],
 };
 const page = (items: unknown[]) => ({ items, total: items.length, page: 1, pageSize: 25 });
+/** What the cards of the dashboard ask for by themselves. */
+const LAYOUT = `${API}/layouts/marketing-campaigns`;
+const around = { [`GET ${LAYOUT}`]: { board: 'x', layout: null, updatedAt: null }, [`GET ${API}/workload`]: { people: [] }, [`GET ${API}/insights`]: { insights: [], pipeline: [], links: [] } };
 const show = (tab: string, session = owner) => renderPage(<Campaigns title="Campaigns" />, { definition, session, path: `/o/acme/campaigns?selectedtab=${tab}` });
 
 describe('Campaign dashboard', () => {
   it('shows the figures, what runs and needs a look, and opens a campaign', async () => {
-    const api = mockApi({ [`GET ${C}/dashboard`]: board, [`GET ${C}/x1/detail`]: { status: 404, body: { error: 'Not found here' } } });
+    const api = mockApi({ ...around, [`GET ${C}/dashboard`]: board, [`GET ${C}/x1/detail`]: { status: 404, body: { error: 'Not found here' } } });
     show('overview');
     expect(await screen.findByText('+10 from the days before')).toBeInTheDocument();
     expect(screen.getByText('-10.5 points from the days before')).toBeInTheDocument();
@@ -45,7 +48,7 @@ describe('Campaign dashboard', () => {
   });
 
   it('opens the best campaign', async () => {
-    mockApi({ [`GET ${C}/dashboard`]: { ...board, heat: heat.map((r) => r.map(() => 0)) }, [`GET ${C}/b1/detail`]: { status: 404, body: { error: 'Gone' } } });
+    mockApi({ ...around, [`GET ${C}/dashboard`]: { ...board, heat: heat.map((r) => r.map(() => 0)) }, [`GET ${C}/b1/detail`]: { status: 404, body: { error: 'Gone' } } });
     show('overview');
     await userEvent.click(await screen.findByText('Diwali'));
     expect(await screen.findByText('Gone')).toBeInTheDocument();
@@ -53,7 +56,7 @@ describe('Campaign dashboard', () => {
   });
 
   it('says when nothing happened, and when it cannot load', async () => {
-    const api = mockApi({ [`GET ${C}/dashboard`]: { ...board, totals: none, previous: none, running: [], upcoming: [], attention: [], drafts: [] } });
+    const api = mockApi({ ...around, [`GET ${C}/dashboard`]: { ...board, totals: none, previous: none, running: [], upcoming: [], attention: [], drafts: [], best: [], channels: [] } });
     show('overview');
     expect(await screen.findByText('No campaign reached anyone in these days.')).toBeInTheDocument();
     expect(screen.getByText('Nothing is scheduled.')).toBeInTheDocument();
@@ -62,6 +65,36 @@ describe('Campaign dashboard', () => {
     await userEvent.click(screen.getByLabelText('Period'));
     await userEvent.click(screen.getByRole('option', { name: 'Last 90 days' }));
     expect(await screen.findByText('Figures are not available')).toBeInTheDocument();
+  });
+
+  it('says who has how much to do and which links are busy', async () => {
+    const load = { tasks: 0, overdue: 0, approvals: 0, comments: 0, chats: 0, followUps: 0, all: 0 };
+    const api = mockApi({
+      ...around, [`GET ${C}/dashboard`]: board, [`GET ${API}/staff`]: { items: [{ email: 'Mo@acme.com', name: 'Mo Lee', role: 'member' }] },
+      [`GET ${API}/workload`]: { people: [{ ...load, email: '', chats: 2, all: 2 }, { ...load, email: 'mo@acme.com', tasks: 3, overdue: 1, all: 3 }, { ...load, email: 'zoe@acme.com', comments: 1, all: 1 }] },
+      [`GET ${API}/insights`]: { insights: [], pipeline: [], links: [{ id: 'l1', label: 'Menu', clicks: 12 }, { id: 'l2', label: null, clicks: 1 }] },
+    });
+    show('overview');
+    const table = await screen.findByRole('table', { name: 'Team workload' });
+    expect((await within(table).findByText('Mo Lee')).closest('tr')).toHaveTextContent('Mo Lee3 (1 late)00003');
+    expect(within(table).getByText('Nobody yet').closest('tr')).toHaveTextContent('Nobody yet000202');
+    expect(within(table).getByRole('rowheader', { name: 'zoe@acme.com' })).toBeInTheDocument();
+    expect(api.to(`GET ${API}/staff`)[0]?.query.get('emails')).toBe('mo@acme.com,zoe@acme.com');
+    const links = await screen.findByRole('table', { name: 'Most clicked links' });
+    expect(within(links).getByText('Menu')).toBeInTheDocument();
+    expect(within(links).getByText('Untitled link')).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'All links' })).toHaveAttribute('href', '/o/acme/links');
+  });
+
+  it('keeps the cards where a person puts them, and says which card cannot load', async () => {
+    const down = (error: string) => ({ status: 500, body: { error } });
+    const api = mockApi({ ...around, [`GET ${C}/dashboard`]: board, [`GET ${API}/workload`]: down('No workload'), [`GET ${API}/insights`]: down('No links'), [`PUT ${LAYOUT}`]: { board: 'x', layout: null, updatedAt: null } });
+    show('overview');
+    expect(await screen.findByText('No workload')).toBeInTheDocument();
+    expect(await screen.findByText('No links')).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: 'Customise' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Save layout' }));
+    await waitFor(() => expect(api.to(`PUT ${LAYOUT}`)).toHaveLength(1));
   });
 
   it('says how a figure moved', () => {

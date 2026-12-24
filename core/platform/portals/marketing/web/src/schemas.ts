@@ -385,5 +385,8 @@ export const findSchema = y.object({
 export const foundEditSchema = y.object({
   name: rules.text(120).required('Write a name'), email: rules.email(), phone: rules.text(40), company: rules.text(120), city: rules.text(120), website: rules.text(500), owner: rules.email(),
 });
+/** A line of the win-back desk's call log, and the list picked people go on. */
+export const callSchema = y.object({ outcome: y.string().required(), text: rules.text(1000).when('outcome', ([o], plain) => (o === 'note' ? plain.required('Write the note') : plain)) });
+export const onListSchema = y.object({ audience: y.string().required('Pick a list') });
 /** What a yes, a no or a new owner carries; the action decides which of them are asked for. */
 export const decideSchema = y.object({ audience: y.string().default(''), tags: fileTags(), passOn: y.boolean().default(false), note: rules.text(500), owner: rules.email() });

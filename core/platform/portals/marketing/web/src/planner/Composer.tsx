@@ -19,9 +19,10 @@ import Link from '@mui/material/Link';
 import Paper from '@mui/material/Paper';
 import Stack from '@mui/material/Stack';
 import Typography from '@mui/material/Typography';
-import { useState, type ReactNode } from 'react';
+import { useRef, useState, type ReactNode } from 'react';
 import { list, str, type Page } from '../api.ts';
 import { choices, FormRecord, localInput, useRun } from '../common.tsx';
+import { addFile } from '../media/api.ts';
 import { composeSchema } from '../schemas.ts';
 import { compose, editPost, mediaAddress, timesPath, writeCaptions, type Compose, type NetworkRule, type Planner, type PostRow } from './api.ts';
 import { FORMATS, formatOf, mediaOf, nextAt, places, staysOut, stillNeeds, WEEKDAYS, withTags } from './rules.ts';
@@ -224,11 +225,14 @@ export function Shown({ address, name }: Readonly<{ address: string; name?: stri
   return <Typography variant="body2" sx={{ overflowWrap: 'anywhere' }}><Link href={address} target="_blank" rel="noreferrer" variant="body2">{name ? `Open ${name.toLowerCase()}` : 'Open the picture or video'}</Link></Typography>;
 }
 
-/** The address of a picture, written or picked from the media library. */
+/** The address of a picture, written, picked from the media library or uploaded into it. */
 export function Picture({ address, field, pick = 'Pick from the media library', disabled, onPicked }: Readonly<{ address: string; field: ReactNode; pick?: string; disabled?: boolean; onPicked: (address: string, shows?: string) => void }>) {
   const { org } = usePortal();
   const [open, setOpen] = useState(false);
-  const [, run] = useRun();
+  const [busy, run] = useRun();
+  const input = useRef<HTMLInputElement>(null);
+  /** The file goes into the media library, which gives it an address others can open. */
+  const upload = (file: File) => run(async () => onPicked((await mediaAddress(org.slug, (await addFile(org.slug, file, '')).id)).url));
   const use = (image: LibraryImage, shows: string) => run(async () => {
     onPicked((await mediaAddress(org.slug, image.id)).url, shows);
     setOpen(false);
@@ -238,6 +242,8 @@ export function Picture({ address, field, pick = 'Pick from the media library', 
       {field}
       <Box sx={row}>
         <Button disabled={disabled} onClick={() => setOpen(true)}>{pick}</Button>
+        <Button disabled={disabled || busy} onClick={() => input.current!.click()}>{busy ? 'One moment…' : 'Upload a picture'}</Button>
+        <input ref={input} type="file" accept="image/png,image/jpeg,image/webp,image/gif" hidden data-testid="picture-upload" onChange={(e) => { const [file] = [...e.target.files!]; e.target.value = ''; if (file) void upload(file); }} />
         {address && <Button disabled={disabled} onClick={() => onPicked('')}>{address.includes('\n') ? 'Take them all off' : 'Take it off'}</Button>}
       </Box>
       {open && (
