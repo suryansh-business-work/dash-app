@@ -12,6 +12,7 @@ export { MEETING_KINDS, MEETING_LANGUAGES, MEETING_STATUSES, meetingKindLabel } 
 export { Card, Empty, formatMoney, KeyValues, Loading, Problem, Stat, StatusChip, type Tone } from './kit/display.tsx';
 export { act, Line, Lines, Loaded, Page, Side } from './kit/pieces.tsx';
 export { clock, dayAfter, dayOf, moment, Picker, RecordChoice, refTitle, Rows, send, useDesk, useOptions, useRecords, type Column } from './kit/desk.tsx';
+export { RulesPage, type RulesFormProps, type TypedRules } from './kit/RulesPage.tsx';
 export { ChartGrid, SpecChart } from './charts/SpecChart.tsx';
 export { FormDialog, type SubmitResult } from './kit/FormDialog.tsx';
 export { RevealNumber } from './kit/RevealNumber.tsx';
