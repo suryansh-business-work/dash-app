@@ -101,7 +101,7 @@ export function LiveChat({ title }: Readonly<{ title: string }>) {
                           <span>{str(c.values.visitor)}</span>
                         </Badge>
                       }
-                      secondary={`${c.values.withAi === true ? 'AI is answering · ' : ''}${str(c.values.lastMessage)}${str(c.values.agent) ? ` · ${str(c.values.agent)}` : ''}`}
+                      secondary={`${c.values.withAi === true ? 'AI is answering · ' : ''}${str(c.values.lastMessage)}${str(c.values.agent) ? ` · ${c.values.status === 'waiting' ? 'for ' : ''}${str(c.values.agent)}` : ''}`}
                     />
                   </ListItemButton>
                 </ListItem>
@@ -173,7 +173,7 @@ export function ChatPane({ id, onChanged }: Readonly<{ id: string; onChanged: ()
         <Stack direction="row" spacing={1} sx={{ flexWrap: 'wrap' }}>
           <Chip value={status} />
           {data.presence?.online && <Chip value="online" />}
-          {!str(v.agent) && status !== 'closed' && <Button size="small" disabled={busy} onClick={() => void act(() => chatAction(org.slug, id, 'claim'))}>Pick up</Button>}
+          {(!str(v.agent) || status === 'waiting') && status !== 'closed' && <Button size="small" disabled={busy} onClick={() => void act(() => chatAction(org.slug, id, 'claim'))}>Pick up</Button>}
           {status !== 'closed' && <Button size="small" disabled={busy} onClick={() => void act(() => chatAction(org.slug, id, 'close'))}>Close</Button>}
           {status === 'closed' && <Button size="small" disabled={busy} onClick={() => setReopening(true)}>Reopen</Button>}
           {!str(v.ticket) && <Button size="small" disabled={busy} onClick={() => void act(() => chatAction(org.slug, id, 'ticket'))}>Make a ticket</Button>}
@@ -202,7 +202,7 @@ export function ChatPane({ id, onChanged }: Readonly<{ id: string; onChanged: ()
         </Stack>
         <Box role="status" sx={{ typography: 'caption', color: 'text.secondary' }}>{typing ? `${str(v.visitor)} is typing…` : ''}</Box>
         <Form form={form} spacing={1}>
-          <FormText name="body" label="Message" size="small" multiline minRows={2} onChange={tellTyping} hint={str(v.agent) ? undefined : 'Answering picks the chat up for you.'} />
+          <FormText name="body" label="Message" size="small" multiline minRows={2} onChange={tellTyping} hint={str(v.agent) && status !== 'waiting' ? undefined : 'Answering picks the chat up for you.'} />
           <Attach module="chat-messages" />
           <Stack direction="row" spacing={1} sx={{ alignItems: 'center' }}>
             <FormSubmit busyLabel="Send" disabled={busy}>Send</FormSubmit>

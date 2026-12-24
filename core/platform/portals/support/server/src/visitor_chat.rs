@@ -9,11 +9,12 @@
 //! the visitor asks for a person. Outside the opening hours it answers first in any case (`hours.rs`). Then, and only then, the team is alerted. A person who answers takes over for good.
 
 use crate::ask;
+use crate::chat_desk;
 use crate::help::{self, Form, VISITOR, thanks};
 use crate::hours;
 use crate::routes::{
     self, ChatInput, ReplyInput, alert, chat_answer, close_with, field_error, live, messages_of,
-    obj, open_chat, person, post_message, refuse, save, send_chat,
+    obj, open_chat, person, picked_up, post_message, refuse, save, send_chat,
 };
 use crate::rules::{self, Settings, iso, now_ms, number, parse_ms, text};
 use crate::uploads::{self, Purpose};
@@ -131,7 +132,7 @@ async fn for_visitor(
     s: &Settings,
 ) -> ApiResult<Value> {
     let v = &chat.values;
-    let agent = match text(v, "agent") {
+    let agent = match text(v, "agent").filter(|_| picked_up(chat)) {
         Some(email) => Some(help::public_name(records, &email).await?),
         None => None,
     };
@@ -414,7 +415,7 @@ async fn hand_over(
     );
     let last = text(v, "lastMessage").unwrap_or_default();
     alert(records, org, "chat-started", &title, &last, ("", ""), by).await?;
-    Ok(saved)
+    chat_desk::give(records, org, saved, by).await
 }
 
 async fn ask_person(

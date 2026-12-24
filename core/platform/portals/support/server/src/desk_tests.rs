@@ -542,3 +542,101 @@ async fn outside_the_opening_hours_ai_answers_and_the_visitor_reads_so() {
     );
     w.h.drop().await;
 }
+
+#[tokio::test]
+async fn a_new_chat_goes_to_the_freest_colleague() {
+    let w = world_with(false).await;
+    let stranger = json!({ "chatAgents": ["someone@else.com"] });
+    let (s, v) = w
+        .call(&w.owner, Method::PUT, "/settings", Some(stranger))
+        .await;
+    assert_eq!(s, WRONG);
+    assert!(v["fields"]["chatAgents"].is_string());
+    let crowd: Vec<String> = (0..21).map(|n| format!("a{n}@acme.com")).collect();
+    let crowd = json!({ "chatAgents": crowd });
+    let (s, _) = w
+        .call(&w.owner, Method::PUT, "/settings", Some(crowd))
+        .await;
+    assert_eq!(s, WRONG);
+    w.settings(json!({ "publicHelp": true, "helpExtras": ["chat"] }))
+        .await;
+    let (free, _) = w.visitor("Nobody takes chats").await;
+    let agent_of = async |id: &str| {
+        let chat = w.get(&format!("/chats/{id}")).await.1;
+        let v = &chat["chat"]["values"];
+        assert_eq!(v["status"], "waiting");
+        v["agent"].as_str().unwrap_or_default().to_owned()
+    };
+    assert_eq!(agent_of(&free).await, "");
+    let here = w.done(Method::POST, "/here", json!({})).await;
+    assert_eq!(here["takesChats"], false);
+    w.closed_to_others(Method::POST, "/here", Some(json!({})))
+        .await;
+
+    // Nobody has a page open: the first of them hears by email, and the next chat goes to the other.
+    w.settings(
+        json!({ "chatAgents": ["Agent@acme.com", "agent@acme.com ", "", "owner@acme.com"] }),
+    )
+    .await;
+    let (_, kept) = w.get("/settings").await;
+    assert_eq!(
+        kept["chatAgents"],
+        json!(["agent@acme.com", "owner@acme.com"])
+    );
+    w.mails().await;
+    let (one, _) = w.visitor("One").await;
+    let first = agent_of(&one).await;
+    let mails = w.mails().await;
+    assert_eq!((mails.len(), &mails[0].0), (1, &first));
+    assert!(mails[0].1.contains("writes: One"));
+    let (two, _) = w.visitor("Two").await;
+    assert_ne!(agent_of(&two).await, first);
+    w.mails().await;
+
+    // Whoever has a page open goes first, however many chats they have, and gets no email.
+    let here = w.done(Method::POST, "/here", json!({})).await;
+    assert_eq!(here["takesChats"], true);
+    for n in 0..2 {
+        let (id, _) = w.visitor(&format!("More {n}")).await;
+        assert_eq!(agent_of(&id).await, "agent@acme.com");
+    }
+    assert!(w.mails().await.is_empty());
+
+    // The visitor hears a name only when somebody picks the chat up, and that may be anyone.
+    let (given, key) = w.visitor("Hello").await;
+    let (_, v) = w.chat("look", json!({ "key": key })).await;
+    assert_eq!(
+        (&v["agent"], &v["status"]),
+        (&Value::Null, &json!("waiting"))
+    );
+    let claim = format!("/chats/{given}/claim");
+    let (s, v) = w
+        .call(&w.owner, Method::POST, &claim, Some(json!({})))
+        .await;
+    assert_eq!(s, StatusCode::OK);
+    let v = &v["chat"]["values"];
+    assert_eq!(
+        (&v["agent"], &v["status"]),
+        (&json!("owner@acme.com"), &json!("active"))
+    );
+    // Once picked up it stays with them.
+    let v = w.done(Method::POST, &claim, json!({})).await;
+    assert_eq!(v["chat"]["values"]["agent"], "owner@acme.com");
+    let (_, v) = w.chat("look", json!({ "key": key })).await;
+    assert!(v["agent"].is_string());
+
+    // Not while AI has it, and not outside the opening hours.
+    w.settings(json!({ "chatHoursOn": true, "chatDays": week(false) }))
+        .await;
+    let (id, key) = w.visitor("Late").await;
+    assert_eq!(agent_of(&id).await, "");
+    w.chat("person", json!({ "key": key })).await;
+    assert_eq!(agent_of(&id).await, "");
+    w.settings(json!({ "chatHoursOn": false, "chatAi": true }))
+        .await;
+    let (id, key) = w.visitor("Now").await;
+    assert_eq!(agent_of(&id).await, "");
+    w.chat("person", json!({ "key": key })).await;
+    assert_eq!(agent_of(&id).await, "agent@acme.com");
+    w.h.drop().await;
+}

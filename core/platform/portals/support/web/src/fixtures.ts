@@ -46,6 +46,7 @@ export const settings: SupportSettings = {
   helpExtras: [],
   chatAi: false,
   chatWelcome: 'Hi! How can we help?',
+  chatAgents: [],
   chatHours: { on: false, zone: 'Asia/Kolkata', days: [0, 1, 2, 3, 4, 5, 6].map((n) => ({ open: n < 5, from: '09:00', to: '18:00' })), offline: 'We are away right now.' },
   problem: {
     categories: [

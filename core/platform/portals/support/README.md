@@ -12,7 +12,7 @@ page, once it is turned on in Settings; with live chat, My tickets and urgent he
   customer history, `rating.rs`, `my_tickets.rs` and `help.rs` the public pages, `me.rs` help in the customer apps, `visitor_chat.rs` and `visitor_live.rs` the customer's side of
   live chat, `sos.rs` urgent alerts, `payments.rs` the payment a ticket is about, `mail_rules.rs` word rules and incoming
   addresses, `mail_in.rs` what an arriving email does, `dashboard.rs` the dashboard, `rich.rs` the formatted text of replies, `uploads.rs` the files of
-  people who do not sign in, `subtitles.rs` the subtitles of learnings, `versions.rs` a learning in other languages, `inbox.rs` the inboxes connected in Integrations, `alerts.rs` alert rules, `approvals.rs` what needs a yes from Admin, `suggest.rs` the drafted reply of a ticket, `playbook.rs` answers from the playbook, `canned.rs` the canned replies, `promises.rs` the time to resolve, `escalate.rs` escalations, `overdue.rs` the hourly look at tickets close to or past a promised time, `ask.rs` the AI prompts, `hours.rs` when people answer live chat, `mcp.rs` the MCP tools. The Learning console is `audience.rs` (who may watch, areas, chapters), `progress.rs` (how far each person got), `playlists.rs`, `learn.rs` (the library and the player's data) and `learn_mcp.rs`. End-to-end tests are in
+  people who do not sign in, `subtitles.rs` the subtitles of learnings, `versions.rs` a learning in other languages, `inbox.rs` the inboxes connected in Integrations, `alerts.rs` alert rules, `approvals.rs` what needs a yes from Admin, `suggest.rs` the drafted reply of a ticket, `playbook.rs` answers from the playbook, `canned.rs` the canned replies, `promises.rs` the time to resolve, `escalate.rs` escalations, `overdue.rs` the hourly look at tickets close to or past a promised time, `ask.rs` the AI prompts, `hours.rs` when people answer live chat, `chat_desk.rs` who gets a new chat, `mcp.rs` the MCP tools. The Learning console is `audience.rs` (who may watch, areas, chapters), `progress.rs` (how far each person got), `playlists.rs`, `learn.rs` (the library and the player's data) and `learn_mcp.rs`. End-to-end tests are in
   `src/tests.rs`, `src/more_tests.rs`, `src/new_tests.rs`, `src/visitor_live_tests.rs`, `src/file_tests.rs`, `src/dashboard_tests.rs`, `src/inbox_tests.rs`, `src/answer_tests.rs`, `src/subtitles_tests.rs`, `src/versions_tests.rs`, `src/desk_tests.rs` and `src/learn_tests.rs`.
 - `web/`: the generated app plus pages of its own (`src/custom.tsx`), each with a vitest test next to it;
   `public/chat.js` is the chat button for other websites.
@@ -36,7 +36,7 @@ page, once it is turned on in Settings; with live chat, My tickets and urgent he
 | `alert-rules` | Which event alerts which Slack channel, email, WhatsApp or SMS destination, in the usual text or in the rule's own words (`message`, with `{{title}}` and `{{detail}}`). |
 | `chats`, `chat-messages` | Live chat sessions (`CH-XXXXXX`) and their messages. |
 | `sos-alerts` | Urgent alerts (`SOS-XXXXXX`): how to reach the person, where they are, who took it and how it ended. |
-| `settings` | One record: first-reply and resolve hours by priority (`promises`, with the priorities that have none), reopen window and its time zone, the Report a Problem form, learning rules, what the help page also offers (live chat, My tickets, urgent help, learning videos, a small sum on its forms), the first line of a chat, the opening hours of live chat with their time zone and offline message, and switches that start off: WhatsApp updates to customers, the AI check of callback reasons, AI answering chats first, the public help page. |
+| `settings` | One record: first-reply and resolve hours by priority (`promises`, with the priorities that have none), reopen window and its time zone, the Report a Problem form, learning rules, what the help page also offers (live chat, My tickets, urgent help, learning videos, a small sum on its forms), the first line of a chat, who takes chats, the opening hours of live chat with their time zone and offline message, and switches that start off: WhatsApp updates to customers, the AI check of callback reasons, AI answering chats first, the public help page. |
 
 ## API of its own (`/api/o/:org/support/...`)
 
@@ -179,6 +179,11 @@ when the browser opens no windows. It stores nothing on that website, and passes
 
 With "AI answers chats first" on, AI answers from the published FAQs and articles. When it cannot help, fails, or the
 visitor asks for a person, the chat goes to the team and the alert rules hear of it. A colleague who answers takes over.
+
+Settings can name the colleagues who take chats (at most 20). A new chat, or one AI hands over, then goes to the one with a Support page
+open first, then with the fewest open chats, then who was given one longest ago (`_chat_agents`; an open page says so every minute with
+`POST here`). They hear it on their open pages (`support.chat-assigned`) or, with none open, by email. The chat stays `waiting`: anyone may
+still pick it up, and the visitor reads a name only then. Nobody is given a chat outside the opening hours.
 
 Settings can give live chat opening hours: from when to when on each weekday, in a named time zone; an end before the start is on the
 next day. Outside them the help page and the chat show the offline message (`chatAway`, `away`), and AI answers first even

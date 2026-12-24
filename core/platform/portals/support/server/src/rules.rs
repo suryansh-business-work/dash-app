@@ -188,6 +188,8 @@ pub struct Settings {
     pub chat_welcome: String,
     /// When people answer the chat.
     pub chat_hours: Hours,
+    /// Emails of the colleagues new chats go to (`chat_desk.rs`); with none, a chat waits for anyone.
+    pub chat_agents: Vec<String>,
     pub problem: ProblemForm,
     pub learning: LearningRules,
 }
@@ -248,6 +250,7 @@ impl Settings {
             chat_ai: yes("chatAi", false),
             chat_welcome: text(v, "chatWelcome").unwrap_or_else(|| WELCOME.into()),
             chat_hours: Hours::read(text(v, "chatHours").as_deref()),
+            chat_agents: words(v, "chatAgents"),
             problem: ProblemForm {
                 categories,
                 question: text(v, "problemQuestion").unwrap_or_else(|| "What's going on?".into()),
@@ -291,6 +294,7 @@ impl Settings {
             "chatAi": self.chat_ai,
             "chatWelcome": self.chat_welcome,
             "chatHours": self.chat_hours,
+            "chatAgents": self.chat_agents,
             "problem": {
                 "categories": p.categories, "question": p.question, "hint": p.hint, "minLength": p.min_length,
                 "screenshots": p.screenshots, "maxScreenshots": p.max_screenshots,
@@ -316,6 +320,7 @@ impl Settings {
             "customerWhatsapp": self.customer_whatsapp, "callbackAiCheck": self.callback_ai_check,
             "publicHelp": self.public_help, "helpExtras": self.help_extras,
             "chatAi": self.chat_ai, "chatWelcome": self.chat_welcome,
+            "chatAgents": self.chat_agents,
             "chatHours": serde_json::to_string(&self.chat_hours).unwrap_or_default(),
             "problemCategories": serde_json::to_string(&p.categories).unwrap_or_default(),
             "problemQuestion": p.question, "problemHint": p.hint, "problemMinLength": p.min_length,
@@ -399,6 +404,7 @@ pub struct SettingsInput {
     pub chat_welcome: Option<String>,
     #[serde(flatten)]
     pub chat_hours: HoursInput,
+    pub chat_agents: Option<Vec<String>>,
     pub problem_categories: Option<Vec<CategoryInput>>,
     pub problem_question: Option<String>,
     pub problem_hint: Option<String>,
@@ -495,6 +501,14 @@ pub fn apply_settings(current: &Settings, input: &SettingsInput) -> Result<Setti
         } else {
             s.chat_welcome = if w.is_empty() { WELCOME } else { w }.to_owned();
         }
+    }
+    if let Some(emails) = &input.chat_agents {
+        let mut seen = BTreeSet::new();
+        s.chat_agents = emails
+            .iter()
+            .map(|e| e.trim().to_lowercase())
+            .filter(|e| !e.is_empty() && seen.insert(e.clone()))
+            .collect();
     }
     hours::apply(&mut s.chat_hours, &input.chat_hours, &mut e);
     if let Some(rows) = &input.problem_categories {

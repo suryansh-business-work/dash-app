@@ -339,6 +339,7 @@ export const settingsSchema = y.object({
   helpExtras: y.array(y.string().defined()).default([]),
   chatWelcome: text(300),
   chatAi: flag,
+  chatAgents: y.array(y.string().defined()).default([]),
   chatHoursOn: flag,
   chatZone: text().required('Choose a time zone from the list'),
   chatDays: y.array(y.object({ open: flag, from: text(), to: text() }))

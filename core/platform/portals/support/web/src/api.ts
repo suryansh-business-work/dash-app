@@ -59,6 +59,8 @@ export type SupportSettings = {
   helpExtras: string[];
   chatAi: boolean;
   chatWelcome: string;
+  /** Emails of the colleagues new chats go to; with none, a chat waits for anyone. */
+  chatAgents: string[];
   /** When people answer live chat, Monday first. */
   chatHours: { on: boolean; zone: string; days: ChatDay[]; offline: string };
   problem: { categories: Category[]; question: string; hint: string; minLength: number; screenshots: boolean; maxScreenshots: number };
@@ -486,3 +488,6 @@ export const askPlaybook = (org: string, question: string) =>
 
 export const str = (v: unknown): string => (typeof v === 'string' ? v : '');
 export const num = (v: unknown): number | null => (typeof v === 'number' && Number.isFinite(v) ? v : null);
+
+/** Says that a Support page of this person is open, and hears whether new chats go to them. */
+export const sayHere = (org: string) => request<{ takesChats: boolean }>(`/api/o/${encodeURIComponent(org)}/support/here`, { method: 'POST' });

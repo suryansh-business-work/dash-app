@@ -3,6 +3,7 @@
 //! plain record save cannot: numbering, response times, status moves, threads, alerts and checks.
 
 use crate::Support;
+use crate::chat_desk;
 use crate::hours;
 use crate::mail_in::{InboundInput, receive_mail};
 use crate::mail_rules;
@@ -294,6 +295,7 @@ async fn settings_put(
     if next.chat_hours.zone != now.chat_hours.zone {
         hours::check_zone(records, &next.chat_hours.zone).await?;
     }
+    chat_desk::check_agents(records, &org, &now.chat_agents, &next.chat_agents).await?;
     match current {
         Some(r) => save(records, &org, "settings", &r, next.values(), &email).await?,
         None => create(records, &org, "settings", next.values(), &email).await?,
@@ -1510,6 +1512,7 @@ pub async fn open_chat(
             email,
         )
         .await?;
+        return chat_desk::give(records, org, chat, email).await;
     }
     Ok(chat)
 }
@@ -1539,6 +1542,12 @@ async fn chat_detail(
     Ok(Json(chat_answer(&state.records, &org, chat).await?))
 }
 
+/// Whether an agent answers the chat. One it was only given to (`chat_desk.rs`) has not picked it up yet.
+pub fn picked_up(chat: &RecordView) -> bool {
+    let waits = text(&chat.values, "status").as_deref() == Some("waiting");
+    text(&chat.values, "agent").is_some() && !waits
+}
+
 /// Puts `email` on a chat nobody has picked up, with the notice the visitor sees.
 async fn claim(
     records: &Records,
@@ -1546,7 +1555,7 @@ async fn claim(
     chat: RecordView,
     email: &str,
 ) -> ApiResult<RecordView> {
-    if text(&chat.values, "agent").is_some() || !is_email(email) {
+    if picked_up(&chat) || !is_email(email) {
         return Ok(chat);
     }
     let notice = rules::claim_notice(email);

@@ -53,6 +53,17 @@ describe('Live chat', () => {
     expect(api.to(`POST ${API}/chats/h1/messages`)[0]?.body).toEqual({ body: 'Hi Neha', role: 'agent', attachments: [] });
   });
 
+  it('lets anyone pick up a chat that only waits for a colleague', async () => {
+    mockApi({
+      [`GET ${M('chats')}`]: page([record({ visitor: 'Kiran', lastMessage: 'Hello?', status: 'waiting', agent: 'sam@acme.com' }, { id: 'h1' })]),
+      [`GET ${API}/chats/h1`]: answer({ unread: 0, agent: 'sam@acme.com' }),
+    });
+    inbox('/o/acme?chat=h1');
+    expect(await screen.findByText('Hello? · for sam@acme.com')).toBeInTheDocument();
+    expect(await screen.findByRole('button', { name: 'Pick up' })).toBeInTheDocument();
+    expect(screen.getByText('Answering picks the chat up for you.')).toBeInTheDocument();
+  });
+
   it('picks up, turns into a ticket and offers the transcript', async () => {
     const api = mockApi({
       [`GET ${M('chats')}`]: page([]),

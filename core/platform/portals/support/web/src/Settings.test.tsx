@@ -1,5 +1,5 @@
 import { mockApi, renderPage } from '@dashapp/platform-ui/testing';
-import { fireEvent, screen } from '@testing-library/react';
+import { fireEvent, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it } from 'vitest';
 import { agent, API, owner, settings } from './fixtures.ts';
@@ -59,6 +59,31 @@ describe('Support settings', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Save settings' }));
     expect(await screen.findByText('Settings saved.')).toBeInTheDocument();
     expect(api.to(`PUT ${API}/settings`)[0]?.body).toMatchObject({ resolveUrgentHours: 8, resolveHighHours: 12, slaOff: ['low'], slaWarnings: false, slaEscalate: false });
+  });
+
+  it('keeps who takes chats', async () => {
+    const chat = { ...settings, canEdit: true, publicHelp: true, helpExtras: ['chat'], chatAgents: ['kim@acme.com'] };
+    const staff = [{ email: 'sam@acme.com', name: 'Sam Rao', role: 'member' }, { email: 'kim@acme.com', name: 'Kim', role: 'member' }];
+    const api = mockApi({ [`GET ${API}/settings`]: chat, [`PUT ${API}/settings`]: chat, 'GET /api/o/acme/staff': { items: staff } });
+    renderPage(<Settings title="Settings" />, { session: owner });
+    const box = await screen.findByLabelText('Add a colleague');
+    for (const name of [/Kim/, /Sam Rao/]) {
+      await userEvent.click(box);
+      await userEvent.click(await screen.findByRole('option', { name }));
+    }
+    expect(screen.getAllByText('kim@acme.com')).toHaveLength(1);
+    await userEvent.click(within(screen.getByText('kim@acme.com').parentElement!).getByTestId('CancelIcon'));
+    await userEvent.click(screen.getByRole('button', { name: 'Save settings' }));
+    expect(await screen.findByText('Settings saved.')).toBeInTheDocument();
+    expect(api.to(`PUT ${API}/settings`)[0]?.body).toMatchObject({ chatAgents: ['sam@acme.com'] });
+  });
+
+  it('shows who takes chats to members, without a way to change it', async () => {
+    mockApi({ [`GET ${API}/settings`]: { ...settings, publicHelp: true, helpExtras: ['chat'], chatAgents: ['kim@acme.com'] } });
+    renderPage(<Settings title="Settings" />, { session: agent });
+    expect(await screen.findByText('kim@acme.com')).toBeInTheDocument();
+    expect(screen.queryByTestId('CancelIcon')).not.toBeInTheDocument();
+    expect(screen.getByLabelText('Add a colleague')).toBeDisabled();
   });
 
   it('keeps the opening hours of live chat', async () => {

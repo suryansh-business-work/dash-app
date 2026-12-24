@@ -4,11 +4,12 @@
  * sees them; owners and admins change them.
  */
 import {
-  Card, check, CodeBlock, Form, FormAutocomplete, FormCheckboxes, FormField, FormNumber, FormSubmit, FormSwitch, FormText, SectionHeader, useApi, useFormField, usePortal, useSchemaForm,
+  Card, check, CodeBlock, Form, FormAutocomplete, FormCheckboxes, FormField, FormNumber, FormSubmit, FormSwitch, FormText, SectionHeader, StaffPicker, useApi, useFormField, usePortal, useSchemaForm,
 } from '@dashapp/platform-ui';
 import Alert from '@mui/material/Alert';
 import Box from '@mui/material/Box';
 import Button from '@mui/material/Button';
+import Chip from '@mui/material/Chip';
 import Checkbox from '@mui/material/Checkbox';
 import FormControlLabel from '@mui/material/FormControlLabel';
 import FormHelperText from '@mui/material/FormHelperText';
@@ -71,6 +72,7 @@ export function valuesOf({ learning: l, problem: p, ...s }: SupportSettings) {
     helpExtras: s.helpExtras,
     chatWelcome: s.chatWelcome,
     chatAi: s.chatAi,
+    chatAgents: s.chatAgents,
     chatHoursOn: s.chatHours.on,
     chatZone: s.chatHours.zone,
     chatDays: s.chatHours.days,
@@ -126,6 +128,27 @@ function Categories({ disabled }: Readonly<{ disabled: boolean }>) {
 const ZONES = ['Asia/Kolkata', 'Asia/Dubai', 'Asia/Singapore', 'Europe/London', 'America/New_York', 'UTC', ...Intl.supportedValuesOf('timeZone')];
 const zones = (saved: string) => [...new Set([saved, ...ZONES])].map((zone) => ({ value: zone, label: zone }));
 const WEEK = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'];
+
+/** The colleagues new chats go to. */
+function ChatAgents({ disabled }: Readonly<{ disabled: boolean }>) {
+  const { value: emails, onChange, error } = useFormField<string[]>('chatAgents');
+  return (
+    <Stack spacing={1}>
+      <Typography variant="subtitle2">Who takes chats</Typography>
+      <Stack direction="row" spacing={1} sx={{ flexWrap: 'wrap', rowGap: 1 }}>
+        {emails.map((email) => <Chip key={email} label={email} size="small" onDelete={disabled ? undefined : () => onChange(emails.filter((one) => one !== email))} />)}
+      </Stack>
+      <StaffPicker
+        label="Add a colleague"
+        value={null}
+        disabled={disabled}
+        onChange={(member) => member && !emails.includes(member.email) && onChange([...emails, member.email])}
+        error={Boolean(error)}
+        helperText={error ?? 'A new chat goes to one with Support open first, then to the one with the fewest chats. With nobody here, a chat waits for anyone.'}
+      />
+    </Stack>
+  );
+}
 
 /** The week of live chat: which days are open, from when to when. */
 function ChatDays({ disabled }: Readonly<{ disabled: boolean }>) {
@@ -240,6 +263,7 @@ function SettingsForm({ title, settings }: Readonly<{ title: string; settings: S
               hint="It answers from the FAQs and published articles, and gives the chat to the team when it cannot help or the visitor asks for a person."
               disabled={readOnly}
             />
+            <ChatAgents disabled={readOnly} />
             <FormSwitch name="chatHoursOn" label="Opening hours" hint="Outside them visitors read the offline message, and AI answers instead of people." disabled={readOnly} />
             {hoursOn && (
               <>
