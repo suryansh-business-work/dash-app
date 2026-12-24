@@ -283,7 +283,7 @@ And each portal hears these through the engine, but not those it sends itself:
 
 | Sends | What | Heard by |
 | --- | --- | --- |
-| `client.projects.*` | Projects |  |
+| `client.projects.*` | Projects | Finance |
 | `client.milestones.*` | Milestones |  |
 | `client.project-updates.*` | Project updates |  |
 | `client.invoices.*` | Invoices | Finance |
@@ -436,9 +436,9 @@ And each portal hears these through the engine, but not those it sends itself:
 
 | Sends | What | Heard by |
 | --- | --- | --- |
-| `crm.leads.*` | Leads | Marketing, Website, Client |
+| `crm.leads.*` | Leads | Marketing, Website, Finance, Client |
 | `crm.deals.*` | Deals | Finance, Legal, Client |
-| `crm.contacts.*` | Contacts |  |
+| `crm.contacts.*` | Contacts | Finance |
 | `crm.calls.*` | Calls | Integrations |
 | `crm.reminders.*` | Reminders |  |
 | `crm.email-templates.*` | Email templates |  |
@@ -490,7 +490,7 @@ And each portal hears these through the engine, but not those it sends itself:
 
 | Sends | What | Heard by |
 | --- | --- | --- |
-| `customers.customers.*` | Customers |  |
+| `customers.customers.*` | Customers | Marketing, Finance |
 | `customers.activity.*` | Timeline |  |
 | `customers.points.*` | Points |  |
 | `customers.rewards.*` | Rewards |  |
@@ -547,7 +547,7 @@ And each portal hears these through the engine, but not those it sends itself:
 | `dine.choices.*` | Sizes and extras |  |
 | `dine.ingredients.*` | Ingredients |  |
 | `dine.recipes.*` | Recipes |  |
-| `dine.orders.*` | Orders | Customers, Fleet |
+| `dine.orders.*` | Orders | Finance, Customers, Fleet |
 | `dine.lines.*` | Order lines |  |
 | `dine.tickets.*` | Kitchen tickets |  |
 | `dine.payments.*` | Payments | Finance |
@@ -575,7 +575,7 @@ And each portal hears these through the engine, but not those it sends itself:
 | `ecomm.orders.*` | Orders | Marketing, Communications, Finance, Support, Customers |
 | `ecomm.payments.*` | Payments and refunds | Finance |
 | `ecomm.returns.*` | Returns | Finance |
-| `ecomm.customers.*` | Customers | CRM, Customers |
+| `ecomm.customers.*` | Customers | CRM, Finance, Customers |
 | `ecomm.reviews.*` | Reviews | Marketing, Customers |
 | `ecomm.loyalty-entries.*` | Points |  |
 | `ecomm.shipping-rates.*` | Shipping rates |  |
@@ -601,6 +601,8 @@ And each portal hears these through the engine, but not those it sends itself:
 | `communications.messages.updated` | Communications | Messages | updates Emails |
 | `integrations.shipping-answers.created` | Integrations | Shipping answers | own code |
 | `integrations.shipments.created`, `.updated` | Integrations | Parcels | own code |
+| `integrations.slots.created`, `.updated` | Integrations | Status by kind | own code |
+| `integrations.alerts.created` | Integrations | Alerts | own code |
 | `integrations.checkouts.updated` | Integrations | Checkouts | own code |
 | `integrations.payments.updated` | Integrations | Payments | own code |
 | `integrations.refunds.updated` | Integrations | Refunds | own code |
@@ -714,7 +716,7 @@ And each portal hears these through the engine, but not those it sends itself:
 | `admin.partners.created`, `.updated` | Admin | Partners | makes Partner commissions |
 | `communications.messages.updated` | Communications | Messages | updates Messages |
 | `communications.slack-messages.updated` | Communications | Slack messages | updates Messages |
-| `crm.deals.updated` | CRM | Deals | makes Invoices |
+| `crm.deals.updated` | CRM | Deals | makes Invoices; own code |
 | `employee.expense-claims.created`, `.updated` | Employee | Expense claims | makes Employee expenses |
 | `hr.payroll-runs.updated` | HR | Payroll runs | makes Payroll |
 | `laundry.orders.created`, `.updated` | Laundry | Orders | makes Invoices |
@@ -743,7 +745,7 @@ And each portal hears these through the engine, but not those it sends itself:
 | `finance.alert-rules.*` | Finance | Alert settings | own code |
 | `client.invoices.created`, `.updated` | Client | Invoices | own code |
 | `client.payments.created`, `.updated` | Client | Payments | own code |
-| `ecomm.orders.created`, `.updated` | Ecomm | Orders | own code |
+| `ecomm.orders.created`, `.updated`, `.deleted`, `.restored` | Ecomm | Orders | own code |
 | `ecomm.payments.created` | Ecomm | Payments and refunds | own code |
 | `ecomm.returns.created`, `.updated` | Ecomm | Returns | own code |
 | `ecomm.vendor-payouts.created` | Ecomm | Vendor payouts | own code |
@@ -758,6 +760,15 @@ And each portal hears these through the engine, but not those it sends itself:
 | `client.withdrawal-requests.created` | Client | Withdrawal requests | own code |
 | `platform.snapshot.requested` | Every portal | A portal started and asks for what it missed | own code |
 | `integrations.connection-answers.created` | Integrations | Connection answers | own code |
+| `crm.contacts.created`, `.updated`, `.deleted`, `.restored` | CRM | Contacts | own code |
+| `crm.deals.created`, `.deleted`, `.restored` | CRM | Deals | own code |
+| `client.projects.created`, `.updated`, `.deleted`, `.restored` | Client | Projects | own code |
+| `crm.leads.created`, `.updated`, `.deleted`, `.restored` | CRM | Leads | own code |
+| `customers.customers.created`, `.updated`, `.deleted`, `.restored` | Customers | Customers | own code |
+| `ecomm.customers.created`, `.updated`, `.deleted`, `.restored` | Ecomm | Customers | own code |
+| `dine.orders.created`, `.updated`, `.deleted`, `.restored` | Dine | Orders | own code |
+| `integrations.ai-answers.created` | Integrations | AI answers | own code |
+| `integrations.deliveries.created`, `.updated` | Integrations | Deliveries | own code |
 
 ## Fleet
 
@@ -847,17 +858,17 @@ And each portal hears these through the engine, but not those it sends itself:
 
 | Sends | What | Heard by |
 | --- | --- | --- |
-| `integrations.deliveries.*` | Deliveries | Admin, Analytics, Logs, AI, CRM, Marketing, Communications, Legal, Support, Tech, Ecomm, Workflows, Agents, Intel, Localization, Laundry |
+| `integrations.deliveries.*` | Deliveries | Admin, Analytics, Logs, AI, CRM, Marketing, Communications, Finance, Legal, Support, Tech, Ecomm, Workflows, Agents, Intel, Localization, Laundry |
 | `integrations.templates.*` | WhatsApp templates | AI, CRM, Marketing, Communications, Agents |
 | `integrations.tests.*` | Test log |  |
-| `integrations.slots.*` | Status by kind |  |
+| `integrations.slots.*` | Status by kind | Ecomm |
 | `integrations.requests.*` | Requests |  |
-| `integrations.alerts.*` | Alerts | Communications, Support |
+| `integrations.alerts.*` | Alerts | Communications, Support, Ecomm |
 | `integrations.message-rates.*` | Message prices | Marketing |
 | `integrations.ai-models.*` | AI models | AI, Marketing |
 | `integrations.shipments.*` | Parcels | Ecomm |
 | `integrations.account-checks.updated` | Account checks | Finance |
-| `integrations.ai-answers.created` | AI answers | Admin, Analytics, AI, CRM, Marketing, Communications, Legal, Support, Tech, Ecomm, Workflows, Agents, Intel, Localization, Laundry |
+| `integrations.ai-answers.created` | AI answers | Admin, Analytics, AI, CRM, Marketing, Communications, Finance, Legal, Support, Tech, Ecomm, Workflows, Agents, Intel, Localization, Laundry |
 | `integrations.checkouts.updated` | Checkouts | Ecomm, Laundry, Counter POS, Dine |
 | `integrations.connection-answers.created` | Connection answers | Admin, CRM, Marketing, Website, Finance, Support, Tech, Ecomm, Tests, Mobile Apps |
 | `integrations.inbound-calls.created` | Inbound calls | CRM |
@@ -1134,6 +1145,7 @@ And each portal hears these through the engine, but not those it sends itself:
 | `uploads.files.created`, `.updated`, `.deleted` | Uploads | Files, A file was added | own code |
 | `integrations.connection-answers.created` | Integrations | Connection answers | own code |
 | `reel-render.exports.updated` | reel-render | Exports | own code |
+| `customers.customers.*` | Customers | Customers | own code |
 | `integrations.lookup-answers.created` | Integrations | Lookup answers | own code |
 
 ## MCP

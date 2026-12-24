@@ -47,7 +47,7 @@ fn kind_of(related_type: &str) -> Option<&'static str> {
 
 /// The routing keys.
 pub fn bindings() -> impl Iterator<Item = String> {
-    SOURCES.iter().flat_map(|(module, ..)| {
+    SOURCES.iter().map(|source| source.0).flat_map(|module| {
         ["created", "updated", "deleted", "restored"].map(|what| format!("{module}.{what}"))
     })
 }
