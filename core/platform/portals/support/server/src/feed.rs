@@ -8,9 +8,10 @@
 //! what a visitor does to 30, comments to 5.
 
 use crate::help::{self, VISITOR};
+use crate::progress::{self, Progress};
 use crate::routes::{self, bump, create, field_error, live, remove};
 use crate::rules::{self, Settings, now_ms, number, text};
-use crate::{subtitles, versions, video};
+use crate::{audience, subtitles, versions, video};
 use axum::extract::{Path, Query, State};
 use axum::http::{HeaderMap, HeaderValue, StatusCode, header};
 use axum::response::{IntoResponse, Response};
@@ -72,6 +73,7 @@ async fn published(records: &Records, org: &str, id: &str) -> ApiResult<RecordVi
     found
         .ok()
         .filter(|l| text(&l.values, "status").as_deref() == Some("published"))
+        .filter(|l| audience::public_sees(&l.values))
         .ok_or_else(|| ApiError::not_found("This video is not here any more."))
 }
 
@@ -130,7 +132,7 @@ fn urlencode(s: &str) -> String {
     url::form_urlencoded::byte_serialize(s.as_bytes()).collect()
 }
 
-fn thumbnail_of(l: &RecordView) -> Option<String> {
+pub fn thumbnail_of(l: &RecordView) -> Option<String> {
     let t = l.values.get("thumbnail")?;
     t.get("id")
         .or(Some(t))
@@ -145,6 +147,7 @@ fn item(
     tracks: &[String],
     seen: &HashMap<(String, String), Document>,
     labels: &HashMap<String, String>,
+    watched: &HashMap<String, Progress>,
 ) -> Value {
     let v = &l.values;
     let did = |kind: &str| seen.get(&(l.id.clone(), kind.to_owned()));
@@ -159,6 +162,8 @@ fn item(
         "vertical": w.zip(h).map(|(w, h)| h > w), "subtitles": tracks,
         "languageLabel": text(v, "language").map(|l| labels.get(&l).cloned().unwrap_or(l)),
         "audioVersions": versions::public(v, &at, labels),
+        "chapters": audience::chapters_public(v),
+        "progress": watched.get(&l.id).map(|p| p.json(count(v, "durationSec"))),
         "views": count(v, "views"), "likes": count(v, "likes"), "comments": count(v, "comments"),
         "helpful": count(v, "helpful"), "notHelpful": count(v, "notHelpful"),
         "liked": did("like").is_some(), "saved": did("save").is_some(),
@@ -194,7 +199,12 @@ async fn list(
     };
     let mut matching = Map::new();
     matching.insert("status".into(), json!("published"));
-    let all = records.all(&org, "learnings", &matching).await?;
+    let all: Vec<RecordView> = records
+        .all(&org, "learnings", &matching)
+        .await?
+        .into_iter()
+        .filter(|l| audience::public_sees(&l.values))
+        .collect();
     let found = ask.q.trim().to_lowercase();
     let saved = if ask.saved.is_some() {
         me.as_deref()
@@ -269,6 +279,10 @@ async fn list(
         .choices(&org, "learnings", "language")
         .into_iter()
         .collect();
+    let watched = match &me {
+        Some(w) => progress::of_person(records, &org, w).await?,
+        None => HashMap::new(),
+    };
     let mut tracks: HashMap<String, Vec<String>> = HashMap::new();
     for t in records.all(&org, "learning-subtitles", &Map::new()).await? {
         let (of, language) = (text(&t.values, "learning"), text(&t.values, "language"));
@@ -286,6 +300,7 @@ async fn list(
                 tracks.get(&l.id).map_or(&[][..], Vec::as_slice),
                 &seen,
                 &labels,
+                &watched,
             )
         })
         .collect();
@@ -344,13 +359,38 @@ async fn note(
     s: &Settings,
     extra: Option<Value>,
 ) -> ApiResult<String> {
+    note_as(
+        records,
+        org,
+        learning,
+        kind,
+        &viewer(who),
+        VISITOR,
+        s,
+        extra,
+    )
+    .await
+}
+
+/// The same line under any address: a person of the organization writes it under their own.
+#[allow(clippy::too_many_arguments)]
+async fn note_as(
+    records: &Records,
+    org: &str,
+    learning: &str,
+    kind: &str,
+    address: &str,
+    actor: &str,
+    s: &Settings,
+    extra: Option<Value>,
+) -> ApiResult<String> {
     let mut v = routes::obj(
-        json!({ "viewer": viewer(who), "learning": learning, "kind": kind, "day": rules::day_at(now_ms(), s.utc_offset_minutes) }),
+        json!({ "viewer": address, "learning": learning, "kind": kind, "day": rules::day_at(now_ms(), s.utc_offset_minutes) }),
     );
     v.extend(routes::obj(extra.unwrap_or(Value::Null)));
-    let made = create(records, org, "learning-activity", v, VISITOR).await?;
+    let made = create(records, org, "learning-activity", v, actor).await?;
     if let Some(metric) = rules::metric_of(kind) {
-        bump(records, org, learning, metric, 1, VISITOR).await?;
+        bump(records, org, learning, metric, 1, actor).await?;
     }
     Ok(made.id)
 }
@@ -496,30 +536,49 @@ async fn play(
     Json(input): Json<Do>,
 ) -> ApiResult<StatusCode> {
     let (s, _, me) = start(&state, &headers, &org, &id, &input.visitor, DOES).await?;
-    let records = &state.records;
+    let done = input.completed == Some(true);
+    played(&state.records, &org, &id, &me, None, &s, done).await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+/// Somebody played a video: one play a day and one view ever for each person (`who`); `done` says it was watched to the
+/// end. `address` is the email of a person of the organization, none for a help page visitor.
+pub async fn played(
+    records: &Records,
+    org: &str,
+    id: &str,
+    me: &str,
+    address: Option<&str>,
+    s: &Settings,
+    done: bool,
+) -> ApiResult<()> {
+    let (shown, actor) = match address {
+        Some(a) => (a.to_owned(), a),
+        None => (viewer(me), VISITOR),
+    };
     let day = rules::day_at(now_ms(), s.utc_offset_minutes);
     if first(
         records,
         &format!("{org}|{id}|play|{me}|{day}"),
-        &org,
-        &id,
+        org,
+        id,
         "play",
-        &me,
+        me,
     )
     .await?
     {
-        note(records, &org, &id, "play", &me, &s, None).await?;
+        note_as(records, org, id, "play", &shown, actor, s, None).await?;
     }
     let viewed = format!("{org}|{id}|view|{me}");
-    let done = input.completed == Some(true);
-    if first(records, &viewed, &org, &id, "view", &me).await? {
-        let line = note(
+    if first(records, &viewed, org, id, "view", me).await? {
+        let line = note_as(
             records,
-            &org,
-            &id,
+            org,
+            id,
             "view",
-            &me,
-            &s,
+            &shown,
+            actor,
+            s,
             Some(json!({ "completed": done })),
         )
         .await?;
@@ -537,19 +596,47 @@ async fn play(
             )
             .await?;
         if let Some(line) = row.and_then(|r| r.get_str("line").ok().map(str::to_owned)) {
-            let at = live(records, &org, "learning-activity", &line).await?;
+            let at = live(records, org, "learning-activity", &line).await?;
             routes::save(
                 records,
-                &org,
+                org,
                 "learning-activity",
                 &at,
                 routes::obj(json!({ "completed": true })),
-                VISITOR,
+                actor,
             )
             .await?;
         }
     }
-    Ok(StatusCode::NO_CONTENT)
+    Ok(())
+}
+
+#[derive(Deserialize, Default)]
+#[serde(default, rename_all = "camelCase")]
+struct Stopped {
+    visitor: String,
+    position_sec: f64,
+    done: Option<bool>,
+}
+
+/// The visitor stopped at a second: kept, so that the video starts there next time. A video watched to nine tenths counts as
+/// finished.
+async fn remember(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Path((org, id)): Path<(String, String)>,
+    Json(input): Json<Stopped>,
+) -> ApiResult<Json<Value>> {
+    let (_, l, me) = start(&state, &headers, &org, &id, &input.visitor, DOES).await?;
+    if !input.position_sec.is_finite() || input.position_sec < 0.0 {
+        return Err(field_error("positionSec", "Use the second you are at"));
+    }
+    let records = &state.records;
+    let before = progress::get(records, &org, &me, &id).await?;
+    let length = count(&l.values, "durationSec");
+    let now = progress::moved(before.as_ref(), input.position_sec, input.done, length);
+    progress::put(records, &org, &me, &id, &now).await?;
+    Ok(Json(json!({ "progress": now.json(length) })))
 }
 
 /// The visitor shared the video; counted once for each visitor and day.
@@ -781,6 +868,7 @@ pub fn public_router() -> Router<AppState> {
         .route(&at("/{id}/comments/{line}"), delete(uncomment))
         .route(&at("/{id}/rate"), post(rate))
         .route(&at("/{id}/play"), post(play))
+        .route(&at("/{id}/progress"), post(remember))
         .route(&at("/{id}/share"), post(share))
         .route(&at("/{id}/{kind}"), post(switch))
 }

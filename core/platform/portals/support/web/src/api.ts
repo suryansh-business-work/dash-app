@@ -202,7 +202,26 @@ export type LearningInput = {
   sortOrder: number;
   /** The same recording in other languages: a link to a video or sound file, or a sent video (`file`). */
   audioVersions?: AudioVersion[];
+  /** Who may watch it, where it belongs and its jump points; what is left out stays as it is. */
+  audience?: Audience;
+  audienceEmails?: string[];
+  audienceRoles?: string[];
+  area?: string;
+  playlist?: string;
+  chapters?: Chapter[];
 };
+export type Audience = 'everyone' | 'staff' | 'customers' | 'chosen';
+/** A jump point inside a video, in whole seconds from its start. */
+export type Chapter = { startSec: number; title: string };
+/** The chapters a learning keeps (a JSON list in its values), in time order. */
+export function chaptersOf(value: unknown): Chapter[] {
+  try {
+    const list: unknown = JSON.parse(typeof value === 'string' ? value : '[]');
+    return Array.isArray(list) ? (list as Chapter[]).toSorted((a, b) => a.startSec - b.startSec) : [];
+  } catch {
+    return [];
+  }
+}
 export type AudioVersion = { language: string; url: string; file?: string; durationSec?: number | null };
 /** One other language as the learning keeps it; `kind` says whether it is a video or only a sound track. */
 export type KeptVersion = { language: string; url: string; file: string | null; durationSec: number; kind: 'video' | 'audio' };
@@ -269,6 +288,77 @@ export const deleteSubtitles = (org: string, learning: string, language: string)
 export const translateSubtitles = (org: string, learning: string, language: string, to: string) =>
   request<{ items: SubtitleTrack[] }>(`${trackPath(org, learning, language)}/translate`, { method: 'POST', body: { to } });
 export const listenForSubtitles = (org: string, learning: string) => request<{ items: SubtitleTrack[] }>(`${subtitlesPath(org, learning)}/listen`, { method: 'POST', body: {} });
+
+// ---- the Learning console ----
+
+/** How far a person got in a video; `resumeSec` is where watching starts again. */
+export type Progress = { positionSec: number; resumeSec: number; percent: number; done: boolean; updatedAt: string };
+export type LearnItem = {
+  id: string;
+  title: string;
+  description: string | null;
+  topic: string;
+  topicLabel: string | null;
+  area: string;
+  areaLabel: string | null;
+  language: string;
+  languageLabel: string;
+  durationSec: number;
+  audience: Audience;
+  playlist: string | null;
+  playlistTitle: string | null;
+  /** Its place in its playlist, from 1. */
+  position: number | null;
+  /** A file id: `fileUrl` gives its address. */
+  thumbnail: string | null;
+  vertical: boolean | null;
+  chapters: number;
+  progress: Progress | null;
+};
+type Facet = { value: string; label: string; count: number };
+export type LearnLibrary = {
+  items: LearnItem[];
+  total: number;
+  page: number;
+  pageSize: number;
+  continue: LearnItem[];
+  next: LearnItem[];
+  facets: { topics: Facet[]; areas: Facet[]; languages: Facet[]; playlists: Array<Facet & { done: number }> };
+  stats: { total: number; done: number; started: number };
+};
+export type LearnQuery = { q: string; topic: string; area: string; playlist: string; language: string; show: string; page: number };
+const learnPath = (org: string, rest = '') => `${supportApi(org)}/learn${rest}`;
+export const libraryPath = (org: string, q: LearnQuery) =>
+  withQuery(learnPath(org), new URLSearchParams(Object.entries(q).filter(([, v]) => v !== '' && v !== 0 && v !== 1).map(([k, v]) => [k, String(v)])).toString());
+export type WatchAnswer = {
+  item: LearnItem;
+  videoUrl: string | null;
+  audioVersions: Array<{ language: string; label: string; url: string; kind: string }>;
+  subtitles: Array<{ language: string; url: string }>;
+  chapters: Chapter[];
+  progress: Progress | null;
+  playlist: { id: string; title: string; items: Array<{ id: string; title: string; durationSec: number; done: boolean; current: boolean }>; previous: string | null; next: string | null } | null;
+  next: LearnItem[];
+};
+export const watchPath = (org: string, learning: string) => learnPath(org, `/${id(learning)}`);
+/** Writes down where the person is in a video; `done` marks it finished or not, left out the position says. */
+export const saveProgress = (org: string, learning: string, body: { positionSec?: number; done?: boolean }) =>
+  request<{ progress: Progress }>(`${watchPath(org, learning)}/progress`, { method: 'PUT', body });
+export const restartLearning = (org: string, learning: string) => request<null>(`${watchPath(org, learning)}/progress`, { method: 'DELETE' });
+
+// ---- playlists ----
+
+export type PlaylistVideo = { id: string; title: string; status: string; durationSec: number };
+export type Playlist = { id: string; version: number; title: string; description: string | null; area: string; areaLabel: string | null; active: boolean; sortOrder: number; videos: PlaylistVideo[] };
+export type Playlists = { items: Playlist[]; unplaced: PlaylistVideo[] };
+export const playlistsPath = (org: string) => `${supportApi(org)}/playlists`;
+export type PlaylistInput = { title: string; description: string; area: string; sortOrder: number; active: boolean; version?: number };
+export const savePlaylist = (org: string, body: PlaylistInput, playlist?: string) =>
+  request<{ playlist: PortalRecord }>(playlist ? `${playlistsPath(org)}/${id(playlist)}` : playlistsPath(org), { method: playlist ? 'PUT' : 'POST', body });
+export const deletePlaylist = (org: string, playlist: string) => request<null>(`${playlistsPath(org)}/${id(playlist)}`, { method: 'DELETE' });
+/** Puts these learnings in the playlist in this order; those it had and are not named leave it. */
+export const orderPlaylist = (org: string, playlist: string, ids: string[]) =>
+  request<Playlists>(`${playlistsPath(org)}/${id(playlist)}/order`, { method: 'POST', body: { ids } });
 
 export type Metrics = { views: number; plays: number; likes: number; comments: number; saves: number; shares: number; downloads: number; helpful: number; notHelpful: number; linkClicks: number };
 export type Insights = Metrics & {

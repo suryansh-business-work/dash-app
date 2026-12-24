@@ -6,14 +6,14 @@ automation and alerts. Two kinds of page open without sign-in: `/s/<token>` (a p
 closed ticket, read and answer one ticket, or all the tickets of an address) and `/help/<organization>` (the public help
 page, once it is turned on in Settings; with live chat, My tickets and urgent help when Settings adds them).
 
-- `portal.json`: 19 modules, KPIs, charts, sections and reactions.
+- `portal.json`: 20 modules, KPIs, charts, sections and reactions.
 - `server/`: the engine plus an `Extension`. `src/routes.rs` has the routes, `src/rules.rs` the logic and its unit
   tests, `table.rs` the server side tables, `transcripts.rs` and `docx.rs` the transcripts, `customers.rs` the
   customer history, `rating.rs`, `my_tickets.rs` and `help.rs` the public pages, `visitor_chat.rs` the customer's side of
   live chat, `sos.rs` urgent alerts, `payments.rs` the payment a ticket is about, `mail_rules.rs` word rules and incoming
   addresses, `mail_in.rs` what an arriving email does, `dashboard.rs` the dashboard, `rich.rs` the formatted text of replies, `uploads.rs` the files of
-  people who do not sign in, `subtitles.rs` the subtitles of learnings, `versions.rs` a learning in other languages, `inbox.rs` the inboxes connected in Integrations, `alerts.rs` alert rules, `approvals.rs` what needs a yes from Admin, `playbook.rs` answers from the playbook, `ask.rs` the AI prompts, `mcp.rs` the MCP tools. End-to-end tests are in
-  `src/tests.rs`, `src/more_tests.rs`, `src/new_tests.rs`, `src/file_tests.rs`, `src/dashboard_tests.rs`, `src/inbox_tests.rs`, `src/answer_tests.rs`, `src/subtitles_tests.rs` and `src/versions_tests.rs`.
+  people who do not sign in, `subtitles.rs` the subtitles of learnings, `versions.rs` a learning in other languages, `inbox.rs` the inboxes connected in Integrations, `alerts.rs` alert rules, `approvals.rs` what needs a yes from Admin, `playbook.rs` answers from the playbook, `ask.rs` the AI prompts, `mcp.rs` the MCP tools. The Learning console is `audience.rs` (who may watch, areas, chapters), `progress.rs` (how far each person got), `playlists.rs`, `learn.rs` (the library and the player's data) and `learn_mcp.rs`. End-to-end tests are in
+  `src/tests.rs`, `src/more_tests.rs`, `src/new_tests.rs`, `src/file_tests.rs`, `src/dashboard_tests.rs`, `src/inbox_tests.rs`, `src/answer_tests.rs`, `src/subtitles_tests.rs`, `src/versions_tests.rs` and `src/learn_tests.rs`.
 - `web/`: the generated app plus pages of its own (`src/custom.tsx`), each with a vitest test next to it;
   `public/chat.js` is the chat button for other websites.
 
@@ -28,6 +28,7 @@ page, once it is turned on in Settings; with live chat, My tickets and urgent he
 | `playbook` | What customers ask and what the team says, by category. Only for the team: no public page, customer answer or chat AI uses it. |
 | `faqs`, `faq-submissions` | Published FAQs with a category, a topic and who they are for (the organization's own lists), and questions people asked (new, converted, ignored). |
 | `learnings`, `learning-topics`, `learning-activity` | Help videos by topic, their counters, and every view, play, like, comment, save, share, download and rating. |
+| `learning-playlists` | Ordered groups of learnings (name, about, area, order, shown). Written through their own routes only, which keep the rules. |
 | `learning-subtitles` | The subtitles of a learning, one track per language: who or what wrote them, and whether a person checked them. Written through their own routes only. |
 | `problems` | Report a Problem submissions (`RPT-000001`), device details and screenshots. |
 | `mailboxes` | Support mailboxes and their rule: reply template, ticket or problem, reply time, word rules, and whether it reads the connected inbox. |
@@ -69,12 +70,29 @@ page, once it is turned on in Settings; with live chat, My tickets and urgent he
 | `POST learnings`, `PUT learnings/:id`, `POST learnings/:id/activity`, `GET insights?from&to&learning` | Learnings checked against the Settings rules; activity counted; insights over at most 366 days. |
 | `POST learnings/video`, `POST learnings/video/:key/:n`, `POST learnings/video/:key/done`, `GET learnings/:id/video` | Sends a video from a device in 200 KB pieces (a request holds 256 KB). `done` reads the file itself (MP4/MOV `moov`, WebM EBML) for its length, size and whether it is vertical, and checks them against the Settings rules (formats, size, length, orientation). The learning takes the kept video with `videoFile`; `GET` streams it with byte ranges. Unused uploads expire after a day. |
 | `audioVersions` of `POST/PUT learnings`, `GET learnings/:id/video/:language` | The same recording in up to 5 other languages: each a language of the list other than the video's own (once), an https link to a video or a sound file (mp3, m4a, aac, ogg, wav), or a video sent like the main one (`file`), at most 2 seconds longer or shorter than the video. Kept as a JSON list with its kind (video or sound); a sent video streams with byte ranges and goes when its language does. |
+| `audience`, `audienceEmails`, `audienceRoles`, `area`, `playlist` and `chapters` of `POST/PUT learnings`, `PUT learnings/:id/audience`, `PUT learnings/:id/chapters` | Who may watch (`everyone`, `staff`, `customers`, `chosen`), for a chosen audience the lower-cased emails (at most 100) and roles (`owner`, `admin`, `member`), the area (a value of the Learning areas list of the organization), the playlist and up to 40 chapters (a whole second inside the video, a title of at most 80 characters). A field an edit leaves out stays as it is; the two `PUT` routes change only these. |
 | `POST learnings/:id/status`, `DELETE learnings/:id` | Publishes a learning or takes it back to draft, with the same checks; deletes it. |
 | `GET learnings/:id/subtitles`, `PUT/DELETE .../:language` | The tracks of a learning; saves one from a WebVTT or SubRip file (200 KB) or from typed lines, or deletes it. `GET .../:language/file` is the track as WebVTT for the player. |
 | `POST learnings/:id/subtitles/:language/translate`, `.../listen` | AI translates a track line by line; a speech service of Integrations writes the first one. Both stay unchecked until a person saves them, and neither writes over a checked track. |
 | `PUT mailboxes/:id/rule`, `POST mail/preview`, `POST mail/inbound`, `GET mail/threads?mailbox` | Mailbox rule (owners and admins), reply preview (worded by AI when the rule says so; the template when AI does not answer), the latest emails with what became of each, and an email that arrived (new thread: ticket or problem plus auto-reply; known thread: added to its ticket). |
 | `PUT mailboxes/:id/words` | A mailbox's word rules (owners and admins): when an email says one of the words, its ticket gets the rule's category, priority and colleague. The first rule that fits wins; at most 20. |
 | `GET mail/addresses` (also answers `inboxes`: the connected inboxes mails were told of, whether a mailbox takes them, and whether the email account behind each still works), `POST/DELETE mailboxes/:id/address` | The mailboxes with an incoming address; makes one (shown once; a new one replaces the old) or stops it (owners and admins). |
+
+### The Learning console
+
+The `Learning console` page (`learn`) is for every person of the organization, also for a member limited to that page: it shows the published learnings the person may watch, with search and filters (topic, area, playlist, language, finished or not), what they are in the middle of, what to watch next, and a player that starts where they stopped, lists the chapters beside the video (a click jumps), and leads through the playlist. Where a person stopped is kept by the player every 10 seconds, on pause and at the end; from 90 percent on a video counts as finished and stays so until the person says otherwise or starts it again. Everyone's progress is their own (`_learning_progress`, by email).
+
+| Route | For |
+| --- | --- |
+| `GET learn?q&topic&area&playlist&language&show&page&pageSize` | The library: `items` (with `progress`, `playlistTitle`, `position`), `continue` (started, not finished, newest first, at most 6), `next` (after the last finished video of each playlist the person started, then what is new to them, at most 5), `facets` (topics, areas, languages and playlists with counts) and `stats`. `show` is `todo`, `started` or `done`; 12 a page, at most 50. |
+| `GET learn/:id` | One video to watch: `videoUrl`, `audioVersions`, `subtitles`, `chapters`, `progress` and its `playlist` with `previous` and `next`. A video the person may not watch, or a draft, is `404 This video is not here any more.` |
+| `PUT learn/:id/progress` (`positionSec`, `done`), `DELETE learn/:id/progress` | Keeps where the person is, and marks finished or not; starts it again. The first save of a day counts a play and a view in the insights, a finish marks the view as completed. |
+| `GET learn/:id/video`, `.../video/:language`, `.../subtitles/:language` | The streams, checked with the same audience; they sit under `learn` so a member limited to that page can watch. |
+| `GET/POST playlists`, `PUT/DELETE playlists/:id`, `POST playlists/:id/order` | Playlists with their videos in order and the videos in none. A name is unique, a delete refuses a playlist that still holds learnings, and `order` (`ids`) puts the named learnings in the playlist in that order and takes the others out. |
+
+Who may watch: `everyone` (also the help page), `customers` (the help page only), `staff` (every person of the organization; when the learning has an area that is one of the portals, only members who may open that portal, and managers), and `chosen` (the listed emails or roles; strict, also for owners). A learning saved before there was an audience is for everyone. The Learnings page lists every learning for its editors, whatever the audience, so they can preview it. A read-only member cannot keep their place.
+
+The help page (`GET /api/public/o/:org/support/learnings`) shows only `everyone` and `customers` videos, with `chapters` and, for a visitor key, `progress`; `POST /api/public/o/:org/support/learnings/:id/progress` (`visitor`, `positionSec`, `done`) keeps a visitor's place.
 
 ### Without sign-in
 
@@ -145,6 +163,8 @@ also need a person's yes.
 | `support_set_mail_words`, `support_list_inboxes`, `support_read_inbox`*, `support_alert_results`, `support_slack_channels`, `support_test_alert`* | Word rules of a mailbox and the connected inbox it reads (owners and admins), alert rules. |
 | `support_ask_playbook` | An answer from the playbook, with the entries it is from. |
 | `support_publish_learning`, `support_delete_learning`* | Learnings. |
+| `support_learning_library`, `support_watch_learning`, `support_save_learning_progress`, `support_restart_learning` | The Learning console for the connected person (every member): what they may watch, one video, their place. The operator sees what a manager sees and has no progress. |
+| `support_playlists`, `support_save_playlist`, `support_delete_playlist`*, `support_order_playlist`, `support_set_learning_audience`, `support_set_learning_chapters` | Arranging learnings (owners and admins): playlists, who may watch, area, chapters. |
 | `support_learning_languages`, `support_set_learning_languages` | The other languages a learning is heard in, as links. |
 | `support_list_subtitles`, `support_save_subtitles`, `support_translate_subtitles`, `support_write_subtitles_from_speech`, `support_delete_subtitles`* | The subtitles of a learning. |
 | `support_publish_question`, `support_ignore_question`, `support_report_problem` | Questions and problem reports. |
@@ -178,8 +198,13 @@ takes it. `support.chat-typing` says that a visitor is typing.
 - Sends `support.approval-requests.asked` and `.closed` to Admin, and listens to `admin.approvals.updated` for the answer.
 - Sends `support.tickets.created` with the ticket's values. A complaint carries the category `grievance`, also when a
   word rule of a mailbox set it: that is what Legal can listen for.
+- Sends `support.learning-audience.updated` whenever a learning is made, changed, published, taken back, put in a playlist, given chapters or deleted. Its `data` is `{ id, title, values }` and `values` is `{ audience, audienceEmails, audienceRoles (a list for `chosen`, otherwise null), area, playlist, playlistTitle, status (`draft`, `published` or `removed`), topic, language, durationSec, videoUrl (a link; null for a video sent to Support), chapters: [{ startSec, title }] }`. See "Showing a learning in another portal".
 - Sends `support.outbox.created` for every queued message. Communications' reactions deliver them: email, SMS and
   WhatsApp become `messages`, Slack becomes `slack-messages`, and the result comes back as above.
+
+## Showing a learning in another portal
+
+A portal that wants a learning in its own pages (a Finance video on the Finance pages) keeps its own copy by listening to `support.learning-audience.updated`: it stores the `values` by `id` and drops the copy when `status` is `removed`. It then shows a copy when `status` is `published`, and the person fits the audience: `everyone` for all, `staff` for every member of the organization, `chosen` when their lowercase email is in `audienceEmails` or their role in `audienceRoles`, and `customers` never in a staff area. The `area` is the value of the organization's Learning areas list; a portal shows the videos of its own area (`area` equal to its id). A link video (`videoUrl`) plays straight from its address, with `chapters` beside it. A video sent to Support streams only from Support (`GET /api/o/:org/support/learn/:id/video`, checked there for the person), so another portal shows it as a link to the Support console. Portals never call each other: what a person watched stays in Support.
 
 ## Connected inboxes
 
@@ -199,6 +224,7 @@ inbox** in its rule; it is off until then, and members cannot change it through 
 
 ## Limits
 
+- A shared player in the UI kit and the Learning console inside other portals are not built here: that is work for `core/platform/ui` and the portals themselves. Until then Support's own player and the event above are what other portals have.
 - The reopen window counts calendar days in a fixed offset from UTC (Settings), not a named time zone.
 - Video size and orientation cannot be checked for linked videos; length and format are.
 - Files in a reply are kept with the ticket. The customer's email says they were added but does not carry them.

@@ -10,7 +10,7 @@ const AT = `${BASE}/learnings/v1`;
 const rules = { comments: true, share: true, save: true, rating: true };
 const item = (over: Partial<Item> = {}): Item => ({
   id: 'v1', title: 'Getting started', description: 'A short tour.', topic: 't1', topicLabel: 'Basics', language: 'en', durationSec: 95,
-  videoUrl: `${AT}/video`, thumbnail: `${AT}/thumbnail`, vertical: false, subtitles: ['en'], languageLabel: 'English', audioVersions: [],
+  videoUrl: `${AT}/video`, thumbnail: `${AT}/thumbnail`, vertical: false, subtitles: ['en'], languageLabel: 'English', audioVersions: [], chapters: [], progress: null,
   views: 3, likes: 2, comments: 1, helpful: 1, notHelpful: 0, liked: false, saved: false, rating: null, ...over,
 });
 const feed = (items: Item[], over: object = {}) => ({ items, total: items.length, hasMore: false, topics: [{ value: 't1', label: 'Basics' }], rules, ...over });
@@ -168,6 +168,37 @@ describe('The learning videos', () => {
     fireEvent.ended(video);
     await waitFor(() => expect(api.to(`POST ${AT}/play`)).toHaveLength(2));
     expect(api.to(`POST ${AT}/play`)[1]?.body).toEqual({ visitor: visitorKey(), completed: true });
+  });
+
+  it('lists the chapters, starts where the visitor stopped and keeps their place', async () => {
+    Object.defineProperties(HTMLMediaElement.prototype, {
+      currentTime: { configurable: true, get(this: HTMLMediaElement & { now?: number }) { return this.now ?? 0; }, set(this: HTMLMediaElement & { now?: number }, at: number) { this.now = at; } },
+      play: { configurable: true, value: vi.fn(async () => undefined) },
+    });
+    const progress = { positionSec: 30, resumeSec: 30, percent: 31, done: false, updatedAt: '2026-12-01T10:00:00Z' };
+    const api = mockApi({
+      [LIST]: feed([item({ vertical: true, progress, chapters: [{ startSec: 0, title: 'Welcome' }, { startSec: 60, title: 'Pay' }] })]),
+      [`POST ${AT}/progress`]: { progress }, [`POST ${AT}/play`]: { status: 204, body: null },
+    });
+    render(<LearningFeed base={BASE} />);
+    const video = await screen.findByLabelText<HTMLVideoElement>('Video: Getting started');
+    fireEvent.loadedMetadata(video);
+    expect(video.currentTime).toBe(30);
+    await userEvent.click(screen.getByRole('button', { name: /Pay/ }));
+    expect(video.currentTime).toBe(60);
+    fireEvent.pause(video);
+    await waitFor(() => expect(api.to(`POST ${AT}/progress`)[0]?.body).toEqual({ visitor: visitorKey(), positionSec: 60 }));
+    fireEvent.ended(video);
+    await waitFor(() => expect(api.to(`POST ${AT}/progress`)[1]?.body).toEqual({ visitor: visitorKey(), positionSec: 60, done: true }));
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+  });
+
+  it('does not complain when its place cannot be kept', async () => {
+    mockApi({ [LIST]: feed([item()]), [`POST ${AT}/progress`]: { status: 500, body: { error: 'Down' } } });
+    render(<LearningFeed base={BASE} />);
+    fireEvent.pause(await screen.findByLabelText('Video: Getting started'));
+    await new Promise((r) => { setTimeout(r, 30); });
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
   });
 
   it('plays the video in another language, with a sound track in step', async () => {

@@ -60,6 +60,19 @@
         { "value": "customers", "label": "Customers" },
         { "value": "partners", "label": "Partners" }
       ]
+    },
+    {
+      "id": "learning-areas", "name": "Learning areas",
+      "description": "The part of your work a learning is about. A staff learning of an area that is one of the portals is only for the people who may open that portal.",
+      "options": [
+        { "value": "general", "label": "General" },
+        { "value": "support", "label": "Support" },
+        { "value": "crm", "label": "CRM" },
+        { "value": "finance", "label": "Finance" },
+        { "value": "hr", "label": "HR" },
+        { "value": "marketing", "label": "Marketing" },
+        { "value": "projects", "label": "Projects" }
+      ]
     }
   ],
   "modules": [
@@ -230,6 +243,12 @@
         { "key": "audioVersions", "label": "Other languages", "type": "longtext", "help": "The same recording in other languages, as JSON: language, link or sent video, length." },
         { "key": "status", "label": "Status", "type": "select", "required": true, "defaultValue": "draft", "list": true, "filter": true, "options": [{ "value": "draft", "label": "Draft" }, { "value": "published", "label": "Published" }] },
         { "key": "sortOrder", "label": "Order", "type": "number", "defaultValue": 0 },
+        { "key": "audience", "label": "Who may watch", "type": "select", "defaultValue": "everyone", "list": true, "filter": true, "options": [{ "value": "everyone", "label": "Everyone" }, { "value": "staff", "label": "Staff" }, { "value": "customers", "label": "Customers" }, { "value": "chosen", "label": "Chosen people and roles" }] },
+        { "key": "audienceEmails", "label": "Chosen people", "type": "tags", "private": true, "help": "For chosen people and roles: their email addresses." },
+        { "key": "audienceRoles", "label": "Chosen roles", "type": "multiselect", "options": [{ "value": "owner", "label": "Owner" }, { "value": "admin", "label": "Admin" }, { "value": "member", "label": "Member" }] },
+        { "key": "area", "label": "Area", "type": "select", "list": true, "filter": true, "optionList": "learning-areas" },
+        { "key": "playlist", "label": "Playlist", "type": "ref", "module": "learning-playlists", "filter": true },
+        { "key": "chapters", "label": "Chapters", "type": "longtext", "help": "Jump points of the video, as JSON: second and title." },
         { "key": "views", "label": "Views", "type": "number", "list": true },
         { "key": "plays", "label": "Plays", "type": "number" },
         { "key": "likes", "label": "Likes", "type": "number" },
@@ -255,6 +274,22 @@
         { "key": "key", "label": "Key", "type": "text", "required": true, "list": true, "search": true, "pattern": "^[a-z0-9]+(-[a-z0-9]+)*$", "patternMessage": "Use lowercase letters, numbers and hyphens" },
         { "key": "sortOrder", "label": "Order", "type": "number", "defaultValue": 0, "list": true },
         { "key": "active", "label": "Active", "type": "boolean", "defaultValue": true, "list": true, "filter": true }
+      ]
+    },
+    {
+      "id": "learning-playlists",
+      "name": "Learning playlists",
+      "singular": "Playlist",
+      "description": "Ordered groups of learnings that are watched one after the other.",
+      "titleField": "title",
+      "writes": "extension",
+      "defaultSort": { "field": "sortOrder", "dir": "asc" },
+      "fields": [
+        { "key": "title", "label": "Name", "type": "text", "required": true, "list": true, "search": true },
+        { "key": "description", "label": "About", "type": "text", "search": true },
+        { "key": "area", "label": "Area", "type": "select", "list": true, "filter": true, "optionList": "learning-areas" },
+        { "key": "sortOrder", "label": "Order", "type": "number", "defaultValue": 0, "list": true },
+        { "key": "active", "label": "Shown", "type": "boolean", "defaultValue": true, "list": true, "filter": true }
       ]
     },
     {
@@ -543,7 +578,9 @@
     { "id": "articles", "label": "Articles", "kind": "module", "module": "articles", "group": "Knowledge" },
     { "id": "faqs", "label": "FAQs", "kind": "module", "module": "faqs", "group": "Knowledge" },
     { "id": "faq-submissions", "label": "FAQ submissions", "kind": "custom", "module": "faq-submissions", "group": "Knowledge" },
+    { "id": "learn", "label": "Learning console", "kind": "custom", "module": "learnings", "group": "Learnings", "paths": ["support/learn"] },
     { "id": "learnings", "label": "Learnings", "kind": "custom", "module": "learnings", "group": "Learnings" },
+    { "id": "playlists", "label": "Playlists", "kind": "custom", "module": "learning-playlists", "group": "Learnings" },
     { "id": "learning-topics", "label": "Topics", "kind": "module", "module": "learning-topics", "group": "Learnings" },
     { "id": "learning-subtitles", "label": "Subtitles", "kind": "module", "module": "learning-subtitles", "group": "Learnings" },
     { "id": "learning-insights", "label": "Insights", "kind": "custom", "module": "learning-activity", "group": "Learnings" },

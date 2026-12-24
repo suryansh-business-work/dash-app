@@ -4,11 +4,13 @@ import { Callbacks } from './Callbacks.tsx';
 import { Customers } from './Customers.tsx';
 import { Dashboard } from './Dashboard.tsx';
 import { FaqSubmissions } from './FaqSubmissions.tsx';
+import { Learn } from './Learn.tsx';
 import { LearningInsights } from './LearningInsights.tsx';
 import { Learnings } from './Learnings.tsx';
 import { LiveChat } from './LiveChat.tsx';
 import { MailAutomation } from './MailAutomation.tsx';
 import { Playbook } from './Playbook.tsx';
+import { Playlists } from './Playlists.tsx';
 import { Problems } from './Problems.tsx';
 import { Settings } from './Settings.tsx';
 import { SosAlerts, SosBanner } from './SosAlerts.tsx';
@@ -24,7 +26,9 @@ export const PAGES: CustomSections = {
   customers: Customers,
   playbook: Playbook,
   'faq-submissions': FaqSubmissions,
+  learn: Learn,
   learnings: Learnings,
+  playlists: Playlists,
   'learning-insights': LearningInsights,
   'mail-automation': MailAutomation,
   'alert-rules': AlertRules,

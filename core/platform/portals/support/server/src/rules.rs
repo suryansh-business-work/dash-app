@@ -1029,6 +1029,11 @@ pub struct LearningInput {
     pub sort_order: Option<f64>,
     /// The same recording in other languages (`versions.rs`).
     pub audio_versions: Vec<crate::versions::AudioVersion>,
+    /// Who may watch it, and where it belongs (`audience.rs`); what is left out stays as it is.
+    #[serde(flatten)]
+    pub placement: crate::audience::Placement,
+    /// Jump points of the video; left out, they stay as they are.
+    pub chapters: Option<Vec<crate::audience::Chapter>>,
 }
 
 /// The file extension of a link's path, lower-cased; empty when it has none.

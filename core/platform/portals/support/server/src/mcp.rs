@@ -361,6 +361,7 @@ pub fn tools() -> Vec<McpTool> {
     all.extend(other_tools());
     all.extend(urgent_tools());
     all.extend(upkeep_tools());
+    all.extend(crate::learn_mcp::tools());
     all
 }
 

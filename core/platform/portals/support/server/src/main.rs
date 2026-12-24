@@ -10,6 +10,7 @@ mod alerts;
 mod answer_tests;
 mod approvals;
 mod ask;
+mod audience;
 mod customers;
 mod dashboard;
 #[cfg(test)]
@@ -24,6 +25,10 @@ mod help;
 mod inbox;
 #[cfg(test)]
 mod inbox_tests;
+mod learn;
+mod learn_mcp;
+#[cfg(test)]
+mod learn_tests;
 mod mail_in;
 mod mail_rules;
 mod mcp;
@@ -34,7 +39,9 @@ mod my_tickets;
 mod new_tests;
 mod payments;
 mod playbook;
+mod playlists;
 mod probe;
+mod progress;
 mod rating;
 mod rich;
 mod routes;
@@ -186,6 +193,7 @@ impl Extension for Support {
             video::init(records).await?;
             feed::init(records).await?;
             subtitles::init(records).await?;
+            progress::init(records).await?;
             slack::LINE
                 .ensure_indexes(&records.db)
                 .await
@@ -309,6 +317,8 @@ impl Extension for Support {
             .merge(alerts::router())
             .merge(visitor_chat::router())
             .merge(video::router())
+            .merge(learn::router())
+            .merge(playlists::router())
     }
 
     fn public_routes(self: Arc<Self>) -> axum::Router<portal_engine::http::AppState> {
