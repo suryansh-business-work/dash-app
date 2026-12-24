@@ -200,6 +200,15 @@ pub fn tools() -> Vec<McpTool> {
             },
         ),
         McpTool::write(
+            "crm_lead_road_distances",
+            "How far the nearest leads around a lead are by road, by car without traffic: roadKm and minutes for at most the 24 nearest inside radiusKm (null where no road leads). Asks the organization's Google Maps or Mapbox connection, which may cost money.",
+            |call: ToolCall, a: NearbyArgs| async move {
+                let by = operator(&call).email;
+                let ask = nearby::Ask { radius_km: a.radius_km, lead_type: a.lead_type, shortlisted: a.shortlisted };
+                nearby::roads(&call.state.records, &call.org, &a.id, &ask, &by).await
+            },
+        ),
+        McpTool::write(
             "crm_shortlist_nearby_lead",
             "Puts a lead found near another one on that lead's Nearby shortlist (shortlisted true), or takes it off (false).",
             |call: ToolCall, a: ShortlistArgs| async move {

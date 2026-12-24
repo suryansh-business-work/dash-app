@@ -2435,7 +2435,7 @@
       "color": "#4285F4",
       "icon": "googlemaps",
       "auth": "key",
-      "summary": "Maps JavaScript API in the browser and the Geocoding API on the server.",
+      "summary": "Maps JavaScript API in the browser, and address search and road distances on the server.",
       "docs": "https://developers.google.com/maps/documentation/javascript/load-maps-js-api",
       "fields": [
         {
@@ -2450,7 +2450,7 @@
           "label": "Server key (optional)",
           "secret": true,
           "required": false,
-          "help": "Restrict it to the server IP and the Geocoding API. Used by the connection test and server-side address search."
+          "help": "Restrict it to the server IP and to the Geocoding and Routes APIs. Used by the connection test, address search and road distances."
         },
         {
           "key": "map_id",
@@ -4206,6 +4206,45 @@
       ],
       "setup": [
         "The provider fetches a recording from its address: give one it can open without signing in."
+      ]
+    },
+    {
+      "id": "sarvam",
+      "name": "Sarvam AI",
+      "category": "speech",
+      "color": "#131313",
+      "icon": "sarvam",
+      "auth": "key",
+      "summary": "Reads texts aloud in Hindi, English and nine more languages of India.",
+      "docs": "https://docs.sarvam.ai/api-reference/text-to-speech/convert",
+      "fields": [
+        {
+          "key": "api_key",
+          "label": "API key",
+          "secret": true,
+          "required": true,
+          "help": "dashboard.sarvam.ai → API Keys."
+        },
+        {
+          "key": "voice",
+          "label": "Voice",
+          "secret": false,
+          "required": false,
+          "help": "Like shubh, priya, ritu or rahul.",
+          "default": "shubh"
+        },
+        {
+          "key": "voice_model",
+          "label": "Voice model",
+          "secret": false,
+          "required": false,
+          "help": "The model that speaks. Each model has voices of its own.",
+          "default": "bulbul:v3"
+        }
+      ],
+      "setup": [
+        "The connection test reads one word aloud, which costs a little.",
+        "It writes down recordings of at most 30 seconds. For longer ones connect Deepgram, ElevenLabs or OpenAI."
       ]
     },
     {

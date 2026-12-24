@@ -34,6 +34,7 @@ pub fn slot_for(kind: &str) -> Option<&'static str> {
         "playstats" => "play-store",
         "voice-agent" => "voice-agent",
         "drive" => "drive",
+        "maps" => "maps",
         "appstore" => "app-store",
         "googleplay" => "play-store",
         _ => return None,
@@ -315,6 +316,7 @@ async fn work(
             }
         }
         "analytics.track" => crate::analytics::track(ctx, conn, args).await,
+        "maps.distance" => crate::maps::distance(ctx, conn, args).await,
         _ if crate::reads::is_read(kind) => crate::reads::work(ctx, conn, kind, args).await,
         _ if crate::media::is_media(kind) => crate::media::work(ctx, conn, kind, args).await,
         _ if kind.starts_with("mcp.") || kind.starts_with("data.") => {

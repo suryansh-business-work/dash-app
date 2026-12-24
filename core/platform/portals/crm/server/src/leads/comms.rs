@@ -409,8 +409,15 @@ pub async fn on_event(records: &Records, ev: &Envelope) -> Result<(), String> {
             set.insert("answeredAt", DateTime::now());
         }
     }
+    if let Some(amount) = values["cost"].as_f64() {
+        let currency = values["currency"].as_str().unwrap_or_default();
+        set.insert("cost", doc! { "amount": amount, "currency": currency });
+    }
     if set.len() == 1 {
         return Ok(());
+    }
+    if let Some(from) = values["fromNumber"].as_str() {
+        set.insert("fromNumber", from);
     }
     let found = coll(records)
         .find_one_and_update(which, doc! { "$set": set })

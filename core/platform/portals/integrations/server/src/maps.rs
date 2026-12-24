@@ -3,6 +3,7 @@
 //! provider's console. Google Maps, Leaflet and Mapbox live in `adapters.rs`.
 
 use crate::http::{Ctx, json_or_error};
+use crate::lookups::read;
 use crate::oauth::value_str;
 use crate::store::Conn;
 use percent_encoding::{AsciiSet, NON_ALPHANUMERIC, utf8_percent_encode};
@@ -138,9 +139,137 @@ pub async fn test(ctx: &Ctx, conn: &mut Conn) -> Result<String, String> {
     })
 }
 
+/// The most places one question measures to: one Mapbox request holds 25 points, and Google bills each one.
+pub const MOST_PLACES: usize = 24;
+
+fn point(v: &Value) -> Result<(f64, f64), String> {
+    let (lat, lng) = (v["lat"].as_f64(), v["lng"].as_f64());
+    match (lat, lng) {
+        (Some(lat), Some(lng)) if lat.abs() <= 90.0 && lng.abs() <= 180.0 => Ok((lat, lng)),
+        _ => Err("Give every place as { lat, lng }.".into()),
+    }
+}
+
+/// `maps.distance`: how far it is by road, by car and without traffic, from one place to others. The answer is in the
+/// order asked, with null where no road leads.
+pub async fn distance(ctx: &Ctx, conn: &Conn, args: &Value) -> Result<Value, String> {
+    let from = point(&args["from"])?;
+    let to = args["to"].as_array().into_iter().flatten().map(point);
+    let to = to.collect::<Result<Vec<_>, _>>()?;
+    if to.is_empty() || to.len() > MOST_PLACES {
+        return Err(format!("Ask for 1 to {MOST_PLACES} places at once."));
+    }
+    let who = conn.provider.name.as_str();
+    let mut items = vec![Value::Null; to.len()];
+    match conn.provider.id.as_str() {
+        "google-maps" => {
+            let key = conn.secret("server_api_key");
+            if key.is_empty() {
+                return Err("Road distances need the server key of the Google Maps connection, allowed to use the Routes API.".into());
+            }
+            let at = |(lat, lng): (f64, f64)| json!({ "waypoint": { "location": { "latLng": { "latitude": lat, "longitude": lng } } } });
+            let places: Vec<Value> = to.into_iter().map(at).collect();
+            let url = "https://routes.googleapis.com/distanceMatrix/v2:computeRouteMatrix";
+            let req = ctx
+                .http
+                .post(ctx.url(url))
+                .header("X-Goog-Api-Key", key)
+                .header(
+                    "X-Goog-FieldMask",
+                    "originIndex,destinationIndex,distanceMeters,duration,condition",
+                )
+                .json(&json!({ "origins": [at(from)], "destinations": places, "travelMode": "DRIVE" }));
+            let v = read(who, req).await.map_err(|f| f.message)?;
+            for e in v.as_array().into_iter().flatten() {
+                // Google leaves out what is zero.
+                let nth = e["destinationIndex"].as_u64().unwrap_or(0) as usize;
+                let seconds = e["duration"].as_str().and_then(|s| s.strip_suffix('s'));
+                let seconds = seconds.and_then(|s| s.parse::<f64>().ok());
+                if e["condition"] == "ROUTE_EXISTS"
+                    && let Some(item) = items.get_mut(nth)
+                {
+                    let meters = e["distanceMeters"].as_f64().unwrap_or(0.0);
+                    *item = json!({ "meters": meters, "seconds": seconds });
+                }
+            }
+        }
+        "mapbox" => {
+            let points = std::iter::once(from).chain(to);
+            let points: Vec<String> = points.map(|(lat, lng)| format!("{lng},{lat}")).collect();
+            let url = format!(
+                "https://api.mapbox.com/directions-matrix/v1/mapbox/driving/{}",
+                points.join(";")
+            );
+            let req = ctx
+                .http
+                .get(ctx.url(&url))
+                .query(&[
+                    ("sources", "0"),
+                    ("annotations", "distance,duration"),
+                    ("access_token", conn.cfg("public_token").as_str()),
+                ])
+                .header("Referer", "https://integrations.dashapp.cloud/");
+            let v = read(who, req).await.map_err(|f| f.message)?;
+            for (n, item) in items.iter_mut().enumerate() {
+                // The first point is the start itself.
+                if let Some(meters) = v["distances"][0][n + 1].as_f64() {
+                    *item = json!({ "meters": meters, "seconds": v["durations"][0][n + 1] });
+                }
+            }
+        }
+        _ => {
+            return Err(format!(
+                "{who} does not measure roads here: use Google Maps or Mapbox."
+            ));
+        }
+    }
+    Ok(json!({ "items": items, "provider": who }))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::mock_tests::{conn, mock, ok};
+
+    #[tokio::test]
+    async fn measures_roads_with_google_and_mapbox() {
+        let ask = json!({ "from": { "lat": 26.85, "lng": 80.95 },
+            "to": [{ "lat": 26.86, "lng": 80.96 }, { "lat": 7.0, "lng": 93.0 }] });
+        let google = "/distanceMatrix/v2:computeRouteMatrix";
+        let said = json!([{ "originIndex": 0, "destinationIndex": 1, "condition": "ROUTE_NOT_FOUND" },
+            { "originIndex": 0, "destinationIndex": 0, "distanceMeters": 2100, "duration": "360s", "condition": "ROUTE_EXISTS" }]);
+        let mapbox = "/directions-matrix/v1/mapbox/driving/80.95,26.85;80.96,26.86;93,7";
+        let table = json!({ "code": "Ok", "distances": [[0, 2100.0, null]], "durations": [[0, 360.0, null]] });
+        let (ctx, seen) = mock(vec![(google, ok(said)), (mapbox, ok(table))]).await;
+        let with_key = json!({ "server_api_key": "sk-1" });
+        let first = conn("google-maps", json!({}), with_key);
+        let second = conn("mapbox", json!({ "public_token": "pk.1" }), json!({}));
+        for c in [&first, &second] {
+            let v = distance(&ctx, c, &ask).await.unwrap();
+            assert_eq!(v["items"][0]["meters"].as_f64(), Some(2100.0), "{v}");
+            assert_eq!(v["items"][0]["seconds"].as_f64(), Some(360.0));
+            assert!(v["items"][1].is_null());
+        }
+        {
+            let seen = seen.lock().unwrap();
+            assert_eq!(seen[0].header("x-goog-api-key"), "sk-1");
+            assert_eq!(seen[0].json()["travelMode"], "DRIVE");
+            assert!(seen[1].query.contains("sources=0"), "{}", seen[1].query);
+        }
+        let keyless = conn("google-maps", json!({}), json!({}));
+        let other = conn("tomtom", json!({}), json!({}));
+        let many = json!({ "from": ask["from"], "to": vec![ask["from"].clone(); 25] });
+        let odd = json!({ "from": ask["from"], "to": [{ "lat": 91, "lng": 0 }] });
+        for (c, ask, why) in [
+            (&keyless, &ask, "server key"),
+            (&other, &ask, "Google Maps or Mapbox"),
+            (&second, &many, "1 to 24"),
+            (&second, &odd, "lat, lng"),
+        ] {
+            let e = distance(&ctx, c, ask).await.unwrap_err();
+            assert!(e.contains(why), "{e}");
+        }
+    }
 
     #[test]
     fn builds_tile_templates_with_credit() {

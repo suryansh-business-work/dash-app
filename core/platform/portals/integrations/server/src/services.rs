@@ -43,7 +43,7 @@ const LISTEN: Duration = Duration::from_secs(300);
 
 #[cfg(test)]
 pub fn supported(id: &str) -> bool {
-    KINDS.iter().any(|(kind, _, _)| answers(id, kind))
+    id == "sarvam" || KINDS.iter().any(|(kind, _, _)| answers(id, kind))
 }
 
 /// Does a provider answer a kind? One of a slot may know less than another.
@@ -57,6 +57,8 @@ pub fn answers(provider: &str, kind: &str) -> bool {
         "unsplash" => kind == "stock-photos",
         "jamendo" => kind == "stock-music",
         "surepass" | "cashfree" => matches!(kind, "kyc-pan" | "kyc-gstin"),
+        // It speaks, and writes down short clips only: `media.rs`.
+        "sarvam" => false,
         _ => true,
     }
 }
@@ -586,6 +588,11 @@ pub async fn test(ctx: &Ctx, conn: &Conn) -> Result<String, String> {
             let ask = ctx.http.get(ctx.url("https://api.elevenlabs.io/v1/models"));
             let ask = ask.header("xi-api-key", conn.secret("api_key"));
             read(name, ask).await.map_err(|e| e.message)?;
+        }
+        "sarvam" => {
+            // Nothing there is free to ask: one word is read aloud.
+            let word = json!({ "text": "Namaste", "language": "hi" });
+            crate::media::work(ctx, conn, "tts.speak", &word).await?;
         }
         "surepass" | "cashfree" => {
             // A number that cannot exist is refused for what it is only after the keys are accepted.

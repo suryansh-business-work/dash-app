@@ -131,6 +131,11 @@ async fn nearby_lists_leads_around_a_lead_and_keeps_a_shortlist() {
         )
         .await;
     assert!(v["centre"].is_null() && v["why"].is_string(), "{v}");
+    let roads = format!("/leads/{nowhere}/nearby/roads");
+    let (s, v) = w
+        .call(&w.member, Method::POST, &roads, Some(json!({})))
+        .await;
+    assert_eq!((s, &v["items"]), (StatusCode::OK, &json!([])));
     let (s, _) = w
         .call(&w.member, Method::GET, "/leads/gone/nearby", None)
         .await;

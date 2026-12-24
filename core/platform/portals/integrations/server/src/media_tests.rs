@@ -127,6 +127,7 @@ fn only_some_providers_do_each_kind() {
     assert!(media::serves("elevenlabs", "tts.speak"));
     assert!(!media::serves("deepgram", "tts.speak"));
     assert!(media::serves("deepgram", "stt.transcribe"));
+    assert!(media::serves("sarvam", "tts.speak") && !media::serves("sarvam", "image.generate"));
     assert!(!media::serves("openai", "dns.records"));
     assert!(media::is_media("stt.transcribe") && !media::is_media("dns.save"));
     let e = media::file("big", "audio/mpeg", &vec![0; media::MAX_FILE + 1]).unwrap_err();
@@ -262,6 +263,50 @@ async fn elevenlabs_reads_a_text_aloud() {
     .await;
     assert!(v.is_ok());
     assert!(seen[0].json().get("language_code").is_none());
+}
+
+#[tokio::test]
+async fn sarvam_speaks_the_languages_of_india() {
+    let said = |v: &[u8]| ok(json!({ "audios": [STANDARD.encode(v)] }));
+    let (v, seen) = run(
+        "sarvam",
+        vec![("/text-to-speech", said(b"voice"))],
+        "tts.speak",
+        json!({ "text": "नमस्ते", "speed": 3 }),
+    )
+    .await;
+    let v = v.unwrap();
+    assert_eq!(decoded(&v), b"voice");
+    assert_eq!(seen[0].header("api-subscription-key"), "k-123456");
+    assert_eq!(
+        seen[0].json(),
+        json!({ "text": "नमस्ते", "language_code": "hi-IN", "model": "bulbul:v3", "speaker": "shubh",
+            "output_audio_codec": "mp3", "pace": 2.0 })
+    );
+    let named = json!({ "text": "Hello", "language": "or", "voice": "Priya" });
+    let replies = vec![("/text-to-speech", said(b"v"))];
+    let (v, seen) = run("sarvam", replies, "tts.speak", named).await;
+    assert_eq!(v.unwrap()["voice"], "priya");
+    assert_eq!(seen[0].json()["language_code"], "od-IN");
+    for (args, reply, why) in [
+        (json!({ "text": "Hi" }), said(b""), "gave back nothing"),
+        (
+            json!({ "text": "Hallo", "language": "de" }),
+            said(b"v"),
+            "languages of India",
+        ),
+        (json!({ "text": "a".repeat(2501) }), said(b"v"), "2500"),
+    ] {
+        let (v, _) = run(
+            "sarvam",
+            vec![("/text-to-speech", reply)],
+            "tts.speak",
+            args,
+        )
+        .await;
+        let e = v.unwrap_err();
+        assert!(e.contains(why), "{e}");
+    }
 }
 
 #[tokio::test]
@@ -604,7 +649,7 @@ async fn portals_ask_for_speech_pictures_and_transcripts_through_the_right_conne
     assert_eq!(v["status"], "failed");
     assert_eq!(
         v["error"],
-        "No connection makes a speech: add OpenAI (or ElevenLabs) in Integrations."
+        "No connection makes a speech: add OpenAI, ElevenLabs or Sarvam in Integrations."
     );
     let v = asked(
         &h,

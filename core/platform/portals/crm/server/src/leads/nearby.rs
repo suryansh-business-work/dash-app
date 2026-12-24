@@ -2,8 +2,10 @@
 //! Distances are straight lines between the map points of the two leads (a lead's map-link pin, else its area's or
 //! its city's centre, see `places`); a point that is only an area or a city makes the distance approximate. A lead
 //! with no point has no Nearby list. Members keep a shortlist of the leads found around a lead; the table, the map
-//! and the CSV download come from the same answer. Nothing is added to the CRM and no outside service is asked.
+//! and the CSV download come from the same answer. Nothing is added to the CRM. Only when somebody asks for it are the
+//! nearest ones measured by road, through the maps connection of Integrations.
 
+use crate::leads::calling::LINE;
 use crate::leads::model::contacts_of;
 use crate::leads::places;
 use crate::leads::service::{self, MODULE, every_lead, labelled};
@@ -26,6 +28,8 @@ pub const SHORTLIST: &str = "crm_nearby_shortlist";
 pub const RADIUS_KM: f64 = 5.0;
 /// The most leads one answer lists, nearest first.
 pub const MOST: usize = 300;
+/// The most leads measured by road at once, nearest first (`maps.distance` takes no more).
+pub const MOST_ROADS: usize = 24;
 const MISSING: &str = "Lead not found";
 
 pub async fn ensure_indexes(db: &mongodb::Database) -> Result<(), mongodb::error::Error> {
@@ -146,6 +150,35 @@ pub async fn around(records: &Records, org: &str, id: &str, ask: &Ask) -> ApiRes
         "radiusKm": radius, "items": items, "total": total, "truncated": total > MOST, "unlocated": unlocated,
         "shortlisted": shortlist.len(), "measure": "straight",
     }))
+}
+
+/// How far the nearest of those leads are by road, by car: kilometres and minutes, null where no road leads.
+pub async fn roads(
+    records: &Records,
+    org: &str,
+    id: &str,
+    ask: &Ask,
+    by: &str,
+) -> ApiResult<Value> {
+    let found = around(records, org, id, ask).await?;
+    let near = found["items"].as_array().map_or(&[][..], Vec::as_slice);
+    let near = &near[..near.len().min(MOST_ROADS)];
+    if near.is_empty() {
+        return Ok(json!({ "items": [], "provider": null }));
+    }
+    let at = |v: &Value| json!({ "lat": v["lat"], "lng": v["lng"] });
+    let args =
+        json!({ "from": at(&found["centre"]), "to": near.iter().map(at).collect::<Vec<_>>() });
+    let said = LINE
+        .ask(records, org, "maps.distance", "", args, by)
+        .await?;
+    let items = near.iter().enumerate().map(|(n, l)| {
+        let road = &said["items"][n];
+        let km = road["meters"].as_f64().map(|m| rounded(m / 1000.0));
+        let minutes = road["seconds"].as_f64().map(|s| (s / 60.0).ceil());
+        json!({ "id": l["id"], "name": l["name"], "roadKm": km, "minutes": minutes, "approximate": l["approximate"] })
+    });
+    Ok(json!({ "items": items.collect::<Vec<_>>(), "provider": said["provider"] }))
 }
 
 /// Puts lead `other` on the shortlist of lead `id`, or takes it off.

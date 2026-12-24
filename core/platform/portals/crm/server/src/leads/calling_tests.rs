@@ -639,3 +639,41 @@ async fn an_ai_call_is_placed_followed_and_summarised() {
     assert_eq!(s, StatusCode::BAD_REQUEST);
     w.h.drop().await;
 }
+
+#[tokio::test]
+async fn the_nearest_leads_are_measured_by_road() {
+    let w = world(true).await;
+    let pin = |lat: f64, lng: f64| json!({ "mapLink": format!("https://www.google.com/maps/@{lat},{lng},17z") });
+    let id = w
+        .lead("Centre Cafe", "+91 98765 40001", pin(26.85, 80.949))
+        .await;
+    w.lead("Near Bakery", "+91 98765 40002", pin(26.86, 80.95))
+        .await;
+    w.lead("Island Gym", "+91 98765 40003", pin(26.87, 80.95))
+        .await;
+    let roads = format!("/leads/{id}/nearby/roads");
+    let ask = Some(json!({ "radiusKm": 5 }));
+    let ((s, v), asked) = serve(
+        &LINE,
+        &w.h,
+        ORG,
+        w.call(&w.member, Method::POST, &roads, ask),
+        |_| {
+            Ok(json!({ "items": [{ "meters": 1234, "seconds": 301 }, null], "provider": "Mapbox" }))
+        },
+    )
+    .await;
+    assert_eq!(s, StatusCode::OK, "{v}");
+    assert_eq!(asked[0]["kind"], "maps.distance");
+    let near = &v["items"][0];
+    assert_eq!(
+        (
+            &near["name"],
+            near["roadKm"].as_f64(),
+            near["minutes"].as_f64()
+        ),
+        (&json!("Near Bakery"), Some(1.23), Some(6.0))
+    );
+    assert!(v["items"][1]["roadKm"].is_null());
+    w.h.drop().await;
+}

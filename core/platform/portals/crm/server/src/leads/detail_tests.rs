@@ -644,6 +644,15 @@ async fn a_call_is_placed_through_integrations_ended_and_summarised() {
         assert_eq!(log["talkSeconds"], talked);
         assert!(log["phase"].is_null());
     }
+    let priced = json!({ "status": "completed", "durationMs": 95000, "cost": 1.25, "currency": "INR", "fromNumber": "+919800000000" });
+    w.h.send(delivery(priced)).await;
+    let v = w
+        .ok(&w.member, Method::GET, &format!("/calls/{log}"), None)
+        .await;
+    assert_eq!(
+        (&v["costAmount"], &v["costCurrency"], &v["fromNumber"]),
+        (&json!(1.25), &json!("INR"), &json!("+919800000000"))
+    );
     for (said, phase, answered) in [
         ("agent-ringing", "AGENT_RINGING", false),
         ("customer-ringing", "CUSTOMER_RINGING", false),
