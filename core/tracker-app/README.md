@@ -18,8 +18,9 @@ database. It keeps only what waits to be sent (a queue of small files), the sign
 - Pauses by itself when nobody is there, the screen is locked, the computer sleeps, the person is at lunch, or the server was not reached
   for 24 hours.
 - Works offline: what could not be sent stays in the queue and is sent later, also after a crash or a restart.
-- Shows today, own days with a calendar, chart and file export, earnings, off-computer time, messages, notices
-  and settings.
+- Asks for the attendance of the day before recording, where the organization wants it, with a note and, if the person ticks it, the place.
+- Shows today, own days with a calendar, chart and file export, own screenshots with how active the time around them was, own places,
+  earnings, off-computer time, messages, all announcements and settings.
 
 ## What it never does
 
@@ -27,7 +28,9 @@ database. It keeps only what waits to be sent (a queue of small files), the sign
 - Use the clipboard or the microphone.
 - Record before consent, while paused, on a locked screen, or when the server says no.
 - Take a screenshot in secret: each one comes with a notification, and the tray icon always shows the state.
-- Keep a picture after it was sent. The last one can be looked at from memory until the session ends.
+- Keep a picture after it was sent. The last one can be looked at from memory until the session ends; older ones come from the
+  server when the person looks at them, and are not kept.
+- Load a map. A press on a place opens one in the browser.
 - Load anything from the network into a window. Pages come from the app itself, under a strict content security policy.
 
 `src/main/privacy.test.ts` holds these promises as tests.

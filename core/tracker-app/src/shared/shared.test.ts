@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import { contrast, isColor, textOn, withOpacity } from './contrast.ts';
-import { isOurs, supportLabel, supportTarget } from './links.ts';
+import { isMap, isOurs, mapOf, supportLabel, supportTarget } from './links.ts';
 import { setTexts, t, tn } from './texts.ts';
 import { addDays, addMonths, clockTime, dayIn, monthOf, partsIn, timer, weekStart } from './time.ts';
 
@@ -89,5 +89,12 @@ describe('texts', () => {
     setTexts({ 'app.cancel': 'Abbrechen' });
     expect(t('app.cancel')).toBe('Abbrechen');
     expect(t('app.close')).toBe('Close');
+  });
+});
+
+describe('a map', () => {
+  it('is a page with one pin, and no other address passes for it', () => {
+    expect(isMap(mapOf(-33.9, 151.2))).toBe(true);
+    for (const address of ['https://www.openstreetmap.org/', 'https://www.openstreetmap.org.evil.test/?mlat=1&mlon=2#map=16/1/2', `${mapOf(1, 2)}/x`]) expect(isMap(address)).toBe(false);
   });
 });

@@ -10,6 +10,7 @@ import { clockTime, timer } from '../../shared/time.ts';
 import { useAction, useApp, useCall, type Action } from '../bridge.tsx';
 import { numberOf, timeOf } from '../format.ts';
 import { Columns, ErrorLine, Facts, Page, Section } from '../kit/layout.tsx';
+import { AttendanceCard } from './AttendanceCard.tsx';
 import { DayProgress } from './DayProgress.tsx';
 import { EarningsCard } from './EarningsCard.tsx';
 import { LastShot } from './LastShot.tsx';
@@ -21,6 +22,7 @@ export function Dashboard({ onDetail }: Readonly<{ onDetail: () => void }>) {
   const { settings, today } = useApp();
   return (
     <Page title={t('today.title')}>
+      {settings?.askAttendance && today && <AttendanceCard key={today.day} />}
       <Recorder />
       <Columns>
         {today && <TodaySection onDetail={onDetail} />}

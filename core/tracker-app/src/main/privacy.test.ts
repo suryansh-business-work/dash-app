@@ -117,7 +117,7 @@ describe('what is recorded', () => {
     expect(file).toBeDefined();
     delete server.answers['screenshots'];
     await world.minutes(6);
-    expect(world.shots().at(-1)).toMatchObject({ screen: 1, size: 3, webcam: false, blurred: false });
+    expect(world.shots().at(-1)).toMatchObject({ screen: 1, size: 3, webcam: false, blurred: false, thumb: 'BA==' });
     expect([pictures(), existsSync(file!), tracker.snapshot().waiting.screenshots]).toEqual([[], false, 0]);
   });
 

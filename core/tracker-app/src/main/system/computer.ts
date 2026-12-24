@@ -4,7 +4,7 @@ import os from 'node:os';
 import { join } from 'node:path';
 import { performance } from 'node:perf_hooks';
 import type { Platform } from '../../shared/api.ts';
-import { isOurs } from '../../shared/links.ts';
+import { isMap, isOurs } from '../../shared/links.ts';
 import type { Machine } from '../machine.ts';
 import type { Log } from '../store/log.ts';
 import { setOpenAtLogin } from './autostart.ts';
@@ -52,7 +52,7 @@ export function computer({ platform, log, helper, onClick }: ComputerOptions): M
       message.show();
     },
     openUrl: async (url) => {
-      if (!isOurs(url) && !ADDRESS.test(url) && !isLocal(url)) throw new Error('This address is not on the allow list');
+      if (!isOurs(url) && !isMap(url) && !ADDRESS.test(url) && !isLocal(url)) throw new Error('This address is not on the allow list');
       await shell.openExternal(url);
     },
     openInstaller: async (path) => {

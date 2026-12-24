@@ -9,10 +9,10 @@ const PART_BYTES = 204_800;
 const dayOf = (at) => new Date(at).toISOString().slice(0, 10);
 
 const settings = {
-  version: 1, intervalMinutes: 0.1, syncMinutes: 0.02, screenshots: { perInterval: 1, random: false, blur: false, maxWidth: 800, quality: 70, sound: false },
+  version: 1, intervalMinutes: 0.1, syncMinutes: 0.02, screenshots: { perInterval: 1, random: false, blur: false, maxWidth: 800, quality: 70, sound: false, inApp: true },
   windowTitles: true, webcam: { enabled: false, corner: 'bottom-right' }, idle: { afterSeconds: 300, pauseMinutes: 15 },
   schedule: { enabled: false, days: ['mon', 'tue', 'wed', 'thu', 'fri'], start: '09:00', stop: '18:00' }, location: { enabled: false, everyMinutes: 15, minMeters: 200 },
-  offComputer: { enabled: true, maxDaysBack: 30, reasons: [{ value: 'meeting', label: 'Meeting' }, { value: 'visit', label: 'Visit' }] }, deleteScreenshots: { allowed: true, withinMinutes: 60 }, consentName: true,
+  offComputer: { enabled: true, maxDaysBack: 30, reasons: [{ value: 'meeting', label: 'Meeting' }, { value: 'visit', label: 'Visit' }] }, deleteScreenshots: { allowed: true, withinMinutes: 60 }, consentName: true, askAttendance: false,
 };
 const projects = [
   { id: 'p1', name: 'Website', code: 'WEB', client: 'Globex', color: '#1565c0', tasks: [{ id: 't1', title: 'Homepage', mine: true }, { id: 't2', title: 'Search', mine: false }] },
@@ -96,9 +96,11 @@ export async function fakeServer() {
     'GET day': (_, query) => {
       const start = Date.parse(query.get('day')) + 9 * HOUR;
       const sessions = [{ id: 's1', startedAt: start, endedAt: start + 2 * HOUR, project: 'Website', task: 'Homepage', note: 'New header', activeMs: 1.9 * HOUR, idleMs: 0.1 * HOUR, keys: 4120, clicks: 816 }];
-      const screenshots = [1, 2].map((screen) => ({ id: randomUUID(), takenAt: start + 600_000, screen, blurred: screen === 2, webcam: false, deletableUntil: screen === 1 ? Date.now() + HOUR : 0 }));
-      return { day: dayRow(query.get('day')), sessions, apps: [{ name: 'Visual Studio Code', ms: 1.4 * HOUR }, { name: 'Browser', ms: 0.5 * HOUR }], screenshots };
+      const screenshots = [1, 2].map((screen) => ({ id: randomUUID(), takenAt: start + 600_000, screen, blurred: screen === 2, webcam: false, activity: 90, deletableUntil: screen === 1 ? Date.now() + HOUR : 0 }));
+      return { day: dayRow(query.get('day')), sessions, apps: [{ name: 'Visual Studio Code', ms: 1.4 * HOUR }, { name: 'Browser', ms: 0.5 * HOUR }], screenshots, attendance: null };
     },
+    'GET locations': (_, query) => ({ day: query.get('day'), places: [] }),
+    'GET notices': () => ({ notices: [] }),
     'GET earnings': () => ({ currency: 'EUR', rate: 20, today: { workedMs: 2 * HOUR, amount: 40 }, month: { workedMs: 107 * HOUR, amount: 2140 } }),
     'GET claims': () => ({ claims: state.claims }),
     'POST claims': (claim) => {

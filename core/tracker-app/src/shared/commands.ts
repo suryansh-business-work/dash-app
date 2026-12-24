@@ -1,5 +1,5 @@
 import * as y from 'yup';
-import type { Claim, Days, DayDetail, Earnings, Messages } from './api.ts';
+import type { Attendance, Claim, Days, DayDetail, Earnings, KeptPlace, Messages, PastNotice } from './api.ts';
 import { PRESENCES } from './api.ts';
 import type { PermissionKind, Prefs, Snapshot, ThemeChoice } from './state.ts';
 import { t } from './texts.ts';
@@ -50,6 +50,11 @@ export const schemas = {
   'earnings': nothing,
   'shot.delete': object({ id: uuid() }),
   'shot.last': nothing,
+  'shot.picture': object({ id: uuid(), size: pick(['thumb', 'full']) }),
+  'attendance.get': nothing,
+  'attendance.mark': object({ status: id(), note: text(NOTE_MAX).defined(), place: y.boolean().required() }),
+  'places.list': object({ day: day() }),
+  'place.open': object({ latitude: y.number().min(-90).max(90).required(), longitude: y.number().min(-180).max(180).required() }),
   'claims.list': nothing,
   'claims.add': object({
     id: uuid(), day: day(), from: y.string().matches(TIME, { excludeEmptyString: true }).defined(), minutes: y.number().integer().min(1).max(CLAIM_MINUTES).required(),
@@ -60,6 +65,7 @@ export const schemas = {
   'messages.send': object({ id: uuid(), text: text(MESSAGE_MAX).required() }),
   'messages.read': object({ upTo: y.number().integer().min(0).required() }),
   'notice.seen': object({ id: id() }),
+  'notices.list': object({ before: y.number().integer().min(0).nullable().defined() }),
   'prefs.set': object({
     theme: y.string<ThemeChoice>().oneOf(['light', 'dark', 'system']), sound: y.boolean(), openAtLogin: y.boolean(), progress: y.string<Prefs['progress']>().oneOf(['bar', 'ring']),
     background: y.boolean(), autoUpdate: y.boolean(), opacity: y.number().oneOf(OPACITIES),
@@ -90,6 +96,13 @@ export type Answers = {
   'time.save': boolean;
   'earnings': Earnings;
   'shot.last': LastShot | null;
+  /** A data address. The app keeps no copy. */
+  'shot.picture': string;
+  'attendance.get': Attendance;
+  /** `placed` is false when the system did not say where the computer is. */
+  'attendance.mark': { placed: boolean };
+  'places.list': KeptPlace[];
+  'notices.list': PastNotice[];
   'claims.list': Claim[];
   'messages.list': Messages;
   'state': Snapshot;
@@ -116,6 +129,7 @@ export const forms = {
   work: () => y.object({ project: y.string().default(''), task: y.string().default(''), note: y.string().trim().max(NOTE_MAX, t('record.noteLong')).default('') }),
   consent: (named: boolean) => y.object({ name: y.string().trim().min(named ? 2 : 0, t('consent.nameMissing')).max(NAME_MAX, t('consent.nameLong')).default('') }),
   presence: () => y.object({ state: pick(PRESENCES), note: y.string().trim().max(PRESENCE_MAX, t('presence.noteLong')).default('') }),
+  attendance: () => y.object({ status: y.string().required(t('attendance.statusWrong')), note: y.string().trim().max(NOTE_MAX, t('attendance.noteLong')).default(''), place: y.boolean().default(false) }),
   message: () => y.object({ text: y.string().trim().required(t('messages.empty')).max(MESSAGE_MAX, t('messages.long')) }),
   claim: (from: string, to: string, shownFrom: string, shownTo: string) => y.object({
     day: y.string().required(t('away.dayWrong', { from: shownFrom, to: shownTo })).test('range', t('away.dayWrong', { from: shownFrom, to: shownTo }), (value) => value >= from && value <= to),

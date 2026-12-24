@@ -37,11 +37,11 @@ export const dayOf = (change: Partial<Day> = {}): Day => ({
 });
 const NO_TIME: Days['total'] = { targetMs: 0, activeMs: 0, offComputerMs: 0, workedMs: 0, idleMs: 0, missingMs: 0, overMs: 0, activity: null };
 export const daysOf = (days: Day[], total: Partial<Days['total']> = {}): Days => ({ days, total: { ...NO_TIME, ...total } });
-export const EMPTY_DAY: DayDetail = { day: dayOf(), sessions: [], apps: [], screenshots: [] };
+export const EMPTY_DAY: DayDetail = { day: dayOf(), sessions: [], apps: [], screenshots: [], attendance: null };
 
 export const failure = (message: string, fields: Record<string, string> = {}, code = 'invalid-input'): Reply => ({ ok: false, error: { code, message, fields } satisfies Failure });
 
-const defaults: { [C in keyof Answers]?: Answers[C] } = { 'time.days': daysOf([dayOf()]), 'time.day': EMPTY_DAY, 'claims.list': [], 'messages.list': { messages: [], unread: 0 }, 'time.save': true, 'shot.last': null,
+const defaults: { [C in keyof Answers]?: Answers[C] } = { 'time.days': daysOf([dayOf()]), 'time.day': EMPTY_DAY, 'claims.list': [], 'messages.list': { messages: [], unread: 0 }, 'time.save': true, 'places.list': [], 'notices.list': [], 'shot.last': null,
   earnings: { currency: 'EUR', rate: null, today: { workedMs: 0, amount: 0 }, month: { workedMs: 0, amount: 0 } },
 };
 

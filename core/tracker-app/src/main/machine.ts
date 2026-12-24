@@ -5,7 +5,7 @@ import type { Front } from './record/usage.ts';
 import type { Clock } from './record/watch.ts';
 
 /** One screen as it will be sent: scaled, blurred and encoded already. */
-export type Picture = { width: number; height: number; bytes: Uint8Array; webcam: boolean };
+export type Picture = { width: number; height: number; bytes: Uint8Array; /** The same picture, small, for lists. */ thumb: Uint8Array; webcam: boolean };
 export type Fix = { latitude: number; longitude: number; accuracy: number };
 
 /** Everything the app needs from the computer it runs on. The real one is in `system/`, tests bring their own. */

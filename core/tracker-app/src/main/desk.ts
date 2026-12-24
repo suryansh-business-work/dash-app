@@ -231,9 +231,9 @@ export class Desk {
     // Paused, stopped or locked while the picture was taken: it is thrown away.
     if (recorder.state !== 'recording' || recorder.sessionId !== session || machine.locked()) return;
     const taken = pictures.map((picture) => ({ id: randomUUID(), ...picture }));
-    const kept = taken.filter(({ id, width, height, bytes, webcam: photo }, index) => outbox.putShot({
+    const kept = taken.filter(({ id, width, height, bytes, thumb, webcam: photo }, index) => outbox.putShot({
       id, session, takenAt: at, screen: index + 1, width, height, size: bytes.length,
-      sha256: createHash('sha256').update(bytes).digest('hex'), blurred: screenshots.blur, webcam: photo,
+      sha256: createHash('sha256').update(bytes).digest('hex'), blurred: screenshots.blur, webcam: photo, thumb: Buffer.from(thumb).toString('base64'),
     }, bytes));
     log('shot.taken', { screens: kept.length });
     if (kept.length === 0) return;

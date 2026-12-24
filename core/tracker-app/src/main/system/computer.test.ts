@@ -66,10 +66,10 @@ describe('the computer', () => {
 
   it('opens only addresses of ours and mail', async () => {
     const { machine } = setup();
-    for (const url of ['https://tracker.dashapp.cloud/my-time', 'mailto:help@acme.example']) await machine.openUrl(url);
+    for (const url of ['https://tracker.dashapp.cloud/my-time', 'mailto:help@acme.example', 'https://www.openstreetmap.org/?mlat=1&mlon=2#map=16/1/2']) await machine.openUrl(url);
     const wrong = ['https://evil.test', 'http://tracker.dashapp.cloud', 'file:///C:/Windows', 'ms-settings:', 'mailto:a@b?body=x', 'https://dashapp.cloud.evil.test', 'http://localhost:9126/x', 'x'];
     for (const url of wrong) await expect(machine.openUrl(url)).rejects.toThrow('allow list');
-    expect(electron.shell.openExternal.mock.calls.map(([url]) => url)).toEqual(['https://tracker.dashapp.cloud/my-time', 'mailto:help@acme.example']);
+    expect(electron.shell.openExternal.mock.calls.map(([url]) => url)).toEqual(['https://tracker.dashapp.cloud/my-time', 'mailto:help@acme.example', 'https://www.openstreetmap.org/?mlat=1&mlon=2#map=16/1/2']);
     electron.app.isPackaged = false;
     await machine.openUrl('http://localhost:9126/x');
     await expect(machine.openUrl('x')).rejects.toThrow('allow list');
@@ -150,11 +150,17 @@ describe('pictures of the screens', () => {
     expect(without!.webcam).toBe(false);
   });
 
+  it('makes a small picture of each, also of a screen that stands upright', async () => {
+    electron.desktopCapturer.getSources.mockResolvedValue([{ display_id: '2', thumbnail: new electron.FakeImage(1000, 500) }, { display_id: '1', thumbnail: new electron.FakeImage(500, 1000) }]);
+    const small = await pictureTaker(async () => null, vi.fn())(shots(), null);
+    expect(small.map(({ width, height, thumb }) => [width, height, String(thumb)])).toEqual([[1000, 500, '320x160 q60'], [500, 1000, expect.stringMatching(/^\d+x320 q60$/)]]);
+  });
+
   it('are made smaller when a file would be too large', async () => {
     const image = new electron.FakeImage(1000, 500);
     image.toJPEG = (quality) => Buffer.alloc(quality === 100 ? 10_000_001 : 5);
     getSources.mockResolvedValue([{ display_id: '2', thumbnail: image }]);
-    expect((await taken(shots({ quality: 100 }), null))[0]!.how).toHaveLength(5);
+    expect((await small(shots({ quality: 100 }), null))[0]!.how).toHaveLength(5);
   });
 
   it('are none when the system gives none, and then the camera stays closed', async () => {

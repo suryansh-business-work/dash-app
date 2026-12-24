@@ -60,7 +60,7 @@ export const vaultOf = (available = true): Vault => ({ available: () => availabl
 export function world({ dir = temp(), now = START, heartbeat = {} as FakeServer['heartbeat'], vault = vaultOf() } = {}) {
   const at = {
     now, mono: 0, idleSince: null as number | null, locked: false, online: true, keys: 0, clicks: 0, front: { name: 'Editor', title: 'Secret plan.txt' } as Front | null,
-    pictures: [{ width: 1280, height: 720, bytes: new Uint8Array([1, 2, 3]), webcam: false }] as Picture[], fix: { latitude: 1, longitude: 2, accuracy: 3 } as Fix | null,
+    pictures: [{ width: 1280, height: 720, bytes: new Uint8Array([1, 2, 3]), thumb: new Uint8Array([4]), webcam: false }] as Picture[], fix: { latitude: 1, longitude: 2, accuracy: 3 } as Fix | null,
     permissions: [] as Permission[],
   };
   const machine = {
