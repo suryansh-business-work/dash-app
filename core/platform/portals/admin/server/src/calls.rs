@@ -5,7 +5,7 @@
 use crate::chat::{self, Gather, Me, coll};
 use crate::routes::one;
 use axum::extract::{Path, State};
-use axum::http::HeaderMap;
+use axum::http::{HeaderMap, StatusCode};
 use axum::routing::{get, post};
 use axum::{Json, Router};
 use mongodb::bson::{Bson, DateTime, Document, doc};
@@ -87,7 +87,7 @@ pub fn call_json(c: &Document, now: i64) -> Value {
         "by": c.get_str("by").unwrap_or_default(), "video": c.get_bool("video").unwrap_or(false),
         "people": list_of(c, "people"), "joined": list_of(c, "joined"), "declined": list_of(c, "declined"),
         "status": status_of(c, now), "startedAt": iso(at("startedAt")), "answeredAt": iso(at("answeredAt")),
-        "endedAt": iso(at("endedAt")), "durationMs": length,
+        "endedAt": iso(at("endedAt")), "durationMs": length, "sharing": c.get_str("sharing").ok(),
     })
 }
 
@@ -218,6 +218,10 @@ pub async fn leave(records: &Records, org: &str, me: &Me, id: &str) -> ApiResult
             doc! { "$pull": { "joined": &me.email } },
         )
         .await?;
+    let mine = doc! { "_id": id, "sharing": &me.email };
+    coll(db, CALLS)
+        .update_one(mine, doc! { "$unset": { "sharing": "" } })
+        .await?;
     let c = reload(db, id).await?;
     let alone = (list_of(&c, "joined").len() < 2 && c.get_str("status") == Ok("live"))
         || list_of(&c, "joined").is_empty();
@@ -237,6 +241,43 @@ pub async fn leave(records: &Records, org: &str, me: &Me, id: &str) -> ApiResult
     let c = reload(db, id).await?;
     tell(records, org, &c, "left", json!({ "email": me.email })).await;
     Ok(call_json(&c, DateTime::now().timestamp_millis()))
+}
+
+/// `me` starts or stops showing their screen. One person at a time does; the picture itself goes from browser to browser.
+pub async fn screen(records: &Records, org: &str, me: &Me, id: &str, on: bool) -> ApiResult<Value> {
+    let db = &records.db;
+    let c = one_call(db, org, id, me).await?;
+    let mut free = doc! { "_id": id, "joined": &me.email };
+    if on {
+        free.insert("sharing", doc! { "$in": [Bson::Null, me.email.as_str()] });
+    } else {
+        free.insert("sharing", &me.email);
+    }
+    let change = if on {
+        doc! { "$set": { "sharing": &me.email } }
+    } else {
+        doc! { "$unset": { "sharing": "" } }
+    };
+    let done = coll(db, CALLS).update_one(free, change).await?;
+    if on && done.matched_count == 0 {
+        return Err(if list_of(&c, "joined").contains(&me.email) {
+            ApiError::new(
+                StatusCode::CONFLICT,
+                "Someone else shows their screen. Ask them to stop first.",
+            )
+        } else {
+            ApiError::bad_request("Join the call first.")
+        });
+    }
+    let c = reload(db, id).await?;
+    tell(records, org, &c, "screen", json!({ "email": me.email })).await;
+    Ok(call_json(&c, DateTime::now().timestamp_millis()))
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Shows {
+    on: bool,
 }
 
 #[derive(Debug, Default, Deserialize)]
@@ -351,6 +392,16 @@ async fn left(
     Ok(Json(leave(&s.records, &org, &me, &id).await?))
 }
 
+async fn screened(
+    State(s): State<AppState>,
+    h: HeaderMap,
+    Path((org, id)): OrgId,
+    Json(b): Json<Shows>,
+) -> ApiResult<Json<Value>> {
+    let me = chat::me(&s, &h, &org).await?;
+    Ok(Json(screen(&s.records, &org, &me, &id, b.on).await?))
+}
+
 async fn signalled(
     State(s): State<AppState>,
     h: HeaderMap,
@@ -367,6 +418,7 @@ pub fn router() -> Router<AppState> {
         .route("/o/{org}/admin/chat/calls/{id}/join", post(joined))
         .route("/o/{org}/admin/chat/calls/{id}/decline", post(declined))
         .route("/o/{org}/admin/chat/calls/{id}/leave", post(left))
+        .route("/o/{org}/admin/chat/calls/{id}/screen", post(screened))
         .route("/o/{org}/admin/chat/calls/{id}/signal", post(signalled))
 }
 

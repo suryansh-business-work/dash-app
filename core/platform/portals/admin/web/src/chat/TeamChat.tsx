@@ -224,7 +224,7 @@ export function TeamChat({ title }: Readonly<{ title: string }>) {
     },
   }, { onResync: overview.reload });
   // What is listed here has arrived: the writers see it as delivered.
-  const newest = data?.threads.map((x) => x.lastAt ?? '').sort().at(-1);
+  const newest = data?.threads.map((x) => x.lastAt).sort().at(-1);
   useEffect(() => { if (newest) void post(chatApi(org.slug, '/received')).catch(Boolean); }, [newest, org.slug]);
   const direct = async (email: string) => {
     try {

@@ -6,7 +6,7 @@ export type Presence = 'available' | 'busy' | 'away' | 'offline';
 export type Person = { email: string; name: string; role: string; online: boolean; status: Presence };
 export type Thread = {
   id: string; kind: 'channel' | 'direct'; name: string; topic: string; private: boolean; members: string[]; with: string;
-  joined: boolean; createdBy: string; archived: boolean; lastAt: string | null; lastText: string; unread: number;
+  joined: boolean; createdBy: string; archived: boolean; lastAt: string; lastText: string; unread: number;
 };
 export type Reaction = { by: string; emoji: string };
 /** A file of a message; its bytes are at `fileApi`. */
@@ -25,6 +25,8 @@ export type ThreadPage = { thread: Thread; messages: Message[]; pinned: Message[
 export type Call = {
   id: string; thread: string; by: string; video: boolean; people: string[]; joined: string[]; declined: string[];
   status: 'ringing' | 'live' | 'ended' | 'missed' | 'declined'; startedAt: string; answeredAt: string | null; endedAt: string | null; durationMs: number;
+  /** Who shows their screen. */
+  sharing: string | null;
 };
 export type CallList = { items: Call[]; ice: RTCIceServer[] };
 
@@ -32,7 +34,7 @@ export type CallList = { items: Call[]; ice: RTCIceServer[] };
 export type ChatEvent = { type: 'thread' | 'message' | 'changed' | 'typing' | 'mark' | 'status'; thread: string; by?: string; message?: Message; mark?: Mark };
 /** What the live stream says of a call (`admin.call`). */
 export type CallEvent =
-  | { type: 'ring' | 'joined' | 'declined' | 'left'; call: Call; email?: string }
+  | { type: 'ring' | 'joined' | 'declined' | 'left' | 'screen'; call: Call; email?: string }
   | { type: 'signal'; callId: string; from: string; kind: 'offer' | 'answer' | 'candidate'; data: unknown };
 
 export const REACTIONS = ['👍', '❤️', '😂', '🎉', '😮', '😢', '🙏', '✅'] as const;

@@ -10,6 +10,7 @@ export const CHAT = `${ADMIN}/chat`;
 export class FakeTrack {
   enabled = true;
   stopped = false;
+  onended: (() => void) | null = null;
   constructor(readonly kind: 'audio' | 'video') {}
   stop() { this.stopped = true; }
 }
@@ -19,21 +20,46 @@ export class FakeStream {
   getTracks() { return this.tracks; }
 }
 
+/** One line of a connection for a kind of track: what is sent on it now, and in which streams. */
+export class FakeLine {
+  direction = 'recvonly';
+  streams: unknown[] = [];
+  readonly receiver;
+  readonly sender;
+  constructor(kind: 'audio' | 'video', track: FakeTrack | null) {
+    this.receiver = { track: { kind } };
+    this.sender = {
+      track,
+      replaceTrack: async (next: FakeTrack | null) => { this.sender.track = next; },
+      setStreams: (...streams: unknown[]) => { this.streams = streams; },
+    };
+  }
+}
+
 export class FakePeer {
   static all: FakePeer[] = [];
   onicecandidate: ((e: { candidate: { toJSON: () => unknown } | null }) => void) | null = null;
   ontrack: ((e: { streams: unknown[] }) => void) | null = null;
   added: FakeTrack[] = [];
+  lines: FakeLine[] = [];
   remote: unknown[] = [];
   candidates: unknown[] = [];
   local: unknown = null;
   closed = false;
   constructor(readonly config: unknown) { FakePeer.all.push(this); }
-  addTrack(t: FakeTrack) { this.added.push(t); }
+  addTrack(t: FakeTrack) { this.added.push(t); this.lines.push(new FakeLine(t.kind, t)); }
+  addTransceiver(kind: 'video') { this.lines.push(new FakeLine(kind, null)); }
+  getTransceivers() { return this.lines; }
+  /** What the other side sees. */
+  get picture() { return this.lines.find((l) => l.receiver.track.kind === 'video')!; }
   async createOffer() { return { type: 'offer', sdp: 'o' }; }
   async createAnswer() { return { type: 'answer', sdp: 'a' }; }
   async setLocalDescription(d: unknown) { this.local = d; }
-  async setRemoteDescription(d: unknown) { this.remote.push(d); }
+  async setRemoteDescription(d: { type: string }) {
+    this.remote.push(d);
+    // An offer always has a line for a picture.
+    if (d.type === 'offer' && !this.picture) this.lines.push(new FakeLine('video', null));
+  }
   async addIceCandidate(c: unknown) { this.candidates.push(c); }
   close() { this.closed = true; }
 }
@@ -49,8 +75,13 @@ export function stubMedia(refuse = false) {
     streams.push(s);
     return s;
   });
-  Object.defineProperty(navigator, 'mediaDevices', { value: { getUserMedia }, configurable: true });
-  return { streams, getUserMedia };
+  const getDisplayMedia = vi.fn(async () => {
+    const s = new FakeStream([new FakeTrack('video')]);
+    streams.push(s);
+    return s;
+  });
+  Object.defineProperty(navigator, 'mediaDevices', { value: { getUserMedia, getDisplayMedia }, configurable: true });
+  return { streams, getUserMedia, getDisplayMedia };
 }
 
 /** A recorder a test ends by hand; it gives one piece of sound of the type `FakeRecorder.mime`. */
@@ -153,5 +184,5 @@ export const overview = (over: Partial<Overview> = {}): Overview => ({
 
 export const call = (over: Partial<Call> = {}): Call => ({
   id: 'k1', thread: 'c-1', by: 'asha@acme.com', video: true, people: ['owner@acme.com', 'asha@acme.com'], joined: ['asha@acme.com'], declined: [],
-  status: 'ringing', startedAt: '2026-12-20T10:00:00Z', answeredAt: null, endedAt: null, durationMs: 0, ...over,
+  status: 'ringing', startedAt: '2026-12-20T10:00:00Z', answeredAt: null, endedAt: null, durationMs: 0, sharing: null, ...over,
 });

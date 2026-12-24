@@ -875,3 +875,42 @@ async fn people_choose_how_they_show_to_colleagues() {
     assert_eq!(choose("dancing").await, StatusCode::UNPROCESSABLE_ENTITY);
     w.h.drop().await;
 }
+
+#[tokio::test]
+async fn one_person_at_a_time_shows_their_screen_in_a_call() {
+    let w = world().await;
+    let with = Some(json!({ "email": "member@acme.com" }));
+    let us = w.chat_ok(&w.owner, Method::POST, "/direct", with).await;
+    let start = Some(json!({ "thread": us["id"] }));
+    let call = w.chat_ok(&w.owner, Method::POST, "/calls", start).await;
+    let at = |what: &str| format!("/calls/{}/{what}", call["id"].as_str().unwrap());
+    let show = async |who: &str, on: bool| {
+        w.chat(who, Method::POST, &at("screen"), Some(json!({ "on": on })))
+            .await
+    };
+    assert_eq!(
+        show(&w.member, true).await.0,
+        StatusCode::BAD_REQUEST,
+        "not in the call yet"
+    );
+    w.chat_ok(&w.member, Method::POST, &at("join"), None).await;
+    let (s, v) = show(&w.owner, true).await;
+    assert_eq!(
+        (s, v["sharing"].as_str()),
+        (StatusCode::OK, Some("owner@acme.com"))
+    );
+    assert_eq!(
+        show(&w.owner, true).await.0,
+        StatusCode::OK,
+        "again is fine"
+    );
+    assert_eq!(show(&w.member, true).await.0, StatusCode::CONFLICT);
+    let (_, v) = show(&w.member, false).await;
+    assert_eq!(v["sharing"], "owner@acme.com", "nobody stops another's");
+    let (_, v) = show(&w.owner, false).await;
+    assert!(v["sharing"].is_null());
+    show(&w.member, true).await;
+    let left = w.chat_ok(&w.member, Method::POST, &at("leave"), None).await;
+    assert!(left["sharing"].is_null(), "leaving stops it");
+    w.h.drop().await;
+}
