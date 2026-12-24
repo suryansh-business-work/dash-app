@@ -42,6 +42,16 @@ pub struct Proof {
     phone: String,
 }
 
+impl Proof {
+    /// The order of this number, for whoever it belongs to.
+    pub(super) fn of(number: &str) -> Self {
+        Self {
+            order: number.to_owned(),
+            ..Self::default()
+        }
+    }
+}
+
 fn same_phone(a: &str, b: &str) -> bool {
     let digits = |t: &str| -> String {
         let all: String = t.chars().filter(char::is_ascii_digit).collect();
@@ -120,7 +130,7 @@ async fn live(
 }
 
 /// The order as its page shows it: without staff's names and notes.
-async fn view(
+pub(super) async fn view(
     records: &Records,
     org: &str,
     settings: &Settings,
@@ -233,7 +243,7 @@ pub async fn find(
 ) -> Answer {
     let settings = opened(&st, &h, &org, FORMS).await?;
     let proof: Proof = read(body)?;
-    let who = accounts::signed_in(&st.records, &org, &settings, &h).await?;
+    let who = accounts::signed_in(&st, &org, &settings, &h).await?;
     Ok(Json(
         view(&st.records, &org, &settings, &proof, who.as_ref()).await?,
     ))
@@ -255,7 +265,7 @@ pub async fn invoice(
     let settings = opened(&st, &h, &org, FORMS).await?;
     let f: Asked = read(body)?;
     let records = &st.records;
-    let who = accounts::signed_in(records, &org, &settings, &h).await?;
+    let who = accounts::signed_in(&st, &org, &settings, &h).await?;
     let (o, _) = owned(records, &org, &f.proof, who.as_ref()).await?;
     if s(o.values(), "status") == "cancelled" {
         return Err(conflict("A cancelled order has no invoice."));
@@ -280,7 +290,7 @@ pub async fn cancel(
     let settings = opened(&st, &h, &org, FORMS).await?;
     let f: CancelForm = read(body)?;
     let records = &st.records;
-    let who = accounts::signed_in(records, &org, &settings, &h).await?;
+    let who = accounts::signed_in(&st, &org, &settings, &h).await?;
     let (o, _) = owned(records, &org, &f.proof, who.as_ref()).await?;
     let sending = parcels::for_shopper(records, &org, &o).await?;
     if !sending.free || !settings.page.may_cancel {
@@ -362,7 +372,7 @@ pub async fn photo(
     let settings = opened(&st, &h, &org, PHOTOS).await?;
     let f: PhotoForm = read(body)?;
     let records = &st.records;
-    let who = accounts::signed_in(records, &org, &settings, &h).await?;
+    let who = accounts::signed_in(&st, &org, &settings, &h).await?;
     let (o, _) = owned(records, &org, &f.proof, who.as_ref()).await?;
     let picture = decoded(&f.photo).unwrap_or_default();
     let mime = files::sniff(&picture, "").filter(|m| IMAGE_TYPES.contains(m));
@@ -386,7 +396,7 @@ pub async fn send_back(
     let settings = opened(&st, &h, &org, FORMS).await?;
     let f: ReturnForm = read(body)?;
     let records = &st.records;
-    let who = accounts::signed_in(records, &org, &settings, &h).await?;
+    let who = accounts::signed_in(&st, &org, &settings, &h).await?;
     let (o, _) = owned(records, &org, &f.proof, who.as_ref()).await?;
     let theirs = files::lookup(&records.db, &org, &f.photos).await?;
     if theirs.values().any(|p| p.name != photo_name(&o)) {
@@ -430,7 +440,7 @@ pub async fn review(
     }
     let f: ReviewForm = read(body)?;
     let records = &st.records;
-    let who = accounts::signed_in(records, &org, &settings, &h).await?;
+    let who = accounts::signed_in(&st, &org, &settings, &h).await?;
     let (o, d) = owned(records, &org, &f.proof, who.as_ref()).await?;
     if !settings.page.reviews {
         return Err(ApiError::not_found("The shop does not take reviews."));

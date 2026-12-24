@@ -69,6 +69,9 @@ pub struct Detail {
     pub addresses: Vec<Saved>,
     /// What friends type in to say who sent them.
     pub code: Option<String>,
+    /// Their id in the Customers portal, once they signed in to the shop's app.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub app: Option<String>,
 }
 
 #[derive(Debug, Clone, Default, Deserialize, JsonSchema)]

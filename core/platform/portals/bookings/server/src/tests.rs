@@ -1,6 +1,7 @@
 //! The portal as its visitors, its team and other portals use it, against a real MongoDB.
 
 mod answers;
+mod app;
 mod booking;
 mod chat;
 mod event;

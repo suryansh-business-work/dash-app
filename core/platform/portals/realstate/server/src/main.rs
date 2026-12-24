@@ -14,15 +14,19 @@ mod kit;
 mod leads;
 mod ledger;
 mod matching;
+mod me;
 mod plans;
 mod pricing;
 mod quotes;
 mod routes;
 mod sales;
+mod screens;
 mod settings;
 mod stock;
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod tests_me;
 mod tools;
 
 use mongodb::IndexModel;
@@ -93,7 +97,11 @@ impl Extension for Realstate {
     }
 
     fn public_routes(self: Arc<Self>) -> axum::Router<AppState> {
-        leads::router()
+        leads::router().merge(me::router()).merge(screens::router())
+    }
+
+    fn customers(&self) -> bool {
+        true
     }
 
     fn mcp_tools(self: Arc<Self>) -> Vec<McpTool> {

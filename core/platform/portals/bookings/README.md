@@ -79,6 +79,17 @@ For visitors, under `/api/public/bookings/{org}`: the page itself, `logo`, `pict
 `my/cancel`, `my/move`, `my/say`, `my/names`, `my/tickets` (PDF), `my/calendar` (ICS). `book` with `news: true` (the tick on the
 form of an event) also puts the visitor on the list of people who hear about new events.
 
+For the phone app, under `/api/public/bookings/{org}/me`, with the header `x-customer-session` (signed in at the Customers
+portal). A booking is the customer's when its phone number is the one they proved there, whoever made it:
+
+| Route | What |
+| --- | --- |
+| `GET me` | Who is signed in, and their bookings |
+| `POST me/book` | Books a service (`service`, `start`, `with`) or an event (`event`) with `guests`, `email`, `note`, `answers`, `accepted`, `attempt`; the answer has the `route` of the booking's screen. The phone is the proven one; the email is only where the confirmation goes |
+| `GET me/bookings/{id}`, `GET me/bookings/{id}/tickets.pdf` | One booking; its tickets |
+| `POST me/bookings/{id}/cancel`, `POST me/bookings/{id}/move` | By the same rules as on the page |
+| `GET me/screens/{home\|mine\|service/{id}[/{day}]\|book/{service}/{start}\|event/{id}\|booking/{id}\|move/{id}[/{day}]}` | The screens of the app as server-driven UI (`server/src/screens.rs`); `{start}` is in milliseconds. The profile is a screen of the Customers portal |
+
 ## Events
 
 Every record tells the other portals when it changes (`bookings.<module>.created`, `.updated`, `.deleted`), as in each portal.

@@ -4,6 +4,7 @@
 //! [`mine`]) or signs in to the shop's own account (see [`account`]).
 
 mod account;
+mod app;
 mod catalogue;
 pub mod checkout;
 pub mod head;
@@ -130,6 +131,7 @@ pub fn router() -> Router<AppState> {
             "/public/shop/{org}/cart/stop",
             post(account::stop_reminders),
         )
+        .merge(app::router())
 }
 
 /// The settings of an active organization that opened its shop page.

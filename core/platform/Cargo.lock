@@ -3039,6 +3039,7 @@ name = "portal-bookings"
 version = "0.1.0"
 dependencies = [
  "axum",
+ "dashapp-sdui",
  "futures",
  "mongodb",
  "portal-engine",
@@ -3165,6 +3166,7 @@ name = "portal-ecomm"
 version = "0.1.0"
 dependencies = [
  "axum",
+ "dashapp-sdui",
  "futures",
  "mongodb",
  "portal-engine",
@@ -3469,6 +3471,7 @@ name = "portal-realstate"
 version = "0.1.0"
 dependencies = [
  "axum",
+ "dashapp-sdui",
  "futures",
  "mongodb",
  "portal-engine",

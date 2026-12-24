@@ -227,6 +227,11 @@ for owners and admins there, also in a workflow; a category, brand or tax rate i
 
 No session; any origin, so an organization's own website or app can use it too. Everything is 404 while the shop page is off.
 
+The organization's phone app sends the header `x-customer-session` of a sign-in at the Customers portal. It opens the shop's account
+of that person on every route that knows accounts, also when the shop page itself has none; a wrong or ended one is 401, and `me/...`
+needs one. The first time the account is found by the phone number they proved, but only when it has no email or the team wrote it down.
+At the door that number needs no other code.
+
 | Route | What it does |
 | --- | --- |
 | `GET ` (the shop itself), `logo`, `images/:id`, `pages/:slug` | Name, contact, menu and rules of the shop; only photos shoppers may see; its own texts. |
@@ -250,6 +255,9 @@ No session; any origin, so an organization's own website or app can use it too. 
 | `GET account/subscriptions`, `POST account/subscriptions`, `subscriptions/change` | The shopper's own; a new one; change, pause, skip or cancel. |
 | `POST account/redeem` | A gift card becomes store credit. |
 | `GET gift-cards`, `POST gift-cards` | Amounts and designs; orders a card. |
+| `GET me/screens/{home\|products\|products/{category}\|product/{slug}\|cart\|checkout\|checkout/{rate}\|addresses\|orders\|orders/{page}\|order/{number}\|return/{number}}` | The screens of the shop's phone app as server-driven UI; their buttons call the routes above. The profile screen comes from the Customers portal. |
+| `GET me/products` | The app's list of products: `q`, `category`, `sort`, `page`, `pageSize`. |
+| `POST me/cart` | One step of the app's cart: `{ add: { variant } }`, `{ set: { variant, quantity } }`, `{ coupon: { code } }` or `{ empty: {} }`. |
 | `GET sellers/:slug` | A seller's page: name, logo, about, website, since, stars and products. |
 | `POST cart/keep`, `cart/restore`, `cart/stop` | Keeps a cart for a reminder; the two links of the reminder. |
 

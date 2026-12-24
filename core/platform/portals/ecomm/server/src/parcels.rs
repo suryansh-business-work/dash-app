@@ -29,8 +29,8 @@ use portal_engine::records::{Actor, Records};
 use schemars::JsonSchema;
 use serde::Deserialize;
 use serde_json::{Value, json};
-use shape::{After, Dealt, Parcel, Rates, Size, Then, Waiting, chosen, rank, size_of, title};
-pub use shape::{Measure, Parcel as Kept, Tell};
+use shape::{After, Dealt, Parcel, Rates, Size, Then, Waiting, chosen, rank, size_of};
+pub use shape::{Measure, Parcel as Kept, Tell, title};
 use std::collections::HashMap;
 
 pub const COLL: &str = "_shop_parcels";

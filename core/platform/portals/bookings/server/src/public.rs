@@ -25,14 +25,14 @@ use portal_engine::values::is_date;
 use serde::Deserialize;
 use serde_json::{Value, json};
 
-type Answer = ApiResult<Json<Value>>;
+pub type Answer = ApiResult<Json<Value>>;
 
-const LOOK: (&str, Limit) = ("bookings.look", Limit::per_minute(120, 6000));
+pub const LOOK: (&str, Limit) = ("bookings.look", Limit::per_minute(120, 6000));
 const PICTURE: (&str, Limit) = ("bookings.picture", Limit::per_minute(600, 30_000));
 /// Whatever writes or asks who somebody is.
-const WRITE: (&str, Limit) = ("bookings.write", Limit::per_minute(20, 600));
+pub const WRITE: (&str, Limit) = ("bookings.write", Limit::per_minute(20, 600));
 /// Tries with a private key or a code.
-const KEY: (&str, Limit) = ("bookings.key", Limit::per_minute(60, 3000));
+pub const KEY: (&str, Limit) = ("bookings.key", Limit::per_minute(60, 3000));
 /// How many days of times one request may ask for.
 const DAYS: i64 = 42;
 
@@ -60,10 +60,12 @@ pub fn router() -> Router<AppState> {
         .route(&at("/my/names"), post(names))
         .route(&at("/my/tickets"), get(tickets))
         .route(&at("/my/calendar"), get(calendar))
+        .merge(crate::me::router())
+        .merge(crate::screens::router())
 }
 
 /// The organization's page, if it is open.
-async fn enter<'a>(
+pub async fn enter<'a>(
     st: &'a AppState,
     h: &HeaderMap,
     org: &'a str,
@@ -91,7 +93,7 @@ async fn enter<'a>(
     }
 }
 
-fn visitor() -> Actor {
+pub fn visitor() -> Actor {
     Actor::person(VISITOR)
 }
 
@@ -105,7 +107,7 @@ fn human(trap: &str) -> ApiResult<()> {
     ))
 }
 
-fn policy_json(p: &Policy) -> Value {
+pub fn policy_json(p: &Policy) -> Value {
     json!({ "name": p.name, "lines": p.lines(), "text": p.text })
 }
 
@@ -278,7 +280,7 @@ impl Default for Days {
     }
 }
 
-async fn on_page(cx: Cx<'_>, module: &str, id: &str) -> ApiResult<Rec> {
+pub async fn on_page(cx: Cx<'_>, module: &str, id: &str) -> ApiResult<Rec> {
     let rec = cx.get(module, id).await?;
     let on = rec.v.on("public")
         && (module != "services" || rec.v.on("active"))
@@ -637,7 +639,7 @@ async fn offer(State(st): State<AppState>, Path(org): Path<String>, h: HeaderMap
 }
 
 /// A booking as its visitor sees it.
-async fn my_json(cx: Cx<'_>, setup: &Setup, b: &Booking) -> ApiResult<Value> {
+pub async fn my_json(cx: Cx<'_>, setup: &Setup, b: &Booking) -> ApiResult<Value> {
     let v = &b.rec.v;
     let d = &b.detail;
     let sure = matches!(v.s("status"), "confirmed" | "completed");
@@ -726,6 +728,7 @@ own!(move_mine, |cx, setup, b, c| {
         start: ms_of(&c.start).unwrap_or(0),
         with: c.with,
         event: c.event,
+        overlap: false,
     };
     if !to.event.is_empty() {
         on_page(cx, events::MODULE, &to.event).await?;

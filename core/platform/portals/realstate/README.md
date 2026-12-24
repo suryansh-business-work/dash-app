@@ -43,6 +43,19 @@ reasons a buyer is lost, banks, property portals and snag areas are option lists
 - **Emails** are records of `notices`. Communications sends them (`realstate.notices.created`) and reports back whether they
   were sent or failed.
 
+## The buyer's app
+
+Public routes under `/api/public/realstate/{org}/me`, signed in at the Customers portal (`x-customer-session`). The buyer
+is the one with the phone they signed in with; somebody new becomes a buyer with their first visit. What belongs to
+another buyer answers 404.
+
+| Route | What |
+| --- | --- |
+| `POST visits` | Asks for a site visit: `{ project, at, pickup }`, with `at` on the organization's clock (`2026-12-27 11:00`), from an hour to 60 days ahead, at most five at once. The team's address in Settings gets an email |
+| `POST visits/{id}/cancel` | Calls off a visit that is still to come |
+| `GET dues/{id}/demand.pdf`, `GET receipts/{id}/receipt.pdf`, `GET bookings/{id}/allotment.pdf` | Their own letters and receipts |
+| `GET screens/{home\|visits\|visit/{id}\|ask\|ask/{project}\|project/{id}\|booking/{id}\|documents}` | The screens as server-driven UI. The Customers portal serves the profile |
+
 ## MCP
 
 `realstate_inventory`, `match_units_for_buyer`, `match_buyers_for_unit`, `cost_sheet_preview`, `make_cost_sheet`, `unit_lock`,

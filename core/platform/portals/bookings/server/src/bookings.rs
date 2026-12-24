@@ -676,6 +676,8 @@ pub struct To {
     pub start: i64,
     pub with: String,
     pub event: String,
+    /// Whether they have something else at that time was looked at already.
+    pub overlap: bool,
 }
 
 pub async fn move_to(cx: Cx<'_>, setup: &Setup, id: &str, to: &To, by: By) -> ApiResult<Booking> {
@@ -757,7 +759,7 @@ pub async fn move_to(cx: Cx<'_>, setup: &Setup, id: &str, to: &To, by: By) -> Ap
             b.detail.crew = events::crew(&of);
             (start, end)
         };
-        if by == By::Visitor {
+        if by == By::Visitor && !to.overlap {
             no_overlap(tx, b.rec.v.s("email"), start, end, id).await?;
         }
         let moves = b.rec.v.n("moves") + i64::from(by == By::Visitor);

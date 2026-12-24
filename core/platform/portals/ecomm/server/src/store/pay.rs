@@ -40,7 +40,7 @@ async fn theirs(
 ) -> ApiResult<(Stored, bool)> {
     let settings = opened(st, h, org, limit).await?;
     let f: Asked = read(body)?;
-    let who = accounts::signed_in(&st.records, org, &settings, h).await?;
+    let who = accounts::signed_in(st, org, &settings, h).await?;
     let (o, _) = owned(&st.records, org, &f.proof, who.as_ref()).await?;
     Ok((o, f.back))
 }

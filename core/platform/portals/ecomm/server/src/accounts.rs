@@ -1,5 +1,6 @@
 //! Shoppers who sign in: a code from their email opens a session of this shop only. Nothing here knows the sign-in of
-//! staff, and no staff session opens an account. Codes, tickets and sessions are kept as hashes.
+//! staff, and no staff session opens an account. Codes, tickets and sessions are kept as hashes. In the shop's own app
+//! people sign in at the Customers portal instead; both ways open the same account.
 
 use crate::customers::{self, Detail, Saved};
 use crate::in_tx;
@@ -14,7 +15,9 @@ use axum::http::{HeaderMap, StatusCode};
 use mongodb::bson::{Bson, DateTime, Document, doc};
 use mongodb::options::ReturnDocument;
 use portal_engine::auth::cookie;
+use portal_engine::customer::{self, Customer};
 use portal_engine::error::{ApiError, ApiResult};
+use portal_engine::http::AppState;
 use portal_engine::links::token_hash;
 use portal_engine::records::{Actor, Records};
 use portal_engine::values::is_email;
@@ -219,13 +222,78 @@ fn key_of(headers: &HeaderMap, org: &str) -> Option<String> {
         .map(str::to_owned)
 }
 
+/// Whether the request comes from the organization's app, whose customers sign in at the Customers portal.
+pub fn from_app(headers: &HeaderMap) -> bool {
+    headers.contains_key(customer::HEADER)
+}
+
+/// The phone that whoever uses the app proved is theirs.
+pub async fn app_phone(st: &AppState, org: &str, headers: &HeaderMap) -> ApiResult<Option<String>> {
+    if !from_app(headers) {
+        return Ok(None);
+    }
+    let c = customer::signed_in(st, headers, org).await?;
+    Ok(Some(c.phone).filter(|p| !p.is_empty()))
+}
+
+/// The customer of the shop who somebody signed in to the app is. The first time they are looked for by the phone they
+/// proved is theirs. A number that a shopper only typed in themselves proves nothing, so a customer with an email of
+/// their own is taken only when the shop's team wrote them down.
+async fn of_app(records: &Records, org: &str, c: &Customer) -> ApiResult<Stored> {
+    let theirs = doc! { "orgId": org, "deletedAt": Bson::Null, "detail.app": &c.id };
+    let coll = records.coll(customers::MODULE);
+    if let Some(known) = coll.find_one(theirs.clone()).await? {
+        return Ok(Stored::new(known));
+    }
+    let by = shopper();
+    in_tx!(records, org, &by, |tx| {
+        if let Some(known) = tx.find_one(customers::MODULE, theirs.clone()).await? {
+            return Ok(Stored::new(known));
+        }
+        let sure = doc! {
+            "values.phone": &c.phone, "values.account": { "$ne": true }, "detail.app": Bson::Null,
+            "$or": [{ "values.email": { "$in": [Bson::Null, ""] } }, { "createdBy": { "$ne": SHOPPER } }],
+        };
+        let known = match c.phone.as_str() {
+            "" => None,
+            _ => tx.all(customers::MODULE, sure).await?.pop(),
+        };
+        if let Some(known) = known {
+            let mut d: Detail = known.detail()?;
+            d.app = Some(c.id.clone());
+            let values = known.values().clone();
+            return tx
+                .save(customers::MODULE, &known, &values, Some(&d), Save::Change)
+                .await;
+        }
+        let mut v = Values::new();
+        let name = if c.name.is_empty() {
+            "Customer"
+        } else {
+            &c.name
+        };
+        v.insert("name".into(), json!(name));
+        v.insert("phone".into(), json!(c.phone));
+        let d = Detail {
+            app: Some(c.id.clone()),
+            ..Detail::default()
+        };
+        tx.create(customers::MODULE, &v, Some(&d), true).await
+    })
+}
+
 /// Who is signed in, or None. An account whose email was changed by the shop has to be opened with the new one.
 pub async fn signed_in(
-    records: &Records,
+    st: &AppState,
     org: &str,
     settings: &Settings,
     headers: &HeaderMap,
 ) -> ApiResult<Option<Stored>> {
+    let records = &st.records;
+    if from_app(headers) {
+        let c = customer::signed_in(st, headers, org).await?;
+        return of_app(records, org, &c).await.map(Some);
+    }
     let Some(key) = key_of(headers, org).filter(|_| settings.accounts.on) else {
         return Ok(None);
     };

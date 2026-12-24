@@ -37,7 +37,32 @@ struct Bag {
     /// Product ids, the latest first: an address can change.
     saved: Vec<String>,
     cart: Vec<Piece>,
+    /// The discount code typed in the app.
+    #[serde(default)]
+    coupon: String,
     at: DateTime,
+}
+
+/// The cart of an account as the app works with it.
+#[derive(Debug, Default)]
+pub struct InApp {
+    /// Variants and how many of each.
+    pub lines: Vec<(String, i64)>,
+    pub coupon: String,
+}
+
+/// What the app does to it.
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "lowercase", deny_unknown_fields)]
+pub enum Step {
+    /// One more of a variant.
+    Add { variant: String },
+    /// So many of a variant; none takes it out.
+    Set { variant: String, quantity: i64 },
+    /// A discount code; empty for none.
+    Coupon { code: String },
+    /// Everything was ordered.
+    Empty {},
 }
 
 #[derive(Debug, Clone, Default, Deserialize)]
@@ -151,18 +176,93 @@ pub async fn keep(records: &Records, org: &str, customer: &str, f: &Form) -> Api
             org_id: org.to_owned(),
             saved,
             cart,
+            coupon: old.as_ref().map(|b| b.coupon.clone()).unwrap_or_default(),
             at: DateTime::now(),
         };
-        let mut set = write(&bag)?;
-        if old.is_some() {
-            set.remove("_id");
-            tx.update(COLL, mine(org, customer), doc! { "$set": set })
-                .await?;
-        } else {
-            tx.insert(COLL, set).await?;
-        }
+        put(tx, &bag, old.is_some()).await?;
         shown(tx, Some(&bag)).await
     })
+}
+
+async fn put(tx: &mut Tx<'_>, bag: &Bag, there: bool) -> ApiResult<()> {
+    let mut set = write(bag)?;
+    if !there {
+        return tx.insert(COLL, set).await;
+    }
+    set.remove("_id");
+    let one = mine(&bag.org_id, &bag.id);
+    tx.update(COLL, one, doc! { "$set": set }).await?;
+    Ok(())
+}
+
+/// The cart for the app's screens.
+pub async fn in_app(records: &Records, org: &str, customer: &str) -> ApiResult<InApp> {
+    let coll = records.db.collection::<Document>(COLL);
+    let Some(found) = coll.find_one(mine(org, customer)).await? else {
+        return Ok(InApp::default());
+    };
+    let bag: Bag = read(found)?;
+    let lines = bag.cart.into_iter().map(|p| (p.variant, p.quantity));
+    Ok(InApp {
+        lines: lines.collect(),
+        coupon: bag.coupon,
+    })
+}
+
+/// One step of the app.
+pub async fn step(records: &Records, org: &str, customer: &str, step: &Step) -> ApiResult<()> {
+    let by = Actor::person(SHOPPER);
+    in_tx!(records, org, &by, |tx| {
+        let old = kept(tx, org, customer).await?;
+        let there = old.is_some();
+        let mut bag = old.unwrap_or_else(|| Bag {
+            id: customer.to_owned(),
+            org_id: org.to_owned(),
+            saved: vec![],
+            cart: vec![],
+            coupon: String::new(),
+            at: DateTime::now(),
+        });
+        bag.take(step);
+        if bag.cart.len() > MOST_LINES {
+            return Err(ApiError::bad_request("A cart holds at most 100 products."));
+        }
+        bag.at = DateTime::now();
+        put(tx, &bag, there).await
+    })
+}
+
+impl Bag {
+    fn take(&mut self, step: &Step) {
+        match step {
+            Step::Add { variant } => {
+                let there = self.cart.iter().find(|p| p.variant == *variant);
+                let n = there.map_or(0, |p| p.quantity) + 1;
+                self.line(variant, n);
+            }
+            Step::Set { variant, quantity } => self.line(variant, *quantity),
+            Step::Coupon { code } => {
+                self.coupon = code.trim().chars().take(60).collect();
+            }
+            Step::Empty {} => {
+                self.cart.clear();
+                self.coupon.clear();
+            }
+        }
+    }
+
+    /// Puts a line where it was, or at the end.
+    fn line(&mut self, variant: &str, quantity: i64) {
+        let new = Piece {
+            variant: variant.to_owned(),
+            quantity,
+        };
+        match self.cart.iter_mut().find(|p| p.variant == variant) {
+            Some(p) => *p = new,
+            None => self.cart.push(new),
+        }
+        self.cart = cleaned(&self.cart);
+    }
 }
 
 /// Who leaves takes it along.

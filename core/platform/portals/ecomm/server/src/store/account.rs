@@ -22,14 +22,18 @@ use portal_engine::records::{RecordView, Records};
 use serde::Deserialize;
 use serde_json::{Value, json};
 
-const PAGE: i64 = 20;
+pub(super) const PAGE: i64 = 20;
 /// What the pages of a signed-in shopper read and save.
 const MINE: (&str, Limit) = ("shop.account", Limit::per_minute(60, 3000));
 
 /// The shop with accounts, and who is signed in there.
-async fn signed(st: &AppState, h: &HeaderMap, org: &str) -> ApiResult<(Settings, Stored)> {
+pub(super) async fn signed(
+    st: &AppState,
+    h: &HeaderMap,
+    org: &str,
+) -> ApiResult<(Settings, Stored)> {
     let settings = opened(st, h, org, MINE).await?;
-    let who = accounts::signed_in(&st.records, org, &settings, h).await?;
+    let who = accounts::signed_in(st, org, &settings, h).await?;
     let who = who.ok_or_else(accounts::sign_in_first)?;
     Ok((settings, who))
 }
@@ -107,7 +111,7 @@ pub async fn verify(
 /// Who is signed in; `account` is null for a guest.
 pub async fn me(State(st): State<AppState>, Path(org): Path<String>, h: HeaderMap) -> Answer {
     let settings = opened(&st, &h, &org, READS).await?;
-    let who = accounts::signed_in(&st.records, &org, &settings, &h).await?;
+    let who = accounts::signed_in(&st, &org, &settings, &h).await?;
     let account = match who {
         Some(c) => shown(&st.records, &org, &settings, &c).await?,
         None => Value::Null,
@@ -130,7 +134,7 @@ pub async fn sign_out(
 ) -> ApiResult<Response> {
     let settings = opened(&st, &h, &org, MINE).await?;
     let f: OutForm = read(body)?;
-    let who = accounts::signed_in(&st.records, &org, &settings, &h).await?;
+    let who = accounts::signed_in(&st, &org, &settings, &h).await?;
     accounts::sign_out(&st.records, &org, &h, who.as_ref(), f.everywhere).await?;
     with_cookie(&org, "", 0, json!({ "ok": true }))
 }
@@ -204,7 +208,7 @@ pub struct PageQuery {
 }
 
 /// A page of records that belong to the shopper, newest first.
-async fn theirs(
+pub(super) async fn theirs(
     records: &Records,
     org: &str,
     module: &str,
@@ -331,7 +335,7 @@ pub async fn redeem(
     Json(body): Json<Value>,
 ) -> Answer {
     let settings = opened(&st, &h, &org, FORMS).await?;
-    let who = accounts::signed_in(&st.records, &org, &settings, &h).await?;
+    let who = accounts::signed_in(&st, &org, &settings, &h).await?;
     let who = who.ok_or_else(accounts::sign_in_first)?;
     let f: RedeemForm = read(body)?;
     let done = giftcards::redeem(&st.records, &org, &who, &f.code, &shopper()).await?;
@@ -397,7 +401,7 @@ pub async fn keep_cart(
 ) -> Answer {
     let settings = opened(&st, &h, &org, MINE).await?;
     let f: KeepForm = read(body)?;
-    let who = accounts::signed_in(&st.records, &org, &settings, &h).await?;
+    let who = accounts::signed_in(&st, &org, &settings, &h).await?;
     let email = who.as_ref().map_or(f.email.as_str(), email_of);
     let lines: Vec<(String, i64)> = f
         .lines

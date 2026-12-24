@@ -2,6 +2,7 @@
 //! of another one, signed in with cookies.
 
 mod accounts;
+mod app;
 mod bank;
 mod catalogue;
 mod desk;

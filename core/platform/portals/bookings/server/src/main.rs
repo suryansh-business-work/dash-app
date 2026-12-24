@@ -12,12 +12,14 @@ mod door;
 mod events;
 mod guard;
 mod hours;
+mod me;
 mod notices;
 mod outcome;
 mod price;
 mod proof;
 mod public;
 mod salon;
+mod screens;
 mod series;
 mod setup;
 mod slots;
@@ -78,6 +80,7 @@ async fn indexes(records: &Records) -> Result<(), mongodb::error::Error> {
         "detail.keys",
         "values.startsAt",
         "values.email",
+        "values.phone",
         "values.event",
         "values.refundDue",
         "detail.ask.id",
@@ -135,6 +138,11 @@ impl Extension for Bookings {
             salon::VISITS[0].to_owned(),
             salon::VISITS[1].to_owned(),
         ]
+    }
+
+    /// The people who book sign in to the phone app at the Customers portal.
+    fn customers(&self) -> bool {
+        true
     }
 
     fn before_write<'a>(

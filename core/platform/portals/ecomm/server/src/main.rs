@@ -90,6 +90,7 @@ async fn indexes(records: &Records) -> Result<(), mongodb::error::Error> {
         ("returns", "values.number"),
         ("customers", "values.email"),
         ("customers", "detail.code"),
+        ("customers", "detail.app"),
     ] {
         let only = doc! { "deletedAt": Bson::Null, key: { "$type": "string" } };
         records.coll(module).create_index(unique(key, only)).await?;
@@ -271,6 +272,10 @@ async fn indexes(records: &Records) -> Result<(), mongodb::error::Error> {
 impl Extension for Ecomm {
     fn init<'a>(&'a self, records: &'a Records) -> BoxFuture<'a, Result<(), String>> {
         Box::pin(async move { indexes(records).await.map_err(|e| e.to_string()) })
+    }
+
+    fn customers(&self) -> bool {
+        true
     }
 
     fn bindings(&self) -> Vec<String> {

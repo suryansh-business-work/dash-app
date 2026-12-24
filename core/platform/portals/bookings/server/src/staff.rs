@@ -574,6 +574,7 @@ pub async fn act(cx: Cx<'_>, is_boss: bool, id: &str, step: &str, s: &Step) -> A
                 start: start.unwrap_or(0),
                 with: s.with.clone(),
                 event: s.event.clone(),
+                overlap: false,
             };
             bookings::move_to(cx, &setup, id, &to, By::Team).await
         }
