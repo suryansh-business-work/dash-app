@@ -111,6 +111,9 @@ function ApplicationDialog({ id, onClose, onChanged }: Readonly<{ id: string; on
               ['Phone', txt(app, 'phone') || '—'],
               ['Resume', resume(app)],
               ['Portfolio', link(txt(app, 'portfolioUrl'), 'Open the portfolio')],
+              ['Experience', txt(app, 'experience') || '—'],
+              ['Notice period', txt(app, 'noticePeriod') || '—'],
+              ['Expected pay', txt(app, 'expectedPay') || '—'],
             ]} />
             {txt(app, 'coverNote') && <Typography variant="body2" sx={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>{txt(app, 'coverNote')}</Typography>}
             <FormSelect name="status" label="Status" options={choices(APPLICATION_STATUS)} />

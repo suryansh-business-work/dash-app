@@ -651,6 +651,10 @@ pub struct ApplicationInput {
     pub resume_url: String,
     pub portfolio_url: String,
     pub cover_note: String,
+    /// In their own words: "4 years", "One month", "12 lakh a year".
+    pub experience: String,
+    pub notice_period: String,
+    pub expected_pay: String,
     /// An upload's token (`uploads.rs`) instead of a link.
     pub resume_file: String,
 }
@@ -665,6 +669,9 @@ impl ApplicationInput {
             resume_url: self.resume_url.trim().to_owned(),
             portfolio_url: self.portfolio_url.trim().to_owned(),
             cover_note: self.cover_note.trim().to_owned(),
+            experience: crate::settings::one_line(&self.experience),
+            notice_period: crate::settings::one_line(&self.notice_period),
+            expected_pay: crate::settings::one_line(&self.expected_pay),
             resume_file: self.resume_file.trim().to_owned(),
         }
     }
@@ -695,6 +702,15 @@ pub fn check_application(a: &ApplicationInput) -> Result<(), Errors> {
     ] {
         if !value.is_empty() && (value.len() > 1000 || !is_web_link(value)) {
             e.insert(key.into(), "Must be an http(s) link".into());
+        }
+    }
+    for (key, value) in [
+        ("experience", &a.experience),
+        ("noticePeriod", &a.notice_period),
+        ("expectedPay", &a.expected_pay),
+    ] {
+        if value.chars().count() > 120 {
+            e.insert(key.into(), "Use 120 characters or fewer".into());
         }
     }
     if a.cover_note.chars().count() > 4000 {

@@ -82,7 +82,14 @@ async fn an_application_is_kept_once_and_everyone_hears_of_it() {
     w.seed("career-settings", hr).await;
     w.job().await;
     let apply = "/jobs/qa-tester/apply";
-    let mut asha = json!({ "name": "Asha  Rao", "email": "Asha@x.co", "coverNote": "I <3 tests" });
+    let mut asha = json!({ "name": "Asha  Rao", "email": "Asha@x.co", "coverNote": "I <3 tests",
+        "experience": " 4  years", "noticePeriod": "One month", "expectedPay": "x".repeat(121) });
+    let (st, b) = w
+        .visitor("203.0.113.1", "/jobs/qa-tester/apply", asha.clone())
+        .await;
+    assert_eq!(st, REFUSED, "{b}");
+    assert!(b["fields"]["expectedPay"].is_string());
+    asha["expectedPay"] = json!("12 lakh a year");
     let (st, b) = w.visitor("203.0.113.1", apply, asha.clone()).await;
     assert_eq!(
         (st, b["error"].as_str()),
@@ -99,6 +106,14 @@ async fn an_application_is_kept_once_and_everyone_hears_of_it() {
     let kept = w.record("applications", &id).await;
     assert_eq!(kept["values"]["name"], "Asha Rao");
     assert_eq!(kept["values"]["resume"]["name"], "cv.pdf");
+    let file = kept["values"]["resume"]["id"].as_str().unwrap();
+    let link = kept["values"]["resumeFileUrl"].as_str().unwrap();
+    assert!(
+        link.ends_with(&format!("/api/o/{ORG}/files/{file}")),
+        "{link}"
+    );
+    assert_eq!(kept["values"]["experience"], "4 years");
+    assert_eq!(kept["values"]["expectedPay"], "12 lakh a year");
 
     let (st, b) = w.visitor("203.0.113.1", apply, asha.clone()).await;
     assert_eq!(

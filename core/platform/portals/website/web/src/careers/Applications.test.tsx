@@ -8,7 +8,7 @@ import { Applications } from './Applications.tsx';
 vi.setConfig({ testTimeout: 30_000 });
 
 const asha = record({
-  name: 'Asha Rao', email: 'asha@mail.com', phone: '+919876543210', job: 'j1', role: 'Engineer', status: 'new', resumeUrl: 'https://cv.example.com/asha.pdf', coverNote: 'Keen to join.',
+  name: 'Asha Rao', email: 'asha@mail.com', phone: '+919876543210', job: 'j1', role: 'Engineer', status: 'new', resumeUrl: 'https://cv.example.com/asha.pdf', coverNote: 'Keen to join.', experience: '4 years', noticePeriod: 'One month', expectedPay: '12 lakh',
 }, { id: 'a1', version: 1, refs: { job: { id: 'j1', title: 'Backend Engineer', deleted: false } } });
 const ravi = record({ name: 'Ravi', email: 'ravi@mail.com', role: 'Designer', status: 'hired', resume: { id: 'f1', name: 'ravi.pdf', mime: 'application/pdf', size: 10 } }, { id: 'a2' });
 const LIST = `GET ${M('applications')}`;
@@ -118,7 +118,7 @@ describe('Applications', () => {
     expect(within(first).getByText('withdrawn')).toBeInTheDocument();
     await userEvent.click(within(first).getByText('Lee'));
     const dialog = screen.getByRole('dialog');
-    await vi.waitFor(() => expect(within(dialog).getAllByText('—')).toHaveLength(3));
+    await vi.waitFor(() => expect(within(dialog).getAllByText('—')).toHaveLength(6));
     await userEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }));
     await vi.waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
   });

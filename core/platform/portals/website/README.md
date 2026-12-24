@@ -159,7 +159,8 @@ The engine publishes `website.<module>.created/updated` for every module. The on
 - `website.submissions.created` (form types contact, demo and quote): the CRM portal makes a lead.
 - `website.gig-posts.snapshot` and `website.gig-setup.snapshot`: see "Partners post their own gigs".
 - `website.applications.created`: HR makes a candidate (stage applied, sourced from the careers page) with the
-  applicant's name, email, phone, the job title at the time of applying (`role`) and `resumeUrl`.
+  applicant's name, email, phone, the job title at the time of applying (`role`), `resumeUrl`, the link of an uploaded resume (`resumeFileUrl`,
+  which opens for people who may use this portal), `portfolioUrl`, `coverNote`, `experience`, `noticePeriod` and `expectedPay`.
 
 ## Tests
 

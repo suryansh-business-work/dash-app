@@ -319,6 +319,12 @@
         { "key": "recruiter", "label": "Recruiter", "type": "text", "list": true, "search": true },
         { "key": "resumeUrl", "label": "Résumé link", "type": "url" },
         { "key": "resume", "label": "Résumé", "type": "file", "accept": ["application/pdf", "application/msword", "application/vnd.openxmlformats-officedocument.wordprocessingml.document"], "maxSizeMb": 10 },
+        { "key": "resumeFileUrl", "label": "Résumé sent on the website", "type": "url", "help": "Opens for people who may use the Website portal." },
+        { "key": "portfolioUrl", "label": "Portfolio", "type": "url" },
+        { "key": "coverNote", "label": "Cover letter", "type": "longtext", "search": true },
+        { "key": "experience", "label": "Experience", "type": "text" },
+        { "key": "noticePeriod", "label": "Notice period", "type": "text" },
+        { "key": "expectedPay", "label": "Expected pay, in their words", "type": "text", "private": true },
         { "key": "rating", "label": "Rating (0 to 5)", "type": "number", "list": true },
         { "key": "notes", "label": "Notes", "type": "longtext", "search": true },
         { "key": "stageNote", "label": "Note on this stage", "type": "longtext", "help": "Kept in the history when the stage changes." },
@@ -751,7 +757,7 @@
     { "id": "lists", "label": "Lists", "kind": "lists", "group": "Settings" }
   ],
   "reactions": [
-    {"on":"website.applications.created","action":"create","module":"candidates","set":{"name":"$title","email":"$values.email","phone":"$values.phone","role":"$values.role","stage":"applied","sourcedFrom":"careers-page","resumeUrl":"$values.resumeUrl"}},
+    {"on":"website.applications.created","action":"create","module":"candidates","set":{"name":"$title","email":"$values.email","phone":"$values.phone","role":"$values.role","stage":"applied","sourcedFrom":"careers-page","resumeUrl":"$values.resumeUrl","resumeFileUrl":"$values.resumeFileUrl","portfolioUrl":"$values.portfolioUrl","coverNote":"$values.coverNote","experience":"$values.experience","noticePeriod":"$values.noticePeriod","expectedPay":"$values.expectedPay"}},
     {"on":"finance.payroll.updated","when":[{"field":"status","op":"changed"},{"field":"status","op":"eq","value":"released"}],"action":"update","module":"payroll-runs","set":{"status":"released","releasedAt":"$values.releasedAt"}},
     {"on":"finance.payroll.updated","when":[{"field":"status","op":"changed"},{"field":"status","op":"eq","value":"returned"}],"action":"update","module":"payroll-runs","set":{"status":"draft","returnNote":"$values.returnNote","approvedBy":null,"approvedAt":null}},
     {
