@@ -30,7 +30,14 @@ pub enum State {
     Failed,
     /// A call ended.
     Completed,
+    /// Steps of a call that is not over: who rings, and that both talk.
+    AgentRinging,
+    CustomerRinging,
+    Talking,
 }
+
+/// The steps in the order a call takes them.
+const PHASES: [State; 3] = [State::AgentRinging, State::CustomerRinging, State::Talking];
 
 impl State {
     pub fn as_str(self) -> &'static str {
@@ -40,6 +47,9 @@ impl State {
             Self::Read => "read",
             Self::Failed => "failed",
             Self::Completed => "completed",
+            Self::AgentRinging => "agent-ringing",
+            Self::CustomerRinging => "customer-ringing",
+            Self::Talking => "talking",
         }
     }
 
@@ -50,6 +60,9 @@ impl State {
             Self::Read,
             Self::Failed,
             Self::Completed,
+            Self::AgentRinging,
+            Self::CustomerRinging,
+            Self::Talking,
         ]
         .into_iter()
         .find(|x| x.as_str() == s)
@@ -69,6 +82,8 @@ pub struct Report {
     pub seconds: Option<i64>,
     /// WhatsApp: what the message was billed as.
     pub category: Option<&'static str>,
+    /// The carrier's id of the agent's leg, which ends the call.
+    pub call: String,
 }
 
 impl Report {
@@ -81,6 +96,7 @@ impl Report {
             to: String::new(),
             seconds: None,
             category: None,
+            call: String::new(),
         }
     }
 
@@ -166,12 +182,8 @@ pub fn read(conn: &Conn, v: &Value) -> Vec<Report> {
         "interakt" => interakt(v).into_iter().collect(),
         "aisensy" => aisensy(v).into_iter().collect(),
         "twilio-sms" => twilio(v).into_iter().collect(),
-        "twilio-voice" => call(v, "CallSid", "CallStatus", "CallDuration")
-            .into_iter()
-            .collect(),
-        "plivo-voice" => call(v, "RequestUUID", "CallStatus", "Duration")
-            .into_iter()
-            .collect(),
+        "twilio-voice" => twilio_call(v).into_iter().collect(),
+        "plivo-voice" | "vobiz" => dialled(v).into_iter().collect(),
         "exotel" => call(v, "CallSid", "Status", "ConversationDuration")
             .into_iter()
             .collect(),
@@ -204,6 +216,7 @@ pub fn supported(provider: &str) -> bool {
             | "twilio-sms"
             | "twilio-voice"
             | "plivo-voice"
+            | "vobiz"
             | "exotel"
             | "msg91"
             | "msg91-otp"
@@ -222,7 +235,7 @@ pub fn supported(provider: &str) -> bool {
 pub fn told_per_message(provider: &str) -> bool {
     matches!(
         provider,
-        "twilio-sms" | "twilio-voice" | "plivo-sms" | "plivo-voice" | "vonage" | "exotel"
+        "twilio-sms" | "twilio-voice" | "plivo-sms" | "plivo-voice" | "vobiz" | "vonage" | "exotel"
     )
 }
 
@@ -402,7 +415,75 @@ fn twilio(v: &Value) -> Option<Report> {
     )
 }
 
-/// The end of a call. Ringing and answered are no news: the call is "started" until it ended.
+/// A leg that rings or was answered, as a step of the whole call. A call somebody made to the organization has none.
+fn step(v: &Value, id: &str, status: &str, customer: bool) -> Option<Report> {
+    if !customer
+        && value_str(&v["Direction"])
+            .to_lowercase()
+            .starts_with("inbound")
+    {
+        return None;
+    }
+    let state = match (value_str(&v[status]).to_lowercase().as_str(), customer) {
+        ("ringing", false) => State::AgentRinging,
+        ("in-progress", false) | ("ringing", true) => State::CustomerRinging,
+        ("in-progress", true) => State::Talking,
+        _ => return None,
+    };
+    let id = value_str(&v[id]);
+    let mut r = Report::new([id.clone()], state).to(&v["To"]);
+    r.call = id;
+    Some(r)
+}
+
+/// Twilio posts for both legs; the customer's names the agent's as its parent.
+fn twilio_call(v: &Value) -> Option<Report> {
+    let customer = !value_str(&v["ParentCallSid"]).is_empty();
+    let id = if customer { "ParentCallSid" } else { "CallSid" };
+    step(v, id, "CallStatus", customer).or_else(|| call(v, id, "CallStatus", "CallDuration"))
+}
+
+/// Plivo, and Vobiz after its manner: the agent's leg under `RequestUUID`; the customer's as what the dial of the
+/// answer link came to, with that id in the address (`voice.rs`).
+fn dialled(v: &Value) -> Option<Report> {
+    let state = match value_str(&v["leg"]).as_str() {
+        // The agent picked up and the carrier fetched the answer link.
+        "agent" => State::CustomerRinging,
+        "customer" => match value_str(&v["DialAction"]).to_lowercase().as_str() {
+            "answer" | "connected" => State::Talking,
+            "hangup"
+                if value_str(&v["DialBLegDuration"])
+                    .parse::<i64>()
+                    .unwrap_or(0)
+                    > 0 =>
+            {
+                State::Completed
+            }
+            _ => match value_str(&v["Event"]).as_str() {
+                "DialAnswer" | "DialConnected" => State::Talking,
+                _ => return None,
+            },
+        },
+        "dial" => return call(v, "ref", "DialStatus", "DialBLegDuration"),
+        _ => {
+            return step(v, "RequestUUID", "CallStatus", false)
+                .map(|mut r| {
+                    let own = value_str(&v["CallUUID"]);
+                    if !own.is_empty() {
+                        r.call = own;
+                    }
+                    r
+                })
+                .or_else(|| call(v, "RequestUUID", "CallStatus", "Duration"));
+        }
+    };
+    let mut r = Report::new([value_str(&v["ref"])], state).to(&v["To"]);
+    r.call = value_str(&v["CallUUID"]);
+    r.seconds = value_str(&v["DialBLegDuration"]).parse().ok();
+    Some(r)
+}
+
+/// The end of a call.
 fn call(v: &Value, id: &str, status: &str, seconds: &str) -> Option<Report> {
     let said = value_str(&v[status]).to_lowercase();
     let state = match said.as_str() {
@@ -722,7 +803,7 @@ async fn keep(records: &Records, conn: &Conn, r: &Report) -> ApiResult<()> {
             doc! { "$setOnInsert": {
                 "org": &conn.org, "connection": &conn.id, "refs": &r.refs, "state": r.state.as_str(),
                 "at": r.at.unwrap_or_else(|| DateTime::now().timestamp_millis()), "reason": &r.reason,
-                "seconds": r.seconds, "category": r.category, "expireAt": until,
+                "seconds": r.seconds, "category": r.category, "call": &r.call, "expireAt": until,
             } },
         )
         .upsert(true)
@@ -763,6 +844,7 @@ pub async fn settle(records: &Records, conn: &Conn, reference: &str) -> ApiResul
         r.at = d.get_i64("at").ok();
         r.reason = d.get_str("reason").unwrap_or_default().to_owned();
         r.seconds = d.get_i64("seconds").ok();
+        r.call = d.get_str("call").unwrap_or_default().to_owned();
         r.category = d.get_str("category").ok().and_then(crate::whatsapp::kind);
         write(records, conn, &r).await?;
     }
@@ -823,6 +905,24 @@ pub fn after(
     if let Some(c) = billed {
         out.insert("category".into(), json!(c));
     }
+    if let Some(step) = PHASES.iter().position(|p| *p == r.state) {
+        let at = values.get("phase").and_then(Value::as_str);
+        let at = PHASES.iter().position(|p| Some(p.as_str()) == at);
+        if now != "initiated" || at.is_some_and(|at| at >= step) {
+            return None;
+        }
+        out.insert("phase".into(), json!(r.state.as_str()));
+        if !r.call.is_empty() {
+            out.insert("callId".into(), json!(r.call));
+        }
+        return Some(out);
+    }
+    // The end came without the length of the talk, and here it is.
+    if now == "completed" && r.state == State::Completed {
+        let s = r.seconds.filter(|_| empty("durationMs"))?;
+        out.insert("durationMs".into(), json!(s * 1000));
+        return Some(out);
+    }
     let forward = match (now, r.state) {
         ("sent", State::Delivered | State::Read | State::Failed)
         | ("delivered", State::Read)
@@ -843,7 +943,7 @@ pub fn after(
         State::Failed => {
             out.insert("error".into(), json!(crate::http::truncate(&r.reason, 400)));
         }
-        State::Completed | State::Sent => {}
+        _ => {}
     }
     if let Some(s) = r.seconds {
         out.insert("durationMs".into(), json!(s * 1000));

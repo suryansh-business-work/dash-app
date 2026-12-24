@@ -328,7 +328,7 @@ async fn run(ext: &Integrations, records: &Records, job: &Job) -> Result<(), Str
             .and_then(Value::as_str)
             .unwrap_or_default()
             .trim();
-        let doc = if named.is_empty() || job.module != "messages" {
+        let doc = if named.is_empty() || !["messages", "calls"].contains(&job.module.as_str()) {
             dispatch::pick(records, &job.org, &job.portal, &requester, p.slot).await?
         } else {
             dispatch::pick_named(records, &job.org, &job.portal, &requester, p.slot, named).await?

@@ -25,7 +25,7 @@ pub const TITLE_MAX: usize = 300;
 /// The CRM pages' Content-Security-Policy: the engine's default plus the Google Maps embed on the lead page and
 /// what an email template shows from elsewhere: its logo and banner are addresses, its fonts come from Google.
 pub const CSP: &str = "default-src 'self'; img-src 'self' data: https:; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' data: https://fonts.gstatic.com; \
-connect-src 'self'; frame-src https://www.google.com https://maps.google.com; frame-ancestors 'none'; base-uri 'self'; \
+connect-src 'self' wss://registrar.vobiz.ai:5063; frame-src https://www.google.com https://maps.google.com; frame-ancestors 'none'; base-uri 'self'; \
 form-action 'self'; object-src 'none'";
 
 static LOC: LazyLock<Regex> =

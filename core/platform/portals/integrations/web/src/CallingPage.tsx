@@ -3,7 +3,7 @@ import { Alert, Box, Button, Card, Chip, CircularProgress, MenuItem, Stack, Tabl
 import { useCallback, useEffect, useState } from 'react';
 import { agentsPath, connectionsPath, runWork, setAgent } from './api.ts';
 import { agentSchema, appSchema } from './schemas.ts';
-import type { Agent, ConnectionList, VobizApp, VobizNumber } from './types.ts';
+import type { Agent, Connection, ConnectionList, VobizApp, VobizNumber } from './types.ts';
 
 function AgentDialog({ org, agent, onClose, onDone }: Readonly<{ org: string; agent: Agent; onClose: () => void; onDone: () => void }>) {
   const form = useSchemaForm(agentSchema, {
@@ -136,6 +136,41 @@ function Numbers({ org, connection, manager }: Readonly<{ org: string; connectio
   );
 }
 
+/** The Vobiz application calls from the browser go through: made here, with the right answer address. */
+function BrowserCalls({ org, connection, manager, onDone }: Readonly<{ org: string; connection: Connection; manager: boolean; onDone: () => void }>) {
+  const confirm = useConfirm();
+  const [error, setError] = useState<string | null>(null);
+  const ready = Boolean(connection.config.browser_app);
+
+  async function setUp() {
+    const yes = await confirm({
+      title: 'Set up calls from the browser?', confirmLabel: 'Set up',
+      message: 'This saves the application “dashapp-browser” in your Vobiz account. Calls people make from their browser go through it; your numbers stay as they are.',
+    });
+    if (!yes) return;
+    setError(null);
+    try {
+      await runWork(org, connection.id, 'vobiz.browser-setup', { confirm: true });
+      notifySuccess('Calls from the browser are set up.');
+      onDone();
+    } catch (err) {
+      setError(errorMessage(err));
+    }
+  }
+
+  return (
+    <Stack spacing={1}>
+      <Stack direction="row" sx={{ alignItems: 'center', gap: 1, flexWrap: 'wrap' }}>
+        <Typography variant="subtitle1" component="h2">Calls from the browser</Typography>
+        <Chip size="small" label={ready ? 'Set up' : 'Not set up'} color={ready ? 'success' : 'default'} />
+        {manager && <Button onClick={() => void setUp()}>{ready ? 'Set up again' : 'Set up browser calls'}</Button>}
+      </Stack>
+      <Typography variant="body2" color="text.secondary">Everybody who may call can then talk from this computer in the CRM, without their phone ringing first.</Typography>
+      {error && <Alert severity="error" onClose={() => setError(null)}>{error}</Alert>}
+    </Stack>
+  );
+}
+
 const state = (a: Agent) => {
   if (!a.enabled) return { label: 'Off', color: 'default' as const };
   const live = a.clients.filter((c) => c.registered);
@@ -190,6 +225,7 @@ export function CallingPage({ title }: Readonly<{ title: string }>) {
           </TableBody>
         </Table>
       </ScrollBox>
+      {connection && <BrowserCalls org={org.slug} connection={connection} manager={manager} onDone={list.reload} />}
       {connection ? <Numbers key={connection.id} org={org.slug} connection={connection.id} manager={manager} /> : <Typography color="text.secondary">Connect Vobiz under Connections, in Communications, to see its applications and numbers.</Typography>}
       {open && (
         <AgentDialog

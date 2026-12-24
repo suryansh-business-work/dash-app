@@ -73,7 +73,7 @@ fn number(v: &Value) -> Option<f64> {
 }
 
 /// Signs a request the way the carrier wants it.
-fn signed(c: &Conn, req: crate::http::Req) -> crate::http::Req {
+pub fn signed(c: &Conn, req: crate::http::Req) -> crate::http::Req {
     match c.provider.id.as_str() {
         "twilio-sms" | "twilio-voice" => {
             req.basic_auth(c.cfg("account_sid"), Some(c.secret("auth_token")))

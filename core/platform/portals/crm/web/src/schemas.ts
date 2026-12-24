@@ -284,9 +284,10 @@ export const nearSchema = (cities: readonly string[]) => y.object({
 
 export const leadPhone = () => y.string().trim().default('').test('phone', 'Enter a valid number', (v) => !v || (/^[0-9+\-\s()]{0,20}$/.test(v) && v.replace(/\D/g, '').length >= 7));
 export const callSchema = y.object({
-  provider: y.string().default(''),
+  talkFrom: y.string<'PHONE' | 'BROWSER'>().required(),
+  connection: y.string().default(''),
   to: leadPhone().required('Enter a valid number'),
-  agentPhone: leadPhone().required('Add the phone that should ring for you.'),
+  agentPhone: leadPhone().test('some', 'Add the phone that should ring for you.', (v, { parent }) => parent.talkFrom === 'BROWSER' || Boolean(v)),
 });
 
 export const composeSchema = y.object({

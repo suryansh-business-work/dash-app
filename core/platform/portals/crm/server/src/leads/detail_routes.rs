@@ -48,6 +48,7 @@ pub fn router() -> Router<AppState> {
         .route("/o/{org}/crm/comms/{log}/summary", post(summary))
         .route("/o/{org}/crm/calls", post(start_call))
         .route("/o/{org}/crm/calls/setup", get(call_setup))
+        .route("/o/{org}/crm/calls/connections", get(call_connections))
         .route("/o/{org}/crm/calls/active", get(active_call))
         .route("/o/{org}/crm/calls/{log}", get(call_status))
         .route("/o/{org}/crm/calls/{log}/control", post(control_call))
@@ -304,6 +305,17 @@ async fn call_setup(
 ) -> Res {
     let who = author(&state, &headers, &org).await?;
     Ok(Json(calls::setup(&state.records, &org, &who.email).await?))
+}
+
+async fn call_connections(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Path(org): Path<String>,
+) -> Res {
+    let who = author(&state, &headers, &org).await?;
+    Ok(Json(
+        calls::connections(&state.records, &org, &who.email).await,
+    ))
 }
 
 async fn start_call(

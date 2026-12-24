@@ -541,6 +541,11 @@ async fn a_call_is_placed_through_integrations_ended_and_summarised() {
     let setup = w.ok(&w.member, Method::GET, "/calls/setup", None).await;
     assert_eq!(setup["providers"][0]["supportsHold"], false);
     assert!(setup["agentNumber"].is_null());
+    let through = w
+        .ok(&w.member, Method::GET, "/calls/connections", None)
+        .await;
+    assert_eq!(through["connections"], json!([]));
+    assert!(through["reason"].is_string());
     let (s, _) = w
         .call(
             &w.member,
@@ -550,9 +555,10 @@ async fn a_call_is_placed_through_integrations_ended_and_summarised() {
         )
         .await;
     assert_eq!(s, StatusCode::UNPROCESSABLE_ENTITY);
-    let started = w.ok(&w.member, Method::POST, "/calls", Some(json!({ "lead": id, "to": "+91 98765 43210", "agentPhone": "+91 90000 00000", "contactName": "Asha" }))).await;
+    let started = w.ok(&w.member, Method::POST, "/calls", Some(json!({ "lead": id, "to": "+91 98765 43210", "agentPhone": "+91 90000 00000", "contactName": "Asha", "connection": "c9" }))).await;
     let log = started["log"]["id"].as_str().unwrap().to_owned();
     assert_eq!(started["call"]["values"]["status"], "queued");
+    assert_eq!(started["call"]["values"]["connection"], "c9");
     assert_eq!(started["log"]["live"], true);
     let (s, _) = w
         .call(
@@ -587,6 +593,8 @@ async fn a_call_is_placed_through_integrations_ended_and_summarised() {
         .await;
     assert_eq!(ended["status"], "COMPLETED");
     assert_eq!(ended["live"], false);
+    // Nobody answers for the carrier here: the person hears that the phones still have to hang up.
+    assert!(ended["warning"].is_string(), "{ended}");
     let (s, _) = w
         .call(
             &w.member,
@@ -634,6 +642,23 @@ async fn a_call_is_placed_through_integrations_ended_and_summarised() {
             .ok(&w.member, Method::GET, &format!("/calls/{log}"), None)
             .await;
         assert_eq!(log["talkSeconds"], talked);
+        assert!(log["phase"].is_null());
+    }
+    for (said, phase, answered) in [
+        ("agent-ringing", "AGENT_RINGING", false),
+        ("customer-ringing", "CUSTOMER_RINGING", false),
+        ("talking", "TALKING", true),
+        ("else", "TALKING", true),
+    ] {
+        w.h.send(delivery(json!({ "status": "initiated", "phase": said })))
+            .await;
+        let log = w
+            .ok(&w.member, Method::GET, &format!("/calls/{log}"), None)
+            .await;
+        assert_eq!(
+            (&log["phase"], log["answeredAt"].is_string()),
+            (&json!(phase), answered)
+        );
     }
 
     // No recording: the transcript waits. A pasted transcript can be summarised.

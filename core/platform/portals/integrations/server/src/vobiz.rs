@@ -181,9 +181,70 @@ async fn save_app(ctx: &Ctx, conn: &Conn, args: &Value) -> Result<Value, String>
     )
 }
 
+/// Makes the application browser calls go through (or puts its address right) and names it on the connection.
+async fn browser_setup(
+    ctx: &Ctx,
+    records: &Records,
+    conn: &mut Conn,
+    args: &Value,
+) -> Result<Value, String> {
+    let url = crate::voice::browser_url(&conn.id)
+        .ok_or("Calling is not set up on this server (PUBLIC_ORIGIN).")?;
+    let saved = save_app(
+        ctx,
+        conn,
+        &json!({ "id": conn.cfg("browser_app"), "name": "dashapp-browser", "answerUrl": url, "confirm": args["confirm"] }),
+    )
+    .await?;
+    let id = value_str(&saved["app"]["id"]);
+    crate::store::coll(&records.db)
+        .update_one(
+            doc! { "_id": &conn.id },
+            doc! { "$set": { "config.browser_app": &id } },
+        )
+        .await
+        .map_err(|e| e.to_string())?;
+    Ok(saved)
+}
+
+/// The number shown for the member with this identity; nothing when nobody has it who may call.
+pub async fn calling_agent(records: &Records, conn: &Conn, who: &str) -> ApiResult<Option<String>> {
+    use futures::TryStreamExt;
+    let may: Vec<Document> = records
+        .db
+        .collection::<Document>(SETTINGS)
+        .find(doc! { "org": &conn.org, "enabled": true })
+        .await?
+        .try_collect()
+        .await?;
+    let account = conn.cfg("auth_id");
+    let found = may.iter().find(|d| {
+        let email = d.get_str("email").unwrap_or_default();
+        identity(&conn.org, email, &account) == who
+    });
+    let Some(d) = found else { return Ok(None) };
+    // Who left the organization keeps the setting, but not the line.
+    let email = d.get_str("email").unwrap_or_default();
+    let members = tenancy::members(&records.db, &conn.org)
+        .await
+        .map_err(|e| ApiError::internal(&e))?;
+    if !members.iter().any(|m| m.email.eq_ignore_ascii_case(email)) {
+        return Ok(None);
+    }
+    Ok(Some(number_of(d, conn)))
+}
+
+/// The number a member calls from: their own, or the connection's.
+fn number_of(setting: &Document, conn: &Conn) -> String {
+    match setting.get_str("callerId").unwrap_or_default() {
+        "" => conn.cfg("from"),
+        own => own.to_owned(),
+    }
+}
+
 pub async fn work(
     ext: &Integrations,
-    _records: &Records,
+    records: &Records,
     conn: &mut Conn,
     kind: &str,
     args: &Value,
@@ -215,6 +276,7 @@ pub async fn work(
             Ok(json!({ "apps": apps }))
         }
         "vobiz.app-save" => save_app(ctx, conn, args).await,
+        "vobiz.browser-setup" => browser_setup(ctx, records, conn, args).await,
         "vobiz.numbers" => {
             let list = numbers(ctx, conn).await?;
             let apps = send(auth(ctx, conn, "/Application/", reqwest::Method::GET))
@@ -554,7 +616,7 @@ pub async fn agent_work(
     }
     let app = conn.cfg("browser_app");
     if app.is_empty() {
-        return Err("Calling from the browser needs the Vobiz application browser calls go through: set it on the connection in Integrations.".into());
+        return Err("Calling from the browser needs the Vobiz application browser calls go through: an admin sets it up in Integrations › Calling.".into());
     }
     let account = conn.cfg("auth_id");
     let who = identity(&conn.org, by, &account);
@@ -568,10 +630,9 @@ pub async fn agent_work(
     if token.is_empty() {
         return Err("Vobiz did not issue a calling token.".into());
     }
-    let caller = s.get_str("callerId").unwrap_or_default();
     Ok(json!({
         "token": token, "identity": who,
         "expiresAt": DateTime::from_millis(exp * 1000).try_to_rfc3339_string().unwrap_or_default(),
-        "callerId": if caller.is_empty() { conn.cfg("from") } else { caller.to_owned() },
+        "callerId": number_of(&s, conn),
     }))
 }

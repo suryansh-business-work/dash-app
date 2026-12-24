@@ -1,7 +1,8 @@
 /**
  * The call window: one for the whole CRM (it stays open while moving between pages, and a live call or a call being
- * set up comes back after a reload). Setup picks the connection, the number to call and your phone; the live view shows the status
- * (pushed over the org stream, polled as a fallback), the clock, End call and Call again. Closing during a live call
+ * set up comes back after a reload). Setup picks where you talk (your phone or this browser), the connection and the
+ * number to call; the live view shows who rings and the status (pushed over the org stream, polled as a fallback), the
+ * clock, End call and Call again, and for a call from this browser mute, hold and the keypad. Closing during a live call
  * asks first. While the call is live its transcript lines show as they come, with a search box. A call ringing the
  * organization's number opens the incoming-call window wherever you are.
  */
@@ -10,6 +11,10 @@ import {
   usePortal, useSchemaForm,
 } from '@dashapp/platform-ui';
 import CallOutlined from '@mui/icons-material/CallOutlined';
+import DialpadOutlined from '@mui/icons-material/DialpadOutlined';
+import MicOffOutlined from '@mui/icons-material/MicOffOutlined';
+import MicOutlined from '@mui/icons-material/MicOutlined';
+import PauseOutlined from '@mui/icons-material/PauseOutlined';
 import Alert from '@mui/material/Alert';
 import Box from '@mui/material/Box';
 import Button from '@mui/material/Button';
@@ -18,9 +23,13 @@ import TextField from '@mui/material/TextField';
 import Typography from '@mui/material/Typography';
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
 import { callSchema } from '../../schemas.ts';
-import { activeCall, CALL_STATUS_LABEL, callsPath, callStatus, clock, controlCall, startCall, type CallSetup, type CommLog, type Segment } from './api.ts';
+import {
+  activeCall, CALL_PHASE_LABEL, CALL_STATUS_LABEL, callsPath, callStatus, clock, controlCall, startCall, type CallConnection, type CallSetup, type CommLog, type Segment,
+} from './api.ts';
+import { browserEvent } from './callingApi.ts';
 import { STATUS_TONE } from './CommsTab.tsx';
 import { IncomingCalls } from './PhoneCalls.tsx';
+import { dial, hangUp, pressKey, settled, signIn, toggleHold, toggleMute, usePhone, type PhoneCallState } from './webphone.ts';
 
 export type CallTarget = { leadId: string; leadName: string; to: string; contactName?: string; numbers: string[] };
 
@@ -52,22 +61,42 @@ function Setup({ target, onStarted }: Readonly<{ target: CallTarget; onStarted: 
 
 function SetupForm({ s, target, onStarted }: Readonly<{ s: CallSetup; target: CallTarget; onStarted: (log: CommLog) => void }>) {
   const { org } = usePortal();
+  // Asked aside: Integrations may take a moment, and the default connection works without its answer.
+  const through = useApi<{ connections: CallConnection[] }>(`${callsPath(org.slug)}/connections`);
+  const connections = through.data?.connections ?? [];
   const form = useSchemaForm(callSchema, {
-    defaultValues: { provider: (s.providers.find((p) => p.provider === s.provider) ?? s.providers[0])?.provider ?? '', to: target.to, agentPhone: s.agentNumber ?? '' },
-    onSubmit: async ({ to, agentPhone }) => onStarted((await startCall(org.slug, { lead: target.leadId, to, contactName: target.contactName, agentPhone })).log),
+    defaultValues: { talkFrom: 'PHONE', connection: '', to: target.to, agentPhone: s.agentNumber ?? '' },
+    onSubmit: async ({ talkFrom, connection, to, agentPhone }) => {
+      const call = { lead: target.leadId, to, contactName: target.contactName };
+      if (talkFrom === 'PHONE') {
+        onStarted((await startCall(org.slug, { ...call, agentPhone, connection })).log);
+        return;
+      }
+      // Signed in first: a call that this browser cannot place is not logged on the lead.
+      await signIn(org.slug);
+      const { log, dial: number } = await startCall(org.slug, { ...call, agentPhone: '', talkFrom });
+      onStarted(log);
+      dial(org.slug, log.id, number!);
+    },
   });
-  const chosen = s.providers.find((p) => p.provider === form.watch('provider'));
+  const browser = form.watch('talkFrom') === 'BROWSER';
+  const picked = form.watch('connection');
+  const chosen = connections.find((c) => (picked ? c.id === picked : c.isDefault));
   return (
     <Form form={form} spacing={1.5} sx={{ p: 1.5 }}>
       {!s.configured && <Alert severity="warning">Calls are not set up for this organization. Add a call connection in Integrations.</Alert>}
-      <FormSelect name="provider" label="Call through" options={s.providers.map((p) => ({ value: p.provider, label: p.label }))} />
-      <TextField size="small" label="Call from" value={chosen?.fromNumber ?? 'No Number Configured'} slotProps={{ input: { readOnly: true } }} helperText="The number the contact sees is set on the call connection." />
+      <FormSelect name="talkFrom" label="Talk from" options={[{ value: 'PHONE', label: 'My phone' }, { value: 'BROWSER', label: 'This browser' }]} />
+      {!browser && (
+        <>
+          <FormSelect name="connection" label="Call through" options={[{ value: '', label: 'Default call connection' }, ...connections.map((c) => ({ value: c.id, label: `${c.name} (${c.provider})` }))]} />
+          <TextField size="small" label="Call from" value={chosen?.from || 'The number of the call connection'} slotProps={{ input: { readOnly: true } }} helperText="The number the contact sees is set on the call connection." />
+        </>
+      )}
       <FormAutocomplete name="to" label="Call to" freeSolo options={target.numbers.map((n) => ({ value: n, label: n }))} />
-      <FormText name="agentPhone" label="Your phone" hint="It rings first; the contact is called when you answer." />
-      <Stack direction="row" spacing={1}>
-        <StatusChip label={chosen?.recordingEnabled ? 'Recording on' : 'Recording off'} />
-        <StatusChip label={chosen?.liveTranscription ? 'Live transcript on' : 'Live transcript off'} />
-      </Stack>
+      {browser
+        ? <Typography variant="caption" color="text.secondary">You talk through this computer’s microphone and speakers. Keep this tab open during the call.</Typography>
+        : <FormText name="agentPhone" label="Your phone" hint="It rings first; the contact is called when you answer." />}
+      {!browser && chosen && <Box><StatusChip label={chosen.recording ? 'Recording on' : 'Recording off'} /></Box>}
       <Typography variant="caption" color="text.secondary">{s.note}</Typography>
       <FormSubmit color="primary" startIcon={<CallOutlined />} disabled={!s.configured} busyLabel="Starting…">Start Call</FormSubmit>
     </Form>
@@ -97,27 +126,62 @@ function LiveTranscript({ lines }: Readonly<{ lines: readonly Segment[] }>) {
   );
 }
 
+const KEYS = ['1', '2', '3', '4', '5', '6', '7', '8', '9', '*', '0', '#'];
+
+/** What a call from this browser can do while it goes on. */
+function PhoneControls({ call }: Readonly<{ call: PhoneCallState }>) {
+  const [keypad, setKeypad] = useState(false);
+  return (
+    <Stack spacing={1}>
+      <Stack direction="row" sx={{ gap: 1, flexWrap: 'wrap' }}>
+        <Button variant={call.muted ? 'contained' : 'outlined'} aria-pressed={call.muted} startIcon={call.muted ? <MicOffOutlined /> : <MicOutlined />} disabled={!call.talking || call.held} onClick={toggleMute}>Mute</Button>
+        <Button variant={call.held ? 'contained' : 'outlined'} aria-pressed={call.held} startIcon={<PauseOutlined />} disabled={!call.talking || call.holding} onClick={toggleHold}>Hold</Button>
+        <Button variant={keypad ? 'contained' : 'outlined'} aria-expanded={keypad} startIcon={<DialpadOutlined />} disabled={!call.talking} onClick={() => setKeypad(!keypad)}>Keypad</Button>
+      </Stack>
+      {keypad && call.talking && (
+        <Box role="group" aria-label="Keypad" sx={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 0.5 }}>
+          {KEYS.map((k) => <Button key={k} variant="outlined" onClick={() => pressKey(k)}>{k}</Button>)}
+        </Box>
+      )}
+    </Stack>
+  );
+}
+
+/** The clock of a call: the talk once both talk, else the time since it was started. */
+function lasted(log: CommLog, now: number): { seconds: number; label: string } {
+  if (!log.live && log.talkSeconds != null) return { seconds: log.talkSeconds, label: 'Talk time' };
+  const until = log.live || !log.updatedAt ? now : new Date(log.updatedAt).getTime();
+  const talking = log.live && log.answeredAt;
+  const from = new Date(talking || log.createdAt).getTime();
+  return { seconds: Math.max(0, Math.round((until - from) / 1000)), label: talking ? 'Talk time' : 'Since the call was started' };
+}
+
 function Live({ log, streamDown, onEnd, onAgain }: Readonly<{ log: CommLog; streamDown: boolean; onEnd: () => Promise<void>; onAgain: () => void }>) {
   const [ending, setEnding] = useState(false);
-  const now = useNow(log.live);
-  const started = new Date(log.createdAt).getTime();
-  const end = log.updatedAt ? new Date(log.updatedAt).getTime() : now;
-  const talked = log.live ? null : log.talkSeconds ?? null;
-  const seconds = talked ?? Math.round(((log.live ? now : end) - started) / 1000);
+  const phone = usePhone();
+  const here = phone.call?.log === log.id ? phone.call : null;
+  const { seconds, label } = lasted(log, useNow(log.live));
+  const said = (log.live && CALL_PHASE_LABEL[log.phase ?? '']) || (CALL_STATUS_LABEL[log.status] ?? log.status);
   return (
     <Stack spacing={1.5} sx={{ p: 1.5 }}>
       <Stack direction="row" spacing={1} sx={{ alignItems: 'center' }}>
-        <StatusChip label={CALL_STATUS_LABEL[log.status] ?? log.status} tone={STATUS_TONE[log.status] ?? 'neutral'} />
+        <StatusChip label={said} tone={STATUS_TONE[log.status] ?? 'neutral'} />
         <Typography variant="body2" color="text.secondary">{log.contactName ? `${log.contactName} · ` : ''}{log.contactValue}</Typography>
       </Stack>
       <Box>
         <Typography variant="h4" component="p" aria-label="Duration">{clock(seconds)}</Typography>
-        <Typography variant="caption" color="text.secondary">{talked === null ? 'Since the call was started' : 'Talk time'}</Typography>
+        <Typography variant="caption" color="text.secondary">{label}</Typography>
       </Box>
       {streamDown && log.live && <Alert severity="info">Live updates are reconnecting. The call status is still being checked.</Alert>}
-      {log.live && <Typography variant="caption" color="text.secondary">Mute and hold are not available on calls placed through Integrations.</Typography>}
+      {here && <PhoneControls call={here} />}
+      {log.live && !here && (
+        <Typography variant="caption" color="text.secondary">
+          {log.mode === 'BROWSER' ? 'This call is not in this tab: it goes on in another one, or ended when the page was reloaded. End it here to close it.' : 'Mute and hold are on your phone.'}
+        </Typography>
+      )}
       {(log.live || (log.transcriptSegments ?? []).length > 0) && <LiveTranscript lines={log.transcriptSegments ?? []} />}
       {log.status === 'FAILED' && log.errorMessage && <Alert severity="error">{log.errorMessage}</Alert>}
+      {log.warning && <Alert severity="warning">{`The line may still be open: hang up on your phone. ${log.warning}`}</Alert>}
       {log.live ? (
         <Button color="error" variant="contained" disabled={ending} onClick={() => { setEnding(true); void onEnd().finally(() => setEnding(false)); }}>{ending ? 'Ending…' : 'End call'}</Button>
       ) : (
@@ -155,6 +219,12 @@ export function CallProvider({ children }: Readonly<{ children: ReactNode }>) {
     callStatus(org.slug, log!.id).then(setLog).catch(() => undefined);
   }, [org.slug, log]);
 
+  // The browser knows first that its call is over; the server is asked once it was told.
+  const phone = usePhone();
+  const over = Boolean(log?.live && log.mode === 'BROWSER' && !phone.call);
+  // Once, when it ends: `refresh` is another one after each answer.
+  useEffect(() => { if (over) void settled().then(refresh); }, [over]);
+
   const status = useOrgStream({
     'crm.call': (d) => { if ((d as { log?: string } | null)?.log === log?.id) refresh(); },
     'crm.comms': (d) => { if ((d as { log?: string } | null)?.log === log?.id) refresh(); },
@@ -174,7 +244,10 @@ export function CallProvider({ children }: Readonly<{ children: ReactNode }>) {
 
   const end = async () => {
     try {
-      setLog(await controlCall(org.slug, log!.id, 'END'));
+      const { id, mode } = log!;
+      if (mode !== 'BROWSER') setLog(await controlCall(org.slug, id, 'END'));
+      else if (hangUp(id)) await settled();
+      else setLog(await browserEvent(org.slug, id, 'COMPLETED'));
     } catch (e) {
       notifyError(errorMessage(e));
       refresh();

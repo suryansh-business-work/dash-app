@@ -246,6 +246,9 @@ pub fn view(d: &Document) -> Value {
         "hangupCause": cost.and_then(|c| c.get_str("hangupCause").ok()),
         // How long the two talked, as the phone carrier says; null until it does.
         "talkSeconds": d.get_i64("talkSeconds").ok(),
+        // Who rings and that both talk, as the carrier or the browser says; null when nobody does.
+        "phase": d.get_str("phase").ok(),
+        "answeredAt": iso(d, "answeredAt"),
         "muted": d.get_bool("muted").unwrap_or(false),
         "onHold": d.get_bool("onHold").unwrap_or(false),
         "ended": d.get_bool("ended").unwrap_or(false),
@@ -382,7 +385,7 @@ pub async fn changed(records: &Records, org: &str, lead: &str, id: &str) {
         .await;
 }
 
-/// Writes how long a call lasted on its log when the phone carrier says so.
+/// Writes on a call's log what the phone carrier says of it: who rings, that both talk, and how long they talked.
 pub async fn on_event(records: &Records, ev: &Envelope) -> Result<(), String> {
     if ev.kind != CALL_EVENTS || ev.source != "integrations" {
         return Ok(());
@@ -391,20 +394,56 @@ pub async fn on_event(records: &Records, ev: &Envelope) -> Result<(), String> {
     let call = ev.data["source"]
         .as_str()
         .and_then(|s| s.strip_prefix(&prefix));
-    let (Some(call), Some(seconds)) = (call, talk_seconds(&ev.data["values"])) else {
+    let Some(call) = call else { return Ok(()) };
+    let values = &ev.data["values"];
+    let mut set = doc! { "updatedAt": DateTime::now() };
+    if let Some(seconds) = talk_seconds(values) {
+        set.insert("talkSeconds", seconds);
+    }
+    let mut which = doc! { "org": &ev.org_id, "type": "CALL", "record": call };
+    if let Some(phase) = phase(values) {
+        // The same step is told again with every later change of the delivery.
+        which.insert("phase", doc! { "$ne": phase });
+        set.insert("phase", phase);
+        if phase == "TALKING" {
+            set.insert("answeredAt", DateTime::now());
+        }
+    }
+    if set.len() == 1 {
         return Ok(());
-    };
+    }
     let found = coll(records)
-        .find_one_and_update(
-            doc! { "org": &ev.org_id, "type": "CALL", "record": call },
-            doc! { "$set": { "talkSeconds": seconds, "updatedAt": DateTime::now() } },
-        )
+        .find_one_and_update(which, doc! { "$set": set })
+        .return_document(ReturnDocument::After)
         .await
         .map_err(|e| e.to_string())?;
-    if let Some(d) = found {
-        changed(records, &ev.org_id, &s(&d, "lead"), &s(&d, "_id")).await;
-    }
+    let Some(d) = found else { return Ok(()) };
+    let (lead, id) = (s(&d, "lead"), s(&d, "_id"));
+    changed(records, &ev.org_id, &lead, &id).await;
+    let news = json!({ "lead": lead, "log": id, "status": s(&d, "status"), "phase": d.get_str("phase").ok() });
+    records
+        .live()
+        .publish(
+            &ev.org_id,
+            "call",
+            news,
+            Audience::people([s(&d, "createdBy")]),
+        )
+        .await;
     Ok(())
+}
+
+/// The step of a call that goes on.
+fn phase(v: &Value) -> Option<&'static str> {
+    if v["status"].as_str() != Some("initiated") {
+        return None;
+    }
+    match v["phase"].as_str()? {
+        "agent-ringing" => Some("AGENT_RINGING"),
+        "customer-ringing" => Some("CUSTOMER_RINGING"),
+        "talking" => Some("TALKING"),
+        _ => None,
+    }
 }
 
 /// The talk time of a finished call. `durationMs` is how long the request to the carrier took until the carrier

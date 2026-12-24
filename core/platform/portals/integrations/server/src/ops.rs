@@ -11,7 +11,7 @@
 
 use crate::oauth::value_str;
 use crate::store::{self, Conn};
-use crate::{Integrations, calls, data, dispatch, dns, vobiz};
+use crate::{Integrations, calls, data, dispatch, dns, live_calls, vobiz};
 use mongodb::bson::Document;
 use portal_engine::records::{Actor, Records};
 use serde_json::{Map, Value, json};
@@ -25,7 +25,7 @@ pub fn slot_for(kind: &str) -> Option<&'static str> {
         "analytics" => "analytics",
         "mcp" => "mcp-server",
         "data" => "database",
-        "vobiz" => "voice",
+        "vobiz" | "call" => "voice",
         "gmail" => "email",
         "slack" => "chat",
         "github" => "code",
@@ -49,6 +49,7 @@ pub fn changes(kind: &str) -> bool {
             | "vobiz.app-save"
             | "vobiz.attach"
             | "vobiz.detach"
+            | "vobiz.browser-setup"
             | "mcp.call"
             | "github.workflow-dispatch"
             | "drive.share"
@@ -155,6 +156,18 @@ pub async fn run(
     kind: &str,
     args: &Value,
 ) -> Result<Value, String> {
+    if kind == "call.connections" {
+        return live_calls::connections(records, org, portal).await;
+    }
+    // A call ends where it was started, whatever the default is by now.
+    let going = match kind {
+        "call.end" => Some(live_calls::going(records, org, portal, &text(args, "record")).await?),
+        _ => None,
+    };
+    if let Some((through, call)) = going {
+        let found = connect(records, org, portal, by, &through, kind).await?;
+        return run_on(ext, records, &found, by, kind, &json!({ "call": call })).await;
+    }
     let found = connect(records, org, portal, by, id, kind).await?;
     run_on(ext, records, &found, by, kind, args).await
 }
@@ -313,6 +326,7 @@ async fn work(
         "vobiz.browser-token" | "vobiz.presence" => {
             vobiz::agent_work(ext, records, conn, by, kind, args).await
         }
+        "call.end" => live_calls::end(ctx, conn, &text(args, "call")).await,
         _ if kind.starts_with("vobiz.") => vobiz::work(ext, records, conn, kind, args).await,
         _ if kind.starts_with("voice-agent.") => {
             crate::voice_agent::work(&ext.ctx, conn, kind, args).await

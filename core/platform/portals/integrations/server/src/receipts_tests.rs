@@ -334,7 +334,7 @@ fn leaves_what_is_no_news() {
         ),
         (
             "twilio-voice",
-            json!({ "CallSid": "CA1", "CallStatus": "ringing" }),
+            json!({ "CallSid": "CA1", "CallStatus": "ringing", "Direction": "inbound" }),
         ),
         (
             "gupshup",
@@ -366,6 +366,7 @@ fn a_delivery_never_goes_back() {
         to: String::new(),
         seconds: None,
         category: None,
+        call: String::new(),
     };
     let of = |now: &str| json!({ "status": now }).as_object().unwrap().clone();
     let status = |now: &str, then: State, c: Category| {

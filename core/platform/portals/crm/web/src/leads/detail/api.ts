@@ -111,6 +111,13 @@ export type CommLog = {
   costAmount: number | null;
   costCurrency: string | null;
   billedSeconds: number | null;
+  /** BROWSER, DEVICE or AI; empty for a call that rings the agent's phone. */
+  mode?: string;
+  /** Who rings, or that both talk, as long as the carrier or the browser says so. */
+  phase?: string | null;
+  answeredAt?: string | null;
+  /** Said once, by ending a call: why the carrier could not hang up. */
+  warning?: string | null;
   /** How long the two talked, once the phone carrier says so. */
   talkSeconds?: number | null;
   hangupCause: string | null;
@@ -138,7 +145,9 @@ export type SendEmail = { to: string; contactName?: string; mode: EmailMode; tem
 
 export type CallProvider = { provider: string; label: string; configured: boolean; fromNumber: string | null; recordingEnabled: boolean; liveTranscription: boolean; supportsHold: boolean; realtimeAi: boolean };
 export type CallSetup = { configured: boolean; provider: string; providers: CallProvider[]; fromNumber: string | null; agentNumber: string | null; recordingEnabled: boolean; liveTranscription: boolean; note: string };
-export type StartCall = { lead: string; to: string; contactName?: string; agentPhone: string; script?: string };
+export type StartCall = { lead: string; to: string; contactName?: string; agentPhone: string; script?: string; connection?: string; talkFrom?: 'PHONE' | 'BROWSER' };
+/** A call connection of Integrations. */
+export type CallConnection = { id: string; name: string; provider: string; from: string; recording: boolean; isDefault: boolean };
 
 const lead = (org: string, id: string) => `${crmPath(org)}/leads/${enc(id)}`;
 
@@ -185,7 +194,7 @@ export const sendEmail = (org: string, id: string, email: SendEmail) =>
 
 export const callsPath = (org: string) => `${crmPath(org)}/calls`;
 export const callSetup = (org: string) => request<CallSetup>(`${callsPath(org)}/setup`);
-export const startCall = (org: string, input: StartCall) => request<{ log: CommLog; call: PortalRecord }>(callsPath(org), { method: 'POST', body: input });
+export const startCall = (org: string, input: StartCall) => request<{ log: CommLog; call?: PortalRecord; dial?: string }>(callsPath(org), { method: 'POST', body: input });
 export const callStatus = (org: string, log: string) => request<CommLog>(`${callsPath(org)}/${enc(log)}`);
 export const controlCall = (org: string, log: string, action: 'END' | 'MUTE' | 'UNMUTE' | 'HOLD' | 'RESUME') =>
   request<CommLog>(`${callsPath(org)}/${enc(log)}/control`, { method: 'POST', body: { action } });
@@ -254,6 +263,7 @@ export const CALL_STATUS_LABEL: Record<string, string> = {
   QUEUED: 'Connecting…', INITIATED: 'Connecting…', RINGING: 'Ringing…', IN_PROGRESS: 'In call', COMPLETED: 'Call over',
   NO_ANSWER: 'No answer', BUSY: 'Busy', FAILED: 'Failed',
 };
+export const CALL_PHASE_LABEL: Record<string, string> = { AGENT_RINGING: 'Your phone rings…', CUSTOMER_RINGING: 'Their phone rings…', TALKING: 'In call' };
 
 // ---- WhatsApp chat with one lead ----
 

@@ -705,7 +705,14 @@ async fn calls_are_recorded_when_the_connection_says_so() {
         let q: std::collections::HashMap<String, String> =
             address.query_pairs().into_owned().collect();
         let exp = q["exp"].parse().unwrap();
-        let xml = crate::voice::answer(&q["from"], &q["to"], exp, yes, &q["sig"]).unwrap();
+        let dial = crate::voice::Dial {
+            from: q["from"].clone(),
+            to: q["to"].clone(),
+            record: yes,
+            ..Default::default()
+        };
+        assert!(crate::voice::valid(&dial, exp, &q["sig"]));
+        let xml = crate::voice::xml(&dial, "");
         assert_eq!(xml.contains("<Record recordSession=\"true\""), yes, "{xml}");
     }
 }

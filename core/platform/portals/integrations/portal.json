@@ -26,6 +26,8 @@
         { "key": "sentAt", "label": "Sent at", "type": "datetime", "list": true },
         { "key": "deliveredAt", "label": "Delivered at", "type": "datetime", "help": "From the provider's delivery report." },
         { "key": "readAt", "label": "Read at", "type": "datetime" },
+        { "key": "phase", "label": "Call step", "type": "select", "help": "What the carrier says while a call goes on. Exotel only says how it ended.", "options": [{ "value": "agent-ringing", "label": "Your phone rings" }, { "value": "customer-ringing", "label": "The customer's phone rings" }, { "value": "talking", "label": "Talking" }] },
+        { "key": "callId", "label": "Carrier's id of the line", "type": "text" },
         { "key": "category", "label": "WhatsApp kind", "type": "select", "filter": true, "help": "What WhatsApp bills it as: the kind of its template, or what the delivery report says.", "options": [{ "value": "marketing", "label": "Marketing" }, { "value": "utility", "label": "Utility" }, { "value": "authentication", "label": "Sign-in code" }, { "value": "service", "label": "Answer within 24 hours" }] },
         { "key": "template", "label": "Template", "type": "text", "search": true, "help": "The WhatsApp template it was sent with." },
         { "key": "attempts", "label": "Tries", "type": "number" },

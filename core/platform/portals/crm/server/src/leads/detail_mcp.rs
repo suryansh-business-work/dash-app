@@ -295,6 +295,13 @@ pub fn tools() -> Vec<McpTool> {
             "The call window's choices: the call connection and the agent phone last used.",
             |call: ToolCall, _: NoArgs| async move { calls::setup(&call.state.records, &call.org, &call.actor.email).await },
         ),
+        McpTool::read(
+            "crm_call_connections",
+            "The call connections a call can go through (their id, name and number), for crm_start_call.",
+            |call: ToolCall, _: NoArgs| async move {
+                Ok(calls::connections(&call.state.records, &call.org, &call.actor.email).await)
+            },
+        ),
         McpTool::write(
             "crm_start_call",
             "Places a click-to-call: the agent's phone rings first, then the lead's number. Ask the user first.",
@@ -305,7 +312,7 @@ pub fn tools() -> Vec<McpTool> {
         .confirmed(),
         McpTool::write(
             "crm_control_call",
-            "Ends a live call.",
+            "Ends a live call: hangs up both lines at the carrier.",
             |call: ToolCall, a: ControlArgs| async move {
                 calls::control(&call.state.records, &call.org, &a.id, &a.action, &call.actor.email).await
             },

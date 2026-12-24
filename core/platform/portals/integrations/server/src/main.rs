@@ -52,6 +52,9 @@ mod http;
 mod inbound;
 #[cfg(test)]
 mod inbound_tests;
+mod live_calls;
+#[cfg(test)]
+mod live_calls_tests;
 mod lookups;
 #[cfg(test)]
 mod lookups_tests;
@@ -354,9 +357,9 @@ impl Extension for Integrations {
             .merge(health::routes(self))
     }
 
-    /// Where providers post the messages people send and what became of ours.
+    /// Where providers post the messages people send and what became of ours, and where carriers ask about a call.
     fn public_routes(self: Arc<Self>) -> axum::Router<portal_engine::http::AppState> {
-        webhooks::public_routes(self)
+        webhooks::public_routes(self.clone()).merge(live_calls::routes(self))
     }
 
     /// Where a person types the code that was sent to them.

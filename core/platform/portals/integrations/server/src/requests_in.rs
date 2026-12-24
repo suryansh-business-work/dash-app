@@ -49,10 +49,12 @@ pub fn allowed(portal: &str, kind: &str) -> bool {
         k if crate::drive::is_drive(k) => portal == "marketing",
         _ => match portal {
             "communications" => kind.starts_with("vobiz."),
-            // The CRM's people call from their browser, and an AI agent calls leads.
+            // The CRM's people call from their phone or browser, and an AI agent calls leads.
             "crm" => matches!(
                 kind,
-                "vobiz.browser-token"
+                "call.connections"
+                    | "call.end"
+                    | "vobiz.browser-token"
                     | "vobiz.presence"
                     | "voice-agent.call"
                     | "voice-agent.result"

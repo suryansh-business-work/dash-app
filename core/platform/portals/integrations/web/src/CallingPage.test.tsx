@@ -19,7 +19,7 @@ const agents = [
 ];
 const app = (more: Partial<VobizApp> = {}): VobizApp => ({ id: 'ap1', name: 'main', answerUrl: 'https://x.example/answer', answerMethod: 'POST', hangupUrl: '', fallbackUrl: '', publicUri: false, numbers: ['+919876543210'], ...more });
 const numbers: VobizNumber[] = [{ number: '+919876543210', appId: 'ap1', appName: 'main' }, { number: '+919800000001', appId: null, appName: null }];
-const vobiz = { id: 'v1', name: 'Voice', provider: 'vobiz', slot: 'voice', isDefault: true, active: true };
+const vobiz = { id: 'v1', name: 'Voice', provider: 'vobiz', slot: 'voice', isDefault: true, active: true, config: {} };
 
 function routes(more: Record<string, unknown> = {}, connections: unknown[] = [vobiz], canManage = true, manages: string[] = []) {
   const api = mockApi({ [LIST]: { connections, canManage, manages }, [AGENTS]: { agents }, ...more });
@@ -62,6 +62,28 @@ describe('Calling', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Save' }));
     await vi.waitFor(() => expect(api.to(SAVE)[0]?.body).toEqual({ enabled: true, callerId: '+919800000002' }));
     await vi.waitFor(() => expect(api.to(AGENTS)).toHaveLength(2));
+  });
+
+  it('sets up calls from the browser after a yes', async () => {
+    const api = routes();
+    renderPage(<CallingPage title="Calling" />);
+    const setUp = await screen.findByRole('button', { name: 'Set up browser calls' });
+    expect(screen.getByText('Not set up')).toBeInTheDocument();
+    await userEvent.click(setUp);
+    await userEvent.click(await screen.findByRole('button', { name: 'Cancel' }));
+    expect(kinds(api, 'vobiz.browser-setup')).toHaveLength(0);
+    api.set(RUN, { status: 400, body: { error: 'Vobiz: wrong token' } });
+    await userEvent.click(setUp);
+    await userEvent.click(await screen.findByRole('button', { name: 'Set up' }));
+    const said = await screen.findByText('Vobiz: wrong token');
+    await userEvent.click(await within(said.closest<HTMLElement>('[role="alert"]')!).findByRole('button', { name: 'Close' }));
+    expect(screen.queryByText('Vobiz: wrong token')).not.toBeInTheDocument();
+    api.set(RUN, { ok: true, data: {} });
+    api.set(LIST, { connections: [{ ...vobiz, config: { browser_app: 'ap7' } }], canManage: true, manages: [] });
+    await userEvent.click(setUp);
+    await userEvent.click(await screen.findByRole('button', { name: 'Set up' }));
+    expect(await screen.findByRole('button', { name: 'Set up again' })).toBeInTheDocument();
+    expect(kinds(api, 'vobiz.browser-setup').at(-1)!.body).toMatchObject({ args: { confirm: true } });
   });
 
   it('shows the applications and the numbers, and changes an application', async () => {

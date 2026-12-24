@@ -185,6 +185,7 @@ fn report(w: &Waiting, state: State, p: &Value) -> Report {
         to: w.number.clone(),
         seconds: None,
         category: None,
+        call: String::new(),
     }
 }
 

@@ -626,6 +626,12 @@
           "module": "call-scripts"
         },
         {
+          "key": "connection",
+          "label": "Call connection",
+          "type": "text",
+          "help": "The id of the call connection in Integrations. Empty: the default one."
+        },
+        {
           "key": "agentPhone",
           "label": "Your phone",
           "type": "phone",

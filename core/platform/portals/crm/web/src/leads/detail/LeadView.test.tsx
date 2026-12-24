@@ -366,7 +366,7 @@ describe('call window', () => {
     await userEvent.click(await screen.findByRole('button', { name: 'Call' }));
     expect(await screen.findByText('Call · Blue Cafe')).toBeInTheDocument();
     expect(await screen.findByLabelText('Your phone')).toHaveValue('+91 90000 00000');
-    expect(screen.getByLabelText('Call from')).toHaveValue('No Number Configured');
+    expect(screen.getByLabelText('Call from')).toHaveValue('The number of the call connection');
     await userEvent.click(screen.getByRole('button', { name: 'Start Call' }));
     await waitFor(() => expect(api.to(`POST ${CRM}/calls`)).toHaveLength(1));
     expect(api.to(`POST ${CRM}/calls`)[0]!.body).toMatchObject({ lead: 'l1', to: '+91 98765 43210', agentPhone: '+91 90000 00000', contactName: 'Asha' });
