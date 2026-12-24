@@ -335,8 +335,8 @@ async fn refuses_what_cannot_be_booked() {
         ),
         (
             "packages",
-            json!({ "name": "P", "price": 1, "sessions": 2, "days": 3 }),
-            "service",
+            json!({ "name": "P", "price": 1, "sessions": 0, "days": 3 }),
+            "sessions",
         ),
         (
             "memberships",
@@ -949,4 +949,26 @@ async fn organizations_do_not_see_each_other_and_tools_follow_the_rules() {
     );
     let empty = vals(json!([]));
     assert!(empty.is_empty());
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_package_for_everything_pays_for_every_service() {
+    let w = World::new().await;
+    let pack = w
+        .add(
+            "packages",
+            json!({ "name": "Any two", "price": 900, "sessions": 2, "days": 30 }),
+        )
+        .await;
+    let sold = json!({ "client": w.client, "plan": pack, "method": "upi" });
+    ok(w.post(HAND, "packages", sold).await);
+    let made = w
+        .walk_in(json!([{ "service": w.cut, "staff": w.asha }, { "service": w.facial }]))
+        .await;
+    let path = format!("appointments/{}/quote", appointment(&made));
+    let quote = ok(w.post(HAND, &path, json!({})).await);
+    assert_eq!(quote["total"], json!(0.0));
+    assert_eq!(quote["lines"][0]["covered"], "package");
+    assert_eq!(quote["lines"][1]["covered"], "package");
+    w.h.drop().await;
 }
