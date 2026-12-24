@@ -4,6 +4,7 @@
 
 use crate::allowances::{CheckInput, DecideInput, RequestInput, TargetInput};
 use crate::automation::GraphInput;
+use crate::budget::BudgetInput;
 use crate::calls::CallInput;
 use crate::desk::{Desk, Member, days_of, pick};
 use crate::flows::TestInput;
@@ -24,7 +25,7 @@ type Answer = ApiResult<Json<Value>>;
 type Made = ApiResult<(StatusCode, Json<Value>)>;
 
 pub fn router() -> Router<AppState> {
-    let routes: [(&str, MethodRouter<AppState>); 46] = [
+    let routes: [(&str, MethodRouter<AppState>); 47] = [
         ("overview", get(overview)),
         ("features/dashboard", get(features_dashboard)),
         ("features/{id}", get(feature_detail)),
@@ -39,6 +40,7 @@ pub fn router() -> Router<AppState> {
         ("limits/extra", post(limit_extra)),
         ("limits/block", post(limit_block)),
         ("limits/reset", post(limit_reset)),
+        ("limits/budget", post(limit_budget)),
         ("limits/history", get(history)),
         ("limits/subscriptions", get(own_apps)),
         ("limit-requests", post(request_more)),
@@ -171,6 +173,10 @@ async fn limit_block(d: Desk, Json(input): Json<TargetInput>) -> Answer {
 
 async fn limit_reset(d: Desk, Json(input): Json<TargetInput>) -> Answer {
     Ok(Json(d.reset_limit(&input).await?))
+}
+
+async fn limit_budget(d: Desk, Json(input): Json<BudgetInput>) -> Answer {
+    Ok(Json(d.set_budget(&input).await?))
 }
 
 async fn request_more(Member(d): Member, Json(input): Json<RequestInput>) -> Made {

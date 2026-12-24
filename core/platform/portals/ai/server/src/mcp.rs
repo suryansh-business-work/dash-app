@@ -2,6 +2,7 @@
 //! reach their own allowance and the prompt library; everything about the organization is for owners and admins.
 
 use crate::allowances::{DecideInput, RequestInput, TargetInput};
+use crate::budget::BudgetInput;
 use crate::desk::Desk;
 use crate::flows::TestInput;
 use portal_engine::error::ApiResult;
@@ -113,6 +114,13 @@ args!(BlockArgs {
     blocked: bool,
     #[serde(default)]
     note: String,
+});
+
+args!(BudgetArgs {
+    /// US dollars for the whole organization per calendar month. Leave out to take the budget away.
+    limit_usd: Option<f64>,
+    /// The share of it, 1 to 99, after which the admins get a warning email. Unchanged without it (80 at first).
+    warn_percent: Option<f64>,
 });
 
 args!(AskArgs {
@@ -318,7 +326,7 @@ fn limit_tools() -> Vec<McpTool> {
     vec![
         McpTool::read(
             "get_ai_limits",
-            "Where the AI allowance of every channel, portal and person stands in this period.",
+            "Where the organization's monthly AI budget and the AI allowance of every channel, portal and person stand.",
             |c: ToolCall, _: None_| async move { Desk::of(&c).limits_overview().await },
         ),
         McpTool::read(
@@ -348,6 +356,18 @@ fn limit_tools() -> Vec<McpTool> {
                 Desk::of(&c).set_limit(&input).await
             },
         ),
+        McpTool::write(
+            "set_ai_budget",
+            "Sets one monthly AI budget for the whole organization. AI stops for everybody when it is used up.",
+            |c: ToolCall, a: BudgetArgs| async move {
+                let input = BudgetInput {
+                    limit_usd: a.limit_usd,
+                    warn_percent: a.warn_percent,
+                };
+                Desk::of(&c).set_budget(&input).await
+            },
+        )
+        .confirmed(),
         McpTool::write(
             "give_extra_ai_usage",
             "Gives a person, channel or portal extra AI usage for this period only.",

@@ -12,6 +12,7 @@ import Tab from '@mui/material/Tab';
 import Tabs from '@mui/material/Tabs';
 import Typography from '@mui/material/Typography';
 import { useState } from 'react';
+import { BudgetCard } from './Budget.tsx';
 import { askForMore, blockLimit, giveExtra, limitsPath, myLimitPath, resetLimit, setLimit, str, type Allowance, type LimitsOverview, type MyLimit } from './api.ts';
 import { CHANNELS, count, Figures, Loading, OpenName, Problem, Rows, StateChip, usd, useIsAdmin, useOpened, when, DECIMAL } from './common.tsx';
 import { PersonDrawer, Usage } from './Person.tsx';
@@ -58,6 +59,7 @@ export function MyAllowance() {
       action={<Button size="small" variant="outlined" color="inherit" disabled={waiting} onClick={() => setAsking(true)}>Ask for more</Button>}
     >
       <Stack spacing={1}>
+        {data.enabled && data.budget.state === 'reached' && <Alert severity="warning">{`The AI budget of your organization for this month is used up. AI starts again ${when(data.budget.resetsAt)}.`}</Alert>}
         {!data.enabled && <Alert severity="info">Limits are switched off: nobody is stopped.</Alert>}
         <Stack direction="row" sx={{ alignItems: 'center', gap: 1 }}>
           <Usage a={data.allowance} />
@@ -209,6 +211,7 @@ export function Limits({ title }: Readonly<{ title: string }>) {
       {admin && (error ? <Problem error={error} retry={reload} /> : !data ? <Loading /> : (
         <>
           {!data.settings.enabled && <Alert severity="info">Limits are switched off in Settings: usage is counted but nobody is stopped.</Alert>}
+          <BudgetCard budget={data.budget} stops={data.settings.enabled} onChanged={() => { setChanges(changes + 1); reload(); }} />
           <Figures>
             <Stat label="This period" value={data.period} hint={`Starts again ${when(data.resetsAt)}`} />
             <Stat label="Spent" value={usd(data.totals.costUsd)} hint={`${count(data.totals.calls)} calls`} />

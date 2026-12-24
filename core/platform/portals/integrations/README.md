@@ -171,7 +171,7 @@ of features (`crm.score.*`) that belong to it although the question names none. 
 The AI portal owns the switch of each feature and the allowances; `ai_limits.rs` hears them (`ai.features.*`, `ai.limits.*`,
 `ai.limit-settings.*`, `ai.usage.created` and `.updated`) and keeps what it needs in `_ai_rules` and `_ai_spent`. Before a model is
 asked, a call is refused when its feature is off or when its person, channel or portal used up the allowance of the day, week
-or month. The delivery then fails with the reason and `stoppedBy` (`feature` or `limit`), and the asking portal gets the same
+or month, or when the monthly budget of the whole organization (`monthlyBudgetUsd`) is used up. The delivery then fails with the reason and `stoppedBy` (`feature` or `limit`), and the asking portal gets the same
 in `integrations.ai-answers.created`. The default allowance counts only once the organization's limit settings were heard. A
 prompt tried by hand on a connection is not limited. When this portal starts it asks for the rules (`platform.snapshot.requested`)
 and the AI portal says them again, one `ai.rules.snapshot` per organization; a rule heard later than that snapshot stays. The diagnostics of an AI connection say what is known.

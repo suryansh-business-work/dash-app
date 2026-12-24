@@ -205,14 +205,18 @@ impl Desk {
     }
 }
 
-/// The values of the organization's settings record: the one named "default", else the first.
+/// The organization's settings record: the one named "default", else the first.
+pub async fn settings_record(records: &Records, org: &str) -> ApiResult<Option<RecordView>> {
+    let mut all = records.all(org, "limit-settings", &Map::new()).await?;
+    let named = |r: &RecordView| text(&r.values, "name").as_deref() == Some("default");
+    let at = all.iter().position(named).unwrap_or(0);
+    Ok((at < all.len()).then(|| all.swap_remove(at)))
+}
+
+/// Its values; none when nobody saved settings yet.
 pub async fn settings_values(records: &Records, org: &str) -> ApiResult<Map<String, Value>> {
-    let all = records.all(org, "limit-settings", &Map::new()).await?;
-    let pick = all
-        .iter()
-        .find(|r| text(&r.values, "name").as_deref() == Some("default"))
-        .or_else(|| all.first());
-    Ok(pick.map(|r| r.values.clone()).unwrap_or_default())
+    let rec = settings_record(records, org).await?;
+    Ok(rec.map(|r| r.values).unwrap_or_default())
 }
 
 pub async fn limit_settings(records: &Records, org: &str) -> ApiResult<Settings> {

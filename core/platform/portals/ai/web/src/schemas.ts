@@ -34,6 +34,9 @@ export const limitSchemas = {
   reset: y.object(target),
 };
 
+/** The monthly budget of the whole organization; empty takes it away. */
+export const budgetSchema = y.object({ limitUsd: usd(0).nullable().default(null), warnPercent: rules.whole(1, 99, 'Enter a whole number from 1 to 99.') });
+
 export const requestSchema = y.object({
   amountUsd: y.number().typeError('Enter an amount in USD').required('Enter an amount in USD').min(0.01, 'Enter at least 0.01 USD').max(MAX_USD, `The most you can ask for is ${MAX_USD} USD`),
   reason: y.string().trim().required('Say what you need it for in at least 10 characters').min(10, 'Say what you need it for in at least 10 characters').max(500),

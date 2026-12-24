@@ -7,7 +7,7 @@ use mongodb::bson::{DateTime, Document, doc};
 use portal_engine::events::{Envelope, OUTBOX};
 
 /// The Integrations portal says that a portal's AI call is done.
-fn delivery(id: &str, more: Value) -> Envelope {
+pub fn delivery(id: &str, more: Value) -> Envelope {
     let mut values = json!({ "channel": "ai", "status": "completed", "feature": "lead.score", "requestedBy": "CRM",
         "person": "asha@acme.com", "provider": "OpenAI", "model": "gpt-4o-mini", "tokensIn": 1000, "tokensOut": 500,
         "durationMs": 640, "sentAt": iso(now_ms() - 1000) });

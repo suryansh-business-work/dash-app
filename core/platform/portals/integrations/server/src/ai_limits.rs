@@ -3,7 +3,7 @@
 //! is needed to answer "may this call run?" without asking anybody. Every call to a model goes through here, so a
 //! limit set there holds for every portal.
 //!
-//! The rules are the AI portal's own: a call counts against its person, its channel and its portal, the first
+//! The rules are the AI portal's own: the monthly budget of the whole organization comes first; then a call counts against its person, its channel and its portal, the first
 //! allowance that is used up stops it, and all of them start again each day, week or month in the organization's
 //! time zone. The allowance everybody has by default holds once the organization's limit settings were heard.
 
@@ -186,6 +186,7 @@ fn kept(module: &str, values: &Map<String, Value>) -> Value {
             "defaultChannelUsd",
             "exemptFeatures",
             "utcOffsetMinutes",
+            "monthlyBudgetUsd",
         ],
     };
     let few = values.iter().filter(|(k, _)| keys.contains(&k.as_str()));
@@ -410,6 +411,18 @@ impl Allowance<'_> {
     }
 }
 
+/// What the organization paid for AI since `from`. People's own AI apps run on their own subscriptions.
+async fn spent_since(db: &Database, org: &str, from: DateTime) -> mongodb::error::Result<f64> {
+    let of = doc! { "org": org, "at": { "$gte": from }, "channel": { "$ne": "own-ai-app" } };
+    let sum = doc! { "_id": Bson::Null, "cost": { "$sum": "$cost" } };
+    let mut rows = db
+        .collection::<Document>(SPENT)
+        .aggregate([doc! { "$match": of }, doc! { "$group": sum }])
+        .await?;
+    let row = rows.try_next().await?.unwrap_or_default();
+    Ok((row.get_f64("cost").unwrap_or(0.0) * 1e6).round() / 1e6)
+}
+
 /// May this call run? None when it may.
 pub async fn check(db: &Database, call: &Call<'_>) -> Result<Option<Stopped>, String> {
     let now = DateTime::now().timestamp_millis();
@@ -512,6 +525,20 @@ async fn stops(
     let period = Period::of(&kind, &today);
     let from = day_number(&period.first).unwrap_or(0) * DAY_MS - shift;
     let from = DateTime::from_millis(from);
+
+    if let Some(limit) = settings.and_then(|s| num(s, "monthlyBudgetUsd")) {
+        let month = Period::of("month", &today);
+        let from = day_number(&month.first).unwrap_or(0) * DAY_MS - shift;
+        if spent_since(db, call.org, DateTime::from_millis(from)).await? >= limit {
+            return Ok(Some(Stopped {
+                by: "limit",
+                message: format!(
+                    "The AI budget of your organization for this month, ${limit:.2}, is used up. AI starts again on {}, or when an owner or admin raises the budget.",
+                    month.next
+                ),
+            }));
+        }
+    }
 
     let person = call.person.trim().to_lowercase();
     let channel = if person.is_empty() {

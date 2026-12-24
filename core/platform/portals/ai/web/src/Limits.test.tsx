@@ -3,15 +3,15 @@ import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it } from 'vitest';
 import type { LimitsOverview, MyLimit, PersonUsage } from './api.ts';
-import { allowance, API, call, callDetail, days, FAILED, group, member, show, totals } from './fixtures.ts';
+import { allowance, API, budget, call, callDetail, days, FAILED, group, member, show, totals } from './fixtures.ts';
 import { Limits } from './Limits.tsx';
 
 const mine = (over: Partial<MyLimit> = {}): MyLimit => ({
-  allowance: allowance(), usedText: '$4.20', limitText: '$5.00', period: '2026-12', resetsAt: '2026-12-31T18:30:00Z', enabled: true, requests: [], ...over,
+  allowance: allowance(), usedText: '$4.20', limitText: '$5.00', period: '2026-12', resetsAt: '2026-12-31T18:30:00Z', enabled: true, requests: [], budget: { state: 'ok', resetsAt: '2026-12-31T18:30:00Z' }, ...over,
 });
 const overview = (over: Partial<LimitsOverview> = {}): LimitsOverview => ({
   settings: { enabled: true, period: 'month', defaultPersonUsd: 5, defaultPersonTokens: null, defaultChannelUsd: 5, exemptFeatures: [], emailAdmins: true, emailPeople: true, alertEmails: [], utcOffsetMinutes: 330, keepCallsDays: 180, keepTexts: false },
-  period: '2026-12', periodStart: '2026-11-30T18:30:00Z', resetsAt: '2026-12-31T18:30:00Z',
+  budget: budget(), period: '2026-12', periodStart: '2026-11-30T18:30:00Z', resetsAt: '2026-12-31T18:30:00Z',
   channels: [allowance({ scope: 'channel', key: 'web', state: 'ok', percent: 10, usedUsd: 0.5 })],
   apps: [allowance({ scope: 'app', key: 'crm', limitUsd: null, state: 'blocked', percent: 0 })],
   people: [allowance(), allowance({ key: 'dev@acme.com', state: 'ok', percent: 1, usedUsd: 0.05 })],
@@ -38,6 +38,20 @@ describe('Usage and limits', () => {
     expect(screen.getByText('Nearly used')).toBeInTheDocument();
     expect(api.to(`GET ${API}/limits`)).toHaveLength(0);
     expect(screen.queryByRole('button', { name: 'Set a limit' })).not.toBeInTheDocument();
+  });
+
+  it('tells a member that the budget of the organization is used up', async () => {
+    mockApi({ [`GET ${API}/limits/me`]: mine({ budget: { state: 'reached', resetsAt: '2026-12-31T18:30:00Z' } }) });
+    show(<Limits title="Usage and limits" />, { session: member });
+    expect(await screen.findByText(/^The AI budget of your organization for this month is used up/)).toBeInTheDocument();
+  });
+
+  it('shows admins the budget and reads the page again when it changes', async () => {
+    const api = mockApi({ [`GET ${API}/limits/me`]: mine(), [`GET ${API}/limits`]: overview(), [`POST ${API}/limits/budget`]: budget({ limitUsd: 30 }) });
+    show(<Limits title="Usage and limits" />);
+    await userEvent.click(await screen.findByRole('button', { name: 'Change the budget' }));
+    await userEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(api.to(`GET ${API}/limits`)).toHaveLength(2));
   });
 
   it('checks a request for more and sends it', async () => {

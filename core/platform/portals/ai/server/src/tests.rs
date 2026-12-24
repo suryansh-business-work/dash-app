@@ -3,6 +3,7 @@
 //! service would report them, and flow test runs never send or call a model.
 
 mod assistant;
+mod budget;
 mod library;
 mod log;
 mod notetaker;

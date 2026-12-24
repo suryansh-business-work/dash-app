@@ -1,6 +1,7 @@
 //! Allowances at work: what everybody has and has used, the check a call goes through before it runs, changing a
 //! limit, asking for more and answering, and the emails about all of it. The rules themselves are in `limits`.
 
+use crate::budget::{self, Budget};
 use crate::calls::{CallInput, calls_in, find_feature, spent_in};
 use crate::desk::{Desk, bad_field, checked, clash, limit_settings, now_iso, obj, refuse};
 use crate::limits::{
@@ -28,6 +29,8 @@ pub struct Book {
     pub period: String,
     pub starts: i64,
     pub resets: i64,
+    /// The organization's budget this month.
+    pub budget: Budget,
     rules: HashMap<Target, (Rule, RecordView)>,
     used: HashMap<Target, Used>,
 }
@@ -48,7 +51,15 @@ pub async fn book(records: &Records, org: &str) -> ApiResult<Book> {
         }
     }
     let mut used: HashMap<Target, Used> = HashMap::new();
-    for s in spent_in(records, org, starts, resets).await? {
+    let spent = spent_in(records, org, starts, resets).await?;
+    let (month, from, until) = budget::month(now_ms(), settings.utc_offset_minutes);
+    let budget = if settings.monthly_budget_usd.is_none() || (from, until) == (starts, resets) {
+        Budget::of(&settings, &spent, &month, until)
+    } else {
+        let all = spent_in(records, org, from, until).await?;
+        Budget::of(&settings, &all, &month, until)
+    };
+    for s in spent {
         for t in targets_of(&s.person, &s.channel, &s.app) {
             let u = used.entry(t).or_default();
             if s.skipped {
@@ -66,6 +77,7 @@ pub async fn book(records: &Records, org: &str) -> ApiResult<Book> {
         period,
         starts,
         resets,
+        budget,
         rules,
         used,
     })
@@ -129,8 +141,11 @@ impl Book {
         keys
     }
 
-    /// The first allowance that stops a call, if one does.
+    /// The organization's budget or the first allowance that stops a call, if one does.
     fn stops(&self, person: &str, channel: &str, app: &str) -> Option<Refusal> {
+        if let Some(refused) = self.budget.refusal() {
+            return Some(refused);
+        }
         targets_of(person, channel, app).iter().find_map(|t| {
             let a = self.allowance(t);
             stop_reason(&a).map(|why| refusal(&a, why, self.settings.period, self.resets))
@@ -176,6 +191,9 @@ async fn tell_used_up(
     refused: &Refusal,
     actor: &str,
 ) -> ApiResult<()> {
+    if refused.scope == Scope::Organization {
+        return budget::tell(records, org, &b.settings, &b.budget, actor).await;
+    }
     for alert in limits::limit_alerts(&b.settings, refused) {
         let key = obj(json!({
             "recipient": alert.recipient, "scope": refused.scope.as_str(), "target": refused.key, "period": b.period,
@@ -201,11 +219,15 @@ async fn tell_used_up(
     Ok(())
 }
 
-/// After a call was written down: tells people when it used up an allowance.
+/// After a call was written down: tells people when it used up an allowance, and the admins when little or nothing
+/// is left of the budget.
 pub async fn warn_when_used_up(records: &Records, org: &str, call: &CallInput) -> ApiResult<()> {
     let b = book(records, org).await?;
     if !b.settings.enabled || call.channel == limits::OWN_AI_APP {
         return Ok(());
+    }
+    if b.budget.state == State::Near {
+        budget::tell(records, org, &b.settings, &b.budget, "ai@events").await?;
     }
     match b.stops(&call.person, &call.channel, &call.app) {
         Some(refused) => tell_used_up(records, org, &b, &refused, "ai@events").await,
@@ -213,7 +235,7 @@ pub async fn warn_when_used_up(records: &Records, org: &str, call: &CallInput) -
     }
 }
 
-/// Who hears about a new request: the addresses in the settings, else the owners and admins.
+/// Who hears about a new request or the budget: the addresses in the settings, else the owners and admins.
 pub async fn admins(records: &Records, org: &str, settings: &Settings) -> ApiResult<Vec<String>> {
     if !settings.email_admins {
         return Ok(Vec::new());
@@ -682,6 +704,7 @@ impl Desk {
         let rows = |of: &[Target]| of.iter().map(|t| b.row(t)).collect::<Vec<_>>();
         Ok(json!({
             "settings": b.settings,
+            "budget": b.budget,
             "period": b.period,
             "periodStart": iso(b.starts),
             "resetsAt": iso(b.resets),
@@ -720,6 +743,7 @@ impl Desk {
             "period": b.period,
             "resetsAt": iso(b.resets),
             "enabled": b.settings.enabled,
+            "budget": { "state": b.budget.state, "resetsAt": b.budget.resets_at },
             "requests": self.requests_of(&self.email).await?,
         }))
     }

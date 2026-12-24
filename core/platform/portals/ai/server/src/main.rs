@@ -7,6 +7,7 @@
 mod allowances;
 mod assistant;
 mod automation;
+mod budget;
 mod calls;
 mod desk;
 mod flows;

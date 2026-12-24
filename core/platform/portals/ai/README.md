@@ -32,6 +32,7 @@ Owners and admins only unless marked.
 - `POST calls` — record a call by hand; it is priced on the rate card (a model with no rate is marked unpriced).
 - `POST limits/check {person, channel, app, feature}` — may this call run? A switched-off feature or a used-up allowance refuses it and logs a skipped call, and so does the AI spending of the organization's DashApp plan, which nobody inside it can lift. Exempt features and a person's own AI apps are never stopped.
 - `GET limits`, `POST limits/set|extra|block|reset` — nobody changes their own allowance except a platform admin.
+- `POST limits/budget {limitUsd, warnPercent}` — the monthly budget of the whole organization; no `limitUsd` takes it away. See below.
 - `GET limits/me` (any member), `POST limit-requests {amountUsd, reason}` (any member, one waiting at a time), `POST limit-requests/{id}/decide {approve, amountUsd, mode, note}`.
 - `GET limits/person?email=&days=` — what one person used: allowance, spend, features, models, apps, requests and latest calls.
 - `GET limits/history?days=&person=&channel=&app=`, `GET limits/subscriptions?days=` (people's own AI apps and the tools they used), `GET models?days=`, `POST rates/{id}/provider` (a typed price follows the provider again).
@@ -49,6 +50,14 @@ prompt closes them.
 Allowances are counted per period (day, ISO week or month) in the organization's fixed UTC offset
 (`limit-settings.utcOffsetMinutes`, 330 by default). A call counts against its person, its channel and its app; the
 first one used up stops the next call.
+
+**One budget for the organization (`server/src/budget.rs`).** `limit-settings.monthlyBudgetUsd` is a cap for everything AI
+costs the organization in a calendar month, whatever period the allowances follow. It is looked at before any allowance.
+The alert addresses, or else the owners and admins, get an email at `budgetWarnPercent` (80 by default) and one when it is
+used up: once per month, and again for a raised budget. Then every call is refused until the month ends or the budget is
+raised. Exempt features go on, people's own AI apps are neither counted nor stopped, and with limits switched off nobody is
+stopped. The Integrations portal refuses the calls of the other portals by the same rule (`ai_limits.rs`). Members only see
+that it is used up, not the amounts.
 
 A refused call answers `422` with `limit`: whose limit it is (`scope`, `key`), why (`usd`, `tokens`, `blocked`), what is
 used of what, the period and when it starts again. The pages show it as a dialog where the person can ask for more.
@@ -171,7 +180,7 @@ On top of the record tools every module has. Writes need a reason; those marked 
 | About | Tools |
 | --- | --- |
 | Reports (admins) | `get_ai_overview`, `list_ai_features`, `switch_ai_feature`*, `list_ai_calls`, `get_ai_call`, `get_ai_spend`, `use_provider_model_price`, `get_own_ai_app_usage` |
-| Limits | `get_ai_limits`, `get_ai_person_usage`, `set_ai_limit`, `give_extra_ai_usage`, `block_ai_usage`*, `reset_ai_limit`*, `decide_ai_request`* (admins); `get_my_ai_usage`, `request_more_ai_usage` (any member) |
+| Limits | `get_ai_limits`, `get_ai_person_usage`, `set_ai_limit`, `set_ai_budget`*, `give_extra_ai_usage`, `block_ai_usage`*, `reset_ai_limit`*, `decide_ai_request`* (admins); `get_my_ai_usage`, `request_more_ai_usage` (any member) |
 | Prompts | `list_ai_prompts`, `get_ai_prompt`, `get_ai_prompt_versions`, `get_ai_prompt_analytics`, `preview_ai_prompt`, `review_ai_prompt`, `restore_ai_prompt`*, `archive_ai_prompt`* (any member, within their rights); `reset_ai_prompt`* (admins) |
 | Upload checks (admins) | `check_upload_again`, `settle_upload_check`* |
 | Flows (admins) | `list_ai_flow_options`, `check_ai_flow`, `set_ai_flow_status`*, `test_ai_flow`, `run_ai_flow`*, `cancel_ai_flow_run`* |

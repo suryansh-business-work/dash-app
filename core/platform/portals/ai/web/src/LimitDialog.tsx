@@ -22,6 +22,7 @@ const WHOSE: Record<Refusal['scope'], (key: string) => string> = {
   person: () => 'Your own allowance',
   channel: (key) => `All calls from: ${CHANNELS[key] ?? key}`,
   app: (key) => `The ${key} portal`,
+  organization: () => 'The budget of your organization',
 };
 const PERIOD = { day: 'day', week: 'week', month: 'month' } as const;
 
