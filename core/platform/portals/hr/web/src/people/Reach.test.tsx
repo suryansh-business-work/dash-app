@@ -133,7 +133,7 @@ describe('Papers to sign', () => {
   const paper = { id: 'p1', kind: 'contract', title: 'Employment contract' };
   const asked = { id: 's1', paper: 'p0', kind: 'policy', title: 'Travel policy', status: 'signed', ours: true, by: 'hr@acme.com', at: '2026-12-01T10:00:00Z', closedAt: '2026-12-02T10:00:00Z', reason: null };
   it('asks them to sign papers of Legal', async () => {
-    const papers: Papers = { papers: [paper], asked: [asked, { ...asked, id: 's2', title: 'Old deal', status: 'expired', closedAt: null, reason: 'Too late' }] };
+    const papers: Papers = { papers: [paper, { id: 'p2', kind: 'policy', title: 'Conduct' }], groups: [{ id: 'g1', name: 'Joining papers', papers: ['p1', 'p2'] }], asked: [asked, { ...asked, id: 's2', title: 'Old deal', status: 'expired', closedAt: null, reason: 'Too late' }] };
     const api = mockApi({ ...routes(), [`GET ${E1}/legal`]: papers, [`POST ${HR}/legal`]: { asked: 1, waiting: 0 } });
     open('papers');
     expect(await screen.findByText('Signed')).toBeInTheDocument();
@@ -152,11 +152,16 @@ describe('Papers to sign', () => {
       await closed();
     }
     expect(api.to(`POST ${HR}/legal`)[0]!.body).toEqual({ employees: ['e1'], papers: ['p1'], message: '' });
+    await press('Ask them to sign');
+    await pressIn('Joining papers');
+    await pressIn('Ask');
+    await closed();
+    expect(api.to(`POST ${HR}/legal`)[2]!.body).toEqual({ employees: ['e1'], papers: ['p1', 'p2'], message: '' });
   }, SLOW);
 
   it('takes back what is not answered, after asking', async () => {
     const asks = [{ ...asked, status: 'opened', closedAt: null }, { ...asked, id: 's2', title: 'Old deal' }, { ...asked, id: 's3', title: 'From Legal', status: 'sent', ours: false, by: 'Legal' }];
-    const api = mockApi({ ...routes(), [`GET ${E1}/legal`]: { papers: [paper], asked: asks } satisfies Papers, [`POST ${HR}/legal/s1/withdraw`]: { status: 409, body: { error: 'It is answered or closed already' } } });
+    const api = mockApi({ ...routes(), [`GET ${E1}/legal`]: { papers: [paper], groups: [], asked: asks } satisfies Papers, [`POST ${HR}/legal/s1/withdraw`]: { status: 409, body: { error: 'It is answered or closed already' } } });
     open('papers');
     const back = await screen.findByRole('button', { name: 'Take back' });
     await userEvent.click(back);
@@ -173,7 +178,7 @@ describe('Papers to sign', () => {
   }, SLOW);
 
   it('says when Legal has none', async () => {
-    mockApi({ ...routes(), [`GET ${E1}/legal`]: { papers: [], asked: [] } satisfies Papers });
+    mockApi({ ...routes(), [`GET ${E1}/legal`]: { papers: [], groups: [], asked: [] } satisfies Papers });
     open('papers');
     expect(await screen.findByText(/Legal has no contract/)).toBeInTheDocument();
     expect(screen.getByText('They were not asked to sign anything yet.')).toBeInTheDocument();

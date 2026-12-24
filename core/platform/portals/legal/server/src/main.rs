@@ -12,6 +12,7 @@ mod copies;
 mod from_employee;
 mod from_hr;
 mod from_support;
+mod groups;
 mod html;
 mod intake;
 mod mail;

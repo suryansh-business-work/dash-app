@@ -79,6 +79,7 @@ pub fn router(_ext: Arc<Legal>) -> Router<AppState> {
         .merge(copies::router())
         .merge(work::router())
         .merge(compliance::router())
+        .merge(crate::groups::router())
 }
 
 pub const MANAGERS_ONLY: &str = "Only owners and admins of the organization can do this";
@@ -131,6 +132,7 @@ fn name_of(module: &str) -> &'static str {
         "acceptances" => "Acceptance",
         "reports" => "Report",
         "templates" => "Template",
+        "paper-groups" => "Group",
         "signature-requests" => "Signature request",
         _ => "Request",
     }

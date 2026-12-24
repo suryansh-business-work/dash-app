@@ -522,6 +522,21 @@ async fn papers_of_legal_are_handed_out_and_followed() {
     }
     let one = json!([{ "id": "p1", "kind": "policy", "title": "Code of conduct" }]);
     assert_eq!(w.get("/legal").await["papers"], one);
+    // Groups of Legal come with the papers that are still in use.
+    for (id, name, papers) in [
+        ("g1", "Joining papers", json!(["c1", "p1"])),
+        ("g2", "Old papers", json!(["c1"])),
+        ("g3", "Gone", json!(["p1"])),
+    ] {
+        let data = json!({ "id": id, "title": name, "values": { "papers": papers } });
+        w.hear_in(ORG, "legal.paper-groups.created", data).await;
+    }
+    let gone = json!({ "id": "g3", "title": "Gone", "values": {} });
+    w.hear_in(ORG, "legal.paper-groups.deleted", gone).await;
+    assert_eq!(
+        w.get("/legal").await["groups"],
+        json!([{ "id": "g1", "name": "Joining papers", "papers": ["p1"] }])
+    );
 
     let cases = vec![
         (json!({ "papers": ["p1"] }), "employees"),

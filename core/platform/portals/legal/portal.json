@@ -423,6 +423,21 @@
       ]
     },
     {
+      "id": "paper-groups",
+      "name": "Groups of papers",
+      "singular": "Group of papers",
+      "description": "Papers that are handed to somebody together, such as the joining papers.",
+      "titleField": "name",
+      "writes": "extension",
+      "unique": [["name"]],
+      "defaultSort": { "field": "name", "dir": "asc" },
+      "fields": [
+        { "key": "name", "label": "Name", "type": "text", "required": true, "list": true, "search": true },
+        { "key": "description", "label": "What it is for", "type": "longtext", "search": true },
+        { "key": "papers", "label": "Papers", "type": "tags", "help": "The contracts, policies and documents of the group, by their record ids." }
+      ]
+    },
+    {
       "id": "signature-requests",
       "name": "Signature requests",
       "singular": "Signature request",
@@ -759,6 +774,7 @@
     { "id": "documents", "label": "Documents", "kind": "custom", "module": "documents", "group": "Documents" },
     { "id": "contracts", "label": "Contracts", "kind": "custom", "module": "contracts", "group": "Documents" },
     { "id": "templates", "label": "Templates", "kind": "custom", "module": "templates", "group": "Documents" },
+    { "id": "paper-groups", "label": "Groups of papers", "kind": "custom", "module": "paper-groups", "group": "Documents" },
     { "id": "signatures", "label": "Signature requests", "kind": "custom", "module": "signature-requests", "group": "Documents" },
     { "id": "document-history", "label": "Version history", "kind": "module", "module": "document-versions", "group": "Documents" },
     { "id": "types", "label": "By type", "kind": "custom", "module": "documents", "group": "Documents" },

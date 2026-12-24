@@ -854,6 +854,7 @@ And each portal hears these through the engine, but not those it sends itself:
 | `legal.contracts.*` | Legal | Contracts, … | own code |
 | `legal.policies.*` | Legal | Policies, … | own code |
 | `legal.signature-requests.*` | Legal | Signature requests, … | own code |
+| `legal.paper-groups.*` | Legal | Groups of papers, … | own code |
 | `employee.policy-acceptances.created` | Employee | Policy acceptances | own code |
 | `admin.member-profiles.*` | Admin | Member profiles | own code |
 | `employee.requests.*` | Employee | Requests | own code |
@@ -1014,6 +1015,7 @@ And each portal hears these through the engine, but not those it sends itself:
 | `legal.compliance.*` | Compliance |  |
 | `legal.obligations.*` | Obligations |  |
 | `legal.templates.*` | Templates |  |
+| `legal.paper-groups.*` | Groups of papers | HR |
 | `legal.signature-requests.*` | Signature requests | HR, Employee |
 | `legal.legal-requests.*` | Requests to legal |  |
 | `legal.legal-settings.*` | Legal settings |  |

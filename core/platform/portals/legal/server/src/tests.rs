@@ -7,6 +7,7 @@ mod content;
 mod flows;
 mod from_employee;
 mod from_hr;
+mod groups;
 mod policies;
 mod public;
 

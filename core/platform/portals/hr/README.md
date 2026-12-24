@@ -46,7 +46,7 @@ collections of its own:
 | `_email_checks` | Which address of a person is confirmed; a code only hashed |
 | `_access_asks`, `_past_accounts` | What HR asked Admin about an account, the answer and what became of it; and the people Admin blocked or removed, with what they could open |
 | `_staff_requests` | The state of the requests on the Employee portal, for the report |
-| `_legal_papers`, `_legal_asks` | The papers of Legal in use, and who was asked to sign which |
+| `_legal_papers`, `_legal_groups`, `_legal_asks` | The papers of Legal in use, its groups of papers, and who was asked to sign which |
 | `_letters` | The letter templates |
 
 Departments and locations that so far were only names in the settings or on an employee become entries the first time
@@ -76,7 +76,7 @@ pressed Release; a release or return by Finance is written in the run's history.
 
 `communications.messages.updated` says whether an email went out, `admin.approvals.updated` what Admin answered about an
 account and then what became of the change (`accessStatus`, `accessAnswer`), `admin.member-profiles.*` who is blocked or
-was removed, `employee.requests.*` what people ask for, `employee.policy-acceptances.created` that somebody accepted a policy there (a request to sign it is then signed), and `legal.documents`, `legal.contracts`, `legal.policies` and `legal.signature-requests` which papers there are to
+was removed, `employee.requests.*` what people ask for, `employee.policy-acceptances.created` that somebody accepted a policy there (a request to sign it is then signed), and `legal.documents`, `legal.contracts`, `legal.policies`, `legal.paper-groups` and `legal.signature-requests` which papers there are to
 sign and how far each one is.
 
 ## Events out
@@ -133,7 +133,7 @@ Hourly, on one replica at a time (`portal_engine::schedule`), in every organizat
 | Payslips by email | `GET` and `POST payroll/runs/{id}/payslips/email` (`lines`, `again`): how many are on their way, and who was left out and why; one that fails stops no other |
 | Emails | `GET` and `POST mails` (`employees`, `subject`, `message`, `personal`)<br>`POST employees/{id}/emails/{work, personal}/{code, verify}`: five codes an hour, each for fifteen minutes and five tries |
 | Accounts | `GET access?department`: portals, the usual ones of a department, and members without an employee record<br>`GET`, `POST` and `DELETE employees/{id}/access`: the account, and what Admin is asked; `DELETE` (`?request=` for one) also takes back what Admin approved for a later day<br>`POST employees/{id}/access/mail`: how to sign in and choose a new password; HR never sees or sets one |
-| Papers to sign | `GET` and `POST legal` (`employees`, `papers`, `message`), `GET employees/{id}/legal`<br>`POST legal/{id}/withdraw`: takes back one that HR asked and nobody answered |
+| Papers to sign | `GET` (also Legal's groups of papers) and `POST legal` (`employees`, `papers`, `message`), `GET employees/{id}/legal`<br>`POST legal/{id}/withdraw`: takes back one that HR asked and nobody answered |
 | Letters | `GET letters`; `POST letter-templates`, `PUT` and `DELETE letter-templates/{id}`<br>`POST letters/draft` (`employee`, `template`), `POST letters/preview` (PDF), `POST letters` (`share`, `email`): a PDF on the person's documents |
 | Reports | `GET reports`, `GET reports/{id}?from&to&department` (the first 50 rows; `format=csv` for all). Salaries are in none |
 | Payroll lines | `POST payroll/lines/{id}/units`: the time worked, instead of the attendance<br>`GET payroll/lines/{id}/payslip` (the payslip as a PDF, marked "Draft, not released" until it is; with the logo of the organization when it is a PNG or a JPEG, the settings `payslipAddress` and `payslipContact`, and the person's tax ID and social security number)<br>`POST payroll/lines/{id}/adjustments`<br>`DELETE payroll/lines/{id}/adjustments/{index}`<br>`POST payroll/lines/{id}/{hold, unhold}` |

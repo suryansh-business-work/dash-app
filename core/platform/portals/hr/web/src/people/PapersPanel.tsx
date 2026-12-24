@@ -13,7 +13,9 @@ import { label } from '../labels.ts';
 
 type Paper = { id: string; kind: string; title: string };
 type Asked = { id: string; paper: string; kind: string; title: string; status: string; /** HR asked, not Legal itself. */ ours: boolean; by: string; at: string; closedAt: string | null; reason: string | null };
-export type Papers = { papers: Paper[]; asked: Asked[] };
+/** Papers that Legal keeps together, such as the joining papers. */
+type Group = { id: string; name: string; papers: string[] };
+export type Papers = { papers: Paper[]; groups: Group[]; asked: Asked[] };
 
 const KIND: Record<string, string> = { document: 'Document', contract: 'Contract', policy: 'Policy' };
 const STATUS: Record<string, string> = {
@@ -24,9 +26,9 @@ const TONE: Record<string, Tone> = { asked: 'warn', sent: 'info', opened: 'info'
 
 export const papersSchema = y.object({ papers: y.array().of(y.string().required()).required().min(1, 'Choose at least one paper'), message: rules.text(1000) });
 
-function AskToSign({ org, employee, papers, onClose, onDone }: Readonly<{ org: string; employee: Rec; papers: Paper[]; onClose: () => void; onDone: () => void }>) {
+function AskToSign({ org, employee, papers, groups, onClose, onDone }: Readonly<{ org: string; employee: Rec; papers: Paper[]; groups: Group[]; onClose: () => void; onDone: () => void }>) {
   const form = useSchemaForm(papersSchema, {
-    defaultValues: { papers: [], message: '' },
+    defaultValues: { papers: [] as string[], message: '' },
     onSubmit: async (values) => {
       const { asked, waiting } = await hrPost<{ asked: number; waiting: number }>(org, 'legal', { employees: [employee.id], ...values });
       notifySuccess(asked ? `Asked for: ${asked}.` : `They were asked before and have not answered: ${waiting}.`);
@@ -35,6 +37,14 @@ function AskToSign({ org, employee, papers, onClose, onDone }: Readonly<{ org: s
   });
   return (
     <FormDialog title={`Ask ${text(employee, 'name')} to sign`} submitLabel="Ask" busyLabel="Asking…" form={form} onClose={onClose} description="Legal sends each paper to their work email with a private link. They read and sign it there.">
+      {groups.length > 0 && (
+        <Stack direction="row" sx={{ gap: 1, flexWrap: 'wrap', alignItems: 'center' }}>
+          <Typography variant="body2" color="text.secondary">Add a group:</Typography>
+          {groups.map((g) => (
+            <Button key={g.id} size="small" variant="outlined" color="inherit" onClick={() => form.setValue('papers', [...new Set([...form.getValues('papers'), ...g.papers])], { shouldDirty: true, shouldValidate: true })}>{g.name}</Button>
+          ))}
+        </Stack>
+      )}
       <FormAutocomplete name="papers" label="Papers" multiple required options={papers.map((p) => ({ value: p.id, label: `${p.title} (${label(KIND, p.kind)})` }))} />
       <FormText name="message" label="Message" hint="It stands in the email." multiline minRows={2} />
     </FormDialog>
@@ -58,7 +68,7 @@ export function PapersPanel({ org, employee }: Readonly<{ org: string; employee:
   };
   return (
     <Loaded state={state}>
-      {({ papers, asked }) => (
+      {({ papers, groups, asked }) => (
         <Card title="Papers to sign">
           <Stack spacing={1.5}>
             {papers.length === 0 ? <Typography variant="body2" color="text.secondary">Legal has no contract, policy or document in use. Add one there first.</Typography>
@@ -76,7 +86,7 @@ export function PapersPanel({ org, employee }: Readonly<{ org: string; employee:
               </Box>
             ))}
           </Stack>
-          {asking && <AskToSign org={org} employee={employee} papers={papers} onClose={() => setAsking(false)} onDone={() => { setAsking(false); state.reload(); }} />}
+          {asking && <AskToSign org={org} employee={employee} papers={papers} groups={groups} onClose={() => setAsking(false)} onDone={() => { setAsking(false); state.reload(); }} />}
         </Card>
       )}
     </Loaded>

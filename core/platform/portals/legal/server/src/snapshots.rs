@@ -41,7 +41,13 @@ pub async fn send(records: &Records, ev: &Envelope) -> ApiResult<()> {
 /// Tells the portal that started what it keeps of Legal.
 pub async fn retell(records: &Records, ev: &Envelope) -> ApiResult<()> {
     let modules: &[&str] = match ev.source.as_str() {
-        "hr" => &["documents", "contracts", "policies", REQUESTS],
+        "hr" => &[
+            "documents",
+            "contracts",
+            "policies",
+            "paper-groups",
+            REQUESTS,
+        ],
         "employee" => &["policies", REQUESTS, "acceptances"],
         // One of them can be what people agree to before their time is recorded.
         "tracker" => &["policies"],

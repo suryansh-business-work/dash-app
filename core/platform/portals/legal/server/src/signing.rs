@@ -140,7 +140,7 @@ pub struct AskInput {
 }
 
 /// The people asked, checked: a name and an address each, nobody twice.
-fn check_people(input: &AskInput, names_needed: bool) -> ApiResult<Vec<Person>> {
+pub fn check_people(input: &AskInput, names_needed: bool) -> ApiResult<Vec<Person>> {
     let mut out: Vec<Person> = Vec::new();
     for (i, p) in input.people.iter().enumerate() {
         let person = Person {

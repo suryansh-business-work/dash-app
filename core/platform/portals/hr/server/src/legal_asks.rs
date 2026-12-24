@@ -24,6 +24,9 @@ use serde_json::{Map, Value, json};
 
 const PAPERS: &str = "_legal_papers";
 const ASKS: &str = "_legal_asks";
+const GROUPS: &str = "_legal_groups";
+/// Papers that Legal hands out together.
+const GROUP_EVENTS: &str = "legal.paper-groups.";
 const SIGNING: &str = "legal.signature-requests.";
 /// Someone accepted a policy on the Employee portal.
 const ACCEPTED: &str = "employee.policy-acceptances.created";
@@ -40,13 +43,19 @@ const AT_ONCE: usize = 200;
 const LEGAL: &str = "Legal";
 
 pub fn bindings() -> Vec<String> {
-    let prefixes = SIGNED.iter().map(|(p, _)| *p).chain([SIGNING]);
+    let prefixes = SIGNED
+        .iter()
+        .map(|(p, _)| *p)
+        .chain([SIGNING, GROUP_EVENTS]);
     let legal = prefixes.map(|p| format!("{p}*"));
     legal.chain([ACCEPTED.to_owned()]).collect()
 }
 
 pub fn is_ours(kind: &str) -> bool {
-    kind == ACCEPTED || kind.starts_with(SIGNING) || SIGNED.iter().any(|(p, _)| kind.starts_with(p))
+    kind == ACCEPTED
+        || kind.starts_with(SIGNING)
+        || kind.starts_with(GROUP_EVENTS)
+        || SIGNED.iter().any(|(p, _)| kind.starts_with(p))
 }
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
@@ -62,6 +71,19 @@ struct Paper {
     title: String,
     /// It can be signed: not retired, ended or deleted.
     open: bool,
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[serde(default, rename_all = "camelCase")]
+struct Group {
+    /// `<org>.<record id>`
+    #[serde(rename = "_id")]
+    id: String,
+    org_id: String,
+    record: String,
+    name: String,
+    /// The papers, by their id in Legal.
+    papers: Vec<String>,
 }
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
@@ -86,13 +108,17 @@ struct Ask {
 fn papers(records: &Records) -> Collection<Paper> {
     records.db.collection(PAPERS)
 }
+fn groups(records: &Records) -> Collection<Group> {
+    records.db.collection(GROUPS)
+}
 fn asks(records: &Records) -> Collection<Ask> {
     records.db.collection(ASKS)
 }
 
 pub async fn ensure_indexes(records: &Records) -> Result<(), mongodb::error::Error> {
     let of_org = IndexModel::builder().keys(doc! { "orgId": 1 }).build();
-    papers(records).create_index(of_org).await?;
+    papers(records).create_index(of_org.clone()).await?;
+    groups(records).create_index(of_org).await?;
     let of_person = IndexModel::builder()
         .keys(doc! { "orgId": 1, "email": 1 })
         .build();
@@ -116,6 +142,9 @@ pub async fn on_event(records: &Records, ev: &Envelope) -> ApiResult<()> {
     if ev.kind.starts_with(SIGNING) {
         return signed(records, ev, id, title, &v).await;
     }
+    if ev.kind.starts_with(GROUP_EVENTS) {
+        return grouped(records, ev, id, title, &v).await;
+    }
     let Some((_, kind)) = SIGNED.iter().find(|(p, _)| ev.kind.starts_with(p)) else {
         return Ok(());
     };
@@ -132,6 +161,36 @@ pub async fn on_event(records: &Records, ev: &Envelope) -> ApiResult<()> {
     };
     papers(records)
         .replace_one(doc! { "_id": &paper.id }, &paper)
+        .upsert(true)
+        .await?;
+    Ok(())
+}
+
+/// A group of papers was saved or deleted in Legal.
+async fn grouped(
+    records: &Records,
+    ev: &Envelope,
+    id: &str,
+    name: &str,
+    v: &Map<String, Value>,
+) -> ApiResult<()> {
+    let key = format!("{}.{id}", ev.org_id);
+    let one = doc! { "_id": &key };
+    if ev.kind.ends_with(".deleted") {
+        groups(records).delete_one(one).await?;
+        return Ok(());
+    }
+    let all = v.get("papers").and_then(Value::as_array);
+    let each = all.into_iter().flatten().filter_map(Value::as_str);
+    let group = Group {
+        id: key,
+        org_id: ev.org_id.clone(),
+        record: id.to_owned(),
+        name: name.to_owned(),
+        papers: each.map(str::to_owned).collect(),
+    };
+    groups(records)
+        .replace_one(one, &group)
         .upsert(true)
         .await?;
     Ok(())
@@ -203,7 +262,23 @@ pub async fn read_all(records: &Records, org: &str, email: Option<&str>) -> ApiR
         .try_collect()
         .await?;
     let row = |p: &Paper| json!({ "id": p.record, "kind": p.kind, "title": p.title });
-    let mut out = json!({ "papers": all.iter().map(row).collect::<Vec<_>>() });
+    let kept: Vec<Group> = groups(records)
+        .find(doc! { "orgId": org })
+        .sort(doc! { "name": 1 })
+        .await?
+        .try_collect()
+        .await?;
+    // Only what can still be signed; a group without any is not offered.
+    let here = |g: &Group| -> Vec<String> {
+        let open = |id: &&String| all.iter().any(|p| p.record == **id);
+        g.papers.iter().filter(open).cloned().collect()
+    };
+    let offered: Vec<Value> = kept
+        .iter()
+        .filter(|g| !here(g).is_empty())
+        .map(|g| json!({ "id": g.record, "name": g.name, "papers": here(g) }))
+        .collect();
+    let mut out = json!({ "papers": all.iter().map(row).collect::<Vec<_>>(), "groups": offered });
     if let Some(email) = email {
         let asked: Vec<Ask> = asks(records)
             .find(doc! { "orgId": org, "email": email.to_lowercase() })

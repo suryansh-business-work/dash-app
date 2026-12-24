@@ -6,6 +6,7 @@ import { ContentChecks } from './ContentChecks.tsx';
 import { Documents } from './Documents.tsx';
 import { GrievanceOfficer } from './GrievanceOfficer.tsx';
 import { Grievances } from './Grievances.tsx';
+import { PaperGroups } from './PaperGroups.tsx';
 import { Consents, Policies } from './Policies.tsx';
 import { Reports } from './Reports.tsx';
 import { Requests } from './Requests.tsx';
@@ -20,6 +21,7 @@ export const custom: CustomSections = {
   documents: Documents,
   contracts: Contracts,
   templates: Templates,
+  'paper-groups': PaperGroups,
   signatures: SignatureRequests,
   requests: Requests,
   policies: Policies,

@@ -12,6 +12,7 @@ Where this page says owners and admins, a Legal manager counts too: a member wit
 | document-versions | Each earlier wording of a document, with who replaced it. At most 50 per document. |
 | contracts | Contracts: number (`CTR-000001`), counterparty, type, status, value, term, wording, signatures. Created as a draft when a CRM deal is won (reaction). |
 | templates | Wording with `{{variables}}` a document or contract starts from. `{{today}}` and `{{organization}}` fill themselves. |
+| paper-groups | Groups of papers handed out together, such as what everybody signs on joining: a unique name, a description and up to 30 documents, contracts and policies. |
 | signature-requests | One person asked to sign a document or contract, or to accept a policy: their own link, what they did, when, how, from which address and browser, and the fingerprint of the wording they were shown. |
 | legal-requests | What the business asks the legal team for (`REQ-000001`): kind, priority, who handles it, the answer, and the contract or document it became. |
 | legal-settings | One record: the ways people may sign, days to answer, reminders, alert addresses, receipts, and which public pages are open. |
@@ -59,6 +60,8 @@ Employee portal of a person who is asked to accept it. The Tracker offers no pol
 | `GET {…}/{id}/signing` | Who signs, every request with its evidence, and the ways allowed |
 | `POST {…}/{id}/signing/stop` | Owners and admins: end every open request and drop the signatures of an unfinished signing |
 | `POST {…}/{id}/share` | Email a link to the signed copy to up to 10 people; it works for a year |
+| `GET paper-groups`, `POST paper-groups`, `PUT`, `DELETE paper-groups/{id}` | Read the groups and the papers that can be in one; owners, admins and people with a Manage role make, change and delete them |
+| `POST paper-groups/{id}/hand` | The same people: ask one `person` (`name`, `email`, `designation`) for every paper of the group, with a `message`. Answers with the titles asked for and, for each one left out, why. |
 | `POST signature-requests/{id}/remind`, `…/cancel` | Remind one person, or take them off |
 | `POST templates`, `PUT templates/{id}` | Write or edit a template |
 | `POST templates/{id}/use` | Make a document or contract from it; every variable needs a value (`values.<name>`) |
@@ -153,7 +156,7 @@ Signed or declined, it is the same as by the link, with `Employee portal` as the
 
 ## Portals that start later
 
-A portal that starts (`platform.snapshot.requested`) hears again what it keeps of Legal (`server/src/snapshots.rs`): HR `legal.{documents,contracts,policies,signature-requests}.snapshot`, Employee `legal.{policies,signature-requests,acceptances,papers-to-sign}.snapshot` (the acceptances of members only), Tracker `legal.policies.snapshot`. The data is that of the `.updated` event. The id of the event names the record and its version, so what was heard before is skipped.
+A portal that starts (`platform.snapshot.requested`) hears again what it keeps of Legal (`server/src/snapshots.rs`): HR `legal.{documents,contracts,policies,signature-requests,paper-groups}.snapshot`, Employee `legal.{policies,signature-requests,acceptances,papers-to-sign}.snapshot` (the acceptances of members only), Tracker `legal.policies.snapshot`. The data is that of the `.updated` event. The id of the event names the record and its version, so what was heard before is skipped.
 
 When the Tech portal finishes deleting somebody's account (`tech.deletion-requests.updated`, status `completed`), their acceptances say since when the account is gone; they are kept as evidence.
 
