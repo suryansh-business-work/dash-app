@@ -3,6 +3,7 @@
 //! plain record save cannot: numbering, response times, status moves, threads, alerts and checks.
 
 use crate::Support;
+use crate::chat_clock;
 use crate::chat_desk;
 use crate::hours;
 use crate::mail_in::{InboundInput, receive_mail};
@@ -1419,8 +1420,12 @@ pub async fn chat_answer(records: &Records, org: &str, chat: RecordView) -> ApiR
     let chat = c.remove(0);
     let messages = messages_of(records, org, &chat.id).await?;
     let presence = crate::visitor_chat::presence(records, org, &chat.id).await?;
+    let closes = match presence {
+        Value::Null => None,
+        _ => chat_clock::closes_at(&chat, &settings(records, org).await?),
+    };
     Ok(
-        json!({ "chat": view(&chat), "messages": messages.iter().map(view).collect::<Vec<_>>(), "presence": presence }),
+        json!({ "closesAt": closes, "chat": view(&chat), "messages": messages.iter().map(view).collect::<Vec<_>>(), "presence": presence }),
     )
 }
 
@@ -1716,7 +1721,7 @@ pub async fn close_with(
         return Ok(chat);
     }
     post_message(records, org, id, "System", "system", line, &[], email).await?;
-    save(
+    let chat = save(
         records,
         org,
         "chats",
@@ -1724,7 +1729,9 @@ pub async fn close_with(
         obj(json!({ "status": "closed", "closedAt": iso(now_ms()), "unread": 0 })),
         email,
     )
-    .await
+    .await?;
+    chat_clock::send_transcript(records, org, &chat, email).await?;
+    Ok(chat)
 }
 
 async fn chat_close(

@@ -9,6 +9,7 @@
 //! the visitor asks for a person. Outside the opening hours it answers first in any case (`hours.rs`). Then, and only then, the team is alerted. A person who answers takes over for good.
 
 use crate::ask;
+use crate::chat_clock;
 use crate::chat_desk;
 use crate::help::{self, Form, VISITOR, thanks};
 use crate::hours;
@@ -163,7 +164,7 @@ async fn for_visitor(
         "chatNo": text(v, "chatNo"), "status": status, "agent": agent, "withAi": rules::flag(v, "withAi") == Some(true),
         "typing": within(row, "agentTypingAt", TYPING_MS), "readAt": text(v, "agentReadAt"), "rating": number(v, "rating"),
         "mayReply": status != "closed" || !rules::reopen_expired(closed, now_ms(), s.reopen_days, s.utc_offset_minutes),
-        "welcome": s.chat_welcome, "away": hours::away(records, s).await?, "messages": messages,
+        "welcome": s.chat_welcome, "away": hours::away(records, s).await?, "closesAt": chat_clock::closes_at(chat, s), "messages": messages,
     }))
 }
 
@@ -394,7 +395,8 @@ async fn hand_over(
         return Ok(chat.clone());
     }
     let away = hours::away(records, &routes::settings(records, org).await?).await?;
-    let set = obj(json!({ "withAi": false }));
+    // AI does not take the same chat twice (`chat_clock.rs`).
+    let set = obj(json!({ "withAi": false, "aiDone": true }));
     let saved = save(records, org, "chats", chat, set, by).await?;
     post_message(
         records,
@@ -464,13 +466,24 @@ async fn assistant(
     Ok(Json(for_visitor(records, &org, &chat, &row, &s).await?))
 }
 
+/// Whether the visitor wrote last; our own notices do not count as an answer.
+pub fn visitor_waits(messages: &[RecordView]) -> bool {
+    let role = |m: &RecordView| text(&m.values, "role").unwrap_or_default();
+    let said = messages.iter().rev().map(role).find(|r| r != "system");
+    said.as_deref() == Some("visitor")
+}
+
+/// Whether a visitor has the key of this chat; one an agent wrote down has none.
+pub async fn is_public(records: &Records, org: &str, chat: &str) -> ApiResult<bool> {
+    let mine = doc! { "_id": chat, "orgId": org };
+    Ok(visitors(records).find_one(mine).await?.is_some())
+}
+
 async fn answer(records: &Records, org: &str, chat: &RecordView) -> ApiResult<RecordView> {
     let by = writer(chat);
     let messages = messages_of(records, org, &chat.id).await?;
-    let waiting = messages
-        .last()
-        .is_some_and(|m| text(&m.values, "role").as_deref() == Some("visitor"));
-    if rules::flag(&chat.values, "withAi") != Some(true) || !waiting {
+    let closed = text(&chat.values, "status").as_deref() == Some("closed");
+    if rules::flag(&chat.values, "withAi") != Some(true) || closed || !visitor_waits(&messages) {
         return Ok(chat.clone());
     }
     let made = ask::answer_chat(records, org, &messages, &by).await;

@@ -200,6 +200,7 @@ export function ChatPane({ id, onChanged }: Readonly<{ id: string; onChanged: ()
             return <Message who={who} when={formatDateTime(m.createdAt)} body={str(m.values.body) || 'Attachment'} kind={kind} files={filesOf(m.values.attachments)} read={role === 'agent' && wasRead(m.createdAt, v.visitorReadAt)} />;
           }}</ByDay>}
         </Stack>
+        {data.closesAt && <Box sx={{ typography: 'caption', color: 'text.secondary' }}>Closes by itself on {formatDateTime(data.closesAt)} when nobody writes.</Box>}
         <Box role="status" sx={{ typography: 'caption', color: 'text.secondary' }}>{typing ? `${str(v.visitor)} is typing…` : ''}</Box>
         <Form form={form} spacing={1}>
           <FormText name="body" label="Message" size="small" multiline minRows={2} onChange={tellTyping} hint={str(v.agent) && status !== 'waiting' ? undefined : 'Answering picks the chat up for you.'} />

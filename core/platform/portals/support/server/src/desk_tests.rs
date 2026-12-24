@@ -3,7 +3,7 @@
 
 use crate::promises::dues;
 use crate::routes::settings;
-use crate::rules::now_ms;
+use crate::rules::{iso, now_ms};
 use crate::tests::{ORG, World, world_with};
 use axum::http::{Method, StatusCode};
 use mongodb::bson::{DateTime, Document, doc};
@@ -638,5 +638,99 @@ async fn a_new_chat_goes_to_the_freest_colleague() {
     assert_eq!(agent_of(&id).await, "");
     w.chat("person", json!({ "key": key })).await;
     assert_eq!(agent_of(&id).await, "agent@acme.com");
+    w.h.drop().await;
+}
+
+impl World {
+    /// Chat `id` as if nobody wrote for `minutes`, then a look of the chat clock.
+    async fn quiet(&self, id: &str, minutes: i64) -> Value {
+        let at = iso(now_ms() - minutes * 60_000);
+        let set = doc! { "$set": { "values.lastMessageAt": at } };
+        let chats = self.h.records.coll("chats");
+        chats.update_one(doc! { "_id": id }, set).await.unwrap();
+        crate::chat_clock::sweep(&self.h.records).await.unwrap();
+        self.get(&format!("/chats/{id}")).await.1
+    }
+}
+
+#[tokio::test]
+async fn ai_steps_in_for_a_visitor_who_waits_and_a_quiet_chat_closes() {
+    let w = world_with(true).await;
+    let bad = json!({ "chatAiAfter": 10, "chatIdleMinutes": 2000 });
+    let (s, v) = w.call(&w.owner, Method::PUT, "/settings", Some(bad)).await;
+    assert_eq!(s, WRONG);
+    assert!(v["fields"]["chatAiAfter"].is_string() && v["fields"]["chatIdleMinutes"].is_string());
+    w.settings(json!({ "publicHelp": true, "helpExtras": ["chat"] }))
+        .await;
+    let (id, key) = w.visitor("Where is my order?").await;
+    assert_eq!(w.quiet(&id, 90).await["chat"]["values"]["withAi"], false);
+
+    // AI steps in, answers although our own line came last, and does not come back after it gave the chat away.
+    w.settings(json!({ "chatAiAfter": 60, "chatIdleMinutes": 30, "chatTranscript": true }))
+        .await;
+    let ran = w.h.run_schedules().await;
+    assert!(ran.iter().any(|s| s == crate::chat_clock::SCHEDULE));
+    let (fresh, _) = w.visitor("Just now").await;
+    crate::chat_clock::sweep(&w.h.records).await.unwrap();
+    let (_, v) = w.get(&format!("/chats/{fresh}")).await;
+    assert_eq!(
+        (&v["chat"]["values"]["withAi"], &v["closesAt"]),
+        (&json!(false), &Value::Null)
+    );
+    let (_, v) = w.get(&format!("/chats/{id}")).await;
+    assert_eq!(v["chat"]["values"]["withAi"], true);
+    let last = v["messages"].as_array().unwrap().last().unwrap()["values"]["body"].clone();
+    assert!(
+        last.as_str()
+            .unwrap()
+            .contains("AI assistant helps you meanwhile")
+    );
+    let said = json!({ "reply": "A person will look.", "handoff": true }).to_string();
+    let ((s, v), _) = tokio::join!(
+        w.chat("assistant", json!({ "key": key })),
+        w.h.ai_reply(ORG, Ok(&said), 5)
+    );
+    assert_eq!(s, StatusCode::OK, "{v}");
+    assert_eq!(v["withAi"], false);
+    let again = json!({ "key": key, "message": "Hello?" });
+    w.chat("messages", again).await;
+    let v = w.quiet(&id, 90).await;
+    assert_eq!(
+        (
+            &v["chat"]["values"]["withAi"],
+            &v["chat"]["values"]["status"]
+        ),
+        (&json!(false), &json!("waiting"))
+    );
+
+    // Once answered, a quiet chat closes and goes to the visitor's address. One an agent wrote down stays.
+    let reply = json!({ "body": "It is on its way." });
+    w.done(
+        Method::POST,
+        &format!("/chats/{id}/messages"),
+        reply.clone(),
+    )
+    .await;
+    let (_, v) = w.chat("look", json!({ "key": key })).await;
+    assert!(v["closesAt"].is_string());
+    let who = json!({ "visitor": "Asha", "email": "asha@example.com" });
+    w.done(Method::PUT, &format!("/chats/{id}/visitor"), who)
+        .await;
+    assert_eq!(w.quiet(&id, 29).await["chat"]["values"]["status"], "active");
+    assert_eq!(w.quiet(&id, 31).await["chat"]["values"]["status"], "closed");
+    let sent = w.sent("transcript").await;
+    assert_eq!(
+        (sent.len(), &sent[0]["to"]),
+        (1, &json!("asha@example.com"))
+    );
+    let own = json!({ "visitor": "Walk-in", "message": "Hi" });
+    let own = w.done(Method::POST, "/chats", own).await;
+    let own = own["chat"]["id"].as_str().unwrap().to_owned();
+    w.done(Method::POST, &format!("/chats/{own}/messages"), reply)
+        .await;
+    assert_eq!(
+        w.quiet(&own, 90).await["chat"]["values"]["status"],
+        "active"
+    );
     w.h.drop().await;
 }

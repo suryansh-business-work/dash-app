@@ -61,6 +61,10 @@ export type SupportSettings = {
   chatWelcome: string;
   /** Emails of the colleagues new chats go to; with none, a chat waits for anyone. */
   chatAgents: string[];
+  /** Seconds before AI steps in, minutes before a quiet chat closes; 0 is never. */
+  chatAiAfter: number;
+  chatIdleMinutes: number;
+  chatTranscript: boolean;
   /** When people answer live chat, Monday first. */
   chatHours: { on: boolean; zone: string; days: ChatDay[]; offline: string };
   problem: { categories: Category[]; question: string; hint: string; minLength: number; screenshots: boolean; maxScreenshots: number };
@@ -185,7 +189,7 @@ export const checkReason = (org: string, reason: string) =>
 
 /** `presence`: whether the visitor is there and typing; null for a chat an agent logged. */
 export type Presence = { online: boolean; typing: boolean };
-export type ChatDetail = { chat: PortalRecord; messages: PortalRecord[]; ticket?: PortalRecord; presence?: Presence | null };
+export type ChatDetail = { chat: PortalRecord; messages: PortalRecord[]; ticket?: PortalRecord; presence?: Presence | null; closesAt?: string | null };
 export const chatPath = (org: string, chat: string) => `${supportApi(org)}/chats/${id(chat)}`;
 export const sendChatMessage = (org: string, chat: string, body: string, attachments: FileValue[]) =>
   request<ChatDetail>(`${chatPath(org, chat)}/messages`, { method: 'POST', body: { body, role: 'agent', attachments } });

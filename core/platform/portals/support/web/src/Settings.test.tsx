@@ -61,6 +61,21 @@ describe('Support settings', () => {
     expect(api.to(`PUT ${API}/settings`)[0]?.body).toMatchObject({ resolveUrgentHours: 8, resolveHighHours: 12, slaOff: ['low'], slaWarnings: false, slaEscalate: false });
   });
 
+  it('keeps when AI steps in and when a quiet chat closes', async () => {
+    const chat = { ...settings, canEdit: true, publicHelp: true, helpExtras: ['chat'] };
+    const api = mockApi({ [`GET ${API}/settings`]: chat, [`PUT ${API}/settings`]: chat });
+    renderPage(<Settings title="Settings" />, { session: owner });
+    const after = await screen.findByLabelText('AI answers when nobody does (seconds)');
+    fireEvent.change(after, { target: { value: '10' } });
+    await userEvent.click(screen.getByRole('button', { name: 'Save settings' }));
+    expect(await screen.findByText('Use 0 for never, or a whole number from 30 to 3600')).toBeInTheDocument();
+    fireEvent.change(after, { target: { value: '60' } });
+    await userEvent.click(screen.getByLabelText('Email a closed chat to its visitor'));
+    await userEvent.click(screen.getByRole('button', { name: 'Save settings' }));
+    expect(await screen.findByText('Settings saved.')).toBeInTheDocument();
+    expect(api.to(`PUT ${API}/settings`)[0]?.body).toMatchObject({ chatAiAfter: 60, chatIdleMinutes: 0, chatTranscript: true });
+  });
+
   it('keeps who takes chats', async () => {
     const chat = { ...settings, canEdit: true, publicHelp: true, helpExtras: ['chat'], chatAgents: ['kim@acme.com'] };
     const staff = [{ email: 'sam@acme.com', name: 'Sam Rao', role: 'member' }, { email: 'kim@acme.com', name: 'Kim', role: 'member' }];

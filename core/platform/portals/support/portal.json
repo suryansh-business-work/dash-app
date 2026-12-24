@@ -454,6 +454,7 @@
         { "key": "pageUrl", "label": "Started on", "type": "url" },
         { "key": "ticket", "label": "Ticket", "type": "ref", "module": "tickets", "filter": true },
         { "key": "withAi", "label": "AI is answering", "type": "boolean", "filter": true },
+        { "key": "aiDone", "label": "AI gave it to the team", "type": "boolean" },
         { "key": "visitorReadAt", "label": "Visitor read it", "type": "datetime" },
         { "key": "agentReadAt", "label": "Agent read it", "type": "datetime" },
         { "key": "customerAt", "label": "Sent to CRM as a customer", "type": "datetime" }
@@ -526,6 +527,9 @@
         { "key": "chatAi", "label": "AI answers chats first", "type": "boolean", "defaultValue": false },
         { "key": "chatWelcome", "label": "Chat welcome", "type": "text", "defaultValue": "Hi! How can we help?" },
         { "key": "chatAgents", "label": "Who takes chats", "type": "tags", "help": "Kept by the Settings page." },
+        { "key": "chatAiAfter", "label": "AI answers when nobody does (seconds)", "type": "number", "defaultValue": 0 },
+        { "key": "chatIdleMinutes", "label": "A quiet chat closes (minutes)", "type": "number", "defaultValue": 0 },
+        { "key": "chatTranscript", "label": "Email a closed chat to its visitor", "type": "boolean", "defaultValue": false },
         { "key": "chatHours", "label": "Chat opening hours", "type": "longtext", "help": "Kept by the Settings page." },
         { "key": "problemCategories", "label": "Problem categories", "type": "longtext", "help": "Kept by the Settings page." },
         { "key": "problemQuestion", "label": "Problem question", "type": "text", "defaultValue": "What's going on?" },

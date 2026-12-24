@@ -12,6 +12,7 @@ mod approvals;
 mod ask;
 mod audience;
 mod canned;
+mod chat_clock;
 mod chat_desk;
 mod comments;
 mod customers;
@@ -359,6 +360,11 @@ impl Extension for Support {
                 overdue::SCHEDULE,
                 Duration::from_secs(3600),
                 |records| async move { overdue::sweep(&records).await },
+            ),
+            Schedule::every(
+                chat_clock::SCHEDULE,
+                Duration::from_secs(15),
+                |records| async move { chat_clock::sweep(&records).await },
             ),
         ]
     }

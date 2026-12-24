@@ -319,6 +319,12 @@ function slaHours(most = 720) {
 }
 const whole = (min: number, max: number) => rules.whole(min, max, `Use a whole number from ${min} to ${max}`);
 
+/** 0 for never, or a whole number from `min` to `max`. */
+const orNever = (min: number, max: number) => {
+  const wrong = `Use 0 for never, or a whole number from ${min} to ${max}`;
+  return rules.whole(0, max, wrong).test('never', wrong, (n) => !n || n >= min);
+};
+
 export const settingsSchema = y.object({
   slaUrgentHours: slaHours(),
   slaHighHours: slaHours(),
@@ -340,6 +346,9 @@ export const settingsSchema = y.object({
   chatWelcome: text(300),
   chatAi: flag,
   chatAgents: y.array(y.string().defined()).default([]),
+  chatAiAfter: orNever(30, 3600),
+  chatIdleMinutes: orNever(5, 1440),
+  chatTranscript: flag,
   chatHoursOn: flag,
   chatZone: text().required('Choose a time zone from the list'),
   chatDays: y.array(y.object({ open: flag, from: text(), to: text() }))

@@ -186,6 +186,11 @@ open first, then with the fewest open chats, then who was given one longest ago 
 `POST here`). They hear it on their open pages (`support.chat-assigned`) or, with none open, by email. The chat stays `waiting`: anyone may
 still pick it up, and the visitor reads a name only then. Nobody is given a chat outside the opening hours.
 
+`chat_clock.rs` looks at quiet chats every 15 seconds. When Settings has a time for it, AI steps in for a visitor nobody answered in
+time, with a line that says so; it does that once, and never after it gave the chat to the team. A chat in which nobody wrote for the set
+minutes is closed, unless the visitor waits for an answer; both sides read when (`closesAt`). Settings can also email every closed
+chat to its visitor. All three start off.
+
 Settings can give live chat opening hours: from when to when on each weekday, in a named time zone; an end before the start is on the
 next day. Outside them the help page and the chat show the offline message (`chatAway`, `away`), and AI answers first even
 when it is off otherwise. A visitor who asks for a person then, or whom AI cannot help, reads that the team answers when it is back.

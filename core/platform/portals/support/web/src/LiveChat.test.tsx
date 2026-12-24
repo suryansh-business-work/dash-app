@@ -64,6 +64,12 @@ describe('Live chat', () => {
     expect(screen.getByText('Answering picks the chat up for you.')).toBeInTheDocument();
   });
 
+  it('says when a quiet chat closes by itself', async () => {
+    mockApi({ [`GET ${M('chats')}`]: page([]), [`GET ${API}/chats/h1`]: answer({ unread: 0 }, { closesAt: '2026-12-10T11:00:00Z' }) });
+    inbox('/o/acme?chat=h1');
+    expect(await screen.findByText(/^Closes by itself on .* when nobody writes\.$/)).toBeInTheDocument();
+  });
+
   it('picks up, turns into a ticket and offers the transcript', async () => {
     const api = mockApi({
       [`GET ${M('chats')}`]: page([]),

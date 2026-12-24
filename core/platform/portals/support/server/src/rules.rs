@@ -3,6 +3,7 @@
 //! reply template, the Report a Problem form, learnings and their insights, and the settings. Messages are the ones
 //! the pages show.
 
+use crate::chat_clock::or_never;
 use crate::hours::{self, Hours, HoursInput};
 use crate::promises::{self, Promises, PromisesInput};
 use mongodb::bson::DateTime;
@@ -190,6 +191,11 @@ pub struct Settings {
     pub chat_hours: Hours,
     /// Emails of the colleagues new chats go to (`chat_desk.rs`); with none, a chat waits for anyone.
     pub chat_agents: Vec<String>,
+    /// Seconds a visitor waits for a person before AI answers, minutes without a message before a chat closes; 0 is never.
+    pub chat_ai_after: i64,
+    pub chat_idle: i64,
+    /// A closed chat is emailed to its visitor.
+    pub chat_transcript: bool,
     pub problem: ProblemForm,
     pub learning: LearningRules,
 }
@@ -251,6 +257,9 @@ impl Settings {
             chat_welcome: text(v, "chatWelcome").unwrap_or_else(|| WELCOME.into()),
             chat_hours: Hours::read(text(v, "chatHours").as_deref()),
             chat_agents: words(v, "chatAgents"),
+            chat_ai_after: int("chatAiAfter", 0),
+            chat_idle: int("chatIdleMinutes", 0),
+            chat_transcript: yes("chatTranscript", false),
             problem: ProblemForm {
                 categories,
                 question: text(v, "problemQuestion").unwrap_or_else(|| "What's going on?".into()),
@@ -295,6 +304,7 @@ impl Settings {
             "chatWelcome": self.chat_welcome,
             "chatHours": self.chat_hours,
             "chatAgents": self.chat_agents,
+            "chatAiAfter": self.chat_ai_after, "chatIdleMinutes": self.chat_idle, "chatTranscript": self.chat_transcript,
             "problem": {
                 "categories": p.categories, "question": p.question, "hint": p.hint, "minLength": p.min_length,
                 "screenshots": p.screenshots, "maxScreenshots": p.max_screenshots,
@@ -321,6 +331,7 @@ impl Settings {
             "publicHelp": self.public_help, "helpExtras": self.help_extras,
             "chatAi": self.chat_ai, "chatWelcome": self.chat_welcome,
             "chatAgents": self.chat_agents,
+            "chatAiAfter": self.chat_ai_after, "chatIdleMinutes": self.chat_idle, "chatTranscript": self.chat_transcript,
             "chatHours": serde_json::to_string(&self.chat_hours).unwrap_or_default(),
             "problemCategories": serde_json::to_string(&p.categories).unwrap_or_default(),
             "problemQuestion": p.question, "problemHint": p.hint, "problemMinLength": p.min_length,
@@ -405,6 +416,9 @@ pub struct SettingsInput {
     #[serde(flatten)]
     pub chat_hours: HoursInput,
     pub chat_agents: Option<Vec<String>>,
+    pub chat_ai_after: Option<f64>,
+    pub chat_idle_minutes: Option<f64>,
+    pub chat_transcript: Option<bool>,
     pub problem_categories: Option<Vec<CategoryInput>>,
     pub problem_question: Option<String>,
     pub problem_hint: Option<String>,
@@ -483,6 +497,7 @@ pub fn apply_settings(current: &Settings, input: &SettingsInput) -> Result<Setti
         (input.callback_ai_check, &mut s.callback_ai_check),
         (input.public_help, &mut s.public_help),
         (input.chat_ai, &mut s.chat_ai),
+        (input.chat_transcript, &mut s.chat_transcript),
     ] {
         if let Some(b) = raw {
             *slot = b;
@@ -502,6 +517,20 @@ pub fn apply_settings(current: &Settings, input: &SettingsInput) -> Result<Setti
             s.chat_welcome = if w.is_empty() { WELCOME } else { w }.to_owned();
         }
     }
+    s.chat_ai_after = or_never(
+        &mut e,
+        "chatAiAfter",
+        input.chat_ai_after,
+        (30, 3600),
+        s.chat_ai_after,
+    );
+    s.chat_idle = or_never(
+        &mut e,
+        "chatIdleMinutes",
+        input.chat_idle_minutes,
+        (5, 1440),
+        s.chat_idle,
+    );
     if let Some(emails) = &input.chat_agents {
         let mut seen = BTreeSet::new();
         s.chat_agents = emails

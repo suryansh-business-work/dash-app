@@ -73,6 +73,9 @@ export function valuesOf({ learning: l, problem: p, ...s }: SupportSettings) {
     chatWelcome: s.chatWelcome,
     chatAi: s.chatAi,
     chatAgents: s.chatAgents,
+    chatAiAfter: String(s.chatAiAfter),
+    chatIdleMinutes: String(s.chatIdleMinutes),
+    chatTranscript: s.chatTranscript,
     chatHoursOn: s.chatHours.on,
     chatZone: s.chatHours.zone,
     chatDays: s.chatHours.days,
@@ -264,6 +267,11 @@ function SettingsForm({ title, settings }: Readonly<{ title: string; settings: S
               disabled={readOnly}
             />
             <ChatAgents disabled={readOnly} />
+            <Box sx={{ display: 'grid', gap: 1.5, gridTemplateColumns: { xs: '1fr', md: '1fr 1fr' } }}>
+              {num('chatAiAfter', 'AI answers when nobody does (seconds)', '0 for never. It answers once, until a person is needed.')}
+              {num('chatIdleMinutes', 'Close a quiet chat (minutes)', '0 for never. A visitor who waits for an answer is not closed.')}
+            </Box>
+            <FormSwitch name="chatTranscript" label="Email a closed chat to its visitor" hint="When they gave an email address." disabled={readOnly} />
             <FormSwitch name="chatHoursOn" label="Opening hours" hint="Outside them visitors read the offline message, and AI answers instead of people." disabled={readOnly} />
             {hoursOn && (
               <>

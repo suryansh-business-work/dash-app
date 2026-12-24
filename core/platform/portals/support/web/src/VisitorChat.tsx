@@ -7,7 +7,7 @@
  *
  * A live stream says when the chat changed, and the page looks at once. Without the stream it looks every few seconds.
  */
-import { ApiError, errorMessage, Form, FormScope, FormSubmit, FormText, Loading, request, usePolling, useSchemaForm } from '@dashapp/platform-ui';
+import { ApiError, errorMessage, Form, FormScope, FormSubmit, FormText, formatDateTime, Loading, request, usePolling, useSchemaForm } from '@dashapp/platform-ui';
 import Alert from '@mui/material/Alert';
 import Box from '@mui/material/Box';
 import Button from '@mui/material/Button';
@@ -31,6 +31,8 @@ type VisitorView = {
   welcome: string;
   /** What to read outside the opening hours; nothing while people are there. */
   away?: string | null;
+  /** When the chat closes by itself, if nobody writes. */
+  closesAt?: string | null;
   messages: Said[];
 };
 
@@ -128,7 +130,7 @@ function Conversation({ base, chatKey, maxMb, onGone }: Readonly<{ base: string;
 
   /** The assistant's turn, while AI has the chat and the visitor wrote last. */
   const turn = async (now: VisitorView) => {
-    if (asking.current || !now.withAi || now.messages.at(-1)?.who !== 'you') return;
+    if (asking.current || !now.withAi || now.status === 'closed' || now.messages.findLast((m) => m.who !== 'notice')?.who !== 'you') return;
     asking.current = true;
     setThinking(true);
     try {
@@ -208,6 +210,7 @@ function Conversation({ base, chatKey, maxMb, onGone }: Readonly<{ base: string;
         {thinking && <Typography variant="caption" color="text.secondary">The assistant is writing…</Typography>}
         <Box ref={end} />
       </Stack>
+      {view.closesAt && <Typography variant="caption" color="text.secondary">This chat closes by itself on {formatDateTime(view.closesAt)} when nobody writes.</Typography>}
       {(problem ?? lost) && <Alert severity="error">{problem ?? lost}</Alert>}
       {closed && (view.rating !== null
         ? <Alert severity="success">You gave us {view.rating} of 5. Thank you!</Alert>
