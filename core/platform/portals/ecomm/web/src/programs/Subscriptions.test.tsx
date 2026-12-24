@@ -68,13 +68,13 @@ test('one is skipped, paused, let go on, changed and cancelled', async () => {
   expect(screen.getByText('Every 8 weeks')).toBeInTheDocument();
 
   const before = api.to(`POST ${ONE}`).length;
-  click('Cancel');
+  fireEvent.click(await screen.findByRole('button', { name: 'Cancel' }));
   box = await dialog();
   click('Cancel', box);
   await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
   expect(api.to(`POST ${ONE}`)).toHaveLength(before);
   api.set(`POST ${ONE}`, one({ status: 'cancelled', nextAt: null }));
-  click('Cancel');
+  fireEvent.click(await screen.findByRole('button', { name: 'Cancel' }));
   click('Cancel the subscription', await dialog());
   expect(await screen.findByText('Cancelled')).toBeInTheDocument();
   expect(sent()).toEqual({ what: 'cancel' });

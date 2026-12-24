@@ -120,7 +120,7 @@ async fn visits(
 
 #[allow(clippy::cast_precision_loss)]
 fn rate(part: usize, of: usize) -> Option<f64> {
-    (of > 0).then(|| part as f64 / of as f64)
+    (of > 0).then_some(part as f64 / of as f64)
 }
 
 #[allow(clippy::cast_precision_loss)]

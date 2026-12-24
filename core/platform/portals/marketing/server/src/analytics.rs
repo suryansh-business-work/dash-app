@@ -173,7 +173,7 @@ pub fn week_on_week(daily: &[f64]) -> Option<f64> {
     let n = whole.len();
     let before: f64 = whole[n - 14..n - 7].iter().sum();
     let after: f64 = whole[n - 7..].iter().sum();
-    (before > 0.0).then(|| (after - before) / before * 100.0)
+    (before > 0.0).then_some((after - before) / before * 100.0)
 }
 
 /// Completed out of the runs that finished (running and cancelled ones are left out).

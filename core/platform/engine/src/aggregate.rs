@@ -159,7 +159,7 @@ pub async fn kpi(
             let whole = coll
                 .count_documents(matcher(org, module, viewer, &k.of, today)?)
                 .await?;
-            (whole > 0).then(|| part as f64 / whole as f64)
+            (whole > 0).then_some(part as f64 / whole as f64)
         }
         KpiKind::Sum => {
             let field = k.field.as_deref().unwrap_or_default();

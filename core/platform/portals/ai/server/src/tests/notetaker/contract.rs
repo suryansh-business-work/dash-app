@@ -308,7 +308,8 @@ async fn tells_the_asking_portal_how_its_meeting_goes() {
 #[tokio::test]
 async fn tells_the_reviewed_notes_with_everything_the_other_portal_needs() {
     let w = world_with_events().await;
-    let when = iso(now_ms() - HOUR);
+    // An odd millisecond: a time that ends in a zero is told back without it.
+    let when = iso((now_ms() - HOUR) | 1);
     let (s, m) = tokio::join!(
         w.book(&w.asha, json!({ "title": "Call with Ravi", "use": "sales", "scheduledAt": when, "transcript": { "text": "Asha: We ship on Friday." }, "linked": link("crm") })),
         w.h.ai_reply(ORG, Ok(NOTES), 300)

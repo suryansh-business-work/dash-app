@@ -149,7 +149,7 @@ export const answer = async (name: Name) => fireEvent.click(within(await screen.
 export const refused = (error: string, status = 409) => ({ status, body: { error } });
 /** An answer that comes only when `come` is called. */
 export function late(body: unknown) {
-  let come = () => {};
-  const answered = new Promise((done) => { come = () => done(body); });
-  return { route: () => answered, come: () => come() };
+  let come!: (body: unknown) => void;
+  const answered = new Promise((done) => { come = done; });
+  return { route: () => answered, come: () => come(body) };
 }

@@ -225,7 +225,7 @@ pub struct Monitoring {
 
 #[allow(clippy::cast_precision_loss)]
 fn ratio(part: u64, whole: u64) -> Option<f64> {
-    (whole > 0).then(|| part as f64 / whole as f64)
+    (whole > 0).then_some(part as f64 / whole as f64)
 }
 
 /// Counts by name, largest first (ties by name), at most `n`.
@@ -303,7 +303,7 @@ fn telemetry(logs: &[Log], from: &str, to: &str, days: i64) -> Telemetry {
         .sum();
     let current = by_level.get("error").copied().unwrap_or(0);
     #[allow(clippy::cast_precision_loss)]
-    let change = (previous > 0).then(|| (current as f64 - previous as f64) / previous as f64);
+    let change = (previous > 0).then_some((current as f64 - previous as f64) / previous as f64);
     Telemetry {
         total: inside.iter().map(|l| l.count).sum(),
         production_errors: inside

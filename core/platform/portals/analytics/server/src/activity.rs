@@ -317,7 +317,7 @@ pub async fn read(
         }
     }
     let figure = |(total, by): (f64, f64)| match counter.divided_by {
-        Some(_) => (by > 0.0).then(|| total / by),
+        Some(_) => (by > 0.0).then_some(total / by),
         None => Some(total),
     };
     let shown = Window {

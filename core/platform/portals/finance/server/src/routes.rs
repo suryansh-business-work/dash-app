@@ -413,43 +413,6 @@ async fn intake(
     Ok((StatusCode::CREATED, Json(view(&saved))))
 }
 
-#[cfg(test)]
-mod intake_tests {
-    use super::*;
-
-    #[test]
-    fn new_requests_start_undecided() {
-        let sent = obj(
-            json!({ "payee": "Asha", "amountRequested": 500, "status": "paid", "approvedAmount": 500,
-            "payoutReference": "UTR1", "accountVerified": true, "decidedBy": "me@x.co", "log": "[]" }),
-        );
-        let p = intake_values("payouts", sent.clone(), false).unwrap();
-        assert_eq!(p["status"], "pending");
-        assert!(p.get("approvedAmount").is_none() && p.get("payoutReference").is_none());
-        assert_eq!(p["payee"], "Asha");
-        let w = intake_values("withdrawals", sent.clone(), false).unwrap();
-        assert_eq!(
-            (w["status"].clone(), w["accountVerified"].clone()),
-            (json!("pending"), json!(false))
-        );
-        assert!(w.get("decidedBy").is_none() && w.get("log").is_none());
-        assert_eq!(
-            intake_values("withdrawals", sent.clone(), true).unwrap()["accountVerified"],
-            true
-        );
-        assert_eq!(
-            intake_values("failed-payments", sent.clone(), true).unwrap()["status"],
-            "open"
-        );
-        let r = intake_values("rentals", sent.clone(), true).unwrap();
-        assert_eq!(
-            (r["status"].clone(), r["refundStatus"].clone()),
-            (json!("booked"), json!("awaiting-return"))
-        );
-        assert!(intake_values("ledger", sent, true).is_none());
-    }
-}
-
 // ---- Settings ----
 
 async fn settings_record(records: &Records, org: &str) -> ApiResult<Option<RecordView>> {
@@ -1963,4 +1926,41 @@ pub(crate) async fn do_profit_save(
         }
     };
     Ok(json!({ "record": view(&saved), "results": results, "totals": totals }))
+}
+
+#[cfg(test)]
+mod intake_tests {
+    use super::*;
+
+    #[test]
+    fn new_requests_start_undecided() {
+        let sent = obj(
+            json!({ "payee": "Asha", "amountRequested": 500, "status": "paid", "approvedAmount": 500,
+            "payoutReference": "UTR1", "accountVerified": true, "decidedBy": "me@x.co", "log": "[]" }),
+        );
+        let p = intake_values("payouts", sent.clone(), false).unwrap();
+        assert_eq!(p["status"], "pending");
+        assert!(p.get("approvedAmount").is_none() && p.get("payoutReference").is_none());
+        assert_eq!(p["payee"], "Asha");
+        let w = intake_values("withdrawals", sent.clone(), false).unwrap();
+        assert_eq!(
+            (w["status"].clone(), w["accountVerified"].clone()),
+            (json!("pending"), json!(false))
+        );
+        assert!(w.get("decidedBy").is_none() && w.get("log").is_none());
+        assert_eq!(
+            intake_values("withdrawals", sent.clone(), true).unwrap()["accountVerified"],
+            true
+        );
+        assert_eq!(
+            intake_values("failed-payments", sent.clone(), true).unwrap()["status"],
+            "open"
+        );
+        let r = intake_values("rentals", sent.clone(), true).unwrap();
+        assert_eq!(
+            (r["status"].clone(), r["refundStatus"].clone()),
+            (json!("booked"), json!("awaiting-return"))
+        );
+        assert!(intake_values("ledger", sent, true).is_none());
+    }
 }

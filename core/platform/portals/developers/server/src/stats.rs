@@ -91,7 +91,7 @@ pub fn summarize(rows: &[Row], today: &str, days: i64) -> Stats {
     #[allow(clippy::cast_precision_loss)]
     let avg_ms = (!ms.is_empty()).then(|| round1(ms.iter().sum::<f64>() / ms.len() as f64));
     #[allow(clippy::cast_precision_loss)]
-    let error_rate = (total > 0).then(|| failed as f64 / total as f64);
+    let error_rate = (total > 0).then_some(failed as f64 / total as f64);
     let by_outcome = OUTCOMES
         .iter()
         .map(|o| Count {

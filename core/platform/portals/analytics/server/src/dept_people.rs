@@ -28,7 +28,7 @@ fn first_reply(f: &Fact) -> Option<f64> {
 
 fn days_to_solve(f: &Fact) -> Option<f64> {
     let took = f.instant("resolvedAt")? - f.created?;
-    (took >= 0).then(|| took as f64 / DAY_MS as f64)
+    (took >= 0).then_some(took as f64 / DAY_MS as f64)
 }
 
 /// Whether the first reply came in time; None while that is still open, or when no time was promised.

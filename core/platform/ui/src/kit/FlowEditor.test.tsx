@@ -7,6 +7,7 @@ import {
   addFlowNode, configureFlowNode, connectFlow, FlowEditor, moveFlowNode, removeFlowNode,
   type FlowExit, type FlowGraph, type FlowKind, type FlowNode,
 } from './FlowEditor.tsx';
+import { fitZoom } from './FlowView.tsx';
 
 const kinds: FlowKind[] = [
   { kind: 'start', label: 'Start', single: true },
@@ -144,6 +145,13 @@ describe('FlowEditor details', () => {
     fireEvent.pointerLeave(canvas);
     fireEvent.pointerMove(canvas, { clientX: 200, clientY: 300 });
     expect(onChange).toHaveBeenCalledTimes(1);
+  });
+
+  it('picks the zoom that shows the whole flow, never above full size', () => {
+    const box = { clientWidth: 600, clientHeight: 400 };
+    expect(fitZoom(box, 1000, 400)).toBe(0.6);
+    expect(fitZoom(box, 100, 100)).toBe(1);
+    expect(fitZoom(box, 6000, 400)).toBe(0.4);
   });
 
   it('zooms, drags by the zoom, fits the flow and goes full screen', async () => {
