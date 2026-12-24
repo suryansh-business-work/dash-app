@@ -1,0 +1,10 @@
+# Only the sources of the phone apps go into the image.
+*
+!app-builder/build.sh
+!sdui/kotlin
+!mobile
+!portals/client/app
+!portals/tracker/app
+**/build
+**/.gradle
+**/iosApp

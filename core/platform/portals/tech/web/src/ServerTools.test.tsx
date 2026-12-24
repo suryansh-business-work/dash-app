@@ -9,7 +9,7 @@ import { DataClone } from './DataClone.tsx';
 import { fill, gone, options, pick, press, TECH } from './fixtures.ts';
 import { ServerActivity } from './ServerActivity.tsx';
 import { ServerBackups } from './ServerBackups.tsx';
-import type { Backup, Container, Job, Ready } from './serverTools.ts';
+import type { AppVersion, Backup, Container, Installers, Job, KeptApp, Ready } from './serverTools.ts';
 
 const T = `${TECH}/server-tools`;
 const GB = 1024 ** 3;
@@ -19,7 +19,7 @@ const now: Ready = {
   store: { files: 2, bytes: 3 * GB, free: 40 * GB, total: 100 * GB },
   staging: { ready: true }, stagingName: 'staging/mongo', stagingPhrase: 'replace staging',
   schedule: { enabled: true, keepLast: 7, nextRunAt: '2026-12-25T03:00:00Z' }, installerRule: { auto: false, keep: 1 },
-  history: [{ id: 'h1', what: 'App builds: keep from 5 to 1', by: 'root@dashapp.cloud', at: '2026-12-20T03:00:00Z' }],
+  history: [{ id: 'h1', what: 'App downloads: keep from 5 to 1', by: 'root@dashapp.cloud', at: '2026-12-20T03:00:00Z' }],
 };
 const job: Job = {
   id: 'j1', kind: 'restore', what: 'portal_crm', status: 'running', stage: 'Putting the data back', by: 'root@dashapp.cloud', reason: 'a mistake',
@@ -262,16 +262,84 @@ describe('Data clone', () => {
   });
 });
 
-describe('App builds', () => {
-  it('removes old installers and saves how many stay', async () => {
-    const versions = [
-      { version: '1.3.0', files: 4, bytes: GB, at: DAY, removed: null }, { version: '1.2.0', files: 4, bytes: GB, at: DAY, removed: null },
-      { version: '1.1.0', files: 0, bytes: 0, at: 0, removed: { at: DAY, by: 'root@dashapp.cloud', files: 4, bytes: GB } }, { version: '1.0.0', files: 0, bytes: 0, at: 0, removed: null },
-    ];
-    const api = mockApi({ [`GET ${T}`]: now, [`GET ${T}/installers`]: { configured: true, stray: 1, versions }, [`POST ${T}/installers/tidy`]: {}, [`PUT ${TECH}/settings/installers`]: { settings: {} } });
-    renderPage(<AppBuilds title="App builds" />, options());
-    expect(await screen.findByText('2 GB')).toBeInTheDocument();
+describe('App downloads', () => {
+  const at = (version: string, files: string[], more: Partial<AppVersion> = {}): AppVersion => ({
+    version, files: files.map((name) => ({ name, bytes: GB })), bytes: files.length * GB, at: files.length ? DAY : 0, by: null, sha256: null, removed: null, ...more,
+  });
+  const food: KeptApp = {
+    id: 'food', name: 'DashApp Food', about: 'Guests of a restaurant', buildable: true,
+    versions: [
+      at('1.3.0', ['DashApp-Food-1.3.0.apk'], { by: 'root@dashapp.cloud', sha256: 'abc123' }), at('1.2.0', ['DashApp-Food-1.2.0.apk']),
+      at('1.1.0', [], { removed: { at: DAY, by: 'root@dashapp.cloud', files: 1, bytes: GB } }), at('1.0.0', []),
+    ],
+  };
+  const crm: KeptApp = { id: 'crm', name: 'DashApp CRM', about: 'The sales team', buildable: true, versions: [] };
+  const desk: KeptApp = {
+    id: 'tracker', name: 'Time Tracker for computers', about: 'Employees', buildable: false,
+    versions: [at('2.0.0', ['DashApp-Time-Tracker-2.0.0-mac-arm64.dmg', 'DashApp-Time-Tracker-2.0.0-win-x64.exe', 'latest.yml'])],
+  };
+  const all: Installers = { configured: true, builder: true, stray: 1, apps: [food, crm, desk], job: null, last: null };
+  const link = (name: string) => screen.getByRole('link', { name });
+  const building: Job = { ...job, id: 'j2', kind: 'app-build', what: 'DashApp CRM 1.0.0', stage: 'Building DashApp CRM 1.0.0 (1 of 1)', done: 0, total: 1, stopped: [] };
+
+  it('has a download for every app, and its older versions', async () => {
+    mockApi({ [`GET ${T}`]: now, [`GET ${T}/installers`]: { ...all, apps: [...all.apps, { ...desk, id: 'x', name: 'Other', versions: [] }] } });
+    renderPage(<AppBuilds title="App downloads" />, options());
+    await screen.findByText('DashApp Food');
+    expect(link('Download DashApp Food 1.3.0, Android')).toHaveAttribute('href', `${T}-app/food/1.3.0/DashApp-Food-1.3.0.apk`);
+    expect(link('Download Time Tracker for computers 2.0.0, Mac arm64 (dmg)')).toHaveTextContent('Mac arm64 (dmg)');
+    expect(link('Download Time Tracker for computers 2.0.0, Windows x64 (exe)')).toBeInTheDocument();
+    expect(link('Download Time Tracker for computers 2.0.0, latest.yml')).toBeInTheDocument();
+    expect(within(row(/DashApp CRM/)).getByText('Build it first')).toBeInTheDocument();
+    expect(screen.getByText('Its own workflow sends the files here')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Build Time Tracker for computers' })).not.toBeInTheDocument();
+    expect(screen.getByText('5 GB')).toBeInTheDocument();
+
+    await press(document.body, 'All versions of DashApp Food');
+    expect(link('Download DashApp Food 1.2.0, Android')).toBeInTheDocument();
+    expect(screen.getByText('SHA-256 abc123')).toBeInTheDocument();
     expect(screen.getByText(/^Removed .* by root@dashapp.cloud$/)).toBeInTheDocument();
+    await press(document.body, 'Close');
+    expect(screen.queryByText('SHA-256 abc123')).not.toBeInTheDocument();
+  });
+
+  it('builds one app or all of them, shows how it goes, and stops it', async () => {
+    const api = mockApi({ [`GET ${T}`]: now, [`GET ${T}/installers`]: all, [`POST ${T}/installers/build`]: { job: 'j2' }, [`POST ${T}/installers/stop`]: { stopped: true } });
+    renderPage(<AppBuilds title="App downloads" />, options());
+    await screen.findByText('DashApp Food');
+    await press(document.body, 'Build all Android apps');
+    fill(await dialog(), 'Version', '2');
+    fill(await dialog(), 'Why', 'a new release');
+    await press(await dialog(), 'Build');
+    expect(await screen.findByText('Use a version such as 1.2.0.')).toBeInTheDocument();
+    fill(await dialog(), 'Version', '2.0.0');
+    await press(await dialog(), 'Build');
+    await gone();
+    await press(document.body, 'Build DashApp CRM');
+    expect(within(await dialog()).getByText('Build DashApp CRM')).toBeInTheDocument();
+    fill(await dialog(), 'Why', 'to try it');
+    api.set(`GET ${T}/installers`, { ...all, job: building });
+    await press(await dialog(), 'Build');
+    await gone();
+    expect(api.to(`POST ${T}/installers/build`).map((c) => c.body)).toEqual([
+      { apps: [], version: '2.0.0', reason: 'a new release' }, { apps: ['crm'], version: '', reason: 'to try it' },
+    ]);
+
+    expect(await screen.findByText('Building DashApp CRM 1.0.0 (1 of 1)')).toBeInTheDocument();
+    expect(screen.getByText('Apps done')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Build all Android apps' })).toBeDisabled();
+    await press(document.body, 'Stop');
+    fill(await dialog(), 'Why', 'wrong version');
+    api.set(`GET ${T}/installers`, { ...all, last: { ...building, status: 'failed', error: 'Stopped by root@dashapp.cloud.' } });
+    await press(await dialog(), 'Stop');
+    expect(await screen.findByText(/^The last build, .*: Stopped by root@dashapp.cloud\.$/)).toBeInTheDocument();
+    expect(api.to(`POST ${T}/installers/stop`)[0]?.body).toEqual({ reason: 'wrong version' });
+  });
+
+  it('removes old installers and saves how many stay', async () => {
+    const api = mockApi({ [`GET ${T}`]: now, [`GET ${T}/installers`]: all, [`POST ${T}/installers/tidy`]: {}, [`PUT ${TECH}/settings/installers`]: { settings: {} } });
+    renderPage(<AppBuilds title="App downloads" />, options());
+    await screen.findByText('DashApp Food');
     await press(document.body, 'Remove old ones now');
     fill(await dialog(), 'Why', 'room for backups');
     await press(await dialog(), 'Remove');
@@ -293,23 +361,23 @@ describe('App builds', () => {
   });
 
   it('has nothing to remove while no more than the kept versions have files', async () => {
-    const one = { version: '1.3.0', files: 4, bytes: GB, at: DAY, removed: null };
-    const api = mockApi({ [`GET ${T}`]: now, [`GET ${T}/installers`]: { configured: true, stray: 0, versions: [one] } });
-    const { unmount } = renderPage(<AppBuilds title="App builds" />, options());
+    mockApi({ [`GET ${T}`]: now, [`GET ${T}/installers`]: { ...all, builder: false, stray: 0, apps: [desk] } });
+    renderPage(<AppBuilds title="App downloads" />, options());
     expect(await screen.findByRole('button', { name: 'Remove old ones now' })).toBeDisabled();
-    unmount();
-    api.set(`GET ${T}/installers`, { configured: true, stray: 2, versions: [one] });
-    renderPage(<AppBuilds title="App builds" />, options());
-    expect(await screen.findByRole('button', { name: 'Remove old ones now' })).toBeEnabled();
+    expect(screen.getByText(/^Building apps is not set up on this server/)).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Build all Android apps' })).toBeDisabled();
   });
 
   it('says when no folder is set up, and tries again when the tools are silent', async () => {
-    const api = mockApi({ [`GET ${T}`]: { configured: true, reachable: false, why: 'The server tools do not answer.', locked: false }, [`GET ${T}/installers`]: { configured: false, stray: 0, versions: [] } });
-    renderPage(<AppBuilds title="App builds" />, options());
+    const api = mockApi({ [`GET ${T}`]: { configured: true, reachable: false, why: 'The server tools do not answer.', locked: false }, [`GET ${T}/installers`]: refused('No answer.', 500) });
+    renderPage(<AppBuilds title="App downloads" />, options());
     expect(await screen.findByText('The server tools do not answer.')).toBeInTheDocument();
     api.set(`GET ${T}`, now);
     await press(document.body, 'Try again');
-    expect(await screen.findByText('No folder of installers is set up on this server.')).toBeInTheDocument();
+    expect(await screen.findByText('No answer.')).toBeInTheDocument();
+    api.set(`GET ${T}/installers`, { ...all, configured: false, apps: [] });
+    await press(document.body, 'Try again');
+    expect(await screen.findByText('No folder for the files of apps is set up on this server.')).toBeInTheDocument();
   });
 });
 
@@ -322,6 +390,6 @@ describe('Server activity', () => {
     expect(screen.getByText('something-new')).toBeInTheDocument();
     expect(screen.getByText('Refused')).toBeInTheDocument();
     expect(within(screen.getByRole('table', { name: 'Jobs' })).getByText('No room.')).toBeInTheDocument();
-    expect(screen.getByText('App builds: keep from 5 to 1')).toBeInTheDocument();
+    expect(screen.getByText('App downloads: keep from 5 to 1')).toBeInTheDocument();
   });
 });

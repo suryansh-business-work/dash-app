@@ -24,8 +24,16 @@ pub struct Settings {
     pub own: String,
     /// Backups, jobs and the audit log.
     pub store: PathBuf,
-    /// Folders of finished app builds, one folder per version.
+    /// Finished app builds, `<app>/<version>/`.
     pub installers: Option<PathBuf>,
+    /// The same folder as the server itself names it: Docker mounts it into the container of a build.
+    pub installers_host: String,
+    /// The image that builds the apps; without it nothing is built here.
+    pub builder: Option<String>,
+    /// Memory a build may use, in megabytes. It does not start when the server has less than that to spare.
+    pub builder_memory: u64,
+    /// Room a build needs on the disk, in bytes, besides `spare`.
+    pub builder_room: u64,
     /// Room that must stay free on the disk, in bytes.
     pub spare: u64,
 }
@@ -112,6 +120,10 @@ pub fn from(get: impl Fn(&str) -> Option<String>) -> Result<Settings, String> {
         own,
         store: get("STORE_DIR").map_or_else(|| "/backups".into(), PathBuf::from),
         installers: get("INSTALLERS_DIR").map(PathBuf::from),
+        installers_host: get("INSTALLERS_HOST_DIR").unwrap_or_else(|| "/srv/dashapp-builds".into()),
+        builder: get("APP_BUILDER_IMAGE").filter(|v| !v.starts_with('-')),
+        builder_memory: number("BUILDER_MEMORY_MB", 5120)?,
+        builder_room: number("BUILDER_ROOM_MB", 8192)? * 1024 * 1024,
         spare: number("SPARE_MB", 2048)? * 1024 * 1024,
     })
 }
@@ -146,7 +158,7 @@ mod tests {
         let s = with(&[]).unwrap();
         assert_eq!((s.port, s.project.as_str()), (8080, "dashapp"));
         assert_eq!(s.databases, ["platform-mongo"]);
-        assert!(s.staging.is_none() && s.installers.is_none());
+        assert!(s.staging.is_none() && s.installers.is_none() && s.builder.is_none());
         for kept in [
             "platform-mongo",
             "rabbitmq",

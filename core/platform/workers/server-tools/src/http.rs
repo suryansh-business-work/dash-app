@@ -4,7 +4,7 @@
 
 use crate::store::{is_id, new_id, outdated};
 use crate::work::{Asker, Shared};
-use crate::{backup, clone, commands, installers, redact, restore};
+use crate::{backup, builds, clone, commands, installers, redact, restore};
 use axum::body::{Body, Bytes};
 use axum::extract::{DefaultBodyLimit, Path, Query, Request, State};
 use axum::http::{HeaderMap, HeaderValue, StatusCode, header};
@@ -200,6 +200,11 @@ async fn download(
         "done",
         json!({ "bytes": b.bytes }),
     )?;
+    Ok(sent(file, b.bytes, "application/gzip"))
+}
+
+/// A file, piece by piece.
+fn sent(file: tokio::fs::File, bytes: u64, kind: &'static str) -> Response {
     let pieces = futures::stream::try_unfold(file, |mut f| async move {
         let mut piece = vec![0_u8; 256 * 1024];
         let n = f.read(&mut piece).await?;
@@ -208,12 +213,9 @@ async fn download(
     });
     let mut res = Body::from_stream(pieces).into_response();
     let headers = res.headers_mut();
-    headers.insert(
-        header::CONTENT_TYPE,
-        HeaderValue::from_static("application/gzip"),
-    );
-    headers.insert(header::CONTENT_LENGTH, HeaderValue::from(b.bytes));
-    Ok(res)
+    headers.insert(header::CONTENT_TYPE, HeaderValue::from_static(kind));
+    headers.insert(header::CONTENT_LENGTH, HeaderValue::from(bytes));
+    res
 }
 
 #[derive(Deserialize)]
@@ -420,7 +422,7 @@ async fn switch(
         Some("The server tools cannot switch themselves.")
     } else if action == "stop" && t.settings.is_guarded(&service) {
         Some("Everything depends on this one: it can be restarted, not stopped.")
-    } else if action != "start" && t.current().is_some() {
+    } else if action != "start" && t.current().is_some_and(|j| j.kind != builds::KIND) {
         Some("A backup, restore or copy is running. Wait until it has ended.")
     } else {
         None
@@ -479,6 +481,52 @@ async fn tidy(State(t): State<Shared>, h: HeaderMap, Json(i): Json<Prune>) -> An
     Ok(Json(installers::tidy(&t, i.keep, &who)?))
 }
 
+#[derive(Deserialize)]
+struct Build {
+    /// Ids of apps; empty for every app that is built here.
+    #[serde(default)]
+    apps: Vec<String>,
+    /// Empty for the one after the newest.
+    #[serde(default)]
+    version: String,
+    reason: String,
+}
+
+async fn build(State(t): State<Shared>, h: HeaderMap, Json(i): Json<Build>) -> Answer {
+    let who = asker(&h, &i.reason)?;
+    let job = builds::start(&t, &i.apps, i.version.trim(), who)?;
+    Ok(Json(json!({ "job": job })))
+}
+
+async fn stop_build(State(t): State<Shared>, h: HeaderMap, Json(i): Json<Why>) -> Answer {
+    let who = asker(&h, &i.reason)?;
+    builds::stop(&t, &who).await?;
+    Ok(Json(json!({ "stopped": true })))
+}
+
+async fn app_file(
+    State(t): State<Shared>,
+    h: HeaderMap,
+    Path((app, version, name)): Path<(String, String, String)>,
+) -> Result<Response, No> {
+    let gone = || missing("This file is not there any more.");
+    let (path, bytes) = installers::file(&t, &app, &version, &name).ok_or_else(gone)?;
+    let file = tokio::fs::File::open(path).await.map_err(|_| gone())?;
+    t.audit(
+        &looker(&h),
+        "download-app",
+        &name,
+        "done",
+        json!({ "app": app, "version": version }),
+    )?;
+    let kind = if name.ends_with(".apk") {
+        "application/vnd.android.package-archive"
+    } else {
+        "application/octet-stream"
+    };
+    Ok(sent(file, bytes, kind))
+}
+
 pub fn router(tools: Shared) -> Router {
     Router::new()
         .route("/status", get(status))
@@ -502,6 +550,9 @@ pub fn router(tools: Shared) -> Router {
         .route("/commands/{id}", post(command))
         .route("/installers", get(installed))
         .route("/installers/tidy", post(tidy))
+        .route("/installers/build", post(build))
+        .route("/installers/stop", post(stop_build))
+        .route("/installers/{app}/{version}/{name}/file", get(app_file))
         .route("/audit", get(trail))
         .layer(from_fn_with_state(tools.clone(), guard))
         .route("/health", get(|| async { "ok" }))

@@ -165,6 +165,11 @@ export const backupSettingsSchema = y.object({
 
 export const installerSettingsSchema = y.object({ auto: flag, keep: rules.whole(1, 20, 'Keep the installers of 1 to 20 versions.') });
 
+/** A build of the phone apps. No version means the one after the newest. */
+export const appBuildSchema = y.object({
+  version: text().trim().matches(/^(\d{1,3}\.\d{1,3}\.\d{1,3})?$/, 'Use a version such as 1.2.0.'),
+});
+
 /** 0 leaves it to each organization. */
 const orNothing = (low: number, high: number, unit: string) => {
   const said = `Use 0 to leave it to each organization, or a whole number from ${low} to ${high} ${unit}.`;

@@ -1,4 +1,4 @@
-//! One job at a time: a backup, a restore or a copy. The page asks how it goes; the job itself never waits for anybody.
+//! One job at a time: a backup, a restore, a copy or a build of apps. The page asks how it goes; the job itself never waits for anybody.
 
 use crate::docker::Docker;
 use crate::settings::Settings;
@@ -78,7 +78,11 @@ impl Tools {
     pub fn begin(&self, kind: &str, what: &str, who: &Asker) -> Result<Job, String> {
         let mut place = held(&self.job);
         if let Some(j) = place.as_ref() {
-            return Err(format!("A {} is running. Wait until it has ended.", j.kind));
+            let what = match j.kind.as_str() {
+                crate::builds::KIND => "build of apps",
+                kind => kind,
+            };
+            return Err(format!("A {what} is running. Wait until it has ended."));
         }
         self.audit(who, kind, what, "asked", Value::Null)?;
         let job = Job {
@@ -153,6 +157,9 @@ impl Tools {
         for mut job in self.store.jobs() {
             if job.status != "running" {
                 continue;
+            }
+            if job.kind == crate::builds::KIND {
+                crate::builds::remove(self).await;
             }
             for service in &job.stopped {
                 if let Err(e) = self.switch(service, "start").await {

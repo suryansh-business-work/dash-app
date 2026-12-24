@@ -1,4 +1,4 @@
-//! Backups, restores, the copy to staging, containers, ready-made commands and old installers. Tech does none of it
+//! Backups, restores, the copy to staging, containers, ready-made commands and the files of the apps. Tech does none of it
 //! itself: `workers/server-tools` is the only program that speaks to Docker, and it writes down every action. Tech lets
 //! nobody but dashapp's platform admins through, asks for the code of the server's keys when that is on, tells the
 //! event log what was done, and starts what the schedules ask for.
@@ -129,6 +129,10 @@ pub fn router(tools: ServerTools) -> Router<AppState> {
         .route("/o/{org}/tech/server-tools", get(overview))
         .route("/o/{org}/tech/server-tools/{*path}", get(look).post(act))
         .route("/o/{org}/tech/server-tools-file/{id}", get(file))
+        .route(
+            "/o/{org}/tech/server-tools-app/{app}/{version}/{name}",
+            get(app_file),
+        )
         .layer(Extension(tools))
 }
 
@@ -260,24 +264,52 @@ async fn file(
         .await?;
     let what = format!("backups/{id}/download");
     tell(&s.records, &org, &user.email, &what, &json!({}), "accepted").await?;
+    let name = format!("backup-{id}.archive.gz");
+    Ok(handed_on(sent, "application/gzip", &name))
+}
+
+/// The answer of the tools as a file to keep, piece by piece.
+fn handed_on(sent: reqwest::Response, kind: &'static str, name: &str) -> Response {
     let length = sent.headers().get(header::CONTENT_LENGTH).cloned();
     let pieces = futures::stream::try_unfold(sent, |mut r| async move {
         Ok::<_, reqwest::Error>(r.chunk().await?.map(|piece| (piece, r)))
     });
     let mut res = Body::from_stream(pieces).into_response();
     let h = res.headers_mut();
-    h.insert(
-        header::CONTENT_TYPE,
-        HeaderValue::from_static("application/gzip"),
-    );
-    let name = format!("attachment; filename=\"backup-{id}.archive.gz\"");
-    if let Ok(v) = HeaderValue::from_str(&name) {
+    h.insert(header::CONTENT_TYPE, HeaderValue::from_static(kind));
+    if let Ok(v) = HeaderValue::from_str(&format!("attachment; filename=\"{name}\"")) {
         h.insert(header::CONTENT_DISPOSITION, v);
     }
     if let Some(v) = length {
         h.insert(header::CONTENT_LENGTH, v);
     }
-    Ok(res)
+    res
+}
+
+/// A file of an app, to install. It holds no secret, so it asks for no code; the tools write down who took it.
+async fn app_file(
+    State(s): State<AppState>,
+    Extension(tools): Extension<ServerTools>,
+    headers: HeaderMap,
+    Path((org, app, version, name)): Path<(String, String, String, String)>,
+) -> ApiResult<Response> {
+    let user = platform(&s, &headers, &org).await?;
+    let fine = |p: &str| !p.starts_with('.') && p.split('.').all(plain);
+    if !plain(&app) || !fine(&version) || !fine(&name) {
+        return Err(ApiError::not_found("There is no such file."));
+    }
+    let path = format!("/installers/{app}/{version}/{name}/file");
+    let sent = tools
+        .send(Method::GET, &path, &user.email, Bytes::new())
+        .await?;
+    let what = format!("installers/{app}/{version}/download");
+    tell(&s.records, &org, &user.email, &what, &json!({}), "accepted").await?;
+    let kind = if name.ends_with(".apk") {
+        "application/vnd.android.package-archive"
+    } else {
+        "application/octet-stream"
+    };
+    Ok(handed_on(sent, kind, &name))
 }
 
 #[derive(Deserialize)]

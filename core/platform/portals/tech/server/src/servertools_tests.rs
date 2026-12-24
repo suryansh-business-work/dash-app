@@ -120,6 +120,8 @@ async fn only_platform_admins_reach_the_tools_and_each_action_is_told() {
         (Method::GET, "/server-tools"),
         (Method::GET, "/server-tools/backups"),
         (Method::GET, "/server-tools-file/b1"),
+        (Method::GET, "/server-tools-app/food/1.0.0/a.apk"),
+        (Method::POST, "/server-tools/installers/build"),
         (Method::POST, "/server-tools/backups"),
         (Method::POST, "/server-tools/commands/disk"),
         (Method::POST, "/server-tools/containers/portal-crm/stop"),
@@ -210,6 +212,33 @@ async fn files_go_through_whole_and_the_code_guards_every_change() {
     );
     assert_eq!(headers["content-length"], "5");
     assert_eq!(get("/server-tools-file/b.1").await.0, StatusCode::NOT_FOUND);
+    asked(&s);
+    let (code, headers, body) = get("/server-tools-app/food/1.0.0/DashApp-Food-1.0.0.apk").await;
+    assert_eq!((code, &body[..]), (StatusCode::OK, &b"bytes"[..]));
+    assert_eq!(
+        headers["content-disposition"],
+        "attachment; filename=\"DashApp-Food-1.0.0.apk\""
+    );
+    assert_eq!(
+        headers["content-type"],
+        "application/vnd.android.package-archive"
+    );
+    let (_, headers, _) = get("/server-tools-app/tracker/1.0.0/a.exe").await;
+    assert_eq!(headers["content-type"], "application/octet-stream");
+    for no in [
+        "/server-tools-app/food/1.0.0/..%2Fa",
+        "/server-tools-app/food/%2E%2E/a.apk",
+        "/server-tools-app/a.b/1.0.0/a.apk",
+    ] {
+        assert_eq!(get(no).await.0, StatusCode::NOT_FOUND, "{no}");
+    }
+    assert_eq!(
+        asked(&s),
+        [
+            "GET /installers/food/1.0.0/DashApp-Food-1.0.0.apk/file",
+            "GET /installers/tracker/1.0.0/a.exe/file"
+        ]
+    );
 
     // With the code of the server's keys on, looking stays open and changing does not.
     let locks = w.h.records.db.collection::<Document>("tech_unlocks");

@@ -3133,7 +3133,7 @@
     },
     {
       "id": "installer-files",
-      "label": "App builds",
+      "label": "App downloads",
       "kind": "custom",
       "group": "Server",
       "admin": true

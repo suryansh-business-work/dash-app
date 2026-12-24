@@ -9,7 +9,7 @@ export type Backup = {
   startedAt: number; finishedAt: number; bytes: number; sha256: string; databases: Held[]; by: string; reason: string; error: string; file: boolean;
 };
 export type Job = {
-  id: string; kind: 'backup' | 'restore' | 'clone'; what: string; status: 'running' | 'completed' | 'failed'; stage: string;
+  id: string; kind: 'backup' | 'restore' | 'clone' | 'app-build'; what: string; status: 'running' | 'completed' | 'failed'; stage: string;
   by: string; reason: string; startedAt: number; finishedAt: number; done: number; total: number; documents: number; error: string; stopped: string[];
 };
 export type InstallerRule = { auto: boolean; keep: number };
@@ -31,10 +31,14 @@ export type Container = {
 };
 export type Command = { id: string; label: string; about: string; changes: boolean; line: string };
 export type Output = { id: string; line: string; ok: boolean; output: string; ms: number };
-export type Installers = {
-  configured: boolean; stray: number;
-  versions: Array<{ version: string; files: number; bytes: number; at: number; removed: { at: number; by: string; files: number; bytes: number } | null }>;
+export type AppVersion = {
+  version: string; files: Array<{ name: string; bytes: number }>; bytes: number; at: number; by: string | null; sha256: string | null;
+  removed: { at: number; by: string; files: number; bytes: number } | null;
 };
+/** `buildable`: made on this server; the others are sent here by their own workflow. */
+export type KeptApp = { id: string; name: string; about: string; buildable: boolean; versions: AppVersion[] };
+/** `builder`: this server can build apps. `job`: the build at work; `last`: the one that ended last. */
+export type Installers = { configured: boolean; builder: boolean; stray: number; apps: KeptApp[]; job: Job | null; last: Job | null };
 export type AuditLine = { at: number; by: string; action: string; target: string; reason: string; outcome: 'asked' | 'done' | 'refused' | 'failed'; detail: string };
 export type Activity = { lines: AuditLine[]; jobs: Job[] };
 
@@ -42,6 +46,7 @@ const base = (org: string) => `/api/o/${encodeURIComponent(org)}/tech/server-too
 /** The address of one tool; the overview without a name. */
 export const toolPath = (org: string, tool = '') => (tool ? `${base(org)}/${tool}` : base(org));
 export const backupFile = (org: string, id: string) => `${base(org)}-file/${id}`;
+export const appFile = (org: string, app: string, version: string, name: string) => [`${base(org)}-app`, app, version, encodeURIComponent(name)].join('/');
 /** Asks for something to be done. Everything that changes something says why. */
 export const ask = <T = unknown>(org: string, tool: string, body: { reason: string } & Record<string, unknown>) =>
   request<T>(toolPath(org, tool), { method: 'POST', body });

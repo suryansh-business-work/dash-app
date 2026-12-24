@@ -361,6 +361,15 @@ case "$1" in
   stats) echo '{"ID":"id-portal-crm","CPUPerc":"1.50%","MemPerc":"20%","MemUsage":"10MiB / 50MiB","NetIO":"1kB / 2kB","PIDs":"7"}' ;;
   logs) echo '2026-01-01T00:00:02Z second mail olga@acme.com'; echo '2026-01-01T00:00:01Z first' >&2 ;;
   start|stop|restart) [ -f "$D/fail-$1" ] && { echo "cannot $1" >&2; exit 1; }; exit 0 ;;
+  image) [ -f "$D/no-image" ] && { echo "No such image" >&2; exit 1; }; echo sha256:builder ;;
+  pull) [ -f "$D/fail-pull" ] && { echo "denied" >&2; exit 1; }; rm -f "$D/no-image" ;;
+  rm) touch "$D/removed" ;;
+  run)
+    for a in "$@"; do case "$a" in *:/out) out=${a%:/out} ;; APP_VERSION=*) v=${a#*=} ;; APP_KIND=*) k=${a#*=} ;; esac; done
+    echo "> Task :composeApp for $k, password=hunter2"
+    if [ -f "$D/slow-build" ]; then rm -f "$D/removed"; touch "$D/building"; while [ ! -f "$D/removed" ]; do sleep 0.05; done; exit 137; fi
+    [ -f "$D/fail-$k" ] && { printf '* What went wrong:\nNo room for %s\n\n* Try:\nx\n' "$k"; exit 1; }
+    [ -f "$D/no-apk" ] || printf 'PK%s %s' "$k" "$v" > "$out/app.apk" ;;
   version) [ -f "$D/fail-version" ] && { echo "token=abc is wrong" >&2; exit 1; }; echo 'Docker 29' ;;
   exec)
     case "$*" in
@@ -464,6 +473,8 @@ async fn nobody_gets_in_without_the_token_and_a_name() {
         "/containers/portal-crm/restart",
         "/commands/old-images",
         "/installers/tidy",
+        "/installers/build",
+        "/installers/stop",
     ] {
         let (s, r) = w
             .post(
@@ -975,14 +986,18 @@ async fn old_installers_go_and_leave_a_note() {
     let at = |p: &str| dir.join(p);
     let old = std::time::SystemTime::now() - Duration::from_secs(3 * 86_400);
     for (file, aged) in [
-        ("1.0.2/a.exe", true),
-        ("1.0.10/a.exe", true),
-        ("1.0.10/notes.txt", true),
-        ("1.0.9/a.exe", true),
-        ("1.0.1/a.exe", false),
-        ("half.tmp", true),
-        ("new.tmp", false),
-        ("latest/a.exe", true),
+        ("tracker/1.0.2/a.exe", true),
+        ("tracker/1.0.10/a.exe", true),
+        ("tracker/1.0.10/a.exe.sha256", true),
+        ("tracker/1.0.10/notes.txt", true),
+        ("tracker/1.0.9/a.exe", true),
+        ("tracker/1.0.1/a.exe", false),
+        ("tracker/half.tmp", true),
+        ("tracker/new.tmp", false),
+        ("tracker/latest/a.exe", true),
+        ("food/2.0.0/a.apk", true),
+        ("food/01.0.0/a.apk", true),
+        ("stranger/1.0.0/a.exe", true),
     ] {
         std::fs::create_dir_all(at(file).parent().unwrap()).unwrap();
         std::fs::write(at(file), "installer").unwrap();
@@ -997,39 +1012,273 @@ async fn old_installers_go_and_leave_a_note() {
     }
     let w = World::pretend_with(&[("INSTALLERS_DIR", &dir.display().to_string())]).await;
     let (_, r) = w.get("/installers").await;
-    let names: Vec<&str> = r["versions"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .map(|v| v["version"].as_str().unwrap())
-        .collect();
+    assert_eq!((&r["builder"], &r["stray"]), (&json!(false), &json!(2)));
+    assert_eq!(r["apps"].as_array().unwrap().len(), crate::apps::APPS.len());
     assert_eq!(
-        (names, &r["stray"]),
-        (vec!["1.0.10", "1.0.9", "1.0.2", "1.0.1"], &json!(2))
+        versions(&r, "tracker"),
+        ["1.0.10", "1.0.9", "1.0.2", "1.0.1"]
+    );
+    assert_eq!(versions(&r, "food"), ["2.0.0"]);
+    let newest = &app(&r, "tracker")["versions"][0];
+    assert_eq!(
+        newest["files"],
+        json!([{ "name": "a.exe", "bytes": 9 }]),
+        "a checksum is not a file to install"
     );
     let tidy = json!({ "keep": 2, "reason": WHY });
     let (_, r) = w.post("/installers/tidy", tidy.clone()).await;
-    assert_eq!(r, json!({ "removed": ["1.0.2"], "stray": 1, "bytes": 18 }));
-    assert!(
-        !at("1.0.2/a.exe").exists()
-            && at("1.0.2/removed.json").exists()
-            && at("1.0.1/a.exe").exists()
+    assert_eq!(
+        r,
+        json!({ "removed": ["Time Tracker for computers 1.0.2"], "stray": 1, "bytes": 18 })
     );
     assert!(
-        at("latest/a.exe").exists() && at("new.tmp").exists() && at("1.0.10/notes.txt").exists()
+        !at("tracker/1.0.2/a.exe").exists()
+            && at("tracker/1.0.2/removed.json").exists()
+            && at("tracker/1.0.1/a.exe").exists()
+    );
+    assert!(
+        at("tracker/latest/a.exe").exists()
+            && at("tracker/new.tmp").exists()
+            && at("tracker/1.0.10/notes.txt").exists()
+            && at("stranger/1.0.0/a.exe").exists()
     );
     let (_, r) = w.get("/installers").await;
-    assert_eq!(r["versions"][2]["removed"]["by"], "root@dashapp.cloud");
+    assert_eq!(
+        app(&r, "tracker")["versions"][2]["removed"]["by"],
+        "root@dashapp.cloud"
+    );
     assert_eq!(
         w.post("/installers/tidy", tidy.clone()).await.1["removed"],
         json!([])
     );
-    let without = World::pretend().await;
-    assert_eq!(without.get("/installers").await.1["configured"], false);
+
+    // A file is sent by the names of the list, and nothing else is.
+    let file = |path: &'static str| w.ask(Method::GET, path).send();
+    let r = file("/installers/food/2.0.0/a.apk/file").await.unwrap();
     assert_eq!(
-        without.post("/installers/tidy", tidy).await.0,
+        r.headers()["content-type"],
+        "application/vnd.android.package-archive"
+    );
+    assert_eq!(r.text().await.unwrap(), "installer");
+    let r = file("/installers/tracker/1.0.10/a.exe/file").await.unwrap();
+    assert_eq!(r.headers()["content-type"], "application/octet-stream");
+    for no in [
+        "/installers/tracker/1.0.2/a.exe/file",
+        "/installers/tracker/1.0.10/notes.txt/file",
+        "/installers/tracker/latest/a.exe/file",
+        "/installers/stranger/1.0.0/a.exe/file",
+        "/installers/food/..%2Ftracker%2F1.0.10/a.exe/file",
+        "/installers/food/2.0.0/..%2F..%2Ftracker%2F1.0.10%2Fa.exe/file",
+    ] {
+        assert_eq!(
+            file(no).await.unwrap().status(),
+            StatusCode::NOT_FOUND,
+            "{no}"
+        );
+    }
+    let trail = w.tools.store.trail(9);
+    assert_eq!(
+        trail.iter().filter(|l| l.action == "download-app").count(),
+        2
+    );
+
+    let without = World::pretend().await;
+    let (_, r) = without.get("/installers").await;
+    assert_eq!(r["configured"], false);
+    assert_eq!(
+        without.get("/installers/food/2.0.0/a.apk/file").await.0,
+        StatusCode::NOT_FOUND
+    );
+    for path in ["/installers/tidy", "/installers/build", "/installers/stop"] {
+        assert_eq!(
+            without.post(path, tidy.clone()).await.0,
+            StatusCode::CONFLICT,
+            "{path}"
+        );
+    }
+}
+
+fn app<'a>(r: &'a Value, id: &str) -> &'a Value {
+    let mut all = r["apps"].as_array().unwrap().iter();
+    all.find(|a| a["id"] == id).unwrap()
+}
+
+fn versions<'a>(r: &'a Value, id: &str) -> Vec<&'a str> {
+    let all = app(r, id)["versions"].as_array().unwrap().iter();
+    all.map(|v| v["version"].as_str().unwrap()).collect()
+}
+
+/// Tools that can build: the container's folder is the one of the test.
+async fn builder(more: &[(&str, &str)]) -> (World, PathBuf) {
+    let dir = folder();
+    let at = dir.display().to_string();
+    let mut all = vec![
+        ("INSTALLERS_DIR", at.as_str()),
+        ("INSTALLERS_HOST_DIR", at.as_str()),
+        ("APP_BUILDER_IMAGE", "app-builder:latest"),
+        ("BUILDER_MEMORY_MB", "10"),
+        ("BUILDER_ROOM_MB", "1"),
+    ];
+    all.retain(|(k, _)| !more.iter().any(|m| m.0 == *k));
+    all.extend(more);
+    (World::pretend_with(&all).await, dir)
+}
+
+#[tokio::test]
+async fn apps_are_built_and_kept_beside_what_the_build_said() {
+    let (w, dir) = builder(&[]).await;
+    w.flag("no-image", true);
+    let ask =
+        |apps: Value, version: &str| json!({ "apps": apps, "version": version, "reason": WHY });
+    let (s, r) = w
+        .post(
+            "/installers/build",
+            ask(json!(["food-team", "food-team"]), ""),
+        )
+        .await;
+    assert_eq!(s, StatusCode::OK, "{r}");
+    let job = w.ended().await;
+    assert_eq!((job.error.as_str(), job.done, job.total), ("", 1, 1));
+    assert_eq!(job.what, "DashApp Food Team 1.0.0");
+    let kept = dir.join("food-team/1.0.0");
+    assert_eq!(
+        std::fs::read_to_string(kept.join("DashApp-Food-Team-1.0.0.apk")).unwrap(),
+        "PKfood-team 1.0.0"
+    );
+    let log = std::fs::read_to_string(kept.join("build.log")).unwrap();
+    assert!(log.contains("> Task") && !log.contains("hunter2"), "{log}");
+    let calls = w.calls();
+    let run = calls.lines().find(|l| l.starts_with("run ")).unwrap();
+    for part in [
+        "--memory 10m",
+        "--cap-drop ALL",
+        "--pull never",
+        "--security-opt no-new-privileges",
+        "--name dashapp-app-build",
+        "-e APP_DIR=mobile",
+        "-e APP_ID=cloud.dashapp.food.team",
+        "-e APP_BUILD_NUMBER=1000000",
+        "-v dashapp-app-build-keys:/keys",
+    ] {
+        assert!(run.contains(part), "{part} in {run}");
+    }
+    assert!(run.ends_with(" sha256:builder") && !run.contains("docker.sock"));
+    assert!(calls.contains("pull --quiet app-builder:latest"));
+
+    let (_, r) = w.get("/installers").await;
+    let v = &app(&r, "food-team")["versions"][0];
+    assert_eq!(
+        (&v["by"], &v["sha256"].as_str().unwrap().len()),
+        (&json!("root@dashapp.cloud"), &64)
+    );
+    assert_eq!((&r["builder"], &r["job"]), (&json!(true), &Value::Null));
+
+    // The next one is newer by itself; an older one, or one that is there, no phone would take.
+    w.post("/installers/build", ask(json!(["food-team"]), ""))
+        .await;
+    assert_eq!(w.ended().await.what, "DashApp Food Team 1.0.1");
+    for (apps, version, why) in [
+        (json!(["food-team"]), "1.0.1", "already has 1.0.1"),
+        (json!(["food-team"]), "1.0", "version such as"),
+        (json!(["food-team"]), "1.1000.0", "goes up to 999"),
+        (json!(["food-team"]), "0.0.0", "the first one is 0.0.1"),
+        (json!(["tracker"]), "", "not built on this server"),
+        (json!(["../x"]), "", "not built on this server"),
+    ] {
+        let (s, r) = w.post("/installers/build", ask(apps, version)).await;
+        assert_eq!(s, StatusCode::CONFLICT);
+        assert!(r["error"].as_str().unwrap().contains(why), "{r}");
+    }
+
+    // The Client app is a project of its own; one app that fails does not hold the others.
+    w.flag("fail-food", true);
+    w.post("/installers/build", ask(json!([]), "2.0.0")).await;
+    let job = w.ended().await;
+    assert_eq!(
+        (job.status.as_str(), job.done, job.total),
+        ("failed", 13, 14)
+    );
+    assert_eq!(job.error, "DashApp Food 2.0.0: No room for food");
+    assert!(
+        w.calls()
+            .contains("-e APP_DIR=portals/client/app -e APP_KIND= -e APP_ID= ")
+    );
+    assert!(dir.join("client/2.0.0/DashApp-Client-2.0.0.apk").exists());
+    assert!(!dir.join("food/2.0.0").exists() && dir.join("food/.build/build.log").exists());
+    let (_, r) = w.get("/installers").await;
+    assert_eq!(r["last"]["error"], "DashApp Food 2.0.0: No room for food");
+    w.flag("no-apk", true);
+    w.post("/installers/build", ask(json!(["food-team"]), ""))
+        .await;
+    assert_eq!(
+        w.ended().await.error,
+        "DashApp Food Team 2.0.1: The build made no app."
+    );
+}
+
+#[tokio::test]
+async fn a_build_is_stopped_and_one_without_room_does_not_start() {
+    let (w, dir) = builder(&[]).await;
+    let ask = json!({ "apps": ["food", "crm"], "reason": WHY });
+    w.flag("slow-build", true);
+    w.post("/installers/build", ask.clone()).await;
+    while !w.dir.join("building").exists() {
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+    let (_, r) = w.get("/installers").await;
+    assert_eq!(r["job"]["stage"], "Building DashApp Food 1.0.0 (1 of 2)");
+    let (_, r) = w
+        .post("/backups", json!({ "source": "mongo", "reason": WHY }))
+        .await;
+    assert!(
+        r["error"]
+            .as_str()
+            .unwrap()
+            .contains("build of apps is running")
+    );
+    // A build does not stand in the way of restarting a portal.
+    let why = json!({ "reason": WHY });
+    let (s, _) = w.post("/containers/portal-crm/restart", why.clone()).await;
+    assert_eq!(s, StatusCode::OK);
+    assert_eq!(
+        w.post("/installers/stop", why.clone()).await.0,
+        StatusCode::OK
+    );
+    let job = w.ended().await;
+    assert_eq!(job.error, "Stopped by root@dashapp.cloud.");
+    assert!(!dir.join("food/1.0.0").exists() && !dir.join("crm").exists());
+    assert_eq!(
+        w.post("/installers/stop", why).await.0,
         StatusCode::CONFLICT
     );
+
+    w.flag("no-image", true);
+    w.flag("fail-pull", true);
+    w.post("/installers/build", ask.clone()).await;
+    let e = w.ended().await.error;
+    assert!(e.contains("could not be fetched: denied"), "{e}");
+
+    let (small, _) = builder(&[("BUILDER_ROOM_MB", "99999999999")]).await;
+    small.post("/installers/build", ask.clone()).await;
+    assert!(small.ended().await.error.contains("disk has no room"));
+    let (poor, _) = builder(&[("BUILDER_MEMORY_MB", "99999999999")]).await;
+    let (_, r) = poor.post("/installers/build", ask).await;
+    assert!(
+        r["error"].as_str().unwrap().contains("of free memory"),
+        "{r}"
+    );
+
+    // A restart of the tools takes the container away that was left behind.
+    let left = Job {
+        id: crate::store::new_id(),
+        kind: crate::builds::KIND.into(),
+        status: "running".into(),
+        by: "a@b.co".into(),
+        ..Job::default()
+    };
+    poor.tools.store.keep_job(&left).unwrap();
+    poor.tools.recover().await;
+    assert!(poor.calls().contains("rm -f dashapp-app-build"));
 }
 
 #[tokio::test]

@@ -479,7 +479,7 @@ services:
       - reel-render-work:/work
     security_opt: ["no-new-privileges:true"]
 
-  # The server tools behind Tech's Backups, Docker, Commands, Data clone and App builds pages. It is the only container
+  # The server tools behind Tech's Backups, Docker, Commands, Data clone and App downloads pages. It is the only container
   # that may speak to Docker, so it has no port, no host and a network with Tech alone; every request needs the token both hold.
   # The backups and its audit log are in a folder of the server, outside every database.
   worker-server-tools:
@@ -487,6 +487,10 @@ services:
     logging: *logging
     image: suryanshbusiness/dashapp-worker-server-tools:${IMAGE_TAG:-latest}
     env_file: platform/server-tools.env
+    environment:
+      # Builds of the phone apps (core/platform/app-builder): fetched when somebody asks for a build, never by a deploy.
+      APP_BUILDER_IMAGE: suryanshbusiness/dashapp-app-builder:latest
+      INSTALLERS_HOST_DIR: /srv/dashapp-builds
     networks: [server-tools]
     mem_limit: 512m
     cpus: 2
@@ -496,7 +500,7 @@ services:
     volumes:
       - /var/run/docker.sock:/var/run/docker.sock
       - /srv/dashapp-backups:/backups
-      - /srv/dashapp-builds/tracker:/builds
+      - /srv/dashapp-builds:/builds
     cap_drop: [ALL]
     security_opt: ["no-new-privileges:true"]
 

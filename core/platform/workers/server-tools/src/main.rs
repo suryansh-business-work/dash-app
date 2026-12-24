@@ -1,9 +1,11 @@
 //! The server tools (`core/platform/workers/server-tools`): the one program of the platform that may speak to Docker. It
 //! takes and puts back database backups, copies masked data to staging, shows and switches containers, runs ready-made
-//! commands and clears old installers, for the platform's admins, through the Tech portal. It has no page and no address
+//! commands, builds the phone apps and keeps their files, for the platform's admins, through the Tech portal. It has no page and no address
 //! on the internet. See README.md.
 
+mod apps;
 mod backup;
+mod builds;
 mod clone;
 mod commands;
 mod docker;

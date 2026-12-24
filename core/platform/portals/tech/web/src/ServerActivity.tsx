@@ -10,6 +10,7 @@ const ABOUT = 'The server writes each action down before and after it happens, i
 const ACTIONS: Record<string, string> = {
   backup: 'Backup', restore: 'Restore', clone: 'Copy to staging', 'delete-backup': 'Deleted a backup', 'delete-old-backups': 'Deleted old backups', 'download-backup': 'Downloaded a backup',
   'upload-backup': 'Sent a backup file', start: 'Started', stop: 'Stopped', restart: 'Restarted', command: 'Command', 'read-log': 'Read a log', 'remove-installers': 'Removed installers',
+  'app-build': 'Build of apps', 'stop-build': 'Stopped a build', 'download-app': 'Downloaded an app',
 };
 const ENDS: Record<AuditLine['outcome'], { label: string; tone: Tone }> = {
   asked: { label: 'Asked', tone: 'neutral' }, done: { label: 'Done', tone: 'good' }, refused: { label: 'Refused', tone: 'warn' }, failed: { label: 'Failed', tone: 'bad' },

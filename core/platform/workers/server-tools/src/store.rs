@@ -54,7 +54,7 @@ pub struct Backup {
 #[serde(rename_all = "camelCase", default)]
 pub struct Job {
     pub id: String,
-    /// `backup`, `restore` or `clone`.
+    /// `backup`, `restore`, `clone` or `app-build`.
     pub kind: String,
     pub what: String,
     /// `running`, `completed` or `failed`.
@@ -74,6 +74,9 @@ pub struct Job {
     pub backup: String,
     /// Portals that were running and are stopped while a restore works.
     pub stopped: Vec<String>,
+    /// Who ended it before it was done.
+    #[serde(default)]
+    pub stopped_by: String,
 }
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
@@ -228,13 +231,7 @@ impl Store {
 
     /// Free and total bytes of the disk, asked of `df`.
     pub async fn room(&self) -> Option<(u64, u64)> {
-        let out = tokio::process::Command::new("df")
-            .args(["-Pk"])
-            .arg(&self.dir)
-            .output()
-            .await
-            .ok()?;
-        room_in(&String::from_utf8_lossy(&out.stdout))
+        room_of(&self.dir).await
     }
 
     /// Forgets files that never became whole.
@@ -254,6 +251,17 @@ impl Store {
             }
         }
     }
+}
+
+/// Free and total bytes of the disk a folder is on.
+pub async fn room_of(dir: &Path) -> Option<(u64, u64)> {
+    let out = tokio::process::Command::new("df")
+        .args(["-Pk"])
+        .arg(dir)
+        .output()
+        .await
+        .ok()?;
+    room_in(&String::from_utf8_lossy(&out.stdout))
 }
 
 fn room_in(df: &str) -> Option<(u64, u64)> {

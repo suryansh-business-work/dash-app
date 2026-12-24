@@ -37,7 +37,7 @@ pub fn changes(section: &str, before: &Value, after: &Value) -> String {
     let title = match section {
         "authentication" => "Sign-in",
         "backups" => "Backup schedule",
-        "installers" => "App builds",
+        "installers" => "App downloads",
         _ => "Note taker",
     };
     let shown = |v: &Value| match v {
@@ -729,7 +729,7 @@ mod tests {
         let after = json!({ "auto": true, "keep": 5, "utcOffset": "+05:30" });
         assert_eq!(
             changes("installers", &before, &after),
-            "App builds: auto from false to true, utc offset from empty to +05:30"
+            "App downloads: auto from false to true, utc offset from empty to +05:30"
         );
         assert_eq!(
             changes("backups", &after, &after),

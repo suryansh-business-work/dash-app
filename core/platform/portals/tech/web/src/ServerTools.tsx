@@ -52,21 +52,21 @@ export function useBackups() {
   return state;
 }
 
-export const JOBS: Record<Job['kind'], string> = { backup: 'Backup', restore: 'Restore', clone: 'Copy to staging' };
+export const JOBS: Record<Job['kind'], string> = { backup: 'Backup', restore: 'Restore', clone: 'Copy to staging', 'app-build': 'Build of apps' };
 const JOB_TONES: Record<Job['status'], { label: string; tone: Tone }> = {
   running: { label: 'Running', tone: 'info' }, completed: { label: 'Done', tone: 'good' }, failed: { label: 'Failed', tone: 'bad' },
 };
 export const JobState = ({ status }: Readonly<{ status: Job['status'] }>) => <StatusChip {...JOB_TONES[status]} />;
 export const at = (ms: number) => (ms > 0 ? formatDateTime(new Date(ms).toISOString()) : '—');
 
-export function JobCard({ job }: Readonly<{ job: Job }>) {
+export function JobCard({ job, action }: Readonly<{ job: Job; action?: ReactNode }>) {
   const known = job.total > 0;
   return (
-    <Card title={`${JOBS[job.kind]} at work`}>
+    <Card title={`${JOBS[job.kind]} at work`} action={action}>
       <Stack spacing={1.5}>
         <LinearProgress aria-label="Progress" variant={known ? 'determinate' : 'indeterminate'} value={known ? Math.min(100, (job.done / job.total) * 100) : undefined} />
         <Typography variant="body2" role="status">{job.stage}</Typography>
-        <KeyValues items={[['What', job.what], ['Collections done', known ? `${job.done} of ${job.total}` : String(job.done)], ['Asked by', job.by], ['Started', at(job.startedAt)]]} />
+        <KeyValues items={[['What', job.what], [job.kind === 'app-build' ? 'Apps done' : 'Collections done', known ? `${job.done} of ${job.total}` : String(job.done)], ['Asked by', job.by], ['Started', at(job.startedAt)]]} />
         {job.stopped.length > 0 && <Alert severity="warning">Closed until it has ended: {job.stopped.join(', ')}.</Alert>}
       </Stack>
     </Card>

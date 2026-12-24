@@ -373,7 +373,7 @@ Every member of the portal reads every one of them. The Incidents page has a "Po
 
 ## Server tools
 
-Backups, Containers, Commands, Data clone, App builds and Server activity (group Server, platform admins). Tech does none of it itself: the
+Backups, Containers, Commands, Data clone, App downloads and Server activity (group Server, platform admins). Tech does none of it itself: the
 worker [`server-tools`](../../workers/server-tools/README.md) does, the only program of the platform that may speak to Docker.
 `servertools.rs` passes a request on to `SERVER_TOOLS_URL` with `SERVER_TOOLS_TOKEN` and the admin's address, and only from a
 list of its own paths. Changing something, and downloading a backup, needs the same email code as Server keys when that lock is on; every change
@@ -385,7 +385,9 @@ needs a reason. The worker writes each action into a file before and after it; T
 - **Containers**: state, use, log (secrets are hidden), start, stop, restart. The databases, RabbitMQ, the website server, Tech and the tools themselves can be restarted, not stopped.
 - **Commands**: ready-made ones only. Free typing was left out on purpose: whoever can type in a terminal here owns the server.
 - **Data clone**: copies production to staging with personal details made unreadable. It works only when the server says which database is staging.
-- **App builds**: how much the installers take, and how many versions keep theirs, by hand or by themselves.
+- **App downloads**: the files of every app to download (all phone apps, the Client app, the Time Tracker), a build of one Android app
+  or all of them on this server, their older versions, and how many versions keep their files. A download asks for no code and is written down.
+  iPhone files need a Mac: the Mobile Apps portal has them made.
 
 The schedule `tech.server-tools` (every 5 minutes) makes the backup that is due, removes old scheduled ones and old installers; a failed
 backup is tried again after an hour and shows as a failed job. A server without the worker shows the old hand-written list of backups. MCP: `server_backups`.
