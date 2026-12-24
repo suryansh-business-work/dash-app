@@ -59,6 +59,10 @@ const SPECIAL: Readonly<Record<string, (n: number, module: Module) => unknown>> 
   'videos.url': (n) => `https://www.youtube.com/watch?v=sample0000${n}`,
   // A visit is five minutes or longer, and the pages of Bookings tell times where they happen.
   'services.duration': () => 60,
+  // Salon: a branch closes after it opens, and a service takes minutes, not seconds.
+  'branches.opens': () => '10:00',
+  'branches.closes': () => '20:00',
+  'services.minutes': (n) => 15 * n,
   'places.timeZone': () => 'Europe/Lisbon',
   'bookings.timeZone': () => 'Europe/Lisbon',
   'enrollments.history': () => JSON.stringify([{ at: day(-2), kind: 'enrolled', step: 0, text: 'Enrolled' }]),

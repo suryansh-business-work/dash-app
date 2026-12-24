@@ -378,7 +378,7 @@
         {"key": "name", "label": "Name", "type": "text", "required": true, "list": true, "search": true},
         {"key": "price", "label": "Price", "type": "currency", "currency": "INR", "required": true, "list": true},
         {"key": "sessions", "label": "Sessions", "type": "number", "required": true, "list": true, "defaultValue": 5},
-        {"key": "service", "label": "Service", "type": "ref", "module": "services", "list": true, "filter": true, "help": "Leave empty to cover a category."},
+        {"key": "service", "label": "Service", "type": "ref", "module": "services", "list": true, "filter": true, "help": "Only this service. Leave empty to cover a category, or everything."},
         {
           "key": "category",
           "label": "Category",
@@ -386,7 +386,7 @@
           "optionList": "service-categories",
           "list": true,
           "filter": true,
-          "help": "Any service of this category."
+          "help": "Any service of this category, when no service is chosen."
         },
         {"key": "days", "label": "Valid for days", "type": "number", "required": true, "list": true, "defaultValue": 180},
         {"key": "active", "label": "Sold", "type": "boolean", "defaultValue": true, "list": true, "filter": true}

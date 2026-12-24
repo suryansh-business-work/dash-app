@@ -115,7 +115,7 @@ async fn work(
             let left = p.f("left") - f64::from(used.get(&p.id).copied().unwrap_or(0));
             let covers = offer.as_ref().is_some_and(|o| {
                 o.s("service") == line.s("service")
-                    || (o.s("service").is_empty() && o.s("category") == category)
+                    || (o.s("service").is_empty() && ["", category].contains(&o.s("category")))
             });
             left >= 1.0 && covers
         });

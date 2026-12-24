@@ -104,9 +104,6 @@ fn guard(d: &Draft) -> ApiResult<()> {
             within("price", 0.0, 10_000_000.0)
         }
         "packages" => {
-            if v.s("service").is_empty() == v.s("category").is_empty() {
-                return Err(invalid("service", "Choose a service or a category."));
-            }
             within("sessions", 1.0, 500.0)?;
             within("days", 1.0, 3650.0)
         }
