@@ -41,6 +41,18 @@ describe('missingAnswers', () => {
 });
 
 describe('SurveyStepper', () => {
+  it('asks for a day', async () => {
+    const onSubmit = vi.fn();
+    render(<Survey sections={[{ key: 'd', title: 'Dates', questions: [{ key: 'day', label: 'Opening day', kind: 'date', required: true }] }]} onSubmit={onSubmit} />);
+    await userEvent.click(screen.getByRole('button', { name: 'Submit' }));
+    expect(screen.getByText('Please answer Opening day')).toBeInTheDocument();
+    const day = screen.getByLabelText(/Opening day/);
+    expect(day).toHaveAttribute('type', 'date');
+    await userEvent.type(day, '2027-03-04');
+    await userEvent.click(screen.getByRole('button', { name: 'Submit' }));
+    expect(onSubmit).toHaveBeenCalledWith({ day: '2027-03-04' });
+  });
+
   it('checks each step, moves between steps and submits the answers', async () => {
     let finish: () => void = () => {};
     const onSubmit = vi.fn(() => new Promise<void>((resolve) => { finish = resolve; }));

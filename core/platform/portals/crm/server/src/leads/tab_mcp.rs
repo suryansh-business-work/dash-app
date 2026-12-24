@@ -297,7 +297,7 @@ pub fn tools() -> Vec<McpTool> {
         ),
         McpTool::write(
             "crm_save_survey",
-            "Creates or replaces a lead survey (title, lead type, category, questions: SECTION, TEXT, TEXTAREA, MCQ, RATING from 1 to 5, NPS from 0 to 10).",
+            "Creates or replaces a lead survey (title, lead type, category, questions: SECTION, TEXT, TEXTAREA, DATE, MCQ, RATING from 1 to 5, NPS from 0 to 10).",
             |call: ToolCall, a: SaveSurvey| async move {
                 surveys::save_survey(&call.state.records, &call.org, a.id.as_deref(), &a.survey, &call.actor.email).await
             },

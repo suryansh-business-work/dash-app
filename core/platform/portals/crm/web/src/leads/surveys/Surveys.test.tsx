@@ -3,9 +3,10 @@ import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
 import { CRM, definition, owner, pick } from '../../fixtures.ts';
-import type { Survey } from '../detail/tabsApi.ts';
+import type { Survey, SurveyQuestionDef } from '../detail/tabsApi.ts';
 import { INVALID, PublicSurvey, surveyToken } from './PublicSurvey.tsx';
 import { surveySchema } from '../../schemas.ts';
+import { stepsOf, type TypedQuestion } from './SurveyPreview.tsx';
 import { blankQuestion, SurveySettings } from './SurveySettings.tsx';
 
 vi.setConfig({ testTimeout: 30_000 });
@@ -34,6 +35,40 @@ describe('survey rules', () => {
 });
 
 describe('Lead surveys settings', () => {
+  it('shows a survey as people will see it before it is saved', async () => {
+    const api = mockApi({ [`GET ${CRM}/surveys`]: { surveys: [] } });
+    renderPage(<SurveySettings title="Lead surveys" />, { session: owner, definition });
+    await userEvent.click(await screen.findByRole('button', { name: 'New survey' }));
+    const editor = await screen.findByRole('dialog', { name: 'New survey' });
+    await pick('Type', 'Date', within(editor).getByRole('group', { name: 'Question 1' }));
+    await userEvent.type(within(editor).getByLabelText('Question'), 'Opening day');
+    await userEvent.click(within(editor).getByRole('button', { name: 'Preview' }));
+    const preview = await screen.findByRole('dialog', { name: 'Preview' });
+    expect(within(preview).getByRole('heading', { name: 'Untitled survey', level: 1 })).toBeInTheDocument();
+    await userEvent.type(within(preview).getByLabelText('Opening day'), '2027-03-04');
+    await userEvent.click(within(preview).getByRole('button', { name: 'Submit' }));
+    expect(await screen.findByText('This is a preview, so nothing was sent.')).toBeInTheDocument();
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Preview' })).not.toBeInTheDocument());
+    await userEvent.click(within(editor).getByRole('button', { name: 'Preview' }));
+    await userEvent.click(await screen.findByRole('button', { name: 'Close the preview' }));
+    expect(api.to(`POST ${CRM}/surveys`)).toHaveLength(0);
+  });
+
+  it('makes the same steps of the questions as the server', () => {
+    const q = (type: SurveyQuestionDef['type'], label: string, more: Partial<TypedQuestion> = {}): TypedQuestion => ({ qid: '', type, label, help: '', required: false, multi: false, options: '', ...more });
+    const steps = stepsOf('Venue fit', [
+      q('TEXT', ''), q('SECTION', 'Empty'), q('SECTION', 'Space'), q('TEXTAREA', 'Tell us', { help: 'In your words' }), q('DATE', 'Day'),
+      q('MCQ', 'Seats', { options: '10\n 20 \n\n20', required: true }), q('MCQ', 'Days', { options: 'Sat\nSun', multi: true }), q('RATING', 'Stars'), q('NPS', 'Recommend us?'),
+    ]);
+    expect(steps.map((s) => s.title)).toEqual(['Venue fit', 'Space']);
+    expect(steps[0]!.questions[0]).toMatchObject({ label: 'Question 1', kind: 'text' });
+    expect(steps[1]!.questions.map((x) => x.kind)).toEqual(['textarea', 'date', 'single', 'multi', 'single', 'single']);
+    expect(steps[1]!.questions[0]!.hint).toBe('In your words');
+    expect(steps[1]!.questions[2]).toMatchObject({ required: true, options: ['10', '20'] });
+    expect(steps[1]!.questions[4]!.options).toEqual(['1', '2', '3', '4', '5']);
+    expect(steps[1]!.questions[5]!.options).toHaveLength(11);
+  });
+
   it('lists surveys, creates one with questions and deletes one', async () => {
     const api = mockApi({
       [`GET ${CRM}/surveys`]: { surveys: [survey] },

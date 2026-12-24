@@ -122,8 +122,8 @@ export const formResponsesPath = (org: string, id: string) => `${lead(org, id)}/
 
 // ---- Surveys ----
 
-export type SurveyQuestionDef = { qid: string; type: 'SECTION' | 'TEXT' | 'TEXTAREA' | 'MCQ' | 'RATING' | 'NPS'; label: string; help: string; required: boolean; multi: boolean; options: string[] };
-export type StepperSection = { key: string; title: string; questions: Array<{ key: string; label: string; kind: 'text' | 'textarea' | 'single' | 'multi'; required: boolean; options: string[]; hint: string | null }> };
+export type SurveyQuestionDef = { qid: string; type: 'SECTION' | 'TEXT' | 'TEXTAREA' | 'DATE' | 'MCQ' | 'RATING' | 'NPS'; label: string; help: string; required: boolean; multi: boolean; options: string[] };
+export type StepperSection = { key: string; title: string; questions: Array<{ key: string; label: string; kind: 'text' | 'textarea' | 'date' | 'single' | 'multi'; required: boolean; options: string[]; hint: string | null }> };
 /** The survey's link for everybody. */
 export type SurveyShare = { state: 'none' | 'live' | 'closed'; mode: 'anonymous' | 'verified'; thanks: string; url: string | null; sharedAt: string | null; closedAt: string | null };
 export type Survey = { id: string; title: string; description: string; category: string; subCategory: string; active: boolean; questions: SurveyQuestionDef[]; sections: StepperSection[]; createdAt: string | null; updatedAt: string | null; share?: SurveyShare };

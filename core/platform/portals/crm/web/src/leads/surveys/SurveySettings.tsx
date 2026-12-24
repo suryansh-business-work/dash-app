@@ -1,7 +1,7 @@
 /**
  * Settings › Lead surveys: the surveys a lead can be sent or filled for. Each has a title, a lead type and category
  * (which pick it on the lead's Survey tab), an active switch and questions: a Section starts a new step; Text, Long
- * text, Choice (one or several of the options), Rating (1 to 5) and Recommend us (0 to 10, for the NPS) are answered,
+ * text, Date, Choice (one or several of the options), Rating (1 to 5) and Recommend us (0 to 10, for the NPS) are answered,
  * optionally required. Owners and admins change them; sharing with everybody and the numbers are in Survey results.
  */
 import {
@@ -12,6 +12,7 @@ import AddOutlined from '@mui/icons-material/AddOutlined';
 import ArrowDownward from '@mui/icons-material/ArrowDownward';
 import ArrowUpward from '@mui/icons-material/ArrowUpward';
 import DeleteOutline from '@mui/icons-material/DeleteOutlined';
+import Box from '@mui/material/Box';
 import Button from '@mui/material/Button';
 import IconButton from '@mui/material/IconButton';
 import Paper from '@mui/material/Paper';
@@ -23,8 +24,9 @@ import { labelOf, useLeadTypes, useOfferedLeadTypes } from '../../common.tsx';
 import { moved } from '../../CustomFields.tsx';
 import { surveySchema } from '../../schemas.ts';
 import { deleteSurvey, saveSurvey, surveysPath, type Survey, type SurveyQuestionDef } from '../detail/tabsApi.ts';
+import { stepsOf, SurveyPreview } from './SurveyPreview.tsx';
 
-const KIND_LABEL: Record<SurveyQuestionDef['type'], string> = { SECTION: 'Section', TEXT: 'Text', TEXTAREA: 'Long text', MCQ: 'Choice', RATING: 'Rating, 1 to 5', NPS: 'Recommend us, 0 to 10' };
+const KIND_LABEL: Record<SurveyQuestionDef['type'], string> = { SECTION: 'Section', TEXT: 'Text', TEXTAREA: 'Long text', DATE: 'Date', MCQ: 'Choice', RATING: 'Rating, 1 to 5', NPS: 'Recommend us, 0 to 10' };
 
 export const blankQuestion = (type: SurveyQuestionDef['type'] = 'TEXT'): SurveyQuestionDef => ({ qid: '', type, label: '', help: '', required: false, multi: false, options: [] });
 /** A question as its inputs hold it: the options as lines. */
@@ -74,29 +76,37 @@ function SurveyEditor({ survey, onClose, onSaved }: Readonly<{ survey: Survey | 
     },
   });
   const questions = form.watch('questions');
+  const [previewing, setPreviewing] = useState(false);
+  const title = form.watch('title').trim() || 'Untitled survey';
+  const steps = stepsOf(title, questions);
   /** A new list: messages belong to a place in it, so they go. */
   const put = (next: typeof questions) => {
     form.clearErrors();
     form.setValue('questions', next);
   };
   return (
-    <FormDialog title={survey ? 'Edit survey' : 'New survey'} maxWidth="md" form={form} onClose={onClose}>
-      <FormText name="title" label="Title" required />
-      <FormText name="description" label="Description (optional)" multiline minRows={2} />
-      <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1}>
-        <FormSelect name="category" label="Lead type" none="Every type" fullWidth={false} sx={{ minWidth: 200 }} options={types} />
-        <FormText name="subCategory" label="Category (optional)" />
-        <FormSwitch name="active" label="Active" />
-      </Stack>
-      <Typography variant="subtitle2">Questions</Typography>
-      {questions.map((_, i) => (
-        <QuestionRow key={i} index={i} count={questions.length} onMove={(to) => put(moved(questions, i, to))} onRemove={() => put(questions.filter((_q, j) => j !== i))} />
-      ))}
-      <Stack direction="row" spacing={1}>
-        <Button size="small" color="inherit" startIcon={<AddOutlined />} onClick={() => put([...questions, typed(blankQuestion())])}>Add question</Button>
-        <Button size="small" color="inherit" startIcon={<AddOutlined />} onClick={() => put([...questions, typed(blankQuestion('SECTION'))])}>Add section</Button>
-      </Stack>
-    </FormDialog>
+    <>
+      <FormDialog title={survey ? 'Edit survey' : 'New survey'} maxWidth="md" form={form} onClose={onClose}>
+        <FormText name="title" label="Title" required />
+        <FormText name="description" label="Description (optional)" multiline minRows={2} />
+        <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1}>
+          <FormSelect name="category" label="Lead type" none="Every type" fullWidth={false} sx={{ minWidth: 200 }} options={types} />
+          <FormText name="subCategory" label="Category (optional)" />
+          <FormSwitch name="active" label="Active" />
+        </Stack>
+        <Typography variant="subtitle2">Questions</Typography>
+        {questions.map((_, i) => (
+          <QuestionRow key={i} index={i} count={questions.length} onMove={(to) => put(moved(questions, i, to))} onRemove={() => put(questions.filter((_q, j) => j !== i))} />
+        ))}
+        <Stack direction="row" spacing={1}>
+          <Button size="small" color="inherit" startIcon={<AddOutlined />} onClick={() => put([...questions, typed(blankQuestion())])}>Add question</Button>
+          <Button size="small" color="inherit" startIcon={<AddOutlined />} onClick={() => put([...questions, typed(blankQuestion('SECTION'))])}>Add section</Button>
+          <Box sx={{ flexGrow: 1 }} />
+          <Button size="small" color="inherit" disabled={steps.length === 0} onClick={() => setPreviewing(true)}>Preview</Button>
+        </Stack>
+      </FormDialog>
+      {previewing && <SurveyPreview title={title} description={form.watch('description')} steps={steps} onClose={() => setPreviewing(false)} />}
+    </>
   );
 }
 

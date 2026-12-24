@@ -22,7 +22,9 @@ use serde_json::{Map, Value, json};
 pub const SURVEYS: &str = "crm_lead_surveys";
 pub const ENTRIES: &str = "crm_lead_survey_entries";
 pub const PAGE: &str = "lead-survey";
-pub const KINDS: [&str; 6] = ["SECTION", "TEXT", "TEXTAREA", "MCQ", "RATING", "NPS"];
+pub const KINDS: [&str; 7] = [
+    "SECTION", "TEXT", "TEXTAREA", "DATE", "MCQ", "RATING", "NPS",
+];
 /// A rating goes from 1 to 5; "would you recommend us" (NPS) from 0 to 10.
 const RATING_MAX: i64 = 5;
 pub const NPS_MAX: i64 = 10;
@@ -37,7 +39,7 @@ pub const QUESTIONS_MAX: usize = 200;
 pub struct Question {
     /// Stable id; made from the position when left out.
     pub qid: String,
-    /// SECTION, TEXT, TEXTAREA, MCQ, RATING (1 to 5) or NPS (0 to 10: how likely to recommend).
+    /// SECTION, TEXT, TEXTAREA, DATE (answered as YYYY-MM-DD), MCQ, RATING (1 to 5) or NPS (0 to 10: how likely to recommend).
     #[serde(rename = "type")]
     pub kind: String,
     pub label: String,
@@ -112,7 +114,7 @@ pub fn check(input: &SurveyInput) -> ApiResult<SurveyInput> {
         q.kind = q.kind.trim().to_uppercase();
         if !KINDS.contains(&q.kind.as_str()) {
             return Err(ApiError::bad_request(format!(
-                "Question {}: pick Section, Text, Long text, Choice, Rating or Recommendation.",
+                "Question {}: pick Section, Text, Long text, Date, Choice, Rating or Recommendation.",
                 i + 1
             )));
         }
@@ -177,6 +179,7 @@ pub fn sections(title: &str, questions: &[Question]) -> Vec<Value> {
         }
         let kind = match (q.kind.as_str(), q.multi) {
             ("TEXTAREA", _) => "textarea",
+            ("DATE", _) => "date",
             ("MCQ", true) => "multi",
             ("MCQ" | "RATING" | "NPS", _) => "single",
             _ => "text",
@@ -192,6 +195,11 @@ pub fn sections(title: &str, questions: &[Question]) -> Vec<Value> {
             |(key, title, questions)| json!({ "key": key, "title": title, "questions": questions }),
         )
         .collect()
+}
+
+/// A real day as `YYYY-MM-DD`.
+fn is_day(v: &str) -> bool {
+    v.len() == 10 && DateTime::parse_rfc3339_str(format!("{v}T00:00:00Z")).is_ok()
 }
 
 /// Checks answers against the questions; returns only the known ones.
@@ -231,6 +239,13 @@ pub fn check_answers(
                         "Pick from the options for {}",
                         q.label
                     )));
+                }
+                if v.is_empty() { Value::Null } else { json!(v) }
+            }
+            ("DATE", _) => {
+                let v = a.as_str().unwrap_or_default().trim().to_owned();
+                if !v.is_empty() && !is_day(&v) {
+                    return Err(ApiError::bad_request(format!("Pick a day for {}", q.label)));
                 }
                 if v.is_empty() { Value::Null } else { json!(v) }
             }
@@ -665,6 +680,26 @@ mod unit {
         };
         assert!(given("5", "0") && given("1", ""));
         assert!(!given("6", "0") && !given("5", "11") && !given("", "3"));
+        let days = check(&SurveyInput {
+            title: "x".into(),
+            questions: vec![q("date", "Opening day", true, true, &["ignored"])],
+            ..Default::default()
+        })
+        .unwrap()
+        .questions;
+        assert_eq!(sections("x", &days)[0]["questions"][0]["kind"], "date");
+        let day = |v: &str| check_answers(&days, json!({ "q1": v }).as_object().unwrap());
+        assert_eq!(
+            Value::Object(day(" 2028-02-29 ").unwrap()),
+            json!({ "q1": "2028-02-29" })
+        );
+        for wrong in ["2027-02-29", "29/02/2028", "soon"] {
+            assert_eq!(
+                day(wrong).unwrap_err().message,
+                "Pick a day for Opening day"
+            );
+        }
+        assert_eq!(day("").unwrap_err().message, "Please answer Opening day");
         assert!(
             check(&SurveyInput {
                 title: "x".into(),

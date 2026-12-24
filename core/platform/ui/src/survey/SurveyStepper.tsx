@@ -23,7 +23,7 @@ import { t } from '../i18n/texts.ts';
 export type SurveyQuestion = {
   key: string;
   label: string;
-  kind: 'text' | 'textarea' | 'single' | 'multi';
+  kind: 'text' | 'textarea' | 'date' | 'single' | 'multi';
   required?: boolean;
   options?: readonly string[];
   hint?: string;
@@ -50,7 +50,7 @@ export type SurveyStepperProps = Readonly<{
 }>;
 
 /**
- * A questionnaire one section per step: text, long text, one-choice and many-choice questions. Next checks the
+ * A questionnaire one section per step: text, long text, date (`YYYY-MM-DD`), one-choice and many-choice questions. Next checks the
  * step's required questions ("Please answer …") before moving on; steps already reached can be revisited.
  */
 export function SurveyStepper({ sections, answers, onChange, onSubmit, submitLabel = t('Submit'), disabled }: SurveyStepperProps) {
@@ -102,11 +102,11 @@ export function SurveyStepper({ sections, answers, onChange, onSubmit, submitLab
     const id = `survey-${q.key}`;
     const error = errors[q.key];
     const value = answers[q.key];
-    if (q.kind === 'text' || q.kind === 'textarea') {
+    if (q.kind === 'text' || q.kind === 'textarea' || q.kind === 'date') {
       return (
         <TextField key={q.key} id={id} label={q.label} required={q.required} value={typeof value === 'string' ? value : ''} onChange={(e) => set(q.key, e.target.value)}
           multiline={q.kind === 'textarea'} minRows={q.kind === 'textarea' ? 3 : undefined} error={Boolean(error)} helperText={error ?? q.hint} disabled={disabled}
-          slotProps={{ htmlInput: { maxLength: q.maxLength } }} fullWidth />
+          type={q.kind === 'date' ? 'date' : undefined} slotProps={{ htmlInput: { maxLength: q.maxLength }, inputLabel: q.kind === 'date' ? { shrink: true } : undefined }} fullWidth />
       );
     }
     const options = q.options ?? [];
