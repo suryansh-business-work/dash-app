@@ -300,7 +300,7 @@ fn judge(
 // ---- What the person may search ----
 
 fn manages(user: &User, access: &OrgAccess) -> bool {
-    user.admin || access.role == "owner" || access.role == "admin"
+    !crate::http::limited(user, access)
 }
 
 /// The pages this person opens (as `visibleSections` of the web app).

@@ -675,6 +675,7 @@ And each portal hears these through the engine, but not those it sends itself:
 | `ai.meeting-notes.created` | AI | Meeting notes | own code |
 | `ai.meeting-requests.answered` | AI | Meeting requests | own code |
 | `communications.announcements.created`, `.updated`, `.deleted` | Communications | Announcements | own code |
+| `hr.announcements.created`, `.updated`, `.deleted` | HR | Announcements | own code |
 | `hr.people-details.updated` | HR | People details | own code |
 | `hr.exits.updated` | HR | Exits | own code |
 | `legal.policies.created`, `.updated`, `.deleted`, `.snapshot` | Legal | Policies | own code |
@@ -816,6 +817,7 @@ And each portal hears these through the engine, but not those it sends itself:
 | `hr.payroll-lines.*` | Salary lines | Finance, Employee |
 | `hr.bank-requests.*` | Bank changes | Employee |
 | `hr.settings.*` | Settings | Employee |
+| `hr.announcements.*` | Announcements | Employee |
 | `hr.approval-requests.asked` | Approval requests | Admin |
 | `hr.approval-requests.closed` | Approval requests | Admin |
 | `hr.checklists.*` | Checklists | Employee |

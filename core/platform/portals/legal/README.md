@@ -2,6 +2,8 @@
 
 Documents and their versions, contracts and their obligations, templates, signatures by email, policies with acceptance logs, consent forms, requests to legal, grievances and the grievance officer, appeals, reported content, blocked accounts, and compliance tasks. The organization's own apps reach policies, reports and blocks with a key.
 
+Where this page says owners and admins, a Legal manager counts too: a member with this portal whose role from Admin gives Manage in Legal.
+
 ## Modules (portal.json)
 
 | Module | What it holds |

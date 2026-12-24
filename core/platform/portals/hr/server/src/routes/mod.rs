@@ -1,5 +1,5 @@
 //! The HR desk's API (under /api, behind the engine's write guard). Every route is for the organization's HR
-//! people: owners and admins; members get 403 (their own record lives on the Employee portal).
+//! people: owners, admins and HR managers (members whose role from Admin gives Manage here); other members get 403 (their own record lives on the Employee portal).
 
 pub mod analytics;
 pub mod care;
@@ -255,12 +255,12 @@ pub async fn not_own(
     portal_engine::tenancy::not_your_own(&state.records.db, org, &actor.email, employee, what).await
 }
 
-/// The signed-in HR person (owner or admin of the organization), as the actor of what they change.
+/// The signed-in HR person (an owner, an admin or an HR manager by a role), as the actor of what they change.
 pub async fn desk_user(state: &AppState, headers: &HeaderMap, org: &str) -> ApiResult<Actor> {
     let (user, access) = state.org(headers, org).await?;
     if limited(&user, &access) {
         return Err(ApiError::forbidden(
-            "Only HR (the organization's owners and admins) can use the HR desk.",
+            "Only HR (the organization's owners, admins and HR managers) can use the HR desk.",
         ));
     }
     Ok(Actor::person(&user.email))

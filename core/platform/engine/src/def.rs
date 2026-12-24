@@ -412,6 +412,9 @@ pub struct PortalDef {
     pub reactions: Vec<Reaction>,
     #[serde(default)]
     pub tours: Vec<Tour>,
+    /// A member whose role from Admin gives Manage here runs this portal like an owner or admin (`access.rs`).
+    #[serde(default, rename = "roleManagers")]
+    pub role_managers: bool,
     /// The organization's currency, in the definition made for it ([`PortalDef::for_org`]).
     #[serde(skip)]
     pub currency: Option<String>,
@@ -681,7 +684,7 @@ impl PortalDef {
 }
 
 /// The most modules one portal holds.
-pub const MAX_MODULES: usize = 20;
+pub const MAX_MODULES: usize = 32;
 /// The most fields one module holds.
 pub const MAX_FIELDS: usize = 32;
 

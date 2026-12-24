@@ -2,6 +2,7 @@
   "id": "legal",
   "name": "Legal",
   "description": "Documents and contracts with versions, templates and online signing, policies and who accepted them, obligations and renewals, requests to legal, grievances, appeals and the compliance calendar.",
+  "roleManagers": true,
   "optionLists": [
     {
       "id": "document-categories", "name": "Document categories",

@@ -3,7 +3,9 @@
 //! someone only read, or only open some pages. Owners, admins and platform admins are never limited.
 //!
 //! A role from the Admin portal can do the same: whoever the roles let only see this portal only reads here. Admin tells
-//! it ([`BY_ROLE`]), and every portal keeps who it is about.
+//! it ([`BY_ROLE`]), and every portal keeps who it is about. In a portal whose `portal.json` says `"roleManagers": true`,
+//! a member whose roles give Manage there is a [`MANAGER`] of it: like an owner or admin in this one portal, and a plain
+//! member everywhere else. Only owners and admins decide who may do what, also there.
 //!
 //! The server decides, whatever the page shows: [`guard`] stands before every `/api/o/:org/…` route and
 //! [`Limits::opens`] before the tools of AI apps. A page of the portal's own can be given out only when `portal.json`
@@ -34,9 +36,11 @@ use std::collections::HashMap;
 
 pub const ACCESS: &str = "_access";
 /// Who only reads here because of a role, one document per organization.
-const ROLE_READERS: &str = "_role_readers";
+pub(crate) const ROLE_READERS: &str = "_role_readers";
+/// The role, in this one portal, of a member who runs it by a role from Admin.
+pub const MANAGER: &str = "manager";
 /// What Admin sends when a role or who holds it changed, and to every portal that starts: `readers`, the emails per
-/// portal of the members whose roles let them only see it.
+/// portal of the members whose roles let them only see it, and `managers`, the same for those who manage it.
 pub const BY_ROLE: &str = "admin.role-readers.snapshot";
 /// Routes about the person alone: open to everyone, for writing too.
 const OWN: [&str; 4] = ["views", "layouts", "language", "screen-errors"];
@@ -173,16 +177,23 @@ pub async fn on_event(records: &Records, ev: &Envelope) -> Result<(), String> {
     if ev.kind != BY_ROLE || ev.org_id.is_empty() {
         return Ok(());
     }
-    let told = ev.data["values"]["readers"][&records.def.id].as_array();
-    let emails = told.into_iter().flatten().filter_map(Value::as_str);
-    let emails: Vec<String> = emails.map(str::to_lowercase).collect();
+    let told = |what: &str| -> Vec<String> {
+        let told = ev.data["values"][what][&records.def.id].as_array();
+        let emails = told.into_iter().flatten().filter_map(Value::as_str);
+        emails.map(str::to_lowercase).collect()
+    };
+    let emails = told("readers");
+    let mut managers = told("managers");
+    if !records.def.role_managers {
+        managers.clear();
+    }
     let at = &ev.occurred_at;
     let kept = records
         .db
         .collection::<Document>(ROLE_READERS)
         .update_one(
             doc! { "_id": &ev.org_id, "at": { "$lte": at } },
-            doc! { "$set": { "at": at, "emails": emails } },
+            doc! { "$set": { "at": at, "emails": emails, "managers": managers } },
         )
         .upsert(true)
         .await;
@@ -347,7 +358,7 @@ pub(crate) fn routes() -> Router<AppState> {
 
 async fn manager(s: &AppState, headers: &HeaderMap, org: &str) -> ApiResult<User> {
     let (user, access) = s.org(headers, org).await?;
-    if limited(&user, &access) {
+    if limited(&user, &access) || access.role == MANAGER {
         return Err(ApiError::forbidden(
             "Only owners and admins decide who may do what.",
         ));

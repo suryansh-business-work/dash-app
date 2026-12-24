@@ -529,3 +529,55 @@ async fn tools_find_people_read_analytics_and_prune_the_chart() {
     assert_eq!(gone["seats"], 1);
     w.h.drop().await;
 }
+
+#[tokio::test]
+async fn an_hr_manager_by_a_role_runs_the_desk_without_being_an_admin() {
+    let w = world().await;
+    let asha = w.hire("Asha Rao", "asha@acme.com", true).await;
+    let ravi = w.hire("Ravi Shah", "ravi@acme.com", true).await;
+    let as_member =
+        async |m: Method, path: &str, body: Option<Value>| w.call(&w.member, m, path, body).await.0;
+    let goal = async || {
+        let body = json!({ "values": { "title": "Sell", "employee": "ravi@acme.com", "status": "active" } });
+        let path = format!("/api/o/{ORG}/m/goals");
+        let (s, _) =
+            w.h.call(Method::POST, &path, Some(body), Some(&w.member))
+                .await;
+        s
+    };
+    assert_eq!(
+        as_member(Method::GET, "/overview", None).await,
+        StatusCode::FORBIDDEN
+    );
+    assert_eq!(goal().await, StatusCode::FORBIDDEN);
+    let data = json!({ "title": "Roles", "values": { "readers": {}, "managers": { "hr": ["asha@acme.com"] } } });
+    let ev = portal_engine::events::Envelope::new(
+        "admin.role-readers.snapshot",
+        "admin",
+        ORG,
+        "",
+        0,
+        data,
+    );
+    w.h.send(ev).await;
+    assert_eq!(
+        as_member(Method::GET, "/overview", None).await,
+        StatusCode::OK
+    );
+    assert_eq!(goal().await, StatusCode::CREATED);
+    let reveal = |id: &str| format!("/employees/{id}/bank/reveal");
+    assert_eq!(
+        as_member(Method::POST, &reveal(&ravi), Some(json!({}))).await,
+        StatusCode::OK
+    );
+    // Nothing about themselves, as for an admin.
+    let raise = json!({ "effectiveFrom": "2025-01-01", "reason": "revision", "currency": "INR", "lines": [{ "label": "Basic", "kind": "earning", "amount": 900_000 }] });
+    let pay = |id: &str| format!("/employees/{id}/compensation");
+    let own = as_member(Method::POST, &pay(&asha), Some(raise.clone())).await;
+    assert_eq!(own, StatusCode::FORBIDDEN);
+    let (s, v) = w
+        .call(&w.member, Method::POST, &pay(&ravi), Some(raise))
+        .await;
+    assert_eq!(s, StatusCode::CREATED, "{v}");
+    w.h.drop().await;
+}

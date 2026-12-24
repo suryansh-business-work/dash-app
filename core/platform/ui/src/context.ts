@@ -12,9 +12,14 @@ export function usePortal(): PortalContextValue {
   return value;
 }
 
-/** Org owners and admins (and platform admins) see the members section. */
-export function canManage(session: Session, org: SessionOrg): boolean {
+/** Owners and admins of the organization, and platform admins: they decide who may do what. */
+export function isAdmin(session: Session, org: SessionOrg): boolean {
   return session.user.admin || org.role === 'owner' || org.role === 'admin';
+}
+
+/** Who runs this portal: owners, admins, and a member whose role from Admin gives Manage here (where the portal has such people). */
+export function canManage(session: Session, org: SessionOrg): boolean {
+  return isAdmin(session, org) || org.role === 'manager';
 }
 
 /** Path of a section in an organization; the overview is the organization's root. */

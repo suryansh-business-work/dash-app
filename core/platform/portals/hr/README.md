@@ -1,6 +1,6 @@
 # HR portal
 
-The HR desk: people, pay, leave and payroll. Only the organization's owners and admins use it. Members get their own record, payslips and leave on the Employee portal.
+The HR desk: people, pay, leave and payroll. The organization's owners and admins use it, and HR managers: members with this portal whose role from Admin (Roles and permissions) gives Manage in HR. An HR manager runs the whole desk, decides nothing about themselves, and is a plain member in every other portal; who may do what here stays with owners and admins. Members get their own record, payslips and leave on the Employee portal.
 
 ## Modules (portal.json)
 

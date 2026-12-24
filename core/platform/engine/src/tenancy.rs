@@ -1,6 +1,7 @@
 //! Organizations and memberships. The super-admin owns them; each portal keeps its own copy (`_orgs`, `_members`)
 //! from `superadmin.*` events, so it can check access without calling anyone. Older versions never overwrite newer.
 
+use crate::access::{MANAGER, ROLE_READERS};
 use crate::auth::User;
 use crate::error::{ApiError, ApiResult};
 use base64::Engine;
@@ -202,6 +203,26 @@ fn portals_for(role: &str, given: &[String], all: &[String]) -> Vec<String> {
     }
 }
 
+/// The organizations where a role from Admin makes `email` run this portal (see [`crate::access`]).
+async fn managed(db: &Database, email: &str) -> Result<Vec<String>, Error> {
+    db.collection::<Document>(ROLE_READERS)
+        .find(doc! { "managers": email.to_lowercase() })
+        .projection(doc! { "_id": 1 })
+        .await?
+        .map_ok(|d| d.get_str("_id").unwrap_or_default().to_owned())
+        .try_collect()
+        .await
+}
+
+/// Does `email` run this portal in `slug`: an owner, an admin, or a member who manages it by a role?
+pub async fn runs(db: &Database, slug: &str, email: &str) -> Result<bool, Error> {
+    let me = doc! { "org": slug, "email": email.to_lowercase() };
+    let me = db.collection::<Document>(MEMBERS).find_one(me).await?;
+    let Some(me) = me else { return Ok(false) };
+    Ok(me.get_str("role").unwrap_or("member") != "member"
+        || managed(db, email).await?.iter().any(|o| o == slug))
+}
+
 /// Organizations where `user` may open `portal`, sorted by name.
 pub async fn orgs_for(
     db: &Database,
@@ -228,6 +249,7 @@ pub async fn orgs_for(
             .await?
             .try_collect()
             .await?;
+        let managed = managed(db, &user.email).await?;
         for m in &members {
             let Some(org) = orgs
                 .iter()
@@ -249,6 +271,9 @@ pub async fn orgs_for(
                 .unwrap_or_default();
             let portals = portals_for(role, &given, all);
             if portals.iter().any(|p| p == portal) {
+                let slug = m.get_str("org").unwrap_or_default();
+                let manages = role == "member" && managed.iter().any(|o| o == slug);
+                let role = if manages { MANAGER } else { role };
                 out.push(org_view(org, role, portals));
             }
         }

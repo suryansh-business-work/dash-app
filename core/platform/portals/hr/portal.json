@@ -2,6 +2,7 @@
   "id": "hr",
   "name": "HR",
   "description": "People records from hire to exit, org chart, leave, payroll and bank-detail changes.",
+  "roleManagers": true,
   "optionLists": [
     {
       "id": "legal-policy-categories", "name": "Policy categories",

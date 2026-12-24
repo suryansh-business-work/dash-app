@@ -15,7 +15,7 @@ import MenuItem from '@mui/material/MenuItem';
 import Typography from '@mui/material/Typography';
 import { useState } from 'react';
 import { t } from '../i18n/texts.ts';
-import { canManage } from '../context.ts';
+import { isAdmin } from '../context.ts';
 import { initials } from '../format.ts';
 import { tokens } from '../theme.ts';
 import { playTour } from '../tours/tours.ts';
@@ -70,7 +70,7 @@ export function UserMenu({ session, org = null, tours = [] }: Props) {
             {t('Language: {{name}}', { name: language ?? languages.locale })}
           </MenuItem>
         )}
-        {org && canManage(session, org) && (
+        {org && isAdmin(session, org) && (
           <MenuItem onClick={() => { setAnchor(null); setAccess(true); }}>
             <ListItemIcon><ManageAccounts fontSize="small" /></ListItemIcon>
             {t('Who may do what')}

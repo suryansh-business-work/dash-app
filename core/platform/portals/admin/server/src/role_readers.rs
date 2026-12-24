@@ -1,6 +1,7 @@
 //! What a role's "View" means in the other portals: Admin tells every portal which members may only read there
 //! (`admin.role-readers.snapshot`, kept by the engine's `access.rs`), whenever a role or who holds it changes, and to a
-//! portal that starts. Of several roles the strongest level counts. A portal no role names stays as it was: roles take
+//! portal that starts. With them go the members whose level is Manage: a portal that is run by such people (its
+//! `portal.json` says `"roleManagers": true`, like HR and Legal) treats them as it does owners and admins. Of several roles the strongest level counts. A portal no role names stays as it was: roles take
 //! nothing away that they do not speak of.
 
 use crate::people::PROFILES;
@@ -37,8 +38,9 @@ pub fn heard(ev: &Envelope) -> bool {
         || (of(&format!("{PROFILES}.")) && moved(&["roles"]))
 }
 
-/// The members, per portal, whose strongest level there is to look.
-fn readers(
+/// The members, per portal, whose strongest level there is `level`.
+fn at_level(
+    level: &str,
     levels: &HashMap<String, Matrix>,
     held: &[(String, Vec<String>)],
 ) -> BTreeMap<String, Vec<String>> {
@@ -49,7 +51,7 @@ fn readers(
         portals.sort_unstable();
         portals.dedup();
         for portal in portals {
-            if rbac::effective(&mine, portal) == "view" {
+            if rbac::effective(&mine, portal) == level {
                 out.entry(portal.clone()).or_default().push(email.clone());
             }
         }
@@ -57,7 +59,7 @@ fn readers(
     out
 }
 
-/// Tells every portal who only reads there, as it is now.
+/// Tells every portal who only reads there and who manages it, as it is now.
 pub async fn tell(records: &Records, org: &str) -> ApiResult<()> {
     // Its moment is from before the reading, so an older picture never wins over a newer one.
     let mut ev = Envelope::new(BY_ROLE, &records.def.id, org, "", 0, Value::Null);
@@ -75,7 +77,10 @@ pub async fn tell(records: &Records, org: &str) -> ApiResult<()> {
             (email, crate::people::strings(p.values.get("roles")))
         })
         .collect();
-    let values = json!({ "readers": readers(&levels.collect(), &held) });
+    let levels = levels.collect();
+    let values = json!({
+        "readers": at_level("view", &levels, &held), "managers": at_level("manage", &levels, &held),
+    });
     ev.data = json!({ "title": "Roles", "values": values });
     let kept = access::on_event(records, &ev).await;
     kept.map_err(|e| ApiError::internal(&e))?;
@@ -108,7 +113,10 @@ mod tests {
                 "looks".to_owned(),
                 matrix(json!({ "crm": "view", "hr": "view" })),
             ),
-            ("sells".to_owned(), matrix(json!({ "crm": "edit" }))),
+            (
+                "sells".to_owned(),
+                matrix(json!({ "crm": "edit", "hr": "manage" })),
+            ),
         ]);
         let held = [
             ("a@x.co", vec!["looks", "gone"]),
@@ -121,10 +129,12 @@ mod tests {
                 keys.into_iter().map(str::to_owned).collect(),
             )
         });
-        let told = readers(&levels, &held);
+        let told = at_level("view", &levels, &held);
         assert_eq!(told["crm"], ["a@x.co"]);
-        assert_eq!(told["hr"], ["a@x.co", "b@x.co"]);
+        assert_eq!(told["hr"], ["a@x.co"]);
         assert_eq!(told.len(), 2);
+        let told = at_level("manage", &levels, &held);
+        assert_eq!((&told["hr"][0], told.len()), (&"b@x.co".to_owned(), 1));
     }
 
     #[test]

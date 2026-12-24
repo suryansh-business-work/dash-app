@@ -35,7 +35,7 @@ export function checkForm<S extends AnySchema>(schema: S, values: unknown): { va
 export const sampleSessionValue = sampleSession;
 
 /** The sample session, signed in as `email` with `role` in the organization "acme" (which opens `portal`). */
-export function sessionAs(portal: string, role: OrgRole = 'admin', email = 'asha@acme.com', admin = false): Session {
+export function sessionAs(portal: string, role: OrgRole | 'manager' = 'admin', email = 'asha@acme.com', admin = false): Session {
   return {
     ...sampleSession,
     user: { email, name: 'Asha Rao', admin },

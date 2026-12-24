@@ -138,7 +138,7 @@ export type SessionLanguages = {
 };
 /** `setup`: null when the organization uses everything as defined. `i18n`: null while it set no language and no date format. */
 export type SessionOrg = {
-  slug: string; name: string; logo: string | null; role: OrgRole; portals: string[]; setup?: OrgSetup | null; i18n?: SessionLanguages | null;
+  slug: string; name: string; logo: string | null; role: OrgRole | 'manager'; portals: string[]; setup?: OrgSetup | null; i18n?: SessionLanguages | null;
   /** How far a member may go here; null for everyone without limits. */
   limits?: MemberLimits | null;
   /** How it looks; null until it chose something in the Admin portal. */

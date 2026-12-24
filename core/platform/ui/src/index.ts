@@ -1,6 +1,6 @@
 export { PortalApp, type CustomSections } from './PortalApp.tsx';
 export { ApiError, errorMessage, fileUrl, listQuery, moduleApi, orgApi, recordApi, request, requestFile, uploadFile, uploadTo, useApi, withQuery } from './api.ts';
-export { canManage, sectionPath, usePortal } from './context.ts';
+export { canManage, isAdmin, sectionPath, usePortal } from './context.ts';
 export * as dates from './dates.ts';
 export { currencySymbol, displayValue, formatDate, formatDateTime, formatValue, moneyLabel, orgCurrency } from './format.ts';
 // Language (README, "Languages"): `t()` for the texts of a page, and dates and numbers as the organization writes them.

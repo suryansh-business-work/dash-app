@@ -247,12 +247,16 @@ async fn whoever_a_role_lets_only_look_is_told_to_every_portal() {
     assert_eq!(w.h.told(TOLD).await.len(), told.len());
 
     let path = format!("/roles/{}/permissions", role["id"].as_str().unwrap());
-    let body = json!({ "permissions": { "crm": "edit" }, "version": role["version"] });
+    let body =
+        json!({ "permissions": { "crm": "edit", "hr": "manage" }, "version": role["version"] });
     let (s, v) = w.call(&w.owner, Method::PUT, &path, Some(body)).await;
     assert_eq!(s, StatusCode::OK, "{v}");
     w.h.send(changed("admin.roles.updated", json!(["permissions"])))
         .await;
-    assert_eq!(w.h.told(TOLD).await.last().unwrap()["readers"], json!({}));
+    let told = w.h.told(TOLD).await;
+    let last = told.last().unwrap();
+    assert_eq!(last["readers"], json!({}));
+    assert_eq!(last["managers"], json!({ "hr": ["member@acme.com"] }));
 
     let before = w.h.told(TOLD).await.len();
     crate::role_readers::tell_all(&w.h.records).await.unwrap();
