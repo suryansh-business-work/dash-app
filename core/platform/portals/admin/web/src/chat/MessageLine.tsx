@@ -12,6 +12,7 @@ import { useState } from 'react';
 import { inShort, type Mark, type Message, messageApi, nameOf, type Person, post, REACTIONS } from './api.ts';
 import { EmojiPicker } from './EmojiPicker.tsx';
 import { MessageFiles } from './Files.tsx';
+import { PlaceCard } from './Place.tsx';
 import { copyWords } from './Selection.tsx';
 import { Ticks } from './Ticks.tsx';
 import { cardLink, LinkPreview, Words } from './Words.tsx';
@@ -92,6 +93,7 @@ export function MessageLine({ m, me, manages, people, all, chosen, on, others, m
               {m.editedAt && <Button size="small" sx={{ ml: 0.5, minWidth: 0, p: 0 }} onClick={() => on.edits(m)}>(edited)</Button>}
             </Typography>
             {link && <LinkPreview url={link} />}
+            {m.place && <PlaceCard place={m.place} />}
             <MessageFiles files={m.files} />
             <Stack direction="row" sx={{ flexWrap: 'wrap', gap: 0.5, alignItems: 'center' }}>
               {Object.entries(counts).map(([emoji, by]) => (

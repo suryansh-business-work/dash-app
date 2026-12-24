@@ -7,11 +7,13 @@ import { type KeyboardEvent, useRef, useState } from 'react';
 import { inShort, type Message, post, type Thread, threadApi } from './api.ts';
 import { EmojiPicker } from './EmojiPicker.tsx';
 import { AddFiles } from './Files.tsx';
+import { PlaceDialog } from './Place.tsx';
 import { type Added, messageSchema } from './schema.ts';
 
 export function Composer({ thread, replyTo, enterSends, onSent, onCancelReply }: Readonly<{ thread: Thread; replyTo: Message | null; enterSends: boolean; onSent: () => void; onCancelReply: () => void }>) {
   const { org } = usePortal();
   const typed = useRef(0);
+  const [placing, setPlacing] = useState(false);
   const [emojiAt, setEmojiAt] = useState<HTMLButtonElement | null>(null);
   const form = useSchemaForm(messageSchema, {
     defaultValues: { text: '', files: [] as Added[] },
@@ -40,20 +42,24 @@ export function Composer({ thread, replyTo, enterSends, onSent, onCancelReply }:
   };
   if (thread.archived) return <Typography variant="body2" color="text.secondary">This channel is archived.</Typography>;
   return (
-    <Form form={form} spacing={1} label="Write a message">
-      {replyTo && (
-        <Stack direction="row" sx={{ alignItems: 'center', gap: 1 }}>
-          <Typography variant="caption" sx={{ flex: 1 }}>Answering: {inShort(replyTo).slice(0, 80)}</Typography>
-          <Button size="small" onClick={onCancelReply}>Cancel</Button>
+    <>
+      <Form form={form} spacing={1} label="Write a message">
+        {replyTo && (
+          <Stack direction="row" sx={{ alignItems: 'center', gap: 1 }}>
+            <Typography variant="caption" sx={{ flex: 1 }}>Answering: {inShort(replyTo).slice(0, 80)}</Typography>
+            <Button size="small" onClick={onCancelReply}>Cancel</Button>
+          </Stack>
+        )}
+        <Stack direction="row" sx={{ gap: 1, alignItems: 'flex-start', flexWrap: { xs: 'wrap', sm: 'nowrap' } }}>
+          <FormText name="text" label="Message" hint={enterSends ? t('Enter sends; Shift and Enter make a new line. Name someone with @ and their email.') : t('Name someone with @ and their email. Write code between ``` and ```.')} multiline maxRows={6} onChange={typing} onKeyDown={onKeyDown} />
+          <Button color="inherit" aria-haspopup="dialog" sx={{ minHeight: 40 }} onClick={() => setPlacing(true)}>{t('Place')}</Button>
+          <Button color="inherit" aria-haspopup="dialog" sx={{ minHeight: 40 }} onClick={(e) => setEmojiAt(e.currentTarget)}>{t('Emoji')}</Button>
+          <FormSubmit busyLabel="Sending…">Send</FormSubmit>
         </Stack>
-      )}
-      <Stack direction="row" sx={{ gap: 1, alignItems: 'flex-start' }}>
-        <FormText name="text" label="Message" hint={enterSends ? t('Enter sends; Shift and Enter make a new line. Name someone with @ and their email.') : t('Name someone with @ and their email. Write code between ``` and ```.')} multiline maxRows={6} onChange={typing} onKeyDown={onKeyDown} />
-        <Button color="inherit" aria-haspopup="dialog" sx={{ minHeight: 40 }} onClick={(e) => setEmojiAt(e.currentTarget)}>{t('Emoji')}</Button>
-        <FormSubmit busyLabel="Sending…">Send</FormSubmit>
-      </Stack>
-      <EmojiPicker anchor={emojiAt} onPick={add} onClose={() => setEmojiAt(null)} />
-      <AddFiles thread={thread.id} />
-    </Form>
+        <EmojiPicker anchor={emojiAt} onPick={add} onClose={() => setEmojiAt(null)} />
+        <AddFiles thread={thread.id} />
+      </Form>
+      {placing && <PlaceDialog thread={thread} replyTo={replyTo} onSent={onSent} onClose={() => setPlacing(false)} />}
+    </>
   );
 }

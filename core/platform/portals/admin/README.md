@@ -236,6 +236,9 @@ The people of the organization (members of it; the DashApp team looks in but doe
 - **Status** (`chat_me.rs`): `PUT status { status }` chooses `available`, `busy`, `away` or `offline`; colleagues see it as a
   coloured dot with its word while the person is here. Someone who chose offline looks as if nobody was there, and the others
   are not told that they type; the pages hear that a status changed, not whose.
+- **Places**: a message may carry `place { lat, lng, label }` (any point of the earth, a name of 200 characters at most), chosen
+  by a search (`places/search`, asked of Integrations) or from where the browser says one is, only when asked for it. It is sent
+  once, not followed; the others see its name with a link to a map. It is forwarded, exported and taken back with the message.
 - **How chat works for a person** (`chat_me.rs`): `PUT settings { enterSends, textSize: small|normal|large, sounds }`, kept
   with the status and given back with the conversations. A reaction is any one emoji (`chat_emoji.rs`), twenty from one person
   on one message at most.

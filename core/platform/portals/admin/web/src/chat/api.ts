@@ -11,11 +11,13 @@ export type Thread = {
 export type Reaction = { by: string; emoji: string };
 /** A file of a message; its bytes are at `fileApi`. */
 export type ChatFile = { id: string; name: string; mime: string; size: number; voice: { seconds: number; peaks: number[] } | null };
+export type Place = { lat: number; lng: number; label: string };
 export type Message = {
   id: string; thread: string; from: string; text: string; replyTo: string | null; mentions: string[]; reactions: Reaction[];
   at: string; editedAt: string | null; deletedAt: string | null; pinnedAt: string | null; pinnedBy: string | null; edits: number; files: ChatFile[];
   /** Who wrote a forwarded message first. */
   forwardedFrom: string | null;
+  place: Place | null;
 };
 export type ChatSettings = { enterSends: boolean; textSize: 'small' | 'normal' | 'large'; sounds: boolean };
 /** What the page behind a link says of itself. */
@@ -67,5 +69,5 @@ export function titleOf(t: Thread, people: Person[]): string {
   return t.kind === 'channel' ? `# ${t.name}` : nameOf(people, t.with);
 }
 
-/** A message in one line: its words, or the names of its files. */
-export const inShort = (m: Message): string => m.text || m.files.map((f) => (f.voice ? t('Voice note') : f.name)).join(', ');
+/** A message in one line: its words, its place or the names of its files. */
+export const inShort = (m: Message): string => m.text || (m.place && t('Place: {{label}}', { label: m.place.label || t('on the map') })) || m.files.map((f) => (f.voice ? t('Voice note') : f.name)).join(', ');

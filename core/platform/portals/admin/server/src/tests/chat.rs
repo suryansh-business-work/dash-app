@@ -997,3 +997,78 @@ async fn link_cards_never_lead_inside() {
     assert_ne!(s, StatusCode::OK);
     w.h.drop().await;
 }
+
+#[tokio::test]
+async fn a_place_is_sent_forwarded_exported_and_taken_back() {
+    let w = world().await;
+    let to = async |email: &str| {
+        let body = Some(json!({ "email": email }));
+        let t = w.chat_ok(&w.owner, Method::POST, "/direct", body).await;
+        t["id"].as_str().unwrap().to_owned()
+    };
+    let (a, b) = (to("member@acme.com").await, to("admin@acme.com").await);
+    let path = format!("/threads/{a}/messages");
+    for bad in [
+        json!({ "lat": 91, "lng": 0 }),
+        json!({ "lat": 0, "lng": -181 }),
+        json!({ "lat": 1, "lng": 1, "label": "x".repeat(201) }),
+    ] {
+        let (s, v) = w
+            .chat(&w.owner, Method::POST, &path, Some(json!({ "place": bad })))
+            .await;
+        assert_eq!(s, StatusCode::UNPROCESSABLE_ENTITY, "{v}");
+    }
+    let place = json!({ "lat": 26.85, "lng": 80.95, "label": "Head office" });
+    let m = w
+        .chat_ok(
+            &w.owner,
+            Method::POST,
+            &path,
+            Some(json!({ "place": place })),
+        )
+        .await;
+    assert_eq!((&m["place"], &m["text"]), (&place, &json!("")));
+    assert_eq!(
+        w.thread_of(&w.member, &a).await["lastText"],
+        "Place: Head office"
+    );
+    let unnamed = Some(json!({ "place": { "lat": 1, "lng": 2 } }));
+    w.chat_ok(&w.owner, Method::POST, &path, unnamed).await;
+    assert_eq!(
+        w.thread_of(&w.member, &a).await["lastText"],
+        "Place: on the map"
+    );
+
+    let id = m["id"].as_str().unwrap();
+    let f = json!({ "messages": [id], "threads": [b] });
+    w.chat_ok(&w.owner, Method::POST, "/messages/forward", Some(f))
+        .await;
+    let there = w
+        .chat_ok(
+            &w.admin,
+            Method::GET,
+            &format!("/threads/{b}/messages"),
+            None,
+        )
+        .await;
+    assert_eq!(there["messages"][0]["place"], place);
+    let text = w
+        .chat_ok(
+            &w.member,
+            Method::GET,
+            &format!("/threads/{a}/export"),
+            None,
+        )
+        .await;
+    assert!(
+        text["text"]
+            .as_str()
+            .unwrap()
+            .contains("[place: Head office 26.85, 80.95]")
+    );
+    let gone = w
+        .chat_ok(&w.owner, Method::DELETE, &format!("/messages/{id}"), None)
+        .await;
+    assert_eq!(gone["place"], Value::Null);
+    w.h.drop().await;
+}

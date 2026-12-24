@@ -34,6 +34,8 @@ const READS: &str = "_chat_reads";
 /// The live event every change of a thread goes out as (`admin.chat`).
 pub const EVENT: &str = "chat";
 const PAGE: i64 = 50;
+/// The most characters of the name of a place.
+const MOST_LABEL: usize = 200;
 const MOST_TEXT: usize = 4000;
 /// How many messages are forwarded or taken back at once, and to how many places.
 const MOST_CHOSEN: usize = 50;
@@ -604,6 +606,7 @@ pub fn message_json(m: &Document) -> Value {
         "deletedAt": iso(m.get_datetime("deletedAt").ok().copied()), "pinnedAt": iso(m.get_datetime("pinnedAt").ok().copied()),
         "pinnedBy": m.get_str("pinnedBy").ok(), "edits": m.get_array("edits").map(Vec::len).unwrap_or(0),
         "files": if deleted { Vec::new() } else { files_of(m) }, "forwardedFrom": m.get_str("forwardedFrom").ok(),
+        "place": if deleted { Value::Null } else { place_json(m) },
     })
 }
 
@@ -623,6 +626,15 @@ fn in_short(m: &Document) -> String {
     let words = m.get_str("text").unwrap_or_default();
     if !words.is_empty() {
         return words.chars().take(120).collect();
+    }
+    if let Ok(p) = m.get_document("place") {
+        let label = p.get_str("label").unwrap_or_default();
+        let named = if label.is_empty() {
+            "on the map"
+        } else {
+            label
+        };
+        return format!("Place: {named}").chars().take(120).collect();
     }
     let files = files_of(m);
     if files.iter().any(|f| !f["voice"].is_null()) {
@@ -713,6 +725,35 @@ pub struct NewMessage {
     pub reply_to: Option<String>,
     /// The ids of files added to the conversation (`chat_files`).
     pub files: Vec<String>,
+    pub place: Option<Place>,
+}
+
+/// A place on the map, sent as a message.
+#[derive(Debug, Default, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct Place {
+    pub lat: f64,
+    pub lng: f64,
+    pub label: String,
+}
+
+fn check_place(p: &Place) -> ApiResult<Document> {
+    let on_earth =
+        p.lat.is_finite() && p.lat.abs() <= 90.0 && p.lng.is_finite() && p.lng.abs() <= 180.0;
+    let label = p.label.trim();
+    if !on_earth || label.chars().count() > MOST_LABEL {
+        let why =
+            format!("Choose a place on the map, with at most {MOST_LABEL} characters of name.");
+        return Err(one("place", &why));
+    }
+    Ok(doc! { "lat": p.lat, "lng": p.lng, "label": label })
+}
+
+fn place_json(m: &Document) -> Value {
+    m.get_document("place").map_or(Value::Null, |p| {
+        let at = |k: &str| p.get_f64(k).unwrap_or_default();
+        json!({ "lat": at("lat"), "lng": at("lng"), "label": p.get_str("label").unwrap_or_default() })
+    })
 }
 
 /// Nothing new is written in an archived channel.
@@ -745,8 +786,9 @@ pub async fn send(
     let mut t = thread(db, org, id, &me.email).await?;
     still_open(&t)?;
     let files = chat_files::unsent(db, org, me, id, &m.files).await?;
-    // A file needs no words.
-    let text = if files.is_empty() || !m.text.trim().is_empty() {
+    let place = m.place.as_ref().map(check_place).transpose()?;
+    // A file or a place needs no words.
+    let text = if files.is_empty() && place.is_none() || !m.text.trim().is_empty() {
         check_text(&m.text)?
     } else {
         String::new()
@@ -766,6 +808,9 @@ pub async fn send(
     let mut extra = Document::new();
     if let Some(r) = &m.reply_to {
         extra.insert("replyTo", r);
+    }
+    if let Some(p) = place {
+        extra.insert("place", p);
     }
     keep(records, org, me, &t, &text, &files, extra).await
 }
@@ -879,7 +924,10 @@ pub async fn forward(records: &Records, org: &str, me: &Me, f: &Forward) -> ApiR
         for m in &messages {
             let files = chat_files::again(db, org, me, id, m).await?;
             let first = m.get_str("forwardedFrom").or(m.get_str("from"));
-            let extra = doc! { "forwardedFrom": first.unwrap_or_default() };
+            let mut extra = doc! { "forwardedFrom": first.unwrap_or_default() };
+            if let Ok(p) = m.get_document("place") {
+                extra.insert("place", p);
+            }
             let text = m.get_str("text").unwrap_or_default();
             keep(records, org, me, &t, text, &files, extra).await?;
         }
@@ -975,7 +1023,7 @@ pub async fn delete(records: &Records, org: &str, me: &Me, mid: &str) -> ApiResu
     let (t, m) = message(&records.db, org, me, mid).await?;
     may_delete(&m, me)?;
     coll(&records.db, MESSAGES)
-        .update_one(doc! { "_id": mid }, doc! { "$set": { "text": "", "edits": [], "reactions": [], "files": [], "deletedAt": DateTime::now() }, "$unset": { "pinnedAt": "", "pinnedBy": "" } })
+        .update_one(doc! { "_id": mid }, doc! { "$set": { "text": "", "edits": [], "reactions": [], "files": [], "deletedAt": DateTime::now() }, "$unset": { "pinnedAt": "", "pinnedBy": "", "place": "" } })
         .await?;
     chat_files::taken_back(&records.db, org, mid).await?;
     changed(records, org, &t, mid).await
@@ -1095,13 +1143,20 @@ fn regex_escape(s: &str) -> String {
     })
 }
 
-/// The words of a message with the names of its files.
+/// The words of a message with its place and the names of its files.
 fn exported_words(m: &Document) -> String {
     let words = m.get_str("text").unwrap_or_default();
     let names = files_of(m);
     let names = names.iter().filter_map(|f| f["name"].as_str());
+    let place = m.get_document("place").map_or(String::new(), |p| {
+        let at = |k: &str| p.get_f64(k).unwrap_or_default();
+        let label = p.get_str("label").unwrap_or_default();
+        format!(" [place: {label} {}, {}]", at("lat"), at("lng"))
+    });
     names
-        .fold(words.to_owned(), |out, n| format!("{out} [file: {n}]"))
+        .fold(format!("{words}{place}"), |out, n| {
+            format!("{out} [file: {n}]")
+        })
         .trim()
         .to_owned()
 }
