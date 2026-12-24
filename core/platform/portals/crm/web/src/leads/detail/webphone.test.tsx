@@ -138,6 +138,21 @@ describe('a call', () => {
     expect(phoneState().call).toBeNull();
   });
 
+  it('goes on when the server is away, and hears nothing more of a call that is over', async () => {
+    const api = mockApi(routes({ [EVENT]: { status: 500, body: { error: 'Down' } } }));
+    await signIn('acme');
+    // The provider confirms the sign-in every two minutes.
+    FakeAgent.last.emit('registered');
+    dial('acme', 'k1', '919876543210');
+    const { session } = FakeAgent.last;
+    session.emit('failed', { cause: 'Busy', originator: 'remote' });
+    session.emit('accepted');
+    await settled();
+    expect(phoneState().call).toBeNull();
+    expect(api.to(PRESENCE)).toHaveLength(1);
+    expect(api.to(EVENT)[0]!.body).toEqual({ status: 'BUSY', error: '' });
+  });
+
   it('keeps a call when its token runs out, and refuses to sign in anew during it', async () => {
     mockApi(routes({ [TOKEN]: token({ expiresAt: new Date(Date.now() + 60_000).toISOString() }) }));
     await signIn('acme');
