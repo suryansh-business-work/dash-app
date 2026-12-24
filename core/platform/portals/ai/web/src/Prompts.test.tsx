@@ -81,6 +81,11 @@ describe('the prompt library', () => {
     type(dialog, /^Title/, 'Cold email');
     type(dialog, /^Prompt/, 'Write to {{name}}');
     expect(within(dialog).getByText(/5 tokens or so\. Filled in on each call:/)).toBeInTheDocument();
+    // The preview beside it fills in the values that are tried; they are not saved.
+    const preview = within(dialog).getByRole('region', { name: 'Preview' });
+    expect(preview).toHaveTextContent('Write to {{name}}');
+    type(dialog, 'Try name', 'Asha');
+    expect(preview).toHaveTextContent('Write to Asha');
     await choose(within(dialog), 'Turn', 'User: what is asked');
     await choose(within(dialog), 'Category', 'Sales');
     type(dialog, 'Tags', 'mail, , lead');

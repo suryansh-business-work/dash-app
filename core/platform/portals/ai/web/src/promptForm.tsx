@@ -1,14 +1,19 @@
 /** Writing a prompt: its placeholders and length while typing, and what an AI feature needs to stay in it. */
-import { FormDialog, FormSelect, FormText, type PortalRecord, StatusChip, usePortal, useSchemaForm } from '@dashapp/platform-ui';
+import { Card, FormDialog, FormSelect, FormText, type PortalRecord, StatusChip, usePortal, useSchemaForm } from '@dashapp/platform-ui';
 import Alert from '@mui/material/Alert';
+import Box from '@mui/material/Box';
 import Stack from '@mui/material/Stack';
+import TextField from '@mui/material/TextField';
 import Typography from '@mui/material/Typography';
+import { useState } from 'react';
 import { saveRecord, str } from './api.ts';
 import { count, useCategories, useIsAdmin } from './common.tsx';
+import { PromptText } from './promptParts.tsx';
 import { promptSchema } from './schemas.ts';
 
+const PLACEHOLDER = /\{\{\s*([A-Za-z0-9_]+)\s*\}\}/g;
 /** The placeholder names in a prompt, each once, as the server reads them: letters, digits and underscores. */
-export const placeholdersOf = (text: string): string[] => [...new Set([...text.matchAll(/\{\{\s*([A-Za-z0-9_]+)\s*\}\}/g)].map((m) => m[1]!))];
+export const placeholdersOf = (text: string): string[] => [...new Set([...text.matchAll(PLACEHOLDER)].map((m) => m[1]!))];
 /** About four characters a token. */
 export const tokensOf = (text: string): number => Math.ceil([...text.trim()].length / 4);
 
@@ -36,6 +41,23 @@ function TextNotes({ text, required }: Readonly<{ text: string; required: readon
   );
 }
 
+/** The text with the values that are filled in; a placeholder without one stays as it is written. */
+export const filledIn = (text: string, vars: Readonly<Record<string, string>>): string =>
+  text.replaceAll(PLACEHOLDER, (whole, name: string) => vars[name] || whole);
+
+/** What the model gets, beside the text while it is written, with values to try. */
+function LivePreview({ text }: Readonly<{ text: string }>) {
+  const [vars, setVars] = useState<Record<string, string>>({});
+  return (
+    <Card title="What the model gets">
+      <Stack spacing={1.5}>
+        {placeholdersOf(text).map((name) => <TextField key={name} size="small" label={`Try ${name}`} value={vars[name] ?? ''} onChange={(e) => setVars({ ...vars, [name]: e.target.value })} />)}
+        <PromptText text={filledIn(text, vars) || 'Write the prompt to see it here.'} label="Preview" />
+      </Stack>
+    </Card>
+  );
+}
+
 type Props = Readonly<{
   record: PortalRecord | null;
   /** The placeholders its AI feature fills in. */
@@ -59,7 +81,7 @@ export function PromptDialog({ record, required = [], onDone, onClose }: Props) 
     <FormDialog
       title={record ? `Change ${str(record.values.title)}` : 'New prompt'}
       description={record && feature ? 'An AI feature sends this prompt: what you save is used from its next call.' : undefined}
-      maxWidth="md"
+      maxWidth="lg"
       onClose={onClose}
       form={form}
     >
@@ -71,8 +93,13 @@ export function PromptDialog({ record, required = [], onDone, onClose }: Props) 
         <FormSelect name="role" label="Turn" options={[{ value: 'system', label: 'System: rules for the model' }, { value: 'user', label: 'User: what is asked' }]} />
         <FormSelect name="status" label="Status" options={[{ value: 'draft', label: 'Draft' }, { value: 'approved', label: 'Approved' }]} />
       </Stack>
-      <FormText name="prompt" label="Prompt" hint="Write {{placeholders}} for the parts filled in on each call." required multiline minRows={8} />
-      <TextNotes text={prompt} required={required} />
+      <Box sx={{ display: 'grid', gap: 2, gridTemplateColumns: { xs: 'minmax(0, 1fr)', md: 'repeat(2, minmax(0, 1fr))' }, alignItems: 'start' }}>
+        <Stack spacing={1}>
+          <FormText name="prompt" label="Prompt" hint="Write {{placeholders}} for the parts filled in on each call." required multiline minRows={8} />
+          <TextNotes text={prompt} required={required} />
+        </Stack>
+        <LivePreview text={prompt} />
+      </Box>
       <FormText name="description" label="What it is for" multiline minRows={2} />
       <Stack direction={{ xs: 'column', sm: 'row' }} sx={{ gap: 2 }}>
         <FormText name="model" label="Best with" hint="A model id, e.g. gpt-4o-mini" />
