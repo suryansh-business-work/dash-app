@@ -34,10 +34,10 @@ export function AskDialog({ module, record, expiryDays, onClose, onAsked }: Targ
   const { org } = usePortal();
   const policy = module === 'policies';
   const form = useSchemaForm(askSchema(policy), {
-    defaultValues: { people: policy ? '' : [nobody()], everyone: false, message: '', expiresInDays: String(expiryDays) },
+    defaultValues: { people: policy ? '' : [nobody()], everyone: false, message: '', expiresInDays: String(expiryDays), readOnly: false },
     onSubmit: async (values) => {
-      const sent = await api.ask(org.slug, module, record.id, values);
-      notifySuccess(`Asked ${people(sent.asked)}.${sent.skipped ? ` ${people(sent.skipped)} had accepted or been asked already.` : ''}`);
+      const sent = await api.ask(org.slug, module, record.id, { ...values, expiresInDays: values.readOnly ? null : values.expiresInDays });
+      notifySuccess(`${values.readOnly ? 'Sent to' : 'Asked'} ${people(sent.asked)}.${sent.skipped ? ` ${people(sent.skipped)} had ${values.readOnly ? 'it' : 'accepted or been asked'} already.` : ''}`);
       onAsked(sent.record);
     },
   });
@@ -69,6 +69,7 @@ export function AskDialog({ module, record, expiryDays, onClose, onAsked }: Targ
           )}
         </FormRows>
       )}
+      {!policy && <FormSwitch name="readOnly" label="Only to read: nobody signs, and you can take it back" />}
       <FormText name="message" label="Message" multiline minRows={2} hint="A few words for the email (optional)." />
       <FormNumber name="expiresInDays" label="Days to answer" sx={{ maxWidth: 200 }} />
     </FormDialog>
@@ -124,6 +125,8 @@ export function Evidence({ request: r }: Readonly<{ request: PortalRecord }>) {
 }
 
 export const WAITING = ['sent', 'opened'];
+/** Handed over only to read. */
+const TO_READ = 'to-read';
 
 /** Reminds the person of a request or takes them off it. */
 export function RequestActions({ request: r, onChanged }: Readonly<{ request: PortalRecord; onChanged: () => void }>) {
@@ -132,6 +135,7 @@ export function RequestActions({ request: r, onChanged }: Readonly<{ request: Po
   const [problem, setProblem] = useState<string | null>(null);
   const status = str(r.values.status);
   const who = str(r.values.signerEmail);
+  const toRead = status === TO_READ;
   if (status === 'signed' || status === 'cancelled') return null;
   const remind = async () => {
     setProblem(null);
@@ -145,19 +149,19 @@ export function RequestActions({ request: r, onChanged }: Readonly<{ request: Po
   };
   return (
     <Box>
-      {status !== 'declined' && <Button color="inherit" onClick={() => void remind()} aria-label={`Remind ${who}`}>Remind</Button>}
-      <Button color="inherit" onClick={() => setCancelling(true)} aria-label={`Take off ${who}`}>Take off</Button>
+      {status !== 'declined' && !toRead && <Button color="inherit" onClick={() => void remind()} aria-label={`Remind ${who}`}>Remind</Button>}
+      <Button color="inherit" onClick={() => setCancelling(true)} aria-label={`${toRead ? 'Take back from' : 'Take off'} ${who}`}>{toRead ? 'Take back' : 'Take off'}</Button>
       {problem && <Alert severity="error">{problem}</Alert>}
       {cancelling && (
         <Confirm
-          title="Take this person off?" confirmLabel="Take off" danger onClose={() => setCancelling(false)}
+          title={toRead ? 'Take it back?' : 'Take this person off?'} confirmLabel={toRead ? 'Take back' : 'Take off'} danger onClose={() => setCancelling(false)}
           onConfirm={async () => {
             await api.cancel(org.slug, r.id);
             setCancelling(false);
             onChanged();
           }}
         >
-          {who} can no longer answer. When everyone else has signed, that completes it.
+          {toRead ? `${who} can no longer read it.` : `${who} can no longer answer. When everyone else has signed, that completes it.`}
         </Confirm>
       )}
     </Box>
@@ -201,7 +205,7 @@ export function SigningCard({ module, record, onChanged }: Readonly<{ module: Si
   const changed = (next: PortalRecord) => { setDialog(null); onChanged(next); reload(); };
   const refresh = async () => changed(await fresh(org.slug, module, record));
   const s = standing.data;
-  const asked = new Set(s?.requests.map((r) => str(r.values.signerEmail).toLowerCase()));
+  const asked = new Set(s?.requests.filter((r) => str(r.values.status) !== TO_READ).map((r) => str(r.values.signerEmail).toLowerCase()));
   const own = s?.signatories.filter((x) => !asked.has(x.email.toLowerCase())) ?? [];
   const open = s?.signatories.some((x) => !x.signedAt) ?? false;
   const mayAsk = !signed && (!policy || manager);

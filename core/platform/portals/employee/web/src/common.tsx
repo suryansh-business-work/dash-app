@@ -88,6 +88,7 @@ const STATUS: Record<string, { label: string; tone: Tone }> = {
   sent: { label: 'To sign', tone: 'warn' },
   opened: { label: 'To sign', tone: 'warn' },
   signed: { label: 'Signed', tone: 'good' },
+  'to-read': { label: 'To read', tone: 'info' },
   expired: { label: 'Too late', tone: 'bad' },
 };
 

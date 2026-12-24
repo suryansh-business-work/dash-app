@@ -12,7 +12,7 @@ use axum::extract::{Path, State};
 use axum::http::{HeaderMap, StatusCode};
 use axum::response::{IntoResponse, Response};
 use futures::TryStreamExt;
-use mongodb::bson::doc;
+use mongodb::bson::{Bson, doc};
 use mongodb::{Collection, IndexModel};
 use portal_engine::error::{ApiError, ApiResult};
 use portal_engine::events::Envelope;
@@ -36,6 +36,8 @@ const SIGNED: [(&str, &str); 3] = [
     ("legal.contracts.", "contract"),
     ("legal.policies.", "policy"),
 ];
+/// Legal's word for a paper that somebody has only to read.
+const TO_READ: &str = "to-read";
 /// Asked and not answered yet.
 const WAITING: [&str; 3] = ["asked", "sent", "opened"];
 const AT_ONCE: usize = 200;
@@ -103,6 +105,8 @@ struct Ask {
     at: String,
     closed_at: String,
     reason: String,
+    /// Only to read: nobody signs it.
+    read_only: bool,
 }
 
 fn papers(records: &Records) -> Collection<Paper> {
@@ -245,6 +249,7 @@ async fn signed(
         at: opt(v, "sentAt").map_or_else(now, str::to_owned),
         closed_at: s(v, "closedAt").to_owned(),
         reason: s(v, "declineReason").to_owned(),
+        read_only: status == TO_READ,
     };
     asks(records)
         .replace_one(doc! { "_id": id, "orgId": org }, &made)
@@ -289,7 +294,7 @@ pub async fn read_all(records: &Records, org: &str, email: Option<&str>) -> ApiR
             .await?;
         let row = |a: &Ask| {
             json!({ "id": a.id, "paper": a.paper, "kind": a.kind, "title": a.title, "status": a.status,
-                "ours": a.by != LEGAL, "by": a.by, "at": a.at, "closedAt": a.closed_at, "reason": a.reason })
+                "ours": a.by != LEGAL, "by": a.by, "at": a.at, "closedAt": a.closed_at, "reason": a.reason, "readOnly": a.read_only })
         };
         out["asked"] = asked.iter().map(row).collect();
     }
@@ -297,16 +302,23 @@ pub async fn read_all(records: &Records, org: &str, email: Option<&str>) -> ApiR
 }
 
 #[derive(Debug, Deserialize, Default)]
-#[serde(default)]
+#[serde(default, rename_all = "camelCase")]
 pub struct AssignInput {
     /// Employee record ids.
     pub employees: Vec<String>,
     /// Papers of Legal, by their id there.
     pub papers: Vec<String>,
     pub message: String,
+    /// They get documents and contracts only to read; nobody signs, and HR can take it back later.
+    pub read_only: bool,
 }
 
-/// Asks Legal to have these people sign these papers. Who was asked and has not answered is not asked again.
+/// The ones that are still open: to read ones stay so until they are taken back.
+fn open_ones() -> Vec<&'static str> {
+    WAITING.into_iter().chain([TO_READ]).collect()
+}
+
+/// Asks Legal to have these people sign these papers, or only read them. Who was asked and has not answered is not asked again.
 pub async fn assign(
     records: &Records,
     org: &str,
@@ -334,11 +346,20 @@ pub async fn assign(
             "Something you chose is no longer there. Reload and try again.",
         ));
     }
+    if i.read_only && chosen.iter().any(|p| p.kind == "policy") {
+        let mut c = Check::default();
+        c.fail(
+            "papers",
+            "A policy is accepted, not only read. Leave it out",
+        );
+        c.done()?;
+    }
     let (mut asked, mut waiting) = (0, 0);
     for p in &people {
         for paper in &chosen {
             let email = s(&p.values, "email").to_lowercase();
-            let open = doc! { "orgId": org, "email": &email, "paper": &paper.record, "status": { "$in": WAITING.to_vec() } };
+            let open = doc! { "orgId": org, "email": &email, "paper": &paper.record,
+            "status": { "$in": open_ones() }, "readOnly": if i.read_only { Bson::from(true) } else { doc! { "$ne": true }.into() } };
             if asks(records).count_documents(open).await? > 0 {
                 waiting += 1;
                 continue;
@@ -353,13 +374,15 @@ pub async fn assign(
                 status: "asked".into(),
                 by: actor.email.clone(),
                 at: now(),
+                read_only: i.read_only,
                 ..Ask::default()
             };
             asks(records).insert_one(&a).await?;
             let data = json!({
                 "id": a.id, "title": a.title, "source": null, "changed": [],
                 "values": { "kind": a.kind, "paper": a.paper, "signerName": s(&p.values, "name"),
-                    "signerEmail": a.email, "designation": opt(&p.values, "jobTitle"), "message": i.message.trim() },
+                    "signerEmail": a.email, "designation": opt(&p.values, "jobTitle"), "message": i.message.trim(),
+                    "readOnly": a.read_only },
             });
             store::tell(records, org, "hr.legal-assignments.created", data, actor).await?;
             asked += 1;
@@ -377,7 +400,7 @@ pub async fn take_back(records: &Records, org: &str, actor: &Actor, id: &str) ->
         return Err(conflict("Legal asked for this. Only Legal takes it back"));
     }
     let mut open = one;
-    open.insert("status", doc! { "$in": WAITING.to_vec() });
+    open.insert("status", doc! { "$in": open_ones() });
     let set = doc! { "$set": { "status": "cancelled", "closedAt": now() } };
     if asks(records).update_one(open, set).await?.matched_count == 0 {
         return Err(conflict("It is answered or closed already"));

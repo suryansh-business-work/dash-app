@@ -93,7 +93,7 @@ Beside the records' own events:
 | `hr.notices.created` | `kind`, `title`, `text`, `link` and `to` (the emails of who gets it) |
 | `hr.mails.created` | An email for Communications to send: `status` queued, `email`, `category`, `subject`, `body`, `attachments`, `kind`. Always `secret`: it can hold a code, a payslip's address or a sign-in link |
 | `hr.approval-requests.asked`, `.closed` | `type` access, for Admin: the request with `access` (`action` invite, access, suspend, restore or remove, `email`, `name`, `role`, `portals`) and `dueDate` (the joining or last working day) |
-| `hr.legal-assignments.created` | For Legal: `kind`, `paper`, `signerName`, `signerEmail`, `designation`, `message` |
+| `hr.legal-assignments.created` | For Legal: `kind`, `paper`, `signerName`, `signerEmail`, `designation`, `message`, `readOnly` |
 | `hr.legal-assignments.updated` | For Legal: HR takes the request back (`status` cancelled) |
 
 It also listens to `employee.about-me.updated`: the photo, bio and links a person changed themselves.
@@ -133,7 +133,7 @@ Hourly, on one replica at a time (`portal_engine::schedule`), in every organizat
 | Payslips by email | `GET` and `POST payroll/runs/{id}/payslips/email` (`lines`, `again`): how many are on their way, and who was left out and why; one that fails stops no other |
 | Emails | `GET` and `POST mails` (`employees`, `subject`, `message`, `personal`)<br>`POST employees/{id}/emails/{work, personal}/{code, verify}`: five codes an hour, each for fifteen minutes and five tries |
 | Accounts | `GET access?department`: portals, the usual ones of a department, and members without an employee record<br>`GET`, `POST` and `DELETE employees/{id}/access`: the account, and what Admin is asked; `DELETE` (`?request=` for one) also takes back what Admin approved for a later day<br>`POST employees/{id}/access/mail`: how to sign in and choose a new password; HR never sees or sets one |
-| Papers to sign | `GET` (also Legal's groups of papers) and `POST legal` (`employees`, `papers`, `message`), `GET employees/{id}/legal`<br>`POST legal/{id}/withdraw`: takes back one that HR asked and nobody answered |
+| Papers to sign | `GET` (also Legal's groups of papers) and `POST legal` (`employees`, `papers`, `message`, `readOnly`: documents and contracts only to read, nothing to sign), `GET employees/{id}/legal`<br>`POST legal/{id}/withdraw`: takes back one that HR asked and nobody answered, or a paper that was only to read |
 | Letters | `GET letters`; `POST letter-templates`, `PUT` and `DELETE letter-templates/{id}`<br>`POST letters/draft` (`employee`, `template`), `POST letters/preview` (PDF), `POST letters` (`share`, `email`): a PDF on the person's documents |
 | Reports | `GET reports`, `GET reports/{id}?from&to&department` (the first 50 rows; `format=csv` for all). Salaries are in none |
 | Payroll lines | `POST payroll/lines/{id}/units`: the time worked, instead of the attendance<br>`GET payroll/lines/{id}/payslip` (the payslip as a PDF, marked "Draft, not released" until it is; with the logo of the organization when it is a PNG or a JPEG, the settings `payslipAddress` and `payslipContact`, and the person's tax ID and social security number)<br>`POST payroll/lines/{id}/adjustments`<br>`DELETE payroll/lines/{id}/adjustments/{index}`<br>`POST payroll/lines/{id}/{hold, unhold}` |

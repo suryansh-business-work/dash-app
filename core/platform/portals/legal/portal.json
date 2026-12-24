@@ -456,7 +456,7 @@
         { "key": "signerEmail", "label": "Email", "type": "email", "required": true, "list": true, "search": true },
         { "key": "designation", "label": "Role", "type": "text" },
         { "key": "message", "label": "Message", "type": "longtext" },
-        { "key": "status", "label": "Status", "type": "select", "required": true, "defaultValue": "sent", "list": true, "filter": true, "options": [{ "value": "sent", "label": "Sent" }, { "value": "opened", "label": "Opened" }, { "value": "signed", "label": "Signed" }, { "value": "declined", "label": "Declined" }, { "value": "cancelled", "label": "Cancelled" }, { "value": "expired", "label": "Expired" }] },
+        { "key": "status", "label": "Status", "type": "select", "required": true, "defaultValue": "sent", "list": true, "filter": true, "options": [{ "value": "sent", "label": "Sent" }, { "value": "opened", "label": "Opened" }, { "value": "signed", "label": "Signed" }, { "value": "declined", "label": "Declined" }, { "value": "cancelled", "label": "Cancelled" }, { "value": "expired", "label": "Expired" }, { "value": "to-read", "label": "To read" }] },
         { "key": "sentAt", "label": "Sent", "type": "datetime", "list": true },
         { "key": "openedAt", "label": "First opened", "type": "datetime" },
         { "key": "closedAt", "label": "Signed or declined", "type": "datetime", "list": true },

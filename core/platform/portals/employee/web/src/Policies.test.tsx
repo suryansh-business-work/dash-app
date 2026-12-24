@@ -80,6 +80,19 @@ describe('Policies and papers', () => {
     expect(screen.queryByRole('button', { name: /^Read/ })).not.toBeInTheDocument();
   });
 
+  it('lists the papers to read, with nothing to sign', async () => {
+    const mine = paper('a', { here: true, status: 'to-read' });
+    mockApi({ [`GET ${P}`]: { policies: [], papers: [mine, paper('b', { status: 'to-read' })] }, [`GET ${ME}/papers/a`]: wording(mine) });
+    page();
+    expect(await screen.findByRole('heading', { name: 'Papers to read' })).toBeInTheDocument();
+    expect(screen.getByText('Nothing to sign.')).toBeInTheDocument();
+    expect(screen.getByText('Read it with your personal link in the email from Legal.')).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: 'Read' }));
+    const d = within(await screen.findByRole('dialog', { name: 'Paper a' }));
+    expect(await d.findByText('You work from Monday.')).toBeInTheDocument();
+    expect(d.queryByRole('button', { name: 'Sign' })).not.toBeInTheDocument();
+  });
+
   it('signs a paper here and waits for Legal', async () => {
     const asked = paper('a', { here: true });
     const at = '2026-12-19T09:00:00.000Z';

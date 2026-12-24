@@ -98,6 +98,11 @@ impl Paper {
     pub fn waits(&self) -> bool {
         matches!(self.status.as_str(), "sent" | "opened")
     }
+
+    /// Given only to read: there is nothing to answer.
+    fn to_read(&self) -> bool {
+        self.status == "to-read"
+    }
 }
 
 /// One person accepted one wording of a policy.
@@ -179,13 +184,14 @@ pub async fn on_event(records: &Records, ev: &Envelope) -> ApiResult<()> {
             org_id: org,
         };
         papers(records).replace_one(one, &p).upsert(true).await?;
-        if !p.waits() && p.status != "signed" {
+        if !p.waits() && !p.to_read() && p.status != "signed" {
             signing::closed(records, &p.org_id, id).await?;
         }
-        if p.waits() && !before {
+        if (p.waits() || p.to_read()) && !before {
             let to = [p.signer.clone()];
             let key = format!("paper:{}", p.id);
-            tell(records, &p.org_id, &key, &to, &p.title, ev.hops + 1).await?;
+            let title = (p.title.as_str(), p.to_read());
+            tell(records, &p.org_id, &key, &to, title, ev.hops + 1).await?;
         }
     } else {
         let p = Policy {
@@ -221,7 +227,15 @@ pub async fn on_event(records: &Records, ev: &Envelope) -> ApiResult<()> {
             // A small correction is no news to who was told of the wording before it.
             let wording = p.still.first().unwrap_or(&p.content_hash);
             let key = format!("policy:{}:{wording}", p.id);
-            tell(records, &p.org_id, &key, &to, &p.title, ev.hops + 1).await?;
+            tell(
+                records,
+                &p.org_id,
+                &key,
+                &to,
+                (&p.title, false),
+                ev.hops + 1,
+            )
+            .await?;
         }
     }
     Ok(())
@@ -232,7 +246,7 @@ async fn tell(
     org: &str,
     key: &str,
     to: &[String],
-    title: &str,
+    (title, to_read): (&str, bool),
     hops: u32,
 ) -> ApiResult<()> {
     let mut here = Vec::new();
@@ -242,10 +256,21 @@ async fn tell(
             here.push(email.clone());
         }
     }
+    let (subject, text) = if to_read {
+        (
+            format!("To read: {title}"),
+            format!("You got \"{title}\" to read. There is nothing to sign."),
+        )
+    } else {
+        (
+            format!("To read and sign: {title}"),
+            format!("\"{title}\" waits for you to read and sign it."),
+        )
+    };
     let n = Notice {
         kind: "paper",
-        subject: format!("To read and sign: {title}"),
-        text: format!("\"{title}\" waits for you to read and sign it."),
+        subject,
+        text,
         link: notices::link("employee", org, "policies"),
     };
     notices::tell(records, org, key, &here, &n, hops).await

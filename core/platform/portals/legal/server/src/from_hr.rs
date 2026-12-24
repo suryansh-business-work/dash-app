@@ -92,14 +92,17 @@ async fn try_ask(
             designation: get("designation"),
         }],
         message: get("message"),
+        read_only: v.get("readOnly") == Some(&json!(true)),
         source: Some(source.to_owned()),
         ..AskInput::default()
     };
     let done = signing::ask(records, &ev.org_id, &ev.actor, module, &paper.id, &input).await?;
     if done["asked"] == 0 {
-        return Err(ApiError::bad_request(
-            "This person has already accepted it or is being asked",
-        ));
+        return Err(ApiError::bad_request(if input.read_only {
+            "This person has it to read already"
+        } else {
+            "This person has already accepted it or is being asked"
+        }));
     }
     Ok(())
 }
@@ -138,7 +141,7 @@ async fn refuse(
 async fn take_back(records: &Records, ev: &Envelope, source: &str) -> ApiResult<()> {
     let org = &ev.org_id;
     if let Some(r) = records.find_by_source(org, REQUESTS, source).await?
-        && signing::unanswered(&r)
+        && (signing::unanswered(&r) || signing::to_read(&r))
     {
         signing::cancel(records, org, &ev.actor, &r.id).await?;
     }

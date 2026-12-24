@@ -262,6 +262,7 @@ export const askSchema = (policy: boolean) => y.object({
   everyone: flag,
   message: text.max(1000, 'Keep the message under 1000 characters'),
   expiresInDays: rules.whole(1, 365, 'Enter 1 to 365 days').notRequired(),
+  readOnly: flag,
 });
 
 /** Addresses typed in one box. */

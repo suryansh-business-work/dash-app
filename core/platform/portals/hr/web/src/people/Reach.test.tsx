@@ -151,12 +151,22 @@ describe('Papers to sign', () => {
       expect(await screen.findByText(said, undefined, LATE)).toBeInTheDocument();
       await closed();
     }
-    expect(api.to(`POST ${HR}/legal`)[0]!.body).toEqual({ employees: ['e1'], papers: ['p1'], message: '' });
+    expect(api.to(`POST ${HR}/legal`)[0]!.body).toEqual({ employees: ['e1'], papers: ['p1'], message: '', readOnly: false });
     await press('Ask them to sign');
     await pressIn('Joining papers');
     await pressIn('Ask');
     await closed();
-    expect(api.to(`POST ${HR}/legal`)[2]!.body).toEqual({ employees: ['e1'], papers: ['p1', 'p2'], message: '' });
+    expect(api.to(`POST ${HR}/legal`)[2]!.body).toEqual({ employees: ['e1'], papers: ['p1', 'p2'], message: '', readOnly: false });
+    for (const [answer, said] of [[{ asked: 1, waiting: 0 }, 'Given to read: 1.'], [{ asked: 0, waiting: 1 }, 'They have it to read already.']] as const) {
+      api.set(`POST ${HR}/legal`, answer);
+      await press('Ask them to sign');
+      await choose(dialog().getByRole('combobox', { name: /^Papers/ }), 'Employment contract (Contract)');
+      await userEvent.click(dialog().getByRole('checkbox', { name: 'Only to read: nothing to sign' }));
+      await pressIn('Ask');
+      expect(await screen.findByText(said, undefined, LATE)).toBeInTheDocument();
+      await closed();
+    }
+    expect(api.to(`POST ${HR}/legal`)[3]!.body).toEqual({ employees: ['e1'], papers: ['p1'], message: '', readOnly: true });
   }, SLOW);
 
   it('takes back what is not answered, after asking', async () => {

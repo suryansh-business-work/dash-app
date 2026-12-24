@@ -381,6 +381,7 @@ pub async fn change_document(
             .create(org, module, &version, None, &Actor::person(by))
             .await?;
         trim_versions(records, org, module, "document", id, by).await?;
+        signing::tell_readers(records, org, "documents", &saved).await?;
     }
     Ok(saved)
 }
@@ -552,7 +553,9 @@ pub async fn change_contract(
     let types = records.choices(org, "contracts", "type");
     let set = rules::check_contract(input, false, &types).map_err(ApiError::invalid)?;
     let version = input.version;
-    save(records, org, "contracts", &current, set, version, by).await
+    let saved = save(records, org, "contracts", &current, set, version, by).await?;
+    signing::tell_readers(records, org, "contracts", &saved).await?;
+    Ok(saved)
 }
 
 async fn edit_contract(

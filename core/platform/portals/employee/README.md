@@ -85,7 +85,7 @@ creates it. The portal does not start without it; `PORTAL_DEV=1` uses a developm
 | `POST me/tickets/{id}/status`, `handler`, `escalate` | Set the status (who asked may close and open again); give it to a colleague or back; tell the whole desk that it cannot wait |
 | `GET me/policies`, `GET me/policies/{id}` | Policies (those that wait for me first) and papers to sign; one policy with its wording |
 | `POST me/policies/{id}/accept` | Accept the wording I read (`contentHash`) with my name; 409 when it changed meanwhile |
-| `GET me/papers/{id}` | A document or contract I am asked to sign: wording, facts, who signs, and my answer while it travels |
+| `GET me/papers/{id}` | A document or contract I am asked to sign, or got only to read (status `to-read`): wording, facts, who signs, and my answer while it travels |
 | `POST me/papers/{id}/sign`, `decline` | Sign the wording I read (`fingerprint`, `signedName`, `designation`, `initials`, `agree`), or say why not (`reason`); 409 when it changed or was answered |
 | `GET me/tracked` | My tracked hours of a `month`, by day, what was expected and, when the Time Tracker has a rate for me, what they earned |
 | `GET me/team/overview` | A manager's page: people with today's attendance and leave, goals, trainings and reviews of the own reports, and what waits |

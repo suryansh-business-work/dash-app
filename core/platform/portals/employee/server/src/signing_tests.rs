@@ -269,6 +269,30 @@ async fn what_legal_had_before_is_there_and_nobody_is_told() {
 }
 
 #[tokio::test]
+async fn a_paper_to_read_is_read_and_waits_for_nobody() {
+    let w = world_that(true).await;
+    let on = "legal.signature-requests.created";
+    w.hears(on, "r2", &[], request("contract", "c1", "to-read"))
+        .await;
+    w.hears(OFFER, "r2", &[], wording("f1")).await;
+    assert_eq!(w.says(ASHA, "To read: To sign").await, 1);
+    let read = w.see(&w.asha, "/me/papers/r2").await;
+    assert_eq!(
+        (&read["status"], &read["content"]),
+        (&json!("to-read"), &json!("<p>Terms f1</p>"))
+    );
+    let home = w.see(&w.asha, "/me/home").await;
+    assert_eq!(home["toDo"], json!([]));
+    let (s, _) = w.post(&w.asha, "/me/papers/r2/sign", signature("f1")).await;
+    assert_eq!(s, CLASH);
+    // Taken back, it is gone.
+    w.hears(ASKED, "r2", &[], request("contract", "c1", "cancelled"))
+        .await;
+    assert_eq!(w.get(&w.asha, "/me/papers/r2").await.0, GONE);
+    w.h.drop().await;
+}
+
+#[tokio::test]
 async fn ai_apps_read_a_paper_and_never_sign_it() {
     let w = world().await;
     w.ai_for_everyone().await;

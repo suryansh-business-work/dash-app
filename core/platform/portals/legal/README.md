@@ -57,7 +57,7 @@ Employee portal of a person who is asked to accept it. The Tracker offers no pol
 | `POST contracts`, `PUT contracts/{id}` | Create a contract with the next number; edit an unsigned one |
 | `POST contracts/{id}/archive` | Archive a contract (signed ones too) |
 | `POST sign/{documents or contracts}/{id}` | Sign as the signed-in person. Full name, designation, initials (at most 12) and an uploaded signature image are required; the date is the server's. Once nobody listed is left unsigned the record locks, and a draft contract becomes active. |
-| `POST {documents, contracts or policies}/{id}/ask` | Ask people by email to sign, or (owners and admins) to accept a policy: `people`, `everyone`, `message`, `expiresInDays`. The wording locks until they signed or signing is stopped. |
+| `POST {documents, contracts or policies}/{id}/ask` | Ask people by email to sign, or (owners and admins) to accept a policy: `people`, `everyone`, `message`, `expiresInDays`, `readOnly`. With `readOnly` they get a document or contract only to read: status `to-read`, no signature, no reminder, no lock, a link for a year, until it is taken back with `cancel`. Otherwise the wording locks until they signed or signing is stopped. |
 | `GET {…}/{id}/signing` | Who signs, every request with its evidence, and the ways allowed |
 | `POST {…}/{id}/signing/stop` | Owners and admins: end every open request and drop the signatures of an unfinished signing |
 | `POST {…}/{id}/share` | Email the signed PDF and a link to it, which works for a year, to up to 10 people |
@@ -131,7 +131,7 @@ Emails leave through `notices`. A schedule goes over each organization every hou
 
 A support ticket in the category `grievance` opens a grievance here by itself, also when an agent moves it there later: one per ticket, with the ticket number as its reference. A ticket without an email stays with Support.
 
-Papers HR wants its people to sign (`hr.legal-assignments.created`: `kind` document, contract or policy, `paper` (its id here), `signerName`, `signerEmail`, `designation`, `message`) become signature requests like any other, once each (`server/src/from_hr.rs`). HR follows `legal.signature-requests.created` and `.updated`, whose `source` is `hr.legal-assignments:<id>`. What cannot be asked (no such paper in the organization, no longer in use, signed, not published, already asked) is answered with `legal.signature-requests.refused`: HR's own id, status `cancelled` and the reason in `declineReason`; no record is made. `hr.legal-assignments.updated` with the status `cancelled` or `withdrawn`, or `.deleted`, takes a request back unless it was answered.
+Papers HR wants its people to sign (`hr.legal-assignments.created`: `kind` document, contract or policy, `paper` (its id here), `signerName`, `signerEmail`, `designation`, `message`, `readOnly` for a paper that is only to read) become signature requests like any other, once each (`server/src/from_hr.rs`). HR follows `legal.signature-requests.created` and `.updated`, whose `source` is `hr.legal-assignments:<id>`. What cannot be asked (no such paper in the organization, no longer in use, signed, not published, already asked) is answered with `legal.signature-requests.refused`: HR's own id, status `cancelled` and the reason in `declineReason`; no record is made. `hr.legal-assignments.updated` with the status `cancelled` or `withdrawn`, or `.deleted`, takes a request back unless it was answered.
 
 ## What people do in the Employee portal
 
@@ -141,7 +141,7 @@ Only events whose source is `employee` (or `tracker`, for its own event below) c
 
 The Tracker can use a published policy as what people agree to before their time is recorded. `tracker.policy-acceptances.created`, with the same values, is kept in the same way, with `Time Tracker` as the browser on the proof. Somebody who accepted that wording in both places has one acceptance.
 
-**Documents and contracts.** When one of the organization's members is asked to sign one, Employee gets its wording: `legal.papers-to-sign.snapshot`, whose id is the signature request's, with `{ signerEmail, signerName, designation, paper: { kind, title, number, facts, content, fingerprint, signatures } }`. The wording cannot change while somebody is asked. How the request goes on is told by `legal.signature-requests.updated`. A paper whose wording is in a file is not sent, and none is while typed signatures are off: those are signed with the link in the email.
+**Documents and contracts.** When one of the organization's members is asked to sign one, Employee gets its wording: `legal.papers-to-sign.snapshot`, whose id is the signature request's, with `{ signerEmail, signerName, designation, paper: { kind, title, number, facts, content, fingerprint, signatures } }`. The wording cannot change while somebody is asked; who has a paper only to read (status `to-read`) gets each new wording. How the request goes on is told by `legal.signature-requests.updated`. A paper whose wording is in a file is not sent, and none is while typed signatures are off: those are signed with the link in the email.
 
 Employee answers with `employee.paper-signatures.created`:
 
