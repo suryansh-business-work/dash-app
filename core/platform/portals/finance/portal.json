@@ -387,7 +387,7 @@
       "defaultSort": { "field": "month", "dir": "desc" },
       "fields": [
         { "key": "month", "label": "Month", "type": "text", "required": true, "list": true, "search": true },
-        { "key": "status", "label": "Status", "type": "select", "required": true, "defaultValue": "awaiting-release", "list": true, "filter": true, "options": [{ "value": "awaiting-release", "label": "Waiting for release" }, { "value": "released", "label": "Released" }, { "value": "completed", "label": "Paid" }, { "value": "returned", "label": "Sent back to HR" }] },
+        { "key": "status", "label": "Status", "type": "select", "required": true, "defaultValue": "awaiting-release", "list": true, "filter": true, "options": [{ "value": "awaiting-release", "label": "Waiting for release" }, { "value": "released", "label": "Released" }, { "value": "completed", "label": "Paid" }, { "value": "returned", "label": "Sent back to HR" }, { "value": "withdrawn", "label": "Taken back by HR" }] },
         { "key": "payOn", "label": "Pay date", "type": "date", "list": true },
         { "key": "employees", "label": "Salaries", "type": "number", "list": true },
         { "key": "held", "label": "Held", "type": "number" },

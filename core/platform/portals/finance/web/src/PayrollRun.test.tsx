@@ -160,6 +160,16 @@ describe('PayrollRunDrawer', () => {
     expect(screen.queryByRole('checkbox')).not.toBeInTheDocument();
   });
 
+  it.each([
+    ['Wrong bonus', 'HR took this run back: Wrong bonus. It waits here again once HR approves it.'],
+    [null, 'HR took this run back. It waits here again once HR approves it.'],
+  ])('says that HR took the run back, and offers no release (note: %s)', async (returnNote, words) => {
+    mockApi({ [`GET ${path}`]: detail({ run: run({ status: 'withdrawn', returnNote }) }) });
+    show();
+    expect(await screen.findByText(words)).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Release' })).not.toBeInTheDocument();
+  });
+
   it('sorts by what each person is paid, also when one has no amount yet', async () => {
     mockApi({ [`GET ${path}`]: detail({ salaries: [...salaries, salary('s5', 'Esha', 'held', { holdReason: 'No salary set' }, false)] }) });
     show();

@@ -83,6 +83,7 @@ export function PayrollRunDrawer({ id, onClose, onAct, onChange }: Readonly<{ id
           {status === 'awaiting-release' && mine && <Alert severity="info">You approved this run in HR, so another owner or admin should release it.</Alert>}
           {status === 'awaiting-release' && <Alert severity="info">Release the run to start paying its salaries.</Alert>}
           {str(v.returnNote) && status === 'returned' && <Alert severity="warning">{`Sent back by ${str(v.returnedBy)}: ${str(v.returnNote)}`}</Alert>}
+          {status === 'withdrawn' && <Alert severity="info">{`HR took this run back${str(v.returnNote) && `: ${str(v.returnNote)}`}. It waits here again once HR approves it.`}</Alert>}
           <KeyValues items={[
             ['Gross', formatMoney(num(v.gross))], ['Deductions', formatMoney(num(v.deductions))], ['Net pay', formatMoney(num(v.net))], ['Employer cost', formatMoney(num(v.employer))],
             ['Pay on', str(v.payOn) && formatDate(str(v.payOn))], ['Approved in HR by', str(v.approvedBy)],

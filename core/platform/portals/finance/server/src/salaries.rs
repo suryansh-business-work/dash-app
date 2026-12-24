@@ -23,6 +23,7 @@ use serde_json::{Map, Value, json};
 use std::collections::HashMap;
 
 pub const EVENTS: &str = "hr.payroll-lines.*";
+pub const RUNS: &str = "hr.payroll-runs.updated";
 const LINES: &str = "_payroll_lines";
 const RUN: &str = "hr.payroll-runs:";
 const LINE: &str = "hr.payroll-lines:";
@@ -42,6 +43,35 @@ impl Line {
             .get(key)
             .and_then(Value::as_f64)
             .map_or(0, minor)
+    }
+}
+
+/// HR took back a run it had approved: Finance must not release it with the old figures. HR's next approval puts it
+/// back to waiting. `withdrawn` is not `returned`, which HR answers by making its run a draft again.
+pub async fn withdraw(records: &Records, ev: &Envelope) -> ApiResult<()> {
+    let changed = ev.data["changed"]
+        .as_array()
+        .is_some_and(|c| c.iter().any(|f| f == "status"));
+    let (true, Some("draft"), Some(id)) = (
+        changed,
+        ev.data["values"]["status"].as_str(),
+        ev.data["id"].as_str(),
+    ) else {
+        return Ok(());
+    };
+    let org = &ev.org_id;
+    match records
+        .find_by_source(org, "payroll", &format!("{RUN}{id}"))
+        .await?
+    {
+        Some(run) if status_of(&run) == "awaiting-release" => {
+            let set = obj(json!({
+                "status": "withdrawn", "returnNote": ev.data["values"]["returnNote"], "returnedBy": ev.actor,
+            }));
+            save(records, org, "payroll", &run, set, BY).await?;
+            Ok(())
+        }
+        _ => Ok(()),
     }
 }
 

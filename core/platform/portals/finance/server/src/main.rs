@@ -257,6 +257,9 @@ impl Extension for Finance {
                 portal_engine::asks::HEARD => return slack::LINE.heard(records, ev).await,
                 _ => {}
             }
+            if ev.kind == salaries::RUNS {
+                return salaries::withdraw(records, ev).await.map_err(|e| e.message);
+            }
             if ev.source == "hr" {
                 return salaries::take(records, ev).await.map_err(|e| e.message);
             }

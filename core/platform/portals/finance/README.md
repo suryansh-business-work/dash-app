@@ -184,6 +184,9 @@ HR sees Finance's decision through its reactions on `finance.payroll.updated`:
 - When `status` changes to `released`: the run's status becomes `released` with Finance's `releasedAt`.
 - When `status` changes to `returned`: the run goes back to `draft` with Finance's `returnNote`.
 
+When HR takes an approved run back to `draft` before Finance released it, Finance's run becomes `withdrawn` and cannot be
+released; HR's next approval puts it back to `awaiting-release` (`salaries::withdraw`).
+
 The person who approved the run in HR (`approvedBy`) cannot also release it, unless nobody else may.
 
 **Salaries.** `hr.payroll-lines.*` is kept in `_payroll_lines`; when the run waits for release each line becomes a

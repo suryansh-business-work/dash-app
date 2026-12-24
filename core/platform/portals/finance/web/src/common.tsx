@@ -25,7 +25,7 @@ const STATUS: Record<string, [string, Tone]> = {
   paid: ['Paid', 'good'], failed: ['Failed', 'bad'], success: ['Successful', 'good'], refunded: ['Refunded', 'neutral'],
   'partially-refunded': ['Part refunded', 'info'], 'partially-approved': ['Part approved', 'good'], processing: ['Processing', 'info'],
   queued: ['Queued', 'warn'], reversed: ['Reversed', 'bad'], open: ['Open', 'warn'], closed: ['Closed', 'neutral'],
-  requested: ['Requested', 'warn'], 'awaiting-release': ['Awaiting release', 'warn'], released: ['Released', 'good'], returned: ['Sent back', 'bad'],
+  requested: ['Requested', 'warn'], 'awaiting-release': ['Awaiting release', 'warn'], released: ['Released', 'good'], returned: ['Sent back', 'bad'], withdrawn: ['Taken back by HR', 'neutral'],
   booked: ['Booked', 'info'], damaged: ['Damaged', 'bad'], cancelled: ['Cancelled', 'neutral'],
   partial: ['Partly paid back', 'info'], full: ['Paid back', 'good'], draft: ['Draft', 'neutral'], sent: ['Sent', 'info'],
   'partially-paid': ['Part paid', 'info'], overdue: ['Overdue', 'bad'], dropped: ['Dropped', 'neutral'],

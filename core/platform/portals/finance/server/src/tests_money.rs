@@ -267,6 +267,45 @@ async fn a_run_without_lines_is_paid_whole_and_never_released_by_its_approver() 
 }
 
 #[tokio::test]
+async fn a_run_hr_takes_back_waits_for_its_next_approval() {
+    let w = world().await;
+    let id = w.run(&[("asha", json!({}))]).await;
+    let hr =
+        |status: &str| json!({ "month": "2026-12", "status": status, "returnNote": "Wrong bonus" });
+    let says = |status: &str, changed: &'static str| {
+        let values = hr(status);
+        let w = &w;
+        async move {
+            w.event("hr.payroll-runs.updated", "run1", values, &[changed])
+                .await;
+        }
+    };
+    // A change that is not of its status leaves it, and so does a run Finance never got.
+    says("draft", "net").await;
+    assert_eq!(w.values("payroll", &id).await["status"], "awaiting-release");
+    w.event("hr.payroll-runs.updated", "run2", hr("draft"), &["status"])
+        .await;
+
+    says("draft", "status").await;
+    let back = w.values("payroll", &id).await;
+    assert_eq!(back["status"], "withdrawn");
+    assert_eq!(back["returnNote"], "Wrong bonus");
+    let path = format!("/payroll/{id}/release");
+    let e = w.no(&path, json!({ "payOn": today() })).await;
+    assert_eq!(
+        e["error"],
+        "Only a run waiting for release can be released."
+    );
+
+    // Approved again it waits again, and a released run is never taken back.
+    assert_eq!(w.run(&[]).await, id);
+    w.post(&path, json!({ "payOn": today() })).await;
+    says("draft", "status").await;
+    assert_eq!(w.values("payroll", &id).await["status"], "released");
+    w.h.drop().await;
+}
+
+#[tokio::test]
 async fn a_failed_salary_raises_its_alert_and_nobody_marks_their_own() {
     let w = world().await;
     w.h.send(member_event(ORG, "omar@acme.com", "owner", &[], 1))
