@@ -57,6 +57,9 @@ The buttons of both use `cart/lines`, `cart/lines/{id}` `{quantity}`, `cart/orde
 their screens; guests also `cart/kind` and `again/{order}` (choose the dishes of an earlier order), the team `place`
 `{branch}` (the restaurant they work in).
 
+Dishes and restaurants show their photo (`/photo/{id}`) when they have one; the list the team orders from has none, so
+it stays short.
+
 ## Events
 
 - Hears `customers.sign-ins.*`; `integrations.checkouts/payments.*` (paid online); `fleet.jobs.*` whose `portal` is `dine`

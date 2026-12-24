@@ -28,6 +28,8 @@ use std::collections::HashMap;
 
 pub const LOOK: (&str, Limit) = ("dine.look", Limit::per_minute(120, 6000));
 pub const WRITE: (&str, Limit) = ("dine.write", Limit::per_minute(30, 1200));
+/// A menu asks for the photo of each of its dishes at once, for every guest on the same Wi-Fi.
+const PHOTO: (&str, Limit) = ("dine.photo", Limit::per_minute(900, 30000));
 const MARKET: Limit = Limit::per_minute(120, 6000);
 
 type Answer = ApiResult<Json<Value>>;
@@ -161,7 +163,7 @@ async fn menu_of(
 
 /// The photo of a dish or a restaurant; no other file of the organization is given out.
 async fn photo(State(st): St, h: HeaderMap, Path((org, id)): One) -> ApiResult<Response> {
-    open(&st, &h, &org, LOOK).await?;
+    open(&st, &h, &org, PHOTO).await?;
     let shown = json!({ "photo.id": id });
     let dish = find(&st.records, &org, "dishes", shown.clone()).await?;
     if dish.is_empty() && find(&st.records, &org, "branches", shown).await?.is_empty() {

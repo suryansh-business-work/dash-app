@@ -512,3 +512,52 @@ async fn the_team_answers_guests_with_the_phone() {
     assert_eq!(w.one("branches", &far).await.s("name"), "Far");
     w.h.drop().await;
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn dishes_and_restaurants_show_their_photos() {
+    let w = World::new().await;
+    let ida = &w.guest("c1").await;
+    let db = &w.h.records.db;
+    let mut photos = vec![];
+    for name in ["soup.png", "house.png"] {
+        let png = b"\x89PNG\r\n\x1a\n";
+        let made = portal_engine::files::store(db, ORG, BOSS, name, "image/png", png).await;
+        photos.push(made.unwrap());
+    }
+    let dish =
+        json!({ "name": "Soup", "category": "mains", "price": 90, "photo": photos[0].json() });
+    let soup = w.make("dishes", dish).await;
+    let pictures = |p: &Page| -> Vec<(String, String)> {
+        let mut found = vec![];
+        all(&p.screen, "type", "image", &mut found);
+        let of = |v: &Value, key: &str| v[key].as_str().unwrap().to_owned();
+        found.iter().map(|n| (of(n, "url"), of(n, "alt"))).collect()
+    };
+    let shown = |n: usize, name: &str| {
+        let url = format!("/api/public/dine/{ORG}/photo/{}", photos[n].id);
+        (url, name.to_owned())
+    };
+
+    // Only the dish that has a photo shows one, and anybody who gets the screen can open it.
+    let home = w.page(ida, "home").await;
+    assert_eq!(pictures(&home), [shown(0, "Soup")]);
+    let photo = w.ask(ida, Method::GET, &shown(0, "").0, json!({})).await;
+    assert_eq!(photo.0, 200);
+    let page = w.page(ida, &format!("dish/{}/{soup}", w.place)).await;
+    assert_eq!(pictures(&page), [shown(0, "Soup")]);
+
+    // The team picks from a short list; the page of the dish has the photo.
+    let take = w.page(HAND, "take/counter").await;
+    assert!(take.says("Soup") && pictures(&take).is_empty());
+    let page = w.page(HAND, &format!("take/counter/{soup}")).await;
+    assert_eq!(pictures(&page), [shown(0, "Soup")]);
+
+    // A restaurant shows its photo in the list and above its menu.
+    let house = json!({ "name": "Villa", "opens": "00:00", "closes": "23:59", "takes": ["takeaway"], "photo": photos[1].json() });
+    let villa = w.make("branches", house).await;
+    let home = w.page(ida, "home").await;
+    assert_eq!(pictures(&home), [shown(1, "Villa")]);
+    let menu = w.page(ida, &format!("menu/{villa}")).await;
+    assert_eq!(pictures(&menu), [shown(1, "Villa"), shown(0, "Soup")]);
+    w.h.drop().await;
+}

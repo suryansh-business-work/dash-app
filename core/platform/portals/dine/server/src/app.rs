@@ -232,6 +232,8 @@ fn shelf(records: &Records, org: &str, branch: RecordView, cart: &Cart) -> Shelf
         table: String::new(),
         route: format!("dish/{}", branch.id),
         currency: records.currency(org),
+        org: org.to_owned(),
+        photos: true,
         branch,
     }
 }
@@ -284,7 +286,9 @@ async fn home(records: &Records, org: &str, c: &Customer) -> ApiResult<Screen> {
         } else {
             badge("Closed", tone::NEUTRAL)
         };
-        let mut parts = vec![line(b.s("name"), "heading", vec![state])];
+        let mut parts = vec![];
+        parts.extend(screens::photo(org, crate::menu::photo(b), b.s("name")));
+        parts.push(line(b.s("name"), "heading", vec![state]));
         let about = [
             b.list("cuisines").join(", "),
             b.s("address").to_owned(),
@@ -313,6 +317,7 @@ async fn menu(
     let ways = takes(&branch);
     let shelf = shelf(records, org, branch, &cart);
     let b = &shelf.branch;
+    head.extend(screens::photo(org, crate::menu::photo(b), b.s("name")));
     head.push(text(b.s("name"), "title"));
     let mut about = vec![];
     if b.f("minutes") > 0.0 {

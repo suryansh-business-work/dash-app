@@ -7,7 +7,7 @@ use crate::kit::{Get, Values, local_text, missing, ms, now_ms};
 use crate::menu::Menu;
 use crate::{orders, reserve};
 use dashapp_sdui::ui::{
-    badge, banner, button, card, column, empty, key_values, row, select, submit, tabs, text,
+    badge, banner, button, card, column, empty, image, key_values, row, select, submit, tabs, text,
     text_field,
 };
 use dashapp_sdui::{Action, Condition, ListItem, Node, Screen, list_page, signal, tone};
@@ -35,6 +35,9 @@ pub struct Shelf {
     /// The screens of its dishes: `<route>/<dish>`.
     pub route: String,
     pub currency: String,
+    pub org: String,
+    /// Whether the menu shows the photos; the team chooses faster from a short list.
+    pub photos: bool,
 }
 
 pub fn grow(n: Node) -> Node {
@@ -48,6 +51,12 @@ pub fn wrapped(nodes: impl IntoIterator<Item = Node>) -> Node {
 /// A button that goes to another screen.
 pub fn go(label: &str, variant: &str, route: impl Into<String>) -> Node {
     button(label, variant, vec![Action::navigate(route)])
+}
+
+/// The photo of a dish or a restaurant, when it has one.
+pub fn photo(org: &str, id: &str, of: &str) -> Option<Node> {
+    let url = format!("/api/public/dine/{org}/photo/{id}");
+    (!id.is_empty()).then(|| image(url, of).set("ratio", 1.8))
 }
 
 /// A name on the left with what belongs to it on the right.
@@ -194,7 +203,11 @@ fn dish_card(d: &Value, shelf: &Shelf, cart: &Cart, open: bool) -> Node {
     if d["popular"] == true {
         badges.push(badge("Popular", tone::ACCENT));
     }
-    let mut parts = vec![line(said(d, "name"), "heading", badges)];
+    let mut parts = vec![];
+    if shelf.photos {
+        parts.extend(photo(&shelf.org, said(d, "photo"), said(d, "name")));
+    }
+    parts.push(line(said(d, "name"), "heading", badges));
     if !said(d, "description").is_empty() {
         parts.push(text(said(d, "description"), "caption"));
     }
@@ -226,14 +239,16 @@ pub fn dish(categories: &[Value], id: &str, shelf: &Shelf, cart: &Cart) -> ApiRe
     let d = all.into_iter().find(|d| d["id"] == id);
     let d = d.ok_or_else(|| missing("This dish"))?;
     let price = money(d["price"].as_f64().unwrap_or(0.0), &shelf.currency);
-    let mut parts = vec![
+    let mut parts = vec![];
+    parts.extend(photo(&shelf.org, said(d, "photo"), said(d, "name")));
+    parts.extend([
         line(
             said(d, "name"),
             "title",
             diet(said(d, "diet")).into_iter().collect(),
         ),
         text(price, "heading"),
-    ];
+    ]);
     if !said(d, "description").is_empty() {
         parts.push(text(said(d, "description"), "body"));
     }

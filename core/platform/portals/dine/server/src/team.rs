@@ -837,6 +837,8 @@ impl Shift<'_> {
                 at.to_owned()
             },
             route: format!("take/{at}"),
+            org: self.org.to_owned(),
+            photos: false,
             currency: self.currency.clone(),
         };
         Ok((shelf, name))
