@@ -1,7 +1,7 @@
 import { mockApi } from '@dashapp/platform-ui/testing';
 import { describe, expect, it } from 'vitest';
 import { CRM } from '../../fixtures.ts';
-import { callSetup, campaignsPath, seedValue } from './api.ts';
+import { callSetup, campaignsPath, idsOf, seedValue } from './api.ts';
 import { scoreSocialChats } from './tabsApi.ts';
 
 describe('lead page calls', () => {
@@ -9,6 +9,10 @@ describe('lead page calls', () => {
     const api = mockApi({ [`GET ${CRM}/calls/setup`]: { configured: false, providers: [] } });
     expect(await callSetup('acme')).toEqual({ configured: false, providers: [] });
     expect(api.calls).toHaveLength(1);
+  });
+
+  it('names the files of an email by their ids', () => {
+    expect(idsOf([{ id: 'f1', name: 'menu.pdf', mime: 'application/pdf', size: 9 }])).toEqual(['f1']);
   });
 
   it('builds the campaigns path with only the filters that are set', () => {

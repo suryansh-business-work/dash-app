@@ -182,6 +182,20 @@ fn handles(v: Option<&Value>) -> Vec<String> {
         .collect()
 }
 
+/// Message ids as an email header takes them: only `<id@host>` parts, the newest ones when there are many.
+fn message_ids(values: &Map<String, Value>, key: &str, most: usize) -> String {
+    let raw = s(values, key);
+    let good = |id: &&str| {
+        id.len() <= 300
+            && id.starts_with('<')
+            && id.ends_with('>')
+            && id.contains('@')
+            && id.chars().all(|c| c.is_ascii_graphic())
+    };
+    let ids: Vec<&str> = raw.split_whitespace().filter(good).collect();
+    ids[ids.len().saturating_sub(most)..].join(" ")
+}
+
 fn email_options(values: &Map<String, Value>) -> Result<Options, String> {
     let unsubscribe = s(values, "unsubscribeUrl");
     if !unsubscribe.is_empty()
@@ -197,6 +211,8 @@ fn email_options(values: &Map<String, Value>) -> Result<Options, String> {
         cc: addresses(values, "cc", "CC")?,
         bcc: addresses(values, "bcc", "BCC")?,
         reply_to: reply_to.pop().unwrap_or_default(),
+        in_reply_to: message_ids(values, "inReplyTo", 1),
+        references: message_ids(values, "references", 20),
         links: links(values.get("attachments")),
         unsubscribe,
         ..Options::default()
@@ -857,6 +873,13 @@ pub async fn look_up(ext: &Integrations, records: &Records, ev: &Envelope) -> Re
             return truecaller::answer(&ext.ctx, &ext.vault, db, &conn, &query).await;
         }
         let limit = values.get("limit").and_then(Value::as_u64).unwrap_or(10);
+        if kind == portal_engine::lookups::PLACES
+            && let Some(near) = values.get("near").filter(|n| n.is_object())
+        {
+            let query = s(&values, "query");
+            let limit = usize::try_from(limit).unwrap_or(10);
+            return lookups::around(&ext.ctx, &conn, &query, limit, near).await;
+        }
         lookups::run(
             &ext.ctx,
             &conn,
@@ -1011,6 +1034,7 @@ mod tests {
             "messages",
             &v(json!({ "channel": "email", "recipient": "a@example.com", "subject": "Hi", "body": "Text",
                 "cc": "Asha <b@example.com>; c@example.com, B@example.com", "bcc": ["d@example.com"],
+                "inReplyTo": "<m2@x.example>", "references": "<m1@x.example>\r\nBcc: x <m2@x.example>",
                 "replyTo": "help@example.com", "unsubscribeUrl": "https://example.com/u/1",
                 "attachments": "[{\"url\":\"https://x.example/api/a\"},\"https://x.example/api/b\"]" })),
         )
@@ -1021,6 +1045,8 @@ mod tests {
         assert_eq!(options.cc, ["b@example.com", "c@example.com"]);
         assert_eq!(options.bcc, ["d@example.com"]);
         assert_eq!(options.reply_to, "help@example.com");
+        assert_eq!(options.in_reply_to, "<m2@x.example>");
+        assert_eq!(options.references, "<m1@x.example> <m2@x.example>");
         assert_eq!(options.unsubscribe, "https://example.com/u/1");
         assert_eq!(
             options.links,

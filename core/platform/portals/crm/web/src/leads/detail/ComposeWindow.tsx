@@ -4,8 +4,8 @@
  * change, previewed in a sandboxed frame), simple text or rich text. Sending queues the email and logs it.
  */
 import {
-  EmailStatusBadge, errorMessage, FloatingWindow, Form, FormAutocomplete, FormField, FormSelect, FormSubmit, FormText, HtmlPreview, Loading, notifySuccess, Problem, RichTextEditor,
-  useApi, usePortal, useSchemaForm,
+  EmailStatusBadge, errorMessage, FloatingWindow, Form, FormAutocomplete, FormField, FormFile, FormSelect, FormSubmit, FormText, HtmlPreview, Loading, notifySuccess, Problem, RichTextEditor,
+  useApi, usePortal, useSchemaForm, type FileValue,
 } from '@dashapp/platform-ui';
 import EmailOutlined from '@mui/icons-material/EmailOutlined';
 import Alert from '@mui/material/Alert';
@@ -17,7 +17,7 @@ import ToggleButtonGroup from '@mui/material/ToggleButtonGroup';
 import Typography from '@mui/material/Typography';
 import { useEffect, useState } from 'react';
 import { composeSchema } from '../../schemas.ts';
-import { composePath, renderEmail, seedValue, sendEmail, textToHtml, type ComposeOptions, type EmailMode, type Rendered } from './api.ts';
+import { composePath, idsOf, renderEmail, seedValue, sendEmail, textToHtml, type ComposeOptions, type EmailMode, type Rendered } from './api.ts';
 
 /** `subject` / `body` start the window as simple text with that draft (an Ask AI email proposal). */
 export type ComposeTarget = { leadId: string; leadName: string; to: string; contactName?: string; subject?: string; body?: string };
@@ -29,6 +29,8 @@ export function ComposeWindow({ target, onClose, onSent }: Readonly<{ target: Co
     defaultValues: {
       provider: 'default',
       to: target.to,
+      cc: '',
+      files: [] as FileValue[],
       subject: target.subject ?? `Regarding ${target.leadName}`,
       mode: (target.body === undefined ? 'template' : 'text') as EmailMode,
       template: '',
@@ -36,9 +38,9 @@ export function ComposeWindow({ target, onClose, onSent }: Readonly<{ target: Co
       text: target.body ?? '',
       rich: '',
     },
-    onSubmit: async ({ to, provider, subject, mode, template: picked, values, text, rich }) => {
+    onSubmit: async ({ to, cc, files, provider, subject, mode, template: picked, values, text, rich }) => {
       const r = await sendEmail(org.slug, target.leadId, {
-        to, contactName: target.contactName, mode, subject, provider,
+        to, cc, files: idsOf(files), contactName: target.contactName, mode, subject, provider,
         ...(mode === 'template' ? { template: picked, values, body: '' } : { body: mode === 'text' ? text : rich }),
       });
       notifySuccess(r.message || 'Email queued.');
@@ -91,6 +93,7 @@ export function ComposeWindow({ target, onClose, onSent }: Readonly<{ target: Co
             <FormAutocomplete name="to" label="To (email)" freeSolo options={opts.to.map((address) => ({ value: address, label: address }))} />
             <EmailStatusBadge email={to.trim() || null} />
           </Stack>
+          <FormText name="cc" label="Copy to (optional)" />
           <FormText name="subject" label="Subject" />
           <ToggleButtonGroup exclusive size="small" value={mode} onChange={(_, v: EmailMode | null) => v && form.setValue('mode', v)} aria-label="Email content type">
             <ToggleButton value="template">Template</ToggleButton>
@@ -129,6 +132,7 @@ export function ComposeWindow({ target, onClose, onSent }: Readonly<{ target: Co
               {({ value, onChange, error }) => <RichTextEditor label="Message" value={value} onChange={onChange} minHeight={200} error={Boolean(error)} helperText={error} />}
             </FormField>
           )}
+          <FormFile name="files" label="Files" multiple maxSizeMb={7} />
           <Stack direction="row" spacing={1} sx={{ justifyContent: 'flex-end' }}>
             <Button onClick={onClose} disabled={form.busy}>Cancel</Button>
             <FormSubmit color="primary" busyLabel="Sending…">Send email</FormSubmit>

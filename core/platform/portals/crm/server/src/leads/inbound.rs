@@ -14,6 +14,7 @@ use mongodb::bson::{Bson, DateTime, Document, doc};
 use portal_engine::error::{ApiError, ApiResult};
 use portal_engine::events::Envelope;
 use portal_engine::records::{Actor, RecordView, Records};
+use portal_engine::values::is_email;
 use serde::Deserialize;
 use serde_json::{Map, Value, json};
 
@@ -58,6 +59,10 @@ struct Mail {
     subject: String,
     text: String,
     message_id: String,
+    in_reply_to: String,
+    references: String,
+    to: Vec<String>,
+    cc: Vec<String>,
     automated: bool,
     attachments: Vec<Attachment>,
     at: String,
@@ -115,6 +120,19 @@ async fn mail(records: &Records, ev: &Envelope, v: &Map<String, Value>) -> ApiRe
         leads.push(open_lead(records, org, &who, MAIL).await?);
     }
     let contact = known.contact.as_ref();
+    // Everybody else in the conversation gets an answer to it too.
+    let mut others: Vec<String> = Vec::new();
+    for one in m.to.iter().chain(&m.cc) {
+        let one = one.trim().to_lowercase();
+        if is_email(&one) && one != mailbox && one != from && !others.contains(&one) {
+            others.push(one);
+        }
+    }
+    let before = if m.references.trim().is_empty() {
+        &m.in_reply_to
+    } else {
+        &m.references
+    };
     let log = NewLog {
         kind: "EMAIL".into(),
         contact_name: if m.name.trim().is_empty() {
@@ -128,7 +146,8 @@ async fn mail(records: &Records, ev: &Envelope, v: &Map<String, Value>) -> ApiRe
         subject: m.subject.trim().to_owned(),
         body: m.text.trim().to_owned(),
         status: "RECEIVED".into(),
-        provider: mailbox,
+        provider: mailbox.clone(),
+        cc: others.join(", "),
         by: MAIL.into(),
         ..NewLog::default()
     };
@@ -142,6 +161,8 @@ async fn mail(records: &Records, ev: &Envelope, v: &Map<String, Value>) -> ApiRe
         at: m.at.clone(),
         contact: contact.map(|c| c.id.clone()).unwrap_or_default(),
         attachments: m.attachments.into_iter().map(|a| a.name).collect(),
+        message_id: m.message_id.trim().to_owned(),
+        references: before.trim().to_owned(),
     };
     // A contact whose company has no lead keeps the mail in the CRM's log all the same.
     let mut to: Vec<String> = leads.into_iter().map(|l| l.id).collect();

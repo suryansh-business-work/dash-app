@@ -4,7 +4,7 @@
 use crate::ai_tests::acme;
 use crate::dispatch;
 use crate::lookups::{Fault, run, test};
-use crate::mock_tests::{Reply, Seen, conn, mock, ok};
+use crate::mock_tests::{Reply, Seen, conn, mock, mock_live, ok};
 use axum::http::{Method, StatusCode};
 use mongodb::bson::{DateTime, Document, doc};
 use portal_engine::events::{Envelope, OUTBOX};
@@ -51,7 +51,8 @@ async fn serper_finds_places_and_pages() {
     assert_eq!(
         items[0],
         json!({ "title": "Blue Cafe", "address": "FC Road, Pune", "category": "Cafe", "phoneNumber": "+91 98765 43210",
-            "website": "https://blue.example", "rating": 4.5, "ratingCount": 312, "url": "https://maps.google.com/?cid=42" })
+            "website": "https://blue.example", "rating": 4.5, "ratingCount": 312, "url": "https://maps.google.com/?cid=42",
+            "lat": null, "lng": null })
     );
     assert_eq!(items[1]["url"], "https://maps.google.com/?cid=7");
     assert_eq!(
@@ -76,7 +77,7 @@ async fn serper_finds_places_and_pages() {
 #[tokio::test]
 async fn serpapi_finds_places_and_pages() {
     let place = json!({ "title": "Blue Cafe", "address": "Pune", "type": "Cafe", "phone": "+91 1", "website": "https://b.example",
-        "rating": 4.1, "reviews": 9, "place_id": "abc" });
+        "rating": 4.1, "reviews": 9, "place_id": "abc", "gps_coordinates": { "latitude": 18.5, "longitude": 73.8 } });
     let (r, seen) = ask(
         "serpapi",
         "/search.json",
@@ -88,7 +89,7 @@ async fn serpapi_finds_places_and_pages() {
     assert_eq!(
         r.unwrap()["items"][0],
         json!({ "title": "Blue Cafe", "address": "Pune", "category": "Cafe", "phoneNumber": "+91 1", "website": "https://b.example",
-            "rating": 4.1, "ratingCount": 9, "url": "https://www.google.com/maps/place/?q=place_id:abc" })
+            "rating": 4.1, "ratingCount": 9, "url": "https://www.google.com/maps/place/?q=place_id:abc", "lat": 18.5, "lng": 73.8 })
     );
     assert!(
         seen[0].query.contains("engine=google_maps") && seen[0].query.contains("api_key=k-123"),
@@ -435,6 +436,57 @@ fn request(id: &str, kind: &str, more: Value) -> Envelope {
         0,
         json!({ "id": id, "title": kind, "values": values, "changed": [] }),
     )
+}
+
+#[tokio::test]
+async fn places_are_asked_around_a_point() {
+    let near = json!({ "lat": 26.85, "lng": 80.95, "metres": 2000.0, "page": 2 });
+    let of = |provider: &'static str, path: &'static str, answer: Value| {
+        let near = near.clone();
+        async move {
+            let (ctx, seen, _) = mock_live(vec![(path, ok(answer))]).await;
+            let c = conn(provider, json!({}), json!({ "api_key": "k" }));
+            let v = crate::lookups::around(&ctx, &c, " cafe ", 5, &near)
+                .await
+                .unwrap();
+            let asked = seen.lock().unwrap()[0].clone();
+            (v["items"][0].clone(), asked)
+        }
+    };
+    let found = json!({ "places": [{ "title": "Blue Cafe", "type": "Cafe", "latitude": 26.851, "longitude": 80.951 }] });
+    let (item, asked) = of("serper", "/maps", found).await;
+    assert_eq!(
+        (&item["lat"], &item["lng"], &item["category"]),
+        (&json!(26.851), &json!(80.951), &json!("Cafe"))
+    );
+    assert_eq!(
+        serde_json::from_str::<Value>(&asked.body).unwrap(),
+        json!({ "q": "cafe", "ll": "@26.850000,80.950000,14z", "page": 2 })
+    );
+    let found = json!({ "local_results": [{ "title": "Blue Cafe", "gps_coordinates": { "latitude": 26.851, "longitude": 80.951 } }] });
+    let (item, asked) = of("serpapi", "/search.json", found).await;
+    assert_eq!(item["lng"], 80.951);
+    assert!(
+        asked.query.contains("start=20") && asked.query.contains("14z"),
+        "{}",
+        asked.query
+    );
+
+    let (ctx, _, _) = mock_live(vec![]).await;
+    let c = conn("serper", json!({}), json!({ "api_key": "k" }));
+    for (q, at) in [
+        ("", near.clone()),
+        ("cafe", json!({ "lat": 99.0, "lng": 1.0, "metres": 5 })),
+        ("cafe", json!({})),
+    ] {
+        assert!(crate::lookups::around(&ctx, &c, q, 5, &at).await.is_err());
+    }
+    let other = conn("reacher", json!({}), json!({ "api_key": "k" }));
+    assert!(
+        crate::lookups::around(&ctx, &other, "cafe", 5, &near)
+            .await
+            .is_err()
+    );
 }
 
 #[tokio::test]

@@ -37,7 +37,7 @@ fn obj(v: Value) -> Map<String, Value> {
 
 pub use crate::data::{lead_types, type_label};
 
-async fn live_leads(records: &Records, org: &str) -> ApiResult<Vec<RecordView>> {
+pub(super) async fn live_leads(records: &Records, org: &str) -> ApiResult<Vec<RecordView>> {
     Ok(records
         .all(org, "leads", &Map::new())
         .await?

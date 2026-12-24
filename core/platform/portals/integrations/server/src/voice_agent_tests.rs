@@ -207,7 +207,12 @@ async fn an_ai_agent_places_a_call_and_says_how_it_went() {
             .contains("what the agent should do"),
         "{v}"
     );
-    let args = json!({ "to": "+91 98765 43210", "instructions": "Book a visit", "firstMessage": "Hi!", "language": "Hindi", "reference": "log-1" });
+    let args = json!({ "to": "+91 98765 43210", "instructions": "Book a visit", "firstMessage": "Hi!", "language": "Hindi", "reference": "log-1",
+        "steps": { "url": "https://crm.example/api/ai-call-steps/k", "tools": [{ "name": "run_workflow_step", "description": "Runs a step", "parameters": { "type": "object" } }] } });
+    let mut open = args.clone();
+    open["steps"]["url"] = json!("http://crm.example/x");
+    let v = ask(&h, "a2b", MEMBER, "voice-agent.call", open).await;
+    assert!(v["error"].as_str().unwrap().contains("https"), "{v}");
     let v = ask(&h, "a3", MEMBER, "voice-agent.call", args).await;
     assert_eq!(
         (&v["data"]["id"], &v["data"]["status"]),
@@ -222,6 +227,19 @@ async fn an_ai_agent_places_a_call_and_says_how_it_went() {
             &body["metadata"]["reference"]
         ),
         (&json!("pn-1"), &json!("+919876543210"), &json!("log-1"))
+    );
+    let tool = &body["assistant"]["model"]["tools"][0];
+    assert_eq!(
+        (
+            &tool["type"],
+            &tool["function"]["name"],
+            &tool["server"]["url"]
+        ),
+        (
+            &json!("function"),
+            &json!("run_workflow_step"),
+            &json!("https://crm.example/api/ai-call-steps/k")
+        )
     );
     assert_eq!(body["assistant"]["firstMessage"], "Hi!");
     assert_eq!(

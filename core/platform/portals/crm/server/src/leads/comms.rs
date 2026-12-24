@@ -77,6 +77,19 @@ pub async fn ensure_indexes(db: &mongodb::Database) -> Result<(), mongodb::error
                 .build(),
         )
         .await?;
+    // The address an AI call's agent posts to.
+    store::coll(db, COMMS)
+        .create_index(
+            mongodb::IndexModel::builder()
+                .keys(doc! { "stepsKey": 1 })
+                .options(
+                    mongodb::options::IndexOptions::builder()
+                        .sparse(true)
+                        .build(),
+                )
+                .build(),
+        )
+        .await?;
     Ok(())
 }
 
@@ -91,6 +104,9 @@ pub struct Received {
     pub contact: String,
     /// File names only: the files stay in the mailbox.
     pub attachments: Vec<String>,
+    /// The email's own id and those of the emails before it, as its headers say.
+    pub message_id: String,
+    pub references: String,
 }
 
 /// A text of a stored record, empty when it has none.
@@ -106,7 +122,7 @@ pub(crate) fn iso(d: &Document, k: &str) -> Value {
     }
 }
 
-fn strings(d: &Document, k: &str) -> Vec<String> {
+pub(crate) fn strings(d: &Document, k: &str) -> Vec<String> {
     d.get_array(k)
         .map(|a| {
             a.iter()
@@ -226,6 +242,7 @@ pub fn view(d: &Document) -> Value {
         "contact": s(d, "contact"),
         "attachments": strings(d, "attachments"),
         "providerName": s(d, "providerName"),
+        "cc": s(d, "cc"),
         "contactName": s(d, "contactName"),
         "contactValue": s(d, "contactValue"),
         "subject": s(d, "subject"),
@@ -238,6 +255,8 @@ pub fn view(d: &Document) -> Value {
         "transcriptStatus": d.get_str("transcriptStatus").unwrap_or("NONE"),
         "transcriptSegments": segments(d),
         "summary": summary_view(d),
+        // What the AI did on a call while it talked.
+        "steps": crate::leads::call_steps::view(d),
         "fromNumber": d.get_str("fromNumber").ok().filter(|x| !x.is_empty()),
         "callProvider": d.get_str("callProvider").ok().filter(|x| !x.is_empty()),
         "costAmount": num("amount"),
@@ -281,6 +300,10 @@ pub struct NewLog {
     pub direction: String,
     /// How a call was made: empty for click-to-call, BROWSER, DEVICE (the agent's own phone) or AI.
     pub mode: String,
+    /// Who else got an email.
+    pub cc: String,
+    /// The names of the files that went with it.
+    pub files: Vec<String>,
 }
 
 /// Writes a log (and the lead's EMAIL / CALL activity entry) and tells the lead page.
@@ -333,7 +356,7 @@ pub async fn receive(records: &Records, org: &str, n: NewLog, r: &Received) -> A
     let at = DateTime::parse_rfc3339_str(&r.at).map_or(now, |t| t.min(now));
     d.extend(doc! {
         "_id": id, "direction": "INBOUND", "contact": &r.contact,
-        "attachments": &r.attachments, "createdAt": at,
+        "attachments": &r.attachments, "createdAt": at, "messageId": &r.message_id, "references": &r.references,
     });
     let known = doc! { "_id": s(&d, "_id") };
     if coll(records).count_documents(known).await? > 0 {
@@ -368,6 +391,7 @@ fn document(org: &str, n: &NewLog) -> Document {
         "providerName": &n.provider, "callProvider": &n.call_provider,
         "record": n.record.clone().map_or(Bson::Null, Bson::String), "fromNumber": &n.from_number,
         "recordingUrl": "", "transcript": "", "transcriptStatus": "NONE", "segments": [],
+        "cc": &n.cc, "attachments": &n.files,
         "summary": { "status": "NONE" }, "createdBy": &n.by, "createdAt": now, "updatedAt": now,
     }
 }

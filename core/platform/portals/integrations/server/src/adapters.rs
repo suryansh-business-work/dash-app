@@ -40,6 +40,9 @@ pub struct Options {
     pub cc: Vec<String>,
     pub bcc: Vec<String>,
     pub reply_to: String,
+    /// The message this one answers and those before it (`<id@host>`), so that mail apps show one conversation.
+    pub in_reply_to: String,
+    pub references: String,
     /// Addresses of the files to attach, read into `files` right before sending.
     pub links: Vec<String>,
     pub files: Vec<File>,

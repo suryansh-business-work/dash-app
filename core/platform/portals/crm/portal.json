@@ -1640,11 +1640,14 @@
           "label": "Attachments",
           "type": "file",
           "multiple": true,
-          "accept": [
-            "image/*"
-          ],
-          "maxSizeMb": 25
+          "maxSizeMb": 7
         },
+        { "key": "fileLinks", "label": "Addresses of the files", "type": "longtext", "help": "Where the mail service reads the attached files; they stop working after a week." },
+        { "key": "cc", "label": "Copy to (cc)", "type": "text" },
+        { "key": "answers", "label": "Answers the email", "type": "text", "help": "The email in the lead's log this one answers." },
+        { "key": "replyTo", "label": "Answers go to", "type": "email" },
+        { "key": "inReplyTo", "label": "Message it answers", "type": "text" },
+        { "key": "references", "label": "Messages before it", "type": "longtext" },
         { "key": "template", "label": "WhatsApp template", "type": "text", "help": "The approved template a WhatsApp chat message uses." },
         { "key": "templateLanguage", "label": "Template language", "type": "text", "pattern": "^[a-z]{2,3}([_-][A-Za-z]{2,4})?$", "patternMessage": "A language code, for example en or en_US." },
         { "key": "variables", "label": "Template values", "type": "longtext", "help": "The values of the template's placeholders, as a JSON list." },

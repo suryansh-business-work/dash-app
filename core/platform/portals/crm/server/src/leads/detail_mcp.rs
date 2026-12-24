@@ -5,6 +5,7 @@
 use crate::leads::calls::{self, StartCall};
 use crate::leads::campaigns;
 use crate::leads::comms::{self, Filter};
+use crate::leads::conversations;
 use crate::leads::detail::{self, SendEmail};
 use crate::leads::nearby;
 use crate::leads::notes::{self, Author, NoteInput};
@@ -278,6 +279,11 @@ pub fn tools() -> Vec<McpTool> {
             |call: ToolCall, a: SummaryArgs| async move {
                 comms::summarize(&call.state.records, &call.org, &a.id, a.force, Some(&call.actor.email)).await
             },
+        ),
+        McpTool::read(
+            "crm_email_conversation",
+            "The whole email conversation one email of a lead's log belongs to, oldest first, with whom an answer goes to. Answer it with crm_send_lead_email and `answers` set to that email's id.",
+            |call: ToolCall, a: LogId| async move { conversations::view(&call.state.records, &call.org, &a.id).await },
         ),
         McpTool::read(
             "crm_lead_email_options",

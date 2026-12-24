@@ -141,7 +141,7 @@ impl Extension for Crm {
     }
 
     fn public_routes(self: Arc<Self>) -> axum::Router<portal_engine::http::AppState> {
-        templates::public_router()
+        templates::public_router().merge(leads::public_router())
     }
 
     fn geo_modules(&self) -> Vec<String> {
