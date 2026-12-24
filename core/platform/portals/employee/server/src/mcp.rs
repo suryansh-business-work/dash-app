@@ -23,6 +23,8 @@ macro_rules! args {
 
 #[path = "mcp_desk.rs"]
 mod desk;
+#[path = "mcp_meetings.rs"]
+mod meet;
 #[path = "mcp_people.rs"]
 mod people;
 
@@ -152,6 +154,7 @@ pub fn tools() -> Vec<McpTool> {
     tools.extend(work_tools());
     tools.extend(people::tools());
     tools.extend(desk::tools());
+    tools.extend(meet::tools());
     tools.into_iter().map(McpTool::for_members).collect()
 }
 

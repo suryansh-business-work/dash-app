@@ -651,6 +651,7 @@
     { "id": "reviews", "label": "Reviews", "kind": "custom", "module": "reviews", "group": "Work" },
     { "id": "trainings", "label": "Trainings", "kind": "custom", "module": "trainings", "group": "Work" },
     { "id": "tracked-hours", "label": "Tracked hours", "kind": "custom", "group": "Work" },
+    { "id": "meetings", "label": "Meetings", "kind": "custom", "group": "Work" },
     { "id": "people", "label": "People", "kind": "custom", "group": "Work" },
     { "id": "team", "label": "My team", "kind": "custom", "module": "profiles", "group": "Work" },
     { "id": "hand-over", "label": "Hand over approvals", "kind": "custom", "module": "delegations", "group": "Work" },

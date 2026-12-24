@@ -94,6 +94,9 @@ creates it. The portal does not start without it; `PORTAL_DEV=1` uses a developm
 | `POST me/bank-changes` | Ask HR to change my bank details, one request at a time |
 | `POST me/bank-changes/{id}/withdraw` | Take back a change HR has not decided |
 | `POST me/expense-claims/{id}/withdraw` | Take back a claim Finance has not decided |
+| `GET`, `POST me/meetings` | My meetings a note taker joined (`?kind=standup` for standups), the note takers I asked for with the Note Taker's answer, the action items given to me, and the people I may send one for (me, my reports). `POST` asks for a note taker (`title`, `meetUrl`, `consent`, optional `scheduledAt`, `language`, `use`, `about`); 409 when one was sent to that meeting and time already |
+| `GET me/meetings/{id}` | One meeting with its notes, the action items (`mine`, `canTick`) and, for a standup, yesterday, today and blockers. 404 when it is not mine, about me or about a report |
+| `POST me/meetings/{id}/items/{index}` | Tick an action item given to me (or in a meeting I sent), or take the tick back (`done`); 409 when the notes changed meanwhile |
 
 A policy waits for a person when Legal asked them to sign it, or when it must be accepted and its category is one HR chose in
 its settings (`staffPolicies`).
@@ -154,6 +157,12 @@ checklist tells the owners and admins. Each person chooses on the Notices page w
 Every other notice has `channel: email`, `status: queued`, `to`, `subject` and `body`, and Communications
 emails it when it hears `employee.notices.created`.
 
+## Meetings and standups
+
+The Note Taker is the AI portal's. This portal asks it to join a Google Meet (`employee.meeting-requests.created`: `title`, `meetUrl`, `scheduledAt`, `language`, `use`, `consent`, `requestedBy` and a `link` to the person's profile) and keeps its own copy of what the AI portal says back: `ai.meetings.created`, `.updated` and `.deleted` (`_meetings`; only those linked to a profile of this portal are kept, and one that moves away is forgotten), `ai.meeting-notes.created` (summary, decisions, action items, follow-ups, blockers) and `ai.meeting-requests.answered` (`_meeting_requests`: waiting, booked or not booked with the reason). It never reads the AI portal's data; a link opens the whole meeting at `{ai url}/o/{org}/notetaker?meeting={id}`.
+
+A meeting is seen by who sent the note taker, by the employee it is about, and by that employee's manager. Nobody else sees it, owners and admins included. An action item is given to a person by name (as said: email, first name or full name); the person it is given to, or who sent the note taker, ticks it. A tick stays through a new version of the notes. The standup (`use` `standup`) reads yesterday from the notes (done items, else the summary), today from the items still open for the person, and blockers. Ticks stay in this portal.
+
 ## Events other portals can use
 
 | Event | What it means |
@@ -168,6 +177,7 @@ emails it when it hears `employee.notices.created`.
 | `employee.policy-acceptances.created` | A policy was accepted: `employee`, `policy`, `revision`, `contentHash`, `signedName`, `acceptedAt`. HR closes its request, and Legal records the acceptance |
 | `employee.paper-signatures.created` | A person signed or declined a paper: `request`, `employee`, `action`, `fingerprint`, with `signedName`, `designation`, `initials`, `agree` or a `reason`. Legal answers |
 | `employee.expense-claims.updated` with `status` `withdrawn` | The person took the claim back; Finance only sees the note yet |
+| `employee.meeting-requests.created` | A person asked for a note taker: `id`, `title`, `values` (`title`, `meetUrl`, `scheduledAt`, `language`, `use`, `consent`, `requestedBy`, `link`). The AI portal answers with `ai.meeting-requests.answered` |
 
 ## MCP tools
 
@@ -182,7 +192,7 @@ contact details: `get_my_home`, `list_my_leave`, `preview_my_leave`, `apply_for_
 `end_hand_over`, `list_colleagues`, `get_my_work_arrangement`, `change_my_bio`, `get_my_notice_settings`,
 `change_my_notice_settings`, `list_my_help_tickets`, `get_help_ticket`, `open_help_ticket`, `answer_help_ticket`,
 `set_help_ticket_status`, `give_help_ticket`, `escalate_help_ticket`, `list_my_policies`, `read_policy`, `accept_policy`,
-`read_paper` and `get_my_tracked_hours`. Papers are signed only by the person in the web app. Cancelling, withdrawing, handing over, escalating, accepting a policy and a manager's answer need
+`read_paper`, `get_my_tracked_hours`, `list_my_meetings`, `list_my_standups`, `get_my_meeting`, `send_note_taker` and `tick_meeting_action`. Papers are signed only by the person in the web app. Cancelling, withdrawing, handing over, escalating, accepting a policy, a manager's answer and sending a note taker need
 `confirm: true`.
 
 ## Web (`web/src`)
@@ -197,6 +207,7 @@ Custom pages:
 - documents and benefits (also equipment)
 - joining and leaving (the checklists, and how far my exit is)
 - goals, reviews and trainings
+- meetings and standups (`?meeting=` opens one; `?selectedtab=standups`): send a note taker, the answer, the notes and the ticks
 - my team (what to answer, who is here, goals and trainings, reviews)
 - hand over approvals
 - requests (mine with the answers; everyone's for owners and admins)

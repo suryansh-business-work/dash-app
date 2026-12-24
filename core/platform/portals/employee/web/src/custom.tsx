@@ -6,6 +6,7 @@ import { Goals, Reviews, Trainings } from './growth.tsx';
 import { HandOver } from './HandOver.tsx';
 import { Home } from './Home.tsx';
 import { Leave } from './Leave.tsx';
+import { Meetings } from './Meetings.tsx';
 import { MyRecord } from './MyRecord.tsx';
 import { Notices, NoticesBell } from './Notices.tsx';
 import { People } from './People.tsx';
@@ -31,6 +32,7 @@ export const custom: CustomSections = {
   announcements: Announcements,
   attendance: Attendance,
   'tracked-hours': TrackedHours,
+  meetings: Meetings,
   records: Records,
   checklists: Checklists,
   targets: Targets,

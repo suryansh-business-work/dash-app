@@ -3,7 +3,7 @@
 
 use crate::routes::{Answer, viewer, who};
 use crate::store::view;
-use crate::{policies, signing, tickets, tracked};
+use crate::{meetings, policies, signing, tickets, tracked};
 use axum::extract::{Path, Query, State};
 use axum::http::{HeaderMap, StatusCode};
 use axum::response::{IntoResponse, Response};
@@ -30,6 +30,12 @@ pub fn router() -> Router<AppState> {
         .route("/o/{org}/me/papers/{id}/sign", post(sign))
         .route("/o/{org}/me/papers/{id}/decline", post(decline))
         .route("/o/{org}/me/tracked", get(hours))
+        .route(
+            "/o/{org}/me/meetings",
+            get(meeting_list).post(send_note_taker),
+        )
+        .route("/o/{org}/me/meetings/{id}", get(meeting))
+        .route("/o/{org}/me/meetings/{id}/items/{index}", post(tick_item))
 }
 
 type Ids = Path<(String, String)>;
@@ -172,4 +178,53 @@ async fn hours(
     tracked::month(&who(&s, &org, &email), q.month)
         .await
         .map(Json)
+}
+
+#[derive(Deserialize)]
+struct KindQuery {
+    kind: Option<String>,
+}
+
+async fn meeting_list(
+    State(s): State<AppState>,
+    headers: HeaderMap,
+    Path(org): Path<String>,
+    Query(q): Query<KindQuery>,
+) -> Answer {
+    let email = viewer(&s, &headers, &org).await?;
+    meetings::list(&who(&s, &org, &email), q.kind.as_deref())
+        .await
+        .map(Json)
+}
+
+async fn send_note_taker(
+    State(s): State<AppState>,
+    headers: HeaderMap,
+    Path(org): Path<String>,
+    Json(input): Json<meetings::SendInput>,
+) -> ApiResult<Response> {
+    let email = viewer(&s, &headers, &org).await?;
+    let sent = meetings::send(&who(&s, &org, &email), &input).await?;
+    Ok((StatusCode::CREATED, Json(json!({ "request": sent }))).into_response())
+}
+
+async fn meeting(State(s): State<AppState>, headers: HeaderMap, Path((org, id)): Ids) -> Answer {
+    let email = viewer(&s, &headers, &org).await?;
+    meetings::page(&who(&s, &org, &email), &id).await.map(Json)
+}
+
+#[derive(Deserialize)]
+struct TickInput {
+    done: bool,
+}
+
+async fn tick_item(
+    State(s): State<AppState>,
+    headers: HeaderMap,
+    Path((org, id, index)): Path<(String, String, usize)>,
+    Json(input): Json<TickInput>,
+) -> Answer {
+    let email = viewer(&s, &headers, &org).await?;
+    let me = who(&s, &org, &email);
+    meetings::tick(&me, &id, index, input.done).await.map(Json)
 }
