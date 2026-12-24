@@ -268,6 +268,7 @@ async fn indexes(records: &Records) -> Result<(), mongodb::error::Error> {
             .await?;
     }
     vendors::bank::LINE.ensure_indexes(&records.db).await?;
+    portal_engine::checkout::indexes(records).await?;
     online::indexes(records).await
 }
 
@@ -304,7 +305,10 @@ impl Extension for Ecomm {
     ) -> BoxFuture<'a, Result<(), String>> {
         let kind = ev.kind.as_str();
         if online::EVENTS.contains(&kind) {
-            Box::pin(online::on_event(records, ev))
+            Box::pin(async {
+                giftcards::online::on_event(records, ev).await?;
+                online::on_event(records, ev).await
+            })
         } else if parcels::line::EVENTS.contains(&kind) {
             Box::pin(parcels::line::on_event(records, ev))
         } else if phones::EVENTS.contains(&kind) {

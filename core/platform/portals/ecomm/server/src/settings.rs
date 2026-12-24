@@ -1110,7 +1110,7 @@ impl Settings {
                 "Must be at least the smallest order, or 0 for any.".into(),
             );
         }
-        if (n.page.pay_later || n.gifts.on) && n.page.pay_note.is_empty() {
+        if (n.page.pay_later || (n.gifts.on && !n.online.on)) && n.page.pay_note.is_empty() {
             errors.insert("payNote".into(), "Say how shoppers can pay.".into());
         }
         let pays = n.page.cod || n.page.pay_later || n.online.on;

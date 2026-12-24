@@ -1,5 +1,5 @@
-/** Buying gift cards: how they look, how much is on them, who gets them and when. The code goes out by email once the shop has the money. */
-import { Card, FieldInput, t, tn, useApi } from '@dashapp/platform-ui';
+/** Buying gift cards: how they look, how much is on them, who gets them and when. The code goes out by email once the shop has the money; paid online, that is at once. */
+import { Card, errorMessage, FieldInput, Loading, notifyError, Problem, t, tn, useApi } from '@dashapp/platform-ui';
 import Alert from '@mui/material/Alert';
 import Box from '@mui/material/Box';
 import Button from '@mui/material/Button';
@@ -8,18 +8,19 @@ import Radio from '@mui/material/Radio';
 import RadioGroup from '@mui/material/RadioGroup';
 import Stack from '@mui/material/Stack';
 import Typography from '@mui/material/Typography';
-import { useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { useSearchParams } from 'react-router-dom';
 import { isAmount } from '../api.ts';
 import { Field, Row } from '../common.tsx';
-import { newKey, post, useStore, type GiftOffer } from './api.ts';
-import { Filled, Quantity, Trap, useForm } from './forms.tsx';
+import { browser, newKey, post, useStore, type GiftOffer, type GiftPay } from './api.ts';
+import { Filled, Quantity, Trap, useAgain, useForm } from './forms.tsx';
 import { onColour } from './Occasion.tsx';
 import { useTitle } from './head.ts';
 import { Nothing, Shown, Title, To } from './parts.tsx';
 
 const OWN = 'own';
 type Design = GiftOffer['designs'][number];
-type Bought = { number: string; total: number; payNote: string };
+type Bought = { number: string; total: number; payNote: string; online: boolean };
 
 /** The card as its receiver sees it. */
 function Preview({ design, amount, message }: Readonly<{ design?: Design; amount: string; message: string }>) {
@@ -36,7 +37,7 @@ function Preview({ design, amount, message }: Readonly<{ design?: Design; amount
   );
 }
 
-function Buying({ offer, onBought }: Readonly<{ offer: GiftOffer; onBought: (done: Bought) => void }>) {
+function Buying({ offer, onBought }: Readonly<{ offer: GiftOffer; onBought: (done: Bought, key: string) => void }>) {
   const { api, account, contact, money } = useStore();
   const [card, setCard] = useState({
     design: offer.designs[0]?.id ?? '', amount: offer.amounts.length ? String(offer.amounts[0]) : OWN, own: '', quantity: 1, toName: '', toEmail: '', message: '',
@@ -54,7 +55,8 @@ function Buying({ offer, onBought }: Readonly<{ offer: GiftOffer; onBought: (don
   const shown = isAmount(amount) ? money(Number(amount)) : t('Choose an amount');
   const buy = form.submit(async () => {
     const { own: _own, design, sendOn, ...rest } = card;
-    onBought(await post<Bought>(`${api}/gift-cards`, { key, website, card: { ...rest, amount: isAmount(amount) ? amount : '0', design: design || null, sendOn: sendOn || null } }));
+    const done = await post<Bought>(`${api}/gift-cards`, { key, website, card: { ...rest, amount: isAmount(amount) ? amount : '0', design: design || null, sendOn: sendOn || null } });
+    onBought(done, key);
   });
   return (
     <Box component="form" noValidate aria-label={t('Buy a gift card')} onSubmit={(event) => void buy(event)}>
@@ -113,11 +115,87 @@ function Buying({ offer, onBought }: Readonly<{ offer: GiftOffer; onBought: (don
   );
 }
 
+/** The payment may still change by itself. */
+const MOVES = ['waiting', 'open', 'checking'];
+
+/** Paying on the gateway's own page, and what became of it: only the shop says that the money is there. */
+function Paying({ purchase, back, onDone }: Readonly<{ purchase: string; back: boolean; onDone: () => void }>) {
+  const { api, money } = useStore();
+  const [state, setState] = useState<GiftPay | null>(null);
+  const [error, setError] = useState<Error | null>(null);
+  const [busy, setBusy] = useState(false);
+  // Somebody who is back from the gateway is not sent there again by itself.
+  const leave = useRef(!back);
+  const tell = useCallback((next: GiftPay) => { setState(next); setError(null); }, []);
+  const open = useCallback(() => post<GiftPay>(`${api}/gift-cards/pay`, { key: purchase }).then(tell), [api, purchase, tell]);
+  const look = useCallback(() => post<GiftPay>(`${api}/gift-cards/pay/state`, { key: purchase }).then(tell, setError), [api, purchase, tell]);
+  useEffect(() => { if (back) void look(); else open().catch(setError); }, [back, look, open]);
+  useAgain(!!state && !error && MOVES.includes(state.status), look);
+  const url = state?.url ?? null;
+  useEffect(() => {
+    if (url && leave.current) {
+      leave.current = false;
+      browser.leave(url);
+    }
+  }, [url]);
+  if (error) return <Problem error={error} retry={() => void look()} />;
+  if (!state) return <Loading />;
+
+  const again = async () => {
+    setBusy(true);
+    leave.current = true;
+    await open().catch((failed: unknown) => notifyError(errorMessage(failed)));
+    setBusy(false);
+  };
+  const { status, number } = state;
+  const total = money(state.total);
+  if (status === 'paid') {
+    return (
+      <Stack spacing={2} sx={{ alignItems: 'flex-start' }}>
+        <Title>{t('Thank you')}</Title>
+        <Alert severity="success">{t('{{number}} is paid. The code goes out by email, now or on the day you chose.', { number })}</Alert>
+        <Button variant="outlined" onClick={onDone}>{t('Buy another one')}</Button>
+      </Stack>
+    );
+  }
+  return (
+    <Stack spacing={2}>
+      <Title>{t('Pay for {{number}}', { number })}</Title>
+      <Card>
+        <Stack spacing={2} sx={{ alignItems: 'flex-start' }} aria-busy={busy}>
+          <Typography role="status">
+            {status === 'waiting' && t('The page to pay on is being opened…')}
+            {status === 'open' && t('No payment has arrived yet. If you just paid, wait a moment: this page changes by itself.')}
+            {status === 'checking' && t('Your payment is being checked. You can close this page: the code goes out by email.')}
+            {status === 'failed' && t('The payment did not work, and nothing was taken. You can try again.')}
+            {status === 'ended' && t('The page to pay on is closed, and nothing was paid.')}
+            {status === 'none' && t('These gift cards are not paid yet.')}
+            {status === 'cancelled' && t('The shop cancelled these gift cards.')}
+          </Typography>
+          {!['checking', 'cancelled'].includes(status) && <Typography sx={{ fontWeight: 600 }}>{t('To pay: {{due}}', { due: total })}</Typography>}
+          {url && <Button component="a" href={url} variant="contained" color="inherit">{t('Go to the payment')}</Button>}
+          {['failed', 'ended', 'none'].includes(status) && state.online && <Button variant="contained" color="inherit" disabled={busy} onClick={() => void again()}>{t('Pay now')}</Button>}
+          {status === 'cancelled' && <Button variant="outlined" onClick={onDone}>{t('Buy another one')}</Button>}
+        </Stack>
+      </Card>
+      {!['checking', 'cancelled'].includes(status) && state.payNote && (
+        <Card title={t('Another way to pay')}>
+          <Typography sx={{ whiteSpace: 'pre-line' }}>{state.payNote}</Typography>
+          <Typography variant="body2" color="text.secondary">{t('Please name {{number}}. The code goes out once the shop has the money.', { number })}</Typography>
+        </Card>
+      )}
+    </Stack>
+  );
+}
+
 export function GiftCardPage() {
   const { api, money, asking } = useStore();
-  const state = useApi<GiftOffer>(asking ? null : `${api}/gift-cards`);
+  const [query, setQuery] = useSearchParams();
+  const purchase = query.get('pay');
+  const state = useApi<GiftOffer>(asking || purchase ? null : `${api}/gift-cards`);
   const [bought, setBought] = useState<Bought | null>(null);
-  useTitle(t('Gift cards'));
+  useTitle(t('Gift cards'), { hidden: !!purchase });
+  if (purchase) return <Box sx={{ maxWidth: 640 }}><Paying key={purchase} purchase={purchase} back={query.get('back') === '1'} onDone={() => setQuery({})} /></Box>;
   if (bought) {
     return (
       <Stack spacing={2} sx={{ maxWidth: 640, alignItems: 'flex-start' }}>
@@ -135,7 +213,7 @@ export function GiftCardPage() {
         <Stack spacing={2}>
           <Title>{t('Gift cards')}</Title>
           <Typography>{t('Did you get one?')} <To to="/account/credit">{t('Use its code in your account.')}</To></Typography>
-          <Buying offer={offer} onBought={setBought} />
+          <Buying offer={offer} onBought={(done, key) => { if (done.online) setQuery({ pay: key }); else setBought(done); }} />
         </Stack>
       ) : <Nothing title={t('Gift cards')} text={t('The shop sells no gift cards at the moment.')} />)}
     </Shown>

@@ -993,3 +993,94 @@ async fn a_subscription_paid_at_the_door_needs_a_proven_number() {
     assert_eq!(sub["phone"], "+919876500000");
     w.h.drop().await;
 }
+
+#[tokio::test]
+async fn gift_cards_are_paid_online() {
+    let w = shop_with_accounts().await;
+    let on = json!({ "giftCardsOn": true, "onlineOn": true, "payLaterOn": false, "payNote": "", "customerEmails": true, "teamEmail": "team@acme.com" });
+    w.settings(on).await;
+    let buy = |n: usize, to: &str| {
+        json!({ "key": key(n), "card": { "amount": 500, "quantity": 2, "toEmail": to,
+            "fromName": "Asha", "fromEmail": "asha@example.com" } })
+    };
+    let mine = |n: usize| json!({ "key": key(n) });
+    let (pay, state) = ("/gift-cards/pay", "/gift-cards/pay/state");
+    let v = w.sent("/gift-cards", buy(1, "bela@example.com")).await;
+    assert_eq!((&v["online"], &v["total"]), (&json!(true), &json!(1000)));
+    let told = w.letter("gift-card", "asha@example.com").await;
+    assert!(told.contains(&format!("/gift-cards?pay={}", key(1))));
+    assert_eq!(w.sent(state, mine(1)).await["status"], "none");
+    assert_eq!(w.form(state, mine(9)).await.0, NOT_FOUND);
+    assert_eq!(w.form(state, json!({ "key": "a&b" })).await.0, INVALID);
+
+    let v = w.sent(pay, mine(1)).await;
+    assert_eq!((&v["status"], &v["url"]), (&json!("waiting"), &Value::Null));
+    let (id, asked) = w.wanted("checkout").await;
+    assert_eq!(
+        (&asked["amount"], &asked["reference"]),
+        (&json!(100_000), &json!("GIFT-1001"))
+    );
+    let back = asked["returnUrl"].as_str().unwrap();
+    assert!(back.ends_with(&format!("/p/acme/gift-cards?pay={}&back=1", key(1))));
+    w.opened(&id).await;
+    let v = w.sent(pay, mine(1)).await;
+    assert_eq!((&v["status"], &v["url"]), (&json!("open"), &json!(PAGE)));
+    assert_eq!(w.many("checkout").await, 1, "the open page is given again");
+    let early = w.letters("gift-card", "bela@example.com").await;
+    assert!(early.is_empty(), "no code before the money");
+    for _ in 0..2 {
+        w.captured(&id, "pay_1", 100_000).await;
+    }
+    assert_eq!(w.sent(state, mine(1)).await["status"], "paid");
+    assert_eq!(w.sent(pay, mine(1)).await["status"], "paid");
+    assert_eq!(w.letters("gift-card", "bela@example.com").await.len(), 2);
+    let money = w.list("payments").await;
+    assert_eq!(money.len(), 1, "told twice, counted once");
+    assert_eq!(
+        (
+            &money[0]["orderNumber"],
+            &money[0]["amount"],
+            &money[0]["reference"]
+        ),
+        (&json!("GIFT-1001"), &json!(1000.0), &json!("pay_1"))
+    );
+
+    // The shop cancels one card while its buyer pays: the team hears what is too much.
+    w.sent("/gift-cards", buy(2, "chen@example.com")).await;
+    w.sent(pay, mine(2)).await;
+    let (id, _) = w.wanted("checkout").await;
+    let all = w.get("/gift-cards?status=waiting").await;
+    let one = all["items"][0]["id"].as_str().unwrap();
+    let path = format!("/gift-cards/{one}/cancel");
+    w.managed(&path, json!({ "note": "Too many" })).await;
+    w.captured(&id, "pay_2", 100_000).await;
+    assert_eq!(w.letters("gift-card", "chen@example.com").await.len(), 1);
+    let team = w.letters("team", "team@acme.com").await;
+    assert!(team.iter().any(|t| t.contains("pay_2")), "{team:?}");
+
+    // Paid, but the cards still wait: the clock sends them.
+    w.sent("/gift-cards", buy(3, "dora@example.com")).await;
+    w.sent(pay, mine(3)).await;
+    w.sent("/gift-cards", buy(4, "eve@example.com")).await;
+    let pages = w.h.records.db.collection::<Document>("_checkouts");
+    let paid = doc! { "$set": { "status": "paid" } };
+    pages
+        .update_one(doc! { "about": "GIFT-1003" }, paid)
+        .await
+        .unwrap();
+    assert_eq!(w.sent(pay, mine(3)).await["status"], "checking");
+    crate::giftcards::sweep(w.h.records.clone()).await.unwrap();
+    assert_eq!(w.sent(state, mine(3)).await["status"], "paid");
+    assert_eq!(w.sent(state, mine(4)).await["status"], "none");
+
+    w.settings(json!({ "onlineOn": false, "payNote": "Account 12-34" }))
+        .await;
+    let (s, _) = w.form(pay, mine(4)).await;
+    assert_eq!(s, CONFLICT);
+    let all = w.get("/gift-cards?status=waiting").await;
+    for c in all["items"].as_array().unwrap() {
+        let path = format!("/gift-cards/{}/cancel", c["id"].as_str().unwrap());
+        w.managed(&path, json!({ "note": "Closed" })).await;
+    }
+    assert_eq!(w.sent(state, mine(4)).await["status"], "cancelled");
+}

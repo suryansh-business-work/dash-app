@@ -1,6 +1,6 @@
-import { fireEvent, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { click, type } from '../test/fixtures.tsx';
-import type { GiftOffer, Occasion } from './api.ts';
+import { browser, type GiftOffer, type GiftPay, type Occasion } from './api.ts';
 import { onColour } from './Occasion.tsx';
 import { account, BASE, GET, here, home, item, keep, kept, POST, quote, visit } from './testkit.tsx';
 
@@ -88,6 +88,75 @@ describe('gift cards', () => {
     fireEvent.click(await screen.findByRole('button', { name: 'Browse' }));
     fireEvent.click(within(await screen.findByRole('navigation', { name: 'Everything in the shop' })).getByRole('link', { name: 'Gift cards' }));
     await waitFor(() => expect(here()).toBe('/gift-cards'));
+  });
+});
+
+describe('gift cards paid online', () => {
+  const PAY = POST('/gift-cards/pay');
+  const STATE = POST('/gift-cards/pay/state');
+  const AT = 'https://pay.example/g1';
+  const pay = (change: Partial<GiftPay> = {}): GiftPay => ({ number: 'GIFT-1001', total: 60, status: 'waiting', url: null, online: true, payNote: '', ...change });
+  const later = () => act(() => vi.advanceTimersByTimeAsync(3000));
+  beforeEach(() => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    vi.spyOn(browser, 'leave').mockImplementation(() => undefined);
+  });
+  afterEach(() => vi.useRealTimers());
+
+  test('ordering one goes on to the page to pay on', async () => {
+    const offer: GiftOffer = { on: true, amounts: [25], min: 0, max: 0, days: 0, most: 1, payNote: '', designs: [] };
+    const { api } = visit('/gift-cards', {
+      [GET('/gift-cards')]: offer, [POST('/gift-cards')]: { number: 'GIFT-1001', total: 25, payNote: '', online: true }, [PAY]: pay(), [STATE]: pay({ status: 'open', url: AT }),
+    }, { giftCardsOn: true });
+    fireEvent.click(await screen.findByRole('button', { name: 'Order the gift card' }));
+    expect(await screen.findByText('The page to pay on is being opened…')).toBeInTheDocument();
+    expect(api.to(PAY)[0]!.body).toEqual({ key: (api.to(POST('/gift-cards'))[0]!.body as { key: string }).key });
+    await later();
+    await waitFor(() => expect(browser.leave).toHaveBeenCalledExactlyOnceWith(AT));
+    expect(screen.getByRole('link', { name: 'Go to the payment' })).toHaveAttribute('href', AT);
+    expect(screen.getByText('To pay: €60.00')).toBeInTheDocument();
+  });
+
+  test('back from there the page waits for the money, then thanks', async () => {
+    const { api } = visit('/gift-cards?pay=k1&back=1', { [STATE]: pay({ status: 'open', url: AT }), [GET('/gift-cards')]: { on: false, amounts: [], designs: [] } }, { giftCardsOn: true });
+    expect(await screen.findByText(/No payment has arrived yet/)).toBeInTheDocument();
+    expect(browser.leave).not.toHaveBeenCalled();
+    api.set(STATE, pay({ status: 'checking' }));
+    await later();
+    expect(await screen.findByText(/Your payment is being checked/)).toBeInTheDocument();
+    expect(screen.queryByText(/To pay/)).not.toBeInTheDocument();
+    api.set(STATE, pay({ status: 'paid' }));
+    await later();
+    expect(await screen.findByText(/GIFT-1001 is paid/)).toBeInTheDocument();
+    click('Buy another one');
+    expect(await screen.findByText('The shop sells no gift cards at the moment.')).toBeInTheDocument();
+  });
+
+  test('what did not work can be tried again, or paid another way', async () => {
+    const { api } = visit('/gift-cards?pay=k1&back=1', { [STATE]: pay({ status: 'failed', payNote: 'Account 12-34' }), [PAY]: { status: 409, body: { error: 'The shop takes no online payments now.' } } }, { giftCardsOn: true });
+    expect(await screen.findByText(/The payment did not work/)).toBeInTheDocument();
+    expect(screen.getByText('Account 12-34')).toBeInTheDocument();
+    click('Pay now');
+    expect(await screen.findByText('The shop takes no online payments now.')).toBeInTheDocument();
+    api.set(PAY, pay({ status: 'open', url: AT }));
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Pay now' })).toBeEnabled());
+    click('Pay now');
+    await waitFor(() => expect(browser.leave).toHaveBeenCalledWith(AT));
+  });
+
+  test.each([['ended', /is closed, and nothing was paid/], ['none', /are not paid yet/], ['cancelled', /The shop cancelled these/]] as const)('%s', async (status, text) => {
+    visit('/gift-cards?pay=k1&back=1', { [STATE]: pay({ status, online: false }) }, { giftCardsOn: true });
+    expect(await screen.findByText(text)).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Pay now' })).not.toBeInTheDocument();
+    expect(!!screen.queryByRole('button', { name: 'Buy another one' })).toBe(status === 'cancelled');
+  });
+
+  test('a link nobody knows says so and can be tried again', async () => {
+    const { api } = visit('/gift-cards?pay=k1', { [PAY]: { status: 404, body: { error: 'No such gift card.' } }, [STATE]: pay({ status: 'none' }) }, { giftCardsOn: true });
+    expect(await screen.findByText('No such gift card.')).toBeInTheDocument();
+    click('Try again');
+    expect(await screen.findByText(/are not paid yet/)).toBeInTheDocument();
+    expect(api.to(STATE)).toHaveLength(1);
   });
 });
 

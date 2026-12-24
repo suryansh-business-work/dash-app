@@ -13,7 +13,7 @@ export const POST = (path: string) => `POST ${BASE}${path}`;
 export const facts = (change: Partial<Facts> = {}): Facts => ({
   name: 'Acme Store', logo: null, open: true, currency: 'EUR', tagline: 'Made by hand', announcement: '', email: '', phone: '', address: '', legalName: '', taxNumber: '', whatsapp: '',
   socialLinks: [], categories: [], brands: [], collections: [], pages: [], productTypes: [], returnReasons: [{ value: 'damaged', label: 'Damaged' }], topics: [{ value: 'order', label: 'Where is my order' }, { value: 'other', label: 'Something else' }], pricesIncludeTax: true, minOrder: 0,
-  maxPerLine: 10, returnsOn: true, returnDays: 14, video: null, codOn: true, payLaterOn: false, payNote: '', reviewsOn: true, alertsOn: true,
+  maxPerLine: 10, returnsOn: true, returnDays: 14, codOn: true, payLaterOn: false, payNote: '', reviewsOn: true, alertsOn: true,
   accountsOn: false, guestCheckout: true, creditOn: true, giftCardsOn: false, cartsOn: false, referralsOn: false, subscriptionsOn: false, dealsOn: false, testOn: false, onlineOn: false, onlinePercent: 0, codCode: false, occasion: null, nudge: null, links: { header: [], footer: [] }, languages: [], language: 'en', ...change,
 });
 export const category = (id: string, change: Partial<Facts['categories'][number]> = {}): Facts['categories'][number] => ({ id, slug: id, name: id.toUpperCase(), parent: null, description: null, image: null, menu: false, ...change });

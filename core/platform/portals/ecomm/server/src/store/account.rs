@@ -1,6 +1,7 @@
 //! The shopper's account: signing in with a code, and what belongs to whoever is signed in. The session lives in a
 //! cookie of this shop's address only, so accounts work on the hosted page and not from another website.
 
+use super::pay::WATCH;
 use super::{Answer, FORMS, READS, opened, read, robot, shopper, today};
 use crate::accounts::{self, AddressForm, Book, Profile, cookie_name, email_of};
 use crate::customers::Detail;
@@ -18,7 +19,6 @@ use axum::response::{IntoResponse, Response};
 use mongodb::bson::{Bson, Document, doc};
 use portal_engine::error::{ApiError, ApiResult};
 use portal_engine::http::AppState;
-use portal_engine::links::token_hash;
 use portal_engine::ratelimit::Limit;
 use portal_engine::records::{RecordView, Records};
 use serde::Deserialize;
@@ -397,10 +397,42 @@ pub async fn buy_gift_cards(
     if !(32..=200).contains(&f.key.len()) {
         return Err(ApiError::bad_request("Reload the page and try again."));
     }
-    let key = token_hash(&f.key);
     let by = shopper();
-    let done = giftcards::buy(&st.records, &org, &settings, &f.card, &key, &by).await?;
+    let done = giftcards::buy(&st.records, &org, &settings, &f.card, &f.key, &by).await?;
     Ok(Json(done))
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct PayForm {
+    /// The key of the purchase.
+    key: String,
+}
+
+/// Opens the page to pay gift cards on.
+pub async fn pay_gift_cards(
+    State(st): State<AppState>,
+    Path(org): Path<String>,
+    h: HeaderMap,
+    Json(body): Json<Value>,
+) -> Answer {
+    let settings = opened(&st, &h, &org, FORMS).await?;
+    let f: PayForm = read(body)?;
+    let now = giftcards::online::state(&st.records, &org, &settings, &f.key, true).await?;
+    Ok(Json(now))
+}
+
+/// How the payment of gift cards stands.
+pub async fn gift_cards_paid(
+    State(st): State<AppState>,
+    Path(org): Path<String>,
+    h: HeaderMap,
+    Json(body): Json<Value>,
+) -> Answer {
+    let settings = opened(&st, &h, &org, WATCH).await?;
+    let f: PayForm = read(body)?;
+    let now = giftcards::online::state(&st.records, &org, &settings, &f.key, false).await?;
+    Ok(Json(now))
 }
 
 #[derive(Debug, Default, Deserialize)]

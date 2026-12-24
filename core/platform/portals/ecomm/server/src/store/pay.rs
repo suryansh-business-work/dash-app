@@ -20,7 +20,7 @@ use serde::Deserialize;
 use serde_json::Value;
 
 /// The page asks every few seconds while somebody pays.
-const WATCH: (&str, Limit) = ("shop.pay", Limit::per_minute(60, 6000));
+pub(super) const WATCH: (&str, Limit) = ("shop.pay", Limit::per_minute(60, 6000));
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]

@@ -14,7 +14,7 @@ order on the shop page at `/p/:org`, as a guest or with an account, once the org
   `products.rs` (`products/shape.rs` variants and page texts), `stock.rs`, `pricing.rs` the sums of an order, `orders.rs`
   (`orders/steps.rs` payments, status, refunds, cancelling), `online.rs` paying at the gateway (`online/back.rs` refunds through it, `online/desk.rs` the log and the clock), `phones.rs` the code before paying at the door, `parcels.rs` couriers (`parcels/shape.rs` size, prices and news, `parcels/packs.rs` what lies where, `parcels/desk.rs` parcels that need somebody and many orders at once, `parcels/gift.rs` gift cards on paper, `parcels/line.rs` how the courier connection stands), `warehouses.rs`, `remittances.rs` money collected at the door, `activity.rs` what happened with a product, `returns.rs` (`parcels/back.rs` the courier that fetches one), `sections.rs` what stands on the first page and over the deals (`store/sections.rs` as shoppers see it), `pictures.rs` its pictures, `menus.rs` the shop's own links, `customers.rs` (customers and points),
   `reviews.rs`, `collections.rs`, `coupons.rs`, `bulk.rs` changes to many products and the parcel file, `alerts.rs` back in
-  stock, `accounts.rs` shoppers who sign in, `passwords.rs` their passwords, `credit.rs` store credit, `giftcards.rs`, `referrals.rs`, `carts.rs` carts left
+  stock, `accounts.rs` shoppers who sign in, `passwords.rs` their passwords, `credit.rs` store credit, `giftcards.rs` (`giftcards/online.rs` paying one at the gateway), `referrals.rs`, `carts.rs` carts left
   behind, `bags.rs` the cart and saved products of an account, `subscriptions.rs`, `postcodes.rs`, `own.rs` the collections these keep beside the records, `notices.rs` the emails, `store.rs` the public API (`store/catalogue.rs` lists and product pages,
   `store/checkout.rs` cart and checkout, `store/pay.rs` the payment of an order, `store/mine.rs` a shopper's own order, `store/account.rs` the account, `store/head.rs` what search engines read), `settings.rs`, `dashboard.rs`, `ai.rs` the texts of products and shop pages, `guard.rs` the rules of the plain lists,
   `money.rs` whole minor units, `tx.rs` transactions, `team.rs` store managers, `vendors.rs` sellers (`vendors/` listings, places, orders, removals, offers and `routes.rs`).
@@ -131,8 +131,9 @@ order on the shop page at `/p/:org`, as a guest or with an account, once the org
   transaction, so two checkouts at once cannot spend the same credit. Credit can end after some days; what ends first is
   used first. What an order paid with credit goes back as credit when it is cancelled or refunded; money can also be
   given back as credit, when the shopper asks for it or staff choose so.
-- **Gift cards**: shoppers choose an amount and a design, pay as the shop's note says, and the codes go out by email once
-  staff write the payment down (or on the day that was chosen). Staff can also give or sell cards. Only a hash and the
+- **Gift cards**: shoppers choose an amount and a design, and pay online, or as the shop's note says. The codes go out by
+  email once the gateway has the money or staff write the payment down (or on the day that was chosen). Money that comes for cards that were
+  cancelled or already paid is written down, and the team is told to give it back. Staff can also give or sell cards. Only a hash and the
   last four characters of a code are kept, so sending it again makes a new code. A card is used once, as a whole, into the
   store credit of who signed in with it; after five wrong codes an account has to wait.
   **Cards on paper** are made in a batch of up to 100. Their codes are shown once, to print them; a code works only after staff wrote down the payment of that card, so one taken from the shelf
@@ -266,6 +267,7 @@ At the door that number needs no other code.
 | `GET account/subscriptions`, `POST account/subscriptions`, `subscriptions/change` | The shopper's own; a new one; change, pause, skip or cancel. |
 | `POST account/redeem` | A gift card becomes store credit. |
 | `GET gift-cards`, `POST gift-cards` | Amounts and designs; orders a card. |
+| `POST gift-cards/pay`, `gift-cards/pay/state` | `{ key }` of the purchase: opens the page to pay it on; how the payment stands. |
 | `GET me/screens/{home\|products\|products/{category}\|product/{slug}\|cart\|checkout\|checkout/{rate}\|addresses\|orders\|orders/{page}\|order/{number}\|return/{number}}` | The screens of the shop's phone app as server-driven UI; their buttons call the routes above. The profile screen comes from the Customers portal. |
 | `GET me/products` | The app's list of products: `q`, `category`, `sort`, `page`, `pageSize`. |
 | `POST me/cart` | One step of the app's cart: `{ add: { variant } }`, `{ set: { variant, quantity } }`, `{ coupon: { code } }` or `{ empty: {} }`. |
@@ -331,7 +333,7 @@ The engine's record tools read every list and write categories, brands, filters,
 ## Not here yet
 
 Cards that are charged by themselves for a subscription, stock per warehouse (a product lies in one), signing in with a phone or Google, an own domain (the web server in front has to pass its visitors to this portal first), invoices
-made on the server (they print from the browser), paying for a gift card online, the amount in a courier's wallet that is not low. Sellers: no photos or papers as files (a paper is named and numbered, the shop looks at it elsewhere), a seller cannot book the shop's couriers, a removal never cancels or refunds orders (it waits for them), a seller's own courier is only a name and a tracking address, a bank account check needs Integrations to do `bank.verify` (it does not yet, so the account stays not checked with its reason), stock of a requested change is not changed (stock moves under Stock), and a product has one seller. Marketing
+made on the server (they print from the browser), the amount in a courier's wallet that is not low. Sellers: no photos or papers as files (a paper is named and numbered, the shop looks at it elsewhere), a seller cannot book the shop's couriers, a removal never cancels or refunds orders (it waits for them), a seller's own courier is only a name and a tracking address, a bank account check needs Integrations to do `bank.verify` (it does not yet, so the account stays not checked with its reason), stock of a requested change is not changed (stock moves under Stock), and a product has one seller. Marketing
 does not hear how often a coupon was used here.
 
 ## Tests

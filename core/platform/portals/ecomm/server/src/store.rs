@@ -129,6 +129,14 @@ pub fn router() -> Router<AppState> {
             "/public/shop/{org}/gift-cards",
             get(account::gift_cards).post(account::buy_gift_cards),
         )
+        .route(
+            "/public/shop/{org}/gift-cards/pay",
+            post(account::pay_gift_cards),
+        )
+        .route(
+            "/public/shop/{org}/gift-cards/pay/state",
+            post(account::gift_cards_paid),
+        )
         .route("/public/shop/{org}/cart/keep", post(account::keep_cart))
         .route(
             "/public/shop/{org}/cart/restore",

@@ -114,7 +114,7 @@ const CARDS: Array<[string, Item[]]> = [
     { key: 'creditDays', label: 'Days credit can be used', kind: 'count', help: '0 for ever. For credit that is given from now on.' },
   ]],
   ['Gift cards', [
-    { key: 'giftCardsOn', label: 'Shoppers may buy gift cards', kind: 'switch', help: 'The code goes out once you record the payment. How they look is under Gift card designs.' },
+    { key: 'giftCardsOn', label: 'Shoppers may buy gift cards', kind: 'switch', help: 'Paid online, the code goes out by itself; otherwise once you record the payment. How they look is under Gift card designs.' },
     { key: 'giftAmounts', label: 'Amounts to choose from ({currency})', kind: 'amounts', help: 'One per line, at most 12.', when: 'giftCardsOn' },
     { key: 'giftMin', label: 'Own amount from ({currency})', kind: 'amount', when: 'giftCardsOn' },
     { key: 'giftMax', label: 'Own amount up to ({currency})', kind: 'amount', help: '0: only the amounts above.', when: 'giftCardsOn' },

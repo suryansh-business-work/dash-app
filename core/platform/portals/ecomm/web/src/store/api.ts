@@ -155,6 +155,10 @@ export type GiftOffer = {
   on: boolean; amounts: number[]; min: number; max: number; days: number; most: number; payNote: string;
   designs: Array<{ id: string; name: string; occasion: string | null; colour: string | null; image: string | null }>;
 };
+/** How the online payment of gift cards stands. */
+export type GiftPay = {
+  number: string; total: number; status: 'none' | 'waiting' | 'open' | 'checking' | 'paid' | 'failed' | 'ended' | 'cancelled'; url: string | null; online: boolean; payNote: string;
+};
 /** What shows that an order is the shopper's. */
 export type Proof = { order: string; key?: string; email?: string; phone?: string };
 /** How the online payment of an order stands. `waits`: the order counts only once it is paid. */
