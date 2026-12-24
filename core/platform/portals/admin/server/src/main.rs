@@ -15,6 +15,7 @@ mod addresses;
 mod approvals;
 mod awards;
 mod brand;
+mod call_records;
 mod calls;
 mod categories;
 mod chat;
@@ -83,6 +84,9 @@ impl Extension for Admin {
             contact::ensure(records).await.map_err(|e| e.message)?;
             signup::ensure(records).await.map_err(|e| e.message)?;
             calls::ensure(records).await.map_err(|e| e.to_string())?;
+            call_records::ensure(records)
+                .await
+                .map_err(|e| e.to_string())?;
             health::ensure(records).await.map_err(|e| e.to_string())?;
             payments::ensure(records).await.map_err(|e| e.message)?;
             waitlist::ensure(records).await.map_err(|e| e.message)?;
@@ -102,9 +106,9 @@ impl Extension for Admin {
             .merge(places::router())
     }
 
-    /// Photos, videos and documents of team chat.
+    /// Photos, videos and documents of team chat, and recorded calls.
     fn uploads(self: Arc<Self>) -> axum::Router<portal_engine::http::AppState> {
-        chat_files::uploads()
+        chat_files::uploads().merge(call_records::uploads())
     }
 
     /// What anybody asks without signing in: the plans, the list to hear about them, whether a PIN code is served, the
@@ -115,6 +119,7 @@ impl Extension for Admin {
             .merge(waitlist::public_router())
             .merge(signup::public_router())
             .merge(share::public_router())
+            .merge(call_records::public_router())
     }
 
     /// Plain members read what the generic API serves here; only owners and admins write it.
@@ -238,6 +243,7 @@ impl Extension for Admin {
         let mut all = awards::schedules();
         all.push(access_requests::schedule());
         all.push(chat_files::schedule());
+        all.push(call_records::schedule());
         all
     }
 

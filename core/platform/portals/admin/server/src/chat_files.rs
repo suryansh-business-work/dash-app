@@ -61,11 +61,20 @@ pub struct Voice {
 
 impl Voice {
     fn doc(&self) -> ApiResult<Option<Document>> {
+        self.within(MOST_SECONDS)
+    }
+
+    /// How long and how loud, when it is not longer than `most` seconds.
+    pub fn within(&self, most: f64) -> ApiResult<Option<Document>> {
         let Some(seconds) = self.seconds else {
             return Ok(None);
         };
-        if !(seconds > 0.0 && seconds <= MOST_SECONDS) {
-            return Err(one("file", "A voice note lasts at most 5 minutes."));
+        if !(seconds > 0.0 && seconds <= most) {
+            let why = format!(
+                "A recording here lasts at most {:.0} minutes.",
+                (most / 60.0).floor()
+            );
+            return Err(one("file", &why));
         }
         let peaks: Vec<i64> = self
             .peaks

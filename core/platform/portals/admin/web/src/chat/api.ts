@@ -27,19 +27,28 @@ export type Overview = { me: string; manages: boolean; status: Presence; setting
 /** Until when a conversation reached someone, and until when they read it. */
 export type Mark = { email: string; readAt: string | null; gotAt: string | null };
 export type ThreadPage = { thread: Thread; messages: Message[]; pinned: Message[]; more: boolean; marks: Mark[] };
+/** How the recording of a call stands while it goes on. */
+export type LiveRecording = { id: string; by: string; status: 'asking' | 'on' | 'refused' | 'done'; agreed: string[]; refusedBy: string | null };
+/** A recording of a call that is over; `words` is how far writing down what was said is. */
+export type CallRecording = {
+  id: string; call: string; by: string; at: string; agreed: string[]; seconds: number; peaks: number[]; words: '' | 'writing' | 'done' | 'failed'; why: string;
+  deletedBy: string | null; deletedAt: string | null;
+};
 export type Call = {
   id: string; thread: string; by: string; video: boolean; people: string[]; joined: string[]; declined: string[];
   status: 'ringing' | 'live' | 'ended' | 'missed' | 'declined'; startedAt: string; answeredAt: string | null; endedAt: string | null; durationMs: number;
   /** Who shows their screen. */
   sharing: string | null;
+  recording: LiveRecording | null;
 };
-export type CallList = { items: Call[]; ice: RTCIceServer[] };
+export type CallList = { items: Array<Call & { recordings: CallRecording[] }>; ice: RTCIceServer[] };
 
 /** What the live stream says of a thread (`admin.chat`). */
 export type ChatEvent = { type: 'thread' | 'message' | 'changed' | 'typing' | 'mark' | 'status'; thread: string; by?: string; message?: Message; mark?: Mark };
 /** What the live stream says of a call (`admin.call`). */
 export type CallEvent =
-  | { type: 'ring' | 'joined' | 'declined' | 'left' | 'screen'; call: Call; email?: string }
+  | { type: 'ring' | 'joined' | 'declined' | 'left' | 'screen' | 'recording'; call: Call; email?: string }
+  | { type: 'recorded'; callId: string }
   | { type: 'signal'; callId: string; from: string; kind: 'offer' | 'answer' | 'candidate'; data: unknown };
 
 /** The reactions at hand; the others are in the picker. */
@@ -51,6 +60,7 @@ export const threadApi = (org: string, thread: string, rest = '') => chatApi(org
 export const messageApi = (org: string, message: string, rest = '') => chatApi(org, `/messages/${id(message)}${rest}`);
 export const callApi = (org: string, call: string, rest: string) => chatApi(org, `/calls/${id(call)}${rest}`);
 
+export const recordingApi = (org: string, recording: string, rest = '') => chatApi(org, `/recordings/${id(recording)}${rest}`);
 export const linkCardApi = (org: string, url: string) => chatApi(org, `/link-card?url=${encodeURIComponent(url)}`);
 export const fileApi = (org: string, file: string) => chatApi(org, `/files/${id(file)}`);
 

@@ -18,6 +18,7 @@ mod access_requests;
 mod addresses;
 mod areas;
 mod awards;
+mod call_records;
 mod chat;
 mod chat_files;
 mod code_channels;

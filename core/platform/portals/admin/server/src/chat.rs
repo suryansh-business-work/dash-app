@@ -149,12 +149,12 @@ pub async fn people(records: &Records, org: &str) -> ApiResult<Vec<Value>> {
 
 // ---- Threads ----
 
-fn iso(d: Option<DateTime>) -> Value {
+pub fn iso(d: Option<DateTime>) -> Value {
     d.and_then(|d| d.try_to_rfc3339_string().ok())
         .map_or(Value::Null, Value::String)
 }
 
-fn strings(d: &Document, k: &str) -> Vec<String> {
+pub fn strings(d: &Document, k: &str) -> Vec<String> {
     d.get_array(k)
         .map(|a| {
             a.iter()
@@ -1465,6 +1465,7 @@ pub fn router() -> Router<AppState> {
         .route("/o/{org}/admin/chat/messages/{id}/reactions", post(reacted))
         .route("/o/{org}/admin/chat/messages/{id}/pin", post(pinned))
         .merge(crate::calls::router())
+        .merge(crate::call_records::router())
         .merge(chat_files::router())
         .merge(chat_me::router())
         .merge(chat_links::router())

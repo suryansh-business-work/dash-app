@@ -9,6 +9,7 @@ import Stack from '@mui/material/Stack';
 import Typography from '@mui/material/Typography';
 import { useEffect, useRef, useState } from 'react';
 import { type Call, type CallEvent, type CallList, callApi, chatApi, nameOf, type Person, post } from './api.ts';
+import { RecordingBar, useCallRecorder } from './CallRecorder.tsx';
 import { DeviceDialog } from './DeviceDialog.tsx';
 import { type Choice, type Counts, openMedia, playThrough, type Quality, qualityOf, readChoice } from './devices.ts';
 import { chime } from './sounds.ts';
@@ -39,6 +40,7 @@ export function useCalls(me: string, people: Person[], sounds = false) {
   const [choosing, setChoosing] = useState(false);
   const [quality, setQuality] = useState<Record<string, Quality | null>>({});
   const counts = useRef(new Map<string, Counts>());
+  const [switched, setSwitched] = useState(0);
   current.current = call;
 
   const signal = (callId: string, to: string, kind: string, data: unknown) =>
@@ -160,6 +162,7 @@ export function useCalls(me: string, people: Person[], sounds = false) {
       mine.removeTrack(old);
       mine.addTrack(next);
       old.stop();
+      setSwitched((n) => n + 1);
       // While a screen is shown its line has the screen, not the camera.
       await Promise.all([...peers.current.values()].flatMap((pc) => pc.getTransceivers()).filter((x) => x.sender.track === old).map((x) => x.sender.replaceTrack(next)));
     } catch (e) {
@@ -173,6 +176,10 @@ export function useCalls(me: string, people: Person[], sounds = false) {
   };
 
   const hear = async (e: CallEvent) => {
+    if (e.type === 'recorded') {
+      list.reload();
+      return;
+    }
     if (e.type === 'signal') {
       const c = current.current;
       if (c?.id !== e.callId) return;
@@ -217,6 +224,8 @@ export function useCalls(me: string, people: Person[], sounds = false) {
 
   useOrgStream({ 'admin.call': (d) => { void hear(d as CallEvent).catch((err: unknown) => notifyError(errorMessage(err))); } });
 
+  useCallRecorder({ call, me, mine: () => local.current, remote, switched, onKept: list.reload });
+
   const rings = Boolean(ringing) && sounds;
   useEffect(() => {
     if (!rings) return undefined;
@@ -258,6 +267,7 @@ export function useCalls(me: string, people: Person[], sounds = false) {
           <DialogTitle id="call-title">{call.status === 'ringing' ? 'Ringing…' : `In a call with ${call.joined.filter((p) => p !== me).map((p) => nameOf(people, p)).join(', ')}`}</DialogTitle>
           <DialogContent>
             {call.sharing && <Typography variant="body2" aria-live="polite" sx={{ mb: 1 }}>{call.sharing === me ? t('You show your screen.') : t('{{who}} shows their screen.', { who: nameOf(people, call.sharing) })}</Typography>}
+            {call.status === 'live' && <Stack spacing={1} sx={{ mb: 1 }}><RecordingBar call={call} me={me} people={people} /></Stack>}
             <Box sx={{ display: 'grid', gap: 1, gridTemplateColumns: { xs: '1fr', sm: 'repeat(2, minmax(0, 1fr))' } }}>
               {Object.entries(remote).map(([email, stream]) => <Screen key={email} label={nameOf(people, email)} stream={stream} wide={call.sharing === email} speaker={speaker} quality={quality[email]} />)}
               {screen && <Screen label={t('Your screen')} stream={screen} mine wide />}

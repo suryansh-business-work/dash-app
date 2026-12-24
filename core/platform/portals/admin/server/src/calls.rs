@@ -1,7 +1,9 @@
 //! Team calls: audio or video between the people of a chat thread, browser to browser (WebRTC). The server only rings,
 //! keeps who joined, and passes the offers, answers and network candidates of one browser to another through the live
 //! stream (`admin.call`); the sound and picture never pass through it. A call nobody answers in a minute is missed.
+//! Recording one, when everyone agrees, is in `call_records.rs`.
 
+use crate::call_records;
 use crate::chat::{self, Gather, Me, coll};
 use crate::routes::one;
 use axum::extract::{Path, State};
@@ -88,10 +90,11 @@ pub fn call_json(c: &Document, now: i64) -> Value {
         "people": list_of(c, "people"), "joined": list_of(c, "joined"), "declined": list_of(c, "declined"),
         "status": status_of(c, now), "startedAt": iso(at("startedAt")), "answeredAt": iso(at("answeredAt")),
         "endedAt": iso(at("endedAt")), "durationMs": length, "sharing": c.get_str("sharing").ok(),
+        "recording": call_records::live_json(c),
     })
 }
 
-async fn tell(records: &Records, org: &str, c: &Document, what: &str, extra: Value) {
+pub async fn tell(records: &Records, org: &str, c: &Document, what: &str, extra: Value) {
     let mut body =
         json!({ "type": what, "call": call_json(c, DateTime::now().timestamp_millis()) });
     if let (Value::Object(b), Value::Object(e)) = (&mut body, extra) {
@@ -103,14 +106,14 @@ async fn tell(records: &Records, org: &str, c: &Document, what: &str, extra: Val
         .await;
 }
 
-async fn one_call(db: &Database, org: &str, id: &str, me: &Me) -> ApiResult<Document> {
+pub async fn one_call(db: &Database, org: &str, id: &str, me: &Me) -> ApiResult<Document> {
     coll(db, CALLS)
         .find_one(doc! { "_id": id, "orgId": org, "people": &me.email })
         .await?
         .ok_or_else(|| ApiError::not_found("This call is gone, or it is not yours."))
 }
 
-async fn reload(db: &Database, id: &str) -> ApiResult<Document> {
+pub async fn reload(db: &Database, id: &str) -> ApiResult<Document> {
     coll(db, CALLS)
         .find_one(doc! { "_id": id })
         .await?
@@ -222,6 +225,7 @@ pub async fn leave(records: &Records, org: &str, me: &Me, id: &str) -> ApiResult
     coll(db, CALLS)
         .update_one(mine, doc! { "$unset": { "sharing": "" } })
         .await?;
+    call_records::left(records, me, id).await?;
     let c = reload(db, id).await?;
     let alone = (list_of(&c, "joined").len() < 2 && c.get_str("status") == Ok("live"))
         || list_of(&c, "joined").is_empty();
@@ -329,9 +333,18 @@ pub async fn history(records: &Records, org: &str, me: &Me) -> ApiResult<Value> 
         .await?
         .gather()
         .await?;
-    Ok(
-        json!({ "items": rows.iter().map(|c| call_json(c, now)).collect::<Vec<_>>(), "ice": ice_servers() }),
-    )
+    let ids: Vec<&str> = rows.iter().filter_map(|c| c.get_str("_id").ok()).collect();
+    let mut recorded = call_records::of_calls(records, org, me, &ids).await?;
+    let items: Vec<Value> = rows
+        .iter()
+        .map(|c| {
+            let mut v = call_json(c, now);
+            let own = recorded.remove(c.get_str("_id").unwrap_or_default());
+            v["recordings"] = json!(own.unwrap_or_default());
+            v
+        })
+        .collect();
+    Ok(json!({ "items": items, "ice": ice_servers() }))
 }
 
 /// Where browsers find their way to each other: `CHAT_ICE_SERVERS` (a JSON list of RTCIceServer, e.g. with a TURN

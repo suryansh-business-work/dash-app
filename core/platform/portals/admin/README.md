@@ -256,10 +256,19 @@ The people of the organization (members of it; the DashApp team looks in but doe
   The screen takes the place of the camera on the same connection, also in an audio call. Which microphone, camera
   and speaker are used is chosen and tried by each person and kept in their browser (`dashapp.call-devices`); a change during a
   call goes through at once. The page says how good the connection to each person is, from the browser's own figures. `CHAT_ICE_SERVERS` (a JSON list of RTCIceServer) names STUN and TURN servers of your own; without it a public
-  STUN server is used, so two people behind strict firewalls may not reach each other. Calls are kept 400 days; they are
-  not recorded.
+  STUN server is used, so two people behind strict firewalls may not reach each other. Calls are kept 400 days.
+- **Recording a call** (`call_records.rs`), the sound only: `POST calls/{id}/recording { action: ask|agree|refuse|stop }`. Nothing
+  is recorded until everyone in the call agreed; it waits while somebody joins who did not agree yet, and ends when one refuses,
+  when anyone stops it, or when who asked leaves (`recording` of the call: `asking`, `on`, `refused`, `done`). The browser of who
+  asked mixes the sound and sends it afterwards (`POST recordings/{id}/file?seconds=&peaks=`, 90 minutes and 25 MB at most); if
+  that browser is closed first, the recording is lost. What was said is then written down by the speech service of Integrations
+  (`stt.transcribe`, which reads the file at `/api/public/chat/media/{token}`, a link of one hour); without such a connection the
+  recording says why, and `POST recordings/{id}/words` tries again. Only the people who agreed hear it
+  (`GET recordings/{id}/sound`) and read it (`GET recordings/{id}`), also no manager who was not in the call. Who asked, or an owner
+  or admin who is in it, deletes it; who did and when stays. Recordings go with their calls after 400 days
+  (`admin.call-recordings`, every hour).
 
-Collections: `_chat_threads`, `_chat_messages`, `_chat_reads`, `_chat_files`, `_chat_people`, `_chat_links`, `_chat_calls`. AI tools (`chat_tools.rs`, as the
+Collections: `_chat_threads`, `_chat_messages`, `_chat_reads`, `_chat_files`, `_chat_people`, `_chat_links`, `_chat_calls`, `_chat_recordings`. AI tools (`chat_tools.rs`, as the
 signed-in person, members too): `list_chat_threads`, `read_chat_thread`, `search_chat`, `send_chat_message`,
 `create_chat_channel`, `open_direct_chat`, `list_team_calls`.
 

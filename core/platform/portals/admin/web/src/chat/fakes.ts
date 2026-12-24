@@ -2,12 +2,14 @@
 import { act } from '@testing-library/react';
 import { vi } from 'vitest';
 import { FakeEventSource } from '../../../../../ui/src/test/eventSource.ts';
-import type { Call, Message, Overview, Thread } from './api.ts';
+import type { Call, CallRecording, Message, Overview, Thread } from './api.ts';
 
 export const ADMIN = '/api/o/acme/admin';
 export const CHAT = `${ADMIN}/chat`;
 
+let tracks = 0;
 export class FakeTrack {
+  id = `track-${tracks += 1}`;
   enabled = true;
   stopped = false;
   onended: (() => void) | null = null;
@@ -140,6 +142,7 @@ export function stubRecorder(mime = 'audio/webm') {
   FakeSound.all = [];
   FakeSound.sample = 192;
   vi.stubGlobal('MediaRecorder', FakeRecorder);
+  vi.stubGlobal('MediaStream', FakeStream);
   vi.stubGlobal('AudioContext', FakeSound);
 }
 
@@ -190,7 +193,12 @@ export const overview = (over: Partial<Overview> = {}): Overview => ({
   threads: [thread()], ...over,
 });
 
-export const call = (over: Partial<Call> = {}): Call => ({
+export const call = (over: Partial<Call & { recordings: CallRecording[] }> = {}): Call & { recordings: CallRecording[] } => ({
   id: 'k1', thread: 'c-1', by: 'asha@acme.com', video: true, people: ['owner@acme.com', 'asha@acme.com'], joined: ['asha@acme.com'], declined: [],
-  status: 'ringing', startedAt: '2026-12-20T10:00:00Z', answeredAt: null, endedAt: null, durationMs: 0, sharing: null, ...over,
+  status: 'ringing', startedAt: '2026-12-20T10:00:00Z', answeredAt: null, endedAt: null, durationMs: 0, sharing: null, recording: null, recordings: [], ...over,
+});
+
+export const recording = (over: Partial<CallRecording> = {}): CallRecording => ({
+  id: 'r1', call: 'k1', by: 'owner@acme.com', at: '2026-12-20T10:01:00Z', agreed: ['owner@acme.com', 'asha@acme.com'], seconds: 62, peaks: [5, 60], words: 'done', why: '',
+  deletedBy: null, deletedAt: null, ...over,
 });
