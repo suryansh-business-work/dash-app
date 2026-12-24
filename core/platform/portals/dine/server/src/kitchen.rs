@@ -77,7 +77,7 @@ pub async fn bump(records: &Records, org: &str, id: &str, who: &Actor) -> ApiRes
     }
     let after = patch(records, org, "tickets", id, &v, who).await?;
     if *next == "ready" {
-        orders::progress(records, org, t.s("order"), who).await?;
+        orders::cooked(records, org, t.s("order"), who).await?;
     }
     Ok(after)
 }
@@ -94,7 +94,7 @@ pub async fn recall(records: &Records, org: &str, id: &str, who: &Actor) -> ApiR
     }
     let v = vals(json!({ "status": "preparing", "recalled": true, "readyAt": null }));
     let after = patch(records, org, "tickets", id, &v, who).await?;
-    orders::progress(records, org, t.s("order"), who).await?;
+    orders::cooked(records, org, t.s("order"), who).await?;
     Ok(after)
 }
 

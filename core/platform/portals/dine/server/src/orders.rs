@@ -405,12 +405,7 @@ async fn fire(records: &Records, org: &str, id: &str, who: &Actor) -> ApiResult<
 }
 
 /// An order is ready when the kitchen has nothing left to make for it.
-pub async fn progress(
-    records: &Records,
-    org: &str,
-    id: &str,
-    who: &Actor,
-) -> ApiResult<RecordView> {
+async fn progress(records: &Records, org: &str, id: &str, who: &Actor) -> ApiResult<RecordView> {
     let order = must(records, org, "orders", id).await?;
     if !["accepted", "preparing", "ready", "served"].contains(&order.s("status")) {
         return Ok(order);
@@ -431,6 +426,11 @@ pub async fn progress(
         notify::order(records, org, &after, "ready").await?;
     }
     Ok(after)
+}
+
+/// The same, for a caller that does not hold the order: the rider's news may come at the same moment.
+pub async fn cooked(records: &Records, org: &str, id: &str, who: &Actor) -> ApiResult<RecordView> {
+    locked(records, org, &key(id), progress(records, org, id, who)).await
 }
 
 /// More dishes on an open order; they go to the kitchen at once.
@@ -790,7 +790,8 @@ pub async fn delivery(
             return Ok(None);
         }
         let mut v = json!({ "rider": job.s("riderName"), "riderPhone": job.s("riderPhone"), "trackUrl": job.s("trackUrl") });
-        let left = job.s("status") == "picked-up" && o.s("status") == "ready";
+        // Also when the kitchen forgot to say that it was ready.
+        let left = job.s("status") == "picked-up" && o.s("status") != "out";
         if left {
             v["status"] = json!("out");
         }

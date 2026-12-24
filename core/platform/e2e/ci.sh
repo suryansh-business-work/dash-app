@@ -13,9 +13,11 @@ SHARD=${1:-1/1}
 OUT=$PWD/../out
 WORK=$(mktemp -d)
 MONGO=
+RABBIT=
 
 finish() {
   [ -z "$MONGO" ] || docker rm -f mongo >/dev/null 2>&1 || true
+  [ -z "$RABBIT" ] || docker rm -f e2e-rabbit >/dev/null 2>&1 || true
   rm -rf "$WORK"
 }
 trap finish EXIT
@@ -43,4 +45,17 @@ fi
 npm ci --no-audit --no-fund
 [ -n "${E2E_CHANNEL:-}" ] || npx playwright install --with-deps --only-shell chromium
 echo "Portals under test: $(portals | paste -sd ' ')"
-npx playwright test --shard="$SHARD"
+failed=0
+npx playwright test --shard="$SHARD" || failed=1
+
+# Several portals joined by events (tests/together.spec.ts), once, when all of them are under test.
+if [[ $SHARD == 1/* ]] && [ "$(portals | grep -cxE 'customers|dine|salon|developers|fleet')" = 5 ]; then
+  cp test-results/a11y-findings.json "$WORK/" # this run writes its own
+  docker run -d --name e2e-rabbit -p 5673:5672 rabbitmq:4-alpine >/dev/null
+  RABBIT=started
+  timeout 90 bash -c 'until docker exec e2e-rabbit rabbitmq-diagnostics -q check_port_connectivity >/dev/null 2>&1; do sleep 1; done'
+  REPORT_DIR='' E2E_TOGETHER=1 TEST_AMQP_URL='amqp://guest:guest@localhost:5673/%2f' \
+    npx playwright test tests/together.spec.ts --output test-results/together || failed=1
+  cp "$WORK/a11y-findings.json" test-results/
+fi
+exit "$failed"

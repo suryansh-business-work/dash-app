@@ -24,6 +24,8 @@ export type PortalServer = {
   db: Db;
   /** The `dashapp_sso` cookie value that signs `person` in. */
   signIn: (person: Person) => string;
+  /** The operator's key to the portal's MCP address. */
+  mcpToken: string;
   /** The server's log so far, for a failing test. */
   log: () => string;
   stop: () => Promise<void>;
@@ -77,10 +79,11 @@ export async function startPortal(id: string, tries = 3): Promise<PortalServer> 
   const name = `e2e_${id}_${randomBytes(4).toString('hex')}`;
   const client = await MongoClient.connect(MONGODB_URI);
   const output: string[] = [];
+  const keys = secrets();
   const child: ChildProcess = spawn(binary, [], {
     env: {
       PATH: process.env.PATH, SystemRoot: process.env.SystemRoot, TEMP: process.env.TEMP,
-      ...secrets(),
+      ...keys,
       PORT: String(port), STATIC_DIR: web, PUBLIC_ORIGIN: url, RUST_LOG: 'warn',
       APP_URL_PATTERN: 'http://localhost:1/{id}', SUPERADMIN_URL: 'http://localhost:1/superadmin',
       SSO_PUBLIC_KEY: publicKey.export({ type: 'spki', format: 'pem' }).toString(),
@@ -122,5 +125,5 @@ export async function startPortal(id: string, tries = 3): Promise<PortalServer> 
     ].join('.');
     return `${body}.${sign(null, Buffer.from(body), privateKey).toString('base64url')}`;
   };
-  return { id, url, db: client.db(name), signIn, log, stop };
+  return { id, url, db: client.db(name), signIn, mcpToken: keys.MCP_TOKEN!, log, stop };
 }

@@ -36,7 +36,7 @@ const members = (portal: string): Member[] => [
   { org: B.slug, email: people.stranger.email, role: 'owner', portals: [] },
 ];
 
-async function seedTenantsByEvents(server: PortalServer): Promise<void> {
+export async function seedTenantsByEvents(server: PortalServer): Promise<void> {
   const connection = await connect(AMQP_URL!);
   const channel = await connection.createConfirmChannel();
   const send = (type: string, orgId: string, data: object) => {
