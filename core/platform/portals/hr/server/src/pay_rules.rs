@@ -8,6 +8,7 @@ use crate::rules::deductions::{SCHEMES_MAX, Scheme, Wages, Who, owed};
 use crate::rules::input::{Check, is_month};
 use crate::rules::pay_types::{PayType, usual_types};
 use crate::rules::payroll::{AMOUNT_MAX, NOTE_MAX};
+use crate::rules::starter;
 use crate::rules::tax::{Facts, Mode, REGIMES_MAX, Regime, TaxChoice, TaxRule, tax_year, withhold};
 use crate::rules::{now, to_paise, to_rupees};
 use crate::store::{self, Entry, changed_under_you, conflict, opt, put_versioned, s};
@@ -340,6 +341,40 @@ pub async fn change(
     Ok(saved)
 }
 
+/// Is there something in the starter for this organization? Only while it has no deduction and no tax of its own.
+fn can_start(records: &Records, org: &str, rules: &PayRules) -> bool {
+    records.currency(org) == starter::CURRENCY
+        && rules.deductions.is_empty()
+        && rules.tax_tables.is_empty()
+        && rules.tax.mode == Mode::None
+}
+
+/// Fills empty rules with the usual ones of India, for HR to correct.
+pub async fn start(
+    records: &Records,
+    org: &str,
+    actor: &Actor,
+    version: Option<i64>,
+) -> ApiResult<Value> {
+    let mut rules = of(records, org).await?;
+    same_version(&rules, version)?;
+    if !can_start(records, org, &rules) {
+        return Err(conflict(
+            "Only empty payroll rules of an organization in India can be filled this way.",
+        ));
+    }
+    let today = store::today(records, org).await;
+    let id = || ObjectId::new().to_hex();
+    rules.tax_tables = starter::tables(tax_year(&today, starter::START_MONTH).0);
+    rules.tax_tables.iter_mut().for_each(|t| t.id = id());
+    rules.deductions = starter::deductions();
+    rules.deductions.iter_mut().for_each(|d| d.id = id());
+    rules.tax = starter::tax();
+    let what = "Started from the usual rules of India".to_owned();
+    keep(records, actor, rules, what).await?;
+    read_all(records, org).await
+}
+
 /// How many people have a pay revision of each pay type, by its name.
 async fn used_types(records: &Records, org: &str) -> ApiResult<HashMap<String, usize>> {
     let mut by_type: HashMap<String, usize> = HashMap::new();
@@ -426,6 +461,7 @@ pub async fn read_all(records: &Records, org: &str) -> ApiResult<Value> {
     Ok(json!({
         "version": rules.version, "payTypes": types, "marks": marks, "deductions": rules.deductions,
         "tax": rules.tax, "taxTables": rules.tax_tables, "log": rules.log, "currency": records.currency(org),
+        "starter": can_start(records, org, &rules).then_some(starter::CHECKED),
         "taxYear": tax_year(&today, rules.tax.start_month).0, "month": &today[..7],
         "employmentTypes": pairs(records.choices(org, "employees", "employmentType")),
         "countries": pairs(records.choices(org, "holidays", "countries")),
@@ -619,6 +655,18 @@ pub async fn add(
     let actor = desk_user(&st, &headers, &org).await?;
     let saved = change(&st.records, &org, &actor, (&part, None), &input).await?;
     Ok((StatusCode::CREATED, Json(saved)).into_response())
+}
+
+pub async fn fill(
+    State(st): State<AppState>,
+    headers: HeaderMap,
+    Path(org): Path<String>,
+    Json(input): Json<RuleInput>,
+) -> ApiResult<Json<Value>> {
+    let actor = desk_user(&st, &headers, &org).await?;
+    start(&st.records, &org, &actor, input.version)
+        .await
+        .map(Json)
 }
 
 pub async fn save(

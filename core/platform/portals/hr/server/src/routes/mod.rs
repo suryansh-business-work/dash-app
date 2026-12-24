@@ -113,6 +113,7 @@ pub fn router(ext: Arc<Hr>) -> Router<AppState> {
         )
         .route("/o/{org}/hr/pay-rules", get(pay_rules::list))
         .route("/o/{org}/hr/pay-rules/try", post(pay_rules::try_rules))
+        .route("/o/{org}/hr/pay-rules/starter", post(pay_rules::fill))
         .route("/o/{org}/hr/pay-rules/{part}", post(pay_rules::add))
         .route(
             "/o/{org}/hr/pay-rules/{part}/{id}",
