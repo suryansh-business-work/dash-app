@@ -1,11 +1,12 @@
 //! Every hour, the open tickets that are close to a time promised in Settings, or past one: whoever has the ticket gets
-//! one email about all of theirs, and the whole Support team gets one about those nobody has. A ticket is named at most
+//! one email about all of theirs, and the whole Support team gets one about those nobody has. A ticket that went past a time in the last day is also escalated, once. A ticket is named at most
 //! once a day for each time it is close to or past. While a ticket waits for its customer nobody is told.
 
 use crate::SYSTEM;
+use crate::escalate::escalate;
 use crate::promises;
 use crate::routes::{alert, number_of, queue, settings};
-use crate::rules::{Settings, day_at, iso, now_ms, parse_ms, sla_state, text};
+use crate::rules::{DAY_MS, Settings, day_at, iso, now_ms, parse_ms, sla_state, text};
 use mongodb::bson::{Bson, DateTime, Document, doc};
 use mongodb::options::IndexOptions;
 use mongodb::{Collection, IndexModel};
@@ -18,7 +19,7 @@ use std::time::Duration;
 pub const SCHEDULE: &str = "support.promises";
 /// What was told already: `<org>|<ticket>|<what>|<day>`, forgotten after a few days.
 const TOLD: &str = "_promises_told";
-const KEEP_MS: i64 = 3 * 86_400_000;
+const KEEP_MS: i64 = 3 * DAY_MS;
 /// Tickets looked at in one run, those due first.
 const MOST: i64 = 1000;
 /// Tickets named in one email.
@@ -87,6 +88,16 @@ fn missed(ticket: &RecordView, now: i64) -> Vec<Missed> {
     all
 }
 
+/// The time `ticket` went past in the last day, when it was never escalated by itself. Older ones stay as they are, so
+/// that a desk that starts with this is not flooded.
+fn just_past(ticket: &RecordView, now: i64) -> Option<Missed> {
+    if text(&ticket.values, "autoEscalatedAt").is_some() {
+        return None;
+    }
+    let mut all = missed(ticket, now).into_iter();
+    all.find(|m| m.past && now - m.due < DAY_MS)
+}
+
 /// The organization's open tickets with a time that can be close or past, those due first.
 async fn candidates(records: &Records, org: &str, now: i64) -> ApiResult<Vec<RecordView>> {
     // The last quarter of the longest promise is the earliest that something is close.
@@ -148,12 +159,24 @@ async fn tell(records: &Records, org: &str, to: &str, lines: &[String]) -> ApiRe
 
 async fn one_org(records: &Records, org: &str, now: i64) -> ApiResult<()> {
     let s = settings(records, org).await?;
+    if !s.promises.warnings && !s.promises.escalate {
+        return Ok(());
+    }
+    let mut tickets = candidates(records, org, now).await?;
+    if s.promises.escalate {
+        for ticket in &mut tickets {
+            if let Some(m) = just_past(ticket, now) {
+                let why = format!("It is past a promised time: {}.", m.what);
+                *ticket = escalate(records, org, ticket, &why, SYSTEM, true).await?;
+            }
+        }
+    }
     if !s.promises.warnings {
         return Ok(());
     }
     let today = day_at(now, s.utc_offset_minutes);
     let mut mails: BTreeMap<String, Vec<String>> = BTreeMap::new();
-    for ticket in candidates(records, org, now).await? {
+    for ticket in tickets {
         let no = number_of(&ticket);
         let subject = text(&ticket.values, "subject").unwrap_or_default();
         for m in missed(&ticket, now) {

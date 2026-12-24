@@ -37,7 +37,7 @@ export function ticketAnswer(over: Partial<TicketDetail> = {}, values: Record<st
 
 export const settings: SupportSettings = {
   sla: { urgent: 1, high: 4, medium: 24, low: 72 },
-  promises: { urgent: 8, high: 24, medium: 72, low: 168, off: [], warnings: true },
+  promises: { urgent: 8, high: 24, medium: 72, low: 168, off: [], warnings: true, escalate: true },
   reopenDays: 3,
   utcOffsetMinutes: 330,
   customerWhatsapp: false,

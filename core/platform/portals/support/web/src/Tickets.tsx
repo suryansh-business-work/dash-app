@@ -1,7 +1,7 @@
 /**
  * Tickets: the queue as a table (any column's filter and sort, urgent first, many tickets changed at once), a new
  * ticket, and one ticket's page (`?ticket=<id>`): the conversation with files, replies and internal notes, status,
- * priority, category and assignee, the first-reply time, reopening within the window, the customer's rating and
+ * priority, category and assignee, the first-reply time, escalating it, reopening within the window, the customer's rating and
  * history, and the transcript. Both keep themselves up to date, and a ticket given to you says so with a sound.
  */
 import {
@@ -19,14 +19,14 @@ import ToggleButtonGroup from '@mui/material/ToggleButtonGroup';
 import Typography from '@mui/material/Typography';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
-  askApproval, changeTickets, draftReply, linkPayment, num, openTicket, rateTicket, ratingLink, reopenTicket, replyToTicket, setTicketStatus, str, takeBackApproval, ticketPath, triageTicket, type Draft, type TicketChange, type TicketDetail,
+  askApproval, changeTickets, draftReply, escalateTicket, linkPayment, num, openTicket, rateTicket, ratingLink, reopenTicket, replyToTicket, setTicketStatus, str, takeBackApproval, ticketPath, triageTicket, type Draft, type TicketChange, type TicketDetail,
 } from './api.ts';
 import { CannedPicker } from './CannedReplies.tsx';
 import { Attach, ByDay, CHANNELS, Chip, Empty, filesOf, FormRich, labelOf, Loading, Message, PRIORITIES, Problem, RESOLUTIONS, SelectField, SLA_TEXT, TICKET_STATUSES, useParam, wasRead, withWords } from './common.tsx';
 import { CustomerCard, CustomerPicker } from './Customers.tsx';
 import { chime, useLiveReload } from './live.ts';
 import { QueueTable, sayDone, type Cells } from './QueueTable.tsx';
-import { approvalSchema, changeSchema, feedbackSchema, paymentSchema, reasonSchema, richReplySchema, ticketSchema } from './schemas.ts';
+import { approvalSchema, changeSchema, escalateSchema, feedbackSchema, paymentSchema, reasonSchema, richReplySchema, ticketSchema } from './schemas.ts';
 import { TranscriptMenu } from './Transcript.tsx';
 
 export function Tickets({ title }: Readonly<{ title: string }>) {
@@ -35,6 +35,11 @@ export function Tickets({ title }: Readonly<{ title: string }>) {
     'support.assigned': (data) => {
       const a = data as { ticketNo: string; subject: string; by: string };
       notify(`${a.by} gave you ticket ${a.ticketNo}: ${a.subject}`);
+      chime();
+    },
+    'support.escalated': (data) => {
+      const a = data as { ticketNo: string; subject: string; by: string };
+      notify(`${a.by} escalated your ticket ${a.ticketNo}: ${a.subject}`);
       chime();
     },
   });
@@ -186,7 +191,7 @@ export function TicketPage({ id, onBack }: Readonly<{ id: string; onBack: () => 
   const [problem, setProblem] = useState<string | null>(null);
   const [acting, setActing] = useState(false);
   const [drafted, setDrafted] = useState<Draft['sources'] | null>(null);
-  const [dialog, setDialog] = useState<'reopen' | 'feedback' | 'approval' | null>(null);
+  const [dialog, setDialog] = useState<'reopen' | 'escalate' | 'feedback' | 'approval' | null>(null);
   const form = useSchemaForm(richReplySchema, {
     defaultValues: { body: '', attachments: [] as FileValue[] },
     onSubmit: async ({ body, attachments }) => {
@@ -253,6 +258,7 @@ export function TicketPage({ id, onBack }: Readonly<{ id: string; onBack: () => 
         actions={
           <Stack direction="row" spacing={1} sx={{ flexWrap: 'wrap' }}>
             <TranscriptMenu path={ticketPath(org.slug, id)} email={str(v.email)} />
+            {!isDone(status) && <Button color="inherit" onClick={() => setDialog('escalate')}>Escalate</Button>}
             {isDone(status) && !data.reopen.expired && <Button color="inherit" onClick={() => setDialog('reopen')}>Reopen</Button>}
             {isDone(status) && num(v.rating) === null && <Button color="inherit" onClick={() => setDialog('feedback')}>Record rating</Button>}
             {isDone(status) && num(v.rating) === null && <Button color="inherit" onClick={() => void copyLink()}>Copy rating link</Button>}
@@ -317,6 +323,7 @@ export function TicketPage({ id, onBack }: Readonly<{ id: string; onBack: () => 
                 ['Response time', <Chip key="sla" value={data.sla.state} />],
                 ['Resolve by', data.resolve.dueAt ? formatDateTime(data.resolve.dueAt) : '—'],
                 ['Time to resolve', <Chip key="resolve" value={data.resolve.state} />],
+                ['Escalated', num(v.escalation) === null ? 'No' : `Level ${num(v.escalation)}, ${formatDateTime(str(v.escalatedAt))}`],
                 ['Reopened', String(num(v.reopenCount) ?? 0)],
                 ['Rating', num(v.rating) === null ? '—' : `${num(v.rating)}/5${str(v.feedback) ? ` · ${str(v.feedback)}` : ''}`],
                 ...(data.reopen.deadline ? [['Can reopen until', formatDateTime(data.reopen.deadline)] as [string, string]] : []),
@@ -327,6 +334,7 @@ export function TicketPage({ id, onBack }: Readonly<{ id: string; onBack: () => 
         </Stack>
       </Box>
       {dialog === 'reopen' && <ReopenDialog onClose={() => setDialog(null)} onSubmit={async (reason) => { setFresh(await reopenTicket(org.slug, id, reason)); setDialog(null); }} />}
+      {dialog === 'escalate' && <EscalateDialog onClose={() => setDialog(null)} onSubmit={async (reason) => { setFresh(await escalateTicket(org.slug, id, reason)); setDialog(null); }} />}
       {dialog === 'feedback' && <FeedbackDialog onClose={() => setDialog(null)} onSubmit={async (b) => { setFresh(await rateTicket(org.slug, id, b)); setDialog(null); }} />}
       {dialog === 'approval' && <ApprovalDialog onClose={() => setDialog(null)} onSubmit={async (b) => { setFresh(await askApproval(org.slug, id, b)); setDialog(null); }} />}
       {data.reopen.expired && <Typography variant="body2" color="text.secondary">The {data.reopen.days}-day reopen window has passed: a new message needs a new ticket.</Typography>}
@@ -396,6 +404,15 @@ export function ReopenDialog({ onClose, onSubmit, title = 'Reopen ticket' }: Rea
   return (
     <FormDialog form={form} title={title} submitLabel="Reopen" onClose={onClose}>
       <FormText name="reason" label="Reason" size="small" multiline minRows={2} hint="Shown in the conversation." />
+    </FormDialog>
+  );
+}
+
+function EscalateDialog({ onClose, onSubmit }: Readonly<{ onClose: () => void; onSubmit: (reason: string) => Promise<void> }>) {
+  const form = useSchemaForm(escalateSchema, { defaultValues: { reason: '' }, onSubmit: (values) => onSubmit(values.reason) });
+  return (
+    <FormDialog form={form} title="Escalate ticket" description="Its priority goes one step up, with the times that go with it. Whoever has the ticket is told; the customer is not." submitLabel="Escalate" onClose={onClose}>
+      <FormText name="reason" label="Reason" size="small" multiline minRows={2} hint="Kept as an internal note." />
     </FormDialog>
   );
 }

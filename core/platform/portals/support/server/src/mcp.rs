@@ -13,8 +13,8 @@ use crate::table::{self, Change, Filter, Selection};
 use crate::transcripts::{self, About};
 use crate::visitor_chat::{self, VisitorInput};
 use crate::{
-    alerts, approvals, ask, canned, customers, dashboard, inbox, payments, playbook, rating,
-    suggest,
+    alerts, approvals, ask, canned, customers, dashboard, escalate, inbox, payments, playbook,
+    rating, suggest,
 };
 use portal_engine::error::{ApiError, ApiResult};
 use portal_engine::mcp::{McpTool, ToolCall, schemars};
@@ -477,6 +477,16 @@ fn ticket_tools() -> Vec<McpTool> {
             |call: ToolCall, a: TriageArgs| async move {
                 let input = TriageInput { priority: a.priority, category: a.category, assignee: a.assignee };
                 let t = routes::triage(&call.state.records, &call.org, &a.ticket, &input, &call.actor.email).await?;
+                whole(&call, t).await
+            },
+        ),
+        McpTool::write(
+            "support_escalate_ticket",
+            "Escalate an unfinished ticket: one priority up with new due times, the reason as an internal note, and whoever has it gets an email. The customer hears nothing.",
+            |call: ToolCall, a: ReopenArgs| async move {
+                let records = &call.state.records;
+                let t = routes::live(records, &call.org, "tickets", &a.ticket).await?;
+                let t = escalate::escalate(records, &call.org, &t, &a.why, &call.actor.email, false).await?;
                 whole(&call, t).await
             },
         ),

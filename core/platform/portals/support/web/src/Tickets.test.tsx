@@ -430,6 +430,28 @@ describe('Many tickets at once', () => {
   }, 20000);
 });
 
+describe('Escalating a ticket', () => {
+  it('asks why, then shows the level', async () => {
+    const api = mockApi({
+      [`GET ${API}/tickets/t1`]: ticketAnswer(),
+      [`POST ${API}/tickets/t1/escalate`]: ticketAnswer({}, { priority: 'urgent', escalation: 1, escalatedAt: '2026-12-10T12:00:00Z' }),
+    });
+    detail();
+    await userEvent.click(await screen.findByRole('button', { name: 'Escalate' }));
+    const dialog = screen.getByRole('dialog');
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Escalate' }));
+    expect(await within(dialog).findByText('Say why')).toBeInTheDocument();
+    fireEvent.change(within(dialog).getByLabelText('Reason'), { target: { value: 'Waits since Monday' } });
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Escalate' }));
+    expect(await screen.findByText(`Level 1, ${formatDateTime('2026-12-10T12:00:00Z')}`)).toBeInTheDocument();
+    expect(api.to(`POST ${API}/tickets/t1/escalate`)[0]?.body).toEqual({ reason: 'Waits since Monday' });
+
+    await userEvent.click(screen.getByRole('button', { name: 'Escalate' }));
+    await userEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Cancel' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+  });
+});
+
 describe('Tickets, live and with files', () => {
   const photo = { id: 'f1', name: 'crack.png', mime: 'image/png', size: 10 };
   const add = (box: HTMLElement) => fireEvent.change(within(box).getByLabelText('Upload Files'), { target: { files: [new File(['x'], 'crack.png', { type: 'image/png' })] } });
@@ -443,6 +465,9 @@ describe('Tickets, live and with files', () => {
     send('support.assigned', { ticket: 't1', ticketNo: 'ST-ABC123', subject: 'Refund not received', by: 'owner@acme.com' });
     expect(await screen.findByText('owner@acme.com gave you ticket ST-ABC123: Refund not received')).toBeInTheDocument();
     expect(sound).toEqual({ count: 1, closed: 1 });
+    send('support.escalated', { ticket: 't1', ticketNo: 'ST-ABC123', subject: 'Refund not received', by: 'Support' });
+    expect(await screen.findByText('Support escalated your ticket ST-ABC123: Refund not received')).toBeInTheDocument();
+    expect(sound).toEqual({ count: 2, closed: 2 });
   });
 
   it('shows a new ticket in the queue by itself, even one without a subject', async () => {

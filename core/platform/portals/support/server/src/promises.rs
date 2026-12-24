@@ -26,6 +26,8 @@ pub struct Promises {
     pub off: Vec<String>,
     /// The team hears when a ticket is close to a promised time or past it (`overdue.rs`).
     pub warnings: bool,
+    /// A ticket past a promised time is escalated once by itself.
+    pub escalate: bool,
 }
 
 impl Default for Promises {
@@ -37,6 +39,7 @@ impl Default for Promises {
             low: 168.0,
             off: Vec::new(),
             warnings: true,
+            escalate: true,
         }
     }
 }
@@ -73,6 +76,7 @@ pub struct PromisesInput {
     pub resolve_low_hours: Option<f64>,
     pub sla_off: Option<Vec<String>>,
     pub sla_warnings: Option<bool>,
+    pub sla_escalate: Option<bool>,
 }
 
 /// `p` with what the page changed.
@@ -108,6 +112,9 @@ pub fn apply(p: &mut Promises, input: &PromisesInput, errors: &mut FieldErrors) 
     }
     if let Some(b) = input.sla_warnings {
         p.warnings = b;
+    }
+    if let Some(b) = input.sla_escalate {
+        p.escalate = b;
     }
 }
 

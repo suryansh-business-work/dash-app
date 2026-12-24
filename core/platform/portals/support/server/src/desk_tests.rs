@@ -360,7 +360,8 @@ async fn the_team_hears_of_tickets_close_to_a_promised_time_or_past_it() {
         .await;
     w.mails().await;
 
-    w.settings(json!({ "slaWarnings": false })).await;
+    w.settings(json!({ "slaWarnings": false, "slaEscalate": false }))
+        .await;
     let ran = w.h.run_schedules().await;
     assert!(ran.iter().any(|s| s == crate::overdue::SCHEDULE));
     assert!(w.mails().await.is_empty());
@@ -400,5 +401,82 @@ async fn the_team_hears_of_tickets_close_to_a_promised_time_or_past_it() {
     let mails = w.mails().await;
     let long = mails.iter().find(|m| m.0 == "agent@acme.com").unwrap();
     assert!(long.1.contains("And 2 more."), "{}", long.1);
+    w.h.drop().await;
+}
+
+#[tokio::test]
+async fn a_ticket_is_escalated_by_hand_and_once_by_itself() {
+    let w = world_with(false).await;
+    let id = w.ticket(json!({ "assignee": "owner@acme.com" })).await;
+    w.mails().await;
+    let path = format!("/tickets/{id}/escalate");
+    for reason in [json!({}), json!({ "reason": "x".repeat(501) })] {
+        let (s, v) = w.post(&path, reason).await;
+        assert_eq!(s, WRONG);
+        assert!(v["fields"]["reason"].is_string());
+    }
+    let why = json!({ "reason": "He waits since Monday" });
+    let t = w.done(Method::POST, &path, why.clone()).await;
+    let v = &t["ticket"]["values"];
+    assert_eq!(
+        (&v["priority"], &v["escalation"]),
+        (&json!("urgent"), &json!(1))
+    );
+    assert_eq!(
+        (&t["sla"]["hours"], &t["resolve"]["hours"]),
+        (&json!(1.0), &json!(8.0))
+    );
+    let note = &t["replies"].as_array().unwrap().last().unwrap()["values"];
+    assert_eq!(note["role"], "note");
+    assert!(
+        note["body"]
+            .as_str()
+            .unwrap()
+            .contains("He waits since Monday")
+    );
+    let mails = w.mails().await;
+    assert_eq!((mails.len(), mails[0].0.as_str()), (1, "owner@acme.com"));
+    // The one who has it is not told of their own doing, and urgent stays urgent.
+    let (s, t) = w
+        .call(&w.owner, Method::POST, &path, Some(why.clone()))
+        .await;
+    assert_eq!(s, StatusCode::OK);
+    assert_eq!(t["ticket"]["values"]["priority"], "urgent");
+    assert_eq!(t["ticket"]["values"]["escalation"], 2.0);
+    assert!(w.mails().await.is_empty());
+    let done = json!({ "status": "resolved" });
+    w.done(Method::POST, &format!("/tickets/{id}/status"), done)
+        .await;
+    assert_eq!(w.post(&path, why.clone()).await.0, WRONG);
+    w.closed_to_others(Method::POST, &path, Some(why)).await;
+
+    // By itself: only one that went past a time in the last day, once, and only while Settings has it on.
+    let late = w.ticket(json!({ "priority": "medium" })).await;
+    w.aged(&late, 30.0).await;
+    let old = w.ticket(json!({ "priority": "medium" })).await;
+    w.aged(&old, 200.0).await;
+    let level = async |id: &str| {
+        let v = w.get(&format!("/tickets/{id}")).await.1;
+        let v = &v["ticket"]["values"];
+        (
+            v["escalation"].as_f64(),
+            v["priority"].as_str().unwrap().to_owned(),
+        )
+    };
+    w.settings(json!({ "slaEscalate": false })).await;
+    w.hour().await;
+    assert_eq!(level(&late).await, (None, "medium".to_owned()));
+    w.settings(json!({ "slaEscalate": true, "slaWarnings": false }))
+        .await;
+    w.hour().await;
+    w.hour().await;
+    assert_eq!(level(&late).await, (Some(1.0), "high".to_owned()));
+    assert_eq!(level(&old).await, (None, "medium".to_owned()));
+
+    let mut mcp = w.h.mcp().await;
+    let args =
+        json!({ "org": ORG, "reason": "Asked by the team", "ticket": old, "why": "Too old" });
+    let t = mcp.call("support_escalate_ticket", args).await.unwrap();
+    assert_eq!(t["ticket"]["values"]["priority"], "high");
     w.h.drop().await;
 }

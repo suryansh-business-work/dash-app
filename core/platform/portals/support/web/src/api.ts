@@ -49,7 +49,7 @@ export type Category = { key: string; label: string; active: boolean; sortOrder:
 export type SupportSettings = {
   sla: { urgent: number; high: number; medium: number; low: number };
   /** Hours to resolve by priority, and the priorities without any promise. */
-  promises: { urgent: number; high: number; medium: number; low: number; off: string[]; warnings: boolean };
+  promises: { urgent: number; high: number; medium: number; low: number; off: string[]; warnings: boolean; escalate: boolean };
   reopenDays: number;
   utcOffsetMinutes: number;
   customerWhatsapp: boolean;
@@ -114,6 +114,8 @@ export const triageTicket = (org: string, ticket: string, body: { priority?: str
   request<TicketDetail>(`${ticketPath(org, ticket)}/triage`, { method: 'POST', body });
 export const reopenTicket = (org: string, ticket: string, reason: string) =>
   request<TicketDetail>(`${ticketPath(org, ticket)}/reopen`, { method: 'POST', body: { reason } });
+export const escalateTicket = (org: string, ticket: string, reason: string) =>
+  request<TicketDetail>(`${ticketPath(org, ticket)}/escalate`, { method: 'POST', body: { reason } });
 export const rateTicket = (org: string, ticket: string, body: { rating: number; comment: string }) =>
   request<TicketDetail>(`${ticketPath(org, ticket)}/feedback`, { method: 'POST', body });
 /** Says which payment, refund or order a ticket is about; '' takes it off. */

@@ -18,6 +18,7 @@ mod dashboard;
 mod dashboard_tests;
 #[cfg(test)]
 mod desk_tests;
+mod escalate;
 mod feed;
 #[cfg(test)]
 mod feed_tests;
@@ -368,6 +369,7 @@ impl Extension for Support {
             .merge(playbook::router())
             .merge(canned::router())
             .merge(suggest::router())
+            .merge(escalate::router())
             .merge(rating::router())
             .merge(customers::router())
             .merge(dashboard::router())

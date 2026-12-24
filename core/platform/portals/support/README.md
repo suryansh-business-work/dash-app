@@ -12,7 +12,7 @@ page, once it is turned on in Settings; with live chat, My tickets and urgent he
   customer history, `rating.rs`, `my_tickets.rs` and `help.rs` the public pages, `me.rs` help in the customer apps, `visitor_chat.rs` and `visitor_live.rs` the customer's side of
   live chat, `sos.rs` urgent alerts, `payments.rs` the payment a ticket is about, `mail_rules.rs` word rules and incoming
   addresses, `mail_in.rs` what an arriving email does, `dashboard.rs` the dashboard, `rich.rs` the formatted text of replies, `uploads.rs` the files of
-  people who do not sign in, `subtitles.rs` the subtitles of learnings, `versions.rs` a learning in other languages, `inbox.rs` the inboxes connected in Integrations, `alerts.rs` alert rules, `approvals.rs` what needs a yes from Admin, `suggest.rs` the drafted reply of a ticket, `playbook.rs` answers from the playbook, `canned.rs` the canned replies, `promises.rs` the time to resolve, `overdue.rs` the hourly look at tickets close to or past a promised time, `ask.rs` the AI prompts, `mcp.rs` the MCP tools. The Learning console is `audience.rs` (who may watch, areas, chapters), `progress.rs` (how far each person got), `playlists.rs`, `learn.rs` (the library and the player's data) and `learn_mcp.rs`. End-to-end tests are in
+  people who do not sign in, `subtitles.rs` the subtitles of learnings, `versions.rs` a learning in other languages, `inbox.rs` the inboxes connected in Integrations, `alerts.rs` alert rules, `approvals.rs` what needs a yes from Admin, `suggest.rs` the drafted reply of a ticket, `playbook.rs` answers from the playbook, `canned.rs` the canned replies, `promises.rs` the time to resolve, `escalate.rs` escalations, `overdue.rs` the hourly look at tickets close to or past a promised time, `ask.rs` the AI prompts, `mcp.rs` the MCP tools. The Learning console is `audience.rs` (who may watch, areas, chapters), `progress.rs` (how far each person got), `playlists.rs`, `learn.rs` (the library and the player's data) and `learn_mcp.rs`. End-to-end tests are in
   `src/tests.rs`, `src/more_tests.rs`, `src/new_tests.rs`, `src/visitor_live_tests.rs`, `src/file_tests.rs`, `src/dashboard_tests.rs`, `src/inbox_tests.rs`, `src/answer_tests.rs`, `src/subtitles_tests.rs`, `src/versions_tests.rs`, `src/desk_tests.rs` and `src/learn_tests.rs`.
 - `web/`: the generated app plus pages of its own (`src/custom.tsx`), each with a vitest test next to it;
   `public/chat.js` is the chat button for other websites.
@@ -55,6 +55,7 @@ page, once it is turned on in Settings; with live chat, My tickets and urgent he
 | `PUT tickets/:id/payment` | The payment, refund or order a ticket is about (`reference`; empty takes it off). Finance's and the shop's events then keep its status; a finished refund tells the customer and resolves the ticket. |
 | `POST tickets/:id/approval`, `DELETE tickets/:id/approval` | `{ what, why, kind: refund\|expense\|change\|other }` asks owners and admins for a yes, in Admin under Approvals; the second takes it back, as closing the ticket does. The answer shows on the ticket and in its conversation. |
 | `POST playbook/ask` | `{ question }`: AI answers only from the playbook: `{ known, answer, sources: [{ id, question }] }`. Nothing fits: `known` is false and it says "I don't know". |
+| `POST tickets/:id/escalate` | `{ reason }`: see Promised times. A finished ticket is refused. |
 | `POST tickets/:id/draft` | AI writes the next reply from the conversation (without internal notes), the FAQs and the published articles: `{ reply, sources: [{ module, id, title }] }`. It is only a draft: nothing is saved or sent, and the agent changes it and sends it. |
 | `GET canned-replies?q&offered`, `POST canned-replies`, `PUT/DELETE canned-replies/:id` | Answers the team wrote once (`title`, `category`: a ticket category or empty, `body`, `active`), at most 500, in `_canned_replies`. The Canned replies page keeps them; the picker in the reply box of a ticket and a chat (`offered=true`: only the ones in use) adds one after what is typed. Nothing is sent by itself. |
 | `GET tickets/:id/transcript?format=txt\|docx`, `POST tickets/:id/transcript/email` | The transcript without internal notes, as a text or Word file, or emailed to `to`. The same two exist for `chats/:id`. |
@@ -103,6 +104,10 @@ Every hour (`support.promises`) the open tickets of each organization are looked
 time to its first reply or to resolve it, or past it, goes into one email to whoever has it, or to everyone in Support when
 nobody has it: at most once a day for each of these times, and never while the ticket waits for its customer. The alert rules
 "A ticket is close to a promised time" and "A ticket is past a promised time" tell a channel. Settings turns this off.
+
+`POST tickets/:id/escalate` with a `reason` puts the priority one step up with its due times, counts the `escalation` level, keeps the
+reason as an internal note and tells whoever has the ticket (an email, and `support.escalated` on their open pages). A ticket
+that went past a promised time within the last day is escalated the same way by itself, once; Settings turns that off.
 
 ### Without sign-in
 
@@ -183,7 +188,7 @@ also need a person's yes.
 | Tools | For |
 | --- | --- |
 | `support_dashboard` (`from`, `to`, `compare`), `support_list`, `support_get_ticket`, `support_find_customers`, `support_customer_history`, `support_transcript`, `support_mail_threads` | Reading a queue, one ticket, one customer, a transcript, the latest emails. |
-| `support_open_ticket`, `support_reply_to_ticket`, `support_set_ticket_status`, `support_triage_ticket`, `support_reopen_ticket`, `support_change_tickets`*, `support_rating_link`, `support_email_transcript`*, `support_link_payment`, `support_ask_approval`, `support_withdraw_approval` | Working on tickets. |
+| `support_open_ticket`, `support_reply_to_ticket`, `support_set_ticket_status`, `support_triage_ticket`, `support_reopen_ticket`, `support_escalate_ticket`, `support_change_tickets`*, `support_rating_link`, `support_email_transcript`*, `support_link_payment`, `support_ask_approval`, `support_withdraw_approval` | Working on tickets. |
 | `support_raise_urgent_alert`, `support_take_urgent_alert`, `support_resolve_urgent_alert`, `support_urgent_alert_to_ticket` | Urgent alerts. |
 | `support_request_callback`, `support_check_callback_reason`, `support_record_call` | Callbacks. |
 | `support_get_chat`, `support_reply_to_chat`, `support_close_chat`, `support_chat_to_ticket`, `support_name_chat_visitor`, `support_chat_to_customer` | Live chat. |

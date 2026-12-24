@@ -55,9 +55,10 @@ describe('Support settings', () => {
     fireEvent.change(high, { target: { value: '12' } });
     await userEvent.click(screen.getByLabelText('Low tickets'));
     await userEvent.click(screen.getByLabelText('Tell the team before and after a time is missed'));
+    await userEvent.click(screen.getByLabelText('Escalate a late ticket once by itself'));
     await userEvent.click(screen.getByRole('button', { name: 'Save settings' }));
     expect(await screen.findByText('Settings saved.')).toBeInTheDocument();
-    expect(api.to(`PUT ${API}/settings`)[0]?.body).toMatchObject({ resolveUrgentHours: 8, resolveHighHours: 12, slaOff: ['low'], slaWarnings: false });
+    expect(api.to(`PUT ${API}/settings`)[0]?.body).toMatchObject({ resolveUrgentHours: 8, resolveHighHours: 12, slaOff: ['low'], slaWarnings: false, slaEscalate: false });
   });
 
   it('shows the server refusing a change', async () => {
