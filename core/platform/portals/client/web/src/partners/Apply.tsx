@@ -8,8 +8,10 @@ import Button from '@mui/material/Button';
 import Stack from '@mui/material/Stack';
 import Typography from '@mui/material/Typography';
 import { useCallback, useEffect, useState } from 'react';
-import { call, keepKey, readKey, sendFile, type ApplyPage, type Case, type Draft, type Mine, type Question, type SentFile } from './api.ts';
+import { call, keepKey, readKey, sendFile, type ApplyPage, type Case, type Draft, type Mine, type PhoneProof, type Question, type SentFile } from './api.ts';
+import { Agreements, Signed } from './Agreements.tsx';
 import { Frame, FormFiles, Head, ReplyForm, RobotTrap, State, Thread } from './common.tsx';
+import { PhoneCode } from './Phone.tsx';
 import { applicationSchema, codeSchema, emailSchema } from './schemas.ts';
 
 export function Apply({ org }: Readonly<{ org: string }>) {
@@ -18,7 +20,7 @@ export function Apply({ org }: Readonly<{ org: string }>) {
 
 function Visitor({ org }: Readonly<{ org: string }>) {
   const path = `/api/apply/${encodeURIComponent(org)}`;
-  const { data: page, error } = useApi<ApplyPage>(path);
+  const { data: page, error, reload } = useApi<ApplyPage>(path);
   const [key, setKey] = useState(() => readKey(org));
   const enter = useCallback((next: string | null) => {
     keepKey(org, next);
@@ -34,7 +36,7 @@ function Visitor({ org }: Readonly<{ org: string }>) {
     <>
       <Head org={page.org} logo={page.logo} title={page.title} intro={page.intro} />
       {!page.open && <Alert severity="info">{t('Applications are closed at the moment. If you applied before, you can still see yours.')}</Alert>}
-      {key ? <Own path={path} page={page} keyed={key} onLeave={leave} /> : <Proof path={path} onKey={enter} />}
+      {key ? <Own path={path} page={page} keyed={key} onLeave={leave} onStale={reload} /> : <Proof path={path} onKey={enter} />}
     </>
   );
 }
@@ -79,7 +81,7 @@ function Proof({ path, onKey }: Readonly<{ path: string; onKey: (key: string) =>
 type Keyed = Readonly<{ path: string; page: ApplyPage; keyed: string }>;
 
 /** What the holder of the key sees: the form, or the application they sent. */
-function Own({ path, page, keyed, onLeave }: Keyed & { onLeave: () => void }) {
+function Own({ path, page, keyed, onLeave, onStale }: Keyed & { onLeave: () => void; onStale: () => void }) {
   const [mine, setMine] = useState<Mine | null>(null);
   const [problem, setProblem] = useState('');
   const [again, setAgain] = useState(false);
@@ -97,7 +99,7 @@ function Own({ path, page, keyed, onLeave }: Keyed & { onLeave: () => void }) {
   return (
     <>
       {mine.case && !write && <Sent path={path} page={page} keyed={keyed} mine={mine} one={mine.case} onChange={load} onAgain={() => setAgain(true)} />}
-      {write && <Application key={mine.draft?.savedAt} path={path} page={page} keyed={keyed} email={mine.email} draft={mine.draft} days={mine.draftDays} onSent={load} />}
+      {write && <Application key={mine.draft?.savedAt} path={path} page={page} keyed={keyed} email={mine.email} draft={mine.draft} days={mine.draftDays} phone={mine.phone} onSent={load} onStale={onStale} />}
       <Stack direction="row" sx={{ flexWrap: 'wrap', gap: 1, alignItems: 'center' }}>
         <Typography variant="body2" color="text.secondary" sx={{ overflowWrap: 'anywhere' }}>{t('You are here as {{email}}.', { email: mine.email })}</Typography>
         <Button color="inherit" onClick={onLeave}>{t('Use another address')}</Button>
@@ -123,6 +125,7 @@ function Sent({ path, page, keyed, mine, one, onChange, onAgain }: Keyed & { min
         )}
         {one.status === 'declined' && mine.blocked && <Alert severity="info">{mine.blocked}</Alert>}
         <KeyValues items={[[t('Name'), one.name], [t('Company'), one.company], [t('Sent'), formatDateTime(one.createdAt)], [t('Files'), one.files.map((f) => f.name).join(', ')], ...(one.answers ?? []).map((a): [string, string] => [a.label, a.value])]} />
+        <Signed all={mine.signed} />
         {one.thread.length > 0 && <Thread lines={one.thread} org={page.org} />}
         {running && (
           <>
@@ -145,16 +148,25 @@ function Ask({ q }: Readonly<{ q: Question }>) {
   return <FormText {...props} type={q.type === 'url' ? 'url' : undefined} slotProps={q.type === 'number' ? { htmlInput: { inputMode: 'decimal' } } : undefined} />;
 }
 
-function Application({ path, page, keyed, email, draft, days, onSent }: Keyed & { email: string; draft: Draft | null; days: number; onSent: () => void }) {
+function Application({ path, page, keyed, email, draft, days, phone, onSent, onStale }: Keyed & { email: string; draft: Draft | null; days: number; phone: PhoneProof | null; onSent: () => void; onStale: () => void }) {
   const confirm = useConfirm();
-  const { kinds = [], questions = [], filesHint, consent } = page;
-  const form = useSchemaForm(applicationSchema(questions, kinds.length > 0), {
+  const { kinds = [], questions = [], agreements = [], filesHint, consent } = page;
+  const form = useSchemaForm(applicationSchema(questions, kinds.length > 0, agreements), {
     defaultValues: {
-      kind: kinds.length === 1 ? kinds[0]!.value : '', name: '', company: '', phone: '', files: [] as SentFile[], consent: false, ...draft,
+      kind: kinds.length === 1 ? kinds[0]!.value : '', name: '', company: '', phone: '', files: [] as SentFile[], consent: false, ...(agreements.length > 0 && { agreement: { name: '', hashes: [] as string[] } }), ...draft,
       answers: Object.fromEntries(questions.map((q) => [q.key, draft?.answers[q.key] ?? ''])) as Record<string, string>,
     },
     onSubmit: async (v) => {
-      await call(`${path}/mine`, { method: 'POST', key: keyed, body: { ...v, files: v.files.map((f) => f.id) } });
+      try {
+        await call(`${path}/mine`, { method: 'POST', key: keyed, body: { ...v, files: v.files.map((f) => f.id) } });
+      } catch (failed) {
+        // The wording is another one now: show it, to be read again.
+        if (failed instanceof ApiError && failed.fields['agreement.hashes']) {
+          form.setValue('agreement.hashes', []);
+          onStale();
+        }
+        throw failed;
+      }
       onSent();
     },
   });
@@ -177,9 +189,11 @@ function Application({ path, page, keyed, email, draft, days, onSent }: Keyed & 
         {kinds.length > 1 && <FormSelect name="kind" label={t('I apply as')} options={kinds} required />}
         <FormText name="name" label={t('Your name')} autoComplete="name" required />
         <FormText name="company" label={t('Company')} autoComplete="organization" />
-        <FormText name="phone" label={t('Phone')} type="tel" autoComplete="tel" />
+        <FormText name="phone" label={t('Phone')} type="tel" autoComplete="tel" hint={t('With the country code, like +91 98765 43210')} />
+        <PhoneCode path={`${path}/mine/phone`} keyed={keyed} start={phone} number={form.watch('phone')} />
         {questions.map((q) => <Ask key={q.key} q={q} />)}
         {filesHint && <FormFiles name="files" label={t('Add files')} hint={filesHint} maxMb={page.maxMb} maxFiles={page.maxFiles} send={(f) => sendFile(`${path}/files`, f, keyed)} />}
+        {agreements.length > 0 && <Agreements all={agreements} />}
         <FormCheckbox name="consent" label={consent || t('You may keep what I send here to decide on my application.')} />
         <Stack direction="row" sx={{ flexWrap: 'wrap', gap: 1 }}>
           <FormSubmit busyLabel={t('Sending…')}>{t('Send my application')}</FormSubmit>

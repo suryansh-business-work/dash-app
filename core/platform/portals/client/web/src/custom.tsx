@@ -2,6 +2,8 @@ import { sectionPath, usePortal, type CustomSections } from '@dashapp/platform-u
 import { browserFetcher, SduiScreen } from '@dashapp/sdui';
 import { useCallback } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
+import { AiConnection } from './AiConnection.tsx';
+import { ToPartners } from './partners/Switcher.tsx';
 
 /** The section a screen route belongs to: `project/<id>` stays under Projects, `ticket/<id>` under Support. */
 export function sectionOf(route: string): string {
@@ -49,11 +51,13 @@ function ScreenSection({ home }: Readonly<{ home: string }>) {
 
 const screen = (home: string) => function Section() { return <ScreenSection home={home} />; };
 
-/** Every client page is a server screen; the team's raw records stay the generic module pages. */
+/** Every client page is a server screen, but the one with addresses to copy; the team's raw records stay the generic module pages. */
 export const custom: CustomSections = {
   dashboard: screen('dashboard'),
   projects: screen('projects'),
   payments: screen('payments'),
   support: screen('support'),
   insights: screen('insights'),
+  ai: AiConnection,
+  header: ToPartners,
 };

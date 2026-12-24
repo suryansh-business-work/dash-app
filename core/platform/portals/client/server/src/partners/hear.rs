@@ -11,16 +11,20 @@
 //! | `website.gig-setup.snapshot` | Whether partners may post gigs, and the kinds of work |
 //! | `website.gig-posts.snapshot` | What became of a gig somebody posted here, and who is interested ([`super::gigs`]) |
 //! | `legal.policies.*`, `support.faqs.*` | What a partner may read: published policies, shown answers for everyone |
+//! | `bookings.bookings.*`, `bookings.resources.*`, `bookings.events.*` | Bookings of a partner's people, without who booked ([`super::bookings`]) |
+//! | `communications.otp-logs.*` | Whether a phone number was proven ([`super::phones`]) |
 //! | `support.settings.*` | Whether the organization's help page has learning videos |
 
 use super::cases::{self, get};
 use super::letters::{self, Letter};
 use super::withdraw::Account as PayAccount;
 use super::{ACCOUNTS, FORMS, Form, GIG_SETUP, MONEY, READING, WALLETS, WITHDRAWALS, coll, gigs};
+use super::{agreements, bookings, phones};
 use chrono::DateTime;
 use mongodb::bson::{Document, doc, to_bson};
 use portal_engine::error::{ApiError, ApiResult};
 use portal_engine::events::Envelope;
+use portal_engine::mcp_access::hash;
 use portal_engine::records::Records;
 use serde_json::{Value, json};
 
@@ -33,7 +37,7 @@ const GIG_SETTINGS: &str = "website.gig-setup.snapshot";
 const GIG: &str = "website.gig-posts.snapshot";
 const MONEY_MODULES: [&str; 2] = ["payouts", "withdrawals"];
 
-pub const BINDINGS: [&str; 12] = [
+pub const BINDINGS: [&str; 16] = [
     FORM,
     ACCOUNT,
     ANSWER,
@@ -46,6 +50,10 @@ pub const BINDINGS: [&str; 12] = [
     "legal.policies.*",
     "support.faqs.*",
     "support.settings.*",
+    "bookings.bookings.*",
+    "bookings.resources.*",
+    "bookings.events.*",
+    "communications.otp-logs.*",
 ];
 
 /// When it was said, in milliseconds: events can come out of order.
@@ -255,11 +263,19 @@ async fn reading(records: &Records, ev: &Envelope, policy: bool) -> ApiResult<()
     } else {
         v["active"] == true && word(v, "audience").is_empty()
     };
+    // The wording as it is: Legal's fingerprint is of exactly this.
+    let wording = if policy {
+        v["content"].as_str().unwrap_or_default()
+    } else {
+        word(v, "answer")
+    };
     let row = doc! {
         "orgId": &ev.org_id, "kind": if policy { "policy" } else { "faq" },
         "shown": shown && !ev.kind.ends_with(".deleted"),
-        "title": word(v, if policy { "title" } else { "question" }), "text": word(v, if policy { "content" } else { "answer" }),
+        "title": word(v, if policy { "title" } else { "question" }), "text": wording,
         "topic": if policy { "" } else { word(v, "topic") }, "since": word(v, "effectiveDate"), "order": v["sortOrder"].as_f64().unwrap_or(0.0),
+        "agreement": policy && word(v, "policyType").eq_ignore_ascii_case(agreements::TYPE),
+        "version": word(v, "revision"), "hash": hash(wording),
     };
     let key = format!("{}:{}:{id}", ev.org_id, ev.source);
     keep(records, READING, &key, said_at(ev), row).await
@@ -297,6 +313,12 @@ pub async fn on_event(records: &Records, ev: &Envelope) -> ApiResult<bool> {
         (_, ["legal", "policies", _]) => reading(records, ev, true).await?,
         (_, ["support", "faqs", _]) => reading(records, ev, false).await?,
         (_, ["support", "settings", _]) => help_page(records, ev).await?,
+        (_, ["bookings", module, _]) if bookings::MODULES.contains(module) => {
+            if let Some((name, id, row)) = bookings::row(ev, module) {
+                keep(records, name, &id, said_at(ev), row).await?;
+            }
+        }
+        (_, ["communications", "otp-logs", _]) => phones::heard(records, ev).await?,
         _ => return Ok(false),
     }
     Ok(true)

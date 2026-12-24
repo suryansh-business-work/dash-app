@@ -11,7 +11,7 @@ const side = '/api/partner/acme/rao';
 const at = `${side}/gigs`;
 const home = {
   org: 'Acme', logo: null, name: 'Rao Foods', email: 'gita@rao.test', word: 'Supplier', kinds: [], services: [], papers: [], maxMb: 1, maxFiles: 2, open: 0, waiting: 0,
-  money: { currency: 'USD', paid: 0, coming: 0, waiting: 0 }, trend: { months: [], earned: [], paid: [] }, recent: [], gigs: true,
+  money: { currency: 'USD', paid: 0, coming: 0, waiting: 0 }, trend: { months: [], earned: [], paid: [] }, recent: [], gigs: true, bookings: null, phone: null,
 } satisfies Home;
 const gig: Gig = {
   title: 'Shoot our fair', description: 'Two long days', category: 'photo', roles: ['Photographer'], workStart: '2099-12-20', workEnd: '2099-12-21', city: 'Pune', area: 'Baner', place: 'Town hall',

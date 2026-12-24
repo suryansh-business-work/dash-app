@@ -8,8 +8,11 @@
 //! - The Admin portal owns the settings, the review and the partners; [`hear`] keeps what it says. All that is asked is
 //!   a `partner-cases` record, which Admin hears of.
 
+pub mod agreements;
 pub mod apply;
 pub mod area;
+pub mod banners;
+pub mod bookings;
 pub mod cases;
 pub mod codes;
 pub mod drafts;
@@ -17,6 +20,7 @@ pub mod gigs;
 pub mod hear;
 pub mod letters;
 pub mod money;
+pub mod phones;
 pub mod uploads;
 pub mod withdraw;
 
@@ -95,6 +99,12 @@ pub const WITHDRAWALS: &str = "_partner_withdrawals";
 pub const GIG_SETUP: &str = "_partner_gig_setup";
 /// Gigs partners post.
 pub const GIGS: &str = "_partner_gigs";
+/// The wordings applicants signed, each once.
+pub const SIGNED: &str = "_partner_signed_texts";
+/// Phone numbers people prove with a code.
+pub const PHONES: &str = "_partner_phones";
+/// The parts of partners' banners.
+pub const BANNERS: &str = "_partner_banners";
 /// Applications nobody sent yet.
 pub const DRAFTS: &str = "_partner_drafts";
 
@@ -195,6 +205,29 @@ pub async fn ensure_indexes(records: &Records) -> Result<(), mongodb::error::Err
             ],
         ),
         (DRAFTS, vec![gone("until")]),
+        (
+            PHONES,
+            vec![
+                on(doc! { "orgId": 1, "email": 1, "at": -1 }),
+                on(doc! { "orgId": 1, "phone": 1 }),
+                gone("until"),
+            ],
+        ),
+        (
+            bookings::HOLDERS,
+            vec![
+                on(doc! { "orgId": 1, "kind": 1, "email": 1 }),
+                on(doc! { "orgId": 1, "kind": 1, "leader": 1 }),
+            ],
+        ),
+        (
+            bookings::BOOKINGS,
+            vec![
+                on(doc! { "orgId": 1, "resource": 1, "startsAt": 1 }),
+                on(doc! { "orgId": 1, "event": 1, "startsAt": 1 }),
+                gone("until"),
+            ],
+        ),
         (
             codes::CODES,
             vec![on(doc! { "orgId": 1, "email": 1 }), gone("until")],
