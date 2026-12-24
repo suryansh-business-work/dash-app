@@ -167,8 +167,10 @@ And each portal hears these through the engine, but not those it sends itself:
 | `ai.assistant-handovers.*` | Handed over | Support |
 | `ai.monitoring-settings.*` | Monitoring settings |  |
 | `ai.meetings.*` | Meetings | CRM, Tech, Employee, Bookings |
+| `ai.meeting-rules.*` | Sending rules |  |
 | `ai.notetaker-settings.*` | Note Taker settings |  |
 | `ai.booking-asks.created` | Booking asks | Bookings |
+| `ai.meeting-deliveries.created` | Meeting deliveries | Communications |
 | `ai.meeting-notes.created` | Meeting notes | CRM, Tech, Employee, Bookings |
 | `ai.meeting-requests.answered` | Meeting requests | CRM, Tech, Employee, Bookings |
 | `ai.notetaker-health.snapshot` | Notetaker health | Tech |
@@ -176,7 +178,7 @@ And each portal hears these through the engine, but not those it sends itself:
 
 | Hears | From | What | Then |
 | --- | --- | --- | --- |
-| `communications.messages.updated`, `.created` | Communications | Messages | updates Limit alerts; updates Flow messages |
+| `communications.messages.updated`, `.created` | Communications | Messages | updates Limit alerts; updates Flow messages; own code |
 | `integrations.deliveries.created`, `.updated` | Integrations | Deliveries | own code |
 | `integrations.ai-answers.created` | Integrations | AI answers | own code |
 | `*.ai-requests.created` | Every portal | Asks Integrations for an AI answer | own code |
@@ -376,6 +378,7 @@ And each portal hears these through the engine, but not those it sends itself:
 | `logs.alert-messages.created` | Logs | Raised alerts | makes Messages; makes Slack messages |
 | `ai.limit-alerts.created` | AI | Limit alerts | makes Messages |
 | `crm.broadcast-messages.created` | CRM | Broadcast messages | makes Messages |
+| `ai.meeting-deliveries.created` | AI | Meeting deliveries | makes Messages |
 | `ai.flow-messages.created` | AI | Flow messages | makes Messages |
 | `integrations.templates.created`, `.updated` | Integrations | WhatsApp templates | makes Provider templates; own code |
 | `integrations.deliveries.created` | Integrations | Deliveries | updates Messages; updates Slack messages; updates OTP logs; makes Calls; own code |

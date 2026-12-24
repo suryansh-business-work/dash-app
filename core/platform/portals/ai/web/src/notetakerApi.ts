@@ -82,6 +82,21 @@ export type TranscriptPage = { items: Line[]; total: number; page: number; pageS
 export type Speaker = { name: string; lines: number; words: number; seconds: number; share: number };
 export type Speakers = { items: Speaker[]; unnamed: Speaker; lines: number; renamed: number };
 export type Step = { at: string; action: string; by: string; note: string };
+/** Where the notes were sent by a standing rule, or will be. */
+export type Delivery = {
+  id: string;
+  rule: string | null;
+  channel: string;
+  to: string;
+  status: string;
+  due: string | null;
+  sentAt: string | null;
+  attempts: number;
+  error: string | null;
+  link: string | null;
+  canCancel: boolean;
+  canRetry: boolean;
+};
 export type ExportedFile = { fileName: string; mime: string; content: string };
 
 export type NotetakerSettings = {
@@ -131,6 +146,7 @@ export const settingsPath = (org: string) => `${api(org)}/settings`;
 export const meetingPath = (org: string, id: string) => meetingPart(org, id);
 export const activityPath = (org: string, id: string) => meetingPart(org, id, '/activity');
 export const speakersPath = (org: string, id: string) => meetingPart(org, id, '/speakers');
+export const deliveriesPath = (org: string, id: string) => meetingPart(org, id, '/deliveries');
 
 const asked = (values: Record<string, string | number>) =>
   Object.entries(values).filter(([, v]) => v !== '').map(([k, v]) => `${k}=${encodeURIComponent(v)}`).join('&');
@@ -152,5 +168,8 @@ export const exportMeeting = (org: string, id: string, format: 'markdown' | 'tex
 export const saveSharing = (org: string, id: string, emails: string[]) => request<Sharing>(meetingPart(org, id, '/sharing'), { method: 'PUT', body: { emails } });
 /** Gives a speaker another name on every line of the meeting. */
 export const renameSpeaker = (org: string, id: string, from: string, to: string) => request<Speakers>(speakersPath(org, id), { method: 'PUT', body: { from, to } });
+/** Sends a delivery again, or stops one that still waits. */
+export const changeDelivery = (org: string, id: string, delivery: string, action: 'retry' | 'cancel') =>
+  request<{ items: Delivery[] }>(deliveriesPath(org, id), { method: 'POST', body: { delivery, action } });
 export const readCalendars = (org: string) => request<Calendars>(calendarsPath(org), { method: 'POST' });
 export const saveNotetakerSettings = (org: string, body: Record<string, unknown>) => request<NotetakerSettings>(settingsPath(org), { method: 'PUT', body });

@@ -18,7 +18,11 @@ fn event(id: &str, link: &str, minutes: i64) -> Value {
 
 impl World {
     /// Answers what the portal asks Integrations until `n` questions are answered.
-    async fn integrations(&self, n: usize, of: impl Fn(&str, &str) -> Result<Value, String>) {
+    pub(super) async fn integrations(
+        &self,
+        n: usize,
+        of: impl Fn(&str, &str) -> Result<Value, String>,
+    ) {
         let asks = self.h.records.db.collection::<Document>("_asks");
         let mut done = 0;
         while done < n {

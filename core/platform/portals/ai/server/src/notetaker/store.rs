@@ -421,6 +421,7 @@ pub async fn purge_transcript(records: &Records, org: &str, meeting: &str) -> Ap
 /// Removes everything kept apart for the meeting.
 pub async fn purge_all(records: &Records, org: &str, meeting: &str) -> ApiResult<()> {
     purge_transcript(records, org, meeting).await?;
+    super::deliveries::forget(records, org, meeting).await?;
     coll(records, NOTES)
         .delete_one(doc! { "_id": meeting, "orgId": org })
         .await?;

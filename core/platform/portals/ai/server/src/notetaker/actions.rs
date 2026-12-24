@@ -535,6 +535,7 @@ impl Desk {
         if text(&done.values, "linkedId").is_some() {
             self.tell_notes(&done).await?;
         }
+        self.plan_deliveries(&done, "reviewed").await;
         self.detail_of(&done).await
     }
 

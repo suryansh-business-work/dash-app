@@ -490,6 +490,30 @@
       ]
     },
     {
+      "id": "meeting-rules",
+      "name": "Sending rules",
+      "singular": "Sending rule",
+      "description": "Rules that send the notes of every finished meeting by email, Slack or WhatsApp. Only owners and admins change them.",
+      "titleField": "name",
+      "defaultSort": { "field": "name", "dir": "asc" },
+      "fields": [
+        { "key": "name", "label": "Name", "type": "text", "required": true, "list": true, "search": true },
+        { "key": "enabled", "label": "On", "type": "boolean", "defaultValue": true, "list": true, "filter": true },
+        { "key": "channel", "label": "Send by", "type": "select", "required": true, "defaultValue": "email", "list": true, "filter": true, "options": [{ "value": "email", "label": "Email" }, { "value": "slack", "label": "Slack" }, { "value": "whatsapp", "label": "WhatsApp" }] },
+        { "key": "recipients", "label": "To", "type": "tags", "list": true, "help": "Email addresses, Slack channels such as #sales, or phone numbers with the country code." },
+        { "key": "toOwner", "label": "Also to who booked the meeting (email)", "type": "boolean", "defaultValue": false },
+        { "key": "toShared", "label": "Also to the people the meeting is shared with (email)", "type": "boolean", "defaultValue": false },
+        { "key": "parts", "label": "What is sent", "type": "multiselect", "required": true, "list": true, "options": [{ "value": "all", "label": "All the notes" }, { "value": "summary", "label": "Summary" }, { "value": "actions", "label": "Action items" }, { "value": "decisions", "label": "Decisions" }, { "value": "follow-ups", "label": "Follow-ups" }] },
+        { "key": "kinds", "label": "Only for these kinds of meeting", "type": "tags", "help": "Such as sales or standup. Leave empty for every meeting." },
+        { "key": "when", "label": "Send", "type": "select", "required": true, "defaultValue": "reviewed", "list": true, "filter": true, "options": [{ "value": "reviewed", "label": "After a person reviewed the notes" }, { "value": "ready", "label": "When the notes are written" }] },
+        { "key": "timing", "label": "Then", "type": "select", "required": true, "defaultValue": "now", "options": [{ "value": "now", "label": "At once" }, { "value": "delay", "label": "After some minutes" }, { "value": "at", "label": "At a time of the day" }] },
+        { "key": "delayMinutes", "label": "Minutes to wait", "type": "number", "help": "For \"After some minutes\": 1 to 10080." },
+        { "key": "atTime", "label": "Time of the day", "type": "text", "help": "For \"At a time of the day\": such as 18:30, in the time zone of the limit settings." },
+        { "key": "template", "label": "WhatsApp template", "type": "text", "help": "An approved template with two blanks: the name of the meeting and the notes. Without one, WhatsApp only takes messages to people who wrote in the last 24 hours." },
+        { "key": "templateLanguage", "label": "Language of the template", "type": "text", "help": "Such as en." }
+      ]
+    },
+    {
       "id": "notetaker-settings",
       "name": "Note Taker settings",
       "singular": "Note Taker settings",
@@ -568,6 +592,7 @@
     { "id": "limit-alerts", "label": "Alerts", "kind": "module", "module": "limit-alerts", "group": "Usage and limits" },
     { "id": "agents", "label": "Agents", "kind": "module", "module": "agents" },
     { "id": "notetaker", "label": "Meetings", "kind": "custom", "module": "meetings", "group": "Note Taker", "paths": ["notetaker"] },
+    { "id": "meeting-rules", "label": "Sending rules", "kind": "module", "module": "meeting-rules", "group": "Note Taker" },
     { "id": "notetaker-settings", "label": "Settings", "kind": "custom", "module": "notetaker-settings", "group": "Note Taker", "paths": ["notetaker"] },
     { "id": "lists", "label": "Lists", "kind": "lists" }
   ],

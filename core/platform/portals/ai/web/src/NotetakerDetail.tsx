@@ -9,6 +9,7 @@ import Stack from '@mui/material/Stack';
 import { useState } from 'react';
 import { count, useAct, when } from './common.tsx';
 import { ShareDialog, WordsDialog } from './meetingForms.tsx';
+import { DeliveriesTab } from './MeetingDeliveries.tsx';
 import { ActionItemsTab, ActivityTab, NotesTab, SpeakersTab, TranscriptTab } from './meetingTabs.tsx';
 import { exportMeeting, meetingAction, meetingPath, removeMeeting, removeWords, type MeetingDetail } from './notetakerApi.ts';
 import { lengthOf, MeetingStatus, NotesStatus } from './notetakerParts.tsx';
@@ -118,6 +119,7 @@ function Opened({ meeting, reload, onOpen }: Page & Open) {
     { value: 'actions', label: 'Action items', count: open, content: <ActionItemsTab {...tab} /> },
     { value: 'words', label: 'Transcript', content: <TranscriptTab {...tab} /> },
     { value: 'speakers', label: 'Speakers', content: <SpeakersTab {...tab} /> },
+    ...(meeting.canChange ? [{ value: 'sent', label: 'Sent', content: <DeliveriesTab {...tab} /> }] : []),
     { value: 'activity', label: 'Activity', content: <ActivityTab {...tab} /> },
   ];
   const now = NOW[meeting.status];

@@ -70,6 +70,7 @@ impl Extension for Ai {
         all.push(notetaker::platform::HEARD.to_owned());
         all.push(portal_engine::asks::HEARD.to_owned());
         all.push(watch::BINDING.to_owned());
+        all.extend(notetaker::DELIVERY_NEWS.map(str::to_owned));
         all
     }
 
@@ -89,6 +90,11 @@ impl Extension for Ai {
                     .heard(records, ev)
                     .await
                     .map_err(|e| e.to_string());
+            }
+            if notetaker::is_delivery_news(ev) {
+                return notetaker::on_delivery_news(records, ev)
+                    .await
+                    .map_err(|e| e.message);
             }
             if ev.kind == notetaker::platform::HEARD {
                 return notetaker::platform::on_event(records, ev).await;
@@ -113,6 +119,7 @@ impl Extension for Ai {
         prices::before_write(draft);
         Box::pin(async move {
             watch::before_write(records, draft).await?;
+            notetaker::before_rule(records, draft).await?;
             library::before_write(records, draft).await
         })
     }

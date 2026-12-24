@@ -489,6 +489,12 @@ async fn code_and_mail_are_read_through_their_connections() {
             .contains("needs a slack")
     );
     assert!(
+        go(&mut gh, "slack.post", json!({}))
+            .await
+            .unwrap_err()
+            .contains("needs a slack")
+    );
+    assert!(
         go(&mut chat, "github.repos", json!({}))
             .await
             .unwrap_err()
@@ -626,4 +632,31 @@ async fn an_event_is_counted_in_the_analytics_tool_of_the_organization() {
             );
         }
     }
+}
+
+#[tokio::test]
+async fn the_note_taker_posts_to_a_slack_channel() {
+    let replies = vec![
+        (
+            "/api/chat.postMessage",
+            ok(json!({ "ok": true, "channel": "C1", "ts": "1.2" })),
+        ),
+        (
+            "/api/chat.getPermalink",
+            ok(json!({ "ok": true, "permalink": "https://acme.slack.com/p12" })),
+        ),
+    ];
+    let (ctx, seen) = mock(replies).await;
+    let mut chat = conn("slack", json!({}), json!({ "bot_token": "x" }));
+    let args =
+        json!({ "channel": "#team", "title": "Weekly sync", "text": "We ship.", "link": "" });
+    let (_, ext) = harness_with(ctx).await;
+    let said = crate::sources::work(&ext, &mut chat, "slack.post", &args)
+        .await
+        .unwrap();
+    assert_eq!(
+        said,
+        json!({ "link": "https://acme.slack.com/p12", "reference": "C1/1.2" })
+    );
+    assert!(seen.lock().unwrap()[0].body.contains("Weekly"));
 }

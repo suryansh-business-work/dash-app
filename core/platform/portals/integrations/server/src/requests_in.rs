@@ -47,6 +47,8 @@ pub fn allowed(portal: &str, kind: &str) -> bool {
         "github.workflow-dispatch" => ["tests", "mobile"].contains(&portal),
         // Marketing chooses the Page an account posts as.
         crate::pages::LIST | crate::pages::CHOOSE => portal == "marketing",
+        // The note taker posts the notes of a meeting. They are asked for here and not kept as a Slack message.
+        "slack.post" => portal == "ai",
         // The note taker joins the meetings of the calendars.
         crate::calendar::ACCOUNTS | crate::calendar::EVENTS => portal == "ai",
         // Marketing browses the Drive, shares its files and takes them into the media library.

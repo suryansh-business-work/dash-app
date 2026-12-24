@@ -1,5 +1,5 @@
 /** Sample answers of the Note Taker API for the page tests. */
-import type { Counts, Line, Meeting, MeetingDetail, MeetingPage, Notes, NotetakerOptions, NotetakerSettings, Sharing, Speaker, Speakers, Step, TranscriptPage } from './notetakerApi.ts';
+import type { Counts, Delivery, Line, Meeting, MeetingDetail, MeetingPage, Notes, NotetakerOptions, NotetakerSettings, Sharing, Speaker, Speakers, Step, TranscriptPage } from './notetakerApi.ts';
 import { API } from './fixtures.ts';
 
 export const NT = `${API}/notetaker`;
@@ -41,6 +41,11 @@ export const steps = (): { items: Step[] } => ({
     { at: '2026-12-20T09:35:00.000Z', action: 'notes-ready', by: 'notetaker@system', note: '' },
     { at: '2026-12-20T09:31:00.000Z', action: 'processing', by: 'notetaker@system', note: 'The meeting ended' },
   ],
+});
+
+export const delivery = (over: Partial<Delivery> = {}): Delivery => ({
+  id: 'd1', rule: 'To the team', channel: 'email', to: 'team@acme.com', status: 'sent', due: '2026-12-20T09:36:00.000Z', sentAt: '2026-12-20T09:37:00.000Z',
+  attempts: 1, error: null, link: null, canCancel: false, canRetry: false, ...over,
 });
 
 export const options = (over: Partial<NotetakerOptions> = {}): NotetakerOptions => ({

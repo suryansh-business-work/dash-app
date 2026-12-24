@@ -11,6 +11,7 @@ mod access;
 mod actions;
 mod calendar;
 mod callback;
+mod deliveries;
 mod engine;
 mod export;
 mod library;
@@ -37,6 +38,10 @@ use portal_engine::schedule::Schedule;
 use std::time::Duration;
 
 pub use calendar::LINE as CALENDARS;
+pub use deliveries::{
+    HEARD as DELIVERY_NEWS, before_write as before_rule, is_news as is_delivery_news,
+    on_news as on_delivery_news,
+};
 pub use library::{push as push_prompt, sync as sync_prompts};
 pub use requests::{BINDING as REQUEST_BINDING, is_request, on_event as on_request};
 
@@ -45,11 +50,31 @@ pub async fn ensure_indexes(
 ) -> Result<(), mongodb::error::Error> {
     store::ensure_indexes(records).await?;
     requests::ensure_indexes(records).await?;
+    deliveries::ensure_indexes(records).await?;
     calendar::ensure_indexes(records).await
 }
 
 #[cfg(test)]
-pub use {calendar::sweep as read_calendars, engine::tick, retention::sweep};
+pub use notes::Notes;
+#[cfg(test)]
+pub use {
+    calendar::sweep as read_calendars, deliveries::sweep as send_deliveries, engine::tick,
+    retention::sweep,
+};
+
+/// Keeps notes of a meeting as if they were just written, and plans what the rules send.
+#[cfg(test)]
+pub async fn plan_for_test(
+    records: &portal_engine::records::Records,
+    org: &str,
+    m: &portal_engine::records::RecordView,
+    notes: &Notes,
+) {
+    store::save_notes(records, org, &m.id, notes, store::ACTOR)
+        .await
+        .unwrap();
+    deliveries::plan(records, org, m, "ready").await.unwrap();
+}
 
 pub fn router() -> axum::Router<AppState> {
     routes::router().merge(screens::router())
@@ -88,6 +113,12 @@ pub fn schedules() -> Vec<Schedule> {
             calendar::sweep,
         )
         .lease(Duration::from_secs(600)),
+        Schedule::every(
+            "ai.notetaker-deliveries",
+            Duration::from_secs(30),
+            deliveries::sweep,
+        )
+        .lease(Duration::from_secs(900)),
     ]
 }
 
