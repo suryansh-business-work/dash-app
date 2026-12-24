@@ -147,6 +147,8 @@ fn every_builder_makes_a_known_component() {
         section("s", []),
         text("t", "body"),
         badge("b", tone::INFO),
+        image("/api/o/acme/files/f1", "The front door"),
+        qr("https://a.example/t/1", "Scan to follow"),
         kpi("Open", "3", Some("tickets".into())),
         progress(1.7, None),
         key_values([("a".to_owned(), "b".to_owned())]),
@@ -180,11 +182,11 @@ fn every_builder_makes_a_known_component() {
     let kinds: Vec<&str> = nodes.iter().map(Node::kind).collect();
     assert_eq!(kinds, KNOWN_TYPES);
     assert_eq!(
-        nodes[8].get("value"),
+        nodes[10].get("value"),
         Some(&json!(1.0)),
         "progress is clamped"
     );
-    assert_eq!(nodes[19].get("send"), None);
+    assert_eq!(nodes[21].get("send"), None);
     assert_eq!(
         chat("/api/c", Some(("/api/c/send", "msg")), &[]).get("send"),
         Some(&json!({ "url": "/api/c/send", "bind": "msg", "busy": "msg.busy" }))
@@ -282,6 +284,44 @@ fn the_check_finds_every_kind_of_mistake() {
     assert!(has("an `on` entry has no signal name"));
     assert!(has("on.[0](navigate): empty route"));
     assert!(has("then[0](navigate): empty route"));
+}
+
+#[test]
+fn pictures_and_codes_are_checked() {
+    let problems = |n: Node| check(&Screen::new("s", "S", n));
+    for fine in [
+        image("https://cdn.example/a.jpg", "A cake")
+            .set("ratio", 1.5)
+            .set("fit", "contain"),
+        image("/api/o/acme/files/f1", "A cake").set("fit", "cover"),
+        qr("a".repeat(QR_MAX), "Scan me"),
+    ] {
+        assert_eq!(problems(fine), Vec::<String>::new());
+    }
+    for url in [
+        "",
+        "http://a.example/a.jpg",
+        "tel:+911",
+        "//a.example/a.jpg",
+        "/files/a.jpg",
+        "data:image/png;base64,AA",
+    ] {
+        let p = problems(image(url, "A cake"));
+        assert!(p.len() == 1 && p[0].contains("is neither https"), "{p:?}");
+    }
+    for (bad, words) in [
+        (image("/api/a", " "), "`alt` is missing"),
+        (image("/api/a", "A").set("ratio", 0), "`ratio`"),
+        (image("/api/a", "A").set("ratio", "4:3"), "`ratio`"),
+        (image("/api/a", "A").set("fit", "fill"), "`fit`"),
+        (qr("", "Scan me"), "`text` is missing"),
+        (qr("a", ""), "`label` is missing"),
+        (qr("a".repeat(301), "Scan me"), "300 bytes of text, not 301"),
+        (qr("क".repeat(101), "Scan me"), "not 303"),
+    ] {
+        let p = problems(bad);
+        assert!(p.len() == 1 && p[0].contains(words), "{words}: {p:?}");
+    }
 }
 
 #[test]

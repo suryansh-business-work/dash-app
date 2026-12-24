@@ -1,17 +1,23 @@
 package cloud.dashapp.sdui.compose
 
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.test.ComposeUiTest
 import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.v2.runComposeUiTest
+import androidx.compose.ui.unit.height
+import androidx.compose.ui.unit.width
 import cloud.dashapp.sdui.SignalBus
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
@@ -236,6 +242,31 @@ class ScreenHostTest {
             onNodeWithTag("chat:send").performScrollTo().performClick()
             waitUntil(timeoutMillis = 5_000) { onAllNodesWithText("Thanks").fetchSemanticsNodes().size == 1 && server.calls.count { it == "GET /api/t/1/messages" } >= 2 }
             assertEquals("""{"body":"Thanks"}""", server.bodies.last { it != null }.toString())
+        }
+
+    @Test
+    fun picturesAndCodesSayWhatTheyShow() =
+        runComposeUiTest {
+            val server = FakeServer()
+            server.json(
+                "/api/screens/p",
+                body =
+                    """{"schema":1,"id":"p","root":{"type":"column","children":[
+                    {"type":"image","url":"/api/files/door","alt":"The front door","ratio":2,"fit":"contain"},
+                    {"type":"image","url":"/api/files/gone","alt":"The back door"},
+                    {"type":"qr","text":"https://a.example/t/1","label":"Scan to follow"},
+                    {"type":"qr","text":"${"a".repeat(400)}","label":"Too long"}]}}""",
+            )
+            server.pictures["/api/files/door"] = { Ink.png(listOf(listOf(Offset(1f, 1f))), 20, 10) }
+            show(server, FakeEnv(), route = "p", mode = ThemeMode.Dark)
+            waitForText("The back door") // in the place of the picture that did not come
+            onNodeWithContentDescription("The front door").assertExists()
+            onNodeWithText("The front door").assertDoesNotExist()
+            val frame = onNodeWithTag("image:/api/files/door").getUnclippedBoundsInRoot()
+            assertEquals(2f, frame.width / frame.height, 0.05f)
+            onNodeWithText("Scan to follow").assertExists()
+            onAllNodesWithTag("qr", useUnmergedTree = true).assertCountEquals(1)
+            waitForText("a".repeat(400))
         }
 
     @Test

@@ -1,5 +1,5 @@
-import { palettes, uploadTo } from '@dashapp/platform-ui';
-import { act, render, screen, waitFor, within } from '@testing-library/react';
+import { palettes, qrSvg, uploadTo } from '@dashapp/platform-ui';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
 import { defaultRegistry, SduiNode, ToneBadge, toneColor, useSdui, type NodeProps } from './render.tsx';
@@ -91,6 +91,32 @@ describe('display', () => {
     showNode({ type: 'column', children: tones.map((tone) => ({ type: 'badge', text: tone, tone })) });
     await screen.findByText('success');
     for (const tone of tones) expect(screen.getByText(tone)).toBeInTheDocument();
+  });
+
+  it('keeps the place of a picture, and says what it shows when it does not come', async () => {
+    const image = (url: string, more: object = {}) => ({ type: 'image', url, alt: url, ...more });
+    showNode({ type: 'column', children: [
+      image('https://cdn.example/a.jpg', { ratio: 2, fit: 'contain' }), image('/api/o/acme/files/f1'), image('/api/gone', { ratio: -1 }), image('javascript:alert(1)'), image('http://cdn.example/a.jpg'), image('tel:1'),
+    ] });
+    const wide = await screen.findByRole('img', { name: 'https://cdn.example/a.jpg' });
+    expect(wide).toHaveAttribute('src', 'https://cdn.example/a.jpg');
+    expect(wide).toHaveStyle({ objectFit: 'contain' });
+    expect(wide.parentElement).toHaveStyle({ aspectRatio: '2' });
+    expect(screen.getByRole('img', { name: '/api/o/acme/files/f1' })).toHaveStyle({ objectFit: 'cover' });
+    fireEvent.error(screen.getByRole('img', { name: '/api/gone' }));
+    expect(screen.getAllByRole('img')).toHaveLength(2);
+    for (const alt of ['/api/gone', 'javascript:alert(1)', 'http://cdn.example/a.jpg', 'tel:1']) expect(screen.getByText(alt)).toBeInTheDocument();
+  });
+
+  it('draws a QR code with its label, and writes out a text too long for one', async () => {
+    const long = 'a'.repeat(400);
+    showNode({ type: 'column', children: [{ type: 'qr', text: 'https://a.example/t/1', label: 'Scan to follow' }, { type: 'qr', text: long, label: 'Too long' }] });
+    const code = await screen.findByRole('img', { name: 'Scan to follow' });
+    expect(decodeURIComponent(code.getAttribute('src')!)).toBe(`data:image/svg+xml,${qrSvg('https://a.example/t/1')}`);
+    expect(screen.getByText('Scan to follow')).toHaveAttribute('aria-hidden', 'true');
+    expect(screen.getAllByRole('img')).toHaveLength(1);
+    expect(screen.getByText(long)).toBeInTheDocument();
+    expect(screen.getByText('Too long')).toBeInTheDocument();
   });
 
   it('makes a figure a button only when it opens something', async () => {
@@ -280,6 +306,8 @@ describe('input', () => {
     const { view } = showNode({ type: 'column', children: [node, text('Sent', { visibleWhen: { signal: 'photo' } })] }, { photo: null, errors: { photo: 'Take a photo of the delivery.' } });
     expect(await screen.findByRole('alert')).toHaveTextContent('Take a photo of the delivery.');
     const input = view.container.querySelector('input[type=file]') as HTMLInputElement;
+    fireEvent.change(input, { target: { files: [] } }); // the camera was closed without a picture
+    expect(sent).not.toHaveBeenCalled();
     const file = new File(['abc'], 'door.png', { type: 'image/png' });
     await userEvent.upload(input, file);
     expect(await screen.findByText('Too large.')).toBeInTheDocument();

@@ -9,8 +9,14 @@ import cloud.dashapp.sdui.SignalEvent
 import cloud.dashapp.sdui.SignalStore
 import cloud.dashapp.sdui.Tone
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.ImageBitmapConfig
+import androidx.compose.ui.graphics.colorspace.ColorSpaces
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.JsonElement
@@ -30,6 +36,7 @@ class FakeServer(
 ) : SduiClient {
     val calls = mutableListOf<String>()
     val bodies = mutableListOf<JsonElement?>()
+    val pictures = mutableMapOf<String, () -> ByteArray?>()
 
     fun json(
         key: String,
@@ -49,6 +56,33 @@ class FakeServer(
         val handler = routes["$method $url"] ?: routes[url].takeIf { method == "GET" } ?: error("no route $method $url")
         return handler(body)
     }
+
+    override suspend fun picture(url: String): ByteArray? {
+        calls += "PICTURE $url"
+        return pictures[url]?.invoke()
+    }
+}
+
+/** A picture of a size, without pixels. */
+class FakePicture(
+    override val width: Int,
+    override val height: Int,
+) : ImageBitmap {
+    override val colorSpace = ColorSpaces.Srgb
+    override val hasAlpha = false
+    override val config = ImageBitmapConfig.Argb8888
+
+    override fun readPixels(
+        buffer: IntArray,
+        startX: Int,
+        startY: Int,
+        width: Int,
+        height: Int,
+        bufferOffset: Int,
+        stride: Int,
+    ) = Unit
+
+    override fun prepareToDraw() = Unit
 }
 
 class FakeEnv : ScreenEnvironment {
@@ -268,6 +302,58 @@ class LogicTest {
             c.load()
             assertEquals(1, c.thread.value?.messages?.size)
             assertNull(ChatLoader(node("""{"type":"chat"}"""), server).sendUrl)
+        }
+
+    @Test
+    fun picturesStayInMemoryUpToTheirLimit() =
+        runTest {
+            val server = FakeServer()
+            // One byte is one pixel here, which takes four: two pictures of 10 fit.
+            val pictures = Pictures(server, limit = 80) { FakePicture(it.size, 1) }
+            listOf("/api/a", "/api/b", "https://cdn.example/c").forEach { server.pictures[it] = { ByteArray(10) } }
+            server.pictures["/api/big"] = { ByteArray(21) }
+            val a = pictures.load("/api/a")
+            pictures.load("/api/b")
+            assertEquals(a, pictures.kept("/api/a"), "used again, so b is the oldest")
+            pictures.load("https://cdn.example/c")
+            assertNull(pictures.kept("/api/b"))
+            assertNotNull(pictures.kept("/api/a"))
+            assertNotNull(pictures.load("/api/big"), "shown, though too big to stay")
+            assertNull(pictures.kept("/api/big"))
+        }
+
+    @Test
+    fun aPictureThatDoesNotComeIsNone() =
+        runTest {
+            val server = FakeServer()
+            val pictures = Pictures(server) { error("not a picture") }
+            listOf("", "http://a.example/a.jpg", "tel:1", "/files/a", "data:image/png;base64,AA").forEach { assertNull(pictures.load(it), it) }
+            assertEquals(emptyList(), server.calls, "never asked for")
+            server.pictures["/api/text"] = { ByteArray(1) }
+            server.pictures["/api/offline"] = { error("offline") }
+            listOf("/api/text", "/api/offline", "/api/gone").forEach { assertNull(pictures.load(it), it) }
+            assertNull(SduiClient { _, _, _ -> Reply(200) }.picture("/api/a"), "an app without pictures")
+        }
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    @Test
+    fun aPictureIsNoLongerFetchedOnceItLeavesTheScreen() =
+        runTest {
+            var stopped = false
+            val slow =
+                object : SduiClient by FakeServer() {
+                    override suspend fun picture(url: String): ByteArray? =
+                        try {
+                            awaitCancellation()
+                        } finally {
+                            stopped = true
+                        }
+                }
+            val fetching = launch { Pictures(slow).load("/api/a") }
+            runCurrent()
+            fetching.cancel()
+            runCurrent()
+            assertTrue(stopped && fetching.isCancelled)
         }
 
     private val screenJson =

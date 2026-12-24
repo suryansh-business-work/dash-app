@@ -36,6 +36,8 @@ nothing, so an older app keeps working when the server adds a component.
 | `section` | `title`, `children`, `actions` (nodes on the right of the title) |
 | `text` | `text`, `style`: title, heading, body, caption, label, mono |
 | `badge` | `text`, `tone` |
+| `image` | `url` (https, or `/api/…` fetched with the sign-in, which no other host gets), `alt` (required), `ratio?` width / height (4/3), `fit?` cover (default) or contain. Shows `alt` when the picture does not come |
+| `qr` | `text` (at most 300 bytes in UTF-8, so 300 plain characters), `label` (required, shown under it and read out). Always black on white; a text too long to draw is written out (the web draws up to 213 bytes, the limit of `qr.ts` in `ui`) |
 | `kpi` | `label`, `value` (formatted), `hint?`, `tone?`, `onClick?` |
 | `progress` | `value` 0–1, `label?` |
 | `keyValue` | `items`: `[{ label, value }]` |

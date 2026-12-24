@@ -226,6 +226,19 @@ class ApiTest {
         }
 
     @Test
+    fun aPictureOfAnotherHostComesWithoutTheSignIn() =
+        runTest {
+            val portal = FakePortal()
+            portal.on("GET /api/o/fresh/files/f1", "own")
+            portal.on("GET /a.jpg", "theirs")
+            val api = api(portal, Kind.LaundryTeam, MemoryStore(mapOf(SecureStore.TOKEN to "tok")))
+            assertEquals("own", api.picture("/api/o/fresh/files/f1")?.decodeToString())
+            assertEquals("theirs", api.picture("https://cdn.example/a.jpg")?.decodeToString())
+            assertNull(api.picture("/api/gone"))
+            assertEquals(listOf("Bearer tok", null, "Bearer tok"), portal.seen.map { it.headers[HttpHeaders.Authorization] })
+        }
+
+    @Test
     fun aRedirectToAnotherHostLeavesTheSignInBehind() =
         runTest {
             for (kind in listOf(Kind.Shop, Kind.Crm)) {

@@ -9,8 +9,12 @@ mod check;
 mod forms;
 pub mod ui;
 
+<<<<<<< HEAD
 pub use check::{KNOWN_TYPES, check};
 pub use forms::{entry, pairs};
+=======
+pub use check::{KNOWN_TYPES, QR_MAX, check};
+>>>>>>> 739ed3b (feat(sdui): pictures and QR codes on screens)
 
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
@@ -67,33 +71,8 @@ impl Screen {
         self
     }
 
-    /// Declares a form named `name`: its fields with their first values, and the signals [`Action::send`] uses.
-    #[must_use]
-    pub fn form(self, name: &str, fields: &[(&str, Value)]) -> Self {
-        let screen = self
-            .state(&format!("{name}.busy"), false)
-            .state(&format!("{name}.errors"), json!({}));
-        fields.iter().fold(screen, |s, (key, first)| {
-            s.state(&format!("{name}.{key}"), first.clone())
-        })
-    }
-
     pub fn json(&self) -> Value {
         serde_json::to_value(self).unwrap_or(Value::Null)
-    }
-
-    /// The screen as JSON, or what [`check`] found wrong with it.
-    pub fn checked(&self) -> Result<Value, String> {
-        let problems = check(self);
-        if problems.is_empty() {
-            Ok(self.json())
-        } else {
-            Err(format!(
-                "screen {} is invalid: {}",
-                self.id,
-                problems.join("; ")
-            ))
-        }
     }
 }
 
@@ -289,21 +268,6 @@ impl Action {
             on_success: Vec::new(),
             on_error: Vec::new(),
         }
-    }
-
-    /// A request of the form `form` (see [`Screen::form`]): it shows progress and field errors, and runs `then` when it worked.
-    pub fn send(
-        method: &str,
-        url: impl Into<String>,
-        body: Value,
-        form: &str,
-        then: Vec<Action>,
-    ) -> Self {
-        Self::request(method, url, Some(body)).with(
-            &format!("{form}.busy"),
-            Some(&format!("{form}.errors")),
-            then,
-        )
     }
 
     /// For a request: the busy and errors signals and what runs on success. Other actions are returned as they are.

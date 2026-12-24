@@ -44,6 +44,8 @@ fun ScreenHost(
 ) {
     val launcher = rememberCoroutineScope()
     val controller = remember(screensUrl, client, bus) { ScreenController(client, screensUrl, bus, env, launcher) }
+    // Kept from screen to screen, but never longer than the sign-in or the organization they belong to.
+    val pictures = remember(screensUrl, client) { Pictures(client) }
     val state by controller.screen.collectAsState()
     val asking by controller.confirming.collectAsState()
     LaunchedEffect(controller, route) { controller.open(route) }
@@ -62,7 +64,7 @@ fun ScreenHost(
                     OutlinedButton(onClick = { launcher.launch { controller.reloadNow() } }) { Text("Try again") }
                 }
             is ScreenState.Ready -> {
-                val scope = remember(s.store, s.runner, registry) { RenderScope(s.store, bus, client, s.runner, registry, onUnknown) }
+                val scope = remember(s.store, s.runner, registry, pictures) { RenderScope(s.store, bus, client, s.runner, registry, onUnknown, pictures) }
                 Column(
                     Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(16.dp),
                 ) { Render(s.screen.root, scope) }

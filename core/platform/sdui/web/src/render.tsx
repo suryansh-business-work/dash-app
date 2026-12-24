@@ -2,7 +2,7 @@
  * The React (MUI) renderer of SDUI screens, in the website theme of @dashapp/platform-ui (light and dark). One
  * component per node type, in a registry a portal can extend; unknown types render nothing.
  */
-import { errorMessage, formatValue, Loading, Problem, TrendChart, tokens, uploadTo } from '@dashapp/platform-ui';
+import { errorMessage, formatValue, Loading, Problem, qrSvg, TrendChart, tokens, uploadTo } from '@dashapp/platform-ui';
 import Alert from '@mui/material/Alert';
 import Box from '@mui/material/Box';
 import Button from '@mui/material/Button';
@@ -198,6 +198,47 @@ export function ToneBadge({ text, tone }: Readonly<{ text: string; tone: unknown
 
 function BadgeNode({ node }: NodeProps) {
   return <ToneBadge text={str(node.text)} tone={node.tone} />;
+}
+
+/** A picture in a frame that keeps its place while it loads, and says what it would have shown when it does not come. */
+function ImageNode({ node }: NodeProps) {
+  const url = str(node.url);
+  return <Picture key={url} url={url} node={node} />;
+}
+
+function Picture({ url, node }: NodeProps & Readonly<{ url: string }>) {
+  const [failed, setFailed] = useState(!/^(https:\/\/|\/api\/)/.test(url));
+  const ratio = num(node.ratio);
+  const alt = str(node.alt);
+  return (
+    <Box sx={{ width: '100%', aspectRatio: ratio > 0 ? ratio : 4 / 3, borderRadius: 2, overflow: 'hidden', bgcolor: tokens.raised, display: 'grid', placeItems: 'center' }}>
+      {failed
+        ? <Typography variant="body2" color="text.secondary" sx={{ ...WRAP, p: 2, textAlign: 'center' }}>{alt}</Typography>
+        : <Box component="img" src={url} alt={alt} loading="lazy" referrerPolicy="no-referrer" onError={() => setFailed(true)} sx={{ width: '100%', height: '100%', minHeight: 0, objectFit: node.fit === 'contain' ? 'contain' : 'cover' }} />}
+    </Box>
+  );
+}
+
+/** The code as a picture, or null when the text is too long for one. */
+function qrPicture(text: string): string | null {
+  try {
+    return `data:image/svg+xml,${encodeURIComponent(qrSvg(text))}`;
+  } catch {
+    return null;
+  }
+}
+
+/** A QR code, black on white in every theme, with its label under it; a text that is too long for one is written out. */
+function QrNode({ node }: NodeProps) {
+  const text = str(node.text);
+  const label = str(node.label);
+  const code = useMemo(() => qrPicture(text), [text]);
+  return (
+    <Stack sx={{ gap: 1, alignItems: 'center', textAlign: 'center' }}>
+      {code ? <Box component="img" src={code} alt={label} sx={{ width: 240, maxWidth: '100%', borderRadius: 1 }} /> : <Typography variant="body2" sx={WRAP}>{text}</Typography>}
+      <Typography variant="body2" color="text.secondary" aria-hidden={!!code} sx={WRAP}>{label}</Typography>
+    </Stack>
+  );
 }
 
 function Kpi({ node }: NodeProps) {
@@ -653,6 +694,8 @@ export const defaultRegistry: Registry = {
   section: Section,
   text: Text,
   badge: BadgeNode,
+  image: ImageNode,
+  qr: QrNode,
   kpi: Kpi,
   progress: ProgressNode,
   keyValue: KeyValue,

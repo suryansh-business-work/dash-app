@@ -226,6 +226,8 @@ class Api(
 
     override suspend fun photo(): ByteArray? = camera()
 
+    override suspend fun picture(url: String): ByteArray? = file(url)?.second
+
     override suspend fun upload(
         url: String,
         name: String,

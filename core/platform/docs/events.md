@@ -274,6 +274,7 @@ And each portal hears these through the engine, but not those it sends itself:
 | `admin.approvals.updated` | Admin | Approvals | own code |
 | `ai.booking-asks.created` | AI | Booking asks | own code |
 | `salon.visits.created`, `.updated` | Salon | Services done | own code |
+| `customers.sign-ins.created`, `.updated` | Customers | App sign-ins | own code |
 
 ## Client
 
@@ -493,7 +494,7 @@ And each portal hears these through the engine, but not those it sends itself:
 | `customers.vouchers.*` | Vouchers |  |
 | `customers.segments.*` | Segments |  |
 | `customers.feedback.*` | Feedback |  |
-| `customers.sign-ins.*` | App sign-ins | Salon, Customers, Dine |
+| `customers.sign-ins.*` | App sign-ins | Ecomm, Bookings, Real Estate, Laundry, Salon, Customers, Dine |
 | `customers.notices.*` | Messages | Communications |
 
 | Hears | From | What | Then |
@@ -603,6 +604,7 @@ And each portal hears these through the engine, but not those it sends itself:
 | `communications.otp-logs.created`, `.updated` | Communications | OTP logs | own code |
 | `finance.payouts.created`, `.updated` | Finance | Payment releases | own code |
 | `integrations.connection-answers.created` | Integrations | Connection answers | own code |
+| `customers.sign-ins.created`, `.updated` | Customers | App sign-ins | own code |
 | `integrations.ai-answers.created` | Integrations | AI answers | own code |
 | `integrations.deliveries.created`, `.updated` | Integrations | Deliveries | own code |
 
@@ -853,7 +855,7 @@ And each portal hears these through the engine, but not those it sends itself:
 | `integrations.shipments.*` | Parcels | Ecomm |
 | `integrations.account-checks.updated` | Account checks | Finance |
 | `integrations.ai-answers.created` | AI answers | Admin, Analytics, AI, CRM, Marketing, Communications, Legal, Support, Tech, Ecomm, Workflows, Agents, Intel, Localization, Laundry |
-| `integrations.checkouts.updated` | Checkouts | Ecomm, Counter POS, Dine |
+| `integrations.checkouts.updated` | Checkouts | Ecomm, Laundry, Counter POS, Dine |
 | `integrations.connection-answers.created` | Connection answers | Admin, CRM, Marketing, Website, Finance, Support, Tech, Ecomm, Tests, Mobile Apps |
 | `integrations.inbound-calls.created` | Inbound calls | CRM |
 | `integrations.inbound-emails.created` | Inbound emails | AI, CRM, Support |
@@ -865,7 +867,7 @@ And each portal hears these through the engine, but not those it sends itself:
 | `integrations.numbers.updated` | Numbers | AI, Agents |
 | `integrations.otp-results.created` | OTP results | Communications |
 | `integrations.payment-answers.created` | Payment answers | Finance |
-| `integrations.payments.updated` | Payments | Finance, Ecomm, Bookings, Counter POS, Dine |
+| `integrations.payments.updated` | Payments | Finance, Ecomm, Bookings, Laundry, Counter POS, Dine |
 | `integrations.payouts.updated` | Payouts | Finance |
 | `integrations.post-removal-answers.created` | Post removal answers | Marketing |
 | `integrations.provider-answers.created` | Provider answers | Communications |
@@ -971,6 +973,9 @@ And each portal hears these through the engine, but not those it sends itself:
 | `hr.employees.updated` | HR | Employees | updates Workers and riders |
 | `communications.messages.updated` | Communications | Messages | updates Messages |
 | `finance.payouts.updated` | Finance | Payment releases | updates Piece wages |
+| `integrations.checkouts.updated` | Integrations | Checkouts | own code |
+| `integrations.payments.updated` | Integrations | Payments | own code |
+| `customers.sign-ins.created`, `.updated` | Customers | App sign-ins | own code |
 | `integrations.ai-answers.created` | Integrations | AI answers | own code |
 | `integrations.deliveries.created`, `.updated` | Integrations | Deliveries | own code |
 
@@ -1188,6 +1193,7 @@ And each portal hears these through the engine, but not those it sends itself:
 | Hears | From | What | Then |
 | --- | --- | --- | --- |
 | `communications.messages.updated` | Communications | Messages | updates Messages |
+| `customers.sign-ins.created`, `.updated` | Customers | App sign-ins | own code |
 
 ## Worker reel-render
 
