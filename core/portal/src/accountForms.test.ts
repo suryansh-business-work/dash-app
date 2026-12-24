@@ -382,3 +382,19 @@ test('a company sets itself up: the form, the plan it tries and the code; or a c
   await b.press('Set up my company');
   await b.sends('POST', '/auth/company/confirm', { challenge: 'c1', code: '123456' });
 });
+
+test('continue with Google: the way there, coming back, its second step, and what went wrong', async () => {
+  const ways = { google: true, company: false };
+  await b.show('/src/pages/SignIn.tsx', 'SignInPage', { base: '/login/acme' }, { url: '/login/acme?next=%2Fprofile', answers: { 'GET /auth/ways': ways } });
+  const link = await b.page.findByRole('link', { name: 'Continue with Google' });
+  assert.equal(link.getAttribute('href'), '/api/auth/google?next=%2Fprofile&page=acme');
+
+  await b.show('/src/pages/SignIn.tsx', 'SignInPage', {}, { url: '/signin?google=done', answers: { 'GET /auth/ways': ways, 'POST /auth/google/finish': { twoFactor: { challenge: 'c1', methods: ['app'], channel: null } } } });
+  await b.page.findByLabelText('Code from your authenticator app');
+  assert.deepEqual(b.sent.map((call) => call.path), ['/auth/google/finish'], 'asked once');
+
+  await b.show('/src/pages/SignIn.tsx', 'SignInPage', {}, { url: '/signin?google=unknown', answers: { 'GET /auth/ways': { google: false, company: true } } });
+  await b.page.findByText(/^No account here has the email address/);
+  await b.page.findByRole('link', { name: 'Set it up' });
+  assert.equal(b.page.queryByRole('link', { name: 'Continue with Google' }), null);
+});

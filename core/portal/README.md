@@ -36,6 +36,7 @@ The portal also runs as a container behind a TLS proxy; https://app.dashapp.clou
 | `PORTAL_SSO_PRIVATE_KEY_FILE`, `PORTAL_SSO_COOKIE_DOMAIN` | Ed25519 key that signs the `dashapp_sso` cookie, and its domain (`.dashapp.cloud`), for the [organization portals](../platform/README.md). |
 | `PORTAL_AMQP_URL` | RabbitMQ: organization and member changes go to the portals as `superadmin.*` events. Without it nothing is sent. |
 | `PORTAL_SMTP_URL`, `PORTAL_MAIL_FROM` | The mail relay for access details and forgotten passwords. Without it passwords are shown once instead, and "Forgot password?" says so. |
+| `PORTAL_GOOGLE_CLIENT_ID`, `PORTAL_GOOGLE_CLIENT_SECRET` | An OAuth client (web application) of Google for [Continue with Google](#accounts). Its redirect address is `<origin>/api/auth/google/callback`. Without both the button is not there. `PORTAL_GOOGLE_AUTH_URL` and `PORTAL_GOOGLE_TOKEN_URL` put a test server in Google's place. |
 | `PORTAL_CATALOG_FILE` | The portals' catalog (`core/platform/catalog/apps.json`; the image has its own copy). |
 | `PORTAL_APP_URL_PATTERN` | A portal's address, default `https://{id}.dashapp.cloud`; locally e.g. `http://localhost:{port}`. |
 
@@ -236,6 +237,11 @@ Set `PORTAL_MONGODB_URI` to use another MongoDB. The portal starts without the d
 - Sessions use a random token in an `HttpOnly`, `SameSite=Strict` cookie. Only a SHA-256 hash of the token is stored. Sessions expire after 24 hours idle or 30 days in total, and MongoDB removes expired sessions with a TTL index.
 - Sign-in is rate-limited: 5 failures per account or 20 per IP address in 15 minutes. Wrong passwords and unknown emails get the same message.
 - The sign-in and sign-up pages work from 320 px wide, in light and dark (the switch is in the corner), with the keyboard and a screen reader.
+- **Continue with Google** (off until its client id and secret are set): signs in to the account with the address Google
+  verified. Nobody new is made and nothing is linked. A second step is asked as after a password. State, nonce and the PKCE
+  verifier are sealed in a ten-minute cookie of the browser that started. The callback (`GET /api/auth/google/callback`) opens
+  no session: the sign-in page asks for it once (`POST /api/auth/google/finish`). Google vouches only for Gmail and Google
+  Workspace addresses; a Google account with another address is told to use the password.
 - **A sign-in from a new device** is told by email, with the time, the device, its IP address and a button to choose a new
   password (`server/account/newDevice.ts`). A browser is known by a random cookie of its own (`portal_device`, 400 days,
   only its hash is stored, in `accountDevices`), or by the same kind of browser at the same address in the last 90 days.

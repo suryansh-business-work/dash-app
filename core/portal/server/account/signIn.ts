@@ -26,7 +26,11 @@ const settle = (doc: Pick<ChallengeDoc, 'eventId'>, outcome: LoginOutcome) => (d
 
 /** `POST /api/auth/signin`: the signed-in person, or `{ twoFactor }` when a code is needed first. */
 export async function signIn(req: IncomingMessage, res: ServerResponse, body: unknown): Promise<PublicUser | SecondStep> {
-  const user = await checkPassword(req, body);
+  return passed(req, res, await checkPassword(req, body));
+}
+
+/** What follows once somebody showed who they are, by the password or by Google: the second step, or the session. */
+export async function passed(req: IncomingMessage, res: ServerResponse, user: UserDoc): Promise<PublicUser | SecondStep> {
   const doc = await twoFactorOf(user._id);
   if (!isOn(doc)) {
     await noteDevice(req, res, user);

@@ -1,8 +1,10 @@
 /** API routes of a person's own account, of what an organization asks of accounts, and of the rules for all of them. */
 import { clientIp, requireUser, requireUserDoc } from '../auth.ts';
-import type { Route } from '../routes.ts';
+import { HANDLED, type Route } from '../routes.ts';
 import { changeEmail, confirmContact, removePhone, startContact } from './contact.ts';
 import { askDeletion, cancelDeletion, listDeletions } from './deletion.ts';
+import { readCompanySettings } from '../platform/companySignUp.ts';
+import { finishGoogle, googleCallback, googleReady, startGoogle } from './google.ts';
 import { getOrgSecurity, resetAny, resetInOrg, saveOrgSecurity } from './orgSecurity.ts';
 import { agree, readPolicy, savePolicy, signUpRules } from './policy.ts';
 import { exportMyData, getPrivacy } from './privacy.ts';
@@ -23,6 +25,11 @@ export const accountRoutes: Route[] = [
   { method: 'POST', pattern: /^\/api\/auth\/signup$/, public: true, handler: async ({ req, res, body }) => signUp(req, res, body) },
   { method: 'POST', pattern: /^\/api\/auth\/signup\/send$/, public: true, handler: async ({ req, body }) => resendSignUpCode(req, body) },
   { method: 'POST', pattern: /^\/api\/auth\/signup\/confirm$/, public: true, handler: async ({ req, res, body }) => confirmSignUp(req, res, body) },
+  // Which other ways in the pages can offer.
+  { method: 'GET', pattern: /^\/api\/auth\/ways$/, public: true, handler: async () => ({ google: googleReady(), company: (await readCompanySettings()).open }) },
+  { method: 'GET', pattern: /^\/api\/auth\/google$/, public: true, handler: async ({ req, res, url }) => { startGoogle(req, res, url); return HANDLED; } },
+  { method: 'GET', pattern: /^\/api\/auth\/google\/callback$/, public: true, handler: async ({ req, res, url }) => { await googleCallback(req, res, url); return HANDLED; } },
+  { method: 'POST', pattern: /^\/api\/auth\/google\/finish$/, public: true, handler: async ({ req, res }) => finishGoogle(req, res) },
   { method: 'GET', pattern: /^\/api\/auth\/signup-rules$/, public: true, handler: async () => signUpRules() },
 
   { ...own, method: 'GET', pattern: /^\/api\/profile\/two-factor$/, handler: async ({ req }) => getTwoFactor(req) },
