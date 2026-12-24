@@ -575,7 +575,7 @@ async fn what_goes_wrong_on_the_way() {
         let png = [
             0x89, b'P', b'N', b'G', 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 0x0d, b'I', b'H', b'D', b'R',
         ];
-        let sso = format!("{}={}", portal_engine::auth::COOKIE, sso(RAVI, false));
+        let sso = sso(RAVI, false);
         let up = format!("/api/o/{ORG}/files");
         let file = ok(w.h.upload(&up, "door.png", &png, Some(&sso)).await);
         let mut proof = json!({ "status": "done" });

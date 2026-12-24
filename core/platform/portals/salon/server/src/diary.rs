@@ -289,12 +289,22 @@ fn wanted(wishes: &[Wish]) -> ApiResult<()> {
 
 /// The free times of a day for a list of services: `{ day, times: [{ startsAt, endsAt, total, staff }] }`.
 pub async fn slots(records: &Records, org: &str, a: &Ask) -> ApiResult<Value> {
+    slots_without(records, org, a, "").await
+}
+
+/// The free times as if one appointment were not there, for moving it.
+pub async fn slots_without(
+    records: &Records,
+    org: &str,
+    a: &Ask,
+    except: &str,
+) -> ApiResult<Value> {
     wanted(&a.services)?;
     if !is_date(&a.day) {
         return Err(invalid("day", "Choose a day."));
     }
     let shop = Shop::load(records, org).await?;
-    let duties = duties(records, org, &shop, &a.day, "").await?;
+    let duties = duties(records, org, &shop, &a.day, except).await?;
     let step = i64::from(settings::load(records, org).await?.slot_minutes) * MINUTE;
     let here = shop.staff.iter().filter(|p| p.s("branch") == a.branch);
     let hours: Vec<(i64, i64)> = here
@@ -397,7 +407,7 @@ pub async fn book_by(
     page(records, org, &made.id).await
 }
 
-fn branch_open(shop: &Shop, id: &str) -> ApiResult<()> {
+pub fn branch_open(shop: &Shop, id: &str) -> ApiResult<()> {
     let open = shop.branches.iter().any(|b| b.id == id && on(b));
     if open {
         Ok(())
@@ -493,6 +503,19 @@ fn shown(shop: &Shop, l: &RecordView) -> Value {
     })
 }
 
+/// The services of an appointment as they were asked for; `staff` names other people for some lines.
+pub fn wishes(lines: &[RecordView], staff: &BTreeMap<String, String>) -> Vec<Wish> {
+    let wish = |(i, l): (usize, &RecordView)| Wish {
+        service: l.s("service").to_owned(),
+        staff: staff
+            .get(&l.id)
+            .map_or(l.s("staff"), String::as_str)
+            .to_owned(),
+        together: i > 0 && lines[i - 1].s("startsAt") == l.s("startsAt"),
+    };
+    lines.iter().enumerate().map(wish).collect()
+}
+
 pub fn still_open(a: &RecordView) -> ApiResult<()> {
     if OPEN.contains(&a.s("status")) {
         Ok(())
@@ -518,19 +541,7 @@ pub async fn shift(
         still_open(&a)?;
         let shop = Shop::load(records, org).await?;
         let now = lines(records, org, id).await?;
-        let mut wishes = vec![];
-        for (i, l) in now.iter().enumerate() {
-            let same = i > 0 && now[i - 1].s("startsAt") == l.s("startsAt");
-            wishes.push(Wish {
-                service: l.s("service").to_owned(),
-                staff: m
-                    .staff
-                    .get(&l.id)
-                    .map_or(l.s("staff"), String::as_str)
-                    .to_owned(),
-                together: same,
-            });
-        }
+        let wishes = wishes(&now, &m.staff);
         let day = local_text(records, org, start).await[..10].to_owned();
         let duties = duties(records, org, &shop, &day, id).await?;
         let placed = place(

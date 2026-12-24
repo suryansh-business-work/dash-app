@@ -1,5 +1,7 @@
 //! The portal as its desk, its team, its owners, Bookings and AI apps use it, against a real MongoDB.
 
+mod phone;
+
 use crate::kit::{Get, Values, now_ms, stamp, vals};
 use crate::{DEFINITION, Salon, diary, plans};
 use axum::http::{Method, StatusCode};

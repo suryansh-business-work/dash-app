@@ -16,6 +16,7 @@ use dashapp_sdui::ui::{
 use dashapp_sdui::{Action, Condition, Node, Screen, signal, tone};
 use portal_engine::error::{ApiError, ApiResult};
 use portal_engine::http::AppState;
+use portal_engine::money::money;
 use portal_engine::records::{RecordView, Records};
 use serde_json::{Value, json};
 
@@ -94,10 +95,6 @@ fn nobody(l: Lang) -> Screen {
     Screen::new("ride-home", l.t("Rides", "राइड"), root)
 }
 
-fn rupees(x: f64) -> String {
-    format!("₹{x:.2}").replace(".00", "")
-}
-
 /// A place in the maps app: the point when there is one, else the address.
 fn maps(stop: &RecordView) -> Action {
     let to = match stop.place() {
@@ -125,6 +122,10 @@ const fn open(status: &str) -> bool {
 impl Page<'_> {
     fn t(&self, english: &'static str, hindi: &'static str) -> &'static str {
         self.l.t(english, hindi)
+    }
+
+    fn money(&self, amount: f64) -> String {
+        money(amount, &self.records.currency(self.org))
     }
 
     fn at(&self, path: &str) -> String {
@@ -167,12 +168,12 @@ impl Page<'_> {
             row([
                 kpi(
                     self.t("Earned today", "आज की कमाई"),
-                    rupees(day["today"].as_f64().unwrap_or(0.0)),
+                    self.money(day["today"].as_f64().unwrap_or(0.0)),
                     None,
                 ),
                 kpi(
                     self.t("Cash with you", "आपके पास नकद"),
-                    rupees(self.me.f("cash")),
+                    self.money(self.me.f("cash")),
                     None,
                 ),
             ]),
@@ -216,7 +217,7 @@ impl Page<'_> {
         };
         let n = |key: &str| o[key].as_f64().unwrap_or(0.0);
         let mut facts = vec![
-            (self.t("You earn", "कमाई").to_owned(), rupees(n("pay"))),
+            (self.t("You earn", "कमाई").to_owned(), self.money(n("pay"))),
             (
                 self.t("Distance", "दूरी").to_owned(),
                 format!("{:.1} km", n("km")),
@@ -229,7 +230,7 @@ impl Page<'_> {
         if n("cod") > 0.0 {
             facts.push((
                 self.t("Cash to collect", "नकद लेना है").to_owned(),
-                rupees(n("cod")),
+                self.money(n("cod")),
             ));
         }
         let places = o["stops"].as_array().cloned().unwrap_or_default();
@@ -379,7 +380,7 @@ impl Page<'_> {
             let due = s.f("cod");
             if due > 0.0 {
                 parts.push(banner(
-                    format!("{} {}", self.t("Collect", "लेना है"), rupees(due)),
+                    format!("{} {}", self.t("Collect", "लेना है"), self.money(due)),
                     tone::WARNING,
                 ));
                 parts.push(select(
@@ -518,13 +519,13 @@ impl Page<'_> {
         all.sort_by(|a, b| b.s("day").cmp(a.s("day")));
         let mut paid = find(self.records, self.org, "settlements", mine).await?;
         paid.sort_by(|a, b| b.s("until").cmp(a.s("until")));
-        let n = |key: &str| rupees(day[key].as_f64().unwrap_or(0.0));
+        let n = |key: &str| self.money(day[key].as_f64().unwrap_or(0.0));
         let mut parts = vec![row([
             kpi(self.t("Today", "आज"), n("today"), None),
             kpi(self.t("To be paid", "मिलना बाक़ी"), n("open"), None),
             kpi(
                 self.t("Cash with you", "आपके पास नकद"),
-                rupees(self.me.f("cash")),
+                self.money(self.me.f("cash")),
                 None,
             ),
         ])];
@@ -539,7 +540,7 @@ impl Page<'_> {
         } else {
             let lines = all.iter().take(30).map(|e| {
                 let label = format!("{} · {}", e.s("day"), e.s("label"));
-                (label, rupees(e.f("amount")))
+                (label, self.money(e.f("amount")))
             });
             parts.push(section(
                 self.t("Last jobs", "पिछले काम"),
@@ -550,7 +551,7 @@ impl Page<'_> {
             let lines = paid.iter().take(12).map(|p| {
                 (
                     format!("{} – {}", p.s("from"), p.s("until")),
-                    rupees(p.f("earned")),
+                    self.money(p.f("earned")),
                 )
             });
             parts.push(section(self.t("Paid", "मिल गया"), [key_values(lines)]));

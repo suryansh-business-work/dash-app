@@ -78,6 +78,14 @@ fn changeable(a: &RecordView) -> bool {
         && ms(a.s("startsAt")).is_some_and(|t| t > now_ms())
 }
 
+/// Is it still to come or going on? One that nobody closed is over when its time is.
+fn ahead(a: &RecordView) -> bool {
+    match a.s("status") {
+        "booked" | "confirmed" => ms(a.s("endsAt")).is_some_and(|t| t > now_ms()),
+        status => OPEN.contains(&status),
+    }
+}
+
 /// Somebody using the app: their sign-in, and their record at this salon once they have one.
 struct Me<'a> {
     records: &'a Records,
@@ -156,7 +164,7 @@ impl<'a> Me<'a> {
             ),
         ];
         let mut next = self.visits().await?;
-        next.retain(|a| OPEN.contains(&a.s("status")));
+        next.retain(ahead);
         next.reverse();
         let mut cards = vec![];
         for a in next.iter().take(5) {
@@ -231,7 +239,9 @@ impl<'a> Me<'a> {
         if let Some(b) = shop.branches.iter().find(|b| b.id == a.s("branch")) {
             facts.push((
                 "Where".into(),
-                format!("{} {}", b.s("name"), b.s("address")),
+                format!("{} {}", b.s("name"), b.s("address"))
+                    .trim()
+                    .to_owned(),
             ));
         }
         for l in diary::lines(self.records, self.org, id).await? {
@@ -290,7 +300,10 @@ impl<'a> Me<'a> {
         let shop = Shop::load(self.records, self.org).await?;
         let open: Vec<&RecordView> = shop.branches.iter().filter(|b| on(b)).collect();
         let branch = match (branch, &open[..]) {
-            (Some(id), _) => id,
+            (Some(id), _) => {
+                diary::branch_open(&shop, id)?;
+                id
+            }
             (None, [only]) => &only.id,
             (None, []) => {
                 let root = empty(
@@ -311,16 +324,23 @@ impl<'a> Me<'a> {
                 return Ok(Screen::new("salon-book", "Book", section("Where?", cards)));
             }
         };
-        let done_here =
-            |s: &RecordView| on(s) && shop.staff.iter().any(|p| shop.does(p, s, branch));
-        let mut by_kind: BTreeMap<&str, Vec<&RecordView>> = BTreeMap::new();
-        for s in shop.services.values().filter(|s| done_here(s)) {
-            by_kind.entry(s.s("category")).or_default().push(s);
+        // What it costs with whoever asks the least; none when nobody here does it.
+        let least = |s: &RecordView| {
+            let able = shop.staff.iter().filter(|p| shop.does(p, s, branch));
+            able.map(|p| shop.price(s, p).0).min_by(f64::total_cmp)
+        };
+        let mut by_kind: BTreeMap<&str, Vec<(&RecordView, f64)>> = BTreeMap::new();
+        for s in shop.services.values().filter(|s| on(s)) {
+            if let Some(price) = least(s) {
+                by_kind.entry(s.s("category")).or_default().push((s, price));
+            }
         }
+        let def = self.records.def_for(self.org);
+        let kinds = def.module("services").and_then(|m| m.field("category"));
         let sections = by_kind.into_iter().map(|(kind, mut all)| {
-            all.sort_by(|a, b| a.s("name").cmp(b.s("name")));
-            let cards = all.into_iter().map(|s| {
-                let about = format!("{} min · from {}", s.f("minutes"), self.money(s.f("price")));
+            all.sort_by(|(a, _), (b, _)| a.s("name").cmp(b.s("name")));
+            let cards = all.into_iter().map(|(s, price)| {
+                let about = format!("{} min · from {}", s.f("minutes"), self.money(price));
                 let to = vec![Action::navigate(format!("book/{branch}/{}", s.id))];
                 let mut parts = vec![text(about, "body")];
                 if !s.s("description").is_empty() {
@@ -329,7 +349,7 @@ impl<'a> Me<'a> {
                 parts.push(button("Choose a time", "secondary", to));
                 card(Some(s.s("name")), parts)
             });
-            section(&title(kind), cards)
+            section(kinds.map_or(kind, |f| f.option_label(kind)), cards)
         });
         let sections: Vec<Node> = sections.collect();
         let root = if sections.is_empty() {
@@ -352,6 +372,7 @@ impl<'a> Me<'a> {
         staff: &str,
     ) -> ApiResult<Screen> {
         let shop = Shop::load(self.records, self.org).await?;
+        diary::branch_open(&shop, branch)?;
         let s = shop.service(service)?;
         let day = self.day(day).await?;
         let here = format!("book/{branch}/{service}");
@@ -379,7 +400,7 @@ impl<'a> Me<'a> {
         };
         let body = json!({ "branch": branch, "service": service, "staff": ask.services[0].staff, "notes": signal("book.notes") });
         let slots = self
-            .slots(&ask, &self.at("appointments"), &body, "Book it")
+            .slots(&ask, "", &self.at("appointments"), &body, "Book it")
             .await?;
         let root = column([
             text(s.s("name"), "title"),
@@ -404,21 +425,13 @@ impl<'a> Me<'a> {
         }
         let day = self.day(day).await?;
         let lines = diary::lines(self.records, self.org, id).await?;
-        let services = lines
-            .iter()
-            .map(|l| Wish {
-                service: l.s("service").into(),
-                staff: l.s("staff").into(),
-                together: false,
-            })
-            .collect();
         let ask = Ask {
             branch: a.s("branch").into(),
             day: day.clone(),
-            services,
+            services: diary::wishes(&lines, &BTreeMap::new()),
         };
         let to = self.at(&format!("appointments/{id}/move"));
-        let slots = self.slots(&ask, &to, &json!({}), "Move it").await?;
+        let slots = self.slots(&ask, id, &to, &json!({}), "Move it").await?;
         let root = column([
             text(a.s("what"), "title"),
             text(
@@ -451,9 +464,17 @@ impl<'a> Me<'a> {
         section("Day", [row(days).set("wrap", true)])
     }
 
-    /// The free times of a day, each a button that sends `body` with that time to `url`.
-    async fn slots(&self, ask: &Ask, url: &str, body: &Value, label: &str) -> ApiResult<Vec<Node>> {
-        let found = diary::slots(self.records, self.org, ask).await?;
+    /// The free times of a day, each a button that sends `body` with that time to `url`. The appointment `except` is
+    /// moving, so its own time is free.
+    async fn slots(
+        &self,
+        ask: &Ask,
+        except: &str,
+        url: &str,
+        body: &Value,
+        label: &str,
+    ) -> ApiResult<Vec<Node>> {
+        let found = diary::slots_without(self.records, self.org, ask, except).await?;
         let all = found["times"].as_array().cloned().unwrap_or_default();
         let mut buttons = vec![];
         for t in &all {
@@ -501,14 +522,6 @@ fn choice(label: &str, chosen: bool, to: String) -> Node {
 fn name_of(p: &RecordView) -> &str {
     let label = p.s("label");
     label.split_once(" · ").map_or(label, |(_, name)| name)
-}
-
-fn title(kind: &str) -> String {
-    let mut c = kind.chars();
-    c.next().map_or_else(
-        || "More".into(),
-        |first| first.to_uppercase().chain(c).collect(),
-    )
 }
 
 async fn screen(State(st): St, h: HeaderMap, Path((org, route)): One) -> Answer {

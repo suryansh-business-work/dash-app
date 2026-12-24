@@ -4,7 +4,7 @@
 
 use crate::desk::history;
 use crate::diary::{self, OPEN};
-use crate::kit::{Desk, Get, find, ms, must};
+use crate::kit::{Desk, Get, find, local_text, ms, must, now_ms};
 use crate::mine::{sent, state, when};
 use crate::shop::Shop;
 use crate::till::{self, Bill};
@@ -164,7 +164,8 @@ impl Page<'_> {
             ));
         }
         parts.extend(cards);
-        Ok(Screen::new("team-day", "Today", column(parts)).form("visit", &[]))
+        let title = if day == today { "Today" } else { "Diary" };
+        Ok(Screen::new("team-day", title, column(parts)).form("visit", &[]))
     }
 
     async fn visit(&self, id: &str) -> ApiResult<Screen> {
@@ -194,9 +195,16 @@ impl Page<'_> {
         }
         parts.extend(self.steps(&a));
         if OPEN.contains(&a.s("status")) {
-            parts.push(self.bill(&a).await?);
-            let over =
-                [("no-show", "Did not come"), ("cancelled", "Cancel")].map(|(status, label)| {
+            // The till takes no money before the day, and nobody is missed before their time.
+            let start = ms(a.s("startsAt")).unwrap_or(0);
+            let day = local_text(self.records, self.org, start).await;
+            if day[..10] <= *self.records.today(self.org).await {
+                parts.push(self.bill(&a).await?);
+            }
+            let over = [("no-show", "Did not come"), ("cancelled", "Cancel")]
+                .into_iter()
+                .filter(|(status, _)| *status == "cancelled" || start <= now_ms())
+                .map(|(status, label)| {
                     let go = Action::send(
                         "POST",
                         self.at(&format!("appointments/{id}/status")),
@@ -419,7 +427,12 @@ async fn clients(
     Query(f): Query<Find>,
 ) -> Answer {
     Desk::of(&st, &h, &org).await?;
-    let (page, size) = (f.page.max(1), f.page_size.clamp(1, 50));
+    let size = if f.page_size == 0 {
+        25
+    } else {
+        f.page_size.min(50)
+    };
+    let page = f.page.clamp(1, 10_000);
     let mut all = find(&st.records, &org, "clients", json!({})).await?;
     let q = f.q.trim().to_lowercase();
     let digits: String = q.chars().filter(char::is_ascii_digit).collect();
@@ -431,7 +444,7 @@ async fn clients(
     });
     all.sort_by_key(|c| {
         (
-            std::cmp::Reverse(ms(c.s("lastVisit"))),
+            std::cmp::Reverse(c.s("lastVisit").to_owned()),
             c.s("name").to_lowercase(),
         )
     });
@@ -447,7 +460,11 @@ async fn clients(
         meta: vec![],
         badge: None,
         progress: None,
-        trailing: (c.f("visits") > 0.0).then(|| format!("{} visits", c.f("visits"))),
+        trailing: match c.f("visits") {
+            n if n <= 0.0 => None,
+            n if n < 2.0 => Some("1 visit".into()),
+            n => Some(format!("{n} visits")),
+        },
         on_click: vec![Action::navigate(format!("client/{}", c.id))],
     });
     Ok(Json(list_page(shown.collect(), total, page, size)))

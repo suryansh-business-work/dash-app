@@ -33,6 +33,18 @@ or more; the nearest free rider is asked; customers follow the rider on a page o
 | `POST riders/{id}/settle` `{cashIn}` | owners, admins |
 | `GET ride` · `POST ride/{duty, place}` · `POST ride/offers/{id}` `{yes}` · `POST ride/stops/{id}` · `…/arrive` | the rider with the signed-in email |
 
+## Riders' phone app (`server/src/screens.rs`)
+
+Server-driven screens (`sdui/README.md`), `GET /api/o/{org}/fleet/screens/{route}`, in Hindi for a phone set to Hindi. The rider is
+found by the signed-in email; a member who is no rider is told to ask their manager. The buttons call `ride/…` above.
+
+| Route | Shows |
+| --- | --- |
+| `home` | Duty on or off, earned today, cash in hand, offers, the job going on |
+| `jobs` | The rider's own open jobs with their stops |
+| `stop/{id}` | Address, map, call, cash to collect and the proof asked for; only while the job is theirs (else 403) |
+| `earnings` | What this rider earned and was paid |
+
 ## Customers' page (no sign-in)
 
 `/t/{org}/{code}` in the web app reads `GET /api/public/fleet/{org}/track/{code}` and sends `POST …/rate`. It shows no address,
