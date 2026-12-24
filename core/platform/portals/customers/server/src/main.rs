@@ -12,6 +12,7 @@ mod notify;
 mod people;
 mod points;
 mod public;
+mod screens;
 mod segments;
 mod settings;
 #[cfg(test)]

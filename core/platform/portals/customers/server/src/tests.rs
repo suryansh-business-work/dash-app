@@ -579,6 +579,38 @@ async fn customers_sign_in_with_their_phone() {
         "rating",
     );
 
+    let all = json!({ "name": "Ida Moe", "email": "", "birthday": "1990-05-01", "address": "", "city": "" });
+    ok(w.app(Method::PUT, "/me", all, &key).await);
+
+    // The same as the "Profile" tab of every customer app.
+    for (route, words) in [
+        (
+            "profile",
+            &["Ida Moe", "Your points", "You need 10 more"][..],
+        ),
+        ("profile/edit", &["1990-05-01", "WhatsApp messages"][..]),
+        ("profile/feedback", &["4 of 5", "Nice"][..]),
+        ("profile/history", &["Joined in the app", "+20", "-15"][..]),
+    ] {
+        let shown = ok(w
+            .app(
+                Method::GET,
+                &format!("/me/screens/{route}"),
+                json!({}),
+                &key,
+            )
+            .await)
+        .to_string();
+        for word in words {
+            assert!(shown.contains(word), "no {word} in {route}: {shown}");
+        }
+        assert!(!shown.contains("Complains"), "the team's notes stay here");
+    }
+    for (path, key, status) in [("profile/x", key.as_str(), 404), ("profile", "", 401)] {
+        let path = format!("/me/screens/{path}");
+        assert_eq!(w.app(Method::GET, &path, json!({}), key).await.0, status);
+    }
+
     // Another organization does not know this key, and a key that was made up opens nothing.
     let other =
         w.h.call_with(

@@ -44,6 +44,9 @@ sign-in of every customer app (salon, food, laundry, shop) is this portal's.
 `engine/src/customer.rs`): they learn of sign-ins from the event `customers.sign-ins.*`, never from this database.
 `GET/PUT me`, `POST me/rewards/{id}`, `POST me/feedback` and `POST me/logout` are the customer's own page.
 
+`GET me/screens/{route}` (`server/src/screens.rs`) is the "Profile" tab of every customer app, whichever portal the app is
+for: `profile` (points, vouchers, rewards), `profile/edit`, `profile/feedback` and `profile/history`.
+
 ## MCP tools
 
 The `customers_*` tools in `server/src/tools.rs` do what the API does, with the same rights, plus the engine's record tools.
