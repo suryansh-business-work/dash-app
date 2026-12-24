@@ -48,12 +48,11 @@ pub async fn order(records: &Records, org: &str, o: &RecordView, kind: &str) -> 
         ),
         // At the table and on the way they see it themselves.
         "ready" => return Ok(()),
+        // Fleet sends its own message, with the link and the code for the rider.
+        "out" if !o.s("trackUrl").is_empty() => return Ok(()),
         "out" => (
             "On its way",
-            match o.s("trackUrl") {
-                "" => format!("Your order {number} from {name} is on its way."),
-                url => format!("Your order {number} from {name} is on its way. Follow it: {url}"),
-            },
+            format!("Your order {number} from {name} is on its way."),
         ),
         _ => (
             "Thank you",

@@ -928,13 +928,10 @@ async fn the_food_app_orders_a_delivery() {
         ),
         (Some("out"), Some("Ravi"), Some("https://track.test/1"))
     );
+    let out = w.all("notices").await;
     assert!(
-        w.all("notices")
-            .await
-            .last()
-            .unwrap()
-            .s("body")
-            .contains("https://track.test/1")
+        out.iter().all(|n| n.s("kind") != "out"),
+        "Fleet sends the link itself"
     );
     w.tell("fleet.jobs.updated", json!(null), job("delivered", 743.0))
         .await;

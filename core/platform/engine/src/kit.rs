@@ -227,6 +227,28 @@ pub async fn find(
     records.all(org, module, &vals(matching)).await
 }
 
+/// Makes the indexes a portal's own rules ask for: a collection, and a key next to the organization.
+pub async fn indexes(records: &Records, all: &[(&str, &str)]) -> Result<(), String> {
+    for (coll, key) in all {
+        let keys = doc! { "orgId": 1, *key: 1 };
+        let index = mongodb::IndexModel::builder().keys(keys).build();
+        let coll = records.db.collection::<Document>(coll);
+        coll.create_index(index).await.map_err(|e| e.to_string())?;
+    }
+    Ok(())
+}
+
+/// Whether the numbers of a record that is being written make sense: `(field, least, most)`. An empty one is fine.
+pub fn within(values: &Values, limits: &[(&str, f64, f64)]) -> ApiResult<()> {
+    for (key, least, most) in limits {
+        let there = values.get(*key).is_some_and(|v| !v.is_null());
+        if there && !(*least..=*most).contains(&values.f(key)) {
+            return Err(invalid(key, format!("Use {least} to {most}.")));
+        }
+    }
+    Ok(())
+}
+
 /// Who asks from the team, and whether they run the organization.
 pub struct Desk {
     pub who: Actor,

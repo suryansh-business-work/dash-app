@@ -47,6 +47,7 @@
     { "id": "pos", "name": "Counter POS", "group": "operations", "icon": "pos", "port": 9130, "summary": "A till for any counter business: bills with discounts, tax and cash, card or UPI, staff PINs, registers and shifts, manager approval, offline sales, devices, sales reports, posters, offers and coupons." },
     { "id": "salon", "name": "Salon", "group": "operations", "icon": "salon", "port": 9131, "summary": "Salon and spa: a diary of appointments with several services, staff levels, packages, memberships and commission." },
     { "id": "customers", "name": "Customers", "group": "growth", "icon": "customers", "port": 9132, "summary": "Every customer once, by phone: what they did in every portal, loyalty points, segments and feedback." },
-    { "id": "dine", "name": "Dine", "group": "operations", "icon": "dine", "port": 9133, "summary": "Restaurants and cafes: menu, tables, kitchen tickets, reservations, delivery orders and recipes." }
+    { "id": "dine", "name": "Dine", "group": "operations", "icon": "dine", "port": 9133, "summary": "Restaurants and cafes: menu, tables, kitchen tickets, reservations, delivery orders and recipes." },
+    { "id": "fleet", "name": "Fleet", "group": "operations", "icon": "fleet", "port": 9134, "summary": "Delivery jobs with many stops, riders, zones, fees, dispatch, a live map and tracking pages." }
   ]
 }

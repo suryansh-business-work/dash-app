@@ -13,5 +13,8 @@
   {"id": "customer-sign-in", "name": "Phone-code sign-in of customer apps", "owner": "customers/sign-ins"},
   {"id": "restaurant-menu", "name": "Restaurant menu with sizes, extras and recipes", "owner": "dine/dishes"},
   {"id": "restaurant-recipes", "name": "What a dish is made of and costs", "owner": "dine/recipes"},
-  {"id": "table-reservations", "name": "Restaurant reservations", "owner": "dine/reservations"}
+  {"id": "table-reservations", "name": "Restaurant reservations", "owner": "dine/reservations"},
+  {"id": "delivery-jobs", "name": "Delivery jobs with stops", "owner": "fleet/stops"},
+  {"id": "riders", "name": "Riders, their duty and pay", "owner": "fleet/riders"},
+  {"id": "delivery-zones", "name": "Delivery zones and fees", "owner": "fleet/zones"}
 ]

@@ -19,9 +19,7 @@ mod settings;
 mod tests;
 mod tools;
 
-use crate::kit::{Get, invalid, random_code};
-use mongodb::IndexModel;
-use mongodb::bson::{Document, doc};
+use crate::kit::{Get, random_code};
 use portal_engine::checkout;
 use portal_engine::error::ApiResult;
 use portal_engine::events::Envelope;
@@ -40,30 +38,22 @@ pub struct Dine;
 
 const JOBS: [&str; 2] = ["fleet.jobs.created", "fleet.jobs.updated"];
 
-async fn indexes(records: &Records) -> Result<(), mongodb::error::Error> {
-    for (coll, key) in [
-        ("orders", "values.status"),
-        ("orders", "values.table"),
-        ("orders", "values.customer"),
-        ("lines", "values.order"),
-        ("lines", "values.ticket"),
-        ("tickets", "values.order"),
-        ("tickets", "values.status"),
-        ("payments", "values.order"),
-        ("choices", "values.dish"),
-        ("recipes", "values.dish"),
-        ("tables", "values.code"),
-        ("reservations", "values.startsAt"),
-        ("reservations", "values.customer"),
-    ] {
-        let index = IndexModel::builder()
-            .keys(doc! { "orgId": 1, key: 1 })
-            .build();
-        let coll = records.db.collection::<Document>(coll);
-        coll.create_index(index).await?;
-    }
-    checkout::indexes(records).await
-}
+/// What the rules look records up by.
+const INDEXES: &[(&str, &str)] = &[
+    ("orders", "values.status"),
+    ("orders", "values.table"),
+    ("orders", "values.customer"),
+    ("lines", "values.order"),
+    ("lines", "values.ticket"),
+    ("tickets", "values.order"),
+    ("tickets", "values.status"),
+    ("payments", "values.order"),
+    ("choices", "values.dish"),
+    ("recipes", "values.dish"),
+    ("tables", "values.code"),
+    ("reservations", "values.startsAt"),
+    ("reservations", "values.customer"),
+];
 
 /// Rules on the generic screens and MCP: numbers that make sense, and what the portal keeps by itself.
 fn guard(d: &mut Draft) -> ApiResult<()> {
@@ -86,12 +76,7 @@ fn guard(d: &mut Draft) -> ApiResult<()> {
         "recipes" => &[("quantity", 0.0001, 1e5)],
         _ => &[],
     };
-    for (key, least, most) in limits {
-        let there = d.values.get(*key).is_some_and(|v| !v.is_null());
-        if there && !(*least..=*most).contains(&d.values.f(key)) {
-            return Err(invalid(key, format!("Use {least} to {most}.")));
-        }
-    }
+    kit::within(&d.values, limits)?;
     if d.module == "tables" {
         // The code on the printed QR stays with its table.
         let code = match d.current.as_ref().map(|c| c.s("code")) {
@@ -105,7 +90,10 @@ fn guard(d: &mut Draft) -> ApiResult<()> {
 
 impl Extension for Dine {
     fn init<'a>(&'a self, records: &'a Records) -> BoxFuture<'a, Result<(), String>> {
-        Box::pin(async move { indexes(records).await.map_err(|e| e.to_string()) })
+        Box::pin(async move {
+            kit::indexes(records, INDEXES).await?;
+            checkout::indexes(records).await.map_err(|e| e.to_string())
+        })
     }
 
     fn bindings(&self) -> Vec<String> {

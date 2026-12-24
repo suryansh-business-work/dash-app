@@ -79,7 +79,7 @@ if [ -f portal-allowed-emails ]; then
 fi
 
 # ---- Organization portals (core/platform): SSO key pair, RabbitMQ, their MongoDB and one env file per portal ----
-PORTALS="admin analytics logs ai integrations crm marketing website communications finance legal support tech developers hr employee client ecomm uploads workflows agents intel localization mcp tests tracker bookings realstate laundry pos salon customers dine"
+PORTALS="admin analytics logs ai integrations crm marketing website communications finance legal support tech developers hr employee client ecomm uploads workflows agents intel localization mcp tests tracker bookings realstate laundry pos salon customers dine fleet"
 install -d -m 0755 sso platform
 if [ ! -f sso/private.pem ]; then
   # The super-admin signs the dashapp_sso cookie with the private key; the portals only verify it.
