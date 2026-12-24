@@ -160,7 +160,7 @@ describe('pictures of the screens', () => {
     const image = new electron.FakeImage(1000, 500);
     image.toJPEG = (quality) => Buffer.alloc(quality === 100 ? 10_000_001 : 5);
     getSources.mockResolvedValue([{ display_id: '2', thumbnail: image }]);
-    expect((await small(shots({ quality: 100 }), null))[0]!.how).toHaveLength(5);
+    expect((await taken(shots({ quality: 100 }), null))[0]!.how).toHaveLength(5);
   });
 
   it('are none when the system gives none, and then the camera stays closed', async () => {
