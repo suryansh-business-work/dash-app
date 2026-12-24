@@ -100,6 +100,8 @@ test('a sale has steps and the time that is left', async () => {
   const sale = region('Winter sale');
   expect(within(region('Only large ones')).getByRole('link', { name: 'Cup' })).toBeInTheDocument();
   expect(within(sale).getByRole('timer')).toHaveTextContent(/^Ends in 1 day 0[01]:\d\d:\d\d$/);
+  const first = within(sale).getByRole('timer').textContent!;
+  await waitFor(() => expect(within(sale).getByRole('timer')).not.toHaveTextContent(first), { timeout: 3000 });
   expect(within(sale).getByRole('link', { name: 'See all of Winter sale' })).toHaveAttribute('href', '/p/acme/deals');
   fireEvent.click(within(sale).getByRole('tab', { name: '20% off or more' }));
   await waitFor(() => expect(within(sale).queryByRole('link', { name: 'Mug' })).not.toBeInTheDocument());
