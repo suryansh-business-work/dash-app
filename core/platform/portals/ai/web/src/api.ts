@@ -345,7 +345,9 @@ export type Refusal = {
 
 export type Models = { rangeDays: number; totals: Totals; allTime: { calls: number; totalTokens: number; costUsd: number }; daily: Day[]; byTask: Group[]; byModel: Group[]; unpricedModels: string[]; rates: PortalRecord[]; providerPrices: Record<string, { input: number; output: number }> };
 
-export type TestStep = { node: string; kind: string; exit: string | null; note: string; at?: string };
+export type TestStep = { node: string; kind: string; exit: string | null; note: string; at?: string; said?: Said };
+/** A message of a test run, as the contact would see it. */
+export type Said = { contact: boolean; subject: string; text: string };
 /** What the flow builder offers in its lists. */
 export type FlowOptions = {
   templates: Array<{ name: string; language: string; status: string; variables: number }>;
@@ -436,7 +438,8 @@ export const saveGraph = (org: string, id: string, graph: FlowGraph, trigger?: s
   request<{ flow: PortalRecord; issues: FlowIssue[] }>(`${api(org)}/flows/${encodeURIComponent(id)}/graph`, { method: 'POST', body: { graph, trigger } });
 export const setFlowStatus = (org: string, id: string, status: 'draft' | 'active' | 'paused') =>
   request<PortalRecord>(`${api(org)}/flows/${encodeURIComponent(id)}/status`, { method: 'POST', body: { status } });
-export const testFlow = (org: string, id: string, body: { contactName: string; contactEmail: string; contactPhone: string; text: string; subject: string; replies: string[] }) =>
+export type TestInput = { contactName: string; contactEmail: string; contactPhone: string; text: string; subject: string; replies: string[] };
+export const testFlow = (org: string, id: string, body: TestInput) =>
   request<{ run: TestRun; record: PortalRecord }>(`${api(org)}/flows/${encodeURIComponent(id)}/test`, { method: 'POST', body });
 /** Starts a flow for one contact, for real. */
 export const runFlow = (org: string, id: string, body: { contactEmail?: string; contactPhone?: string; contactName: string; text: string }) =>

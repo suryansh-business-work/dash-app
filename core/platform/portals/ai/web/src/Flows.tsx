@@ -10,10 +10,10 @@ import Stack from '@mui/material/Stack';
 import TextField from '@mui/material/TextField';
 import Typography from '@mui/material/Typography';
 import { useEffect, useState } from 'react';
-import { deleteRecord, type FlowOptions, flowOptionsPath, listPath, num, saveGraph, saveRecord, setFlowStatus, str, testFlow, type TestRun } from './api.ts';
+import { deleteRecord, type FlowOptions, flowOptionsPath, listPath, num, saveGraph, saveRecord, setFlowStatus, str, testFlow, type TestInput, type TestRun } from './api.ts';
 import { AdminsOnly, Loading, OpenName, Problem, RunChip, useAct, useIsAdmin } from './common.tsx';
 import { exitsOf, Inspector, kindsFor, parseGraph, starter, summaryOf, TRIGGERS, type Channel } from './flowKinds.tsx';
-import { RunDialog, Runs, Steps, TestModeDialog } from './flowRuns.tsx';
+import { RunDialog, Runs, Steps, TestModeDialog, TestTalk } from './flowRuns.tsx';
 import { flowSchema, testSchema } from './schemas.ts';
 
 const STATUS: Record<string, { label: string; tone: Tone }> = {
@@ -54,12 +54,12 @@ function FlowDialog({ flow, onDone, onClose }: Readonly<{ flow?: PortalRecord; o
 }
 
 /** Try the flow on a sample message: nothing is sent and no model is called. */
-function TestDialog({ flow, onDone, onClose }: Readonly<{ flow: PortalRecord; onDone: (run: TestRun) => void; onClose: () => void }>) {
+function TestDialog({ flow, onDone, onClose }: Readonly<{ flow: PortalRecord; onDone: (run: TestRun, asked: TestInput) => void; onClose: () => void }>) {
   const { org } = usePortal();
   const email = channelOf(flow) === 'email';
   const form = useSchemaForm(testSchema, {
     defaultValues: { contactName: '', contactEmail: '', contactPhone: '', subject: '', text: '', replies: '' },
-    onSubmit: async (body) => onDone((await testFlow(org.slug, flow.id, body)).run),
+    onSubmit: async (body) => onDone((await testFlow(org.slug, flow.id, body)).run, body),
   });
   return (
     <FormDialog
@@ -102,7 +102,7 @@ export function FlowBuilder({ flow: initial, onBack }: Readonly<{ flow: PortalRe
   const [message, setMessage] = useState<{ ok: boolean; text: string } | null>(null);
   const [busy, setBusy] = useState(false);
   const [dialog, setDialog] = useState<'test' | 'run' | 'mode' | null>(null);
-  const [run, setRun] = useState<TestRun | null>(null);
+  const [run, setRun] = useState<{ said: TestRun; asked: TestInput } | null>(null);
   const [started, setStarted] = useState(0);
   const confirm = useConfirm();
   const { data: options } = useApi<FlowOptions>(flowOptionsPath(org.slug));
@@ -143,6 +143,12 @@ export function FlowBuilder({ flow: initial, onBack }: Readonly<{ flow: PortalRe
     if (dirty) await save();
     setFlow(await setFlowStatus(org.slug, flow.id, status));
     setMessage({ ok: true, text: status === 'active' ? 'The flow is on.' : 'The flow is paused.' });
+  });
+  /** The test goes on with one more answer: the flow is walked again with everything said so far. */
+  const reply = (text: string) => act(async () => {
+    const asked = { ...run!.asked, replies: [...run!.asked.replies, text] };
+    setRun({ said: (await testFlow(org.slug, flow.id, asked)).run, asked });
+    setStarted(started + 1);
   });
   const on = flow.values.status === 'active';
   const testMode = flow.values.testMode === true;
@@ -185,14 +191,15 @@ export function FlowBuilder({ flow: initial, onBack }: Readonly<{ flow: PortalRe
         inspector={(node, update) => <Inspector node={node} trigger={trigger} options={options ?? null} update={update} />}
       />
       {run && (
-        <Card title="Test run" action={<RunChip status={run.status} />}>
-          {run.error && <Alert severity="error" sx={{ mb: 1 }}>{run.error}</Alert>}
-          <Steps steps={run.steps} label="Test run steps" />
+        <Card title="Test run" action={<RunChip status={run.said.status} />}>
+          {run.said.error && <Alert severity="error" sx={{ mb: 1 }}>{run.said.error}</Alert>}
+          <TestTalk run={run.said} first={run.asked.text} onReply={reply} />
+          <Steps steps={run.said.steps} label="Test run steps" />
         </Card>
       )}
       <Runs key={started} flow={flow.id} />
       {dialog === 'test' && (
-        <TestDialog flow={flow} onClose={() => setDialog(null)} onDone={(r) => { setDialog(null); setRun(r); setStarted(started + 1); }} />
+        <TestDialog flow={flow} onClose={() => setDialog(null)} onDone={(said, asked) => { setDialog(null); setRun({ said, asked }); setStarted(started + 1); }} />
       )}
       {dialog === 'run' && (
         <RunDialog

@@ -507,6 +507,18 @@ pub struct Step {
     /// When a live run took it; empty in a test run.
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub at: String,
+    /// In a test run: the message this step would send, or the reply it took.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub said: Option<Said>,
+}
+
+/// One message of a test run, as the contact would see it.
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
+pub struct Said {
+    /// The contact wrote it; otherwise the flow did.
+    pub contact: bool,
+    pub subject: String,
+    pub text: String,
 }
 
 impl Step {
@@ -517,6 +529,7 @@ impl Step {
             exit,
             note: note.into(),
             at: String::new(),
+            said: None,
         }
     }
 }
@@ -607,17 +620,30 @@ pub fn simulate(graph: &Graph, input: &TestInput) -> TestRun {
         let c = &node.config;
         let r = |key: &str, vars: &HashMap<String, String>| render_vars(&s(c, key), vars);
         let plain = plain_step(node, &mut vars);
+        let mut said = None;
         let (exit, note): (Option<String>, String) = match node.kind.as_str() {
             _ if plain.is_some() => plain.unwrap_or_default(),
             "trigger" => (Some("next".into()), "Started by a test message".into()),
-            "send_text" => (
-                Some("next".into()),
-                format!("Would send: {}", r("text", &vars)),
-            ),
+            "send_text" => {
+                let text = r("text", &vars);
+                let note = format!("Would send: {text}");
+                said = Some(Said {
+                    text,
+                    ..Said::default()
+                });
+                (Some("next".into()), note)
+            }
             "send_email" => (
                 Some("next".into()),
                 if own_text(node) {
-                    format!("Would send “{}”: {}", r("subject", &vars), r("text", &vars))
+                    let (subject, text) = (r("subject", &vars), r("text", &vars));
+                    let note = format!("Would send “{subject}”: {text}");
+                    said = Some(Said {
+                        contact: false,
+                        subject,
+                        text,
+                    });
+                    note
                 } else {
                     format!("Would send the email template {}", s(c, "template"))
                 },
@@ -649,6 +675,11 @@ pub fn simulate(graph: &Graph, input: &TestInput) -> TestRun {
                 Some(reply) => {
                     vars.insert("reply".into(), reply.clone());
                     vars.insert("message".into(), reply.clone());
+                    said = Some(Said {
+                        contact: true,
+                        text: reply.clone(),
+                        ..Said::default()
+                    });
                     (Some("reply".into()), format!("Reply: {reply}"))
                 }
                 None => {
@@ -699,7 +730,10 @@ pub fn simulate(graph: &Graph, input: &TestInput) -> TestRun {
                 );
             }
         };
-        steps.push(Step::new(node, exit.clone(), note));
+        steps.push(Step {
+            said,
+            ..Step::new(node, exit.clone(), note)
+        });
         match exit.and_then(|e| graph.next(&node.id, &e)) {
             Some(next) => node = next,
             None => return finish("completed", steps, vars, None),
@@ -948,6 +982,17 @@ mod tests {
         );
         assert_eq!(replied.status, "completed");
         assert_eq!(replied.steps.last().unwrap().node, "x");
+        let said: Vec<_> = replied
+            .steps
+            .iter()
+            .filter_map(|s| s.said.as_ref())
+            .collect();
+        assert_eq!(said.len(), 3);
+        assert_eq!((said[1].contact, said[1].text.as_str()), (true, "thanks!"));
+        assert_eq!(
+            (said[2].contact, said[2].text.as_str()),
+            (false, "Glad to help")
+        );
         assert_eq!(replied.vars["reply"], "thanks!");
 
         let other = simulate(

@@ -3,13 +3,17 @@ import {
   ApiError, Card, CodeBlock, DetailDrawer, FormDialog, FormSwitch, FormText, KeyValues, type PortalRecord, type RecordPage, StatusChip, useConfirm, usePortal, useSchemaForm,
 } from '@dashapp/platform-ui';
 import Alert from '@mui/material/Alert';
+import Box from '@mui/material/Box';
 import Button from '@mui/material/Button';
 import List from '@mui/material/List';
 import ListItem from '@mui/material/ListItem';
 import ListItemText from '@mui/material/ListItemText';
+import Paper from '@mui/material/Paper';
 import Stack from '@mui/material/Stack';
-import { useState } from 'react';
-import { cancelRun, getFlow, num, runFlow, runsPath, saveRecord, str, type TestStep } from './api.ts';
+import TextField from '@mui/material/TextField';
+import Typography from '@mui/material/Typography';
+import { useState, type FormEvent } from 'react';
+import { cancelRun, getFlow, num, runFlow, runsPath, saveRecord, str, type Said, type TestRun, type TestStep } from './api.ts';
 import { count, Loaded, Rows, RunChip, useAct, when } from './common.tsx';
 import { lines } from './flowKinds.tsx';
 import { runChatSchema, runSchema, testModeSchema } from './schemas.ts';
@@ -28,6 +32,53 @@ export function Steps({ steps, label }: Readonly<{ steps: TestStep[]; label: str
         </ListItem>
       ))}
     </List>
+  );
+}
+
+/** One email as the contact gets it. */
+function Mail({ said }: Readonly<{ said: Said }>) {
+  return (
+    <Paper variant="outlined" component="li" sx={{ overflow: 'hidden' }}>
+      <Typography variant="subtitle2" component="div" sx={{ px: 1.5, py: 1, borderBottom: 1, borderColor: 'divider', overflowWrap: 'anywhere' }}>{said.subject}</Typography>
+      <Typography variant="body2" sx={{ p: 1.5, whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>{said.text}</Typography>
+    </Paper>
+  );
+}
+
+function Bubble({ said }: Readonly<{ said: Said }>) {
+  return (
+    <Box component="li" sx={{ alignSelf: said.contact ? 'flex-end' : 'flex-start', maxWidth: '80%', px: 1.5, py: 1, borderRadius: 2, bgcolor: said.contact ? 'action.selected' : 'action.hover' }}>
+      <Typography variant="caption" color="text.secondary" component="div">{said.contact ? 'Contact' : 'Flow'}</Typography>
+      <Typography variant="body2" sx={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>{said.text}</Typography>
+    </Box>
+  );
+}
+
+/** What a test run says to the contact, as a chat or as emails, with a box to answer while the flow waits for a reply. */
+export function TestTalk({ run, first, onReply }: Readonly<{ run: TestRun; first: string; onReply: (reply: string) => Promise<unknown> }>) {
+  const [reply, setReply] = useState('');
+  const [busy, setBusy] = useState(false);
+  const said = run.steps.flatMap((s) => (s.said ? [s.said] : []));
+  const send = async (e: FormEvent) => {
+    e.preventDefault();
+    setBusy(true);
+    await onReply(reply.trim());
+    setBusy(false);
+    setReply('');
+  };
+  return (
+    <Stack spacing={1.5} sx={{ mb: 2 }}>
+      <Stack component="ul" aria-label="What the contact sees" spacing={1} sx={{ m: 0, p: 0, listStyle: 'none' }}>
+        <Bubble said={{ contact: true, subject: '', text: first }} />
+        {said.map((s, i) => (s.subject ? <Mail key={i} said={s} /> : <Bubble key={i} said={s} />))}
+      </Stack>
+      {run.status === 'waiting-reply' && (
+        <Stack component="form" direction="row" spacing={1} onSubmit={(e: FormEvent) => void send(e)}>
+          <TextField size="small" fullWidth label="Answer as the contact" value={reply} onChange={(e) => setReply(e.target.value)} />
+          <Button type="submit" variant="outlined" color="inherit" disabled={busy || !reply.trim()}>Reply</Button>
+        </Stack>
+      )}
+    </Stack>
   );
 }
 
