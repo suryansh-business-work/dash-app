@@ -24,17 +24,20 @@ use serde_json::{Map, Value, json};
 
 pub const MODULE: &str = "deliveries";
 
-/// (portal, module) whose records request a send.
-pub const REQUESTS: [(&str, &str); 8] = [
+/// (portal, module) whose records request a send; the portal may still change or delete them.
+pub const REQUESTS: [(&str, &str); 7] = [
     ("communications", "messages"),
     ("workflows", "messages"),
     ("agents", "messages"),
     ("communications", "slack-messages"),
-    ("tech", "slack-messages"),
     ("communications", "otp-logs"),
     ("crm", "calls"),
     ("marketing", "posts"),
 ];
+
+/// Tech's requests: asked once and never changed.
+const TECH: (&str, &str) = ("tech", "slack-messages");
+const TECH_ASKS: &str = "tech.slack-messages.created";
 
 /// Every portal's questions to a model (`portal_engine::ai`).
 pub const AI_REQUESTS: &str = "*.ai-requests.created";
@@ -53,11 +56,9 @@ const LOOKUP_STALE_MS: i64 = 65_000;
 pub fn bindings() -> Vec<String> {
     REQUESTS
         .iter()
-        .flat_map(|(p, m)| ["created", "updated", "deleted"].map(|a| (*p, format!("{p}.{m}.{a}"))))
-        // Tech only ever asks for a message, once.
-        .filter(|(p, event)| *p != "tech" || event.ends_with(".created"))
-        .map(|(_, event)| event)
+        .flat_map(|(p, m)| ["created", "updated", "deleted"].map(|a| format!("{p}.{m}.{a}")))
         .chain([
+            TECH_ASKS.to_owned(),
             AI_REQUESTS.to_owned(),
             LOOKUPS.to_owned(),
             crate::shipping::REQUESTS.to_owned(),
@@ -526,7 +527,7 @@ pub async fn handle(ext: &Integrations, records: &Records, ev: &Envelope) -> Res
         return Ok(());
     };
     let push = (portal, module, action) == ("marketing", push::MODULE, "created");
-    if !push && !REQUESTS.contains(&(portal, module)) {
+    if !push && !REQUESTS.contains(&(portal, module)) && (portal, module) != TECH {
         return Ok(());
     }
     let source = source_ref(ev).ok_or("the event has no record id")?;
@@ -1055,6 +1056,6 @@ mod tests {
         assert_eq!((otp.channel, otp.slot), ("otp", "otp"));
         assert_eq!(otp.recipient, "+91 98765 43210");
         assert!(plan("communications", "otp-logs", &v(json!({}))).is_err());
-        assert_eq!(bindings().len(), 33);
+        assert_eq!(bindings().len(), 31);
     }
 }

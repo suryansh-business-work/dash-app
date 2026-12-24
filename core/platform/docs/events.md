@@ -493,7 +493,7 @@ And each portal hears these through the engine, but not those it sends itself:
 | `customers.vouchers.*` | Vouchers |  |
 | `customers.segments.*` | Segments |  |
 | `customers.feedback.*` | Feedback |  |
-| `customers.sign-ins.*` | App sign-ins | Customers, Dine |
+| `customers.sign-ins.*` | App sign-ins | Salon, Customers, Dine |
 | `customers.notices.*` | Messages | Communications |
 
 | Hears | From | What | Then |
@@ -511,7 +511,6 @@ And each portal hears these through the engine, but not those it sends itself:
 | `laundry.customers.created`, `.updated` | Laundry | Customers | own code |
 | `salon.clients.created`, `.updated` | Salon | Clients | own code |
 | `ecomm.customers.created`, `.updated` | Ecomm | Customers | own code |
-| `pos.customers.created`, `.updated` | Counter POS | Customers | own code |
 | `pos.orders.created`, `.updated` | Counter POS | Orders | own code |
 | `ecomm.reviews.created`, `.updated` | Ecomm | Reviews | own code |
 | `customers.sign-ins.created`, `.updated` | Customers | App sign-ins | own code |
@@ -887,10 +886,10 @@ And each portal hears these through the engine, but not those it sends itself:
 | `workflows.messages.created`, `.updated`, `.deleted` | Workflows | Messages | own code |
 | `agents.messages.created`, `.updated`, `.deleted` | Agents | Messages | own code |
 | `communications.slack-messages.created`, `.updated`, `.deleted` | Communications | Slack messages | own code |
-| `tech.slack-messages.created`, `.updated`, `.deleted` | Tech | Slack messages | own code |
 | `communications.otp-logs.created`, `.updated`, `.deleted` | Communications | OTP logs | own code |
 | `crm.calls.created`, `.updated`, `.deleted` | CRM | Calls | own code |
 | `marketing.posts.created`, `.updated`, `.deleted` | Marketing | Social posts | own code |
+| `tech.slack-messages.created` | Tech | Slack messages | own code |
 | `*.ai-requests.created` | Every portal | Asks Integrations for an AI answer | own code |
 | `*.lookup-requests.created` | Every portal | Asks Integrations to look something up | own code |
 | `*.shipping-requests.created` | Every portal | Shipping requests | own code |
@@ -1008,7 +1007,7 @@ And each portal hears these through the engine, but not those it sends itself:
 | `communications.messages.updated` | Communications | Messages | updates Emails |
 | `crm.deals.updated` | CRM | Deals | makes Contracts |
 | `support.tickets.created`, `.updated` | Support | Tickets | own code |
-| `hr.legal-assignments.created`, `.updated`, `.deleted` | HR | Legal assignments | own code |
+| `hr.legal-assignments.created`, `.updated` | HR | Legal assignments | own code |
 | `employee.policy-acceptances.created` | Employee | Policy acceptances | own code |
 | `employee.paper-signatures.created` | Employee | Paper signatures | own code |
 | `tracker.policy-acceptances.created` | Time Tracker | Policy acceptances | own code |
@@ -1228,6 +1227,7 @@ And each portal hears these through the engine, but not those it sends itself:
 | `finance.payouts.updated` | Finance | Payment releases | updates Commission sheets |
 | `bookings.bookings.created`, `.updated` | Bookings | Bookings | own code |
 | `bookings.resources.created`, `.updated` | Bookings | Team and rooms | own code |
+| `customers.sign-ins.created`, `.updated` | Customers | App sign-ins | own code |
 
 ## Support
 

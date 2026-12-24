@@ -36,7 +36,7 @@ const JOINED: Source = Source {
     counted: &[],
 };
 
-const SOURCES: [Source; 13] = [
+const SOURCES: [Source; 12] = [
     Source {
         on: "ecomm.orders",
         kind: "order",
