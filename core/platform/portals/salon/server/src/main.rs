@@ -13,6 +13,7 @@ mod diary;
 mod mine;
 mod notify;
 mod online;
+mod pick;
 mod plans;
 mod settings;
 mod shop;

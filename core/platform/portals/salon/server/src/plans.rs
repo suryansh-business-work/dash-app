@@ -92,6 +92,18 @@ pub async fn cancel(
     .await
 }
 
+/// The packages or memberships sold now, by name.
+pub async fn on_sale(
+    records: &Records,
+    org: &str,
+    (kind, _): (&str, &str),
+) -> ApiResult<Vec<RecordView>> {
+    let mut all = find(records, org, &format!("{kind}s"), json!({})).await?;
+    all.retain(on);
+    all.sort_by(|a, b| a.s("name").cmp(b.s("name")));
+    Ok(all)
+}
+
 /// A client's plans that work on a day.
 pub async fn active(
     records: &Records,

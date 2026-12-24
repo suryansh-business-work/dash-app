@@ -2,6 +2,7 @@
 //! Only with the `testing` feature.
 
 use serde_json::{Value, json};
+use std::collections::{BTreeSet, VecDeque};
 
 /// Every object in the screen that holds `key`.
 pub fn holding<'v>(v: &'v Value, key: &str, out: &mut Vec<&'v Value>) {
@@ -70,4 +71,61 @@ pub fn submit(screen: &Value, label: &str, typed: &Value) -> (String, String, Va
     let req = request(&pressed(screen, label));
     let said = |key: &str| req[key].as_str().unwrap_or_default().to_owned();
     (said("method"), said("url"), filled(&req["body"], &state))
+}
+
+/// Where a screen, or a page of a list, leads to.
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
+pub enum Link {
+    /// The route of a screen.
+    Screen(String),
+    /// The address of a list, as the app first asks for it.
+    List(String),
+}
+
+/// Every route a screen navigates to, also after a question or a request, and every list it reads. A route that comes with
+/// an answer or from a signal (`$event…`, `$signal:…`) is left out.
+#[must_use]
+pub fn links(screen: &Value) -> BTreeSet<Link> {
+    let mut found = vec![];
+    holding(screen, "route", &mut found);
+    let to = found.iter().filter(|a| a["type"] == "navigate");
+    let to = to.filter_map(|a| a["route"].as_str());
+    let to = to.filter(|r| !r.starts_with('$'));
+    let mut out: BTreeSet<Link> = to.map(|r| Link::Screen(r.to_owned())).collect();
+    let mut found = vec![];
+    holding(screen, "source", &mut found);
+    for list in found.iter().filter(|n| n["type"] == "list") {
+        let mut url = format!(
+            "{}?page=1&pageSize={}",
+            list["source"]["url"].as_str().unwrap_or_default(),
+            list["pageSize"]
+        );
+        let params = filled(&list["source"]["params"], &screen["state"]);
+        for (key, value) in params.as_object().into_iter().flatten() {
+            let value = value.as_str().map_or(value.to_string(), str::to_owned);
+            url += &format!("&{key}={value}");
+        }
+        out.insert(Link::List(url));
+    }
+    out
+}
+
+/// Opens these tabs and everything they lead to, once each, until nothing is new: `open` gets the screen or the page of a
+/// list, and fails the test when it does not come. What `skip` names is not opened. Answers what was opened.
+pub async fn follow(
+    tabs: &[&str],
+    skip: impl Fn(&str) -> bool,
+    mut open: impl AsyncFnMut(&Link) -> Value,
+) -> BTreeSet<Link> {
+    let mut seen: BTreeSet<Link> = tabs.iter().map(|t| Link::Screen((*t).into())).collect();
+    let mut todo: VecDeque<Link> = seen.iter().cloned().collect();
+    while let Some(next) = todo.pop_front() {
+        for link in links(&open(&next).await) {
+            let left_out = matches!(&link, Link::Screen(route) if skip(route));
+            if !left_out && seen.insert(link.clone()) {
+                todo.push_back(link);
+            }
+        }
+    }
+    seen
 }

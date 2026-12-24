@@ -24,8 +24,6 @@ export type PortalServer = {
   db: Db;
   /** The `dashapp_sso` cookie value that signs `person` in. */
   signIn: (person: Person) => string;
-  /** The operator's key to the portal's MCP address. */
-  mcpToken: string;
   /** The server's log so far, for a failing test. */
   log: () => string;
   stop: () => Promise<void>;
@@ -125,5 +123,5 @@ export async function startPortal(id: string, tries = 3): Promise<PortalServer> 
     ].join('.');
     return `${body}.${sign(null, Buffer.from(body), privateKey).toString('base64url')}`;
   };
-  return { id, url, db: client.db(name), signIn, mcpToken: keys.MCP_TOKEN!, log, stop };
+  return { id, url, db: client.db(name), signIn, log, stop };
 }

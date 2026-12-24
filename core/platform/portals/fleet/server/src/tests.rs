@@ -3,6 +3,7 @@
 use crate::kit::{Get, now_ms, patch, stamp, vals};
 use crate::{DEFINITION, Fleet};
 use axum::http::{Method, StatusCode};
+use dashapp_sdui::testing::{Link, follow};
 use portal_engine::events::Envelope;
 use portal_engine::records::{Actor, RecordView};
 use portal_engine::testing::{Harness, member_event, org_event, sso};
@@ -995,4 +996,111 @@ async fn the_app_shows_a_rider_their_day_in_their_language() {
         .await;
     assert_eq!(gone.0, 404);
     w.h.drop().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn every_link_of_the_app_opens() {
+    let w = World::new().await;
+    w.on_duty().await;
+    let (_, stops) = w.given(round()).await;
+    ok(w.post(HAND, "jobs", round()).await);
+    let open = async |who: &str, link: &Link| match link {
+        Link::Screen(route) => w.get(who, &format!("screens/{route}")).await,
+        Link::List(url) => panic!("the riders' app has no list, yet {url}"),
+    };
+    let tabs = ["home", "jobs", "earnings"];
+    let to = |id: &str| Link::Screen(format!("stop/{id}"));
+    let seen = follow(&tabs, |_| false, async |l| open(RAVI, l).await).await;
+    assert!(seen.contains(&to(&stops[0])), "{seen:?}");
+    let done = json!({ "status": "done" });
+    ok(w.ride(RAVI, &format!("stops/{}", stops[0]), done).await);
+    let seen = follow(&tabs, |_| false, async |l| open(RAVI, l).await).await;
+    assert!(seen.contains(&to(&stops[1])), "{seen:?}");
+    // Somebody who is no rider.
+    follow(&tabs, |_| false, async |l| open(HAND, l).await).await;
+    w.h.drop().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_rider_is_refused_in_their_language() {
+    let w = World::new().await;
+    w.on_duty().await;
+    let (_, stops) = w.given(round()).await;
+    let told = async |who: &str, method: Method, path: &str, body: Value| -> Value {
+        let key = format!("{}={}", portal_engine::auth::COOKIE, sso(who, false));
+        let body = (method != Method::GET).then_some(body);
+        let head = [("cookie", key.as_str()), ("accept-language", "hi-IN")];
+        let path = format!("/api/o/{ORG}/fleet/{path}");
+        let said = w.h.call_with(method, &path, body, None, &head).await;
+        assert!(said.0.is_client_error(), "{path}: {} {}", said.0, said.1);
+        said.1
+    };
+    let hindi = |v: &Value| {
+        let text = v.as_str().unwrap_or_default();
+        assert!(
+            text.chars().any(|c| ('\u{900}'..='\u{97f}').contains(&c)),
+            "{v}"
+        );
+    };
+    let (pick, drop) = (
+        format!("ride/stops/{}", stops[0]),
+        format!("ride/stops/{}", stops[1]),
+    );
+    let done =
+        |code: &str| json!({ "status": "done", "code": code, "collected": 250, "method": "cash" });
+    for (who, path, body) in [
+        (RAVI, "ride/duty", json!({ "on": false })),
+        (HAND, "ride/duty", json!({ "on": true })),
+        (RAVI, "ride/offers/none", json!({ "yes": true })),
+        (RAVI, "ride/stops/none", done("")),
+        (ASHA, pick.as_str(), done("")),
+        (ASHA, "ride/stops/none/arrive", json!({})),
+        (RAVI, drop.as_str(), done("")),
+    ] {
+        hindi(&told(who, Method::POST, path, body).await["error"]);
+    }
+    let first = told(RAVI, Method::POST, &drop, done("")).await;
+    assert_eq!(first["error"], "पहले Casa से सामान लें।");
+    hindi(&told(RAVI, Method::GET, "screens/nothing", json!({})).await["error"]);
+
+    let taken = json!({ "status": "done" });
+    ok(w.ride(RAVI, &format!("stops/{}", stops[0]), taken).await);
+    let wrong = told(RAVI, Method::POST, &drop, done("no")).await;
+    hindi(&wrong["error"]);
+    hindi(&wrong["fields"]["code"]);
+    let mut less = done("no");
+    less["collected"] = json!(1);
+    let less = told(RAVI, Method::POST, &drop, less).await;
+    assert_eq!(less["fields"]["collected"], "250 लें।");
+    // English stays English.
+    let plain = w
+        .ride(RAVI, &format!("stops/{}", stops[1]), done("no"))
+        .await;
+    assert!(field(&plain, "code").contains("customer's code"));
+    w.h.drop().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_job_the_team_gives_away_is_not_offered_as_well() {
+    let w = World::new().await;
+    w.rules(json!({ "autoOffer": false })).await;
+    w.on_duty().await;
+    for _ in 0..5 {
+        let page = ok(w.post(HAND, "jobs", round()).await);
+        let job = id(&page["job"]);
+        let to = json!({ "rider": w.ravi });
+        let give = format!("jobs/{job}/assign");
+        let offer = format!("jobs/{job}/offer");
+        let (given, _) = tokio::join!(w.post(HAND, &give, to), w.post(HAND, &offer, json!({})));
+        ok(given);
+        let now = w.one("jobs", &job).await;
+        assert_eq!(now.s("status"), "assigned");
+        assert_eq!(now.s("rider"), w.ravi);
+        ok(w.post(
+            HAND,
+            &format!("jobs/{job}/cancel"),
+            json!({ "why": "Test" }),
+        )
+        .await);
+    }
 }

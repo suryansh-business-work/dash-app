@@ -1420,3 +1420,23 @@ async fn ai_apps_do_the_same_work() {
     );
     w.h.drop().await;
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn ai_apps_set_a_table_of_their_own_organization() {
+    let w = World::new().await;
+    let mut mcp = w.h.mcp().await;
+    let set = |org: &str, status: &str| json!({ "org": org, "reason": "a test", "id": w.two, "status": status });
+    for status in ["busy", "cleaning", "free"] {
+        let t = mcp.call("dine_table_status", set(ORG, status)).await;
+        assert_eq!(t.unwrap()["values"]["status"], status);
+    }
+    let t = mcp.call("dine_table_status", set(ORG, "answered")).await;
+    assert_eq!(t.unwrap()["values"]["call"], Value::Null);
+    mcp.call("dine_table_status", set(ORG, "gone"))
+        .await
+        .unwrap_err();
+    mcp.call("dine_table_status", set("other", "busy"))
+        .await
+        .unwrap_err();
+    w.h.drop().await;
+}

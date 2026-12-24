@@ -1,12 +1,16 @@
 //! The salon's customer app (`/api/public/salon/{org}/me/…`): people signed in with their phone (the Customers portal signs
 //! them in) book, move and cancel their own appointments and see their visits, packages and memberships. The pages are
-//! server-driven UI: `screens/{route}` with `home`, `book[/branch[/service[/day[/person]]]]`, `visits`, `visit/{id}` and
-//! `visit/{id}/move[/day]`.
+//! server-driven UI: `screens/{route}` with `home`, `book[/branch[/services[/day[/people]]]]`, `plans`, `visits`, `visit/{id}`
+//! and `visit/{id}/move[/day]`.
 
-use crate::diary::{self, Ask, Book, Move, NewClient, OPEN, Status, Wish};
-use crate::kit::{Get, by_phone, conflict, find, local_text, missing, ms, must, now_ms};
+use crate::diary::{self, Ask, Book, Move, NewClient, OPEN, Status, Wish, changeable};
+use crate::kit::{
+    Get, by_phone, conflict, find, invalid, local_ms, local_text, missing, ms, must, now_ms,
+};
+use crate::pick::{self, ANYONE, Pick, Where, choice, wrapped};
 use crate::plans::{self, MEMBERSHIP, PACKAGE};
-use crate::shop::{Shop, on};
+use crate::shop::Shop;
+use crate::till::{self, Bill};
 use axum::extract::{Path, State};
 use axum::http::HeaderMap;
 use axum::routing::{get, post};
@@ -32,7 +36,6 @@ const LOOK: (&str, Limit) = ("salon.look", Limit::per_minute(120, 6000));
 const WRITE: (&str, Limit) = ("salon.write", Limit::per_minute(20, 1200));
 /// How far ahead people book in the app.
 const DAYS: i64 = 21;
-const ANYONE: &str = "anyone";
 
 type Answer = ApiResult<Json<Value>>;
 type St = State<AppState>;
@@ -70,12 +73,6 @@ pub fn state(a: &RecordView) -> Node {
         _ => ("Cancelled", tone::NEUTRAL),
     };
     badge(word, colour)
-}
-
-/// May the customer still move or cancel it themselves?
-fn changeable(a: &RecordView) -> bool {
-    matches!(a.s("status"), "booked" | "confirmed")
-        && ms(a.s("startsAt")).is_some_and(|t| t > now_ms())
 }
 
 /// Is it still to come or going on? One that nobody closed is over when its time is.
@@ -179,6 +176,11 @@ impl<'a> Me<'a> {
             section("Coming up", cards)
         });
         parts.extend(self.plans().await?);
+        parts.push(button(
+            "What we sell",
+            "secondary",
+            vec![Action::navigate("plans")],
+        ));
         Ok(Screen::new("salon-home", "Home", column(parts)))
     }
 
@@ -215,6 +217,42 @@ impl<'a> Me<'a> {
         Ok((!cards.is_empty()).then(|| section("Your packages and memberships", cards)))
     }
 
+    /// The packages and memberships the salon sells.
+    async fn on_sale(&self) -> ApiResult<Screen> {
+        let shop = Shop::load(self.records, self.org).await?;
+        let pick = self.pick(&shop);
+        let mut parts = vec![];
+        for (title, kind) in [("Packages", PACKAGE), ("Memberships", MEMBERSHIP)] {
+            let all = plans::on_sale(self.records, self.org, kind).await?;
+            if !all.is_empty() {
+                let cards = all
+                    .iter()
+                    .map(|p| card(Some(p.s("name")), [text(pick.offer(p), "body")]));
+                parts.push(section(title, cards));
+            }
+        }
+        parts.push(if parts.is_empty() {
+            empty(
+                "Nothing on sale yet",
+                "Packages and memberships of the salon show here.",
+            )
+        } else {
+            banner(
+                "Buy it at the salon. It is used by itself from your next bill on.",
+                tone::INFO,
+            )
+        });
+        Ok(Screen::new("salon-plans", "What we sell", column(parts)))
+    }
+
+    fn pick<'s>(&'s self, shop: &'s Shop) -> Pick<'s> {
+        Pick {
+            records: self.records,
+            org: self.org,
+            shop,
+        }
+    }
+
     async fn past(&self) -> ApiResult<Screen> {
         let all = self.visits().await?;
         let mut cards = vec![];
@@ -244,13 +282,29 @@ impl<'a> Me<'a> {
                     .to_owned(),
             ));
         }
-        for l in diary::lines(self.records, self.org, id).await? {
+        let lines = diary::lines(self.records, self.org, id).await?;
+        for l in &lines {
             let by = shop.person(l.s("staff")).map_or("", |p| p.s("name"));
             facts.push((format!("{} · {by}", l.s("what")), self.money(l.f("price"))));
         }
-        facts.push(("Total".into(), self.money(a.f("total"))));
-        if a.f("due") > 0.0 {
-            facts.push(("To pay at the salon".into(), self.money(a.f("due"))));
+        // Before the bill, their packages and membership are counted as the till will count them.
+        let (off, total, due) = if OPEN.contains(&a.s("status")) {
+            let q = till::quote(self.records, self.org, id, &Bill::default()).await?;
+            let total = q["total"].as_f64().unwrap_or(0.0);
+            (q["discount"].as_f64().unwrap_or(0.0), total, total)
+        } else {
+            (a.f("discount"), a.f("total"), a.f("due"))
+        };
+        if a.f("tip") > 0.0 {
+            facts.push(("Tip".into(), self.money(a.f("tip"))));
+        }
+        if off > 0.0 {
+            let label = "Packages, membership, discount".to_owned();
+            facts.push((label, format!("−{}", self.money(off))));
+        }
+        facts.push(("Total".into(), self.money(total)));
+        if due > 0.0 {
+            facts.push(("To pay at the salon".into(), self.money(due)));
         }
         let mut parts = vec![
             row([text(a.s("number"), "title"), state(&a)]),
@@ -286,79 +340,87 @@ impl<'a> Me<'a> {
                 .set("busy", "visit.busy"),
             ]));
         } else if a.s("status") == "done" {
+            let again = self.again(&shop, &a, &lines).await;
             parts.push(button(
                 "Book again",
                 "primary",
-                vec![Action::navigate("book")],
+                vec![Action::navigate(again)],
             ));
+            parts.push(self.review(&a));
         }
-        Ok(Screen::new("salon-visit", "Appointment", column(parts)).form("visit", &[]))
+        Ok(Screen::new("salon-visit", "Appointment", column(parts))
+            .form("visit", &[])
+            .form("say", &[("comment", json!(""))]))
     }
 
-    /// Choosing where, then what.
-    async fn book(&self, branch: Option<&str>) -> ApiResult<Screen> {
-        let shop = Shop::load(self.records, self.org).await?;
-        let open: Vec<&RecordView> = shop.branches.iter().filter(|b| on(b)).collect();
-        let branch = match (branch, &open[..]) {
-            (Some(id), _) => {
-                diary::branch_open(&shop, id)?;
-                id
-            }
-            (None, [only]) => &only.id,
-            (None, []) => {
-                let root = empty(
-                    "Not open yet",
-                    "This salon takes no bookings in the app yet.",
-                );
-                return Ok(Screen::new("salon-book", "Book", root));
-            }
-            (None, all) => {
-                let cards = all.iter().map(|b| {
-                    let to = vec![Action::navigate(format!("book/{}", b.id))];
-                    let address = text(b.s("address"), "caption");
-                    card(
-                        Some(b.s("name")),
-                        [address, button("Choose", "primary", to)],
-                    )
-                });
-                return Ok(Screen::new("salon-book", "Book", section("Where?", cards)));
-            }
-        };
-        // What it costs with whoever asks the least; none when nobody here does it.
-        let least = |s: &RecordView| {
-            let able = shop.staff.iter().filter(|p| shop.does(p, s, branch));
-            able.map(|p| shop.price(s, p).0).min_by(f64::total_cmp)
-        };
-        let mut by_kind: BTreeMap<&str, Vec<(&RecordView, f64)>> = BTreeMap::new();
-        for s in shop.services.values().filter(|s| on(s)) {
-            if let Some(price) = least(s) {
-                by_kind.entry(s.s("category")).or_default().push((s, price));
-            }
+    /// Booking the same again: what is still offered there, with whoever still does it.
+    async fn again(&self, shop: &Shop, a: &RecordView, lines: &[RecordView]) -> String {
+        let branch = a.s("branch");
+        if diary::branch_open(shop, branch).is_err() {
+            return "book".into();
         }
-        let def = self.records.def_for(self.org);
-        let kinds = def.module("services").and_then(|m| m.field("category"));
-        let sections = by_kind.into_iter().map(|(kind, mut all)| {
-            all.sort_by(|(a, _), (b, _)| a.s("name").cmp(b.s("name")));
-            let cards = all.into_iter().map(|(s, price)| {
-                let about = format!("{} min · from {}", s.f("minutes"), self.money(price));
-                let to = vec![Action::navigate(format!("book/{branch}/{}", s.id))];
-                let mut parts = vec![text(about, "body")];
-                if !s.s("description").is_empty() {
-                    parts.push(text(s.s("description"), "caption"));
-                }
-                parts.push(button("Choose a time", "secondary", to));
-                card(Some(s.s("name")), parts)
-            });
-            section(kinds.map_or(kind, |f| f.option_label(kind)), cards)
+        let mut same = diary::wishes(lines, &BTreeMap::new());
+        same.retain_mut(|w| {
+            let Ok(s) = shop.service(&w.service) else {
+                return false;
+            };
+            let does = |p: &&RecordView| shop.does(p, s, branch);
+            if !shop.person(&w.staff).is_some_and(|p| does(&p)) {
+                w.staff.clear();
+            }
+            shop.staff.iter().any(|p| does(&p))
         });
-        let sections: Vec<Node> = sections.collect();
-        let root = if sections.is_empty() {
-            empty(
-                "Nothing to book here yet",
-                "Call the salon to make an appointment.",
-            )
-        } else {
-            column(sections)
+        if same.is_empty() {
+            return "book".into();
+        }
+        let today = self.records.today(self.org).await;
+        to_times(branch, &today, &same)
+    }
+
+    /// How it was: the Customers portal keeps what customers say, whichever portal it is about.
+    fn review(&self, a: &RecordView) -> Node {
+        let marks = (1..=5).map(|n| {
+            let send = Action::send(
+                "POST",
+                format!("/api/public/customers/{}/me/feedback", self.org),
+                json!({ "rating": n, "comment": signal("say.comment"), "about": a.s("number"), "portal": "salon" }),
+                "say",
+                vec![
+                    Action::toast("Thank you!", tone::SUCCESS),
+                    Action::navigate("visits"),
+                ],
+            );
+            button(&format!("{n} ★"), "secondary", vec![send]).set("busy", "say.busy")
+        });
+        section(
+            "How was it?",
+            [
+                text_field("say.comment", "Tell us more", "say.errors", "comment")
+                    .set("multiline", true),
+                text(
+                    "Tap 1 for bad up to 5 for very good. That sends it.",
+                    "caption",
+                ),
+                wrapped(marks),
+                link(
+                    "What I said before",
+                    vec![Action::navigate("profile/feedback")],
+                ),
+            ],
+        )
+    }
+
+    /// Choosing where, then what; `chosen` is what one more service comes on top of.
+    async fn book(&self, branch: Option<&str>, chosen: &[Wish]) -> ApiResult<Screen> {
+        let shop = Shop::load(self.records, self.org).await?;
+        let pick = self.pick(&shop);
+        let today = self.records.today(self.org).await;
+        let root = match pick.branch(branch, "book")? {
+            Where::Ask(which) => which,
+            Where::Here(b) => pick.services(&b, chosen, "Choose a time", |all| match all {
+                [one] => format!("book/{b}/{}", one.service),
+                _ => to_times(&b, &today, all),
+            }),
         };
         Ok(Screen::new("salon-book", "Book", root))
     }
@@ -367,45 +429,39 @@ impl<'a> Me<'a> {
     async fn times(
         &self,
         branch: &str,
-        service: &str,
+        services: &str,
         day: Option<&str>,
         staff: &str,
     ) -> ApiResult<Screen> {
         let shop = Shop::load(self.records, self.org).await?;
         diary::branch_open(&shop, branch)?;
-        let s = shop.service(service)?;
+        let wishes = pick::wishes(services, staff);
         let day = self.day(day).await?;
-        let here = format!("book/{branch}/{service}");
-        let mut who = vec![choice(
-            "Anyone",
-            staff == ANYONE,
-            format!("{here}/{day}/{ANYONE}"),
-        )];
-        for p in shop.staff.iter().filter(|p| shop.does(p, s, branch)) {
-            let (price, _) = shop.price(s, p);
-            who.push(choice(
-                &format!("{} · {}", p.s("name"), self.money(price)),
-                staff == p.id,
-                format!("{here}/{day}/{}", p.id),
-            ));
+        let mut parts = self
+            .pick(&shop)
+            .people(branch, &wishes, |all| to_times(branch, &day, all))?;
+        let (services, staff) = pick::parts(&wishes);
+        if wishes.len() < 12 {
+            let more = vec![Action::navigate(format!(
+                "book/{branch}/add/{services}/{staff}"
+            ))];
+            parts.push(button("Add another service", "text", more));
         }
         let ask = Ask {
             branch: branch.into(),
             day: day.clone(),
-            services: vec![Wish {
-                service: service.into(),
-                staff: if staff == ANYONE { "" } else { staff }.into(),
-                together: false,
-            }],
+            services: wishes.clone(),
         };
-        let body = json!({ "branch": branch, "service": service, "staff": ask.services[0].staff, "notes": signal("book.notes") });
+        let chosen: Vec<Value> = wishes
+            .iter()
+            .map(|w| json!({ "service": w.service, "staff": w.staff }))
+            .collect();
+        let body = json!({ "branch": branch, "services": chosen, "notes": signal("book.notes") });
         let slots = self
             .slots(&ask, "", &self.at("appointments"), &body, "Book it")
             .await?;
-        let root = column([
-            text(s.s("name"), "title"),
-            section("With", [row(who).set("wrap", true)]),
-            self.days(&day, |d| format!("{here}/{d}/{staff}")).await,
+        parts.extend([
+            self.days(&day, |d| to_times(branch, d, &wishes)).await,
             section("Free times", slots),
             text_field(
                 "book.notes",
@@ -415,7 +471,7 @@ impl<'a> Me<'a> {
             )
             .set("multiline", true),
         ]);
-        Ok(Screen::new("salon-times", "Book", root).form("book", &[("notes", json!(""))]))
+        Ok(Screen::new("salon-times", "Book", column(parts)).form("book", &[("notes", json!(""))]))
     }
 
     async fn another(&self, id: &str, day: Option<&str>) -> ApiResult<Screen> {
@@ -449,7 +505,9 @@ impl<'a> Me<'a> {
 
     async fn day(&self, day: Option<&str>) -> ApiResult<String> {
         match day {
-            Some(d) if is_date(d) => Ok(d.to_owned()),
+            Some(d) if is_date(d) && d <= last_day(self.records, self.org).await.as_str() => {
+                Ok(d.to_owned())
+            }
             Some(_) => Err(ApiError::not_found("No such day.")),
             None => Ok(self.records.today(self.org).await),
         }
@@ -461,7 +519,7 @@ impl<'a> Me<'a> {
             let d = add_days(&today, n);
             choice(&day_label(&d), d == chosen, to(&d))
         });
-        section("Day", [row(days).set("wrap", true)])
+        section("Day", [wrapped(days)])
     }
 
     /// The free times of a day, each a button that sends `body` with that time to `url`. The appointment `except` is
@@ -494,7 +552,14 @@ impl<'a> Me<'a> {
                 ],
             );
             let price = self.money(t["total"].as_f64().unwrap_or(0.0));
-            let with = t["staff"][0].as_str().unwrap_or("");
+            let mut with: Vec<&str> = t["staff"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .filter_map(Value::as_str)
+                .collect();
+            with.dedup();
+            let with = with.join(", ");
             let ask = Action::confirm(&shown, &format!("{with} · {price}"), label, vec![send]);
             buttons.push(button(time, "secondary", vec![ask]).set("busy", "book.busy"));
         }
@@ -504,18 +569,31 @@ impl<'a> Me<'a> {
                 tone::INFO,
             )]
         } else {
-            vec![row(buttons).set("wrap", true)]
+            vec![wrapped(buttons)]
         })
     }
 }
 
-/// A button that is filled when it is the one chosen.
-fn choice(label: &str, chosen: bool, to: String) -> Node {
-    button(
-        label,
-        if chosen { "primary" } else { "secondary" },
-        vec![Action::navigate(to)],
-    )
+/// The page with the free times of a day for these services and people.
+fn to_times(branch: &str, day: &str, wishes: &[Wish]) -> String {
+    let (services, staff) = pick::parts(wishes);
+    format!("book/{branch}/{services}/{day}/{staff}")
+}
+
+/// The last day people may book in the app.
+async fn last_day(records: &Records, org: &str) -> String {
+    add_days(&records.today(org).await, DAYS - 1)
+}
+
+/// A time further ahead than the app shows is refused, whoever asks for it.
+async fn soon(records: &Records, org: &str, starts_at: &str) -> ApiResult<()> {
+    let at = local_ms(records, org, starts_at).await;
+    let at = at.ok_or_else(|| invalid("startsAt", "Choose a time."))?;
+    if local_text(records, org, at).await[..10] > *last_day(records, org).await {
+        let why = format!("Choose a day within the next {DAYS} days.");
+        return Err(invalid("startsAt", why));
+    }
+    Ok(())
 }
 
 /// The plan's own name: a sold one is labelled "client · plan".
@@ -533,12 +611,17 @@ async fn screen(State(st): St, h: HeaderMap, Path((org, route)): One) -> Answer 
         ["visit", id] => me.one(id).await?,
         ["visit", id, "move"] => me.another(id, None).await?,
         ["visit", id, "move", day] => me.another(id, Some(day)).await?,
-        ["book"] => me.book(None).await?,
-        ["book", branch] => me.book(Some(branch)).await?,
-        ["book", branch, service] => me.times(branch, service, None, ANYONE).await?,
-        ["book", branch, service, day] => me.times(branch, service, Some(day), ANYONE).await?,
-        ["book", branch, service, day, staff] => {
-            me.times(branch, service, Some(day), staff).await?
+        ["plans"] => me.on_sale().await?,
+        ["book"] => me.book(None, &[]).await?,
+        ["book", branch] => me.book(Some(branch), &[]).await?,
+        ["book", branch, "add", services, staff] => {
+            let chosen = pick::wishes(services, staff);
+            me.book(Some(branch), &chosen).await?
+        }
+        ["book", branch, services] => me.times(branch, services, None, ANYONE).await?,
+        ["book", branch, services, day] => me.times(branch, services, Some(day), ANYONE).await?,
+        ["book", branch, services, day, staff] => {
+            me.times(branch, services, Some(day), staff).await?
         }
         _ => return Err(ApiError::not_found("No such screen.")),
     };
@@ -557,6 +640,10 @@ pub fn sent(screen: &Screen) -> Answer {
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 struct Wanted {
     branch: String,
+    #[serde(default)]
+    services: Vec<Wish>,
+    /// One service by itself, instead of `services`, and who does it.
+    #[serde(default)]
     service: String,
     #[serde(default)]
     staff: String,
@@ -569,15 +656,16 @@ async fn book(
     State(st): St,
     h: HeaderMap,
     Path(org): Path<String>,
-    Json(w): Json<Wanted>,
+    Json(mut w): Json<Wanted>,
 ) -> Answer {
     let me = Me::of(&st, &h, &org, WRITE).await?;
-    let waiting = me.visits().await?;
-    let waiting = waiting.iter().filter(|a| changeable(a)).count();
-    if waiting >= 5 {
-        return Err(conflict(
-            "You have five appointments ahead. Call the salon for more.",
-        ));
+    soon(&st.records, &org, &w.starts_at).await?;
+    if !w.service.is_empty() {
+        w.services.push(Wish {
+            service: w.service,
+            staff: w.staff,
+            together: false,
+        });
     }
     let new = NewClient {
         name: me.person.name.clone(),
@@ -589,11 +677,7 @@ async fn book(
         new_client: Some(new),
         branch: w.branch,
         starts_at: w.starts_at,
-        services: vec![Wish {
-            service: w.service,
-            staff: w.staff,
-            together: false,
-        }],
+        services: w.services,
         walk_in: false,
         notes: w.notes.chars().take(500).collect(),
     };
@@ -610,6 +694,7 @@ struct To {
 async fn shift(State(st): St, h: HeaderMap, Path((org, id)): One, Json(to): Json<To>) -> Answer {
     let me = Me::of(&st, &h, &org, WRITE).await?;
     mine(&me, &id).await?;
+    soon(&st.records, &org, &to.starts_at).await?;
     let m = Move {
         starts_at: to.starts_at,
         staff: BTreeMap::new(),

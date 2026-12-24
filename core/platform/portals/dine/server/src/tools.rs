@@ -141,6 +141,15 @@ pub fn tools() -> Vec<McpTool> {
             floor::floor(&c.state.records, &c.org, &a.branch).await
         })
         .for_members(),
+        McpTool::write("dine_table_status", "Say that a table is free, busy or to be cleaned (cleaning), or that its guests got what they asked for (answered).", |c: ToolCall, s: Say| async move {
+            let r = &c.state.records;
+            let after = match s.status.as_str() {
+                "answered" => floor::call(r, &c.org, &s.id, "", &c.actor).await?,
+                status => floor::set(r, &c.org, &s.id, status, &c.actor).await?,
+            };
+            Ok::<Value, _>(after.json())
+        })
+        .for_members(),
         McpTool::read("dine_free_times", "The times of a day at which a table is free.", |c: ToolCall, f: Free| async move {
             reserve::free(&c.state.records, &c.org, &f.branch, &f.day, f.guests).await
         })

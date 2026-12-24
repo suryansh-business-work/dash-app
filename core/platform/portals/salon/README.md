@@ -57,17 +57,20 @@ Times are RFC 3339, or `2026-12-23 09:30` in the organization's time zone.
 
 Server-driven screens (`sdui/README.md`): the server sends the page, the app draws it.
 
+What both apps share, choosing branch, services and people, is `server/src/pick.rs`.
+
 **Customers** (`server/src/mine.rs`, `/api/public/salon/{org}/me/…`). The Customers portal signs them in by phone; the app sends
 its key in `x-customer-session` (without one: 401). They see and change only appointments of the client with their phone;
 anybody else's is 404.
 
 | Route | |
 | --- | --- |
-| `GET screens/home` | Coming appointments, packages and memberships |
-| `GET screens/book[/{branch}[/{service}[/{day}[/{person}]]]]` | Branch (skipped when only one is open), service, then person, day and time. `anyone` is whoever is free |
-| `GET screens/visits` · `screens/visit/{id}` · `screens/visit/{id}/move[/{day}]` | Their appointments, one of them, another time for it |
-| `POST appointments` `{branch, service, staff?, startsAt, notes?}` | Books; at most five ahead |
-| `POST appointments/{id}/move` `{startsAt}` · `/cancel` | While it is booked or confirmed and has not started |
+| `GET screens/home` · `screens/plans` | Coming appointments, their packages and memberships · what the salon sells |
+| `GET screens/book[/{branch}[/{services}[/{day}[/{people}]]]]` | Branch (skipped when only one is open), service, then person, day and time. Several services and the person for each stand with commas between; `anyone` is whoever is free |
+| `GET screens/book/{branch}/add/{services}/{people}` | One more service |
+| `GET screens/visits` · `screens/visit/{id}` · `screens/visit/{id}/move[/{day}]` | Their appointments; one of them, with what their plans pay; another time for it. After a visit: book the same again, and a review, which the Customers portal keeps (`me/feedback`, `portal` salon, `about` the number) |
+| `POST appointments` `{branch, services[{service, staff?}], startsAt, notes?}` | Books (one service by itself: `service`, `staff?`); at most five ahead (counted under the lock) and within 21 days, today included |
+| `POST appointments/{id}/move` `{startsAt}` · `/cancel` | Within the same 21 days, while it is booked or confirmed and has not started |
 
 **The team** (`server/src/app.rs`, `/api/o/{org}/salon/…`, DashApp sign-in, members). Somebody whose email is on the team list
 sees their own appointments of the day; anybody else, such as the desk, sees everybody's.
@@ -75,9 +78,13 @@ sees their own appointments of the day; anybody else, such as the desk, sees eve
 | Route | |
 | --- | --- |
 | `GET screens/home` · `screens/day/{day}` | The day, with the next step of each appointment |
-| `GET screens/visit/{id}` | Services, notes, next step, the bill (from its day on), cancel, did not come (once it started) |
-| `GET screens/clients` · `app/clients?q=&page=&pageSize=` | Search by name or phone; who came last comes first |
+| `GET screens/visit/{id}[/tip/{tip}[/no-packages]]` | Services, notes, next step, the bill (from its day on: packages, membership, tip, how it is paid or pay later), cancel, did not come (once it started) |
+| `POST app/visit/{id}/tip` `{tip, usePackages}` | Answers with the `route` of the bill with a tip that was typed |
+| `GET screens/walk-in[/{client}[/{branch}[/{services}[/{people}]]]]` | Who came (`new`: name and phone), for what and with whom; `…/{branch}/add/{services}/{people}` for one more service |
+| `POST app/walk-in` | Starts it and answers with the `route` of its visit |
+| `GET screens/clients` · `app/clients?q=&to=&page=&pageSize=` | Search by name or phone; who came last comes first. A client leads to `{to}/{id}` |
 | `GET screens/client/{id}` | Allergies, likes, plans and appointments; no money they spent |
+| `GET screens/client/{id}/sell` | Selling them a package or membership |
 | `GET screens/earnings` | Commission, tips and approved sheets of the signed-in person only |
 
 ## With other portals (events only)

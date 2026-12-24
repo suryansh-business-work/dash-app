@@ -4,13 +4,14 @@
 use crate::jobs::{self, NewJob, Source};
 use crate::kit::{Desk, rules_route};
 use crate::ride::{self, By, Proof};
+use crate::screens::Lang;
 use crate::settings::Settings;
 use crate::{dispatch, price};
 use axum::extract::{Path, State};
 use axum::http::HeaderMap;
 use axum::routing::{get, post};
 use axum::{Json, Router};
-use portal_engine::error::ApiResult;
+use portal_engine::error::{ApiError, ApiResult};
 use portal_engine::http::AppState;
 use portal_engine::records::RecordView;
 use serde::Deserialize;
@@ -137,9 +138,17 @@ async fn settle(State(st): St, h: HeaderMap, Path((org, id)): One, Json(c): Json
 
 /* ------------------------------ the rider's app ------------------------------ */
 
+/// Refusals of what a rider did, in the language of their phone.
+fn told(h: &HeaderMap) -> impl Fn(ApiError) -> ApiError + use<> {
+    let l = Lang::of(h);
+    move |e| l.refusal(e)
+}
+
 async fn rider(st: &AppState, h: &HeaderMap, org: &str) -> ApiResult<(Desk, RecordView)> {
     let d = Desk::of(st, h, org).await?;
-    let me = ride::me(&st.records, org, &d.email).await?;
+    let me = ride::me(&st.records, org, &d.email)
+        .await
+        .map_err(told(h))?;
     Ok((d, me))
 }
 
@@ -167,7 +176,8 @@ struct Duty {
 
 async fn duty(State(st): St, h: HeaderMap, Path(org): Path<String>, Json(b): Json<Duty>) -> Answer {
     let (d, me) = rider(&st, &h, &org).await?;
-    ride::duty(&st.records, &org, &me, b.on, b.lat.zip(b.lng), &d.who).await?;
+    let done = ride::duty(&st.records, &org, &me, b.on, b.lat.zip(b.lng), &d.who).await;
+    done.map_err(told(&h))?;
     day(&st, &org, &d).await
 }
 
@@ -196,13 +206,15 @@ struct Yes {
 
 async fn answer(State(st): St, h: HeaderMap, Path((org, id)): One, Json(b): Json<Yes>) -> Answer {
     let (d, me) = rider(&st, &h, &org).await?;
-    dispatch::answer(&st.records, &org, &me, &id, b.yes, &d.who).await?;
+    let done = dispatch::answer(&st.records, &org, &me, &id, b.yes, &d.who).await;
+    done.map_err(told(&h))?;
     day(&st, &org, &d).await
 }
 
 async fn arrive(State(st): St, h: HeaderMap, Path((org, id)): One) -> Answer {
     let (d, me) = rider(&st, &h, &org).await?;
-    ride::arrive(&st.records, &org, &id, By::Rider(&me.id), &d.who).await?;
+    let done = ride::arrive(&st.records, &org, &id, By::Rider(&me.id), &d.who).await;
+    done.map_err(told(&h))?;
     day(&st, &org, &d).await
 }
 
@@ -213,6 +225,7 @@ async fn ride_finish(
     Json(p): Json<Proof>,
 ) -> Answer {
     let (d, me) = rider(&st, &h, &org).await?;
-    ride::finish(&st.records, &org, &id, &p, By::Rider(&me.id), &d.who).await?;
+    let done = ride::finish(&st.records, &org, &id, &p, By::Rider(&me.id), &d.who).await;
+    done.map_err(told(&h))?;
     day(&st, &org, &d).await
 }

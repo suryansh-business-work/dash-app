@@ -35,8 +35,8 @@ or more; the nearest free rider is asked; customers follow the rider on a page o
 
 ## Riders' phone app (`server/src/screens.rs`)
 
-Server-driven screens (`sdui/README.md`), `GET /api/o/{org}/fleet/screens/{route}`, in Hindi for a phone set to Hindi. The rider is
-found by the signed-in email; a member who is no rider is told to ask their manager. The buttons call `ride/…` above.
+Server-driven screens (`sdui/README.md`), `GET /api/o/{org}/fleet/screens/{route}`, in Hindi for a phone set to Hindi, refusals
+included. The rider is found by the signed-in email; a member who is no rider is told to ask their manager. The buttons call `ride/…` above.
 
 | Route | Shows |
 | --- | --- |

@@ -2,6 +2,7 @@
 
 use super::*;
 use crate::kit::patch;
+use dashapp_sdui::testing::{Link, follow};
 use portal_engine::calendar::day_label;
 use portal_engine::customer::{HEADER, fingerprint, new_key};
 use portal_engine::records::Actor;
@@ -124,7 +125,8 @@ impl World {
     }
 
     async fn book_in_app(&self, key: &str, at: &str) -> Said {
-        let v = json!({ "branch": self.branch, "service": self.cut, "startsAt": at });
+        let v =
+            json!({ "branch": self.branch, "services": [{ "service": self.cut }], "startsAt": at });
         self.me(key, Method::POST, "appointments", v).await
     }
 
@@ -332,7 +334,36 @@ async fn customers_change_only_their_own_coming_appointments() {
     ok(w.post(HAND, &path, json!({})).await);
     refuse("done").await;
     let done = w.see(noor, &format!("visit/{a}")).await;
+    // The same again: what it was, today, with the person who did it.
+    let again = route(&done, "Book again");
+    let lines = diary::lines(&w.h.records, ORG, a).await.unwrap();
+    let same = format!(
+        "book/{}/{}/{}/{}",
+        w.branch,
+        w.cut,
+        day(0),
+        lines[0].s("staff")
+    );
+    assert_eq!(again, same);
+    says(&w.see(noor, &again).await, &["Haircut with"]);
+    // Who left is replaced by anyone, and what is no longer offered by nothing.
+    w.set("staff", lines[0].s("staff"), json!({ "active": false }))
+        .await;
+    let done = w.see(noor, &format!("visit/{a}")).await;
+    assert!(route(&done, "Book again").ends_with("/anyone"));
+    w.set("services", &w.cut, json!({ "active": false })).await;
+    let done = w.see(noor, &format!("visit/{a}")).await;
     assert_eq!(route(&done, "Book again"), "book");
+    w.set("services", &w.cut, json!({ "active": true })).await;
+    // What she thinks goes to the Customers portal, which keeps it for every app.
+    let four = press(&done, "4 ★");
+    assert_eq!(
+        four["url"],
+        format!("/api/public/customers/{ORG}/me/feedback")
+    );
+    let number = w.rec("appointments", a).await.s("number").to_owned();
+    let said = json!({ "rating": 4, "comment": "$signal:say.comment", "about": number, "portal": "salon" });
+    assert_eq!(four["body"], said);
     // Four are left ahead of her, so there is room again.
     ok(w.book_in_app(noor, &at("15:00")).await);
     w.h.drop().await;
@@ -565,5 +596,321 @@ async fn everyone_sees_only_what_they_earned() {
     w.set("commissions", &sheet, json!({ "status": "paid" }))
         .await;
     says(&w.team(ASHA, "earnings").await, &["· paid"]);
+    w.h.drop().await;
+}
+
+/// Opens a link of an app as this person does: 200, or the test fails.
+async fn opened(w: &World, by: &str, link: &Link) -> Value {
+    let staff = by.contains('@');
+    let at = if staff {
+        format!("/api/o/{ORG}/salon")
+    } else {
+        format!("/api/public/salon/{ORG}/me")
+    };
+    let path = match link {
+        Link::Screen(route) => format!("{at}/screens/{route}"),
+        Link::List(url) => url.clone(),
+    };
+    let cookie = staff.then(|| sso(by, false));
+    let key = [(HEADER, by)];
+    let head: &[(&str, &str)] = if staff { &[] } else { &key };
+    let said =
+        w.h.call_with(Method::GET, &path, None, cookie.as_deref(), head)
+            .await;
+    assert_eq!(said.0, 200, "{link:?}: {}", said.1);
+    said.1
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn every_link_of_both_apps_opens() {
+    let w = World::new().await;
+    let pack = json!({ "name": "Cuts", "price": 900, "sessions": 2, "service": w.cut, "days": 30 });
+    w.sell("packages", pack).await;
+    let club = json!({ "name": "Club", "price": 0, "discountPercent": 10, "days": 30 });
+    w.sell("memberships", club).await;
+    let cut = json!([{ "service": w.cut, "staff": w.bela }]);
+    // One that is done, one going on and one to come.
+    let done = appointment(&w.walk_in(cut.clone()).await);
+    let bill = format!("appointments/{done}/checkout");
+    ok(w.post(HAND, &bill, json!({})).await);
+    let open = appointment(&w.walk_in(cut.clone()).await);
+    let later = w.booking(&format!("{} 10:00", day(1)), cut);
+    let later = appointment(&ok(w.post(HAND, "appointments", later).await));
+
+    // The diary has no last day, and there are many ways to choose: three days and two services show them all. The
+    // Customers portal has the profile.
+    let near = [day(-1), day(0), day(1)];
+    let skip = |route: &str| {
+        let day = route.split('/').find(|p| portal_engine::values::is_date(p));
+        route.starts_with("profile")
+            || day.is_some_and(|d| near.iter().all(|n| n != d))
+            || route.split('/').any(|p| p.matches(',').count() > 1)
+    };
+    let to = |r: String| Link::Screen(r);
+    let reached = |seen: &std::collections::BTreeSet<Link>, all: Vec<String>| {
+        for r in all {
+            assert!(seen.contains(&to(r.clone())), "nothing leads to {r}");
+        }
+    };
+
+    let ida = &w.guest("Ida Moe", IDA).await;
+    let tabs = ["home", "book", "visits"];
+    let seen = follow(&tabs, skip, async |l| opened(&w, ida, l).await).await;
+    let two = format!("{},{}", w.cut, w.facial);
+    reached(
+        &seen,
+        vec![
+            "plans".into(),
+            format!("visit/{done}"),
+            format!("visit/{later}/move/{}", day(1)),
+            format!("book/{}/{two}/{}/{},anyone", w.branch, day(1), w.asha),
+        ],
+    );
+
+    for who in [ASHA, HAND] {
+        let tabs = ["home", "clients", "earnings"];
+        let seen = follow(&tabs, skip, async |l| opened(&w, who, l).await).await;
+        let mut all = vec![
+            format!("client/{}/sell", w.client),
+            format!("walk-in/{}", w.client),
+            format!("walk-in/new/{}/{two}/anyone,{}", w.branch, w.bela),
+        ];
+        if who == HAND {
+            all.push(format!("visit/{open}/tip/50/no-packages"));
+        }
+        reached(&seen, all);
+        assert!(seen.iter().any(|l| matches!(l, Link::List(_))));
+    }
+    w.h.drop().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_customer_books_two_services_with_two_people() {
+    let w = World::new().await;
+    let noor = &w.guest("Noor", NOOR).await;
+    let one = w.see(noor, &format!("book/{}/{}", w.branch, w.cut)).await;
+    silent(&one, &["Take it off"]);
+    let asha = w.see(noor, &route(&one, "Asha · ₹600")).await;
+    let more = w.see(noor, &route(&asha, "Add another service")).await;
+    says(&more, &["Facial", "Root colour"]);
+    silent(&more, &["\"Haircut\""]);
+    let two = format!(
+        "book/{}/{},{}/{}/{},anyone",
+        w.branch,
+        w.cut,
+        w.facial,
+        day(0),
+        w.asha
+    );
+    assert!(
+        presses(&more, "Choose a time")
+            .iter()
+            .any(|a| a["route"] == two.as_str())
+    );
+    let both = w.see(noor, &two).await;
+    says(&both, &["Haircut with", "Facial with", "Take it off"]);
+    let both = w.see(noor, &route(&both, &day_label(&day(1)))).await;
+    let at_ten = press(&both, "10:00");
+    let a = id(&ok(act(&w, noor, &at_ten, &[("book.notes", "")]).await));
+    let lines = diary::lines(&w.h.records, ORG, &a).await.unwrap();
+    let who: Vec<&str> = lines.iter().map(|l| l.s("staff")).collect();
+    assert_eq!(who, [&w.asha, &w.bela]);
+    assert_eq!(w.rec("appointments", &a).await.f("total"), 1400.0);
+    // Without the first one it is the facial alone.
+    let less = format!("book/{}/{}/{}/anyone", w.branch, w.facial, day(1));
+    assert_eq!(route(&both, "Take it off"), less);
+    w.h.drop().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn the_limits_of_the_app_hold_on_the_server() {
+    let w = World::new().await;
+    let noor = &w.guest("Noor", NOOR).await;
+    let far = |n: i64| format!("{} 10:00", day(n));
+    // Three weeks, today counted.
+    let late = w.book_in_app(noor, &far(21)).await;
+    assert!(field(&late, "startsAt").contains("21 days"));
+    field(&w.book_in_app(noor, "someday").await, "startsAt");
+    let last = id(&ok(w.book_in_app(noor, &far(20)).await));
+    let path = format!("appointments/{last}/move");
+    let to = json!({ "startsAt": far(21) });
+    let moved = w.me(noor, Method::POST, &path, to).await;
+    field(&moved, "startsAt");
+    let page = format!("book/{}/{}/{}", w.branch, w.cut, day(21));
+    assert_eq!(w.ask(noor, &page).await.0, 404);
+
+    for n in 1..4 {
+        ok(w.book_in_app(noor, &far(n)).await);
+    }
+    // Four are ahead. Of three at the same moment only one is the fifth.
+    let (days, key) = ([far(5), far(6), far(7)], noor.as_str());
+    let said = tokio::join!(
+        w.book_in_app(key, &days[0]),
+        w.book_in_app(key, &days[1]),
+        w.book_in_app(key, &days[2])
+    );
+    let mut said = [said.0.0, said.1.0, said.2.0].map(|s| s.as_u16());
+    said.sort_unstable();
+    assert_eq!(said, [200, 409, 409]);
+    assert_eq!(w.all("appointments").await.len(), 5);
+    // Asked for one service by itself, the limit is the same.
+    let one = json!({ "branch": w.branch, "service": w.cut, "staff": w.bela, "startsAt": far(8) });
+    let said = w.me(noor, Method::POST, "appointments", one).await;
+    assert_eq!(said.0, 409, "{}", said.1);
+    // The desk is not held to it.
+    let c = w.rec("appointments", &last).await.s("client").to_owned();
+    let mut v = w.booking(&far(30), json!([{ "service": w.cut }]));
+    v["client"] = json!(c);
+    ok(w.post(HAND, "appointments", v).await);
+    w.h.drop().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_customer_sees_what_is_sold_and_what_a_plan_pays() {
+    let w = World::new().await;
+    let ida = &w.guest("Ida Moe", IDA).await;
+    says(&w.see(ida, "plans").await, &["Nothing on sale yet"]);
+    let pack = json!({ "name": "Cuts", "price": 900, "sessions": 2, "service": w.cut, "days": 30 });
+    w.sell("packages", pack).await;
+    let club = json!({ "name": "Club", "price": 500, "discountPercent": 10, "category": "skin", "days": 90 });
+    w.sell("memberships", club).await;
+    w.add(
+        "packages",
+        json!({ "name": "Old", "price": 1, "sessions": 1, "days": 1, "active": false }),
+    )
+    .await;
+    let home = w.see(ida, "home").await;
+    let sold = w.see(ida, &route(&home, "What we sell")).await;
+    let club = "10 % off Skin and facial · ₹500 · 90 days";
+    says(&sold, &["2 sessions of Haircut · ₹900 · 30 days", club]);
+    silent(&sold, &["\"Old\""]);
+
+    // Before the bill: the cut is paid by the package, the facial is 10 % less.
+    let at = format!("{} 10:00", day(1));
+    let both = json!([{ "service": w.cut, "staff": w.bela }, { "service": w.facial }]);
+    let a = appointment(&ok(w
+        .post(HAND, "appointments", w.booking(&at, both))
+        .await));
+    let visit = w.see(ida, &format!("visit/{a}")).await;
+    says(&visit, &["−₹580", "₹720"]);
+    silent(&visit, &["₹1,300", "How was it?"]);
+    w.h.drop().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn the_team_app_takes_walk_ins() {
+    let w = World::new().await;
+    let home = w.team(ASHA, "home").await;
+    let who = w.team(ASHA, &route(&home, "Walk-in")).await;
+    let list = &who["root"]["children"][1]["source"];
+    assert_eq!(list["params"]["to"], "walk-in");
+    let page = ok(w.get(ASHA, "app/clients?q=ida&to=walk-in").await);
+    let known = format!("walk-in/{}", w.client);
+    assert_eq!(page["items"][0]["onClick"][0]["route"], known.as_str());
+
+    // Somebody new gives a name and a phone.
+    let what = w.team(ASHA, &route(&who, "Somebody new")).await;
+    let first = presses(&what, "Choose");
+    let to = |id: &str| {
+        let end = format!("/{id}/anyone");
+        let mut all = first.iter().map(|a| a["route"].as_str().unwrap());
+        all.rfind(|r| r.ends_with(&end)).unwrap().to_owned()
+    };
+    let start = w.team(ASHA, &to(&w.cut)).await;
+    let start = w.team(ASHA, &route(&start, "Asha · ₹600")).await;
+    let go = press(&start, "They are here now");
+    let none = [("walk.name", ""), ("walk.phone", "")];
+    let empty = act(&w, ASHA, &go, &none).await;
+    field(&empty, "name");
+    field(&empty, "phone");
+    let zoya = [("walk.name", "Zoya"), ("walk.phone", NOOR)];
+    let made = ok(act(&w, ASHA, &go, &zoya).await);
+    let visit = w.team(ASHA, made["route"].as_str().unwrap()).await;
+    says(&visit, &["Zoya", "Arrived", "Haircut · Asha"]);
+    let busy = act(&w, ASHA, &go, &zoya).await;
+    assert_eq!(busy.0, 409, "she is at work: {}", busy.1);
+
+    // A client who is known, for two services.
+    let client = w.team(HAND, &format!("client/{}", w.client)).await;
+    assert_eq!(route(&client, "Walk-in"), known);
+    let two = format!(
+        "{known}/{}/{},{}/{},{}",
+        w.branch, w.facial, w.colour, w.bela, w.bela
+    );
+    let start = w.team(HAND, &two).await;
+    assert!(start["root"].to_string().contains("Add another service"));
+    silent(&start, &["\"Phone\""]);
+    let made = ok(act(&w, HAND, &press(&start, "They are here now"), &[]).await);
+    let visit = w.team(HAND, made["route"].as_str().unwrap()).await;
+    says(&visit, &["Ida Moe", "Facial · Bela", "Root colour · Bela"]);
+
+    for wrong in ["walk-in/none", "walk-in/new/none", "walk-in/new/none/x"] {
+        let said = w.get(HAND, &format!("screens/{wrong}")).await;
+        assert_eq!(said.0, 404, "{wrong}");
+    }
+    w.h.drop().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn the_team_app_takes_the_whole_bill() {
+    let w = World::new().await;
+    // Sold in the app: a package for the cut, 10 % off the rest.
+    let pack = json!({ "name": "Cuts", "price": 900, "sessions": 2, "service": w.cut, "days": 30 });
+    w.add("packages", pack).await;
+    let club = json!({ "name": "Club", "price": 500, "discountPercent": 10, "days": 90 });
+    let page = format!("client/{}/sell", w.client);
+    w.add("memberships", club).await;
+    let sell = w.team(HAND, &page).await;
+    let cash = [("visit.method", "cash")];
+    ok(act(&w, HAND, &press(&sell, "Got ₹900"), &cash).await);
+    ok(act(&w, HAND, &press(&sell, "Got ₹500"), &cash).await);
+    let client = w.team(HAND, &format!("client/{}", w.client)).await;
+    says(&client, &["2 left", "10 % off"]);
+
+    let both =
+        json!([{ "service": w.cut, "staff": w.bela }, { "service": w.facial, "staff": w.bela }]);
+    let a = appointment(&w.walk_in(both).await);
+    let visit = w.team(HAND, &format!("visit/{a}")).await;
+    says(&visit, &["Haircut · package", "Facial · membership"]);
+    press(&visit, "Got ₹720");
+
+    // A tip from the buttons, another one typed, and the package kept for later.
+    let tip = w.team(HAND, &route(&visit, "₹50")).await;
+    press(&tip, "Got ₹770");
+    let other = press(&tip, "Add it");
+    for (typed, why) in [
+        ("much", "amount"),
+        ("-5", "0 or more"),
+        ("NaN", "0 or more"),
+    ] {
+        let said = act(&w, HAND, &other, &[("visit.tip", typed)]).await;
+        assert!(field(&said, "tip").contains(why), "{typed}");
+    }
+    let to = ok(act(&w, HAND, &other, &[("visit.tip", " 30 ")]).await);
+    let tip = w.team(HAND, to["route"].as_str().unwrap()).await;
+    press(&tip, "Got ₹750");
+    let own = w.team(HAND, &route(&tip, "Do not use the package")).await;
+    says(&own, &["Haircut · membership"]);
+    assert_eq!(route(&own, "Use the packages"), format!("visit/{a}/tip/30"));
+    ok(act(&w, HAND, &press(&own, "Got ₹1,200"), &cash).await);
+    let paid = w.rec("appointments", &a).await;
+    assert_eq!(
+        (paid.s("payment"), paid.f("tip"), paid.f("total")),
+        ("paid", 30.0, 1200.0)
+    );
+    assert_eq!(w.all("client-packages").await[0].f("left"), 2.0);
+
+    // Paid later: the bill is closed and the money stays due.
+    let b = appointment(
+        &w.walk_in(json!([{ "service": w.facial, "staff": w.bela }]))
+            .await,
+    );
+    let visit = w.team(HAND, &format!("visit/{b}")).await;
+    ok(act(&w, HAND, &press(&visit, "Pay later"), &[]).await);
+    says(
+        &w.team(HAND, &format!("visit/{b}")).await,
+        &["Still to pay"],
+    );
+    assert_eq!(w.rec("appointments", &b).await.f("due"), 720.0);
     w.h.drop().await;
 }

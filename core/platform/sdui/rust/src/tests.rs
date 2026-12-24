@@ -389,3 +389,51 @@ fn a_screen_may_load_itself_again() {
     let wrong = s().every(1).checked().unwrap_err();
     assert!(wrong.contains("5 to 300 seconds"), "{wrong}");
 }
+
+#[test]
+fn a_screen_says_where_it_leads() {
+    use crate::testing::{Link, follow, links};
+    let go = |to: &str| Action::navigate(to);
+    let ask = Action::confirm("Sure?", "", "Yes", vec![go("asked")]);
+    let send = Action::send(
+        "POST",
+        "/api/x",
+        json!({}),
+        "f",
+        vec![go("sent"), go("$event.route")],
+    );
+    let all = list(
+        "all",
+        "/api/o/a/all",
+        json!({ "q": signal("f.q"), "to": "one" }),
+        "None",
+        &[],
+    );
+    let root = column([
+        button("A", "primary", vec![ask]),
+        button("B", "primary", vec![send]),
+        all,
+    ]);
+    let sent = Screen::new("s", "S", root)
+        .form("f", &[("q", json!("ida"))])
+        .checked()
+        .unwrap();
+    let list = "/api/o/a/all?page=1&pageSize=25&q=ida&to=one";
+    let to = |r: &str| Link::Screen(r.into());
+    let found: Vec<Link> = links(&sent).into_iter().collect();
+    assert_eq!(found, [to("asked"), to("sent"), Link::List(list.into())]);
+
+    let opened = std::cell::Cell::new(0);
+    let open = async |_: &Link| {
+        opened.set(opened.get() + 1);
+        sent.clone()
+    };
+    let mut walk = std::pin::pin!(follow(&["home"], |r| r == "sent", open));
+    let mut now = std::task::Context::from_waker(std::task::Waker::noop());
+    let std::task::Poll::Ready(seen) = walk.as_mut().poll(&mut now) else {
+        panic!("nothing to wait for")
+    };
+    assert!(seen.contains(&to("home")) && !seen.contains(&to("sent")));
+    assert_eq!(seen.len(), 3);
+    assert_eq!(opened.get(), 3, "each once");
+}

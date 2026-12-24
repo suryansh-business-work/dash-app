@@ -14,7 +14,7 @@ in that exists for tests: people sign in with the same `dashapp_sso` cookie, sig
 | `tests/access.spec.ts` | A member without the portal, an owner of another organization and a person without a session get nothing, in the page and from the API |
 | `tests/keyboard.spec.ts` | Skip link, visible focus, menus by arrow keys, dialogs that keep and give back the focus, Escape |
 | `tests/flows.spec.ts` | Longer work in Ecomm (an order takes stock), Support (a ticket's life) and CRM (a lead through the pipeline) |
-| `tests/together.spec.ts` | Customers, Dine, Salon, Developers and Fleet at once, joined by RabbitMQ: one sign-in for every app; a food order through the kitchen, the rider and the door code into the customer's history; a table's QR; a salon booking to its commission; deliveries with two drops from an app outside and an AI app; another organization sees nothing |
+| `tests/together.spec.ts` | Customers, Dine, Salon, Developers and Fleet at once, joined by RabbitMQ: one sign-in for every app; a food order through the kitchen, the rider and the door code into the customer's history; a table's QR; a salon booking to its commission; deliveries with two drops from an app outside and an AI app; the same flows through the MCP tools (`src/together/mcp.ts`); and the owner of another organization, who tries every route and tool with these ids and gets nothing (`src/together/isolation.ts`; a new route or tool goes in `calls.ts`) |
 
 **The accessibility check** (`src/audit.ts`) runs at 375, 768 and 1440 px, in light and dark (what opens inside a portal's own page: phone light and dark, desktop dark): axe with every WCAG 2.0,
 2.1 and 2.2 A and AA rule (colour contrast and target size included), and three checks of our own. Nothing may be wider

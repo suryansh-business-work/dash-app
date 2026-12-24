@@ -24,14 +24,46 @@ pub fn router() -> Router<AppState> {
     Router::new().route("/o/{org}/fleet/screens/{*route}", get(screen))
 }
 
+/// What a rider may be told instead of an answer.
+const REFUSALS: [(&str, &str); 16] = [
+    (
+        "You are not on the list of riders.",
+        "आप राइडर की सूची में नहीं हैं।",
+    ),
+    ("Finish your jobs first.", "पहले अपने काम पूरे करें।"),
+    ("The offer was not found.", "यह काम अब नहीं मिला।"),
+    ("The stop was not found.", "यह स्टॉप नहीं मिला।"),
+    (
+        "This job went to somebody else.",
+        "यह काम किसी और को मिल गया।",
+    ),
+    ("This is not your job any more.", "यह काम अब आपका नहीं है।"),
+    ("This job is over.", "यह काम ख़त्म हो चुका है।"),
+    (
+        "This stop is finished already.",
+        "यह स्टॉप पहले ही पूरा हो चुका है।",
+    ),
+    (
+        "Too many wrong codes. Ask the team to finish this stop.",
+        "बहुत बार ग़लत कोड। टीम से यह स्टॉप पूरा करने को कहें।",
+    ),
+    ("This is not the customer's code.", "यह ग्राहक का कोड नहीं है।"),
+    ("Take a photo of the delivery.", "डिलीवरी की फ़ोटो लें।"),
+    ("Ask the customer to sign.", "ग्राहक से हस्ताक्षर करवाएँ।"),
+    ("Say why, in up to 200 letters.", "कारण लिखें, 200 अक्षर तक।"),
+    ("Choose cash, UPI or card.", "नकद, UPI या कार्ड चुनें।"),
+    ("Check the highlighted fields.", "दिखाए गए खाने फिर से देखें।"),
+    ("No such screen.", "ऐसा कोई पेज नहीं है।"),
+];
+
 /// The rider's language: every text is written in both.
 #[derive(Clone, Copy)]
-struct Lang {
+pub struct Lang {
     hindi: bool,
 }
 
 impl Lang {
-    fn of(h: &HeaderMap) -> Self {
+    pub fn of(h: &HeaderMap) -> Self {
         let wanted = h
             .get(header::ACCEPT_LANGUAGE)
             .and_then(|v| v.to_str().ok())
@@ -44,6 +76,33 @@ impl Lang {
     fn t(self, english: &'static str, hindi: &'static str) -> &'static str {
         if self.hindi { hindi } else { english }
     }
+
+    /// A refusal in the rider's language; one that has no Hindi yet stays as it is.
+    pub fn refusal(self, mut e: ApiError) -> ApiError {
+        if self.hindi {
+            e.message = in_hindi(&e.message);
+            if let Some(("fields", Value::Object(fields))) = &mut e.extra {
+                for why in fields.values_mut() {
+                    *why = in_hindi(why.as_str().unwrap_or("")).into();
+                }
+            }
+        }
+        e
+    }
+}
+
+fn in_hindi(english: &str) -> String {
+    if let Some((_, hindi)) = REFUSALS.iter().find(|(e, _)| *e == english) {
+        return (*hindi).to_owned();
+    }
+    let between = |before, after| english.strip_prefix(before)?.strip_suffix(after);
+    if let Some(place) = between("Pick up at ", " first.") {
+        return format!("पहले {place} से सामान लें।");
+    }
+    if let Some(amount) = between("Collect ", ".") {
+        return format!("{amount} लें।");
+    }
+    english.to_owned()
 }
 
 struct Page<'a> {
@@ -58,14 +117,23 @@ async fn screen(
     h: HeaderMap,
     Path((org, route)): Path<(String, String)>,
 ) -> ApiResult<Json<Value>> {
-    let d = Desk::of(&st, &h, &org).await?;
     let l = Lang::of(&h);
-    let shown = match ride::known(&st.records, &org, &d.email).await? {
+    let shown = shown(&st, &h, &org, &route, l).await;
+    shown
+        .map_err(|e| l.refusal(e))?
+        .checked()
+        .map(Json)
+        .map_err(|e| ApiError::internal(&e))
+}
+
+async fn shown(st: &AppState, h: &HeaderMap, org: &str, route: &str, l: Lang) -> ApiResult<Screen> {
+    let d = Desk::of(st, h, org).await?;
+    Ok(match ride::known(&st.records, org, &d.email).await? {
         None => nobody(l),
         Some(me) => {
             let p = Page {
                 records: &st.records,
-                org: &org,
+                org,
                 me,
                 l,
             };
@@ -77,11 +145,7 @@ async fn screen(
                 _ => return Err(ApiError::not_found("No such screen.")),
             }
         }
-    };
-    shown
-        .checked()
-        .map(Json)
-        .map_err(|e| ApiError::internal(&e))
+    })
 }
 
 fn nobody(l: Lang) -> Screen {

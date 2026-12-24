@@ -25,6 +25,9 @@ const MINUTE: i64 = 60_000;
 /// An appointment that may still change.
 pub const OPEN: [&str; 4] = ["booked", "confirmed", "arrived", "in-service"];
 
+/// The most appointments somebody has ahead of them by booking in the app.
+const MOST_AHEAD: usize = 5;
+
 /// One service a client wants.
 #[derive(Debug, Clone, Default, Deserialize, JsonSchema)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
@@ -391,6 +394,9 @@ pub async fn book_by(
         let duties = duties(records, org, &shop, &day, "").await?;
         let placed = place(&shop, &duties, &b.branch, start, &b.services, b.walk_in)?;
         let client = client_of(records, org, &b.client, b.new_client.as_ref(), who).await?;
+        if by == "online" {
+            room(records, org, &client.id).await?;
+        }
         let from = From {
             booked_by: by,
             booking: "",
@@ -405,6 +411,23 @@ pub async fn book_by(
         notify::appointment(records, org, &made, "booked").await?;
     }
     page(records, org, &made.id).await
+}
+
+/// Is it still to come, so that the client may change it themselves?
+pub fn changeable(a: &RecordView) -> bool {
+    matches!(a.s("status"), "booked" | "confirmed")
+        && ms(a.s("startsAt")).is_some_and(|t| t > now_ms())
+}
+
+/// Whether a client may book one more in the app. Run it under [`LOCK`], so that two at once are counted.
+async fn room(records: &Records, org: &str, client: &str) -> ApiResult<()> {
+    let all = find(records, org, "appointments", json!({ "client": client })).await?;
+    if all.iter().filter(|a| changeable(a)).count() < MOST_AHEAD {
+        return Ok(());
+    }
+    Err(conflict(
+        "You have five appointments ahead. Call the salon for more.",
+    ))
 }
 
 pub fn branch_open(shop: &Shop, id: &str) -> ApiResult<()> {

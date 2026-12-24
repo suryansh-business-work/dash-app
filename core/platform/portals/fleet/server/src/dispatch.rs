@@ -85,26 +85,31 @@ fn away(start: Option<Point>, rider: Option<Point>) -> f64 {
 
 /// Offers a new job to the best rider. Without one it stays new, for the next round or the team.
 pub async fn offer(records: &Records, org: &str, id: &str) -> ApiResult<()> {
-    let who = system();
-    // Two jobs are not offered to the same rider at once.
+    // Two jobs are not offered to the same rider at once, and the team does not give this one away in between.
     locked(records, org, "offers", async {
-        let job = must(records, org, "jobs", id).await?;
-        if job.s("status") != "new" {
-            return Ok(());
-        }
-        let rules = settings::load(records, org).await?;
-        let Some(best) = riders(records, org, &job, &rules).await?.into_iter().next() else {
-            return Ok(());
-        };
-        let until = stamp(now_ms() + i64::from(rules.offer_seconds) * 1000);
-        let v = vals(json!({
-            "label": job.s("number"), "job": id, "rider": best.rider.id, "status": "open", "km": best.km, "pay": pay(&best.rider, &rules, job.f("km")), "until": until,
-        }));
-        records.create(org, "offers", &v, None, &who).await?;
-        patch(records, org, "jobs", id, &vals(json!({ "status": "offered" })), &who).await?;
-        Ok(())
+        locked(records, org, &jobs::key(id), to_best(records, org, id)).await
     })
     .await
+}
+
+async fn to_best(records: &Records, org: &str, id: &str) -> ApiResult<()> {
+    let who = system();
+    let job = must(records, org, "jobs", id).await?;
+    if job.s("status") != "new" {
+        return Ok(());
+    }
+    let rules = settings::load(records, org).await?;
+    let Some(best) = riders(records, org, &job, &rules).await?.into_iter().next() else {
+        return Ok(());
+    };
+    let until = stamp(now_ms() + i64::from(rules.offer_seconds) * 1000);
+    let v = vals(json!({
+        "label": job.s("number"), "job": id, "rider": best.rider.id, "status": "open", "km": best.km, "pay": pay(&best.rider, &rules, job.f("km")), "until": until,
+    }));
+    records.create(org, "offers", &v, None, &who).await?;
+    let offered = vals(json!({ "status": "offered" }));
+    patch(records, org, "jobs", id, &offered, &who).await?;
+    Ok(())
 }
 
 async fn close(
