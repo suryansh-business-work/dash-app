@@ -209,14 +209,21 @@ pub fn router(state: AppState) -> Router {
         &state.cfg,
     );
     let csp = HeaderValue::from_str(&csp).unwrap_or(HeaderValue::from_static(CSP));
-    let (api, public, files_in, at_root) = match state.records.ext.clone() {
+    let (api, public, files_in, own_uploads, at_root) = match state.records.ext.clone() {
         Some(ext) => (
             api.merge(ext.clone().routes()),
             ext.clone().public_routes(),
             ext.clone().public_uploads(),
+            ext.clone().uploads(),
             ext.root_routes(),
         ),
-        None => (api, Router::new(), Router::new(), Router::new()),
+        None => (
+            api,
+            Router::new(),
+            Router::new(),
+            Router::new(),
+            Router::new(),
+        ),
     };
     // Public write routes: no write guard (they never use the session), CORS for every origin.
     let public = public
@@ -232,6 +239,7 @@ pub fn router(state: AppState) -> Router {
         .route("/o/{org}/files", post(files::upload))
         .merge(crate::sheets::upload_routes())
         .merge(crate::media::upload_routes())
+        .merge(own_uploads)
         .layer(DefaultBodyLimit::max(UPLOAD_LIMIT))
         .layer(RequestBodyLimitLayer::new(UPLOAD_LIMIT));
     let api = api

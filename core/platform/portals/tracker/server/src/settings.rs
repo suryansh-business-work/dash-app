@@ -330,9 +330,10 @@ impl Settings {
             "Use 3 to 40 small letters, digits and dashes.",
         );
         wrong(
-            self.consent_text.chars().count() > 5000,
+            self.consent_text.len() > 20_000
+                || policies::words(&self.consent_text).chars().count() > 5000,
             "consentText",
-            "Use at most 5000 characters.",
+            "Use at most 5000 characters, with little formatting.",
         );
         out
     }

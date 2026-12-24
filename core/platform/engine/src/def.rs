@@ -806,7 +806,8 @@ fn check_link_field(module: &str, f: &Field, p: &mut Vec<String>) {
             p.push(format!("{at}: accept needs at least one type"));
         }
         for a in list {
-            if !files::KNOWN_TYPES.iter().any(|t| files::mime_matches(a, t)) {
+            let mut all = files::KNOWN_TYPES.iter().chain(files::VIDEO_TYPES);
+            if !all.any(|t| files::mime_matches(a, t)) {
                 p.push(format!("{at}: accept {a} is not a supported file type"));
             }
         }
@@ -951,7 +952,7 @@ mod tests {
                 r#""module": "employees", "required": true, "search": true, "filter""#,
             )
             .replace(r#""maxSizeMb": 1"#, r#""maxSizeMb": 26, "filter": true"#)
-            .replace(r#""application/pdf", "image/*""#, r#""video/mp4""#)
+            .replace(r#""application/pdf", "image/*""#, r#""audio/mpeg""#)
             .replace(
                 r#""type": "email", "required": true"#,
                 r#""type": "email", "required": true, "module": "teams", "multiple": true, "maxLength": 20"#,
@@ -963,7 +964,7 @@ mod tests {
             "employees.manager: ref and file fields cannot be searched",
             "teams.logo: maxSizeMb must be 1 to 25",
             "teams.logo: file fields cannot be filters",
-            "employees.documents: accept video/mp4 is not a supported file type",
+            "employees.documents: accept audio/mpeg is not a supported file type",
             "employees.email: module goes with ref fields",
             "employees.email: accept, maxSizeMb and multiple go with file fields",
             "employees.email: maxLength goes with longtext fields and is 1 to 200000",

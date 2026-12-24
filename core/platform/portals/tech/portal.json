@@ -3100,14 +3100,56 @@
       "id": "server",
       "label": "Server",
       "kind": "custom",
-      "group": "Engineering",
+      "group": "Server",
       "admin": true
     },
     {
       "id": "database",
       "label": "Database",
       "kind": "custom",
-      "group": "Engineering",
+      "group": "Server",
+      "admin": true
+    },
+    {
+      "id": "docker",
+      "label": "Containers",
+      "kind": "custom",
+      "group": "Server",
+      "admin": true
+    },
+    {
+      "id": "commands",
+      "label": "Commands",
+      "kind": "custom",
+      "group": "Server",
+      "admin": true
+    },
+    {
+      "id": "data-clone",
+      "label": "Data clone",
+      "kind": "custom",
+      "group": "Server",
+      "admin": true
+    },
+    {
+      "id": "installer-files",
+      "label": "App builds",
+      "kind": "custom",
+      "group": "Server",
+      "admin": true
+    },
+    {
+      "id": "note-taker",
+      "label": "Note taker",
+      "kind": "custom",
+      "group": "Server",
+      "admin": true
+    },
+    {
+      "id": "server-activity",
+      "label": "Server activity",
+      "kind": "custom",
+      "group": "Server",
       "admin": true
     },
     {

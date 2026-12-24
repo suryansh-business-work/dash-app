@@ -18,6 +18,7 @@ mod errors;
 mod files_tests;
 mod github;
 mod intake;
+mod inventory;
 mod junit;
 mod load;
 mod manual;

@@ -246,6 +246,32 @@ async fn a_code_report_is_kept_shown_and_stands_in_the_way() {
 }
 
 #[tokio::test]
+async fn the_ci_counts_tests_and_mocks_of_every_place() {
+    let w = world().await;
+    let project = w.project("Shop").await;
+    let (_, token) = w.token(&project).await;
+    let count = |tests: u32| {
+        json!({ "places": [{ "name": "src/cart", "files": 4, "tests": tests, "mocks": 2 }, { "name": "src/tax", "files": 3 }] })
+            .to_string()
+    };
+    let at = "inventory?branch=main&commit=abc1234";
+    let (s, v) = w.ci(&token, at, count(5)).await;
+    assert_eq!((s, &v["places"]), (StatusCode::CREATED, &json!(2)));
+    assert_eq!(w.ci(&token, at, count(9)).await.0, StatusCode::OK);
+    let (s, _) = w
+        .ci(&token, "inventory?branch=side", r#"{"places":[]}"#)
+        .await;
+    assert_eq!(s, StatusCode::UNPROCESSABLE_ENTITY);
+    assert_eq!(w.ci("", at, count(1)).await.0, StatusCode::UNAUTHORIZED);
+    let page = w.get(&format!("/inventory?project={project}")).await;
+    let counts = page["counts"].as_array().unwrap();
+    assert_eq!(counts.len(), 1);
+    assert_eq!(counts[0]["places"][0]["tests"], 9);
+    assert_eq!(counts[0]["places"][1]["mocks"], 0);
+    w.h.drop().await;
+}
+
+#[tokio::test]
 async fn load_tests_are_followed_over_time_and_by_address() {
     let w = world().await;
     let project = w.project("Shop").await;

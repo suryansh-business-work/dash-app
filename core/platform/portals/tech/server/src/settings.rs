@@ -8,18 +8,72 @@ use crate::schedule::{Schedule, parse_offset, parse_time_of_day};
 use portal_engine::values::FieldErrors;
 use serde_json::{Map, Value, json};
 
-pub const SECTIONS: [&str; 8] = [
+pub const SECTIONS: [&str; 10] = [
     "rate-limits",
     "authentication",
     "deletions",
     "sign-ins",
     "backups",
+    "installers",
+    "note-taker",
     "status-page",
     "releases",
     "builds",
 ];
 /// The sections about what dashapp runs for everyone: only its platform team sees and changes them.
-pub const PLATFORM: [&str; 3] = ["rate-limits", "authentication", "backups"];
+pub const PLATFORM: [&str; 5] = [
+    "rate-limits",
+    "authentication",
+    "backups",
+    "installers",
+    "note-taker",
+];
+/// The sections there is one of for the whole server, whichever organization's page they are changed on.
+pub const SERVER: [&str; 3] = ["backups", "installers", "note-taker"];
+/// Where those are kept; no organization can have this name.
+pub const SERVER_PLACE: &str = "_server";
+/// What the history says of a saved section of the server: every field that changed, before and after.
+pub fn changes(section: &str, before: &Value, after: &Value) -> String {
+    let title = match section {
+        "backups" => "Backup schedule",
+        "installers" => "App builds",
+        _ => "Note taker",
+    };
+    let shown = |v: &Value| match v {
+        Value::String(s) if s.is_empty() => "empty".to_owned(),
+        Value::String(s) => s.clone(),
+        other => other.to_string(),
+    };
+    // `maxMinutes` reads as "max minutes".
+    let words = |key: &str| {
+        key.chars().fold(String::new(), |mut out, c| {
+            if c.is_ascii_uppercase() {
+                out.push(' ');
+            }
+            out.push(c.to_ascii_lowercase());
+            out
+        })
+    };
+    let all = after.as_object().into_iter().flatten();
+    let changed: Vec<String> = all
+        .filter(|(k, v)| before[k.as_str()] != **v)
+        .map(|(k, v)| {
+            format!(
+                "{} from {} to {}",
+                words(k),
+                shown(&before[k.as_str()]),
+                shown(v)
+            )
+        })
+        .collect();
+    if changed.is_empty() {
+        return format!("{title}: saved without a change");
+    }
+    format!("{title}: {}", changed.join(", "))
+}
+
+/// Versions whose installers may stay.
+pub const INSTALLERS_MAX: i64 = 20;
 
 pub const DEFAULT_MESSAGE: &str = "Too many requests. Please slow down and try again shortly.";
 pub const RETENTION_MIN: i64 = 1;
@@ -68,6 +122,8 @@ pub fn defaults() -> Map<String, Value> {
         "backups".into(),
         json!({ "enabled": false, "frequency": "daily", "timeOfDay": "03:00", "weekday": 0, "keepLast": 7, "utcOffset": "+00:00" }),
     );
+    m.insert("installers".into(), json!({ "auto": false, "keep": 5 }));
+    m.insert("note-taker".into(), crate::notetaker::defaults());
     m.insert(
         "status-page".into(),
         json!({ "title": "Service status", "intro": "", "acceptReports": true, "acceptSubscribers": true }),
@@ -335,6 +391,11 @@ pub fn check(section: &str, input: &Value) -> Result<Value, FieldErrors> {
                 "utcOffset": offset,
             })
         }
+        "installers" => json!({
+            "auto": boolean(o, "auto", &mut e),
+            "keep": whole(o, "keep", 1, INSTALLERS_MAX, "Keep the installers of 1 to 20 versions.", &mut e),
+        }),
+        "note-taker" => crate::notetaker::check(o, &mut e),
         "status-page" => {
             let (title, intro) = words(o, ("title", ""), "intro", &mut e);
             json!({ "title": title, "intro": intro, "acceptReports": boolean(o, "acceptReports", &mut e),
@@ -495,6 +556,14 @@ pub fn sign_ins(all: &Map<String, Value>) -> SignIns {
     }
 }
 
+/// How many versions of the apps keep their installers, when older ones are removed by themselves.
+pub fn installers_kept(all: &Map<String, Value>) -> Option<u64> {
+    let s = section(all, "installers");
+    (s.get("auto") == Some(&json!(true)))
+        .then(|| s.get("keep").and_then(Value::as_u64))
+        .flatten()
+}
+
 /// The backup schedule, and how many scheduled backups to keep.
 pub fn backup_schedule(all: &Map<String, Value>) -> (Schedule, usize) {
     let s = section(all, "backups");
@@ -633,6 +702,20 @@ mod tests {
         );
         assert_eq!(e["defaultMessage"], "Write what a blocked caller is told.");
         assert!(!is_ip_or_range("300.1.1.1") && !is_ip_or_range("10.0.0.0/33"));
+    }
+
+    #[test]
+    fn the_history_names_what_changed() {
+        let before = json!({ "auto": false, "keep": 5, "utcOffset": "" });
+        let after = json!({ "auto": true, "keep": 5, "utcOffset": "+05:30" });
+        assert_eq!(
+            changes("installers", &before, &after),
+            "App builds: auto from false to true, utc offset from empty to +05:30"
+        );
+        assert_eq!(
+            changes("backups", &after, &after),
+            "Backup schedule: saved without a change"
+        );
     }
 
     #[test]

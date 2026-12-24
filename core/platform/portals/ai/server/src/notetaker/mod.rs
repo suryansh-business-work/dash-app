@@ -15,6 +15,7 @@ mod export;
 mod library;
 mod mcp;
 mod notes;
+pub mod platform;
 mod requests;
 mod retention;
 mod routes;
@@ -68,6 +69,11 @@ pub fn schedules() -> Vec<Schedule> {
     vec![
         Schedule::every("ai.notetaker", Duration::from_secs(20), engine::tick)
             .lease(Duration::from_secs(600)),
+        Schedule::every(
+            "ai.notetaker-health",
+            Duration::from_secs(15),
+            platform::tell,
+        ),
         Schedule::every(
             "ai.notetaker-retention",
             Duration::from_secs(3600),

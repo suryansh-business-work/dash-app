@@ -364,7 +364,8 @@ async fn every_organization_sets_its_own_rules() {
     );
     let own = || {
         body(&|s| {
-            s["consentText"] = json!("We bill projects.");
+            s["consentText"] =
+                json!("<p>We <strong>bill</strong> projects.</p><ul><li>Ask Lee</li></ul>");
             s["loginLink"] = json!("https://app.dashapp.cloud/login/Acme-Team/");
             s["billing"]["currency"] = json!("eur");
         })
@@ -376,7 +377,13 @@ async fn every_organization_sets_its_own_rules() {
     );
     let preview =
         ask(&h, OWNER, "POST", "/settings/preview", own()).await.1["consent"]["text"].clone();
-    assert_eq!(preview, "We bill projects.");
+    assert_eq!(
+        preview, "We bill projects.\n\nAsk Lee",
+        "the app shows plain text"
+    );
+    let emptied = body(&|s| s["consentText"] = json!("<p></p>"));
+    let emptied = ask(&h, OWNER, "POST", "/settings/preview", emptied).await.1;
+    assert_eq!(emptied["consent"]["own"], "");
     let (status, saved) = ask(&h, OWNER, "PUT", "/settings", own()).await;
     assert_eq!(
         (

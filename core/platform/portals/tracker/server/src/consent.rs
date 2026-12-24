@@ -26,7 +26,7 @@ pub struct Text {
     pub title: String,
     /// The organization's words, then those of its policy: everything the app has to show.
     pub text: String,
-    /// The organization's words alone.
+    /// The organization's words alone, as they wrote them: rich text or plain.
     pub own: String,
     pub policy: Option<Policy>,
     /// `(key, sentence)`, in the order they are shown.
@@ -140,7 +140,13 @@ pub fn facts(s: &Settings) -> Vec<(&'static str, String)> {
 /// The text these settings ask for.
 pub fn write(org_name: &str, s: &Settings, policy: Option<Policy>) -> Text {
     let facts = facts(s);
-    let mut text = s.consent_text.clone();
+    let mut text = policies::words(&s.consent_text);
+    // The editor leaves an empty paragraph when everything was deleted.
+    let own = if text.is_empty() {
+        String::new()
+    } else {
+        s.consent_text.clone()
+    };
     let mut wording = String::new();
     if let Some(p) = &policy {
         let after = if text.is_empty() { "" } else { "\n\n" };
@@ -159,7 +165,7 @@ pub fn write(org_name: &str, s: &Settings, policy: Option<Policy>) -> Text {
         version: format!("c_{}", &token_hash(&all)[..20]),
         title: format!("Before you track time with {org_name}"),
         text,
-        own: s.consent_text.clone(),
+        own,
         policy,
         facts,
     }

@@ -32,6 +32,7 @@ pub fn router() -> Router<AppState> {
         .route("/o/{org}/front", get(front))
         .route("/o/{org}/quality", get(quality))
         .route("/o/{org}/code-quality", get(code_quality))
+        .route("/o/{org}/inventory", get(inventory_page))
         .route("/o/{org}/screens", get(screens))
         .route("/o/{org}/scenarios", get(scenario_list))
         .route("/o/{org}/figures", get(figures))
@@ -109,6 +110,19 @@ async fn code_quality(
     let (project, branch) = (param(&q, "project"), param(&q, "branch"));
     Ok(Json(
         code::of_project(&s.records, &org, project, branch).await?,
+    ))
+}
+
+async fn inventory_page(
+    State(s): State<AppState>,
+    h: HeaderMap,
+    Path(org): Path<String>,
+    Query(q): Params,
+) -> Answer {
+    who(&s, &h, &org).await?;
+    let project = param(&q, "project");
+    Ok(Json(
+        crate::inventory::of_project(&s.records, &org, project).await?,
     ))
 }
 

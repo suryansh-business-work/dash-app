@@ -15,11 +15,11 @@ const problems = [];
 const fail = (where, message) => problems.push(`${where}: ${message}`);
 
 export const FIELD_TYPES = ['text', 'longtext', 'email', 'phone', 'url', 'number', 'currency', 'date', 'datetime', 'select', 'multiselect', 'tags', 'boolean', 'ref', 'file'];
-// Types a file field may accept (the engine's files::KNOWN_TYPES); `image/*` style wildcards match their group.
+// Types a file field may accept (the engine's files::KNOWN_TYPES and VIDEO_TYPES); `image/*` style wildcards match their group.
 export const FILE_TYPES = ['image/png', 'image/jpeg', 'image/gif', 'image/webp', 'application/pdf',
   'application/vnd.openxmlformats-officedocument.wordprocessingml.document', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
   'application/vnd.openxmlformats-officedocument.presentationml.presentation', 'application/msword', 'application/vnd.ms-excel',
-  'application/vnd.ms-powerpoint', 'text/csv', 'text/plain'];
+  'application/vnd.ms-powerpoint', 'text/csv', 'text/plain', 'video/mp4', 'video/webm', 'video/quicktime'];
 const MAX_SIZE_MB = 25;
 const mimeMatches = (accept, mime) => (accept.endsWith('/*') ? mime.startsWith(accept.slice(0, -1)) : accept === mime);
 const RESERVED = new Set(['id', 'orgId', 'createdAt', 'updatedAt', 'createdBy', 'updatedBy', 'version', 'deletedAt', 'values', 'source']);

@@ -205,9 +205,7 @@ fn created(key: &str, r: &RecordView) -> Response {
 }
 
 async fn all_settings(state: &AppState, org: &str) -> ApiResult<Map<String, Value>> {
-    Ok(settings::merged(
-        store::settings(&state.records.db, org).await?.as_ref(),
-    ))
+    store::shown(&state.records.db, org).await
 }
 
 #[derive(Deserialize)]
@@ -946,7 +944,21 @@ async fn put_settings(
         ));
     }
     let value = settings::check(&section, &input).map_err(ApiError::invalid)?;
-    store::save_section(&state.records.db, &org, &section, &value, &user.email).await?;
+    let place = if settings::SERVER.contains(&section.as_str()) {
+        settings::SERVER_PLACE
+    } else {
+        &org
+    };
+    let before = all_settings(&state, &org).await?;
+    store::save_section(&state.records.db, place, &section, &value, &user.email).await?;
+    if settings::SERVER.contains(&section.as_str()) {
+        let what = settings::changes(&section, &before[&section], &value);
+        let thing = format!("settings:{section}");
+        crate::trail::note(&state.records, place, &thing, &what, &user.email).await?;
+    }
+    if section == crate::notetaker::SECTION {
+        crate::notetaker::tell(&state.records, true).await?;
+    }
     limits::changed(&state.records, &live, &org).await;
     Ok(Json(
         json!({ "settings": shown_settings(&state, &org, &user).await? }),

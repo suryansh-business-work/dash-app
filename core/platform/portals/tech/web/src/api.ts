@@ -1,5 +1,6 @@
 /** The Tech portal's own API (`/api/o/:org/tech/...`) and the shapes it answers with. */
 import { moduleApi, orgApi, request, type PortalRecord } from '@dashapp/platform-ui';
+import type { InstallerRule } from './serverTools.ts';
 
 export const techPath = (org: string) => `${orgApi(org)}/tech`;
 const at = (org: string, path: string) => `${techPath(org)}${path}`;
@@ -153,6 +154,22 @@ export type BackupSettings = { enabled: boolean; frequency: 'daily' | 'weekly'; 
 export type StatusPageSettings = { title: string; intro: string; acceptReports: boolean; acceptSubscribers: boolean };
 export type ReleaseSettings = { recipients: string[]; auto: boolean };
 export type BuildSettings = { enabled: boolean; channelId: string; channelName: string; problemChannelId: string; problemChannelName: string; events: string[] };
+export type NoteTakerRules = {
+  off: boolean; offPortals: string[]; names: Record<string, string>; maxActive: number; maxMinutes: number; maxQueue: number;
+  audioRetentionHours: number; transcriptRetentionDays: number; segmentSeconds: number; aloneMinutes: number;
+  cpuLimit: number; memoryLimit: number; diskLimit: number; defaultLanguage: string; consentMessage: string;
+};
+export type NoteTakerHealth = {
+  service: { configured: boolean; reachable: boolean; active?: number; max?: number; why?: string };
+  /** Meetings by state: open ones, and those of the last 24 hours. */
+  now: Record<string, number>; lastDay: Record<string, number>;
+  failures: Record<string, number>; costUsd: number;
+};
+export type NoteTaker = {
+  settings: NoteTakerRules; health: NoteTakerHealth | null; heardAt: string | null; fresh: boolean; paused: string;
+  server: { cpu: number; memory: number; disk: number | null } | null; portals: Array<{ id: string; name: string }>; history: Line[];
+};
+export const noteTakerPath = (org: string) => at(org, '/note-taker');
 export type Settings = {
   builds: BuildSettings;
   'rate-limits': RateLimitSettings;
@@ -160,6 +177,8 @@ export type Settings = {
   deletions: DeletionSettings;
   'sign-ins': SignInSettings;
   backups: BackupSettings;
+  installers: InstallerRule;
+  'note-taker': NoteTakerRules;
   'status-page': StatusPageSettings;
   releases: ReleaseSettings;
 };

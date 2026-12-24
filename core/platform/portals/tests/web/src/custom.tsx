@@ -7,6 +7,7 @@ import { Code } from './Code.tsx';
 import { E2e } from './E2e.tsx';
 import { E2eSettings } from './E2eSettings.tsx';
 import { Flaky } from './Flaky.tsx';
+import { Inventory } from './Inventory.tsx';
 import { ManualRuns } from './ManualRuns.tsx';
 import { Overview } from './Overview.tsx';
 import { Quality } from './Quality.tsx';
@@ -26,6 +27,7 @@ export const custom: CustomSections = {
   flaky: Flaky,
   speed: Speed,
   code: Code,
+  inventory: Inventory,
   ci: Ci,
   cases: Cases,
   'manual-runs': ManualRuns,

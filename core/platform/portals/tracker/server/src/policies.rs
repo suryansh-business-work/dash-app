@@ -31,25 +31,29 @@ pub struct Policy {
     pub hash: String,
 }
 
+/// Rich text without its formatting, for the app, which shows plain text. Other text stays as it is.
+pub fn words(content: &str) -> String {
+    if !content.trim_start().starts_with('<') {
+        return content.trim().to_owned();
+    }
+    let html = ENDS
+        .iter()
+        .fold(content.to_owned(), |html, end| html.replace(end, "\n"));
+    let lines: Vec<String> = html
+        .lines()
+        .map(plain_text)
+        .filter(|l| !l.is_empty())
+        .collect();
+    lines.join("\n\n")
+}
+
 impl Policy {
     pub fn json(&self) -> Value {
         json!({ "id": self.id, "title": self.title, "revision": self.revision, "content": self.content })
     }
 
-    /// The wording without its formatting: the app shows plain text.
     pub fn words(&self) -> String {
-        if !self.content.trim_start().starts_with('<') {
-            return self.content.trim().to_owned();
-        }
-        let html = ENDS
-            .iter()
-            .fold(self.content.clone(), |html, end| html.replace(end, "\n"));
-        let lines: Vec<String> = html
-            .lines()
-            .map(plain_text)
-            .filter(|l| !l.is_empty())
-            .collect();
-        lines.join("\n\n")
+        words(&self.content)
     }
 
     /// Somebody said yes to it.

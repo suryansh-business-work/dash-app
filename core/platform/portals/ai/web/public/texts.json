@@ -65,6 +65,7 @@
     "The model answered nothing.",
     "The note taker is already in this meeting.",
     "The note taker is not in this meeting, so there is nothing to stop.",
+    "The note taker is switched off for meetings of this portal.",
     "The note taker is switched off for this organization.",
     "The note taker is working on this meeting. Stop it first and wait until it is finished.",
     "The notes are being written. Try again in a minute.",

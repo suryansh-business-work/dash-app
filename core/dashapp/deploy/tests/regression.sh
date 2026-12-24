@@ -135,6 +135,15 @@ check "deploy.sh generates the Developers webhook sealing key once" bash -c "gre
 check "deploy.sh generates the bank transit key once and shares it with the HR portal only" bash -c "grep -q \"grep -q '^BANK_TRANSIT_KEY=' platform/employee.env\" deploy.sh && grep -q 'BANK_TRANSIT_KEY=%s' deploy.sh && grep -q \"grep '^BANK_TRANSIT_KEY=' platform/employee.env >> platform/hr.env.tmp\" deploy.sh"
 check "deploy.sh generates the payout transit key once and shares it with the Integrations portal only" bash -c "grep -q \"grep -q '^PAYOUT_TRANSIT_KEY=' platform/finance.env\" deploy.sh && grep -q 'PAYOUT_TRANSIT_KEY=%s' deploy.sh && grep -q \"grep '^PAYOUT_TRANSIT_KEY=' platform/finance.env >> platform/integrations.env.tmp\" deploy.sh"
 check "deploy.sh generates the payments key once and shares it with the client portal only" bash -c "grep -q \"grep -q '^PAYMENTS_KEY=' platform/tech.env\" deploy.sh && grep -q 'PAYMENTS_KEY=%s' deploy.sh && grep -q \"grep '^PAYMENTS_KEY=' platform/tech.env >> platform/client.env.tmp\" deploy.sh"
+check "deploy.sh generates the server tools token once and shares it with Tech only" bash -c "grep -q '\[ ! -f platform/server-tools.env \]' deploy.sh && [ \"\$(grep -c \"SERVER_TOOLS_TOKEN=' platform/server-tools.env\" deploy.sh)\" = 1 ] && grep -q 'install -m 600 platform/tech.env.tmp platform/tech.env' deploy.sh"
+check "only the server tools speak to Docker, on a network with Tech alone and without a port" bash -c "
+  [ \"\$(grep -c '/var/run/docker.sock:' docker-compose.yml)\" = 1 ] &&
+  awk '/^  worker-server-tools:/,/^$/' docker-compose.yml | grep -q '/var/run/docker.sock:' &&
+  awk '/^  worker-server-tools:/,/^$/' docker-compose.yml | grep -q 'networks: \[server-tools\]' &&
+  ! awk '/^  worker-server-tools:/,/^$/' docker-compose.yml | grep -q 'ports:' &&
+  [ \"\$(grep -c 'networks: .*server-tools' docker-compose.yml)\" = 2 ]"
+check "the image build covers every worker" bash -c '
+  for d in ../../platform/workers/*/; do grep -A3 "variable \"WORKERS\"" ../../platform/docker-bake.hcl | grep -qF "$(basename "$d")" || exit 1; done'
 check "deploy.sh gives every portal the cache of core/infra, and none when it is not there" bash -c "grep -q '/opt/dashapp-infra/.env' deploy.sh && grep -q 'REDIS_URL=redis://:%s@redis:6379/0' deploy.sh"
 check "the super-admin sends access emails through the private Postfix relay" bash -c "grep -q 'PORTAL_SMTP_URL=smtp://postfix:587' deploy.sh && grep -q 'networks: \[portal, platform, mail\]' docker-compose.yml"
 check "the platform certificate is expanded when a portal is added" bash -c "grep -q '! platform_cert_covers \"\${hosts\[@\]}\"; then' deploy.sh && grep -q -- '--expand --cert-name platform.dashapp.cloud' deploy.sh"

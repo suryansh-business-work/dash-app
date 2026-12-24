@@ -4,6 +4,7 @@
 //! Every step reads the meeting again and changes it only from the status it expects, so a callback, a person and the
 //! scheduler can meet on one meeting without undoing each other.
 
+use super::platform::{Rules, portal_of, too_late};
 use super::settings::{self, Settings};
 use super::store::{self, MEETINGS};
 use super::worker::{self, CaptureWorker, SessionView, StartRequest, WorkerError};
@@ -16,7 +17,7 @@ use portal_engine::schedule::orgs;
 use serde_json::{Map, Value};
 
 /// Meetings sent to the worker in one round.
-const STARTS_PER_TICK: i64 = 5;
+const STARTS_PER_TICK: usize = 5;
 /// A meeting that could not be started this long after its time fails.
 const GIVE_UP_MS: i64 = 30 * 60_000;
 /// A recording that sent no news for this long is asked about.
@@ -71,7 +72,21 @@ async fn round(records: &Records, org: &str) -> ApiResult<()> {
         }
     }
     if s.enabled {
-        for m in with_status(records, org, &["queued"], STARTS_PER_TICK).await? {
+        let rules = Rules::load(records).await?;
+        let mut started = 0;
+        for m in with_status(records, org, &["queued"], 200).await? {
+            if started == STARTS_PER_TICK {
+                break;
+            }
+            let portal = portal_of(&m.values);
+            if let Some(why) = rules.holds(records, &portal).await? {
+                if too_late(&m.values, GIVE_UP_MS) {
+                    note(fail(records, org, &m.id, "NOT_ALLOWED_NOW", &why).await);
+                }
+                continue;
+            }
+            started += 1;
+            let s = rules.named(&s, &portal);
             note(begin(records, org, &m, &s, cap.as_ref()).await);
         }
     }
@@ -218,9 +233,7 @@ async fn begin(
             }
         }
         Err(e) if e.waits() => {
-            let late =
-                instant_ms(&text_or(v, "scheduledAt")).is_some_and(|t| now_ms() - t > GIVE_UP_MS);
-            if late {
+            if too_late(v, GIVE_UP_MS) {
                 fail(records, org, &m.id, "WORKER_UNAVAILABLE", &e.text()).await
             } else {
                 Ok(())

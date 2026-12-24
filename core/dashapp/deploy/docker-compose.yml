@@ -279,6 +279,7 @@ services:
     # The server's keys for platform admins (Tech → Server keys); written by deploy.sh, readable only by this container.
     environment:
       TECH_SECRETS_FILE: /run/dashapp/secrets.list
+    networks: [platform, server-tools]
     volumes:
       - ./sso/public.pem:/run/sso/public.pem:ro
       - ./platform/tech-secrets.list:/run/dashapp/secrets.list:ro
@@ -478,12 +479,36 @@ services:
       - reel-render-work:/work
     security_opt: ["no-new-privileges:true"]
 
+  # The server tools behind Tech's Backups, Docker, Commands, Data clone and App builds pages. It is the only container
+  # that may speak to Docker, so it has no port, no host and a network with Tech alone; every request needs the token both hold.
+  # The backups and its audit log are in a folder of the server, outside every database.
+  worker-server-tools:
+    restart: unless-stopped
+    logging: *logging
+    image: suryanshbusiness/dashapp-worker-server-tools:${IMAGE_TAG:-latest}
+    env_file: platform/server-tools.env
+    networks: [server-tools]
+    mem_limit: 512m
+    cpus: 2
+    read_only: true
+    tmpfs:
+      - /tmp
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock
+      - /srv/dashapp-backups:/backups
+      - /srv/dashapp-builds/tracker:/builds
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+
 networks:
   backend:
   frontend:
   mail:
   portal:
   platform:
+  # Tech and the server tools, nobody else, and no way out to the internet.
+  server-tools:
+    internal: true
 
 volumes:
   mongo-data:

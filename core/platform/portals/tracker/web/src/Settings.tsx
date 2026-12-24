@@ -3,7 +3,7 @@
  * them, and a new one starts with settings that record little.
  */
 import {
-  ApiError, Card, errorMessage, FormAutocomplete, FormCheckboxes, FormNumber, FormSelect, FormSwitch, FormTags, FormText, FormTime, msg, notifyError, notifySuccess, notifyWarning, rules,
+  ApiError, Card, errorMessage, FormAutocomplete, FormCheckboxes, FormField, FormNumber, FormSelect, FormSwitch, FormTags, FormText, FormTime, msg, notifyError, notifySuccess, notifyWarning, RichTextEditor, rules,
   sectionPath, SectionedForm, t, useApi, usePortal, useSchemaForm, y, type FormSection,
 } from '@dashapp/platform-ui';
 import Alert from '@mui/material/Alert';
@@ -49,9 +49,12 @@ export const SETTINGS = y.object({
   ownReport: y.object({ daily: on(), weekly: on(), monthly: on(), hour: rules.whole(0, 23) }),
   billing: y.object({ currency: y.string().trim().uppercase().matches(/^[A-Z]{3}$/, { message: msg('Use three letters, such as EUR'), excludeEmptyString: true }).default('') }),
   loginLink: rules.text(300),
-  consentText: rules.text(5000), consentName: on(), consentPolicy: y.string().default(''),
+  consentText: rules.text(20_000), consentName: on(), consentPolicy: y.string().default(''),
   breaks: on(), defaultProject: y.string().default(''),
 });
+
+const escaped = (text: string) => text.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+const asHtml = (text: string) => !text || text.startsWith('<') ? text : text.split(/\n{2,}/).map((p) => `<p>${escaped(p).replace(/\n/g, '<br>')}</p>`).join('');
 
 /** What can be chosen, with what was chosen before and is gone, so that the field does not look empty. */
 const offered = (list: readonly Named[], chosen: string, gone: string) => [
@@ -60,6 +63,15 @@ const offered = (list: readonly Named[], chosen: string, gone: string) => [
 
 const Pair = ({ children }: Readonly<{ children: ReactNode }>) => <Box sx={{ display: 'grid', gap: 2, gridTemplateColumns: { sm: '1fr 1fr' }, alignItems: 'start' }}>{children}</Box>;
 const Group = ({ children }: Readonly<{ children: ReactNode }>) => <Stack spacing={2}>{children}</Stack>;
+
+/** The organization's own words. Plain text of before there was an editor opens as paragraphs. */
+function OwnWords({ hint }: Readonly<{ hint: string }>) {
+  return (
+    <FormField<string> name="consentText">
+      {({ value, onChange, error }) => <RichTextEditor label={t('Your own words')} value={asHtml(value)} onChange={onChange} maxLength={5000} error={Boolean(error)} helperText={error ?? hint} />}
+    </FormField>
+  );
+}
 
 /** The text people will be asked to accept, made of the values on the page. */
 function Preview({ values, version }: Readonly<{ values: () => Promise<Values | null>; version: number }>) {
@@ -115,7 +127,7 @@ function sections(org: string, saved: SavedSettings, preview: ReactNode, login: 
       id: 'consent', title: t('Consent text'), description: t('Nothing is recorded before a person accepted it. A new text asks everybody again.'), fields: ['consentText', 'consentPolicy', 'consentName'],
       content: (
         <Group>
-          <FormText name="consentText" label={t('Your own words')} multiline minRows={4} hint={t('Why you track time, and whom to ask. The facts about what is recorded are added by themselves and cannot be removed.')} />
+          <OwnWords hint={t('Why you track time, and whom to ask. The facts about what is recorded are added by themselves and cannot be removed.')} />
           <FormSelect
             name="consentPolicy" label={t('Policy')} none={t('No policy')} options={offered(saved.policies, saved.settings.consentPolicy, t('A policy that is no longer published'))} sx={{ maxWidth: 420 }}
             hint={t('A published policy of your Legal portal. People read it after your own words and sign it with their full name; a new wording asks them again.')}

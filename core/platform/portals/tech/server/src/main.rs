@@ -4,7 +4,7 @@
 //! the records; this crate adds the calculations and workflows on top: flag targeting and rollout, staging/production
 //! DNS comparison, certificate and domain expiry, the rate-limit tester and simulator, deletion scheduling, the backup
 //! schedule, runtime health, package grading, settings, the personal table API token, and the server's keys for
-//! platform admins (Secrets), and the Razorpay account clients pay with (Payments).
+//! platform admins (Secrets), backups, containers and ready-made commands through the server tools, and the Razorpay account clients pay with (Payments).
 
 mod accounts;
 #[cfg(test)]
@@ -44,6 +44,7 @@ mod meetings_api;
 mod meetings_tests;
 mod modes;
 mod monitors;
+mod notetaker;
 #[cfg(test)]
 mod ops_tests;
 mod own_errors;
@@ -68,6 +69,9 @@ mod schedule;
 mod secrets;
 mod selfservice;
 mod server;
+mod servertools;
+#[cfg(test)]
+mod servertools_tests;
 mod settings;
 mod signins;
 mod speech;
@@ -113,6 +117,8 @@ pub struct Tech {
     pub limits: limits::Live,
     /// The machine this runs on.
     pub machine: server::Machine,
+    /// The program that makes backups and handles the containers (`SERVER_TOOLS_URL`), when this server has one.
+    pub tools: servertools::ServerTools,
 }
 
 impl Extension for Tech {
@@ -160,6 +166,7 @@ impl Extension for Tech {
         all.extend(meetings::HEARD.map(str::to_owned));
         all.push(portal_engine::asks::HEARD.to_owned());
         all.extend(own_errors::BINDINGS.map(str::to_owned));
+        all.push(notetaker::HEARD.to_owned());
         all
     }
 
@@ -199,7 +206,13 @@ impl Extension for Tech {
                 .map_err(|e| e.message)?;
             if ev.kind == portal_engine::setup::SNAPSHOT_REQUEST {
                 modes::tell(records, true).await.map_err(|e| e.message)?;
+                notetaker::tell(records, true)
+                    .await
+                    .map_err(|e| e.message)?;
             }
+            notetaker::on_event(records, ev)
+                .await
+                .map_err(|e| e.message)?;
             readings::on_event(records, ev).await?;
             limits::on_event(records, ev).await.map_err(|e| e.message)?;
             Ok(())
@@ -229,7 +242,12 @@ impl Extension for Tech {
         let day = Duration::from_secs(86_400);
         let limits = self.limits.clone();
         let (lists, machine) = (self.net.clone(), self.machine.clone());
+        let (tools, notes) = (self.tools.clone(), self.machine.clone());
         vec![
+            Schedule::every("tech.note-taker", notetaker::EVERY, move |records| {
+                let machine = notes.clone();
+                async move { notetaker::sweep(&records, &machine).await }
+            }),
             Schedule::every("tech.monitors", Duration::from_secs(60), move |records| {
                 let net = checks.clone();
                 async move {
@@ -250,6 +268,10 @@ impl Extension for Tech {
             Schedule::every("tech.limits", Duration::from_secs(60), move |records| {
                 let live = limits.clone();
                 async move { limits::sweep(&records, &live).await }
+            }),
+            Schedule::every("tech.server-tools", servertools::EVERY, move |records| {
+                let tools = tools.clone();
+                async move { servertools::sweep(&records, &tools).await }
             }),
             Schedule::every("tech.server", server::EVERY, move |records| {
                 let machine = machine.clone();
@@ -301,6 +323,7 @@ impl Extension for Tech {
         let mut all = mcp::tools(&self.net);
         all.extend(speech::tools());
         all.extend(meetings_api::tools());
+        all.push(servertools::tool(&self.tools));
         all
     }
 
@@ -314,6 +337,10 @@ impl Extension for Tech {
             .merge(speech::public_router())
     }
 
+    fn uploads(self: Arc<Self>) -> axum::Router<portal_engine::http::AppState> {
+        servertools::uploads(self.tools.clone())
+    }
+
     fn routes(self: Arc<Self>) -> axum::Router<portal_engine::http::AppState> {
         let secrets = self.secrets.clone();
         let payments = self.payments.clone();
@@ -322,6 +349,8 @@ impl Extension for Tech {
             .merge(limits::router(self.limits.clone()))
             .merge(upkeep::router(net.clone(), secrets.clone()))
             .merge(server::router(self.machine.clone()))
+            .merge(servertools::router(self.tools.clone()))
+            .merge(notetaker::router(self.machine.clone()))
             .merge(secrets::router(secrets))
             .merge(payments::router(payments))
             .merge(lookups::router(net.clone()))
@@ -352,6 +381,7 @@ fn main() -> ExitCode {
         net: probe::Net::default(),
         limits: limits::Live::default(),
         machine: server::Machine::default(),
+        tools: servertools::ServerTools::from_env(),
     };
     portal_engine::run_with(DEFINITION, Some(Arc::new(tech)))
 }

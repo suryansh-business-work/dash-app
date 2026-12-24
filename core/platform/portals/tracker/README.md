@@ -41,6 +41,11 @@ it on Live. How long it took is kept only after the organization turned it on in
 text, and only for who accepted that text (`server/src/breaks.rs`). My time, Reports, the PDF and the CSV and Excel files show
 it on its own; it is never work. A state that nobody ended on its own day is dropped. It is deleted with the other details.
 
+## Consent text
+
+An organization writes its own words with an editor (lists, links, bold). The portal shows them formatted; the apps get the same
+words as plain text. Changing only the formatting does not ask anybody again.
+
 ## A policy of Legal as the consent text
 
 Settings offers the published policies Legal told of (`server/src/policies.rs`). The chosen one is read after the

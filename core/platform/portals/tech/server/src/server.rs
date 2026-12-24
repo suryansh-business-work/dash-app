@@ -171,6 +171,23 @@ async fn look(db: &Database, machine: &Machine) -> Option<Now> {
     })
 }
 
+/// How full the machine is now, in percent.
+#[derive(Debug, Clone, Copy)]
+pub struct Full {
+    pub cpu: f64,
+    pub memory: f64,
+    pub disk: Option<f64>,
+}
+
+pub async fn full(db: &Database, machine: &Machine) -> Option<Full> {
+    let now = look(db, machine).await?;
+    Some(Full {
+        cpu: now.cpu,
+        memory: now.memory.percent(),
+        disk: now.disk.map(Room::percent),
+    })
+}
+
 fn samples(db: &Database) -> Collection<Document> {
     db.collection(SAMPLES)
 }

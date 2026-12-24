@@ -11,7 +11,7 @@ variable "PORTALS" {
 }
 
 variable "WORKER_REPO" { default = "suryanshbusiness/dashapp-worker" }
-variable "WORKERS" { default = "[\"reel-render\"]" }
+variable "WORKERS" { default = "[\"reel-render\", \"server-tools\"]" }
 
 group "default" { targets = ["portal"] }
 group "workers" { targets = ["worker"] }

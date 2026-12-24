@@ -38,6 +38,19 @@
       ]
     },
     {
+      "id": "flow-areas", "name": "Parts of the business",
+      "description": "What flows are grouped by.",
+      "options": [
+        { "value": "sign-in", "label": "Sign in and accounts" },
+        { "value": "sales", "label": "Sales and bookings" },
+        { "value": "payments", "label": "Payments and refunds" },
+        { "value": "operations", "label": "Daily operations" },
+        { "value": "people", "label": "People and teams" },
+        { "value": "support", "label": "Support" },
+        { "value": "admin", "label": "Administration" }
+      ]
+    },
+    {
       "id": "stress-scenarios", "name": "Stress test scenarios",
       "description": "The shapes of stress test the organization's workflow knows. The workflow receives the chosen value as its scenario input.",
       "options": [
@@ -72,6 +85,25 @@
       ]
     },
     {
+      "id": "flows", "name": "Flows", "singular": "Flow", "description": "What people and the business do from start to end, by feature: the steps, whether somebody reviewed them, and the tests that check them.",
+      "titleField": "title", "boardField": "review", "defaultSort": { "field": "feature", "dir": "asc" }, "unique": [["project", "feature", "title"]],
+      "fields": [
+        { "key": "title", "label": "Flow", "type": "text", "required": true, "list": true, "search": true, "help": "What somebody does, such as: A guest books a table and pays." },
+        { "key": "project", "label": "Project", "type": "ref", "module": "projects", "required": true, "list": true, "filter": true },
+        { "key": "area", "label": "Part of the business", "type": "select", "optionList": "flow-areas", "required": true, "list": true, "filter": true },
+        { "key": "feature", "label": "Feature", "type": "text", "required": true, "list": true, "search": true },
+        { "key": "actor", "label": "Who does it", "type": "text", "list": true, "help": "Such as a guest, a manager or the system itself." },
+        { "key": "steps", "label": "Steps", "type": "longtext", "required": true, "search": true, "help": "One step per line. Put what should happen after =>, for example: Press Pay => The receipt opens" },
+        { "key": "review", "label": "Review", "type": "select", "options": [{ "value": "draft", "label": "Draft" }, { "value": "in-review", "label": "In review" }, { "value": "approved", "label": "Approved" }, { "value": "outdated", "label": "Outdated" }], "defaultValue": "draft", "required": true, "list": true, "filter": true },
+        { "key": "reviewer", "label": "Reviewed by", "type": "email", "list": true },
+        { "key": "reviewedOn", "label": "Reviewed on", "type": "date" },
+        { "key": "case", "label": "Manual case", "type": "ref", "module": "cases", "list": true },
+        { "key": "automatedBy", "label": "Automated test", "type": "text", "list": true, "help": "The name of the automated test that checks this, as your CI reports it. Scenarios shows its last result." },
+        { "key": "testLink", "label": "Link to the test", "type": "url", "help": "The test in your repository." },
+        { "key": "notes", "label": "Notes", "type": "longtext" }
+      ]
+    },
+    {
       "id": "suites", "name": "Suites", "singular": "Suite", "description": "Groups of test cases, such as one feature or screen.",
       "titleField": "name", "defaultSort": { "field": "name", "dir": "asc" }, "unique": [["project", "name"]],
       "fields": [
@@ -97,7 +129,7 @@
         { "key": "estimateMinutes", "label": "Minutes to run", "type": "number" },
         { "key": "reference", "label": "Requirement or ticket", "type": "url" },
         { "key": "automatedBy", "label": "Automated test", "type": "text", "help": "The name of the automated test that also checks this, as your CI reports it." },
-        { "key": "attachments", "label": "Pictures and files", "type": "file", "multiple": true, "help": "Up to 10 pictures or documents, shown in the case. They are deleted with the case, unless another case or bug also holds them." },
+        { "key": "attachments", "label": "Pictures and files", "type": "file", "multiple": true, "maxSizeMb": 25, "accept": ["image/*", "video/mp4", "video/webm", "video/quicktime", "application/pdf", "application/vnd.openxmlformats-officedocument.wordprocessingml.document", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", "application/vnd.openxmlformats-officedocument.presentationml.presentation", "application/msword", "application/vnd.ms-excel", "application/vnd.ms-powerpoint", "text/csv", "text/plain"], "help": "Up to 10 pictures, screen recordings or documents of at most 25 MB, shown in the case. They are deleted with the case, unless another case or bug also holds them." },
         { "key": "retired", "label": "Retired", "type": "boolean", "filter": true, "defaultValue": false, "help": "A retired case is kept but no longer added to runs." }
       ]
     },
@@ -309,9 +341,11 @@
     { "id": "quality", "label": "Release confidence", "kind": "custom", "module": "test-runs" },
     { "id": "runs", "label": "Test runs", "kind": "custom", "module": "test-runs", "group": "Automated" },
     { "id": "scenarios", "label": "Scenarios", "kind": "custom", "module": "test-runs", "group": "Automated" },
+    { "id": "flows", "label": "Flows", "kind": "module", "module": "flows", "group": "Automated" },
     { "id": "flaky", "label": "Flaky tests", "kind": "custom", "module": "test-runs", "group": "Automated" },
     { "id": "speed", "label": "API speed", "kind": "custom", "module": "test-runs", "group": "Automated" },
     { "id": "code", "label": "Code quality", "kind": "custom", "module": "projects", "group": "Automated" },
+    { "id": "inventory", "label": "Tests and mocks", "kind": "custom", "module": "projects", "group": "Automated" },
     { "id": "ci", "label": "Connect your CI", "kind": "custom", "module": "projects", "group": "Automated" },
     { "id": "cases", "label": "Test cases", "kind": "custom", "module": "cases", "group": "Manual" },
     { "id": "plans", "label": "Test plans", "kind": "module", "module": "plans", "group": "Manual" },

@@ -160,6 +160,22 @@ for id in $PORTALS; do
   install -m 600 "platform/$id.env.tmp" "platform/$id.env"
   rm -f "platform/$id.env.tmp"
 done
+
+# The server tools (backups, restore, containers, commands) answer Tech alone: the same token in both files, nowhere else.
+# Their backups and audit log stay in /srv/dashapp-backups. STAGING_DATABASE=<compose project>/<service> in
+# platform/server-tools.env opens the copy to staging; without it nothing can be copied.
+if [ ! -f platform/server-tools.env ]; then
+  printf 'SERVER_TOOLS_TOKEN=%s\nINSTALLERS_DIR=/builds\nRUST_LOG=info\n' "$(rand 48)" > platform/server-tools.env
+fi
+install -d -m 0700 /srv/dashapp-backups
+install -d -m 0755 /srv/dashapp-builds /srv/dashapp-builds/tracker
+grep -v '^SERVER_TOOLS_' platform/tech.env > platform/tech.env.tmp || true
+{
+  printf 'SERVER_TOOLS_URL=http://worker-server-tools:8080\n'
+  grep '^SERVER_TOOLS_TOKEN=' platform/server-tools.env
+} >> platform/tech.env.tmp
+install -m 600 platform/tech.env.tmp platform/tech.env
+rm -f platform/tech.env.tmp
 # Integrations seals provider keys with AES-256-GCM. Losing this key means reconnecting every provider.
 if ! grep -q '^INTEGRATIONS_KEY=' platform/integrations.env; then
   printf 'INTEGRATIONS_KEY=%s\n' "$(openssl rand -base64 32)" >> platform/integrations.env

@@ -171,6 +171,7 @@ And each portal hears these through the engine, but not those it sends itself:
 | `ai.booking-asks.created` | Booking asks | Bookings |
 | `ai.meeting-notes.created` | Meeting notes | CRM, Tech, Employee |
 | `ai.meeting-requests.answered` | Meeting requests | CRM, Tech, Employee |
+| `ai.notetaker-health.snapshot` | Notetaker health | Tech |
 | `ai.rules.snapshot` | Rules | Integrations |
 
 | Hears | From | What | Then |
@@ -190,6 +191,7 @@ And each portal hears these through the engine, but not those it sends itself:
 | `integrations.templates.*` | Integrations | WhatsApp templates | own code |
 | `integrations.numbers.*` | Integrations | Numbers | own code |
 | `*.meeting-requests.created` | Every portal | Meeting requests | own code |
+| `tech.notetaker.snapshot` | Tech | Notetaker | own code |
 
 ## Analytics
 
@@ -1236,6 +1238,8 @@ And each portal hears these through the engine, but not those it sends itself:
 | `bookings.resources.created`, `.updated` | Bookings | Team and rooms | own code |
 | `customers.sign-ins.created`, `.updated` | Customers | App sign-ins | own code |
 
+## Worker server-tools
+
 ## Support
 
 | Sends | What | Heard by |
@@ -1318,9 +1322,11 @@ And each portal hears these through the engine, but not those it sends itself:
 | `tech.mails.created` | Mails | Communications |
 | `tech.meeting-requests.created` | Meeting requests | AI |
 | `tech.monitor-changes.created` | Monitor changes |  |
+| `tech.notetaker.snapshot` | Notetaker | AI |
 | `tech.portal-modes.snapshot` | Portal modes |  |
 | `tech.rate-limit-alerts.created` | Rate limit alerts |  |
 | `tech.readings.snapshot` | Readings |  |
+| `tech.server-actions.created` | Server actions |  |
 | `tech.slack-messages.created` | Slack messages | Integrations |
 | `tech.traffic-rules.snapshot` | Traffic rules |  |
 
@@ -1341,6 +1347,7 @@ And each portal hears these through the engine, but not those it sends itself:
 | `integrations.connection-answers.created` | Integrations | Connection answers | own code |
 | `*.screen-errors.created` | Every portal | A page broke | own code |
 | `*.server-errors.created` | Every portal | The server failed at something | own code |
+| `ai.notetaker-health.snapshot` | AI | Notetaker health | own code |
 | `*.definition.snapshot` | Every portal | The definition of the portal | own code |
 | `integrations.ai-answers.created` | Integrations | AI answers | own code |
 
@@ -1349,6 +1356,7 @@ And each portal hears these through the engine, but not those it sends itself:
 | Sends | What | Heard by |
 | --- | --- | --- |
 | `tests.projects.*` | Projects |  |
+| `tests.flows.*` | Flows |  |
 | `tests.suites.*` | Suites |  |
 | `tests.cases.*` | Test cases | Tests |
 | `tests.plans.*` | Test plans |  |

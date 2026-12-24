@@ -138,6 +138,14 @@ pub trait CaptureWorker: Send + Sync {
         session: &'a str,
         index: i64,
     ) -> BoxFuture<'a, Result<(), WorkerError>>;
+    /// How many meetings it is in, and how many it can be in.
+    fn health(&self) -> BoxFuture<'_, Result<Health, WorkerError>>;
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Deserialize)]
+pub struct Health {
+    pub active: u32,
+    pub max: u32,
 }
 
 fn hex(bytes: &[u8]) -> String {
@@ -333,6 +341,14 @@ impl CaptureWorker for HttpWorker {
             Ok(())
         })
     }
+
+    fn health(&self) -> BoxFuture<'_, Result<Health, WorkerError>> {
+        Box::pin(async move {
+            let value = self.call("GET", "/health", None).await?;
+            serde_json::from_value(value)
+                .map_err(|_| WorkerError::Unreachable("it answered something unreadable".into()))
+        })
+    }
 }
 
 /// A worker that is not set up: every call says so.
@@ -352,6 +368,9 @@ impl CaptureWorker for Absent {
         Box::pin(async { Err(WorkerError::NotConfigured) })
     }
     fn drop_audio<'a>(&'a self, _: &'a str, _: i64) -> BoxFuture<'a, Result<(), WorkerError>> {
+        Box::pin(async { Err(WorkerError::NotConfigured) })
+    }
+    fn health(&self) -> BoxFuture<'_, Result<Health, WorkerError>> {
         Box::pin(async { Err(WorkerError::NotConfigured) })
     }
 }
@@ -510,6 +529,16 @@ pub mod fake {
                     .unwrap()
                     .push((session.to_owned(), index));
                 Ok(())
+            })
+        }
+
+        fn health(&self) -> BoxFuture<'_, Result<Health, WorkerError>> {
+            Box::pin(async move {
+                let active = self.sessions.lock().unwrap().len();
+                Ok(Health {
+                    active: u32::try_from(active).unwrap(),
+                    max: 4,
+                })
             })
         }
     }

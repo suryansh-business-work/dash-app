@@ -51,6 +51,9 @@ pub const KNOWN_TYPES: &[&str] = &[
     "text/plain",
 ];
 
+/// Videos, such as a screen recording. Only a field whose `accept` names them takes one.
+pub const VIDEO_TYPES: &[&str] = &["video/mp4", "video/webm", "video/quicktime"];
+
 /// `image/*` matches every image type; anything else matches only itself.
 pub fn mime_matches(accept: &str, mime: &str) -> bool {
     match accept.strip_suffix("/*") {
@@ -63,6 +66,23 @@ pub fn mime_matches(accept: &str, mime: &str) -> bool {
 
 fn contains(haystack: &[u8], needle: &[u8]) -> bool {
     haystack.windows(needle.len()).any(|w| w == needle)
+}
+
+/// The video type of an MP4 or QuickTime container (`ftyp`) or of WebM (EBML).
+fn sniff_video(b: &[u8]) -> Option<&'static str> {
+    if b.starts_with(&[0x1A, 0x45, 0xDF, 0xA3]) {
+        return contains(&b[..b.len().min(64)], b"webm").then_some("video/webm");
+    }
+    if b.get(4..8)? != b"ftyp" {
+        return None;
+    }
+    // The same container also holds sounds and pictures.
+    match b.get(8..12)? {
+        b"qt  " => Some("video/quicktime"),
+        b"isom" | b"iso2" | b"iso4" | b"iso5" | b"iso6" | b"mp41" | b"mp42" | b"avc1" | b"M4V "
+        | b"dash" | b"MSNV" | b"3gp4" | b"3gp5" => Some("video/mp4"),
+        _ => None,
+    }
 }
 
 fn extension(name: &str) -> String {
@@ -90,6 +110,9 @@ pub fn sniff(bytes: &[u8], name: &str) -> Option<&'static str> {
     }
     if b.starts_with(b"%PDF-") {
         return Some("application/pdf");
+    }
+    if let Some(video) = sniff_video(b) {
+        return Some(video);
     }
     if b.starts_with(b"PK\x03\x04") {
         if !contains(b, b"[Content_Types].xml") {
@@ -731,6 +754,20 @@ mod tests {
             "the name never decides alone"
         );
         assert_eq!(sniff(b"", "x.txt"), None);
+    }
+
+    #[test]
+    fn sniffs_videos_but_not_their_sounds_and_pictures() {
+        let of = |b: &[u8]| sniff(b, "x.mp4");
+        assert_eq!(of(b"\0\0\0\x18ftypisom\0\0"), Some("video/mp4"));
+        assert_eq!(of(b"\0\0\0\x14ftypqt  \0\0"), Some("video/quicktime"));
+        assert_eq!(of(b"\0\0\0\x18ftypM4A \0\0"), None);
+        assert_eq!(of(b"\0\0\0\x18ftypavif\0\0"), None);
+        assert_eq!(of(b"\0\0\0\x18ftyp"), None);
+        let webm = b"\x1a\x45\xdf\xa3\x9f\x42\x82\x84webm";
+        assert_eq!(of(webm), Some("video/webm"));
+        assert_eq!(of(b"\x1a\x45\xdf\xa3\x42\x82\x88matroska"), None);
+        assert!(VIDEO_TYPES.iter().all(|t| !KNOWN_TYPES.contains(t)));
     }
 
     #[test]

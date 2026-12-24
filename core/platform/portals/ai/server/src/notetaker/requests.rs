@@ -10,6 +10,7 @@
 
 use super::access::use_refusal;
 use super::actions::{Linked, ScheduleInput};
+use super::platform::Rules;
 use super::{settings, tell};
 use crate::calls::{expiring, in_days};
 use crate::desk::{Desk, obj};
@@ -95,6 +96,11 @@ async fn decide(
     if !settings::load(records, org).await?.enabled {
         return Ok(Err(
             "The note taker is switched off for this organization.".into()
+        ));
+    }
+    if Rules::load(records).await?.off_for(&ev.source) {
+        return Ok(Err(
+            "The note taker is switched off for meetings of this portal.".into(),
         ));
     }
     if !flag(v, "consent", false) {

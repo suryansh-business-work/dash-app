@@ -332,7 +332,7 @@ body (10 a minute per visitor) and answers the id the report names in `screensho
 | `POST rate-limits/rules`, `PUT/DELETE rate-limits/rules/{id}`, `POST rate-limits/rules/{id}/switch` | The rule editor's checks; deleting a rule; on or off. |
 | `GET rate-limits/stats` | The last 24 hours: requests and refusals per hour, per rule, and the busiest callers. |
 | `POST rate-limits/test`, `POST rate-limits/simulate`, `GET rate-limits/systems`, `POST blocked/{id}/lift`, `POST blocked/lift-all` | Which rules count a request; a rule played against request times (fixed window, sliding window, token bucket, cool-off); systems with their requests; lifting a block, or all. |
-| `GET settings`, `PUT settings/{rate-limits,authentication,deletions,sign-ins,backups,status-page,releases}` | Organization settings (owners and admins change them). |
+| `GET settings`, `PUT settings/{rate-limits,authentication,deletions,sign-ins,backups,installers,note-taker,status-page,releases}` | Organization settings (owners and admins change them). `backups`, `installers` and `note-taker` are one for the whole server, for platform admins, with a history of what changed. |
 | `GET/POST deletions`, `GET deletions/{id}`, `POST deletions/{id}/{complete,reject,cancel}`, `PUT deletions/{id}/schedule`, `POST deletions/{id}/places` | Requests scheduled by the retention days, with days remaining; one with its places, traces and history; closing, moving and ticking (owners and admins; anyone records and cancels). |
 | `GET/POST/DELETE deletions/page` | The address of the page where customers ask themselves; owners and admins put it online and take it offline. |
 | `GET sign-ins`, `GET sign-ins/{id}`, `GET sign-ins/seen` | Owners and admins: the sign-in log with search and figures, one sign-in with its whole address, and who looked. |
@@ -342,6 +342,8 @@ body (10 a minute per visitor) and answers the id the report names in `screensho
 | `GET verifications`, `POST verifications/{id}/decide` | Exception requests (members: their own); decided once, never by the person who asked. |
 | `GET environments`, `POST environments/names`, `POST environments/server` | Keys by service and environment: set, missing or not used; adding names; comparing with this server's keys file. |
 | `GET server?days=`, `GET database?name=` | The machine now and over 1, 7 or 30 days, with advice; health, sizes and collections of the database. |
+| `GET server-tools`, `GET/POST server-tools/{path}`, `GET server-tools-file/{id}`, `POST server-tools-piece/{id}?at=` | Platform admins: the [server tools](#server-tools). |
+| `GET note-taker` | Platform admins: the [note taker](#note-taker) of every organization. |
 | `GET/POST/DELETE table-token`, `GET /api/tech/table/{org}/{module}?token=` | A personal token (stored hashed, shown once) that reads a module's records as its owner. |
 | `GET secrets`, `POST secrets/{id}/reveal` | The server's keys (Server keys page): name, service, file, fingerprint; the value only on reveal. Platform admins only. |
 | `GET/POST secrets/unlock`, `POST secrets/unlock/code` | Whether a key needs a code first, and until when it is open for you; a code by email; opening, or switching the lock. |
@@ -368,6 +370,38 @@ confirmed). `list_tech_meetings`, `get_tech_meeting`, `send_tech_note_taker` (co
 The Note Taker is the AI portal's. This portal asks it to join a Google Meet (`tech.meeting-requests.created`: `title`, `meetUrl`, `scheduledAt`, `language`, `use`, `consent`, `requestedBy`, `link` `{portal, module, id, label}`) and keeps its own copy of what the AI portal says back (`tech_meetings`, `tech_meeting_requests`) from `ai.meetings.created|updated|deleted`, `ai.meeting-notes.created` and `ai.meeting-requests.answered`; it never reads the AI portal's data. Only meetings linked to this portal are kept (an incident, a release, an issue, or itself: module `meetings`). A link opens the whole meeting at `{ai url}/o/{org}/notetaker?meeting={id}`.
 
 Every member of the portal reads every one of them. The Incidents page has a "Post-mortem notes" card, a release has "Meeting notes" in its drawer, and the Meetings page lists all. Any member ticks an action item (a tick stays through a new version of the notes) or makes an issue (a to-do task reported by that member) of one, once.
+
+## Server tools
+
+Backups, Containers, Commands, Data clone, App builds and Server activity (group Server, platform admins). Tech does none of it itself: the
+worker [`server-tools`](../../workers/server-tools/README.md) does, the only program of the platform that may speak to Docker.
+`servertools.rs` passes a request on to `SERVER_TOOLS_URL` with `SERVER_TOOLS_TOKEN` and the admin's address, and only from a
+list of its own paths. Changing something, and downloading a backup, needs the same email code as Server keys when that lock is on; every change
+needs a reason. The worker writes each action into a file before and after it; Tech also says `tech.server-actions.created`, which Logs keeps.
+
+- **Backups**: made by the schedule in Settings (off at first), by hand, or sent as a file from another server; downloaded, deleted,
+  and put back database by database after typing what is replaced. A restore first makes a backup of how things are and closes the
+  portals of those databases while it works. Backups are kept on the same server, so download one now and then.
+- **Containers**: state, use, log (secrets are hidden), start, stop, restart. The databases, RabbitMQ, the website server, Tech and the tools themselves can be restarted, not stopped.
+- **Commands**: ready-made ones only. Free typing was left out on purpose: whoever can type in a terminal here owns the server.
+- **Data clone**: copies production to staging with personal details made unreadable. It works only when the server says which database is staging.
+- **App builds**: how much the installers take, and how many versions keep theirs, by hand or by themselves.
+
+The schedule `tech.server-tools` (every 5 minutes) makes the backup that is due, removes old scheduled ones and old installers; a failed
+backup is tried again after an hour and shows as a failed job. A server without the worker shows the old hand-written list of backups. MCP: `server_backups`.
+
+## Note taker
+
+The Note Taker is the AI portal's; `notetaker.rs` is how dashapp runs it for every organization (page Note taker, platform admins).
+
+- **Rules** (`tech.notetaker.snapshot`): the switch for everybody, a switch and a name per portal that asks for it, the most any
+  organization gets (minutes, waiting meetings, how long recordings and words are kept), how many meetings at once in all, and what counts where an
+  organization chose nothing (language, words in the chat, length of a part, when to leave). 0 or empty sets nothing. It is told on every
+  change and when a portal starts and asks.
+- **Pause**: `tech.note-taker` looks at the machine every minute. When memory or disk pass their limit, or the processor does twice in a row,
+  no new meeting is joined and the reason goes along; running ones go on. It ends 5 points under the limit.
+- **Health** (`ai.notetaker-health.snapshot`): the recording service, meetings by state, the last 24 hours with failures by reason and
+  what the notes cost. Numbers only. Older than three minutes, the page says so.
 
 ## Server keys
 

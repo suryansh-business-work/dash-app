@@ -9,6 +9,7 @@ import { definition } from './fixtures.ts';
 import { E2e } from './E2e.tsx';
 import { E2eSettings } from './E2eSettings.tsx';
 import { Flaky } from './Flaky.tsx';
+import { Inventory } from './Inventory.tsx';
 import { ManualRuns } from './ManualRuns.tsx';
 import { Overview } from './Overview.tsx';
 import { Quality } from './Quality.tsx';
@@ -23,7 +24,7 @@ import { StressSettings } from './StressSettings.tsx';
 describe('custom sections', () => {
   it('gives every custom section of portal.json its page', () => {
     expect(custom).toEqual({
-      overview: Overview, quality: Quality, runs: Runs, scenarios: Scenarios, flaky: Flaky, speed: Speed, code: Code, ci: Ci, cases: Cases, 'manual-runs': ManualRuns, e2e: E2e, 'e2e-settings': E2eSettings, stress: Stress, 'stress-settings': StressSettings, bugs: Bugs, screens: Screens, settings: Settings,
+      overview: Overview, quality: Quality, runs: Runs, scenarios: Scenarios, flaky: Flaky, speed: Speed, code: Code, inventory: Inventory, ci: Ci, cases: Cases, 'manual-runs': ManualRuns, e2e: E2e, 'e2e-settings': E2eSettings, stress: Stress, 'stress-settings': StressSettings, bugs: Bugs, screens: Screens, settings: Settings,
     });
     expect(definition.sections.filter((s) => s.kind === 'custom' || s.kind === 'overview').map((s) => s.id)).toEqual(Object.keys(custom));
   });

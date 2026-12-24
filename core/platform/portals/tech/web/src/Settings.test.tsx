@@ -3,7 +3,7 @@ import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
 import type { Settings as All } from './api.ts';
-import { definition, member, options, TECH } from './fixtures.ts';
+import { definition, member, noteTakerRules, options, TECH } from './fixtures.ts';
 import { parseExpiry, Settings, TableApi } from './Settings.tsx';
 
 const settings: All = {
@@ -15,6 +15,8 @@ const settings: All = {
   'sign-ins': { keepDays: 180, logDays: 365, exceptionHours: 24 },
   'status-page': { title: 'Service status', intro: '', acceptReports: true, acceptSubscribers: true },
   backups: { enabled: false, frequency: 'daily', timeOfDay: '03:00', weekday: 0, keepLast: 7, utcOffset: '+00:00' },
+  installers: { auto: false, keep: 5 },
+  'note-taker': noteTakerRules,
 };
 
 describe('Settings', () => {

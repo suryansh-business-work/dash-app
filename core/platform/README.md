@@ -1278,7 +1278,8 @@ Production ([core/dashapp/deploy](../dashapp/deploy/)) runs one `portal-<id>` co
 Workers (`workers/<id>`, crate `worker-<id>`) are services of the platform with no web page and no host, such as the reel renderer. Each has
 its own `Dockerfile` (and `Dockerfile.ci` for a binary CI already built); `docker buildx bake workers` builds them and CI pushes
 `suryanshbusiness/dashapp-worker-<id>:<commit>`. Compose runs `worker-<id>` on the `platform` network without a port; `deploy.sh` writes
-`platform/<id>.env`, makes its RabbitMQ user (it may publish only `<id>.*`) and gives its `INTERNAL_TOKEN` to the portals it calls. A worker hears
+`platform/<id>.env`, makes its RabbitMQ user (it may publish only `<id>.*`) and gives its `INTERNAL_TOKEN` to the portals it calls. The worker `server-tools` is the exception: it hears no events, sits on a network with Tech alone and is the only
+container that may speak to Docker ([README](workers/server-tools/README.md)). A worker hears
 events with `portal_engine::workers::serve` and calls a portal's internal routes (`/api/internal/...`, or the routes that accept
 `portal_engine::internal::or_signed_in`) as the person it works for; Nginx answers 404 to `/api/internal/` from outside.
 

@@ -26,6 +26,7 @@ built in: projects, suites, kinds of tests, case types, board columns and enviro
 | --- | --- |
 | `projects` | An app, website or service: its main branch, owner, and whether it is archived (then its CI is refused). |
 | `suites` | Groups of test cases of a project. |
+| `flows` | The catalogue of flows by part of the business and feature: who does it, the steps, the review, the manual case and the automated test that check it. |
 | `cases` | Manual test cases: what to do and what should happen per step, priority, type, stage (the board's column), assignee, files, and the automated test that covers it. |
 | `plans` | A saved choice of cases (suite, types, priorities, stages, tags). |
 | `manual-runs`, `case-results` | A run of chosen cases and the result of each: steps as they were when the run began, a mark and note per step, evidence, who and when. |
@@ -50,6 +51,7 @@ Actions step and curl commands to copy.
 | `GET ci/check` | Says whether the token works, and for which project. |
 | `POST ci/results` | JUnit XML, or `{ "tests": [{ name, suite, file, status, durationMs, message, details, flaky }], "metrics": { "p95Ms": 320 }, "status", "startedAt", "durationMs" }`. A test may also have `steps: [{ name, status }]` and `links: [{ label, url }]` (video, screenshots, trace). |
 | `POST ci/quality` | What SonarQube or another scanner found: see below. |
+| `POST ci/inventory` | `{ "places": [{ name, files, tests, mocks }] }`: how many tests and mocks each part of the code has. The newest count of a branch replaces the one before; the page "Tests and mocks" shows it. |
 | `POST ci/coverage` | An lcov report, Istanbul's `coverage-summary.json`, or `{ "lines": 87.5, "branches": 70, "functions": 91 }`. |
 
 A **load test** may add, to the same JSON, how its figures went and every address it called:
@@ -135,7 +137,7 @@ ends clears the held messages of the test accounts if asked, and un-pauses only 
 The alert is an `alerts` record (`tests.alerts.created`) that Communications turns into a Slack message.
 
 The workflow files are the organization's own: they must declare the inputs above, and the CI keeps its scanner and
-repository secrets. Mock counting and the scanner's own address stay outside this portal.
+repository secrets. The scanner's own address and token stay outside this portal.
 
 ## Events
 

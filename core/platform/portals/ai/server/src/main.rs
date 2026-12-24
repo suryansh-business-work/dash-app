@@ -65,6 +65,7 @@ impl Extension for Ai {
     fn bindings(&self) -> Vec<String> {
         let mut all = intake::bindings();
         all.push(notetaker::REQUEST_BINDING.to_owned());
+        all.push(notetaker::platform::HEARD.to_owned());
         all
     }
 
@@ -78,6 +79,9 @@ impl Extension for Ai {
                 return notetaker::on_request(records, ev)
                     .await
                     .map_err(|e| e.message);
+            }
+            if ev.kind == notetaker::platform::HEARD {
+                return notetaker::platform::on_event(records, ev).await;
             }
             intake::on_event(records, ev).await
         })

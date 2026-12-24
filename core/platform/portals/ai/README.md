@@ -287,9 +287,15 @@ When refused: `ok: false`, `meetingId: null` and `error` is a sentence a person 
 
 
 
+What dashapp sets for every organization (`platform.rs`): Tech's platform team says it with `tech.notetaker.snapshot`: a switch, a
+switch and a name per portal that asks, limits no organization goes beyond, and a pause while the server is full. `settings::load` holds
+an organization's settings to it; the organization's own page still shows what it chose. A meeting that may not start keeps waiting and
+fails after 30 minutes with `NOT_ALLOWED_NOW`; one that runs is left alone. Back goes `ai.notetaker-health.snapshot`: the capture
+service, meetings by state, the last 24 hours and what the notes cost, never a title or a word.
+
 Schedules: `ai.notetaker` (every 20 s: queue what is due, start up to 5 queued meetings, follow the live ones, write the notes
 
-when every part is in; a queued meeting that could not start for 30 minutes fails) and `ai.notetaker-retention` (hourly: drops
+when every part is in; a queued meeting that could not start for 30 minutes fails), `ai.notetaker-health` (every 15 s: tells Tech how it does) and `ai.notetaker-retention` (hourly: drops
 
 recorded audio after `audioRetentionHours`, removes transcripts after `transcriptRetentionDays` (0 keeps them), cleans what is
 

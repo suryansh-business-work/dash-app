@@ -2,6 +2,7 @@
 //! how long recordings and transcripts are kept and who may read every meeting. One record of `notetaker-settings`;
 //! without one the defaults below apply.
 
+use super::platform::Rules;
 use crate::desk::{Desk, checked};
 use crate::util::{flag, num, text, text_or};
 use portal_engine::error::ApiResult;
@@ -9,8 +10,8 @@ use portal_engine::records::{RecordView, Records};
 use serde_json::{Map, Value, json};
 
 pub const MODULE: &str = "notetaker-settings";
-const BOT: &str = "Note Taker";
-const LANGUAGES: [&str; 4] = ["auto", "mixed", "hi", "en"];
+pub const BOT: &str = "Note Taker";
+pub const LANGUAGES: [&str; 4] = ["auto", "mixed", "hi", "en"];
 pub const MAX_VIEWERS: usize = 50;
 
 #[derive(Debug, Clone, PartialEq)]
@@ -135,9 +136,13 @@ pub async fn record(records: &Records, org: &str) -> ApiResult<Option<RecordView
     Ok(all.into_iter().nth(at))
 }
 
+/// The settings that count: what the organization chose, held to what dashapp allows everyone.
 pub async fn load(records: &Records, org: &str) -> ApiResult<Settings> {
     let found = record(records, org).await?;
-    Ok(Settings::from_values(found.as_ref().map(|r| &r.values)))
+    let own = found.as_ref().map(|r| &r.values);
+    let mut s = Settings::from_values(own);
+    Rules::load(records).await?.hold(&mut s, own);
+    Ok(s)
 }
 
 /// The field errors of what a person wants to save.
@@ -246,7 +251,8 @@ impl Desk {
     }
 
     pub async fn notetaker_settings(&self) -> ApiResult<Value> {
-        Ok(load(&self.records, &self.org).await?.json())
+        let own = record(&self.records, &self.org).await?;
+        Ok(Settings::from_values(own.as_ref().map(|r| &r.values)).json())
     }
 
     /// Saves what is given; what is left out stays as it was.
