@@ -16,6 +16,8 @@ use std::sync::atomic::{AtomicI64, Ordering};
 use std::time::Duration;
 
 pub const FLOWS: &str = "bot_flows";
+/// Changes of a published bot that customers do not see yet.
+pub const DRAFTS: &str = "bot_drafts";
 pub const CHATS: &str = "bot_chats";
 pub const LINES: &str = "bot_transcript";
 pub const RUNS: &str = "bot_runs";
@@ -543,6 +545,61 @@ pub async fn save_graph(records: &Records, org: &str, bot: &str, graph: &Graph) 
             doc! { "$set": { "orgId": org, "bot": bot, "graph": graph.text(), "updatedAt": DateTime::now() } },
         )
         .upsert(true)
+        .await?;
+    Ok(())
+}
+
+/// What a published bot is being changed into: only the settings that differ, and its steps.
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Changes {
+    pub values: String,
+    pub graph: String,
+    pub by: String,
+}
+
+impl Changes {
+    pub fn new(values: &Map<String, Value>, graph: &Graph, by: &str) -> Self {
+        Self {
+            values: Value::Object(values.clone()).to_string(),
+            graph: graph.text(),
+            by: by.to_owned(),
+        }
+    }
+
+    pub fn values(&self) -> Map<String, Value> {
+        serde_json::from_str(&self.values).unwrap_or_default()
+    }
+
+    pub fn graph(&self) -> Graph {
+        Graph::parse(&self.graph)
+    }
+}
+
+pub async fn changes(records: &Records, org: &str, bot: &str) -> ApiResult<Option<Changes>> {
+    let rows = records.db.collection::<Changes>(DRAFTS);
+    let row = rows.find_one(doc! { "_id": format!("{org}|{bot}") });
+    Ok(row.await?)
+}
+
+pub async fn save_changes(
+    records: &Records,
+    org: &str,
+    bot: &str,
+    changes: &Changes,
+) -> ApiResult<()> {
+    let mut set = to_document(changes).map_err(|e| ApiError::internal(&e))?;
+    set.insert("orgId", org);
+    let rows = records.db.collection::<Document>(DRAFTS);
+    rows.update_one(doc! { "_id": format!("{org}|{bot}") }, doc! { "$set": set })
+        .upsert(true)
+        .await?;
+    Ok(())
+}
+
+pub async fn drop_changes(records: &Records, org: &str, bot: &str) -> ApiResult<()> {
+    let rows = records.db.collection::<Document>(DRAFTS);
+    rows.delete_one(doc! { "_id": format!("{org}|{bot}") })
         .await?;
     Ok(())
 }

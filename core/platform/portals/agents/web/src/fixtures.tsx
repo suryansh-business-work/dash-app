@@ -4,7 +4,7 @@ import { record, renderPage, sessionAs } from '@dashapp/platform-ui/testing';
 import { act } from '@testing-library/react';
 import type { ReactElement } from 'react';
 import { useLocation } from 'react-router-dom';
-import type { Bot, BotReport, BusinessNumber, Chat, ChatDetail, Ends, Line, LogRow, Run, Template, Values, WaitingChat, WaitingChats } from './api.ts';
+import type { Bot, BotDetail, BotReport, BusinessNumber, Chat, ChatDetail, Ends, Line, LogRow, Run, Template, Values, WaitingChat, WaitingChats } from './api.ts';
 
 export const admin = sessionAs('agents', 'admin', 'asha@acme.com');
 export const member = sessionAs('agents', 'member', 'max@acme.com');
@@ -24,7 +24,9 @@ export const botRecord = (values: Values = {}, id = 'b1') => record({
   name: 'Front desk', status: 'draft', description: null, keywords: null, match: 'contains', interrupts: null, numbers: [NUMBER], testMode: null, testContacts: null, takeoverHours: null, ...values,
 } as Parameters<typeof record>[0], { id });
 
-export const bot = (values: Values = {}, over: Partial<Bot> = {}): Bot => ({ ...botRecord(values), stats: { runs: 12, active: 2, failed: 1, lastAt: AT }, issues: 0, ...over });
+export const bot = (values: Values = {}, over: Partial<Bot> = {}): Bot => ({ ...botRecord(values), stats: { runs: 12, active: 2, failed: 1, lastAt: AT }, issues: 0, published: null, ...over });
+
+export const botDetail = (values: Values = {}, over: Partial<BotDetail> = {}): BotDetail => ({ bot: botRecord(values), graph, issues: [], published: null, draft: null, ...over });
 
 export const number = (values: Values = {}, over: Partial<BusinessNumber> = {}): BusinessNumber => ({
   ...record({ number: NUMBER, label: 'Shop', provider: 'meta', connection: 'c1', active: true, defaultBot: null, ...values } as Parameters<typeof record>[0], { id: 'n1' }),

@@ -3,7 +3,7 @@
 
 use crate::engine::stop_bot;
 use crate::flow::{self, Graph, Issue};
-use crate::store::{self, iso, text, yes};
+use crate::store::{self, Changes, iso, now_ms, text, yes};
 use crate::templates::{self, Template};
 use futures::TryStreamExt;
 use mongodb::bson::{Bson, Document, doc};
@@ -177,18 +177,78 @@ pub async fn list(records: &Records, org: &str) -> ApiResult<Vec<Value>> {
             "runs": count("runs"), "active": count("active"), "failed": count("failed"),
             "lastAt": s.and_then(|d| d.get_i64("last").ok()).and_then(iso),
         });
+        row["published"] = published(b);
         row["issues"] = json!(issues(&b.values, &graph, &known).len());
         out.push(row);
     }
     Ok(out)
 }
 
-/// A bot with its steps and what is wrong with it.
+/// The version customers talk with: its number and since when. A bot that went live before versions were counted has
+/// its first one.
+fn published(bot: &RecordView) -> Value {
+    let counted = bot.values.get("publishedVersion").and_then(Value::as_i64);
+    let live = text(&bot.values, "status") == "live";
+    match counted.or(live.then_some(1)) {
+        Some(n) => json!({ "version": n, "at": bot.values.get("publishedAt") }),
+        None => Value::Null,
+    }
+}
+
+/// A bot as people work on it: the published one with its unpublished changes over it.
+struct Working {
+    /// As customers have it.
+    bot: RecordView,
+    values: Map<String, Value>,
+    graph: Graph,
+    changes: Option<Changes>,
+}
+
+impl Working {
+    async fn load(records: &Records, org: &str, id: &str) -> ApiResult<Self> {
+        let bot = one(records, org, id).await?;
+        let mut values = bot.values.clone();
+        let changes = if text(&bot.values, "draftAt").is_empty() {
+            None
+        } else {
+            store::changes(records, org, id).await?
+        };
+        let graph = match &changes {
+            Some(c) => {
+                values.extend(c.values());
+                c.graph()
+            }
+            None => store::graph(records, org, id).await?,
+        };
+        Ok(Self {
+            bot,
+            values,
+            graph,
+            changes,
+        })
+    }
+
+    fn json(&self, issues: &[Issue]) -> Value {
+        let mut bot = self.bot.json();
+        bot["values"] = json!(self.values);
+        let draft = self
+            .changes
+            .as_ref()
+            .map(|c| json!({ "at": self.bot.values.get("draftAt"), "by": c.by }));
+        json!({ "bot": bot, "graph": self.graph, "issues": issues, "published": published(&self.bot), "draft": draft })
+    }
+}
+
+/// A bot with its steps and what is wrong with it, with the changes that are not published yet.
 pub async fn read(records: &Records, org: &str, id: &str) -> ApiResult<Value> {
-    let bot = one(records, org, id).await?;
-    let graph = store::graph(records, org, id).await?;
-    let found = problems(records, org, &bot.values, &graph).await?;
-    Ok(json!({ "bot": bot.json(), "graph": graph, "issues": found }))
+    let w = Working::load(records, org, id).await?;
+    let found = problems(records, org, &w.values, &w.graph).await?;
+    Ok(w.json(&found))
+}
+
+/// The steps as people work on them.
+pub async fn drawn(records: &Records, org: &str, id: &str) -> ApiResult<Graph> {
+    Ok(Working::load(records, org, id).await?.graph)
 }
 
 /// A drawing with problems may be saved, one that is too large may not.
@@ -237,8 +297,8 @@ pub struct SaveInput {
     pub graph: Option<Graph>,
 }
 
-/// Saves a bot. One that is live and now has problems is paused, so it never runs broken. Runs that go on keep the
-/// steps they started with.
+/// Saves a bot. What is live stays as it is: its changes wait until they are published. A bot that answers nobody is
+/// changed at once.
 pub async fn save(
     records: &Records,
     org: &str,
@@ -246,28 +306,110 @@ pub async fn save(
     input: SaveInput,
     actor: &Actor,
 ) -> ApiResult<Value> {
-    let bot = one(records, org, id).await?;
-    let mut values = settings(records, org, &input.values, &bot.values).await?;
-    let drawn = input.graph.is_some();
-    let graph = match input.graph {
-        Some(g) => g,
-        None => store::graph(records, org, id).await?,
-    };
+    let w = Working::load(records, org, id).await?;
+    let mut values = settings(records, org, &input.values, &w.values).await?;
+    let graph = input.graph.unwrap_or(w.graph);
     sized(&graph)?;
-    let found = problems(records, org, &values, &graph).await?;
-    let paused = !found.is_empty() && text(&bot.values, "status") == "live";
-    if paused {
-        values.insert("status".into(), json!("paused"));
+    if text(&w.bot.values, "status") == "live" || w.changes.is_some() {
+        // Only what differs, so a change of the published bot elsewhere (its numbers) is not taken back.
+        let own: Map<String, Value> = SETTABLE
+            .iter()
+            .filter(|k| values.get(**k) != w.bot.values.get(**k))
+            .map(|k| ((*k).to_owned(), values.get(*k).cloned().unwrap_or_default()))
+            .collect();
+        let mut record = w.bot.values.clone();
+        record.insert("draftAt".into(), json!(iso(now_ms())));
+        // It went live before versions were counted.
+        if text(&record, "publishedAt").is_empty() {
+            count_version(&mut record, &Value::Null);
+        }
+        update(records, org, id, &record, input.version, actor).await?;
+        let changes = Changes::new(&own, &graph, &actor.email);
+        store::save_changes(records, org, id, &changes).await?;
+        return read(records, org, id).await;
     }
+    // It is a new version when it goes live.
+    values.insert("publishedAt".into(), Value::Null);
     let saved = update(records, org, id, &values, input.version, actor).await?;
-    if drawn {
-        store::save_graph(records, org, id, &graph).await?;
-    }
-    if paused {
-        stop_bot(records, org, id, "The bot was paused").await?;
-    }
+    store::save_graph(records, org, id, &graph).await?;
     unlink(records, org, &saved, actor).await?;
-    Ok(json!({ "bot": saved.json(), "graph": graph, "issues": found, "paused": paused }))
+    read(records, org, id).await
+}
+
+fn has_problems(found: &[Issue], message: &str) -> ApiError {
+    let mut e = ApiError::new(axum::http::StatusCode::UNPROCESSABLE_ENTITY, message);
+    e.extra = Some(("issues", json!(found)));
+    e
+}
+
+/// Counts a new version from now.
+fn count_version(values: &mut Map<String, Value>, was: &Value) {
+    let next = was["version"].as_i64().unwrap_or(0) + 1;
+    values.insert("publishedVersion".into(), json!(next));
+    values.insert("publishedAt".into(), json!(iso(now_ms())));
+}
+
+#[derive(Debug, Clone, Deserialize, schemars::JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct VersionInput {
+    /// The bot's version you read; when somebody changed the bot since, nothing happens.
+    pub version: i64,
+}
+
+/// Gives the changes of a bot to its customers. Conversations that go on keep the steps they started with.
+pub async fn publish(
+    records: &Records,
+    org: &str,
+    id: &str,
+    input: &VersionInput,
+    actor: &Actor,
+) -> ApiResult<Value> {
+    let w = Working::load(records, org, id).await?;
+    let Some(changes) = &w.changes else {
+        return Err(nothing());
+    };
+    // Checked again: a number may be gone since.
+    let mut values = settings(records, org, &changes.values(), &w.bot.values).await?;
+    let found = problems(records, org, &values, &w.graph).await?;
+    if !found.is_empty() {
+        return Err(has_problems(
+            &found,
+            "Fix the bot's problems before you publish it.",
+        ));
+    }
+    count_version(&mut values, &published(&w.bot));
+    values.insert("draftAt".into(), Value::Null);
+    let saved = update(records, org, id, &values, input.version, actor).await?;
+    store::save_graph(records, org, id, &w.graph).await?;
+    store::drop_changes(records, org, id).await?;
+    unlink(records, org, &saved, actor).await?;
+    read(records, org, id).await
+}
+
+fn nothing() -> ApiError {
+    ApiError::new(
+        axum::http::StatusCode::CONFLICT,
+        "Everything is published already.",
+    )
+}
+
+/// Throws the unpublished changes away: the bot is again as its customers have it.
+pub async fn discard(
+    records: &Records,
+    org: &str,
+    id: &str,
+    input: &VersionInput,
+    actor: &Actor,
+) -> ApiResult<Value> {
+    let bot = one(records, org, id).await?;
+    if text(&bot.values, "draftAt").is_empty() {
+        return Err(nothing());
+    }
+    let mut values = bot.values.clone();
+    values.insert("draftAt".into(), Value::Null);
+    update(records, org, id, &values, input.version, actor).await?;
+    store::drop_changes(records, org, id).await?;
+    read(records, org, id).await
 }
 
 /// A bot that does not answer on a number any more is not its default bot either.
@@ -287,7 +429,8 @@ async fn unlink(records: &Records, org: &str, bot: &RecordView, actor: &Actor) -
     Ok(())
 }
 
-/// Switches a bot on, off or back to a draft. Switching on needs a bot without problems.
+/// Switches a bot on, off or back to a draft. Switching on needs a bot without problems, and is a new version when the
+/// bot was changed since the last one. Unpublished changes stay unpublished.
 pub async fn set_status(
     records: &Records,
     org: &str,
@@ -303,12 +446,10 @@ pub async fn set_status(
         let graph = store::graph(records, org, id).await?;
         let found = problems(records, org, &bot.values, &graph).await?;
         if !found.is_empty() {
-            let mut e = ApiError::new(
-                axum::http::StatusCode::UNPROCESSABLE_ENTITY,
+            return Err(has_problems(
+                &found,
                 "Fix the bot's problems before it goes live.",
-            );
-            e.extra = Some(("issues", json!(found)));
-            return Err(e);
+            ));
         }
     }
     if text(&bot.values, "status") == status {
@@ -316,6 +457,9 @@ pub async fn set_status(
     }
     let mut values = bot.values.clone();
     values.insert("status".into(), json!(status));
+    if status == "live" && text(&values, "publishedAt").is_empty() {
+        count_version(&mut values, &published(&bot));
+    }
     let saved = update(records, org, id, &values, bot.version, actor).await?;
     if status != "live" {
         stop_bot(records, org, id, "The bot was paused").await?;
@@ -323,29 +467,31 @@ pub async fn set_status(
     Ok(saved)
 }
 
-/// A draft with the same steps. It has no numbers, so two bots never answer the same message by accident.
+/// A draft with the same steps, those not published yet too. It has no numbers, so two bots never answer the same message by accident.
 pub async fn duplicate(
     records: &Records,
     org: &str,
     id: &str,
     actor: &Actor,
 ) -> ApiResult<RecordView> {
-    let bot = one(records, org, id).await?;
+    let w = Working::load(records, org, id).await?;
     let all = records.all(org, MODULE, &Map::new()).await?;
-    let base = flow::cut(text(&bot.values, "name"), 180);
+    let base = flow::cut(text(&w.values, "name"), 180);
     let mut name = format!("{base} (copy)");
     let mut count = 1;
     while all.iter().any(|b| text(&b.values, "name") == name) {
         count += 1;
         name = format!("{base} (copy {count})");
     }
-    let mut values = bot.values.clone();
+    let mut values = w.values.clone();
+    for k in ["publishedVersion", "publishedAt", "draftAt"] {
+        values.remove(k);
+    }
     values.insert("name".into(), json!(name));
     values.insert("status".into(), json!("draft"));
     values.insert("numbers".into(), json!([]));
     let copy = records.create(org, MODULE, &values, None, actor).await?;
-    let graph = store::graph(records, org, id).await?;
-    store::save_graph(records, org, &copy.id, &graph).await?;
+    store::save_graph(records, org, &copy.id, &w.graph).await?;
     Ok(copy)
 }
 
@@ -357,6 +503,7 @@ pub async fn delete(records: &Records, org: &str, id: &str, actor: &Actor) -> Ap
     else {
         return Err(ApiError::conflict(bot.json()));
     };
+    store::drop_changes(records, org, id).await?;
     stop_bot(records, org, id, "The bot was deleted").await?;
     unlink(records, org, &gone, actor).await
 }

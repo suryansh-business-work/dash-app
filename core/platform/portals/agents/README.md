@@ -48,8 +48,14 @@ over to a person, end. Texts may use `{{message}}`, `{{contact.name}}`, `{{conta
 `{{business}}` and every saved answer. AI steps ask the model through the engine (`records.ai()`), never directly.
 
 A bot is a draft, live or paused. It goes live only without problems (no number, a step nothing leads to, an endless
-circle, a text WhatsApp would refuse, a template it rejected or one with the wrong number of values, …); a live bot that is saved with problems is paused. In test mode it answers only
+circle, a text WhatsApp would refuse, a template it rejected or one with the wrong number of values, …). In test mode it answers only
 its test contacts. Deleting a bot ends its runs.
+
+**Published and changed.** What people save on a live bot (steps and settings) waits in `bot_drafts` and changes nothing
+for customers until it is published; `values.draftAt` says that a bot has such changes. `publish` checks them, gives them
+to the customers and counts a new `publishedVersion`; `discard` throws them away. Pausing a bot and switching it on again
+leaves its changes unpublished. A bot that answers nobody and has no such changes is changed at once, and counts a new
+version when it goes live. A test run and a copy take the bot as it is drawn.
 
 ## What it holds (`portal.json`)
 
@@ -61,7 +67,7 @@ its test contacts. Deleting a bot ends its runs.
 | `messages` | Everything sent, with what became of it (filled by the reactions on deliveries). |
 | `handovers` | Chats a bot gave to a person, with what the bot learned first. |
 
-Beside them the server keeps `bot_flows` (the drawn steps), `bot_chats`, `bot_transcript`, `bot_runs`, `bot_inbox`
+Beside them the server keeps `bot_flows` (the drawn steps), `bot_drafts` (unpublished changes), `bot_chats`, `bot_transcript`, `bot_runs`, `bot_inbox`
 (30 days), `bot_log` (180 days), `bot_settings`, `bot_seen`, `bot_ai` and `bot_templates` (what Integrations tells about the WhatsApp
 templates).
 
@@ -70,7 +76,8 @@ templates).
 Every member may use these unless marked (A): owners and admins only.
 
 - `GET bots`, `GET bots/{id}`; (A) `POST bots`, `PUT bots/{id} {version, values, graph}`, `DELETE bots/{id}`,
-  `POST bots/{id}/status {status}`, `POST bots/{id}/duplicate`.
+  `POST bots/{id}/status {status}`, `POST bots/{id}/publish|discard {version}`, `POST bots/{id}/duplicate`. A bot is read
+  with its unpublished changes: `{ bot, graph, issues, published: { version, at }, draft: { at, by } }`.
 - `POST bots/check {values, graph}` (the problems of unsaved steps), `POST bots/{id}/test {graph, input}` (walks the steps,
   sends nothing), `POST bots/{id}/start {phone, number, name}`.
 - `GET numbers`; (A) `PUT numbers/{id} {bots, defaultBot}`.
@@ -109,7 +116,7 @@ chat needs a person), and the usual record events of the modules.
 
 ## MCP tools
 
-`list_bots`, `get_bot`, `create_bot`, `save_bot`, `set_bot_status`*, `duplicate_bot`, `delete_bot`*, `test_bot`,
+`list_bots`, `get_bot`, `create_bot`, `save_bot`, `publish_bot`*, `discard_bot_changes`*, `set_bot_status`*, `duplicate_bot`, `delete_bot`*, `test_bot`,
 `start_bot_for_contact`*, `list_bot_numbers`, `link_number_bots`, `list_whatsapp_templates`, `list_chats`, `get_chat`, `reply_in_chat`*,
 `pause_bots_in_chat`, `release_chat`, `list_bot_runs`, `get_bot_run`, `get_bot_report`, `cancel_bot_run`, `list_bot_events`,
 `get_bot_settings`, `save_bot_settings`. Those with * ask for confirmation. The permissions are those of the API.

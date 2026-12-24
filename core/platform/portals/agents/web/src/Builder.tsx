@@ -1,6 +1,6 @@
 /** One bot: its steps on a canvas, its settings, what keeps it from going live, a test run, and the switch. */
 import {
-  ApiError, Card, errorMessage, type FlowGraph, type FlowIssue, FormDialog, FormNumber, FormScope, FormSelect, FormSwitch, FormText, Loading, Problem, rules, StatusChip, UrlTabs,
+  ApiError, Card, errorMessage, type FlowGraph, type FlowIssue, FormDialog, FormNumber, FormScope, FormSelect, FormSwitch, FormText, Loading, Problem, request, rules, StatusChip, UrlTabs,
   useApi, useConfirm, useDebounced, useFormScope, usePortal, useSchemaForm, y,
 } from '@dashapp/platform-ui';
 import Alert from '@mui/material/Alert';
@@ -11,9 +11,9 @@ import ListItemText from '@mui/material/ListItemText';
 import Stack from '@mui/material/Stack';
 import Typography from '@mui/material/Typography';
 import { useEffect, useState } from 'react';
-import { checkBot, paths, saveBot, setBotStatus, testBot, type BotDetail, type BusinessNumber, type TestRun, type Values } from './api.ts';
+import { checkBot, discardChanges, paths, publishBot, saveBot, setBotStatus, testBot, type BotDetail, type BusinessNumber, type TestRun, type Values } from './api.ts';
 import { Canvas } from './Canvas.tsx';
-import { BotChip, NumbersInput, settingsOf, str, useIsAdmin, WordsInput, wordsRule } from './common.tsx';
+import { BotChip, NumbersInput, settingsOf, str, useIsAdmin, when, WordsInput, wordsRule } from './common.tsx';
 import { exitsOf, stepName } from './flowKinds.tsx';
 import { StartDialog } from './StartDialog.tsx';
 
@@ -93,7 +93,7 @@ function Builder({ detail, numbers, onBack }: Readonly<{ detail: BotDetail; numb
   const { org } = usePortal();
   const readOnly = !useIsAdmin();
   const confirm = useConfirm();
-  const [bot, setBot] = useState(detail.bot);
+  const [{ bot, published, draft }, setSaved] = useState(detail);
   const [graph, setGraph] = useState(detail.graph);
   const form = useSchemaForm(BOT, { defaultValues: settingsOf(detail.bot.values) });
   const [issues, setIssues] = useState<FlowIssue[]>(detail.issues);
@@ -133,25 +133,41 @@ function Builder({ detail, numbers, onBack }: Readonly<{ detail: BotDetail; numb
       setBusy(false);
     }
   };
-  const save = async () => {
-    if (!(await form.trigger(undefined, { shouldFocus: true }))) throw new Error('Check the marked fields under “When it answers”.');
-    const saved = await saveBot(org.slug, bot.id, { version: bot.version, values: BOT.cast(form.getValues()), graph });
-    setBot(saved.bot);
+  const show = (saved: BotDetail) => {
+    setSaved(saved);
+    setGraph(saved.graph);
     form.reset(settingsOf(saved.bot.values));
     setIssues(saved.issues);
     setRedrawn(false);
+  };
+  const save = async () => {
+    if (!(await form.trigger(undefined, { shouldFocus: true }))) throw new Error('Check the marked fields under “When it answers”.');
+    const saved = await saveBot(org.slug, bot.id, { version: bot.version, values: BOT.cast(form.getValues()), graph });
+    show(saved);
     return saved;
   };
   const onSave = () => act(async () => {
     const saved = await save();
-    if (saved.paused) return 'Saved. The bot has problems now, so it is paused.';
-    return saved.issues.length ? 'Saved. Fix the problems before it goes live.' : 'Saved.';
+    if (saved.issues.length) return `Saved. Fix the problems before ${saved.draft ? 'you publish it' : 'it goes live'}.`;
+    return saved.draft ? 'Saved. Your customers see the changes when you publish them.' : 'Saved.';
   });
   const onSwitch = () => act(async () => {
     if (dirty) await save();
-    setBot(await setBotStatus(org.slug, bot.id, live ? 'paused' : 'live'));
-    return live ? 'The bot is paused and its runs have ended.' : 'The bot is live.';
+    await setBotStatus(org.slug, bot.id, live ? 'paused' : 'live');
+    show(await request<BotDetail>(paths.bot(org.slug, bot.id)));
+    if (live) return 'The bot is paused and its runs have ended.';
+    return draft ? 'The bot is live as it was published last. Your changes still wait.' : 'The bot is live.';
   });
+  const onPublish = () => act(async () => {
+    const { version } = (dirty ? await save() : { bot }).bot;
+    const done = await publishBot(org.slug, bot.id, version);
+    show(done);
+    return `Version ${done.published!.version} is published.${live ? '' : ' Switch the bot on to use it.'}`;
+  });
+  const onDiscard = async () => {
+    const sure = await confirm({ title: 'Throw the changes away?', message: 'The bot is again as it was published last. The changes since then are lost.', confirmLabel: 'Throw away', destructive: true });
+    if (sure) await act(async () => { show(await discardChanges(org.slug, bot.id, bot.version)); return 'The changes are gone.'; });
+  };
   const leave = async () => {
     if (!dirty || await confirm({ title: 'Leave without saving?', message: 'What you changed since the last save is lost.', confirmLabel: 'Leave', destructive: true })) onBack();
   };
@@ -162,11 +178,18 @@ function Builder({ detail, numbers, onBack }: Readonly<{ detail: BotDetail; numb
         <Button size="small" color="inherit" onClick={() => void leave()}>All bots</Button>
         <Typography variant="h1" sx={{ flexGrow: 1 }}>{str(bot.values.name)}</Typography>
         <BotChip status={str(bot.values.status)} />
+        {published && <StatusChip label={`Version ${published.version}`} tone="neutral" />}
         {live && <Button size="small" color="inherit" onClick={() => setDialog('start')}>Start for a contact</Button>}
         <Button size="small" variant="outlined" color="inherit" onClick={() => setDialog('test')}>Test</Button>
         {!readOnly && <Button size="small" variant="outlined" color={live ? 'warning' : 'inherit'} disabled={busy} onClick={() => void onSwitch()}>{live ? 'Pause' : 'Go live'}</Button>}
-        {!readOnly && <Button size="small" variant="contained" disabled={busy || !dirty} onClick={() => void onSave()}>{dirty ? 'Save' : 'Saved'}</Button>}
+        {!readOnly && draft && <Button size="small" variant="contained" disabled={busy} onClick={() => void onPublish()}>Publish</Button>}
+        {!readOnly && <Button size="small" variant={draft ? 'outlined' : 'contained'} disabled={busy || !dirty} onClick={() => void onSave()}>{dirty ? 'Save' : 'Saved'}</Button>}
       </Stack>
+      {draft && (
+        <Alert severity="info" action={!readOnly && <Button size="small" color="inherit" disabled={busy} onClick={() => void onDiscard()}>Throw away</Button>}>
+          {`These changes are not published yet (${draft.by}, ${when(draft.at)}). Your customers still talk with version ${published!.version}.`}
+        </Alert>
+      )}
       {readOnly && <Alert severity="info">Only owners and admins can change bots.</Alert>}
       {message && <Alert severity={message.ok ? 'success' : 'error'} onClose={() => setMessage(null)}>{message.text}</Alert>}
       {run && <TestResult run={run} graph={graph} onClose={() => setRun(null)} />}

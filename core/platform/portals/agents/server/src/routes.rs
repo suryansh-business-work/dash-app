@@ -2,7 +2,7 @@
 //! change (the AI tools' log also to read); every member may read the rest, answer chats, start a bot for one person
 //! and stop a run.
 
-use crate::bots::{self, LinkInput, SaveInput};
+use crate::bots::{self, LinkInput, SaveInput, VersionInput};
 use crate::chats::{self, Query as Filter, SayInput, SeenInput, StartInput};
 use crate::flow::{self, Graph, TestInput, Vars};
 use crate::report::{self, ReportInput};
@@ -31,6 +31,8 @@ pub fn router() -> Router<AppState> {
             get(bot_read).put(bot_save).delete(bot_delete),
         )
         .route("/o/{org}/bots/{id}/status", post(bot_status))
+        .route("/o/{org}/bots/{id}/publish", post(bot_publish))
+        .route("/o/{org}/bots/{id}/discard", post(bot_discard))
         .route("/o/{org}/bots/{id}/duplicate", post(bot_duplicate))
         .route("/o/{org}/bots/{id}/test", post(bot_test))
         .route("/o/{org}/bots/{id}/start", post(bot_start))
@@ -159,6 +161,30 @@ async fn bot_status(
     Ok(Json(bot.json()))
 }
 
+async fn bot_publish(
+    State(s): State<AppState>,
+    headers: HeaderMap,
+    Path((org, id)): At,
+    Json(input): Json<VersionInput>,
+) -> Answer {
+    let actor = admin(&s, &headers, &org).await?;
+    Ok(Json(
+        bots::publish(&s.records, &org, &id, &input, &actor).await?,
+    ))
+}
+
+async fn bot_discard(
+    State(s): State<AppState>,
+    headers: HeaderMap,
+    Path((org, id)): At,
+    Json(input): Json<VersionInput>,
+) -> Answer {
+    let actor = admin(&s, &headers, &org).await?;
+    Ok(Json(
+        bots::discard(&s.records, &org, &id, &input, &actor).await?,
+    ))
+}
+
 async fn bot_duplicate(
     State(s): State<AppState>,
     headers: HeaderMap,
@@ -200,7 +226,7 @@ pub async fn try_out(
     let bot = bots::one(&s.records, org, id).await?;
     let graph = match graph {
         Some(g) => g,
-        None => store::graph(&s.records, org, id).await?,
+        None => bots::drawn(&s.records, org, id).await?,
     };
     let vars: Vars = [
         ("bot", text(&bot.values, "name").to_owned()),

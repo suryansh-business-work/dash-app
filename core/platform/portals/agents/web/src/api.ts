@@ -1,9 +1,11 @@
 /** The Agents API (server/src/routes.rs), as the pages use it. */
 import { orgApi, request, withQuery, type FlowGraph, type FlowIssue, type FlowNode, type PortalRecord, type TableQuery } from '@dashapp/platform-ui';
 
-export type Bot = PortalRecord & { stats: { runs: number; active: number; failed: number; lastAt: string | null }; issues: number };
-export type BotDetail = { bot: PortalRecord; graph: FlowGraph; issues: FlowIssue[] };
-export type SavedBot = BotDetail & { paused: boolean };
+/** The version of a bot its customers talk with; null when it never went live. */
+export type Published = { version: number; at: string | null } | null;
+export type Bot = PortalRecord & { stats: { runs: number; active: number; failed: number; lastAt: string | null }; issues: number; published: Published };
+/** A bot as people work on it: `draft` says since when and by whom it has changes its customers do not see yet. */
+export type BotDetail = { bot: PortalRecord; graph: FlowGraph; issues: FlowIssue[]; published: Published; draft: { at: string; by: string } | null };
 export type LinkedBot = { id: string; name: string; status: string; testMode: boolean; keywords: string[] };
 export type BusinessNumber = PortalRecord & { bots: LinkedBot[]; chats: number };
 
@@ -103,10 +105,13 @@ export const tableQuery = (t: TableQuery, more: Record<string, string>): Record<
 const post = <T>(path: string, body: unknown = {}) => request<T>(path, { method: 'POST', body });
 
 export const createBot = (org: string, values: Values) => post<PortalRecord>(bots(org), { values });
-export const saveBot = (org: string, b: string, body: { version: number; values: Values; graph: FlowGraph }) => request<SavedBot>(bot(org, b), { method: 'PUT', body });
+export const saveBot = (org: string, b: string, body: { version: number; values: Values; graph: FlowGraph }) => request<BotDetail>(bot(org, b), { method: 'PUT', body });
 export const checkBot = (org: string, values: Values, graph: FlowGraph, signal: AbortSignal) =>
   request<{ issues: FlowIssue[] }>(`${bots(org)}/check`, { method: 'POST', body: { values, graph }, signal });
 export const setBotStatus = (org: string, b: string, status: string) => post<PortalRecord>(`${bot(org, b)}/status`, { status });
+/** Gives the unpublished changes to the customers, or throws them away. */
+export const publishBot = (org: string, b: string, version: number) => post<BotDetail>(`${bot(org, b)}/publish`, { version });
+export const discardChanges = (org: string, b: string, version: number) => post<BotDetail>(`${bot(org, b)}/discard`, { version });
 export const duplicateBot = (org: string, b: string) => post<PortalRecord>(`${bot(org, b)}/duplicate`);
 export const deleteBot = (org: string, b: string) => request<null>(bot(org, b), { method: 'DELETE' });
 export const testBot = (org: string, b: string, graph: FlowGraph, input: { name: string; phone: string; text: string; replies: string[] }) =>

@@ -14,6 +14,7 @@ use serde_json::{Value, json};
 use std::sync::Arc;
 use std::time::Duration;
 
+mod drafts;
 mod report;
 
 const DEFINITION: &str = include_str!("../../portal.json");
@@ -1025,12 +1026,16 @@ async fn the_model_answers_sorts_and_may_fail() {
         &[("start", "next", "a")],
     );
     let v = w.get(&format!("/bots/{bot}")).await["bot"]["version"].clone();
-    w.put(
-        Method::PUT,
-        &format!("/bots/{bot}"),
-        json!({ "version": v, "graph": one }),
-    )
-    .await;
+    let saved = w
+        .put(
+            Method::PUT,
+            &format!("/bots/{bot}"),
+            json!({ "version": v, "graph": one }),
+        )
+        .await;
+    let seen = json!({ "version": saved["bot"]["version"] });
+    w.put(Method::POST, &format!("/bots/{bot}/publish"), seen)
+        .await;
     w.says_with("m4", "again", json!({})).await;
     w.h.ai_reply(ORG, Err("too busy"), 0).await;
     w.settle().await;
@@ -1148,7 +1153,7 @@ async fn templates_are_known_and_a_refused_one_keeps_a_bot_from_going_live() {
     let out = w.events("agents.messages.created").await;
     assert_eq!(out[0]["mediaUrl"], "https://x.test/a.png");
     assert_eq!(out[0]["kind"], "template");
-    // WhatsApp refuses it from now on: the next save pauses the bot, and it stays off.
+    // WhatsApp refuses it from now on: no change is published with it, and a paused bot stays off.
     tell("updated", "t1", json!({ "status": "disabled" })).await;
     assert_eq!(w.get("/bots").await["items"][0]["issues"], 1);
     let read = w.get(&format!("/bots/{bot}")).await;
@@ -1163,7 +1168,16 @@ async fn templates_are_known_and_a_refused_one_keeps_a_bot_from_going_live() {
             json!({ "version": read["bot"]["version"], "graph": step(good.clone()) }),
         )
         .await;
-    assert_eq!(saved["paused"], true);
+    let publish = format!("/bots/{bot}/publish");
+    let seen = json!({ "version": saved["bot"]["version"] });
+    let (s, e) = w.call(&w.owner, Method::POST, &publish, Some(seen)).await;
+    assert_eq!(
+        (s, e["issues"].as_array().unwrap().len()),
+        (StatusCode::UNPROCESSABLE_ENTITY, 1)
+    );
+    let off = json!({ "status": "paused" });
+    w.put(Method::POST, &format!("/bots/{bot}/status"), off)
+        .await;
     let (s, _) = w
         .call(
             &w.owner,
@@ -1579,17 +1593,8 @@ async fn bots_are_checked_saved_copied_and_deleted() {
         .await;
     assert_eq!(s, StatusCode::UNPROCESSABLE_ENTITY);
     w.says("m1", "hello").await;
-    // A live bot that is broken by a save is paused, and its runs end.
-    let version = w.get(&path).await["bot"]["version"].clone();
-    let saved = w
-        .put(
-            Method::PUT,
-            &path,
-            json!({ "version": version, "values": { "testMode": true, "testContacts": [] } }),
-        )
+    w.put(Method::POST, &status, json!({ "status": "paused" }))
         .await;
-    assert_eq!(saved["paused"], true);
-    assert_eq!(saved["bot"]["values"]["status"], "paused");
     assert_eq!(w.runs("cancelled").await[0]["result"], "The bot was paused");
 
     let copy = w
