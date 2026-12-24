@@ -11,6 +11,7 @@ use serde_json::{Map, Value, json};
 
 /// The longest time a ticket may be promised in: 90 days.
 const LONGEST: f64 = 2160.0;
+pub const LONGEST_MS: i64 = 2160 * rules::HOUR_MS;
 
 /// What the Settings page keeps about promises (the `promises` field of the `settings` record).
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -23,6 +24,8 @@ pub struct Promises {
     pub low: f64,
     /// Priorities without any promise: neither a first reply nor a resolution is due.
     pub off: Vec<String>,
+    /// The team hears when a ticket is close to a promised time or past it (`overdue.rs`).
+    pub warnings: bool,
 }
 
 impl Default for Promises {
@@ -33,6 +36,7 @@ impl Default for Promises {
             medium: 72.0,
             low: 168.0,
             off: Vec::new(),
+            warnings: true,
         }
     }
 }
@@ -68,6 +72,7 @@ pub struct PromisesInput {
     pub resolve_medium_hours: Option<f64>,
     pub resolve_low_hours: Option<f64>,
     pub sla_off: Option<Vec<String>>,
+    pub sla_warnings: Option<bool>,
 }
 
 /// `p` with what the page changed.
@@ -100,6 +105,9 @@ pub fn apply(p: &mut Promises, input: &PromisesInput, errors: &mut FieldErrors) 
             .filter(|x| off.iter().any(|o| o == *x))
             .map(|x| (*x).to_owned())
             .collect();
+    }
+    if let Some(b) = input.sla_warnings {
+        p.warnings = b;
     }
 }
 

@@ -61,6 +61,7 @@ export function valuesOf({ learning: l, problem: p, ...s }: SupportSettings) {
     resolveMediumHours: String(s.promises.medium),
     resolveLowHours: String(s.promises.low),
     slaOff: s.promises.off,
+    slaWarnings: s.promises.warnings,
     reopenDays: String(s.reopenDays),
     utcOffsetMinutes: String(s.utcOffsetMinutes),
     customerWhatsapp: s.customerWhatsapp,
@@ -168,6 +169,7 @@ function SettingsForm({ title, settings }: Readonly<{ title: string; settings: S
             {num('resolveLowHours', 'Resolve low')}
           </Box>
           <FormCheckboxes name="slaOff" label="No promise for" hint="These tickets have no time to reply and no time to resolve." options={PRIORITIES.map((p) => ({ value: p.value, label: `${p.label} tickets` }))} disabled={readOnly} />
+          <FormSwitch name="slaWarnings" label="Tell the team before and after a time is missed" hint="An email at most once a day: to whoever has the ticket, or to everyone in Support when nobody has it." disabled={readOnly} />
         </Stack>
       </Card>
       <Card title="Reopening">

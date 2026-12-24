@@ -311,3 +311,94 @@ async fn a_ticket_is_to_be_resolved_by_its_priority() {
     assert_eq!(t["resolve"]["state"], "late");
     w.h.drop().await;
 }
+
+impl World {
+    /// The hourly look at promised times.
+    async fn hour(&self) {
+        crate::overdue::sweep(&self.h.records).await.unwrap();
+    }
+
+    /// The alerts by email since the last look, as `(to, body)`, sorted.
+    async fn mails(&self) -> Vec<(String, String)> {
+        let mut all = Vec::new();
+        for m in self.sent("alert").await {
+            let word = |key: &str| m[key].as_str().unwrap_or_default().to_owned();
+            all.push((word("to"), word("body")));
+        }
+        self.h
+            .records
+            .coll("outbox")
+            .delete_many(doc! {})
+            .await
+            .unwrap();
+        all.sort();
+        all
+    }
+}
+
+#[tokio::test]
+async fn the_team_hears_of_tickets_close_to_a_promised_time_or_past_it() {
+    let w = world_with(false).await;
+    let rule = json!({ "name": "Late", "event": "ticket-overdue", "channel": "slack", "destination": "#late", "active": true });
+    w.seed("alert-rules", rule).await;
+    let mine = w
+        .ticket(json!({ "subject": "Mine", "assignee": "agent@acme.com" }))
+        .await;
+    w.aged(&mine, 20.0).await;
+    let nobodys = w
+        .ticket(json!({ "subject": "Nobody's", "priority": "urgent" }))
+        .await;
+    w.aged(&nobodys, 9.0).await;
+    let waits = w
+        .ticket(json!({ "subject": "Waits", "assignee": "agent@acme.com" }))
+        .await;
+    w.aged(&waits, 90.0).await;
+    let to = json!({ "status": "waiting-on-customer" });
+    w.done(Method::POST, &format!("/tickets/{waits}/status"), to)
+        .await;
+    w.ticket(json!({ "subject": "Fresh", "assignee": "agent@acme.com" }))
+        .await;
+    w.mails().await;
+
+    w.settings(json!({ "slaWarnings": false })).await;
+    let ran = w.h.run_schedules().await;
+    assert!(ran.iter().any(|s| s == crate::overdue::SCHEDULE));
+    assert!(w.mails().await.is_empty());
+    w.settings(json!({ "slaWarnings": true })).await;
+    w.hour().await;
+    let mails = w.mails().await;
+    let of = |to: &str| -> Vec<&str> {
+        let theirs = mails.iter().filter(|m| m.0 == to);
+        theirs.map(|m| m.1.as_str()).collect()
+    };
+    let agent = of("agent@acme.com");
+    assert_eq!(agent.len(), 1, "{mails:?}");
+    assert!(
+        agent[0].contains("Mine: first reply overdue")
+            && agent[0].contains("Mine: to be resolved soon")
+    );
+    assert!(
+        agent[0].contains("Nobody's: past its time to resolve")
+            && agent[0].contains("nobody has it")
+    );
+    assert!(!agent[0].contains("Waits") && !agent[0].contains("Fresh"));
+    let owner = of("owner@acme.com");
+    assert!(owner[0].contains("Nobody's") && !owner[0].contains("Mine"));
+    assert_eq!(of("#late").len(), 3);
+
+    // Once a day: the next hour says nothing about them, and a long list is cut.
+    w.hour().await;
+    assert!(w.mails().await.is_empty());
+    for n in 0..22 {
+        let id = w
+            .ticket(json!({ "subject": format!("N{n}"), "assignee": "agent@acme.com" }))
+            .await;
+        w.aged(&id, 5.0).await;
+    }
+    w.mails().await;
+    w.hour().await;
+    let mails = w.mails().await;
+    let long = mails.iter().find(|m| m.0 == "agent@acme.com").unwrap();
+    assert!(long.1.contains("And 2 more."), "{}", long.1);
+    w.h.drop().await;
+}

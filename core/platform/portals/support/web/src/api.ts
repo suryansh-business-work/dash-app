@@ -49,7 +49,7 @@ export type Category = { key: string; label: string; active: boolean; sortOrder:
 export type SupportSettings = {
   sla: { urgent: number; high: number; medium: number; low: number };
   /** Hours to resolve by priority, and the priorities without any promise. */
-  promises: { urgent: number; high: number; medium: number; low: number; off: string[] };
+  promises: { urgent: number; high: number; medium: number; low: number; off: string[]; warnings: boolean };
   reopenDays: number;
   utcOffsetMinutes: number;
   customerWhatsapp: boolean;

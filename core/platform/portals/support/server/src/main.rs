@@ -43,6 +43,7 @@ mod my_tickets;
 #[cfg(test)]
 mod new_tests;
 mod orders;
+mod overdue;
 mod payments;
 mod playbook;
 mod playlists;
@@ -231,6 +232,7 @@ impl Extension for Support {
             orders::init(records).await?;
             video::init(records).await?;
             canned::init(records).await?;
+            overdue::init(records).await?;
             feed::init(records).await?;
             subtitles::init(records).await?;
             progress::init(records).await?;
@@ -343,11 +345,18 @@ impl Extension for Support {
     }
 
     fn schedules(self: Arc<Self>) -> Vec<Schedule> {
-        vec![Schedule::every(
-            inbox::SCHEDULE,
-            Duration::from_secs(15),
-            |records| async move { inbox::sweep(&records).await.map_err(|e| e.message) },
-        )]
+        vec![
+            Schedule::every(
+                inbox::SCHEDULE,
+                Duration::from_secs(15),
+                |records| async move { inbox::sweep(&records).await.map_err(|e| e.message) },
+            ),
+            Schedule::every(
+                overdue::SCHEDULE,
+                Duration::from_secs(3600),
+                |records| async move { overdue::sweep(&records).await },
+            ),
+        ]
     }
 
     fn routes(self: Arc<Self>) -> axum::Router<portal_engine::http::AppState> {

@@ -54,9 +54,10 @@ describe('Support settings', () => {
     expect(await screen.findByText('Use more than 0 and at most 2160 hours')).toBeInTheDocument();
     fireEvent.change(high, { target: { value: '12' } });
     await userEvent.click(screen.getByLabelText('Low tickets'));
+    await userEvent.click(screen.getByLabelText('Tell the team before and after a time is missed'));
     await userEvent.click(screen.getByRole('button', { name: 'Save settings' }));
     expect(await screen.findByText('Settings saved.')).toBeInTheDocument();
-    expect(api.to(`PUT ${API}/settings`)[0]?.body).toMatchObject({ resolveUrgentHours: 8, resolveHighHours: 12, slaOff: ['low'] });
+    expect(api.to(`PUT ${API}/settings`)[0]?.body).toMatchObject({ resolveUrgentHours: 8, resolveHighHours: 12, slaOff: ['low'], slaWarnings: false });
   });
 
   it('shows the server refusing a change', async () => {

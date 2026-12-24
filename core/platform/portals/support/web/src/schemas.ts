@@ -328,6 +328,7 @@ export const settingsSchema = y.object({
   resolveMediumHours: slaHours(2160),
   resolveLowHours: slaHours(2160),
   slaOff: y.array(y.string().defined()).default([]),
+  slaWarnings: flag,
   reopenDays: whole(0, 30),
   utcOffsetMinutes: whole(-720, 840),
   customerWhatsapp: flag,

@@ -12,7 +12,7 @@ page, once it is turned on in Settings; with live chat, My tickets and urgent he
   customer history, `rating.rs`, `my_tickets.rs` and `help.rs` the public pages, `me.rs` help in the customer apps, `visitor_chat.rs` and `visitor_live.rs` the customer's side of
   live chat, `sos.rs` urgent alerts, `payments.rs` the payment a ticket is about, `mail_rules.rs` word rules and incoming
   addresses, `mail_in.rs` what an arriving email does, `dashboard.rs` the dashboard, `rich.rs` the formatted text of replies, `uploads.rs` the files of
-  people who do not sign in, `subtitles.rs` the subtitles of learnings, `versions.rs` a learning in other languages, `inbox.rs` the inboxes connected in Integrations, `alerts.rs` alert rules, `approvals.rs` what needs a yes from Admin, `suggest.rs` the drafted reply of a ticket, `playbook.rs` answers from the playbook, `canned.rs` the canned replies, `promises.rs` the time to resolve, `ask.rs` the AI prompts, `mcp.rs` the MCP tools. The Learning console is `audience.rs` (who may watch, areas, chapters), `progress.rs` (how far each person got), `playlists.rs`, `learn.rs` (the library and the player's data) and `learn_mcp.rs`. End-to-end tests are in
+  people who do not sign in, `subtitles.rs` the subtitles of learnings, `versions.rs` a learning in other languages, `inbox.rs` the inboxes connected in Integrations, `alerts.rs` alert rules, `approvals.rs` what needs a yes from Admin, `suggest.rs` the drafted reply of a ticket, `playbook.rs` answers from the playbook, `canned.rs` the canned replies, `promises.rs` the time to resolve, `overdue.rs` the hourly look at tickets close to or past a promised time, `ask.rs` the AI prompts, `mcp.rs` the MCP tools. The Learning console is `audience.rs` (who may watch, areas, chapters), `progress.rs` (how far each person got), `playlists.rs`, `learn.rs` (the library and the player's data) and `learn_mcp.rs`. End-to-end tests are in
   `src/tests.rs`, `src/more_tests.rs`, `src/new_tests.rs`, `src/visitor_live_tests.rs`, `src/file_tests.rs`, `src/dashboard_tests.rs`, `src/inbox_tests.rs`, `src/answer_tests.rs`, `src/subtitles_tests.rs`, `src/versions_tests.rs`, `src/desk_tests.rs` and `src/learn_tests.rs`.
 - `web/`: the generated app plus pages of its own (`src/custom.tsx`), each with a vitest test next to it;
   `public/chat.js` is the chat button for other websites.
@@ -96,6 +96,13 @@ The `Learning console` page (`learn`) is for every person of the organization, a
 Who may watch: `everyone` (also the help page), `customers` (the help page only), `staff` (every person of the organization; when the learning has an area that is one of the portals, only members who may open that portal, and managers), and `chosen` (the listed emails or roles; strict, also for owners). A learning saved before there was an audience is for everyone. The Learnings page lists every learning for its editors, whatever the audience, so they can preview it. A read-only member cannot keep their place.
 
 The help page (`GET /api/public/o/:org/support/learnings`) shows only `everyone` and `customers` videos, with `chapters` and, for a visitor key, `progress`; `POST /api/public/o/:org/support/learnings/:id/progress` (`visitor`, `positionSec`, `done`) keeps a visitor's place.
+
+### Promised times
+
+Every hour (`support.promises`) the open tickets of each organization are looked at. One that is in the last quarter of the
+time to its first reply or to resolve it, or past it, goes into one email to whoever has it, or to everyone in Support when
+nobody has it: at most once a day for each of these times, and never while the ticket waits for its customer. The alert rules
+"A ticket is close to a promised time" and "A ticket is past a promised time" tell a channel. Settings turns this off.
 
 ### Without sign-in
 

@@ -1401,9 +1401,11 @@ pub fn insights(days: &[String], learnings: &[LearningFacts], activity: &[Activi
 
 // ---------- alerts ----------
 
-pub const ALERT_EVENTS: [&str; 14] = [
+pub const ALERT_EVENTS: [&str; 16] = [
     "ticket-created",
     "ticket-reopened",
+    "ticket-due-soon",
+    "ticket-overdue",
     "low-rating",
     "callback-requested",
     "chat-started",
@@ -1423,6 +1425,8 @@ pub fn alert_message(event: &str, title: &str, detail: &str) -> (String, String)
     let what = match event {
         "ticket-created" => "New ticket",
         "ticket-reopened" => "Ticket reopened",
+        "ticket-due-soon" => "Ticket due soon",
+        "ticket-overdue" => "Ticket overdue",
         "low-rating" => "Low rating",
         "callback-requested" => "Callback requested",
         "chat-started" => "New chat",
