@@ -328,3 +328,57 @@ test('the history of an organization', async () => {
   await b.show('/src/components/platform/OrgHistoryCard.tsx', 'OrgHistoryCard', { slug: 'acme' }, { answers: { 'GET /platform/orgs/acme/history': [[]] } });
   await b.page.findByText('Nothing was changed since the history is kept.');
 });
+
+test('a plan: prices are added and checked, an empty number is no limit, and it is given to an organization', async () => {
+  const catalog = { domain: 'x', superadmin: {}, groups: [{ id: 'g', name: 'Work', summary: '' }], apps: [{ id: 'admin', name: 'Admin', group: 'g' }, { id: 'crm', name: 'CRM', group: 'g' }] };
+  const plan = { id: 'a'.repeat(24), name: 'Start', description: '', interval: 'month', prices: [{ currency: 'USD', amount: 4900 }], trialDays: 14, seats: 3, portals: ['admin', 'crm'], aiMonthlyUsd: 5, offered: true, version: 1, organizations: 1 };
+  await b.show('/src/pages/Plans.tsx', 'PlansPage', {}, { answers: { 'GET /platform/plans': [[plan]], 'GET /platform/catalog': catalog, 'POST /platform/plans': [refused('name: This name is used'), plan] } });
+  await b.page.findByText('$49.00 a month');
+  await b.page.findByText('Admin, CRM');
+  await b.press('New plan');
+  await b.press('Add a price');
+  await b.press('Save plan');
+  await b.wrong({ Name: 'Enter a name', 'Price 1': 'Enter an amount such as 49.00' });
+  await b.type('Name', 'Pro');
+  await b.type('Price 1', '99');
+  await b.type('People', '25');
+  await b.press('Save plan');
+  await b.sends('POST', '/platform/plans', { name: 'Pro', description: '', interval: 'month', prices: [{ currency: 'USD', amount: '99' }], trialDays: 14, seats: 25, portals: null, aiMonthlyUsd: null, offered: true, version: 0 });
+  await b.wrong({ Name: 'This name is used' });
+
+  const view = { org: { slug: 'acme', name: 'Acme' }, version: 4, subscription: null, people: 2, plans: [plan] };
+  const given = { ...view, version: 5, subscription: { plan: plan.id, name: 'Start', status: 'active', endsAt: null, startedAt: 0, seats: 3, portals: ['admin', 'crm'], aiMonthlyUsd: 5 } };
+  await b.show('/src/pages/OrgPlan.tsx', 'OrgPlanPage', { back: '/organizations' }, { answers: { 'GET /auth/me': { user: USER, admin: true, db: null }, 'GET /platform/orgs//plan': view, 'GET /platform/plans': [[plan]], 'GET /platform/catalog': catalog, 'PUT /platform/orgs//plan': given } });
+  await b.page.findByText(/Acme has no plan, so it has no limits/);
+  await b.change(await b.page.findByLabelText('Plan'), plan.id);
+  await b.page.findByLabelText('Last day');
+  await b.press('Save');
+  await b.sends('PUT', '/platform/orgs//plan', { plan: plan.id, trial: false, lastDay: '', version: 4 });
+  await b.page.findByText('2 of 3');
+});
+
+test('a company sets itself up: the form, the plan it tries and the code; or a closed door', async () => {
+  await b.show('/src/pages/CompanySignUp.tsx', 'CompanySignUpPage', {}, { answers: { 'GET /auth/company': { open: false, plans: [] } } });
+  await b.page.findByText(/New companies cannot sign up here at the moment/);
+
+  const plan = { id: 'a'.repeat(24), name: 'Start', description: 'For small teams', interval: 'month', prices: [{ currency: 'USD', amount: 4900 }], trialDays: 14, seats: 3, portals: null, aiMonthlyUsd: null, offered: true, version: 1 };
+  await b.show('/src/pages/CompanySignUp.tsx', 'CompanySignUpPage', {}, { answers: {
+    'GET /auth/company': { open: true, plans: [plan] }, 'GET /auth/signup-rules': { minAge: 0, termsUrl: '', privacyUrl: '' },
+    'POST /auth/company': { verify: { challenge: 'c1', sentTo: 'm••••@oven.com' } }, 'POST /auth/company/confirm': { id: '1', name: 'Mira', email: 'mira@oven.com' },
+  } });
+  await b.page.findByText('14 days free, then $49.00 a month. Up to 3 people');
+  await b.press('Go on');
+  await b.wrong({ 'Company name': 'Use at least 2 characters', 'Your full name': 'Enter your name', 'Work email': 'Enter a valid email address' });
+  await b.page.findByText('Choose a plan');
+  await b.type('Company name', 'Oven');
+  await b.type('Your full name', 'Mira');
+  await b.type('Work email', 'mira@oven.com');
+  await b.type('Password', 'long enough');
+  await b.click(b.page.getByRole('radio', { name: 'Start' }));
+  await b.press('Go on');
+  await b.sends('POST', '/auth/company', { company: 'Oven', name: 'Mira', email: 'mira@oven.com', password: 'long enough', dob: '', plan: plan.id });
+  await b.page.findByText('We sent a code to m••••@oven.com.');
+  await b.type('Code from the email', '123456');
+  await b.press('Set up my company');
+  await b.sends('POST', '/auth/company/confirm', { challenge: 'c1', code: '123456' });
+});

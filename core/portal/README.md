@@ -74,6 +74,24 @@ On app.dashapp.cloud the portal is also the super-admin of the multi-tenant [org
   server and the form: `server/platform/orgProfileRules.ts`.
 - **History** (an organization's page, super-admins only): who created, renamed, suspended or changed it, its people, its
   details, its logo and its plan, and when (`platformOrgHistory`). It says which details changed, not their values.
+- **Plans** (`/plans`, super-admins only): a name, prices per currency for a month or a year, trial days, how many people,
+  which portals (the Admin portal is always one) and the AI spending of a calendar month in US dollars. An empty limit is no
+  limit. A plan is given to an organization on its page (Plan), as a trial or not, until a day or without an end. **An
+  organization without a plan has no limits.** Its owners and admins see the plan under My organizations. The limits:
+  - people: adding one more is refused with the way out (here, and for a change asked in the Admin portal); who is there
+    stays, also when a plan with fewer places is given;
+  - portals and the end: told to every portal as `plan` of `superadmin.org.upserted` (null without one). A portal that is
+    not in the plan, or any portal after the end, says so to the organization's people. Super-admins still open everything;
+  - AI: the Integrations portal and the AI portal's `limits/check` refuse calls once the month's spending reached it.
+
+  Changing a plan changes it at once for every organization that has it. Plans are in `platformPlans`, an organization's own
+  copy of the limits in `platformOrgs.subscription`. Rules shared by the server and the form: `server/platform/planRules.ts`.
+- **New companies** (Plans → New companies): a company can set itself up at `/signup/company`. **Off until a super-admin
+  turns it on**, because it lets anybody make an organization; that needs working email and an offered plan with trial
+  days. The company's name, its first person and the plan are kept only in a challenge until the code from the email is
+  right. Then the account, the organization (its address is made from the name) with that person as owner, and the trial are
+  made at once. An address that has an account already gets the same answer and an email that says so. One IP address gets
+  six codes an hour and three new companies a day.
 - **Apps**: every portal as a tree by group, with its use case.
 - **Single sign-on**: signing in sets a `dashapp_sso` cookie on `.dashapp.cloud` (Ed25519 JWT, 12 hours) that every
   portal accepts. A portal without it sends the browser to `/sso?return=…`, which signs in and returns. `/signout`
@@ -88,6 +106,12 @@ On app.dashapp.cloud the portal is also the super-admin of the multi-tenant [org
 | Route | Who | What |
 | --- | --- | --- |
 | `GET`, `PUT /api/platform/orgs/:org/profile` | owners, admins, super-admins | Its details; saving takes the `version` it was read with (409 when someone else saved first) |
+| `GET`, `POST /api/platform/plans`, `PUT`, `DELETE …/:id` | super-admins | The plans; one that an organization has cannot be deleted (409) |
+| `GET /api/platform/orgs/:org/plan` | owners, admins, super-admins | Its plan, how many people it has, and the plans on offer |
+| `PUT /api/platform/orgs/:org/plan` | super-admins | Gives it a plan, or takes it off (`plan: ""`) |
+| `GET`, `PUT /api/platform/company-sign-up` | super-admins | May companies sign themselves up |
+| `GET /api/auth/company` | public | Whether it is open, and the plans to start with |
+| `POST /api/auth/company`, `…/send`, `…/confirm` | public | The form, another code, and the code that makes the company |
 | `GET /api/platform/orgs/:org/history` | super-admins | The newest 200 lines of its history |
 
 ### Partners

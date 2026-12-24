@@ -31,6 +31,11 @@ export function OrgDetailsCard({ org }: Readonly<{ org: Org }>) {
   return <SetupCard title="Details" to={`/organizations/${org.slug}/details`} action="Open" text="Legal name, tax numbers, address, currency, language and time zone, told to every portal of the organization." />;
 }
 
+/** What it may use, and until when. */
+export function PlanCard({ org }: Readonly<{ org: Org }>) {
+  return <SetupCard title="Plan" to={`/organizations/${org.slug}/plan`} action="Open" text="How many people it can have, which portals are in it, its AI spending and when it ends. Without a plan there are no limits." />;
+}
+
 /** What its people need to sign in. */
 export function SecurityCard({ org }: Readonly<{ org: Org }>) {
   return <SetupCard title="Sign-in security" to={`/organizations/${org.slug}/security`} action="Open" text="Require two-step sign-in, set a minimum age, and help someone who lost their phone." />;

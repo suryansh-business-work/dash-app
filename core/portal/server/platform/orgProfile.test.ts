@@ -48,7 +48,7 @@ test('the details of an organization: who may change them, what is told, and the
     assert.equal(reply.body.version, 2);
     assert.deepEqual([reply.body.profile.legalName, reply.body.profile.taxNumber], ['Acme Pvt Ltd', '27AAPFU0939F1ZV']);
     const { profile, ...before } = await told();
-    assert.deepEqual(before, { slug: 'acme', name: 'acme', status: 'active', version: 2, logo: null });
+    assert.deepEqual(before, { slug: 'acme', name: 'acme', status: 'active', version: 2, logo: null, plan: null });
     assert.deepEqual(profile, reply.body.profile);
     assert.equal((await save(owner, { version: 1 })).status, 409, 'somebody else saved first');
     assert.match((await save(owner, { taxSystem: 'gst', taxNumber: 'x', version: 2 })).body.error, /^taxNumber: /);

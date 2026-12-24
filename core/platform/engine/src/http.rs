@@ -59,17 +59,18 @@ impl AppState {
     /// The signed-in person and the organization, if they may open this portal there.
     pub async fn org(&self, headers: &HeaderMap, slug: &str) -> ApiResult<(User, OrgAccess)> {
         let user = self.user(headers)?;
-        let access = tenancy::access(
-            &self.records.db,
-            &user,
-            &self.records.def.id,
-            slug,
-            &self.portals(),
-        )
-        .await?
-        .ok_or_else(|| {
-            ApiError::forbidden("You do not have access to this organization in this portal.")
-        })?;
+        let (db, portal) = (&self.records.db, &self.records.def.id);
+        let access = match tenancy::access(db, &user, portal, slug, &self.portals()).await? {
+            Some(access) => access,
+            None => {
+                let stopped = tenancy::stopped_by_plan(db, &user, portal, &self.portals()).await?;
+                let plan = stopped.iter().find(|o| o.slug == slug);
+                return Err(ApiError::forbidden(plan.map_or_else(
+                    || "You do not have access to this organization in this portal.".into(),
+                    tenancy::Stopped::message,
+                )));
+            }
+        };
         self.records.presence.here(slug, &user.email);
         Ok((user, access))
     }
@@ -393,6 +394,7 @@ async fn session(State(s): State<AppState>, headers: HeaderMap) -> ApiResult<Jso
         "user": { "email": user.email, "name": user.name, "admin": user.admin },
         "portal": { "id": s.records.def.id, "name": s.records.def.name, "closed": s.records.mode.closed().map(|c| c.json()) },
         "orgs": orgs,
+        "stopped": tenancy::stopped_by_plan(&s.records.db, &user, &s.records.def.id, &s.portals()).await?,
         "apps": apps,
         "superadmin": { "name": catalog().superadmin.name, "url": s.cfg.superadmin_url },
         "website": s.cfg.website_url,

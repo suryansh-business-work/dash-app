@@ -11,6 +11,8 @@ import { z } from 'zod';
 import { HttpError, parseInput } from '../validate.ts';
 import { listOrgHistory } from './orgHistory.ts';
 import { getOrgProfile, saveOrgProfile } from './orgProfile.ts';
+import { assignPlan, createPlan, deletePlan, getOrgPlan, listPlans, updatePlan } from './plans.ts';
+import { companyRules, confirmCompany, readCompanySettings, resendCompanyCode, saveCompanySettings, startCompany } from './companySignUp.ts';
 import { sendImage } from './imageFile.ts';
 import { getLoginPage, linkState, loginAccess, loginPageImage, publicLoginPage, publicLoginPageImage, publicPortalLookImage, resetLoginPage, saveLoginPage } from './loginPages.ts';
 import { getPortalLook, listPortalLooks, portalLookImage, resetPortalLook, saveFromPortals, savePortalLook } from './portalLooks.ts';
@@ -25,6 +27,7 @@ const SLUG = '([a-z0-9][a-z0-9-]{0,38}[a-z0-9])';
 /** The address of an organization's own login page (/login/<link>). */
 const LINK = '([a-z0-9-]{3,40})';
 const PORTAL = '([a-z0-9-]{1,40})';
+const ID = '([0-9a-f]{24})';
 
 /** The signed-in platform admin's email (403 for everyone else). */
 async function admin(c: Context): Promise<string> {
@@ -89,6 +92,22 @@ export const platformRoutes: Route[] = [
   // Its legal name, tax and address (orgProfile.ts): its owners and admins, and platform admins. Checked there.
   { method: 'GET', pattern: new RegExp(`^/api/platform/orgs/${SLUG}/profile$`), member: true, handler: async (c) => getOrgProfile(c.params[0] ?? '', (await requireUser(c.req)).email) },
   { method: 'PUT', pattern: new RegExp(`^/api/platform/orgs/${SLUG}/profile$`), member: true, handler: async (c) => saveOrgProfile(c.params[0] ?? '', c.body, (await requireUser(c.req)).email) },
+
+  // Plans (plans.ts): super-admins make them and give them; an organization's owners and admins see their own.
+  { method: 'GET', pattern: /^\/api\/platform\/plans$/, handler: async (c) => { await admin(c); return listPlans(); } },
+  { method: 'POST', pattern: /^\/api\/platform\/plans$/, handler: async (c) => createPlan(c.body, await admin(c)) },
+  { method: 'PUT', pattern: new RegExp(`^/api/platform/plans/${ID}$`), handler: async (c) => updatePlan(c.params[0] ?? '', c.body, await admin(c)) },
+  { method: 'DELETE', pattern: new RegExp(`^/api/platform/plans/${ID}$`), handler: async (c) => { await admin(c); return deletePlan(c.params[0] ?? ''); } },
+  { method: 'GET', pattern: new RegExp(`^/api/platform/orgs/${SLUG}/plan$`), member: true, handler: async (c) => getOrgPlan(c.params[0] ?? '', (await requireUser(c.req)).email) },
+  { method: 'PUT', pattern: new RegExp(`^/api/platform/orgs/${SLUG}/plan$`), handler: async (c) => assignPlan(c.params[0] ?? '', c.body, await admin(c)) },
+
+  // A company signs itself up (companySignUp.ts): closed until a super-admin opens it.
+  { method: 'GET', pattern: /^\/api\/platform\/company-sign-up$/, handler: async (c) => { await admin(c); return readCompanySettings(); } },
+  { method: 'PUT', pattern: /^\/api\/platform\/company-sign-up$/, handler: async (c) => saveCompanySettings(c.body, await admin(c)) },
+  { method: 'GET', pattern: /^\/api\/auth\/company$/, public: true, handler: async () => companyRules() },
+  { method: 'POST', pattern: /^\/api\/auth\/company$/, public: true, handler: async (c) => startCompany(c.req, c.body) },
+  { method: 'POST', pattern: /^\/api\/auth\/company\/send$/, public: true, handler: async (c) => resendCompanyCode(c.req, c.body) },
+  { method: 'POST', pattern: /^\/api\/auth\/company\/confirm$/, public: true, handler: async (c) => confirmCompany(c.req, c.res, c.body) },
 
   // An organization's own login page (loginPages.ts): its owners and admins, and platform admins. Checked there.
   { method: 'GET', pattern: new RegExp(`^/api/platform/orgs/${SLUG}/login-page$`), member: true, handler: async (c) => getLoginPage(c.params[0] ?? '', (await requireUser(c.req)).email) },

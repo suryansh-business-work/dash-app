@@ -31,13 +31,17 @@ async function assertMaySignUp(email: string): Promise<void> {
 
 const taken = () => new HttpError(409, 'email: An account with this email already exists');
 
-async function createAccount(req: IncomingMessage, res: ServerResponse, doc: UserDoc): Promise<PublicUser> {
+export async function insertAccount(doc: UserDoc): Promise<void> {
   try {
     await users().insertOne(doc);
   } catch (error) {
     if (error instanceof MongoServerError && error.code === 11000) throw taken();
     throw error;
   }
+}
+
+/** The first sign-in of a new account. */
+export async function enter(req: IncomingMessage, res: ServerResponse, doc: UserDoc): Promise<PublicUser> {
   await recordConsent(doc._id, clientIp(req), 'sign-up');
   await noteDevice(req, res, doc, true);
   await recordLogin(req, doc._id, 'signup');
@@ -45,8 +49,13 @@ async function createAccount(req: IncomingMessage, res: ServerResponse, doc: Use
   return toPublic(doc);
 }
 
+async function createAccount(req: IncomingMessage, res: ServerResponse, doc: UserDoc): Promise<PublicUser> {
+  await insertAccount(doc);
+  return enter(req, res, doc);
+}
+
 /** The name is not used: whoever filled in the form chose it, and the mail goes to somebody who may not know them. */
-async function sendSignUpCode(id: string, email: string): Promise<void> {
+export async function codeEmail(id: string, email: string): Promise<void> {
   await sendCode('email', email, 'there', await addCode(id, 'code'), 'create your DashApp account', 'If you did not ask for it, do nothing: without the code no account is made.');
 }
 
@@ -54,7 +63,7 @@ async function askForCode(req: IncomingMessage, doc: UserDoc): Promise<SignUpSte
   askLimit(clientIp(req));
   const { token, id } = await open('sign-up', doc, { account: doc });
   try {
-    await sendSignUpCode(id, doc.email);
+    await codeEmail(id, doc.email);
   } catch (error) {
     await close(id);
     throw error;
@@ -89,7 +98,7 @@ export async function resendSignUpCode(req: IncomingMessage, body: unknown): Pro
   const { id, account } = await waiting(parseInput(challengeSchema, body).challenge);
   askLimit(clientIp(req));
   await assertMaySignUp(account.email);
-  await sendSignUpCode(id, account.email);
+  await codeEmail(id, account.email);
   return { sentTo: masked(account.email) };
 }
 

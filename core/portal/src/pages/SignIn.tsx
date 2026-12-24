@@ -4,8 +4,9 @@ import { useForm } from 'react-hook-form';
 import { useLocation, useSearchParams } from 'react-router-dom';
 import type { SecondStep } from '../../server/account/signIn.ts';
 import type { SignInInput } from '../../server/authSchemas.ts';
+import type { CompanyRules } from '../../server/platform/companySignUp.ts';
 import type { PublicLoginPage } from '../../server/platform/loginPageRules.ts';
-import { api, type PublicUser } from '../api.ts';
+import { api, useApi, type PublicUser } from '../api.ts';
 import { safeNext, useAuth } from '../auth.tsx';
 import { AuthShell, signInWords } from '../components/AuthShell.tsx';
 import { AuthField, AuthLink, FieldLink, FormError, FormNote, PasswordField, SubmitButton } from '../components/login/fields.tsx';
@@ -26,6 +27,7 @@ export function SignInPage({ base, page, notice }: AuthPageProps) {
   const keepNext = next ? `?next=${encodeURIComponent(next)}` : '';
   const [formError, setFormError] = useState<string | null>(null);
   const [step, setStep] = useState<SecondStep['twoFactor'] | null>(null);
+  const { data: company } = useApi<CompanyRules>(base ? null : '/auth/company');
   const { register, handleSubmit, setError, formState: { errors, isSubmitting } } = useForm<SignInInput>({
     resolver: checkWith(signInForm),
     defaultValues: { email: '', password: '' },
@@ -68,6 +70,7 @@ export function SignInPage({ base, page, notice }: AuthPageProps) {
           <PasswordField label="Password" autoComplete="current-password" {...register('password')} error={errors.password?.message} />
           <FieldLink><AuthLink to={base ? `${base}/forgot` : '/forgot-password'}>Forgot password?</AuthLink></FieldLink>
           <SubmitButton busy={isSubmitting} busyLabel="Signing in…" color={page?.brandColor}>Sign in</SubmitButton>
+          {!base && company?.open && <FormNote>Is your company new here? <AuthLink to="/signup/company">Set it up</AuthLink></FormNote>}
           {page?.showSignUp !== false && (
             <FormNote>Invited, but no account yet? <AuthLink to={`${base ?? ''}/signup${keepNext}`}>Create an account</AuthLink></FormNote>
           )}

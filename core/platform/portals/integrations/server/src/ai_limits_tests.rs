@@ -5,6 +5,7 @@ use crate::ai_limits::{Call, Stopped, check};
 use crate::ai_tests::{World, request, seven, world};
 use mongodb::bson::DateTime;
 use portal_engine::events::Envelope;
+use portal_engine::testing::org_event;
 use serde_json::{Value, json};
 
 const ORG: &str = "acme";
@@ -303,5 +304,38 @@ async fn the_rules_come_again_when_this_portal_starts() {
         .await;
     w.h.send(all(ago(2000), false)).await;
     assert_eq!(w.may().await, None);
+    w.h.drop().await;
+}
+
+#[tokio::test]
+async fn the_plan_of_the_organization_caps_a_month_for_exempt_features_too() {
+    let w = world(seven()).await;
+    w.connect(&[]).await;
+    let plan = async |version: i64, plan: Value| {
+        let mut ev = org_event(ORG, version, "Acme");
+        ev.data["plan"] = plan;
+        w.h.send(ev).await;
+    };
+    let start = |cap: Value| json!({ "name": "Start", "portals": null, "endsAt": null, "aiMonthlyUsd": cap });
+    let settings =
+        json!({ "name": "default", "enabled": true, "exemptFeatures": ["crm.score.user"] });
+    w.says("limit-settings.updated", "s1", settings).await;
+    w.spent("u1", json!({ "cost": 5.0 })).await;
+    w.spent("mine", json!({ "cost": 90.0, "channel": "own-ai-app" }))
+        .await;
+    assert_eq!(w.may().await, None, "no plan");
+    plan(50, start(json!(5.5))).await;
+    assert_eq!(w.may().await, None, "under the cap");
+    plan(51, start(json!(5))).await;
+    let d = w.ask("q1", json!({})).await;
+    assert_eq!((&d["stoppedBy"], w.asked()), (&json!("plan"), 0));
+    let why = d["error"].as_str().unwrap();
+    assert!(
+        why.starts_with("The AI usage of the Start plan ($5.00 a month) is used up."),
+        "{why}"
+    );
+    assert!(w.may_for("").await.is_some(), "background work as well");
+    plan(52, start(Value::Null)).await;
+    assert_eq!(w.may().await, None, "a plan without a cap");
     w.h.drop().await;
 }

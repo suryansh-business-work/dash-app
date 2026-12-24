@@ -237,7 +237,7 @@ JSON bodies are limited to 256 KB and uploads to 25 MB (413 beyond). A value alr
 | Method | Path | Answer |
 | --- | --- | --- |
 | GET | `/health` | `{ status: "ok", database: "ok", events: "ok"/"off"/"down", cache: { status: "ok"/"off"/"down", hits, misses }, mode: "live"/"maintenance"/"coming-soon" }`; 200 also while the portal is closed (Portals that are closed) |
-| GET | `/api/session` | `Session` (401 `{ error, login }` when not signed in) |
+| GET | `/api/session` | `Session` (401 `{ error, login }` when not signed in). `stopped`: organizations of the person whose plan is over or does not have this portal |
 | GET | `/brand/:hash` | a picture of an organization's brand, by its content: public, for a year in the browser's cache |
 | GET | `/api/orgs/:org/logo` | the organization's logo image (cached; `?v=` busts) |
 | GET | `/api/o/:org/i18n/:locale?v=` | `{ locale, texts, places }`: the approved texts of this portal in a language the organization has on, cached by version |
@@ -1104,7 +1104,7 @@ automations) hears of it with the texts replaced by "(hidden)".
 
 | Routing key | Sent by | `data` |
 | --- | --- | --- |
-| `superadmin.org.upserted` | super-admin | `{ slug, name, status, version, logo: { mime, data } or null, profile: { legalName, country, currency, language, timeZone, fiscalYearStart, taxSystem, taxNumber, registrationNumber, addressLine1, addressLine2, city, region, postalCode, industry, size } or null }` |
+| `superadmin.org.upserted` | super-admin | `{ slug, name, status, version, logo: { mime, data } or null, profile: { legalName, country, currency, language, timeZone, fiscalYearStart, taxSystem, taxNumber, registrationNumber, addressLine1, addressLine2, city, region, postalCode, industry, size } or null, plan: { name, portals: [id] or null (all), endsAt or null, aiMonthlyUsd or null } or null }`. A portal opens only what the plan has, until `endsAt`; no plan, no limits |
 | `superadmin.org.deleted` | super-admin | `{ slug }` |
 | `superadmin.member.upserted` | super-admin | `{ org, email, role, portals, version }` |
 | `superadmin.member.removed` | super-admin | `{ org, email }` |

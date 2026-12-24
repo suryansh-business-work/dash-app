@@ -3,6 +3,7 @@ import OpenInNew from '@mui/icons-material/OpenInNew';
 import { Alert, Box, Button, Card, CardContent, Link as MuiLink, Skeleton, Typography } from '@mui/material';
 import { Link, useParams } from 'react-router-dom';
 import { useApi } from '../api.ts';
+import { PlanEnded } from '../components/platform/PlanStatus.tsx';
 import { Page } from '../components/Page.tsx';
 import { OrgLogo, OrgStatusChip, RoleChip, type MyOrgs } from '../components/platform/shared.tsx';
 
@@ -41,13 +42,15 @@ export function MyOrganizationsPage() {
               </Box>
               <Box sx={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 1 }}>
                 {org.role !== 'member' && <Button component={Link} to={`/my-organizations/${org.slug}/details`}>Details</Button>}
+                {org.role !== 'member' && <Button component={Link} to={`/my-organizations/${org.slug}/plan`}>Plan</Button>}
                 {org.role !== 'member' && <Button component={Link} to={`/my-organizations/${org.slug}/login-page`}>Login page</Button>}
                 {org.role !== 'member' && <Button component={Link} to={`/my-organizations/${org.slug}/security`}>Security</Button>}
                 <RoleChip role={org.role} />
                 {org.status !== 'active' && <OrgStatusChip status={org.status} />}
               </Box>
             </Box>
-            {org.portals.length === 0 ? (
+            <PlanEnded plan={org.plan} />
+            {org.portals.length === 0 && org.plan?.ended ? null : org.portals.length === 0 ? (
               <Typography variant="body2" color="text.secondary">No portals yet. Ask your administrator to give you access.</Typography>
             ) : (
               <Box sx={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(min(100%, 140px), 1fr))', gap: 1.25, '@media (min-width: 600px)': { gridTemplateColumns: 'repeat(auto-fill, minmax(176px, 1fr))' } }}>

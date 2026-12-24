@@ -4,7 +4,7 @@ import { Link, useNavigate, useParams } from 'react-router-dom';
 import { useApi } from '../api.ts';
 import { CardGrid, Page } from '../components/Page.tsx';
 import { DeleteOrgCard } from '../components/platform/DeleteOrgCard.tsx';
-import { LoginPageCard, OrgDetailsCard, SecurityCard } from '../components/platform/LoginPageCard.tsx';
+import { LoginPageCard, OrgDetailsCard, PlanCard, SecurityCard } from '../components/platform/LoginPageCard.tsx';
 import { LogoCard } from '../components/platform/LogoCard.tsx';
 import { MembersCard } from '../components/platform/MembersCard.tsx';
 import { OrgHistoryCard } from '../components/platform/OrgHistoryCard.tsx';
@@ -42,6 +42,7 @@ export function OrganizationDetailPage() {
         <LogoCard org={org} onChanged={() => void reload()} />
       </CardGrid>
       <OrgDetailsCard org={org} />
+      <PlanCard org={org} />
       <LoginPageCard org={org} />
       <SecurityCard org={org} />
       <MembersCard org={org} catalog={catalog} onChanged={() => void reload()} />

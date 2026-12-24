@@ -21,6 +21,7 @@ import { loginPages } from './loginPageStore.ts';
 import { closeHistory, logOrg } from './orgHistory.ts';
 import type { OrgProfile } from './orgProfileRules.ts';
 import { isPartner, partnerPage } from './partners.ts';
+import { ended, openedBy, type Subscription } from './planRules.ts';
 
 export type OrgDoc = {
   _id: string; name: string; status: 'active' | 'suspended'; version: number;
@@ -29,6 +30,8 @@ export type OrgDoc = {
   legal?: { termsUrl: string; privacyUrl: string; at: Date };
   /** Who it is in law, its tax and its habits (orgProfile.ts). */
   profile?: OrgProfile;
+  /** Its plan (plans.ts). Without one it has no limits. */
+  subscription?: Subscription | null;
 };
 export type Role = 'owner' | 'admin' | 'member';
 export type MemberDoc = {
@@ -97,11 +100,17 @@ function memberView(m: MemberDoc) {
   return { email: m.email, role: m.role, portals: m.portals, version: m.version, invitedBy: m.invitedBy, createdAt: m.createdAt.getTime(), updatedAt: m.updatedAt.getTime() };
 }
 
-/** `profile` came later: a portal that does not know it takes the rest, and an older one of this server sent none. */
+/** What the portals hold an organization to; the people are counted here. */
+function planEvent({ name, limits, endsAt }: Subscription) {
+  return { name, portals: limits.portals, endsAt: endsAt?.toISOString() ?? null, aiMonthlyUsd: limits.aiMonthlyUsd };
+}
+
+/** `profile` and `plan` came later: a portal that does not know them takes the rest, and an older one of this server sent none. */
 function orgEvent(o: OrgDoc) {
   return {
     slug: o._id, name: o.name, status: o.status, version: o.version,
     logo: o.logo ? { mime: o.logo.mime, data: Buffer.from(o.logo.data.buffer).toString('base64') } : null, profile: o.profile ?? null,
+    plan: o.subscription ? planEvent(o.subscription) : null,
   };
 }
 
@@ -129,17 +138,18 @@ export async function getOrg(slug: string) {
   return { ...orgView(org, await members().countDocuments({ org: slug })), members: (await members().find({ org: slug }).sort({ email: 1 }).toArray()).map(memberView) };
 }
 
-export async function createOrg(body: unknown, actor: string) {
+/** `subscription`: the plan it starts with (companySignUp.ts); a super-admin gives one afterwards. */
+export async function createOrg(body: unknown, actor: string, subscription: Subscription | null = null) {
   const input = parseInput(createSchema, body);
   const now = new Date();
-  const doc: OrgDoc = { _id: input.slug, name: input.name, status: 'active', version: 1, logo: null, createdAt: now, updatedAt: now, createdBy: actor };
+  const doc: OrgDoc = { _id: input.slug, name: input.name, status: 'active', version: 1, logo: null, createdAt: now, updatedAt: now, createdBy: actor, ...(subscription ? { subscription } : {}) };
   try {
     await orgs().insertOne(doc);
   } catch (error) {
     if (error instanceof MongoServerError && error.code === 11000) throw new HttpError(409, 'slug: Another organization already uses this address');
     throw error;
   }
-  await logOrg(doc._id, actor, `Created ${doc.name}`);
+  await logOrg(doc._id, actor, subscription ? `Signed up as ${doc.name}, with a trial of the ${subscription.name} plan` : `Created ${doc.name}`);
   await queueEvent('superadmin.org.upserted', doc._id, actor, orgEvent(doc));
   return orgView(doc);
 }
@@ -202,8 +212,21 @@ export async function deleteOrg(slug: string, confirm: unknown, actor: string) {
   return { deleted: slug };
 }
 
-export async function upsertMember(slug: string, body: unknown, actor: string) {
-  await findOrg(slug);
+/** Refuses one more person, or a portal they did not have, that the plan of the organization does not allow. */
+async function checkPlan(org: OrgDoc, before: MemberDoc | null, portals: string[], moving: boolean): Promise<void> {
+  const plan = org.subscription;
+  if (!plan) return;
+  const { seats } = plan.limits;
+  if (!before && !moving && seats !== null && (await members().countDocuments({ org: org._id })) >= seats) {
+    throw new HttpError(409, `email: The ${plan.name} plan is for ${seats} ${seats === 1 ? 'person' : 'people'}, and all places are taken. Remove someone or change the plan.`);
+  }
+  const outside = portals.filter((id) => plan.limits.portals?.includes(id) === false && !before?.portals.includes(id));
+  if (outside.length && !moving) throw new HttpError(409, `portals: Not in the ${plan.name} plan: ${outside.join(', ')}. Choose other portals or change the plan.`);
+}
+
+/** `moving`: the same person under a new address, whose old one is removed after this. */
+export async function upsertMember(slug: string, body: unknown, actor: string, moving = false) {
+  const org = await findOrg(slug);
   const input = parseInput(memberSchema, body);
   const known = new Set(portalIds());
   const unknown = input.portals.filter((p) => !known.has(p));
@@ -211,6 +234,7 @@ export async function upsertMember(slug: string, body: unknown, actor: string) {
   const now = new Date();
   const portals = input.role === 'member' ? [...new Set(input.portals)].sort() : [];
   const before = await members().findOne({ _id: `${slug}|${input.email}` });
+  await checkPlan(org, before, portals, moving);
   const doc = await members().findOneAndUpdate(
     { _id: `${slug}|${input.email}` },
     {
@@ -252,9 +276,12 @@ export async function myOrgs(email: string) {
     orgs: list.flatMap((o) => {
       const m = mine.find((x) => x.org === o._id);
       if (!admin && !m) return [];
-      const ids = admin || m?.role !== 'member' ? all : all.filter((id) => m?.portals.includes(id));
+      const theirs = admin || m?.role !== 'member' ? all : all.filter((id) => m?.portals.includes(id));
+      const ids = admin ? theirs : openedBy(o.subscription, theirs);
+      const plan = o.subscription;
       return [{
         ...orgView(o), role: admin ? 'owner' : m?.role,
+        plan: plan ? { name: plan.name, status: plan.status, endsAt: plan.endsAt?.getTime() ?? null, ended: ended(plan) } : null,
         portals: ids.map((id) => ({ id, name: apps.find((a) => a.id === id)?.name ?? id, url: `${appUrl(id)}/o/${o._id}` })),
       }];
     }),

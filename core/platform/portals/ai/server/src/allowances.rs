@@ -71,6 +71,30 @@ pub async fn book(records: &Records, org: &str) -> ApiResult<Book> {
     })
 }
 
+/// What to say when the plan of the organization allows no more AI this month (counted in the time zone of its limits).
+async fn plan_cap(records: &Records, org: &str) -> ApiResult<Option<String>> {
+    let plan = tenancy::plan(&records.db, org).await?;
+    let Some((name, cap)) = plan.and_then(|p| Some((p.name, p.ai_monthly_usd?))) else {
+        return Ok(None);
+    };
+    let offset = limit_settings(records, org).await?.utc_offset_minutes;
+    let today = day_of(now_ms(), offset);
+    let (starts, resets) = period_bounds(limits::Period::Month, &today, offset);
+    let used: f64 = spent_in(records, org, starts, resets)
+        .await?
+        .iter()
+        .filter(|s| !s.skipped && s.channel != limits::OWN_AI_APP)
+        .map(|s| s.cost_usd)
+        .sum();
+    Ok((used >= cap).then(|| {
+        format!(
+            "The AI usage of the {name} plan ({} a month) is used up. It starts again on {}. An owner or admin can change the plan under My organizations, Plan.",
+            limits::money(cap),
+            &iso(resets)[0..10]
+        )
+    }))
+}
+
 impl Book {
     pub fn allowance(&self, t: &Target) -> Allowance {
         resolve(
@@ -575,6 +599,13 @@ impl Desk {
                 .unwrap_or_else(|| format!("{} is switched off.", text_or(&f.values, "name")));
             self.log_call(&skipped(&message)).await?;
             return Ok(json!({ "allowed": false, "reason": "feature-off", "message": message }));
+        }
+        // The plan of the organization comes before its own limits: nobody inside it can lift this one.
+        if input.channel != limits::OWN_AI_APP
+            && let Some(message) = plan_cap(&self.records, &self.org).await?
+        {
+            self.log_call(&skipped(&message)).await?;
+            return Ok(json!({ "allowed": false, "reason": "plan", "message": message }));
         }
         let b = self.book().await?;
         let exempt = key

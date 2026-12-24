@@ -11,6 +11,7 @@ import MenuBook from '@mui/icons-material/MenuBookOutlined';
 import Hub from '@mui/icons-material/HubOutlined';
 import Person from '@mui/icons-material/PersonOutlined';
 import PostAdd from '@mui/icons-material/PostAddOutlined';
+import Sell from '@mui/icons-material/SellOutlined';
 import ArrowBack from '@mui/icons-material/ArrowBack';
 import Search from '@mui/icons-material/Search';
 import Settings from '@mui/icons-material/SettingsOutlined';
@@ -42,6 +43,7 @@ export const NAV: NavItem[] = [
   { to: '/', label: 'Dashboard', icon: <Dashboard />, admin: true },
   { to: '/my-organizations', label: 'My organizations', icon: <Launch /> },
   { to: '/organizations', label: 'Organizations', icon: <Apartment />, admin: true },
+  { to: '/plans', label: 'Plans', icon: <Sell />, admin: true },
   { to: '/apps', label: 'Apps', icon: <AccountTree />, members: true },
   { to: '/standards', label: 'Standards', icon: <MenuBook />, admin: true },
   { to: '/create', label: 'Create app', icon: <AddCircleOutline />, admin: true, group: 'dynamic-app' },

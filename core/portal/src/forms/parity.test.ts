@@ -11,17 +11,21 @@ import { CATALOG, fieldsFor, type IntegrationDef } from '../../server/catalog/in
 import { buildSchema } from '../../server/catalog/schema.ts';
 import { EMAIL } from '../../server/email.ts';
 import { releaseConfigSchema } from '../../server/integrationSchemas.ts';
+import { companySchema } from '../../server/platform/companySchemas.ts';
 import { linkSlugSchema, loginPageSchema, portalLookSchema, standardPageSchema } from '../../server/platform/loginPageSchemas.ts';
 import { orgProfileSchema } from '../../server/platform/orgProfileSchemas.ts';
 import { EMPTY_PROFILE } from '../../server/platform/orgProfileRules.ts';
+import { assignSchema, planSchema } from '../../server/platform/planSchemas.ts';
 import { buildRecordSchema } from '../../server/portals/recordSchema.ts';
 import type { ModuleField } from '../../server/portals/types.ts';
 import { confirmAppForm, confirmContactForm, confirmMessageForm, contactForms, deletionForm, orgSecurityForm, policyForm, proofForm, reasonForm, secondStepForm } from './account.ts';
 import { emailChangeForm, passwordChangeForm, passwordResetForm, profileForm, resetRequestForm, signInForm, signUpForm } from './auth.ts';
 import { check, checkWith } from './check.ts';
+import { companyForm } from './company.ts';
 import { integrationForm } from './integration.ts';
 import { linkSlug, loginPageForm, portalLookForm, standardPageForm } from './loginPage.ts';
 import { orgProfileForm } from './orgProfile.ts';
+import { assignForm, planForm } from './plan.ts';
 import { recordForm } from './record.ts';
 import { releaseForm } from './release.ts';
 
@@ -36,9 +40,17 @@ function server(schema: z.ZodType, values: Values): Answer {
   return { errors };
 }
 
+/** Errors inside a list, such as `prices.0.amount`, by their whole name; `root` is the list itself. */
+function flat(errors: object, before = ''): Array<[string, string]> {
+  return Object.entries(errors).flatMap(([name, error]: [string, { message?: unknown }]) => {
+    if (typeof error?.message === 'string') return [[name === 'root' ? before.slice(0, -1) : before + name, error.message] as [string, string]];
+    return error && typeof error === 'object' && !('type' in error) ? flat(error, `${before}${name}.`) : [];
+  });
+}
+
 async function web(schema: AnyObjectSchema, values: Values): Promise<Answer> {
   const { values: made, errors } = await checkWith<Values>(schema)(values, undefined, { fields: {}, shouldUseNativeValidation: false });
-  const named = Object.entries(errors).map(([name, error]) => [name, String((error as { message?: string }).message)]);
+  const named = flat(errors);
   return named.length ? { errors: Object.fromEntries(named) } : { values: made };
 }
 
@@ -113,6 +125,22 @@ test('the login pages: link, words, colour and contact', async () => {
   await same(loginPageSchema, loginPageForm, { ...page, enabled: true, slug: 'acme' }, tries);
   await same(standardPageSchema, standardPageForm, { ...panel, imageSide: 'left' }, { ...words, heading: [], text: [], imageSide: ['full'] });
   await same(portalLookSchema, portalLookForm, { heading: '', text: '', ...panel, brandColor: '' }, { ...words, brandColor: COLORS });
+});
+
+test('a company that signs itself up', async () => {
+  const good = { company: 'Acme', plan: 'a'.repeat(24), name: 'Asha', email: 'a@b.co', password: 'long enough', dob: '' };
+  await same(companySchema, companyForm, good, { company: ['', ' a ', ' ab ', 'x'.repeat(81)], plan: ['', 'x'], name: NAMES, email: EMAILS, password: PASSWORDS, dob: DAYS });
+});
+
+test('plans, and giving one', async () => {
+  const plan = { name: 'Start', description: '', interval: 'month', prices: [], trialDays: 14, seats: null, portals: null, aiMonthlyUsd: null, offered: true, version: 0 };
+  const price = (currency: string, amount: string) => ({ currency, amount });
+  await same(planSchema, planForm, plan, {
+    name: NAMES, description: ['x'.repeat(301)], interval: ['year', 'week'], trialDays: [0, 365, 366, -1, 1.5, Number.NaN], seats: [1, 0, 1.5, 100_000, 100_001, Number.NaN], portals: [[], ['crm']],
+    aiMonthlyUsd: [0, 0.5, -1, 1_000_001, Number.NaN], offered: [false],
+    prices: [[price('USD', ' 49.00 ')], [price('USD', '')], [price('USD', '1'), price('INR', '1.005')], [price('JPY', '1.5')], [price('XXX', '1')], [price('USD', '1'), price('USD', '2')]],
+  });
+  await same(assignSchema, assignForm, { plan: '', trial: false, lastDay: '', version: 1 }, { plan: ['a'.repeat(24), 'x'], trial: [true], lastDay: ['2026-01-31', '2026-13-01', '31-01-2026', 'soon'] });
 });
 
 test('the release settings of an app', async () => {

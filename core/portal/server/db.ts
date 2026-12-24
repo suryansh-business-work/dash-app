@@ -85,6 +85,7 @@ export function connectDb(): void {
       await db.collection('portalSettings').createIndexes([{ key: { appId: 1 } }]);
       // Organization portals (server/platform/tenants.ts).
       await db.collection('platformMembers').createIndexes([{ key: { email: 1 } }, { key: { org: 1, email: 1 }, unique: true }]);
+      await db.collection('platformOrgs').createIndexes([{ key: { 'subscription.plan': 1 }, sparse: true }]);
       await db.collection('platformOrgHistory').createIndexes([{ key: { org: 1, at: -1 } }]);
       await db.collection('platformLoginPages').createIndexes([{ key: { slug: 1 }, unique: true, partialFilterExpression: { slug: { $type: 'string' } } }]);
       await db.collection('platformPortalLooks').createIndexes([{ key: { org: 1 } }]);

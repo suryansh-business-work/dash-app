@@ -13,6 +13,7 @@ use mongodb::options::IndexOptions;
 use mongodb::{Database, IndexModel};
 use portal_engine::calendar::{add_days, day_number, weekday};
 use portal_engine::events::Envelope;
+use portal_engine::tenancy;
 use serde_json::{Map, Value, json};
 use std::time::Duration;
 
@@ -32,7 +33,7 @@ const BUDGETED: &str = "portal";
 /// A call that may not run, and why.
 #[derive(Debug, PartialEq)]
 pub struct Stopped {
-    /// "feature" (switched off) or "limit".
+    /// "feature" (switched off), "plan" (of the organization) or "limit".
     pub by: &'static str,
     pub message: String,
 }
@@ -405,15 +406,7 @@ impl Allowance<'_> {
     ) -> mongodb::error::Result<(f64, f64)> {
         let mut of = doc! { "org": org, "at": { "$gte": from } };
         of.insert(self.field, doc! { "$in": &self.keys });
-        let sum = doc! { "_id": Bson::Null, "cost": { "$sum": "$cost" }, "tokens": { "$sum": "$tokens" } };
-        let mut rows = db
-            .collection::<Document>(SPENT)
-            .aggregate([doc! { "$match": of }, doc! { "$group": sum }])
-            .await?;
-        let row = rows.try_next().await?.unwrap_or_default();
-        let n = |k: &str| row.get_f64(k).unwrap_or(0.0);
-        // Cents added up as floating point: 4.999999999 of 5 is all of it.
-        Ok(((n("cost") * 1e6).round() / 1e6, n("tokens")))
+        cost_since(db, of).await
     }
 }
 
@@ -421,6 +414,48 @@ impl Allowance<'_> {
 pub async fn check(db: &Database, call: &Call<'_>) -> Result<Option<Stopped>, String> {
     let now = DateTime::now().timestamp_millis();
     stops(db, call, now).await.map_err(|e| e.to_string())
+}
+
+/// What to say when the DashApp plan of the organization allows no more AI this month. Nobody inside it can lift this
+/// one, and it holds for exempt features too. The apps people bring themselves cost it nothing.
+async fn plan_cap(
+    db: &Database,
+    org: &str,
+    today: &str,
+    shift: i64,
+) -> mongodb::error::Result<Option<String>> {
+    let plan = tenancy::plan(db, org).await?;
+    let Some((name, cap)) = plan.and_then(|p| Some((p.name, p.ai_monthly_usd?))) else {
+        return Ok(None);
+    };
+    let month = Period::of("month", today);
+    let from = day_number(&month.first).unwrap_or(0) * DAY_MS - shift;
+    let used = cost_since(
+        db,
+        doc! { "org": org, "at": { "$gte": DateTime::from_millis(from) }, "channel": { "$ne": "own-ai-app" } },
+    )
+    .await?
+    .0;
+    Ok((used >= cap).then(|| {
+        format!(
+            "The AI usage of the {name} plan (${cap:.2} a month) is used up. It starts again on {}. An owner or admin can change the plan under My organizations, Plan.",
+            month.next
+        )
+    }))
+}
+
+/// `(USD, tokens)` of the calls `of` finds.
+async fn cost_since(db: &Database, of: Document) -> mongodb::error::Result<(f64, f64)> {
+    let sum =
+        doc! { "_id": Bson::Null, "cost": { "$sum": "$cost" }, "tokens": { "$sum": "$tokens" } };
+    let mut rows = db
+        .collection::<Document>(SPENT)
+        .aggregate([doc! { "$match": of }, doc! { "$group": sum }])
+        .await?;
+    let row = rows.try_next().await?.unwrap_or_default();
+    let n = |k: &str| row.get_f64(k).unwrap_or(0.0);
+    // Cents added up as floating point: 4.999999999 of 5 is all of it.
+    Ok(((n("cost") * 1e6).round() / 1e6, n("tokens")))
 }
 
 async fn stops(
@@ -449,6 +484,19 @@ async fn stops(
         }));
     }
     let settings = rules.settings.as_ref();
+    #[allow(clippy::cast_possible_truncation)]
+    let offset = settings
+        .and_then(|s| num(s, "utcOffsetMinutes"))
+        .map_or(330, |n| n.round() as i64)
+        .clamp(-12 * 60, 14 * 60);
+    let shift = offset * 60_000;
+    let today = add_days("1970-01-01", (now + shift).div_euclid(DAY_MS));
+    if let Some(message) = plan_cap(db, call.org, &today, shift).await? {
+        return Ok(Some(Stopped {
+            by: "plan",
+            message,
+        }));
+    }
     let exempt = settings
         .and_then(|s| s.get("exemptFeatures"))
         .and_then(Value::as_array)
@@ -460,13 +508,6 @@ async fn stops(
     if exempt || settings.is_some_and(|s| !flag(s, "enabled", true)) {
         return Ok(None);
     }
-    #[allow(clippy::cast_possible_truncation)]
-    let offset = settings
-        .and_then(|s| num(s, "utcOffsetMinutes"))
-        .map_or(330, |n| n.round() as i64)
-        .clamp(-12 * 60, 14 * 60);
-    let shift = offset * 60_000;
-    let today = add_days("1970-01-01", (now + shift).div_euclid(DAY_MS));
     let kind = settings.map(|s| text(s, "period")).unwrap_or_default();
     let period = Period::of(&kind, &today);
     let from = day_number(&period.first).unwrap_or(0) * DAY_MS - shift;
