@@ -231,6 +231,74 @@ async fn notices_reach_the_audience_that_works_here() {
     w.h.drop().await;
 }
 
+#[tokio::test]
+async fn an_announcement_is_drafted_published_changed_and_taken_down() {
+    let w = world_with(true).await;
+    let asha = w.hire("Asha Rao", ASHA, false).await;
+    let day = today(&w.h.records, ORG).await;
+    let plain = json!({ "title": " Office moves ", "body": "To floor 4", "category": "event", "audience": "all", "status": "draft" });
+    let one = |more: Value| with(plain.clone(), &more);
+    let page = "/announcements";
+    w.wrong(
+        page,
+        vec![
+            (one(json!({ "title": "" })), "title"),
+            (one(json!({ "body": " " })), "body"),
+            (one(json!({ "category": "gossip" })), "category"),
+            (one(json!({ "status": "gone" })), "status"),
+            (one(json!({ "audience": "dogs" })), "audience"),
+            (one(json!({ "audience": "department" })), "department"),
+            (one(json!({ "audience": "people" })), "employees"),
+            (
+                one(json!({ "audience": "people", "employees": ["x"] })),
+                "employees",
+            ),
+            (one(json!({ "publishDate": "soon" })), "publishDate"),
+            (
+                one(json!({ "publishDate": day, "expiresOn": "2020-01-01" })),
+                "expiresOn",
+            ),
+        ],
+    )
+    .await;
+    let member =
+        w.h.call(
+            Method::GET,
+            &format!("/api/o/{ORG}/hr{page}"),
+            None,
+            Some(&w.member),
+        )
+        .await;
+    assert_eq!(member.0, StatusCode::FORBIDDEN);
+    let (s, a) = w.post(page, plain.clone()).await;
+    assert_eq!((s, &a["title"]), (MADE, &json!("Office moves")), "{a}");
+    let path = format!("{page}/{}", a["id"].as_str().unwrap());
+    let chosen = json!({ "status": "published", "audience": "people", "employees": [asha], "department": "Tech", "pinned": true, "version": a["version"] });
+    let (s, b) = w.put(&path, one(chosen.clone())).await;
+    assert_eq!((s, &b["publishDate"]), (OK, &json!(day)), "{b}");
+    assert_eq!(
+        (&b["department"], &b["editedBy"]),
+        (&json!(""), &json!("hr@acme.com"))
+    );
+    let (s, _) = w.put(&path, one(chosen)).await;
+    assert_eq!(s, CONFLICT, "somebody changed it meanwhile");
+    let told = w.h.told("hr.announcements.updated").await;
+    assert_eq!(
+        (&told[0]["to"], &told[0]["audience"]),
+        (&json!([ASHA]), &json!("people"))
+    );
+    assert_eq!(
+        w.h.told("hr.announcements.created").await[0]["audience"],
+        "employees"
+    );
+    assert_eq!(w.get(page).await["items"][0]["pinned"], true);
+    let gone = async || w.call(&w.hr, Method::DELETE, &path, None).await.0;
+    assert_eq!((gone().await, gone().await), (OK, StatusCode::NOT_FOUND));
+    assert_eq!(w.get(page).await["items"], json!([]));
+    assert_eq!(w.h.told("hr.announcements.deleted").await.len(), 1);
+    w.h.drop().await;
+}
+
 /// Who a plan can pay, by name.
 fn statuses(plan: &Value) -> Value {
     let rows = plan["people"].as_array().unwrap();
@@ -377,6 +445,19 @@ async fn tools_set_the_company_up_without_showing_pay() {
     c.call("send_staff_notice", yes(notice)).await.unwrap();
     let sent = c.call("list_staff_notices", read.clone()).await.unwrap();
     assert_eq!(sent["items"][0]["title"], "Hello");
+    let words = json!({ "title": "Party", "body": "At six", "category": "event", "audience": "all", "status": "published" });
+    let said = c.call(
+        "save_staff_announcement",
+        yes(json!({ "announcement": words })),
+    );
+    let id = said.await.unwrap()["id"].clone();
+    let all = c
+        .call("list_staff_announcements", read.clone())
+        .await
+        .unwrap();
+    assert_eq!(all["items"][0]["title"], "Party");
+    let down = yes(json!({ "announcement_id": id }));
+    c.call("delete_staff_announcement", down).await.unwrap();
     let march = with(read.clone(), &json!({ "month": "2024-03" }));
     let plan = c.call("get_payroll_plan", march).await.unwrap();
     assert_eq!(plan["people"][0]["status"], "ready");

@@ -13,8 +13,8 @@ pub mod people;
 pub mod shares;
 
 use crate::{
-    Hr, access, attendance, checklists, details, exits, legal_asks, letters, mails, notify, papers,
-    pay_rules, reports, setup, verify,
+    Hr, access, announcements, attendance, checklists, details, exits, legal_asks, letters, mails,
+    notify, papers, pay_rules, reports, setup, verify,
 };
 use axum::Router;
 use axum::http::HeaderMap;
@@ -125,6 +125,14 @@ pub fn router(ext: Arc<Hr>) -> Router<AppState> {
         .route("/o/{org}/hr/exits", get(exits::list).post(exits::start))
         .route("/o/{org}/hr/exits/{id}", put(exits::change))
         .route("/o/{org}/hr/exits/{id}/stage", post(exits::step))
+        .route(
+            "/o/{org}/hr/announcements",
+            get(announcements::list).post(announcements::add),
+        )
+        .route(
+            "/o/{org}/hr/announcements/{id}",
+            put(announcements::change).delete(announcements::remove),
+        )
         .route("/o/{org}/hr/notices", get(notify::list).post(notify::send))
         .route("/o/{org}/hr/reporting", get(directory::reporting))
         .route("/o/{org}/hr/org/teams", get(org::teams))

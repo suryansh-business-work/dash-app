@@ -40,6 +40,7 @@ collections of its own:
 | `_people_details` | One document per employee: position, team, grade, shift, working time, hours a day, work days, place, photo, bio and links |
 | `_exit_cases` | One case per person who leaves, with its stages, interview notes and settlement |
 | `_notices` | What HR sent to people |
+| `_hr_announcements` | The announcements HR wrote, with who sees each, from when and until when |
 | `_pay_rules`, `_pay_choices` | The payroll rules: pay types, what attendance marks count, deductions, income tax and its tables, with who changed what; and what was decided for one person (tax table, own percentage, exempt, deductions left out) |
 | `_mails`, `_mail_files` | Every email HR asked for and what became of it; the PDF of a mail for a few days, under a random address |
 | `_email_checks` | Which address of a person is confirmed; a code only hashed |
@@ -88,6 +89,7 @@ Beside the records' own events:
 | `hr.people-details.updated` | `employee` (email), what `_people_details` holds with the names of its entries, the shift's times, the photo (a data URL) and `leaveNotOffered`; for the Employee portal |
 | `hr.work-arrangements.updated` | `employee`, `targetMinutes` a day (null when nobody set any), `days` (`mon` to `sun`; empty for the company's week), `workFrom`, `workTime` and `timeZone` of their location; for a portal that plans or counts hours, such as the Time Tracker |
 | `hr.exits.updated` | `employee`, `stage`, `resignedOn`, `lastDay`; never the interview notes or the settlement |
+| `hr.announcements.created`, `.updated`, `.deleted` | The announcement: `title`, `body`, `category`, `audience` (`employees`, `department` or `people`), `department`, `to` (emails, for `people`), `pinned`, `status`, `publishDate`, `expiresOn` |
 | `hr.notices.created` | `kind`, `title`, `text`, `link` and `to` (the emails of who gets it) |
 | `hr.mails.created` | An email for Communications to send: `status` queued, `email`, `category`, `subject`, `body`, `attachments`, `kind`. Always `secret`: it can hold a code, a payslip's address or a sign-in link |
 | `hr.approval-requests.asked`, `.closed` | `type` access, for Admin: the request with `access` (`action` invite, access, suspend, restore or remove, `email`, `name`, `role`, `portals`) and `dueDate` (the joining or last working day) |
@@ -116,6 +118,7 @@ Hourly, on one replica at a time (`portal_engine::schedule`), in every organizat
 | Work arrangement, photo and bio | `GET` and `PUT employees/{id}/details`, `GET employees/{id}/photo` |
 | Reporting lines | `GET reporting`: everyone under whom they report to, and who reports to nobody |
 | Exits | `GET exits`, `POST exits` (`employeeId`, `resignedOn`, `exitType`, `reason`)<br>`PUT exits/{id}`: notes, handover, papers, settlement<br>`POST exits/{id}/stage` (`stage`, `note`; approving takes `exitDate`, `eligibleForRehire`, `handOverTo`) |
+| Announcements | `GET` and `POST announcements`, `PUT` and `DELETE announcements/{id}` (`title`, `body`, `category`, `audience` all, department or people, `department`, `employees`, `pinned`, `publishDate`, `expiresOn`, `status` draft or published; a change sends the `version` it was read at, 409 when it changed since) |
 | Notices | `GET` and `POST notices` (`kind`, `title`, `text`, `link`, `audience` all, department or people) |
 | Attendance | `GET attendance?month`: everyone against every day, with marks, leave, days off and holidays<br>`POST attendance` (`employees`, `day`, `status`, `note`): marks a day for up to 500 people |
 | Checklists | `GET` and `POST checklists` (`employeeId`, `templateId`)<br>`GET` and `DELETE checklists/{id}`: with the equipment the person still has<br>`PUT checklists/{id}/steps/{key}` (`done`, `note`)<br>`POST checklist-templates`, `PUT` and `DELETE checklist-templates/{id}` (`name`, `purpose` joining or leaving, `auto`, `steps`) |
@@ -156,7 +159,7 @@ Beside the generic record tools, with the same rules as the routes. Writes take 
 | Org chart | `list_team_shares`, `share_team_structure`* (never with pay), `stop_team_share`*, `remove_team_seat`*, `remove_team_structure`* (seats are added and changed with the generic record tools, with the same checks) |
 | Attendance and checklists | `get_attendance_month`, `mark_attendance`, `list_checklists`, `start_checklist`, `tick_checklist_step`, `delete_checklist`*, `save_checklist_template`, `delete_checklist_template`* |
 | Leave | `decide_leave_request`*, `cancel_leave_request`*, `adjust_leave_balance`* |
-| Company | `get_company_setup`, `save_company_setup`, `delete_company_setup`*, `get_reporting_lines`, `change_work_arrangement`, `send_staff_notice`*, `list_staff_notices` |
+| Company | `get_company_setup`, `save_company_setup`, `delete_company_setup`*, `get_reporting_lines`, `change_work_arrangement`, `send_staff_notice`*, `list_staff_notices`, `save_staff_announcement`*, `delete_staff_announcement`*, `list_staff_announcements` |
 | Exits | `list_exits`, `start_exit`, `move_exit`* |
 | Payroll rules | `get_payroll_rules`, `try_payroll_rules`, `save_payroll_rule`*, `delete_payroll_rule`*, `set_person_payroll_rules`, `set_worked_time` |
 | Emails and accounts | `list_sent_emails`, `email_employees`*, `email_payslips`*, `send_email_code`, `confirm_email_code`, `get_employee_access`, `request_employee_access`*, `withdraw_access_request`, `send_sign_in_help` |

@@ -19,7 +19,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
 
 const STORE: &str = "_notices";
-const KINDS: [&str; 5] = ["general", "reminder", "event", "policy", "urgent"];
+pub const KINDS: [&str; 5] = ["general", "reminder", "event", "policy", "urgent"];
 const SHOWN: i64 = 100;
 
 #[derive(Debug, Deserialize, Serialize, Default)]

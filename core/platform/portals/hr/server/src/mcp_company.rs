@@ -2,6 +2,7 @@
 //! ranges, the exit interview, the settlement and photos stay on the desk's pages.
 
 use super::{MonthArgs, NoArgs};
+use crate::announcements::{self, AnnouncementInput};
 use crate::details;
 use crate::exits::{self, MoveInput, ResignInput};
 use crate::notify::{self, NoticeInput};
@@ -113,6 +114,24 @@ struct MoveExitArgs {
     /// true: ask Admin to remove their account on that day.
     #[serde(default)]
     remove_access: bool,
+}
+
+#[derive(Deserialize, JsonSchema)]
+#[schemars(crate = "portal_engine::mcp::schemars")]
+#[serde(deny_unknown_fields)]
+struct AnnouncementArgs {
+    /// The one to change (from list_staff_announcements); a new one without it. A change sends the whole text again.
+    #[serde(default)]
+    announcement_id: Option<String>,
+    announcement: AnnouncementInput,
+}
+
+#[derive(Deserialize, JsonSchema)]
+#[schemars(crate = "portal_engine::mcp::schemars")]
+#[serde(deny_unknown_fields)]
+struct TakeDownArgs {
+    /// From list_staff_announcements.
+    announcement_id: String,
 }
 
 #[derive(Deserialize, JsonSchema)]
@@ -247,6 +266,31 @@ fn company() -> Vec<McpTool> {
             "The notices HR sent last, with who got them and how many.",
             |call: ToolCall, _a: NoArgs| async move {
                 notify::sent(&call.state.records, &call.org).await
+            },
+        ),
+        McpTool::write(
+            "save_staff_announcement",
+            "Writes or changes an announcement on the Employee portal for everyone, a department or some people. Published, they are told of it on its first day.",
+            |call: ToolCall, a: AnnouncementArgs| async move {
+                let (st, id) = (&call.state.records, a.announcement_id.as_deref());
+                announcements::write(st, &call.org, &call.actor, id, a.announcement).await
+            },
+        )
+        .confirmed(),
+        McpTool::write(
+            "delete_staff_announcement",
+            "Takes an announcement of HR down for good.",
+            |call: ToolCall, a: TakeDownArgs| async move {
+                let st = &call.state.records;
+                announcements::erase(st, &call.org, &call.actor, &a.announcement_id).await
+            },
+        )
+        .confirmed(),
+        McpTool::read(
+            "list_staff_announcements",
+            "The announcements HR wrote, drafts too, with who sees each and until when.",
+            |call: ToolCall, _a: NoArgs| async move {
+                announcements::all(&call.state.records, &call.org).await
             },
         ),
         McpTool::read(

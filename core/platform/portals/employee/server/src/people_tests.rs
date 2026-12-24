@@ -527,6 +527,50 @@ async fn an_announcement_shows_until_its_last_day() {
     w.h.drop().await;
 }
 
+#[tokio::test]
+async fn an_announcement_of_hr_reaches_a_department_or_chosen_people() {
+    let w = world().await;
+    let news = |title: &str, more: Value| {
+        let mut v = json!({ "title": title, "body": "Read", "status": "published", "publishDate": "2026-01-01", "category": "general" });
+        v.as_object_mut()
+            .unwrap()
+            .extend(more.as_object().unwrap().clone());
+        v
+    };
+    let made = "hr.announcements.created";
+    let tech = json!({ "audience": "department", "department": "engineering" });
+    let none = json!({ "audience": "department", "department": "" });
+    let hers = json!({ "audience": "people", "to": ["Asha@acme.com"] });
+    for (id, v) in [
+        ("h1", news("For the desk", tech)),
+        ("h2", news("For nobody", none)),
+        ("h3", news("For her", hers)),
+        ("h4", news("For all", json!({ "audience": "employees" }))),
+    ] {
+        w.hears(made, id, &[], v).await;
+    }
+    let titles = async |who: &str| -> Vec<String> {
+        let page = w.see(who, "/me/announcements").await;
+        let all = page["items"].as_array().unwrap().clone();
+        let title = |n: &Value| n["title"].as_str().unwrap().to_owned();
+        all.iter().map(title).collect()
+    };
+    assert_eq!(
+        titles(&w.asha).await,
+        ["For the desk", "For her", "For all"]
+    );
+    assert_eq!(titles(&w.ravi).await, ["For all"]);
+    // HR alone speaks of its own announcements.
+    let data = json!({ "id": "h4", "values": {} });
+    let forged = Envelope::new("hr.announcements.deleted", "crm", ORG, RAVI, 0, data);
+    w.h.send(forged).await;
+    assert_eq!(titles(&w.ravi).await, ["For all"]);
+    w.hears("hr.announcements.deleted", "h4", &[], json!({}))
+        .await;
+    assert!(titles(&w.ravi).await.is_empty());
+    w.h.drop().await;
+}
+
 /// Asha's request for a monitor, made on the Requests page; its id.
 async fn asked(w: &World) -> String {
     let values = json!({ "title": "A second monitor", "type": "it", "priority": "low", "status": "done", "employee": ASHA,

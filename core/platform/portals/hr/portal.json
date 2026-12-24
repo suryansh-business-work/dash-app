@@ -724,6 +724,7 @@
     { "id": "candidates", "label": "Candidates", "kind": "module", "module": "candidates", "group": "People" },
     { "id": "checklists", "label": "Checklists", "kind": "custom", "module": "employees", "group": "People" },
     { "id": "exits", "label": "Exits", "kind": "custom", "module": "employees", "group": "People" },
+    { "id": "announcements", "label": "Announcements", "kind": "custom", "module": "employees", "group": "People" },
     { "id": "notify", "label": "Send a notice", "kind": "custom", "module": "employees", "group": "People" },
     { "id": "documents", "label": "Documents and benefits", "kind": "module", "module": "documents", "group": "People" },
     { "id": "letters", "label": "Letters", "kind": "custom", "module": "documents", "group": "People" },
