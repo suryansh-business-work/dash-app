@@ -20,10 +20,63 @@
         { "key": "name", "label": "Project", "type": "text", "required": true, "list": true, "search": true },
         { "key": "code", "label": "Short name", "type": "text", "list": true, "search": true, "pattern": "^[A-Za-z0-9-]{1,12}$", "patternMessage": "Use up to 12 letters, digits and dashes." },
         { "key": "client", "label": "Client", "type": "text", "list": true, "search": true },
-        { "key": "status", "label": "Status", "type": "select", "required": true, "defaultValue": "open", "list": true, "filter": true, "options": [{ "value": "open", "label": "Open" }, { "value": "on-hold", "label": "On hold" }, { "value": "closed", "label": "Closed" }], "help": "People can choose open projects only. Time already recorded stays." },
+        { "key": "status", "label": "Status", "type": "select", "required": true, "defaultValue": "open", "list": true, "filter": true, "options": [{ "value": "planning", "label": "Planning" }, { "value": "open", "label": "Open" }, { "value": "on-hold", "label": "On hold" }, { "value": "completed", "label": "Completed" }, { "value": "closed", "label": "Closed" }], "help": "People can choose open projects only. Time already recorded stays." },
         { "key": "color", "label": "Colour", "type": "text", "pattern": "^#?[0-9a-fA-F]{6}$", "patternMessage": "Use a colour like #1565c0.", "help": "Marks the project in the app and the charts." },
         { "key": "people", "label": "Who can choose it", "type": "longtext", "maxLength": 8000, "help": "Email addresses, one per line. Empty: everyone who tracks time." },
+        { "key": "startDate", "label": "Starts", "type": "date" },
         { "key": "endDate", "label": "Ends", "type": "date", "list": true },
+        { "key": "notes", "label": "Notes", "type": "longtext" }
+      ]
+    },
+    {
+      "id": "columns",
+      "name": "Board columns",
+      "singular": "Column",
+      "description": "The columns of each project's board, kept on the board itself.",
+      "titleField": "name",
+      "writes": "extension",
+      "unique": [["project", "name"]],
+      "defaultSort": { "field": "position", "dir": "asc" },
+      "fields": [
+        { "key": "name", "label": "Column", "type": "text", "required": true, "list": true, "search": true },
+        { "key": "project", "label": "Project", "type": "ref", "module": "projects", "required": true, "list": true, "filter": true },
+        { "key": "position", "label": "Position", "type": "number", "list": true },
+        { "key": "done", "label": "Means done", "type": "boolean", "defaultValue": false, "list": true }
+      ]
+    },
+    {
+      "id": "sprints",
+      "name": "Sprints",
+      "singular": "Sprint",
+      "description": "Weeks of work planned together. A project has one active sprint at a time.",
+      "titleField": "name",
+      "unique": [["project", "name"]],
+      "defaultSort": { "field": "createdAt", "dir": "desc" },
+      "fields": [
+        { "key": "name", "label": "Sprint", "type": "text", "required": true, "list": true, "search": true },
+        { "key": "project", "label": "Project", "type": "ref", "module": "projects", "required": true, "list": true, "filter": true },
+        { "key": "status", "label": "Status", "type": "select", "required": true, "defaultValue": "planned", "list": true, "filter": true, "options": [{ "value": "planned", "label": "Planned" }, { "value": "active", "label": "Active" }, { "value": "completed", "label": "Completed" }], "help": "Start and complete a sprint on the page Sprints." },
+        { "key": "startDate", "label": "Starts", "type": "date", "list": true },
+        { "key": "endDate", "label": "Ends", "type": "date", "list": true },
+        { "key": "goal", "label": "Goal", "type": "longtext", "maxLength": 2000 },
+        { "key": "pointsPlanned", "label": "Points planned", "type": "number", "help": "Filled in when the sprint is completed." },
+        { "key": "pointsDone", "label": "Points done", "type": "number", "list": true, "help": "Filled in when the sprint is completed." }
+      ]
+    },
+    {
+      "id": "milestones",
+      "name": "Milestones",
+      "singular": "Milestone",
+      "description": "Dates a project has to meet. Link tasks to a milestone to see how far it is.",
+      "titleField": "name",
+      "boardField": "status",
+      "unique": [["project", "name"]],
+      "defaultSort": { "field": "dueDate", "dir": "asc" },
+      "fields": [
+        { "key": "name", "label": "Milestone", "type": "text", "required": true, "list": true, "search": true },
+        { "key": "project", "label": "Project", "type": "ref", "module": "projects", "required": true, "list": true, "filter": true },
+        { "key": "dueDate", "label": "Due", "type": "date", "list": true },
+        { "key": "status", "label": "Status", "type": "select", "required": true, "defaultValue": "planned", "list": true, "filter": true, "options": [{ "value": "planned", "label": "Planned" }, { "value": "in-progress", "label": "In progress" }, { "value": "hit", "label": "Met" }, { "value": "missed", "label": "Missed" }] },
         { "key": "notes", "label": "Notes", "type": "longtext" }
       ]
     },
@@ -31,18 +84,46 @@
       "id": "tasks",
       "name": "Tasks",
       "singular": "Task",
-      "description": "Tasks inside a project, to choose in the desktop app.",
+      "description": "The work of a project: what is on its board, and what people choose in the desktop app.",
       "titleField": "title",
       "boardField": "status",
       "unique": [["project", "title"]],
       "defaultSort": { "field": "createdAt", "dir": "desc" },
       "fields": [
         { "key": "title", "label": "Task", "type": "text", "required": true, "list": true, "search": true },
+        { "key": "key", "label": "Key", "type": "text", "list": true, "search": true, "help": "Filled in by the portal, such as WEB-14." },
         { "key": "project", "label": "Project", "type": "ref", "module": "projects", "required": true, "list": true, "filter": true },
         { "key": "status", "label": "Status", "type": "select", "required": true, "defaultValue": "open", "list": true, "filter": true, "options": [{ "value": "open", "label": "Open" }, { "value": "done", "label": "Done" }] },
+        { "key": "column", "label": "Column", "type": "ref", "module": "columns", "help": "Where it stands on the project's board. Empty: the first one." },
+        { "key": "type", "label": "Type", "type": "select", "required": true, "defaultValue": "task", "list": true, "filter": true, "options": [{ "value": "task", "label": "Task" }, { "value": "story", "label": "Story" }, { "value": "bug", "label": "Bug" }, { "value": "epic", "label": "Epic" }] },
+        { "key": "priority", "label": "Priority", "type": "select", "required": true, "defaultValue": "medium", "list": true, "filter": true, "options": [{ "value": "highest", "label": "Highest" }, { "value": "high", "label": "High" }, { "value": "medium", "label": "Medium" }, { "value": "low", "label": "Low" }, { "value": "lowest", "label": "Lowest" }] },
         { "key": "assignee", "label": "Whose task", "type": "email", "list": true, "search": true, "help": "The email address of a person. They see it first when they choose what to work on; the others can still choose it." },
+        { "key": "reporter", "label": "Asked by", "type": "email", "help": "Empty: whoever adds the task." },
+        { "key": "dueDate", "label": "Due", "type": "date", "list": true },
+        { "key": "points", "label": "Points", "type": "number" },
         { "key": "estimateHours", "label": "Estimate in hours", "type": "number", "list": true },
-        { "key": "notes", "label": "Notes", "type": "longtext" }
+        { "key": "sprint", "label": "Sprint", "type": "ref", "module": "sprints", "filter": true, "help": "Empty: the backlog." },
+        { "key": "milestone", "label": "Milestone", "type": "ref", "module": "milestones", "filter": true },
+        { "key": "epic", "label": "Epic", "type": "ref", "module": "tasks", "help": "The larger piece of work this belongs to: a task of the type Epic." },
+        { "key": "labels", "label": "Labels", "type": "tags" },
+        { "key": "link", "label": "Link", "type": "url", "help": "Such as the bug report or the design it comes from." },
+        { "key": "notes", "label": "Description", "type": "longtext" },
+        { "key": "files", "label": "Files", "type": "file", "multiple": true }
+      ]
+    },
+    {
+      "id": "comments",
+      "name": "Comments",
+      "singular": "Comment",
+      "description": "What people write under a task.",
+      "titleField": "about",
+      "defaultSort": { "field": "createdAt", "dir": "desc" },
+      "fields": [
+        { "key": "about", "label": "Task's key", "type": "text", "required": true, "list": true, "search": true, "help": "Filled in by the portal." },
+        { "key": "task", "label": "Task", "type": "ref", "module": "tasks", "required": true, "list": true, "filter": true },
+        { "key": "author", "label": "Written by", "type": "email", "list": true, "help": "Filled in by the portal." },
+        { "key": "text", "label": "Comment", "type": "longtext", "required": true, "maxLength": 5000, "search": true, "list": true },
+        { "key": "files", "label": "Files", "type": "file", "multiple": true }
       ]
     },
     {
@@ -111,14 +192,18 @@
       "id": "days-off",
       "name": "Holidays",
       "singular": "Holiday",
-      "description": "Days without a target for everyone. Holidays of the HR portal arrive here by themselves.",
+      "description": "Days without a target, for everyone or only for the people of some countries, regions or cities. Holidays of the HR portal arrive here by themselves.",
       "titleField": "name",
-      "unique": [["date"]],
+      "unique": [["date", "name"]],
       "defaultSort": { "field": "date", "dir": "asc" },
       "fields": [
         { "key": "name", "label": "Holiday", "type": "text", "required": true, "list": true, "search": true },
         { "key": "date", "label": "Date", "type": "date", "required": true, "list": true },
         { "key": "optional", "label": "Optional", "type": "boolean", "defaultValue": false, "list": true, "filter": true, "help": "An optional holiday keeps its target." },
+        { "key": "countries", "label": "Only in these countries", "type": "tags", "list": true, "help": "As HR writes them on a person. Empty: everywhere." },
+        { "key": "regions", "label": "Only in these regions", "type": "tags" },
+        { "key": "cities", "label": "Only in these cities", "type": "tags" },
+        { "key": "exceptCountries", "label": "Not in these countries", "type": "tags" },
         { "key": "cancelled", "label": "Cancelled", "type": "boolean", "defaultValue": false, "list": true, "filter": true }
       ]
     },
@@ -151,7 +236,7 @@
       "fields": [
         { "key": "subject", "label": "Subject", "type": "text", "required": true, "list": true, "search": true },
         { "key": "email", "label": "Sent to", "type": "email", "required": true, "list": true, "search": true },
-        { "key": "kind", "label": "Why", "type": "select", "required": true, "list": true, "filter": true, "options": [{ "value": "invite", "label": "Invitation" }, { "value": "claim", "label": "Off-computer time" }, { "value": "report", "label": "Report" }, { "value": "message", "label": "Message" }] },
+        { "key": "kind", "label": "Why", "type": "select", "required": true, "list": true, "filter": true, "options": [{ "value": "invite", "label": "Invitation" }, { "value": "claim", "label": "Off-computer time" }, { "value": "report", "label": "Report" }, { "value": "message", "label": "Message" }, { "value": "task", "label": "Task" }] },
         { "key": "category", "label": "Type of email", "type": "select", "required": true, "defaultValue": "internal", "options": [{ "value": "internal", "label": "Internal" }, { "value": "notification", "label": "Notification" }] },
         { "key": "body", "label": "Text", "type": "longtext", "maxLength": 100000, "private": true },
         { "key": "status", "label": "Status", "type": "select", "required": true, "defaultValue": "queued", "list": true, "filter": true, "options": [{ "value": "queued", "label": "On its way" }, { "value": "sent", "label": "Sent" }, { "value": "failed", "label": "Not sent" }] },
@@ -211,20 +296,26 @@
     { "id": "billing", "label": "Billing", "kind": "custom", "group": "Team" },
     { "id": "invoice-drafts", "label": "Invoice drafts", "kind": "module", "module": "invoice-requests", "group": "Team" },
     { "id": "attendance", "label": "Attendance", "kind": "module", "module": "attendance", "group": "Team" },
+    { "id": "board", "label": "Board", "kind": "custom", "module": "tasks", "group": "Work" },
+    { "id": "sprints", "label": "Sprints", "kind": "custom", "module": "sprints", "group": "Work" },
+    { "id": "health", "label": "Project health", "kind": "custom", "group": "Work" },
     { "id": "projects", "label": "Projects", "kind": "module", "module": "projects", "group": "Work" },
     { "id": "tasks", "label": "Tasks", "kind": "module", "module": "tasks", "group": "Work" },
+    { "id": "milestones", "label": "Milestones", "kind": "module", "module": "milestones", "group": "Work" },
+    { "id": "comments", "label": "Comments", "kind": "module", "module": "comments", "group": "Work" },
     { "id": "days-off", "label": "Holidays", "kind": "module", "module": "days-off", "group": "Work" },
     { "id": "leave", "label": "Leave", "kind": "module", "module": "leave", "group": "Work" },
     { "id": "people", "label": "People", "kind": "custom", "group": "Setup" },
     { "id": "devices", "label": "Devices", "kind": "custom", "group": "Setup" },
     { "id": "settings", "label": "Settings", "kind": "custom", "group": "Setup" },
+    { "id": "columns", "label": "Board columns", "kind": "module", "module": "columns", "group": "Setup" },
     { "id": "notices", "label": "Emails sent", "kind": "module", "module": "notices", "group": "Setup" },
     { "id": "releases", "label": "App releases", "kind": "custom", "group": "Setup", "admin": true },
     { "id": "lists", "label": "Lists", "kind": "lists", "group": "Setup" }
   ],
   "reactions": [
-    { "on": "hr.holidays.created", "action": "create", "module": "days-off", "set": { "name": "$title", "date": "$values.date", "optional": "$values.optional", "cancelled": false } },
-    { "on": "hr.holidays.updated", "action": "create", "module": "days-off", "set": { "name": "$title", "date": "$values.date", "optional": "$values.optional", "cancelled": false } },
+    { "on": "hr.holidays.created", "action": "create", "module": "days-off", "set": { "name": "$title", "date": "$values.date", "optional": "$values.optional", "countries": "$values.countries", "regions": "$values.regions", "cities": "$values.cities", "exceptCountries": "$values.exceptCountries", "cancelled": false } },
+    { "on": "hr.holidays.updated", "action": "create", "module": "days-off", "set": { "name": "$title", "date": "$values.date", "optional": "$values.optional", "countries": "$values.countries", "regions": "$values.regions", "cities": "$values.cities", "exceptCountries": "$values.exceptCountries", "cancelled": false } },
     { "on": "hr.holidays.deleted", "action": "update", "module": "days-off", "set": { "cancelled": true } },
     { "on": "hr.leave.created", "action": "create", "module": "leave", "set": { "employee": "$values.employee", "startDate": "$values.startDate", "endDate": "$values.endDate", "halfDay": "$values.halfDay", "status": "$values.status" } },
     { "on": "hr.leave.updated", "action": "create", "module": "leave", "set": { "employee": "$values.employee", "startDate": "$values.startDate", "endDate": "$values.endDate", "halfDay": "$values.halfDay", "status": "$values.status" } },

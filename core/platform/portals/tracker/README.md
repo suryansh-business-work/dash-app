@@ -70,7 +70,10 @@ if the person may work on it.
 | Get the app | everybody | Files per system (Windows, macOS, Linux, Android, iPhone), install guide and what each system lets the app record, what is missing before the first session |
 | Live, Activity, Approvals, Reports, Attendance | managers | Their people only; owners and admins everybody |
 | Billing, Invoice drafts | owners and admins | Rates, budgets, what to bill, drafts for Finance |
-| Projects, Tasks, Holidays, Leave | by role | Lists of the organization; holidays and leave also come from HR |
+| Board | everybody | The tasks of a project they may choose, in columns the owners name; each task has a key and an address (`/board/WEB-14`) with comments, files, sharing and its change log |
+| Sprints | everybody | Sprints (one active per project) and how far milestones are; owners and admins start and complete them |
+| Project health | owners and admins | Running projects, the one in most trouble first, with the reasons (`server/src/health.rs`) |
+| Projects, Tasks, Milestones, Comments, Holidays, Leave | by role | Lists of the organization; holidays and leave also come from HR. A holiday of some countries, regions or cities is free only for the people HR says work there |
 | People, Devices, Settings, Emails sent, Lists | managers read, owners and admins change | Access, computers, rules |
 | App releases | platform team | Versions of the desktop and phone apps for every organization |
 
@@ -88,7 +91,7 @@ app's files, without signing in.
 | `tracker.attendance.created`, `.updated` | first session of a day or the person's own mark, if the organization wants it | employee, day, time, mark (no note, no place) |
 | `tracker.daily-totals.*` | a day changed | employee, day, hours, target, status; no details |
 | `tracker.pay-rates.updated` | what an hour earns somebody changed, and all of them when the Employee portal starts | employee, rate, currency, for Employee, which shows it to that person only |
-| `tracker.notices.created` | an email is due (access, claim, report) | recipient and text, for Communications |
+| `tracker.notices.created` | an email is due (access, claim, report, task) | recipient and text, for Communications |
 | `tracker.invoice-requests.created` | an owner asks for a draft invoice | client, project, days, hours, amount, currency, for Finance |
 | `tracker.policy-acceptances.created` | somebody accepted the policy in the consent text | employee, policy, revision, contentHash, signedName, acceptedAt, for Legal |
 
@@ -99,6 +102,9 @@ It listens to `hr.holidays.*`, `hr.leave.*`, `communications.messages.updated`, 
   lets the same days be asked for again (`server/src/invoices.rs`).
 - `legal.policies.*`: the published ones are copied.
 - `hr.work-arrangements.updated`: HR decides each person's hours a day and own work days. The newest word is kept for everybody (`_arrangements`) and put on the person's access, so their expected hours follow it; whoever is given access later starts from it unless the manager chooses hours or days while giving it. A change a manager makes later stays until HR says something new about that person (`server/src/arrangements.rs`).
+
+- `hr.people-details.updated`: the country, region and city of a person, so that a holiday counts only where it is kept (`server/src/workplaces.rs`).
+- its own `tracker.tasks.*` and `tracker.comments.created`: who a task is assigned to, who asked for it and who wrote before get an email, sent as a `tracker.notices.created` of the kind `task`; once a day also for tasks that are due (`server/src/tickets.rs`).
 
 ## AI apps (MCP)
 

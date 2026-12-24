@@ -28,6 +28,8 @@ export { ScrollBox } from './kit/ScrollBox.tsx';
 export { PickedFiles, type PickedFile } from './kit/PickedFiles.tsx';
 export { Wizard, type WizardStep } from './kit/Wizard.tsx';
 export { FieldInput } from './records/FieldInput.tsx';
+export { FileChips } from './records/FileChips.tsx';
+export { fileList, initialFormValues } from './fields.ts';
 export { ModuleSection } from './sections/ModuleSection.tsx';
 export { SectionHeader } from './sections/SectionHeader.tsx';
 export { hiddenText, makeTheme, palettes, paletteOf, theme, themes, tokens, type Density, type Mode, type Palette } from './theme.ts';

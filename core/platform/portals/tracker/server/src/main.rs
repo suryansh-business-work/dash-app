@@ -10,6 +10,7 @@ mod builds;
 mod claims;
 mod consent;
 mod device;
+mod health;
 mod hours;
 mod invoices;
 mod mail;
@@ -40,6 +41,10 @@ mod tests_device;
 mod tests_linked;
 #[cfg(test)]
 mod tests_team;
+#[cfg(test)]
+mod tests_tickets;
+mod tickets;
+mod workplaces;
 mod zone;
 
 use portal_engine::config::portal_url;
@@ -80,6 +85,9 @@ impl Extension for Tracker {
             invoices::BINDING.into(),
             policies::BINDING.into(),
             arrangements::BINDING.into(),
+            workplaces::BINDING.into(),
+            tickets::TASKS.into(),
+            tickets::COMMENTS.into(),
             SNAPSHOT_REQUEST.into(),
         ]
     }
@@ -104,6 +112,10 @@ impl Extension for Tracker {
                 arrangements::BINDING => arrangements::heard(records, ev)
                     .await
                     .map_err(|e| e.message),
+                workplaces::BINDING => workplaces::heard(records, ev).await.map_err(|e| e.message),
+                kind if ev.source == "tracker" && tickets::hears(kind) => {
+                    tickets::heard(records, ev).await.map_err(|e| e.message)
+                }
                 SNAPSHOT_REQUEST if ev.source == "employee" => {
                     billing::tell_all_pay(records).await.map_err(|e| e.message)
                 }
@@ -116,7 +128,7 @@ impl Extension for Tracker {
     }
 
     fn routes(self: Arc<Self>) -> axum::Router<AppState> {
-        routes::router()
+        routes::router().merge(tickets::router())
     }
 
     fn public_routes(self: Arc<Self>) -> axum::Router<AppState> {
@@ -147,6 +159,11 @@ impl Extension for Tracker {
                 "tracker.mails",
                 Duration::from_secs(900),
                 |records| async move { reports::send_due(&records, &portal_url("tracker")).await },
+            ),
+            Schedule::every(
+                "tracker.due",
+                Duration::from_secs(1800),
+                |records| async move { tickets::remind(&records).await },
             ),
             Schedule::every(
                 "tracker.sweep",

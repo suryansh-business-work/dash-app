@@ -513,3 +513,49 @@ async fn working_time_follows_what_hr_decides() {
     assert_eq!(lee["targetMinutes"], json!(120));
     h.drop().await;
 }
+
+#[tokio::test]
+async fn a_holiday_is_free_only_where_it_is_kept() {
+    let h = desk().await;
+    let day = zone_day(&h).await;
+    let holiday = |id: &str, name: &str, countries: &[&str]| {
+        let values = json!({ "name": name, "date": day, "optional": false, "countries": countries, "regions": [], "cities": [], "exceptCountries": [] });
+        json!({ "id": id, "title": name, "source": null, "changed": ["name"], "values": values })
+    };
+    let tell = async |kind: &str, data: Value| {
+        h.send(portal_engine::events::Envelope::new(
+            kind,
+            "hr",
+            "acme",
+            "hr@x.test",
+            0,
+            data,
+        ))
+        .await;
+    };
+    let place = |country: &str| json!({ "id": "e1", "values": { "employee": ANA, "country": country, "city": "Goa" } });
+    let today = async || {
+        let (status, r) = ask(&h, ANA, "GET", &format!("/days?from={day}&to={day}"), None).await;
+        assert_eq!(status, 200, "{r}");
+        r["days"][0]["name"].clone()
+    };
+    tell("hr.people-details.updated", place("in")).await;
+    tell(
+        "hr.holidays.created",
+        holiday("h1", "National Day", &["ae"]),
+    )
+    .await;
+    assert_eq!(today().await, Value::Null, "kept in another country");
+    // Two countries may be free on the same day for their own reasons.
+    tell("hr.holidays.created", holiday("h2", "Goa Day", &["in"])).await;
+    assert_eq!(today().await, "Goa Day");
+    tell("hr.people-details.updated", place("ae")).await;
+    assert_eq!(today().await, "National Day");
+    h.drop().await;
+}
+
+/// Today where Ana is, before she chose a zone.
+async fn zone_day(h: &Harness) -> String {
+    let local = crate::zone::local(&h.records.db, "UTC", crate::store::now()).await;
+    local.unwrap().day
+}

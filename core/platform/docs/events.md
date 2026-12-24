@@ -825,7 +825,7 @@ And each portal hears these through the engine, but not those it sends itself:
 | `hr.legal-assignments.updated` | Legal assignments | Legal |
 | `hr.mails.created` | Mails | Communications |
 | `hr.notices.created` | Notices | Employee |
-| `hr.people-details.updated` | People details | Employee |
+| `hr.people-details.updated` | People details | Employee, Time Tracker |
 | `hr.work-arrangements.updated` | Work arrangements | Time Tracker |
 
 | Hears | From | What | Then |
@@ -1399,7 +1399,11 @@ And each portal hears these through the engine, but not those it sends itself:
 | Sends | What | Heard by |
 | --- | --- | --- |
 | `tracker.projects.*` | Projects |  |
-| `tracker.tasks.*` | Tasks |  |
+| `tracker.columns.*` | Board columns |  |
+| `tracker.sprints.*` | Sprints |  |
+| `tracker.milestones.*` | Milestones |  |
+| `tracker.tasks.*` | Tasks | Time Tracker |
+| `tracker.comments.*` | Comments | Time Tracker |
 | `tracker.claims.*` | Off-computer time |  |
 | `tracker.attendance.*` | Attendance | HR |
 | `tracker.daily-totals.*` | Daily totals | Employee |
@@ -1419,6 +1423,9 @@ And each portal hears these through the engine, but not those it sends itself:
 | `finance.invoices.*` | Finance | Invoices | own code |
 | `legal.policies.*` | Legal | Policies, … | own code |
 | `hr.work-arrangements.updated` | HR | Work arrangements | own code |
+| `hr.people-details.updated` | HR | People details | own code |
+| `tracker.tasks.*` | Time Tracker | Tasks | own code |
+| `tracker.comments.created` | Time Tracker | Comments | own code |
 | `platform.snapshot.requested` | Every portal | A portal started and asks for what it missed | own code |
 
 ## Uploads

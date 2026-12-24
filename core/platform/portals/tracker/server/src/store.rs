@@ -43,6 +43,10 @@ pub const BREAKS: &str = "_breaks";
 pub const POLICIES: &str = "_policies";
 /// What HR said about each person's working hours and days.
 pub const ARRANGEMENTS: &str = "_arrangements";
+/// Where HR says each person works, for the holidays of a place.
+pub const WORKPLACES: &str = "_workplaces";
+/// The letters before the number of a task's key and the last number given, per project.
+pub const TASK_KEYS: &str = "_task_keys";
 pub const RATES: &str = "_rates";
 /// Versions of the desktop app, kept by the platform team for every organization.
 pub const RELEASES: &str = "_releases";
@@ -50,7 +54,7 @@ pub const RELEASES: &str = "_releases";
 pub const SENT: &str = "_sent";
 
 /// The collections with data of one organization, cleared when it is gone.
-const OF_ORGS: [&str; 24] = [
+const OF_ORGS: [&str; 26] = [
     ACCESS,
     DEVICES,
     PAIRS,
@@ -73,6 +77,8 @@ const OF_ORGS: [&str; 24] = [
     BREAKS,
     POLICIES,
     ARRANGEMENTS,
+    WORKPLACES,
+    TASK_KEYS,
     SHOT_THUMBS,
     "_locks",
 ];
@@ -225,6 +231,14 @@ pub async fn ensure_indexes(db: &Database) -> Result<(), Error> {
                 unique(doc! { "code": 1 }, doc! { "code": { "$exists": true } }),
             ],
         ),
+        (
+            TASK_KEYS,
+            vec![unique(
+                doc! { "org": 1, "prefix": 1 },
+                doc! { "prefix": { "$exists": true } },
+            )],
+        ),
+        (WORKPLACES, vec![index(doc! { "org": 1 })]),
         (TEXTS, vec![index(doc! { "org": 1, "from": 1 })]),
         (
             CONSENTS,

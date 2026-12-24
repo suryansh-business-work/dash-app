@@ -178,6 +178,25 @@ async fn worked(
     Ok(out)
 }
 
+/// Everything that was ever worked on each project, and its budget in hours.
+pub async fn used(records: &Records, org: &str) -> ApiResult<HashMap<String, (i64, Option<f64>)>> {
+    let rates = Rates::load(records, org).await?;
+    let mut out: HashMap<String, (i64, Option<f64>)> = HashMap::new();
+    for ((project, _), ms) in
+        worked(records, org, &claims::beginning(), &claims::latest_day()).await?
+    {
+        let budget = rates.number("project", &project, "budgetHours");
+        out.entry(project).or_insert((0, budget)).0 += ms;
+    }
+    for ((kind, id), d) in &rates.0 {
+        if kind == "project" {
+            out.entry(id.clone())
+                .or_insert((0, float(d, "budgetHours")));
+        }
+    }
+    Ok(out)
+}
+
 /// Names and clients of the organization's projects, also of those in the trash.
 pub async fn names(records: &Records, org: &str) -> ApiResult<HashMap<String, (String, String)>> {
     let rows: Vec<Document> = records

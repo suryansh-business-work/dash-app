@@ -7,6 +7,7 @@ use crate::settings::{self, Settings, WEEK};
 use crate::store::{
     DAY, DAYS, INTERVALS, MINUTE, all, bson, coll, flag, int, key, now, opt_int, text,
 };
+use crate::workplaces::{self, Holiday, Workplace};
 use crate::zone;
 use futures::TryStreamExt;
 use mongodb::bson::{Bson, Document, doc};
@@ -32,7 +33,9 @@ pub struct Off {
 /// Holidays and approved leave of some days.
 #[derive(Debug, Default)]
 pub struct DaysOff {
-    holidays: HashMap<String, String>,
+    holidays: HashMap<String, Vec<Holiday>>,
+    /// Where HR says people work, by email.
+    places: HashMap<String, Workplace>,
     /// `(email, from, to, half)`
     leave: Vec<(String, String, String, bool)>,
 }
@@ -65,11 +68,15 @@ impl DaysOff {
             .await?
             .try_collect()
             .await?;
+        let mut kept: HashMap<String, Vec<Holiday>> = HashMap::new();
+        for d in &holidays {
+            let v = d.get_document("values").cloned().unwrap_or_default();
+            let one = Holiday::of(&v);
+            kept.entry(text(&v, "date")).or_default().push(one);
+        }
         Ok(Self {
-            holidays: holidays
-                .iter()
-                .map(|d| (value(d, "date"), value(d, "name")))
-                .collect(),
+            holidays: kept,
+            places: workplaces::all(records, org).await?,
             leave: leave
                 .iter()
                 .map(|d| {
@@ -87,12 +94,15 @@ impl DaysOff {
     /// What is expected of somebody on a day, in milliseconds, and why it is less than usual.
     pub fn target(&self, g: &Grant, s: &Settings, day: &str) -> (i64, Option<Off>) {
         let usual = g.target_minutes(s) * MINUTE;
-        if let Some(name) = self.holidays.get(day) {
+        let nowhere = Workplace::default();
+        let place = self.places.get(&g.email).unwrap_or(&nowhere);
+        let holiday = self.holidays.get(day).into_iter().flatten();
+        if let Some(h) = holiday.into_iter().find(|h| h.keeps(place)) {
             return (
                 0,
                 Some(Off {
                     kind: "holiday",
-                    name: name.clone(),
+                    name: h.name.clone(),
                 }),
             );
         }
@@ -641,7 +651,11 @@ mod tests {
         let leave =
             |from: &str, to: &str, half| (g.email.clone(), from.to_owned(), to.to_owned(), half);
         let off = DaysOff {
-            holidays: HashMap::from([("2026-03-12".into(), "Spring day".into())]),
+            holidays: HashMap::from([(
+                "2026-03-12".into(),
+                vec![Holiday::of(&doc! { "name": "Spring day" })],
+            )]),
+            places: HashMap::new(),
             leave: vec![
                 leave("2026-03-10", "2026-03-10", true),
                 leave("2026-03-11", "2026-03-16", false),
