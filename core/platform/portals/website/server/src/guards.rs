@@ -398,11 +398,18 @@ async fn submission(records: &Records, d: &mut Draft) -> ApiResult<()> {
     if who.is_empty() || who == d.was("assignee") {
         return Ok(());
     }
-    if !records.staff().is_staff(&d.org, &who).await? {
-        return Err(one("assignee", "Choose a colleague who can open Website."));
-    }
+    let who = colleague(records, &d.org, &who).await?;
     d.values.insert("assignee".into(), json!(who));
     Ok(())
+}
+
+/// The colleague a submission is given to, their address in one form; someone who cannot open Website is refused.
+pub async fn colleague(records: &Records, org: &str, email: &str) -> ApiResult<String> {
+    let who = email.trim().to_lowercase();
+    if !records.staff().is_staff(org, &who).await? {
+        return Err(one("assignee", "Choose a colleague who can open Website."));
+    }
+    Ok(who)
 }
 
 /// The email in one form, and when someone opted out.

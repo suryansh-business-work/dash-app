@@ -5,6 +5,7 @@
 //! gigs and the freelancers who take them, careers rules (a job's standing, applying, counts), the website's pictures, and the public API the organization's
 //! live site reads and posts to.
 
+mod audience;
 mod banners;
 mod captions;
 mod careers;

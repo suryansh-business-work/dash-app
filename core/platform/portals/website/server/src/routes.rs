@@ -27,6 +27,7 @@ use std::sync::Arc;
 
 pub fn router(_ext: Arc<Website>) -> Router<AppState> {
     careers::routes()
+        .merge(crate::audience::routes())
         .merge(crate::banners::routes())
         .merge(crate::consent::routes())
         .merge(crate::gigs::routes())

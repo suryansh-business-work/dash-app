@@ -10,6 +10,9 @@ export type Page<T> = { items: T[]; total: number; page: number; pageSize: numbe
 export const siteApi = (org: string, path: string) => `${orgApi(org)}/${path}`;
 export const post = <T>(org: string, path: string, body?: unknown) => request<T>(siteApi(org, path), { method: 'POST', body: body ?? {} });
 export const put = <T>(org: string, path: string, body: unknown) => request<T>(siteApi(org, path), { method: 'PUT', body });
+/** Deletes a record through the portal's own route at `path`. */
+export const dropAt = (org: string, path: string, rec: Rec) =>
+  request<null>(withQuery(siteApi(org, `${path}/${encodeURIComponent(rec.id)}`), `version=${rec.version}`), { method: 'DELETE' });
 
 /** One page (100, the most the engine answers) of a module's records, newest first. */
 export const listPath = (org: string, module: string, filters: Record<string, string> = {}, page = 1) =>

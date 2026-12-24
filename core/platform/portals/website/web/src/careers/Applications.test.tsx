@@ -74,7 +74,7 @@ describe('Applications', () => {
   });
 
   it('deletes one from its window and several from the list', async () => {
-    const api = mockApi({ ...base(asha, ravi), [`DELETE ${R('applications', 'a1')}`]: { status: 204 }, [`DELETE ${R('applications', 'a2')}`]: { status: 204 } });
+    const api = mockApi({ ...base(asha, ravi), [`DELETE ${API}/careers/applications/a1`]: { status: 204 }, [`DELETE ${API}/careers/applications/a2`]: { status: 204 } });
     open('/o/acme?application=a1');
     const ask = async (answer: string) => {
       await userEvent.click(await screen.findByRole('button', { name: 'Delete' }));
@@ -83,7 +83,7 @@ describe('Applications', () => {
       await vi.waitFor(() => expect(screen.queryByText('Delete this application?')).not.toBeInTheDocument());
     };
     await ask('Cancel');
-    expect(api.to(`DELETE ${R('applications', 'a1')}`)).toHaveLength(0);
+    expect(api.to(`DELETE ${API}/careers/applications/a1`)).toHaveLength(0);
     await ask('Delete');
     await vi.waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
     for (const [names, question] of [[['Ravi'], 'Delete 1 application? The resumes are deleted too.'], [['Ravi', 'Asha Rao'], 'Delete 2 applications? The resumes are deleted too.']] as const) {
@@ -95,7 +95,7 @@ describe('Applications', () => {
       if (names.length === 1) await userEvent.click(await screen.findByRole('checkbox', { name: 'Select Ravi' }, { timeout: 5000 }));
       else await vi.waitFor(() => expect(api.to(LIST).length).toBeGreaterThan(before));
     }
-    expect(api.to(`DELETE ${R('applications', 'a2')}`)).toHaveLength(1);
+    expect(api.to(`DELETE ${API}/careers/applications/a2`)).toHaveLength(1);
   });
 
   it('links an uploaded resume', async () => {

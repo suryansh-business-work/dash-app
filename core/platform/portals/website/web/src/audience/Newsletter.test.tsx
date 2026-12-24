@@ -2,7 +2,7 @@ import { mockApi, record, renderPage, type ApiCall } from '@dashapp/platform-ui/
 import { screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
-import { admin, M, page, R } from '../fixtures.ts';
+import { admin, API, M, page } from '../fixtures.ts';
 import { Newsletter } from './Newsletter.tsx';
 
 vi.setConfig({ testTimeout: 30_000 });
@@ -32,23 +32,23 @@ describe('Newsletter', () => {
   });
 
   it('unsubscribes and subscribes again after asking', async () => {
-    const api = mockApi({ [LIST]: answers([on, off]), [`PUT ${R('subscribers', 'n1')}`]: on, [`PUT ${R('subscribers', 'n2')}`]: off });
+    const api = mockApi({ [LIST]: answers([on, off]), [`POST ${API}/subscribers/n1/status`]: on, [`POST ${API}/subscribers/n2/status`]: off });
     open();
     await userEvent.click(await screen.findByRole('button', { name: 'Unsubscribe asha@mail.com' }));
     await answer('Cancel');
-    expect(api.to(`PUT ${R('subscribers', 'n1')}`)).toHaveLength(0);
+    expect(api.to(`POST ${API}/subscribers/n1/status`)).toHaveLength(0);
     await vi.waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
     await userEvent.click(screen.getByRole('button', { name: 'Unsubscribe asha@mail.com' }));
     await answer('Unsubscribe');
     expect(await screen.findByText('asha@mail.com is unsubscribed')).toBeInTheDocument();
-    expect(api.to(`PUT ${R('subscribers', 'n1')}`)[0]!.body).toMatchObject({ values: { status: 'unsubscribed' }, version: 1 });
+    expect(api.to(`POST ${API}/subscribers/n1/status`)[0]!.body).toEqual({ subscribed: false, version: 1 });
     await userEvent.click(await screen.findByRole('button', { name: 'Subscribe again ravi@mail.com' }));
     await answer('Subscribe');
-    await vi.waitFor(() => expect(api.to(`PUT ${R('subscribers', 'n2')}`)[0]?.body).toMatchObject({ values: { status: 'subscribed' }, version: 3 }));
+    await vi.waitFor(() => expect(api.to(`POST ${API}/subscribers/n2/status`)[0]?.body).toEqual({ subscribed: true, version: 3 }));
   });
 
   it('adds someone by hand after checking the email', async () => {
-    const api = mockApi({ [LIST]: answers([]), [`POST ${M('subscribers')}`]: on });
+    const api = mockApi({ [LIST]: answers([]), [`POST ${API}/subscribers`]: on });
     open();
     await userEvent.click(await screen.findByRole('button', { name: 'Add subscriber' }));
     const dialog = screen.getByRole('dialog');
@@ -57,7 +57,7 @@ describe('Newsletter', () => {
     expect(within(dialog).getByText('Enter a valid email address')).toBeInTheDocument();
     await userEvent.type(within(dialog).getByLabelText(/^Email/), '@Mail.com');
     await userEvent.click(within(dialog).getByRole('button', { name: 'Add' }));
-    await vi.waitFor(() => expect(api.to(`POST ${M('subscribers')}`)[0]?.body).toEqual({ values: { email: 'nobody@mail.com', name: null, signupSource: 'admin', status: 'subscribed' } }));
+    await vi.waitFor(() => expect(api.to(`POST ${API}/subscribers`)[0]?.body).toEqual({ email: 'nobody@mail.com', name: null }));
     await vi.waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
     await userEvent.click(screen.getByRole('button', { name: 'Add subscriber' }));
     await userEvent.type(within(screen.getByRole('dialog')).getByLabelText('Name'), 'Asha');
@@ -82,7 +82,7 @@ describe('Newsletter', () => {
   });
 
   it('shows why unsubscribing failed', async () => {
-    mockApi({ [LIST]: answers([on]), [`PUT ${R('subscribers', 'n1')}`]: { status: 409, body: { error: 'Someone else changed this subscriber' } } });
+    mockApi({ [LIST]: answers([on]), [`POST ${API}/subscribers/n1/status`]: { status: 409, body: { error: 'Someone else changed this subscriber' } } });
     open();
     await userEvent.click(await screen.findByRole('button', { name: 'Unsubscribe asha@mail.com' }));
     await answer('Unsubscribe');

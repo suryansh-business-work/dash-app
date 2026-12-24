@@ -8,7 +8,7 @@ import Link from '@mui/material/Link';
 import Stack from '@mui/material/Stack';
 import Typography from '@mui/material/Typography';
 import { useMemo, useRef, useState } from 'react';
-import { deleteRecord, heldPath, siteApi, txt, updateRecord, type HeldFile, type HeldFiles, type Rec, type SubmissionLink } from '../api.ts';
+import { dropAt, heldPath, put, siteApi, txt, type HeldFile, type HeldFiles, type Rec, type SubmissionLink } from '../api.ts';
 import { Choice, choices, day, Loaded, useAct, useParam, useSite } from '../common.tsx';
 
 export const SUBMISSION_STATUS: ReadonlyArray<readonly [string, string]> = [['new', 'New'], ['in-progress', 'In progress'], ['resolved', 'Resolved'], ['archived', 'Archived'], ['spam', 'Spam']];
@@ -64,14 +64,15 @@ function SubmissionDialog({ id, onClose, onChanged }: Readonly<{ id: string; onC
     values: s ? { status: txt(s, 'status'), assignee: txt(s, 'assignee'), note: txt(s, 'note') } : undefined,
     onSubmit: async (values) => {
       const kept = s!; // Save is off until it is loaded and changed.
-      await updateRecord(org, 'submissions', kept, Object.fromEntries(Object.entries(values).filter(([key, value]) => value !== (kept.values[key] ?? null))));
+      const changed = Object.fromEntries(Object.entries(values).filter(([key, value]) => value !== (kept.values[key] ?? null)));
+      await put(org, `submissions/${encodeURIComponent(kept.id)}`, { values: changed, version: kept.version });
       onChanged();
     },
   });
   const files = Array.isArray(s?.values.attachments) ? (s.values.attachments as FileValue[]) : [];
   const remove = async (gone: Rec) => {
     const ask = { title: 'Delete this submission?', message: `The message from ${txt(gone, 'name')} and its files are deleted.`, confirmLabel: 'Delete', destructive: true };
-    if (await act(() => deleteRecord(org, 'submissions', gone), { ask, done: 'Submission deleted' })) onChanged();
+    if (await act(() => dropAt(org, 'submissions', gone), { ask, done: 'Submission deleted' })) onChanged();
   };
   return (
     <FormDialog title={s ? txt(s, 'subject') || `${name(FORM_TYPES, txt(s, 'formType'))} from ${txt(s, 'name')}` : 'Submission'} description={s && `Received ${day(s.createdAt)}`} onClose={onClose}

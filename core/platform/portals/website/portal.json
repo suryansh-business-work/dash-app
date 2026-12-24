@@ -431,7 +431,7 @@
       "name": "Job applications",
       "singular": "Application",
       "description": "People who applied through the careers pages. Each new one also reaches HR's candidates.",
-      "titleField": "name",
+      "titleField": "name", "writes": "extension",
       "boardField": "status",
       "defaultSort": { "field": "createdAt", "dir": "desc" },
       "fields": [
@@ -539,7 +539,7 @@
       "name": "Contact submissions",
       "singular": "Submission",
       "description": "Messages people send through the website forms.",
-      "titleField": "name",
+      "titleField": "name", "writes": "extension",
       "boardField": "status",
       "defaultSort": { "field": "createdAt", "dir": "desc" },
       "fields": [
@@ -581,7 +581,7 @@
       "name": "Newsletter subscribers",
       "singular": "Subscriber",
       "description": "People who signed up for the newsletter, and where they signed up.",
-      "titleField": "email",
+      "titleField": "email", "writes": "extension",
       "boardField": "status",
       "unique": [["email"]],
       "defaultSort": { "field": "createdAt", "dir": "desc" },
@@ -643,7 +643,7 @@
     { "id": "freelancers", "label": "Freelancers", "kind": "custom", "module": "gigs", "group": "Gigs", "paths": ["freelancers","gig-contacts"] },
     { "id": "gig-settings", "label": "Gig settings", "kind": "custom", "module": "gigs", "group": "Gigs", "paths": ["gig-setup"] },
     { "id": "submissions", "label": "Contact submissions", "kind": "custom", "module": "submissions", "group": "Audience", "paths": ["submissions"] },
-    { "id": "newsletter", "label": "Newsletter", "kind": "custom", "module": "subscribers", "group": "Audience", "paths": [] },
+    { "id": "newsletter", "label": "Newsletter", "kind": "custom", "module": "subscribers", "group": "Audience", "paths": ["subscribers"] },
     { "id": "form-settings", "label": "Form settings", "kind": "custom", "module": "form-settings", "group": "Audience", "paths": ["forms/settings"] },
     { "id": "emails", "label": "Emails sent", "kind": "module", "module": "notices", "group": "Audience" },
     { "id": "lists", "label": "Lists", "kind": "lists", "group": "Settings" }

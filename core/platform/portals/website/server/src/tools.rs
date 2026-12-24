@@ -3,7 +3,9 @@
 //! reason; what visitors notice at once or what overwrites work also needs `confirm: true`.
 
 use crate::routes::{self, DraftBody, can_manage, design_module};
-use crate::{careers, domains, fonts, links, live, preview, seo, serve, settings, uploads, usage};
+use crate::{
+    audience, careers, domains, fonts, links, live, preview, seo, serve, settings, uploads, usage,
+};
 use portal_engine::mcp::{McpTool, ToolCall, schemars};
 use serde::Deserialize;
 use serde_json::{Map, Value, json};
@@ -119,6 +121,39 @@ args!(JobArgs {
     /// The job post's record id.
     job: String,
 });
+args!(ApplicationArgs {
+    /// The application's record id.
+    application: String,
+});
+args!(SubmissionArgs {
+    /// The submission's record id.
+    submission: String,
+});
+args!(AnswerArgs {
+    /// The submission's record id.
+    submission: String,
+    /// new, in-progress, resolved, archived or spam; left as it is when left out.
+    #[serde(default)]
+    status: Option<String>,
+    /// The email of the colleague who answers it; an empty text takes them off.
+    #[serde(default)]
+    assignee: Option<String>,
+    /// The team's own note.
+    #[serde(default)]
+    note: Option<String>,
+});
+args!(AddSubscriberArgs {
+    /// Someone who asked for the newsletter.
+    email: String,
+    #[serde(default)]
+    name: Option<String>,
+});
+args!(SubscribedArgs {
+    /// The subscriber's record id.
+    subscriber: String,
+    /// true sends them the newsletter, false stops it.
+    subscribed: bool,
+});
 args!(TotalsArgs {
     /// One job post's record id; every job when left out.
     #[serde(default)]
@@ -133,10 +168,6 @@ args!(SaveJobArgs {
     /// The address of the post's picture; an empty text takes it off.
     #[serde(default)]
     image_url: Option<String>,
-});
-args!(SubmissionArgs {
-    /// The submission's record id.
-    submission: String,
 });
 args!(FormSettingsArgs {
     /// Who is told by email about a new message.
@@ -394,6 +425,68 @@ pub fn all() -> Vec<McpTool> {
             },
         )
         .confirmed()
+        .for_members(),
+        McpTool::write(
+            "delete_application",
+            "Deletes a job application with its resume.",
+            |call: ToolCall, a: ApplicationArgs| async move {
+                let (records, by) = (&call.state.records, &call.actor.email);
+                let id = &a.application;
+                audience::forget(records, &call.org, "applications", id, None, by).await?;
+                Ok(json!({ "ok": true }))
+            },
+        )
+        .confirmed()
+        .for_members(),
+        McpTool::write(
+            "answer_submission",
+            "Sets where a contact submission stands, the colleague who answers it and the team's note. What you leave out stays.",
+            |call: ToolCall, a: AnswerArgs| async move {
+                let mut set = Map::new();
+                for (key, value) in [("status", a.status), ("assignee", a.assignee), ("note", a.note)] {
+                    if let Some(v) = value {
+                        set.insert(key.into(), if v.trim().is_empty() { Value::Null } else { json!(v) });
+                    }
+                }
+                let (records, by) = (&call.state.records, &call.actor.email);
+                let saved = audience::set_answer(records, &call.org, &a.submission, &set, by).await?;
+                Ok(routes::view(&saved))
+            },
+        )
+        .for_members(),
+        McpTool::write(
+            "delete_submission",
+            "Deletes a contact submission with its files.",
+            |call: ToolCall, a: SubmissionArgs| async move {
+                let (records, by) = (&call.state.records, &call.actor.email);
+                let id = &a.submission;
+                audience::forget(records, &call.org, "submissions", id, None, by).await?;
+                Ok(json!({ "ok": true }))
+            },
+        )
+        .confirmed()
+        .for_members(),
+        McpTool::write(
+            "add_subscriber",
+            "Adds someone who asked the team for the newsletter.",
+            |call: ToolCall, a: AddSubscriberArgs| async move {
+                let (records, by) = (&call.state.records, &call.actor.email);
+                let name = a.name.as_deref();
+                let made = audience::add_subscriber(records, &call.org, &a.email, name, by).await?;
+                Ok(routes::view(&made))
+            },
+        )
+        .for_members(),
+        McpTool::write(
+            "set_subscribed",
+            "Stops the newsletter for a subscriber, or starts it again when they asked for it.",
+            |call: ToolCall, a: SubscribedArgs| async move {
+                let (records, by) = (&call.state.records, &call.actor.email);
+                let id = &a.subscriber;
+                let saved = audience::set_subscribed(records, &call.org, id, a.subscribed, by).await?;
+                Ok(routes::view(&saved))
+            },
+        )
         .for_members(),
         McpTool::read(
             "get_form_settings",

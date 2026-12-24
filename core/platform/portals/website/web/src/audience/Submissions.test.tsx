@@ -45,7 +45,7 @@ describe('Contact submissions', () => {
 
   it('opens a submission with attachments, gives it to a colleague and resolves it with a note', async () => {
     const api = mockApi({
-      ...one(demo), [`PUT ${R('submissions', 's1')}`]: demo,
+      ...one(demo), [`PUT ${API}/submissions/s1`]: demo,
       [`GET ${API}/staff`]: { items: [{ email: 'ravi@acme.com', name: 'Ravi', role: 'member' }], total: 1 },
     });
     open('/o/acme?submission=s1');
@@ -59,8 +59,8 @@ describe('Contact submissions', () => {
     await userEvent.click(await screen.findByRole('option', { name: /Ravi/ }));
     fireEvent.change(within(dialog).getByLabelText('Note'), { target: { value: ' Sent the deck ' } });
     await userEvent.click(within(dialog).getByRole('button', { name: 'Save' }));
-    await vi.waitFor(() => expect(api.to(`PUT ${R('submissions', 's1')}`)).toHaveLength(1));
-    expect(api.to(`PUT ${R('submissions', 's1')}`)[0]!.body).toMatchObject({ values: { status: 'resolved', assignee: 'ravi@acme.com', note: 'Sent the deck', email: 'kiran@globex.com' }, version: 2 });
+    await vi.waitFor(() => expect(api.to(`PUT ${API}/submissions/s1`)).toHaveLength(1));
+    expect(api.to(`PUT ${API}/submissions/s1`)[0]!.body).toEqual({ values: { status: 'resolved', assignee: 'ravi@acme.com', note: 'Sent the deck' }, version: 2 });
     await vi.waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
   });
 
@@ -68,7 +68,7 @@ describe('Contact submissions', () => {
     const given = { ...demo, values: { ...demo.values, assignee: 'ravi@acme.com' } };
     const api = mockApi({
       ...one(given), [`GET ${API}/staff`]: { items: [{ email: 'ravi@acme.com', name: 'Ravi', role: 'member' }], total: 1 },
-      [`PUT ${R('submissions', 's1')}`]: { status: 422, body: { error: 'Check the form', fields: { assignee: 'Choose a colleague who can open Website.' } } },
+      [`PUT ${API}/submissions/s1`]: { status: 422, body: { error: 'Check the form', fields: { assignee: 'Choose a colleague who can open Website.' } } },
     });
     open('/o/acme?submission=s1');
     const dialog = await screen.findByRole('dialog');
@@ -78,22 +78,22 @@ describe('Contact submissions', () => {
     await userEvent.click(within(dialog).getByLabelText('Clear'));
     await userEvent.click(within(dialog).getByRole('button', { name: 'Save' }));
     expect(await within(dialog).findByText('Choose a colleague who can open Website.')).toBeInTheDocument();
-    expect((api.to(`PUT ${R('submissions', 's1')}`)[0]!.body as { values: Record<string, unknown> }).values.assignee).toBeNull();
+    expect((api.to(`PUT ${API}/submissions/s1`)[0]!.body as { values: Record<string, unknown> }).values.assignee).toBeNull();
   });
 
   it('deletes a submission after asking', async () => {
-    const api = mockApi({ ...one(demo), [`DELETE ${R('submissions', 's1')}`]: { status: 204 } });
+    const api = mockApi({ ...one(demo), [`DELETE ${API}/submissions/s1`]: { status: 204 } });
     open('/o/acme?submission=s1');
     await userEvent.click(await screen.findByRole('button', { name: 'Delete' }));
     let ask = (await screen.findByText('Delete this submission?')).closest('[role="dialog"]') as HTMLElement;
     await userEvent.click(within(ask).getByRole('button', { name: 'Cancel' }));
-    expect(api.to(`DELETE ${R('submissions', 's1')}`)).toHaveLength(0);
+    expect(api.to(`DELETE ${API}/submissions/s1`)).toHaveLength(0);
     await vi.waitFor(() => expect(screen.queryByText('Delete this submission?')).not.toBeInTheDocument());
     await userEvent.click(await screen.findByRole('button', { name: 'Delete' }));
     ask = (await screen.findByText('Delete this submission?')).closest('[role="dialog"]') as HTMLElement;
     await userEvent.click(within(ask).getByRole('button', { name: 'Delete' }));
     await vi.waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
-    expect(api.to(`DELETE ${R('submissions', 's1')}`)[0]!.query.get('version')).toBe('2');
+    expect(api.to(`DELETE ${API}/submissions/s1`)[0]!.query.get('version')).toBe('2');
   });
 
   it.each([

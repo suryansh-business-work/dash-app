@@ -47,5 +47,4 @@ Duncit routes are relative to the Duncit portal. Every row is ported (✓); each
 
 ## Open items
 
-- Some modules still take generic writes because their screens save through the generic API: Marketing `tasks` and `posts`, Support `mailboxes`, AI `flows`, `features` and `checks`, Communications `messages`, `otp-logs` and `call-events`, Website `applications`, `submissions` and `subscribers`. Each needs an extension route before it can be marked `"writes": "extension"`.
-- If Finance releases a payroll run before HR approves it, the run is marked released but its payslips are not published.
+- Some modules still take generic writes because their screens save through the generic API: Marketing `tasks` and `posts`, Support `mailboxes`, AI `flows`, `features` and `checks`, Communications `messages` and `call-events`. Each needs an extension route before it can be marked `"writes": "extension"`.
