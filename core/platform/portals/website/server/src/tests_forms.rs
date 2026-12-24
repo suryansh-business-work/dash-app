@@ -1,12 +1,14 @@
 //! The public forms end to end: the emails they queue, files in pieces, what is held back, the trap, the sum, one
 //! application per person and job, and the unsubscribe link of the welcome email.
 
+use crate::forms::SHOP_SIGNUP;
 use crate::tests::{ADMIN, ORG, World, world};
 use crate::tests_sites::tool;
 use crate::uploads;
 use axum::body::{Body, to_bytes};
 use axum::http::{Method, StatusCode, header};
-use serde_json::{Value, json};
+use portal_engine::events::Envelope;
+use serde_json::{Map, Value, json};
 
 const OK: StatusCode = StatusCode::OK;
 const CREATED: StatusCode = StatusCode::CREATED;
@@ -638,5 +640,34 @@ async fn the_tools_answer_and_clear_what_people_sent() {
     let off = json!({ "subscriber": fan["id"], "subscribed": false, "reason": "test" });
     let off = tool(&mut c, "set_subscribed", off).await;
     assert_eq!(off["values"]["status"], "unsubscribed");
+    w.h.drop().await;
+}
+
+#[tokio::test]
+async fn a_sign_up_in_the_shop_joins_the_newsletter_once() {
+    let w = world().await;
+    let tell = |email: &str| {
+        let data = json!({ "id": email, "title": "", "changed": [], "source": null, "values": { "email": email } });
+        w.h.send(Envelope::new(
+            SHOP_SIGNUP,
+            "ecomm",
+            ORG,
+            "shop@ecomm",
+            0,
+            data,
+        ))
+    };
+    for email in ["fan@x.co", "fan@x.co", "no address"] {
+        tell(email).await;
+    }
+    let everyone = Map::new();
+    let all = w.h.records.all(ORG, "subscribers", &everyone);
+    let all = all.await.unwrap();
+    assert_eq!(all.len(), 1);
+    let v = &all[0].values;
+    assert_eq!(
+        (&v["email"], &v["signupSource"], &v["status"]),
+        (&json!("fan@x.co"), &json!("shop"), &json!("subscribed"))
+    );
     w.h.drop().await;
 }

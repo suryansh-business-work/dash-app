@@ -953,3 +953,34 @@ async fn forms_are_limited() {
     assert_eq!(last, StatusCode::TOO_MANY_REQUESTS);
     w.h.drop().await;
 }
+
+#[tokio::test]
+async fn a_newsletter_sign_up_is_passed_on() {
+    let w = open_shop().await;
+    let (s, b) = w.form("/newsletter", json!({ "email": "asha" })).await;
+    assert_eq!(s, INVALID);
+    assert!(b["fields"]["email"].is_string(), "{b}");
+    w.sent("/newsletter", json!({ "email": " Asha@Example.com " }))
+        .await;
+    w.sent(
+        "/newsletter",
+        json!({ "email": "r@example.com", "website": "x" }),
+    )
+    .await;
+    let queue = w.h.records.db.collection::<Document>("_outbox");
+    let told: Vec<Document> = queue
+        .find(doc! { "routingKey": "ecomm.newsletter-signups.created" })
+        .await
+        .unwrap()
+        .try_collect()
+        .await
+        .unwrap();
+    assert_eq!(told.len(), 1, "a robot is not passed on");
+    assert!(
+        told[0]
+            .get_str("body")
+            .unwrap()
+            .contains("\"asha@example.com\"")
+    );
+    w.h.drop().await;
+}

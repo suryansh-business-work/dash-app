@@ -240,6 +240,7 @@ No session; any origin, so an organization's own website or app can use it too. 
 | `POST orders/find`, `cancel`, `return`, `review` | A shopper's own order. |
 | `POST orders/invoice`, `photo` | Its invoice; `{ proof, photo }` keeps a photo (base64, at most about 180 KB) whose `id` goes in `photos` of a return. |
 | `POST questions` | The contact page: `{ name, email, phone, topic, orderNumber, message }`. The order is linked only when the email is the one it was placed with. Support opens a ticket from `ecomm.questions.created`. |
+| `POST newsletter` | The sign-up at the foot of the page: `{ email }`. Website adds it to its subscribers from `ecomm.newsletter-signups.created`. |
 | `POST alerts` | Asks for one email when a variant is back. |
 | `GET account` | Who is signed in: details, addresses, points, store credit and the code for friends; `{ account: null }` for a guest. |
 | `POST account/code`, `verify`, `sign-out` | Sends a code to an email; opens the session with it; ends this session or all of them. |
@@ -259,7 +260,7 @@ Beside the API: `GET /p/:org/...` (the shop page with its head), `/p/:org/sitema
 Out: the normal record events `ecomm.<module>.created`, `.updated` and `.deleted` of products, orders, payments,
 returns, customers, reviews, loyalty entries, categories, brands, collections, filters, shop pages, notices, shipping rates
 and tax rates. `ecomm.orders.*` is how
-other portals hear of a sale. `ecomm.questions.created` carries what a shopper asked on the contact page. Stock movements send none; a product sends `updated` when it runs low, runs out or is back.
+other portals hear of a sale. `ecomm.questions.created` carries what a shopper asked on the contact page, `ecomm.newsletter-signups.created` who signed up for the newsletter. Stock movements send none; a product sends `updated` when it runs low, runs out or is back.
 
 `ecomm.notices.created` asks the Communications portal to send an email (`email`, `subject`, `body`, `kind`). Until
 Communications can send email, notices stay `queued` and nobody gets one, also no sign-in code and no gift card. The text of a code or a

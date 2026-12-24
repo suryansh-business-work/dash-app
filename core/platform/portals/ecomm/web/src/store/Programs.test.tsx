@@ -40,8 +40,8 @@ describe('gift cards', () => {
     type(/^Send it on/, '2026-12-24');
     type(/^Your name/, 'Asha');
     type(/^Your email/, 'asha@example.com');
-    fireEvent.change(screen.getByLabelText('Website', { selector: 'input' }), { target: { value: '' } });
-    fireEvent.change(screen.getByLabelText('Website', { selector: 'input' }), { target: { value: 'x' } });
+    fireEvent.change(within(screen.getByRole('main')).getByLabelText('Website', { selector: 'input' }), { target: { value: '' } });
+    fireEvent.change(within(screen.getByRole('main')).getByLabelText('Website', { selector: 'input' }), { target: { value: 'x' } });
     api.set(BUY, { number: 'GIFT-1001', total: 60, payNote: 'Account 12-34' });
     await waitFor(() => expect(screen.getByRole('button', { name: 'Order the gift card' })).toBeEnabled());
     order();

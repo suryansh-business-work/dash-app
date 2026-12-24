@@ -23,7 +23,7 @@ Runs an organization's websites: sites with their pages, components and collecti
 | form-settings | One record (`default`): who is told about a submission, the automatic reply, the newsletter's welcome email, whether files may be attached and whether a small sum is asked. |
 | notices ("Emails sent") | The portal's outbox. Communications sends what is `queued`; its answer sets the status here and clears the text, which can hold a personal link. |
 | nav-items ("Navigation") | Header and footer links of a site, grouped and ordered. |
-| subscribers | Newsletter sign-ups: email (unique), where they signed up (`signupSource`), status. |
+| subscribers | Newsletter sign-ups, also from the foot of the shop (`ecomm.newsletter-signups.created`): email (unique), where they signed up (`signupSource`), status. |
 
 ## Pages (`web/src/custom.tsx`)
 

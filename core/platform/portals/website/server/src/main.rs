@@ -95,6 +95,7 @@ impl Extension for Website {
                 [
                     pricing::EVENT,
                     profiles::EVENTS,
+                    forms::SHOP_SIGNUP,
                     gigs::partner::REQUEST,
                     STARTED,
                     portal_engine::asks::HEARD,
@@ -117,12 +118,13 @@ impl Extension for Website {
             if ev.kind == portal_engine::asks::HEARD {
                 return captions::LINE.heard(records, ev).await;
             }
-            let gigs = match ev.kind.as_str() {
+            let heard = match ev.kind.as_str() {
                 gigs::partner::REQUEST => gigs::partner::hear(records, ev).await,
+                forms::SHOP_SIGNUP => forms::shop_signup(records, ev).await,
                 STARTED if ev.source == "client" => gigs::setup::tell_all(records).await,
                 _ => Ok(()),
             };
-            gigs.map_err(|e| e.message)?;
+            heard.map_err(|e| e.message)?;
             profiles::keep(records, ev).await?;
             links::keep(records, ev).await
         })

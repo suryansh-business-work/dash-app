@@ -5,6 +5,7 @@ import FavoriteBorder from '@mui/icons-material/FavoriteBorder';
 import LocalShippingOutlined from '@mui/icons-material/LocalShippingOutlined';
 import Menu from '@mui/icons-material/Menu';
 import ShoppingCartOutlined from '@mui/icons-material/ShoppingCartOutlined';
+import Alert from '@mui/material/Alert';
 import Autocomplete from '@mui/material/Autocomplete';
 import Badge from '@mui/material/Badge';
 import Box from '@mui/material/Box';
@@ -17,7 +18,8 @@ import TextField from '@mui/material/TextField';
 import Typography from '@mui/material/Typography';
 import { useState, type MouseEvent, type ReactNode } from 'react';
 import { Link as RouterLink, useLocation, useNavigate } from 'react-router-dom';
-import { listOf, useStore, type Suggestions } from './api.ts';
+import { listOf, post, useStore, type Suggestions } from './api.ts';
+import { Filled, Trap, useForm } from './forms.tsx';
 import { InstallApp } from './InstallApp.tsx';
 import { MegaMenu } from './MegaMenu.tsx';
 import { onColour } from './Occasion.tsx';
@@ -136,6 +138,28 @@ export function Header({ toggle }: Readonly<{ toggle: ReactNode }>) {
 
 const hostOf = (url: string) => url.replace(/^https:\/\/(www\.)?/, '').replace(/\/.*$/, '');
 
+/** Signing up for the newsletter; who signed up is asked only once. */
+function Newsletter() {
+  const { api } = useStore();
+  const [email, setEmail] = useState('');
+  const [website, setWebsite] = useState('');
+  const [done, setDone] = useState(false);
+  const form = useForm();
+  return (
+    <Stack spacing={1} component="form" noValidate aria-label="Newsletter" onSubmit={(event) => void form.submit(async () => { await post(`${api}/newsletter`, { email, website }); setDone(true); })(event)}>
+      <Typography variant="h3" component="h2">Newsletter</Typography>
+      {done ? <Alert severity="success">You are signed up.</Alert> : (
+        <>
+          <Filled label="Our news by email" fill="email" type="email" value={email} onChange={setEmail} error={form.errors.email} />
+          <Trap value={website} onChange={setWebsite} />
+          {!form.errors.email && form.problem}
+          <Box><Button type="submit" size="small" variant="outlined" color="inherit" disabled={form.busy}>Sign up</Button></Box>
+        </>
+      )}
+    </Stack>
+  );
+}
+
 export function Footer() {
   const { facts } = useStore();
   const pages = facts.pages.filter((p) => p.footer);
@@ -172,6 +196,7 @@ export function Footer() {
             {c.links.map((l) => <Link key={`${l.label} ${l.link}`} {...leading(l.link)}>{l.label}</Link>)}
           </Stack>
         ))}
+        <Newsletter />
       </Box>
     </Box>
   );

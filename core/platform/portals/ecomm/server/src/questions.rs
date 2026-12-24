@@ -1,6 +1,7 @@
-//! What a shopper writes on the contact page of the shop. Nothing is kept here: Support hears of it
-//! (`ecomm.questions.created`) and opens a ticket. An order number is taken as typed; the ticket says when the email is
-//! not the one the order was placed with.
+//! What a shopper writes on the contact page of the shop, and the newsletter sign-up at its foot. Nothing is kept here:
+//! Support hears of a question (`ecomm.questions.created`) and opens a ticket, and Website adds a sign-up
+//! (`ecomm.newsletter-signups.created`) to its subscribers. An order number is taken as typed; the ticket says when the
+//! email is not the one the order was placed with.
 
 use crate::in_tx;
 use crate::util::{bad_field, clean, new_id, s};
@@ -34,6 +35,20 @@ pub struct Asked {
     message: String,
 }
 
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SignUp {
+    email: String,
+}
+
+fn address(typed: &str) -> ApiResult<String> {
+    let email = typed.trim().to_lowercase();
+    if is_email(&email) {
+        return Ok(email);
+    }
+    Err(bad_field("email", "Enter a full email address."))
+}
+
 /// The id of the order with this number that was placed with `email`.
 async fn order_of(
     records: &Records,
@@ -57,10 +72,7 @@ pub async fn ask(records: &Records, org: &str, asked: &Asked, actor: &Actor) -> 
         t => Ok(t),
     };
     let name = needed(&asked.name, 120, "name", "Enter your name.")?;
-    let email = asked.email.trim().to_lowercase();
-    if !is_email(&email) {
-        return Err(bad_field("email", "Enter a full email address."));
-    }
+    let email = address(&asked.email)?;
     let message = needed(&asked.message, 5000, "message", "Write your question.")?;
     let Some((topic, about)) = TOPICS.into_iter().find(|(value, _)| *value == asked.topic) else {
         return Err(bad_field("topic", "Choose what it is about."));
@@ -82,5 +94,13 @@ pub async fn ask(records: &Records, org: &str, asked: &Asked, actor: &Actor) -> 
     });
     in_tx!(records, org, actor, |tx| {
         tx.ask("questions", &new_id(), &values).await
+    })
+}
+
+/// Passes on who wants the newsletter.
+pub async fn sign_up(records: &Records, org: &str, asked: &SignUp, actor: &Actor) -> ApiResult<()> {
+    let values = json!({ "email": address(&asked.email)? });
+    in_tx!(records, org, actor, |tx| {
+        tx.ask("newsletter-signups", &new_id(), &values).await
     })
 }

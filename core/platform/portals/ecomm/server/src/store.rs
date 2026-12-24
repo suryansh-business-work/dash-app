@@ -81,6 +81,7 @@ pub fn router() -> Router<AppState> {
         .route("/public/shop/{org}/orders/review", post(mine::review))
         .route("/public/shop/{org}/alerts", post(alert))
         .route("/public/shop/{org}/questions", post(question))
+        .route("/public/shop/{org}/newsletter", post(newsletter))
         .route("/public/shop/{org}/account", get(account::me))
         .route("/public/shop/{org}/account/code", post(account::ask))
         .route("/public/shop/{org}/account/verify", post(account::verify))
@@ -432,6 +433,19 @@ async fn question(
     opened(&st, &h, &org, FORMS).await?;
     if !robot(&mut body) {
         questions::ask(&st.records, &org, &read(body)?, &shopper()).await?;
+    }
+    Ok(Json(json!({ "ok": true })))
+}
+
+async fn newsletter(
+    State(st): State<AppState>,
+    Path(org): Path<String>,
+    h: HeaderMap,
+    Json(mut body): Json<Value>,
+) -> Answer {
+    opened(&st, &h, &org, FORMS).await?;
+    if !robot(&mut body) {
+        questions::sign_up(&st.records, &org, &read(body)?, &shopper()).await?;
     }
     Ok(Json(json!({ "ok": true })))
 }

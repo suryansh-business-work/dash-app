@@ -588,7 +588,7 @@
       "fields": [
         { "key": "email", "label": "Email", "type": "email", "required": true, "list": true, "search": true },
         { "key": "name", "label": "Name", "type": "text", "list": true, "search": true },
-        { "key": "signupSource", "label": "Source", "type": "select", "required": true, "defaultValue": "website-footer", "list": true, "filter": true, "options": [{ "value": "website-footer", "label": "Website footer" }, { "value": "website-page", "label": "Website page" }, { "value": "mobile-web", "label": "Mobile web" }, { "value": "admin", "label": "Added by staff" }, { "value": "other", "label": "Other" }] },
+        { "key": "signupSource", "label": "Source", "type": "select", "required": true, "defaultValue": "website-footer", "list": true, "filter": true, "options": [{ "value": "website-footer", "label": "Website footer" }, { "value": "website-page", "label": "Website page" }, { "value": "mobile-web", "label": "Mobile web" }, { "value": "shop", "label": "Shop" }, { "value": "admin", "label": "Added by staff" }, { "value": "other", "label": "Other" }] },
         { "key": "status", "label": "Status", "type": "select", "required": true, "defaultValue": "subscribed", "list": true, "filter": true, "options": [{ "value": "subscribed", "label": "Subscribed" }, { "value": "unsubscribed", "label": "Unsubscribed" }] },
         { "key": "unsubscribedAt", "label": "Unsubscribed at", "type": "datetime" }
       ]
