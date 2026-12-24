@@ -14,6 +14,7 @@ pub mod cache;
 pub mod calendar;
 pub mod catalog;
 pub mod changes;
+pub mod checkout;
 pub mod config;
 pub mod customer;
 pub mod def;

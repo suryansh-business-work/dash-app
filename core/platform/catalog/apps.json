@@ -46,6 +46,7 @@
     { "id": "laundry", "name": "Laundry", "group": "operations", "icon": "laundry", "port": 9129, "summary": "Laundry, ironing and dry cleaning: counter orders, tagged garments through every stage, quality and claims, machines, consumables, piece wages, pickups and deliveries, monthly packages and branch transfers." },
     { "id": "pos", "name": "Counter POS", "group": "operations", "icon": "pos", "port": 9130, "summary": "A till for any counter business: bills with discounts, tax and cash, card or UPI, staff PINs, registers and shifts, manager approval, offline sales, devices, sales reports, posters, offers and coupons." },
     { "id": "salon", "name": "Salon", "group": "operations", "icon": "salon", "port": 9131, "summary": "Salon and spa: a diary of appointments with several services, staff levels, packages, memberships and commission." },
-    { "id": "customers", "name": "Customers", "group": "growth", "icon": "customers", "port": 9132, "summary": "Every customer once, by phone: what they did in every portal, loyalty points, segments and feedback." }
+    { "id": "customers", "name": "Customers", "group": "growth", "icon": "customers", "port": 9132, "summary": "Every customer once, by phone: what they did in every portal, loyalty points, segments and feedback." },
+    { "id": "dine", "name": "Dine", "group": "operations", "icon": "dine", "port": 9133, "summary": "Restaurants and cafes: menu, tables, kitchen tickets, reservations, delivery orders and recipes." }
   ]
 }

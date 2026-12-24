@@ -832,6 +832,63 @@
       }
     },
     {
+      "on": "dine.payments.created",
+      "when": [
+        {
+          "field": "status",
+          "op": "eq",
+          "value": "received"
+        },
+        {
+          "field": "method",
+          "op": "in",
+          "value": [
+            "cash",
+            "card",
+            "upi"
+          ]
+        }
+      ],
+      "action": "create",
+      "module": "payments",
+      "set": {
+        "reference": "$title",
+        "method": "$values.method",
+        "total": "$values.amount",
+        "status": "success",
+        "paidAt": "$values.at",
+        "notes": "Dine"
+      }
+    },
+    {
+      "on": "dine.payments.created",
+      "when": [
+        {
+          "field": "status",
+          "op": "eq",
+          "value": "received"
+        },
+        {
+          "field": "method",
+          "op": "in",
+          "value": [
+            "online",
+            "other"
+          ]
+        }
+      ],
+      "action": "create",
+      "module": "payments",
+      "set": {
+        "reference": "$title",
+        "method": "other",
+        "total": "$values.amount",
+        "status": "success",
+        "paidAt": "$values.at",
+        "notes": "Dine"
+      }
+    },
+    {
       "on": "pos.sales.created",
       "when": [
         {

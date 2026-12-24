@@ -1,0 +1,53 @@
+# Dine portal
+
+`dine.dashapp.cloud`: restaurants and cafes with one or many places. Guests order from the QR code of a table, in the food
+app, or with the team; the kitchen works through tickets; tables are reserved; recipes tell what a dish costs and uses.
+
+## Modules (`portal.json`)
+
+| Module | Written by | What |
+| --- | --- | --- |
+| `branches`, `tables`, `dishes`, `choices`, `ingredients`, `recipes` | API | The setup. A table's `code` (its QR) is made by the portal and stays with the table until an owner renews it |
+| `orders`, `lines`, `tickets`, `payments`, `reservations`, `usage`, `notices` | extension | Only this portal's routes and events change them |
+
+## Rules
+
+- **Orders** (`server/src/orders.rs`): `placed`, `accepted`, `preparing`, `ready`, then `served` or `out`, `completed`; or
+  `cancelled`. The team's orders go to the kitchen at once; a guest's wait for a yes unless the rules say otherwise. An order
+  is completed only when it is paid. A cancelled one that was paid shows `refund` until an owner gives the money back.
+- **Money** is counted by the server from the menu: size and extras, discount spread over the lines, tax on top or inside.
+- **Kitchen** (`kitchen.rs`): one ticket for each station of what is new. Dishes without a station need no cooking. What the
+  kitchen has begun only owners and admins take off. A ticket that is ready writes what it used (`usage`), once.
+- **Reservations** (`reserve.rs`): the smallest free table that seats everyone, for `tableMinutes`. Reminders every ten minutes.
+
+## Team API (`/api/o/{org}/dine/…`, DashApp sign-in)
+
+| Route | Who |
+| --- | --- |
+| `GET/PUT settings` | read: members; save: owners, admins |
+| `GET orders?branch=` · `POST orders` · `GET orders/{id}` · `POST quote` | members |
+| `POST orders/{id}/{accept, add, take-off, status, pay, move}` | members |
+| `POST orders/{id}/{discount, give-back}` | owners, admins |
+| `GET kitchen?branch=&station=` · `POST tickets/{id}/{bump, recall}` | members |
+| `GET floor?branch=` · `POST tables/{id}` `{set: free, busy, cleaning, answered, renew}` | members; renew: owners, admins |
+| `GET menu` · `POST menu/{id}` `{available}` | members |
+| `GET free?branch=&day=&guests=` · `POST reservations` · `POST reservations/{id}` `{status}` | members |
+
+## Guests' API (no DashApp sign-in)
+
+| Route | What |
+| --- | --- |
+| `GET /api/public/dine-market?city=&q=` | Restaurants of every organization that chose to be listed in the food app |
+| `GET /api/public/dine/{org}` · `/menu/{branch}?kind=` · `/photo/{id}` · `/free/{branch}` · `POST /quote` | Restaurants, menu, free times, what an order comes to |
+| `GET /table/{code}` · `POST /table/{code}/{orders, call}` · `/table/{code}/pay/{order}` | The page of a table's QR (`/t/{org}/{code}` in the web app) |
+| `GET/POST /orders` · `GET /orders/{id}` · `POST /orders/{id}/{pay, cancel, rate}` | A signed-in guest (header `x-customer-session`, signed in by the Customers portal) |
+| `GET/POST /reservations` · `POST /reservations/{id}/cancel` | A signed-in guest |
+
+## Events
+
+- Hears `customers.sign-ins.*`; `integrations.checkouts/payments.*` (paid online); `fleet.jobs.*` whose `portal` is `dine`
+  and `record` is an order: rider, `picked-up`, `delivered` with the cash `collected`.
+- Finance books `dine.payments.created`; Communications sends `dine.notices.created`; Inventory takes `dine.usage.created` off
+  the stock; Fleet makes a job from an accepted delivery in `dine.orders.updated`.
+
+MCP tools: `dine_*` (`server/src/tools.rs`), with the same rules.

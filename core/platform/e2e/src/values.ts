@@ -62,6 +62,11 @@ const SPECIAL: Readonly<Record<string, (n: number, module: Module) => unknown>> 
   // Salon: a branch closes after it opens, and a service takes minutes, not seconds.
   'branches.opens': () => '10:00',
   'branches.closes': () => '20:00',
+  // Dine: a dish is served all day, and the numbers have limits.
+  'dishes.from': () => undefined,
+  'dishes.until': () => undefined,
+  'dishes.branches': () => undefined,
+  'recipes.quantity': () => 0.1,
   'services.minutes': (n) => 15 * n,
   'places.timeZone': () => 'Europe/Lisbon',
   'bookings.timeZone': () => 'Europe/Lisbon',

@@ -50,6 +50,7 @@ One A record per portal, all to the same server. Once all of them resolve, the n
 | A | `pos` | `148.135.136.107` |
 | A | `salon` | `148.135.136.107` |
 | A | `customers` | `148.135.136.107` |
+| A | `dine` | `148.135.136.107` |
 
 ## Mail for Mailflare (mail.dashapp.cloud)
 
