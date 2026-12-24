@@ -5,6 +5,7 @@
 //! the engine's live stream (`admin.chat`). Nothing leaves the portal: no other portal is told.
 
 use crate::chat_files;
+use crate::chat_me;
 use crate::live;
 use crate::people::{Caller, PROFILES};
 use crate::routes::{one, str_of};
@@ -64,6 +65,7 @@ fn duplicate(e: &mongodb::error::Error) -> bool {
 pub async fn ensure(records: &Records) -> Result<(), mongodb::error::Error> {
     let db = &records.db;
     chat_files::ensure(records).await?;
+    chat_me::ensure(records).await?;
     coll(db, THREADS)
         .create_indexes([
             IndexModel::builder()
@@ -116,7 +118,7 @@ pub async fn member(records: &Records, org: &str, email: &str, manages: bool) ->
     })
 }
 
-/// The people of the organization: email, name, and whether they are here now.
+/// The people of the organization: email, name, and how they show now (`chat_me`).
 pub async fn people(records: &Records, org: &str) -> ApiResult<Vec<Value>> {
     let members = tenancy::members(&records.db, org).await?;
     let profiles = records.all(org, PROFILES, &Map::new()).await?;
@@ -125,12 +127,14 @@ pub async fn people(records: &Records, org: &str) -> ApiResult<Vec<Value>> {
         .map(|p| (str_of(&p.values, "email"), str_of(&p.values, "name")))
         .collect();
     let here = live::here_now(records, org).await?;
+    let own = chat_me::chosen(&records.db, org).await?;
     let mut out: Vec<Value> = members
         .iter()
         .map(|m| {
             let name = names.get(m.email.as_str()).copied().filter(|n| !n.is_empty());
             let name = name.unwrap_or_else(|| m.email.split('@').next().unwrap_or_default());
-            json!({ "email": m.email, "name": name, "role": m.role, "online": here.contains(&m.email) })
+            let shown = chat_me::shown(here.contains(&m.email), own.get(&m.email));
+            json!({ "email": m.email, "name": name, "role": m.role, "online": shown != "offline", "status": shown })
         })
         .collect();
     out.sort_by_key(|p| p["name"].as_str().unwrap_or_default().to_lowercase());
@@ -352,8 +356,10 @@ pub async fn threads(records: &Records, org: &str, me: &Me) -> ApiResult<Value> 
         };
         out.push(thread_json(t, &me.email, unread));
     }
+    let own = chat_me::chosen(db, org).await?;
+    let status = chat_me::status(own.get(&me.email));
     Ok(
-        json!({ "me": me.email, "manages": me.manages, "people": people(records, org).await?, "threads": out }),
+        json!({ "me": me.email, "manages": me.manages, "status": status, "people": people(records, org).await?, "threads": out }),
     )
 }
 
@@ -1128,9 +1134,12 @@ pub async fn export(records: &Records, org: &str, me: &Me, id: &str) -> ApiResul
     Ok(json!({ "name": title, "count": rows.len(), "text": text }))
 }
 
-/// Tells the others of the thread that `me` is typing.
+/// Tells the others of the thread that `me` is typing, unless `me` wants to appear offline.
 pub async fn typing(records: &Records, org: &str, me: &Me, id: &str) -> ApiResult<Value> {
     let t = thread(&records.db, org, id, &me.email).await?;
+    if chat_me::hides(&records.db, org, &me.email).await? {
+        return Ok(json!({ "told": false }));
+    }
     tell(records, org, &t, "typing", json!({ "by": me.email })).await?;
     Ok(json!({ "told": true }))
 }
@@ -1394,6 +1403,7 @@ pub fn router() -> Router<AppState> {
         .route("/o/{org}/admin/chat/messages/{id}/pin", post(pinned))
         .merge(crate::calls::router())
         .merge(chat_files::router())
+        .merge(chat_me::router())
 }
 
 #[cfg(test)]

@@ -19,6 +19,7 @@ mod calls;
 mod categories;
 mod chat;
 mod chat_files;
+mod chat_me;
 mod chat_tools;
 mod code_channels;
 mod contact;

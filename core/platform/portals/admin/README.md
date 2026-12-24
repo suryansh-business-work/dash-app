@@ -233,6 +233,9 @@ The people of the organization (members of it; the DashApp team looks in but doe
 - **Live**: every change goes at once to the pages of the conversation's people as `admin.chat` on the engine's live
   stream, and who is writing (`POST threads/{id}/typing`). Who is here comes from the live board (seen in the last five
   minutes).
+- **Status** (`chat_me.rs`): `PUT status { status }` chooses `available`, `busy`, `away` or `offline`; colleagues see it as a
+  coloured dot with its word while the person is here. Someone who chose offline looks as if nobody was there, and the others
+  are not told that they type; the pages hear that a status changed, not whose.
 - **Calls** (`calls.rs`): `POST calls { thread, video }` rings the others (`admin.call` `ring`); calling a
   conversation that already has a call joins it. `join`, `decline`, `leave`; a call nobody takes within a minute is
   missed, declined when everyone it rang said no, ended when the last but one leaves. The browsers talk directly
@@ -242,7 +245,7 @@ The people of the organization (members of it; the DashApp team looks in but doe
   STUN server is used, so two people behind strict firewalls may not reach each other. Calls are kept 400 days; they are
   not recorded.
 
-Collections: `_chat_threads`, `_chat_messages`, `_chat_reads`, `_chat_files`, `_chat_calls`. AI tools (`chat_tools.rs`, as the
+Collections: `_chat_threads`, `_chat_messages`, `_chat_reads`, `_chat_files`, `_chat_people`, `_chat_calls`. AI tools (`chat_tools.rs`, as the
 signed-in person, members too): `list_chat_threads`, `read_chat_thread`, `search_chat`, `send_chat_message`,
 `create_chat_channel`, `open_direct_chat`, `list_team_calls`.
 
@@ -255,7 +258,7 @@ caller's role on the server; members only get `list_approvals`, `raise_approval`
 `get_member_activity`, `get_member_health`, `get_member_payments` and `get_badge_progress` of these new ones, with their own data, and the tools of one's own codes, addresses and data.
 
 The rules live in `access.rs`, `access_requests.rs`, `people.rs`, `rbac.rs`, `approvals.rs`, `categories.rs`, `settings.rs`, `email.rs`,
-`email_reports.rs`, `roles.rs`, `locations.rs`, `plans.rs`, `awards.rs`, `activity.rs`, `live.rs`, `health.rs`, `payments.rs`, `intake.rs`, `partners.rs`, `identity/`, `waitlist.rs`, `mails.rs`, `chat.rs`, `chat_files.rs`, `calls.rs`, `contact.rs`, `code_channels.rs`, `signup.rs`, `addresses.rs`, `export.rs`, `share.rs`, `places.rs` and `onboarding/`; `tests.rs` and `tests/` run the routes end to end against MongoDB (`TEST_MONGODB_URI`) with a fake mail verifier.
+`email_reports.rs`, `roles.rs`, `locations.rs`, `plans.rs`, `awards.rs`, `activity.rs`, `live.rs`, `health.rs`, `payments.rs`, `intake.rs`, `partners.rs`, `identity/`, `waitlist.rs`, `mails.rs`, `chat.rs`, `chat_files.rs`, `chat_me.rs`, `calls.rs`, `contact.rs`, `code_channels.rs`, `signup.rs`, `addresses.rs`, `export.rs`, `share.rs`, `places.rs` and `onboarding/`; `tests.rs` and `tests/` run the routes end to end against MongoDB (`TEST_MONGODB_URI`) with a fake mail verifier.
 
 ## Web (`web/src`)
 

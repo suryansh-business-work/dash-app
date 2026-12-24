@@ -2,7 +2,8 @@
 import { request, t } from '@dashapp/platform-ui';
 import { adminApi } from '../api.ts';
 
-export type Person = { email: string; name: string; role: string; online: boolean };
+export type Presence = 'available' | 'busy' | 'away' | 'offline';
+export type Person = { email: string; name: string; role: string; online: boolean; status: Presence };
 export type Thread = {
   id: string; kind: 'channel' | 'direct'; name: string; topic: string; private: boolean; members: string[]; with: string;
   joined: boolean; createdBy: string; archived: boolean; lastAt: string | null; lastText: string; unread: number;
@@ -16,7 +17,8 @@ export type Message = {
   /** Who wrote a forwarded message first. */
   forwardedFrom: string | null;
 };
-export type Overview = { me: string; manages: boolean; people: Person[]; threads: Thread[] };
+/** `status` is what one chose for oneself. */
+export type Overview = { me: string; manages: boolean; status: Presence; people: Person[]; threads: Thread[] };
 /** Until when a conversation reached someone, and until when they read it. */
 export type Mark = { email: string; readAt: string | null; gotAt: string | null };
 export type ThreadPage = { thread: Thread; messages: Message[]; pinned: Message[]; more: boolean; marks: Mark[] };
@@ -27,7 +29,7 @@ export type Call = {
 export type CallList = { items: Call[]; ice: RTCIceServer[] };
 
 /** What the live stream says of a thread (`admin.chat`). */
-export type ChatEvent = { type: 'thread' | 'message' | 'changed' | 'typing' | 'mark'; thread: string; by?: string; message?: Message; mark?: Mark };
+export type ChatEvent = { type: 'thread' | 'message' | 'changed' | 'typing' | 'mark' | 'status'; thread: string; by?: string; message?: Message; mark?: Mark };
 /** What the live stream says of a call (`admin.call`). */
 export type CallEvent =
   | { type: 'ring' | 'joined' | 'declined' | 'left'; call: Call; email?: string }
@@ -49,6 +51,9 @@ export const post = <T>(path: string, body: unknown = {}) => request<T>(path, { 
 export function nameOf(people: Person[], email: string): string {
   return people.find((p) => p.email === email)?.name || email.split('@')[0]!;
 }
+
+/** How someone shows now; who left the organization is not here. */
+export const statusOf = (people: Person[], email: string): Presence => people.find((p) => p.email === email)?.status ?? 'offline';
 
 /** What a thread is called on screen. */
 export function titleOf(t: Thread, people: Person[]): string {

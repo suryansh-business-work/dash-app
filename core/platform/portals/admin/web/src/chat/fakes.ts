@@ -142,11 +142,11 @@ export const message = (over: Partial<Message> = {}): Message => ({
 });
 
 export const overview = (over: Partial<Overview> = {}): Overview => ({
-  me: 'owner@acme.com', manages: true,
+  me: 'owner@acme.com', manages: true, status: 'available',
   people: [
-    { email: 'owner@acme.com', name: 'Olga', role: 'owner', online: true },
-    { email: 'asha@acme.com', name: 'Asha', role: 'member', online: true },
-    { email: 'ravi@acme.com', name: '', role: 'member', online: false },
+    { email: 'owner@acme.com', name: 'Olga', role: 'owner', online: true, status: 'available' },
+    { email: 'asha@acme.com', name: 'Asha', role: 'member', online: true, status: 'available' },
+    { email: 'ravi@acme.com', name: '', role: 'member', online: false, status: 'offline' },
   ],
   threads: [thread()], ...over,
 });

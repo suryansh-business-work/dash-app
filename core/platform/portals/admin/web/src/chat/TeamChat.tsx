@@ -13,10 +13,11 @@ import Stack from '@mui/material/Stack';
 import TextField from '@mui/material/TextField';
 import Typography from '@mui/material/Typography';
 import { useEffect, useRef, useState } from 'react';
-import { type ChatEvent, chatApi, inShort, type Mark, type Message, messageApi, nameOf, type Overview, type Person, post, type Thread, threadApi, type ThreadPage, titleOf } from './api.ts';
+import { type ChatEvent, chatApi, inShort, type Mark, type Message, messageApi, nameOf, type Overview, type Person, post, statusOf, type Thread, threadApi, type ThreadPage, titleOf } from './api.ts';
 import { useCalls } from './Call.tsx';
 import { Composer } from './Composer.tsx';
 import { MessageLine } from './MessageLine.tsx';
+import { StatusMenu, WithDot } from './Presence.tsx';
 import { MOST } from './schema.ts';
 import { ForwardDialog, MOST_CHOSEN, SelectionBar } from './Selection.tsx';
 
@@ -154,6 +155,7 @@ function Conversation({ data, thread, typing, onChanged, onCall }: Readonly<{ da
       )}
     >
       <Stack spacing={1}>
+        {thread.kind === 'direct' && <Typography variant="body2" color="text.secondary"><WithDot status={statusOf(data.people, thread.with)}>{thread.with}</WithDot></Typography>}
         {thread.topic && <Typography variant="body2" color="text.secondary">{thread.topic}</Typography>}
         {page.data && page.data.pinned.length > 0 && (
           <Box sx={{ p: 1, bgcolor: 'action.hover', borderRadius: 1 }}>
@@ -236,7 +238,6 @@ export function TeamChat({ title }: Readonly<{ title: string }>) {
   if (overview.error && !data) return <Typography color="error">{overview.error.message}</Typography>;
   if (!data) return <Typography aria-busy>Loading…</Typography>;
   const thread = data.threads.find((t) => t.id === open);
-  const online = (t: Thread) => t.kind === 'direct' && data.people.find((p) => p.email === t.with)?.online;
   return (
     <Stack spacing={2}>
       <SectionHeader
@@ -247,17 +248,18 @@ export function TeamChat({ title }: Readonly<{ title: string }>) {
       <Box sx={{ display: 'grid', gap: 2, gridTemplateColumns: { xs: 'minmax(0, 1fr)', md: '320px minmax(0, 1fr)' }, alignItems: 'start' }}>
         <Card title="Conversations">
           <Stack spacing={1}>
+            <StatusMenu status={data.status} onChanged={overview.reload} />
             <TextField size="small" label="Search messages" value={search} onChange={(e) => setSearch(e.target.value)} />
             {q.length >= 2 && <Found q={q} people={data.people} onOpen={(t) => { setSearch(''); setOpen(t); }} />}
             <TextField select size="small" label="Message someone" value="" onChange={(e) => void direct(e.target.value)}>
-              {data.people.filter((p) => p.email !== data.me).map((p) => <MenuItem key={p.email} value={p.email}>{nameOf(data.people, p.email)}{p.online ? ' · here' : ''}</MenuItem>)}
+              {data.people.filter((p) => p.email !== data.me).map((p) => <MenuItem key={p.email} value={p.email}><WithDot status={p.status}>{nameOf(data.people, p.email)}</WithDot></MenuItem>)}
             </TextField>
             {data.threads.length === 0 && <Typography variant="body2" color="text.secondary">No conversation yet. Make a channel or message someone.</Typography>}
             <List dense aria-label="Conversations">
               {data.threads.map((t) => (
                 <ListItemButton key={t.id} selected={t.id === open} onClick={() => setOpen(t.id)}>
                   <ListItemText
-                    primary={`${titleOf(t, data.people)}${online(t) ? ' ●' : ''}${t.archived ? ' (archived)' : ''}`}
+                    primary={t.kind === 'direct' ? <WithDot status={statusOf(data.people, t.with)}>{titleOf(t, data.people)}</WithDot> : `${titleOf(t, data.people)}${t.archived ? ' (archived)' : ''}`}
                     secondary={t.lastText || (t.joined ? 'No message yet' : 'Not joined')}
                   />
                   {t.unread > 0 && <Chip size="small" color="primary" label={t.unread} aria-label={`${t.unread} unread`} />}

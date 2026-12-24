@@ -813,3 +813,65 @@ async fn the_writer_sees_who_got_and_read_a_message() {
     assert!(after(&m[0]["readAt"]) && after(&m[0]["gotAt"]), "{m}");
     w.h.drop().await;
 }
+
+#[tokio::test]
+async fn people_choose_how_they_show_to_colleagues() {
+    let w = world().await;
+    let us = w
+        .chat_ok(
+            &w.owner,
+            Method::POST,
+            "/direct",
+            Some(json!({ "email": "member@acme.com" })),
+        )
+        .await;
+    let typing = format!("/threads/{}/typing", us["id"].as_str().unwrap());
+    let seen = async |who: &str| {
+        let all = w.chat_ok(who, Method::GET, "", None).await;
+        let of = all["people"].as_array().unwrap().iter();
+        let m = of.clone().find(|p| p["email"] == "member@acme.com");
+        (m.unwrap()["status"].clone(), all["status"].clone())
+    };
+    assert_eq!(
+        seen(&w.owner).await,
+        (json!("offline"), json!("available")),
+        "nobody saw them yet"
+    );
+    let who = json!({ "people": ["member@acme.com"], "total": 1 });
+    w.h.send(Envelope::new(
+        "crm.presence.snapshot",
+        "crm",
+        ORG,
+        "crm@events",
+        0,
+        who,
+    ))
+    .await;
+    assert_eq!(seen(&w.owner).await.0, "available");
+    let choose = async |status: &str| {
+        w.chat(
+            &w.member,
+            Method::PUT,
+            "/status",
+            Some(json!({ "status": status })),
+        )
+        .await
+        .0
+    };
+    let mut heard = w.h.records.live.subscribe();
+    assert_eq!(choose("busy").await, StatusCode::OK);
+    let told = heard.try_recv().unwrap();
+    assert_eq!(told.data, json!({ "type": "status", "thread": "" }));
+    assert_eq!(seen(&w.owner).await.0, "busy");
+    let told = w.chat_ok(&w.member, Method::POST, &typing, None).await;
+    assert_eq!(told["told"], true);
+
+    // Someone who appears offline looks as if nobody was there, also while they type; they see their own choice.
+    choose("offline").await;
+    assert_eq!(seen(&w.owner).await.0, "offline");
+    assert_eq!(seen(&w.member).await.1, "offline");
+    let told = w.chat_ok(&w.member, Method::POST, &typing, None).await;
+    assert_eq!(told["told"], false);
+    assert_eq!(choose("dancing").await, StatusCode::UNPROCESSABLE_ENTITY);
+    w.h.drop().await;
+}

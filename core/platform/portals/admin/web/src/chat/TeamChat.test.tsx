@@ -45,7 +45,7 @@ describe('TeamChat', () => {
     const api = mockApi(base({ [`GET ${CHAT}`]: overview({ threads }) }));
     show();
     expect(await screen.findByLabelText('2 unread')).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: /Asha ●/ })).toHaveTextContent('No message yet');
+    expect(screen.getByRole('button', { name: /Available\s*Asha/ })).toHaveTextContent('No message yet');
     expect(screen.getByRole('button', { name: /# old \(archived\)/ })).toHaveTextContent('Not joined');
     expect(screen.getByText('Choose a conversation.')).toBeInTheDocument();
     const list = within(await openSales());
@@ -225,9 +225,9 @@ describe('TeamChat', () => {
     show();
     await screen.findByRole('button', { name: /# sales/ });
     fireEvent.mouseDown(screen.getByRole('combobox', { name: 'Message someone' }));
-    expect(screen.getByRole('option', { name: 'Asha · here' })).toBeInTheDocument();
+    expect(screen.getByRole('option', { name: 'Available Asha' })).toBeInTheDocument();
     api.set(`GET ${CHAT}`, overview({ threads: [thread(), direct] }));
-    fireEvent.click(screen.getByRole('option', { name: 'ravi' }));
+    fireEvent.click(screen.getByRole('option', { name: 'Not here ravi' }));
     await waitFor(() => expect(api.to(`POST ${CHAT}/direct`)[0]?.body).toEqual({ email: 'ravi@acme.com' }));
     expect(await screen.findByText('No message yet. Say hello.')).toBeInTheDocument();
 
@@ -239,10 +239,10 @@ describe('TeamChat', () => {
     await userEvent.type(screen.getByRole('textbox', { name: 'Search messages' }), 'zz');
     expect(await screen.findByText('Nothing found.')).toBeInTheDocument();
 
-    api.set(`POST ${CHAT}/direct`, { status: 422, body: { error: 'Not here', fields: {} } });
+    api.set(`POST ${CHAT}/direct`, { status: 422, body: { error: 'Cannot open', fields: {} } });
     fireEvent.mouseDown(screen.getByRole('combobox', { name: 'Message someone' }));
-    fireEvent.click(screen.getByRole('option', { name: 'ravi' }));
-    await toast('Not here');
+    fireEvent.click(screen.getByRole('option', { name: 'Not here ravi' }));
+    await toast('Cannot open');
   });
 
   it('exports a conversation as a file, and says when it cannot', async () => {
