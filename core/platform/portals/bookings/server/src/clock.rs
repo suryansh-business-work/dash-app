@@ -100,6 +100,7 @@ pub async fn heard(records: &Records, ev: &Envelope) -> Result<(), String> {
         asks::ANSWERED => asks::answered(cx, ev).await,
         k if crate::salon::VISITS.contains(&k) => crate::salon::heard(records, ev).await,
         crate::chat::ASKED => crate::chat::asked(records, ev).await,
+        k if crate::meetings::HEARD.contains(&k) => crate::meetings::heard(cx, ev).await,
         _ => Ok(()),
     };
     done.map_err(|e| e.message)

@@ -166,11 +166,11 @@ And each portal hears these through the engine, but not those it sends itself:
 | `ai.assistant-questions.*` | Questions to the assistant |  |
 | `ai.assistant-handovers.*` | Handed over | Support |
 | `ai.monitoring-settings.*` | Monitoring settings |  |
-| `ai.meetings.*` | Meetings | CRM, Tech, Employee |
+| `ai.meetings.*` | Meetings | CRM, Tech, Employee, Bookings |
 | `ai.notetaker-settings.*` | Note Taker settings |  |
 | `ai.booking-asks.created` | Booking asks | Bookings |
-| `ai.meeting-notes.created` | Meeting notes | CRM, Tech, Employee |
-| `ai.meeting-requests.answered` | Meeting requests | CRM, Tech, Employee |
+| `ai.meeting-notes.created` | Meeting notes | CRM, Tech, Employee, Bookings |
+| `ai.meeting-requests.answered` | Meeting requests | CRM, Tech, Employee, Bookings |
 | `ai.notetaker-health.snapshot` | Notetaker health | Tech |
 | `ai.rules.snapshot` | Rules | Integrations |
 
@@ -267,6 +267,7 @@ And each portal hears these through the engine, but not those it sends itself:
 | `bookings.approval-requests.asked` | Approval requests | Admin |
 | `bookings.approval-requests.closed` | Approval requests | Admin |
 | `bookings.booking-answers.created` | Booking answers | AI |
+| `bookings.meeting-requests.created` | Meeting requests | AI |
 
 | Hears | From | What | Then |
 | --- | --- | --- | --- |
@@ -281,6 +282,9 @@ And each portal hears these through the engine, but not those it sends itself:
 | `admin.approvals.updated` | Admin | Approvals | own code |
 | `ai.booking-asks.created` | AI | Booking asks | own code |
 | `salon.visits.created`, `.updated` | Salon | Services done | own code |
+| `ai.meetings.created`, `.updated`, `.deleted` | AI | Meetings | own code |
+| `ai.meeting-notes.created` | AI | Meeting notes | own code |
+| `ai.meeting-requests.answered` | AI | Meeting requests | own code |
 | `customers.sign-ins.created`, `.updated` | Customers | App sign-ins | own code |
 
 ## Client

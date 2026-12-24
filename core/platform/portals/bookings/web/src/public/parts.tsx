@@ -41,6 +41,7 @@ export const PlaceText = ({ place, full = false }: Readonly<{ place: Place; full
     <Typography sx={{ fontWeight: 600 }}>{place.name}</Typography>
     <Typography variant="body2" color="text.secondary">{[place.address, place.city].filter(Boolean).join(', ')}</Typography>
     {place.phone && <Typography variant="body2"><Link href={`tel:${place.phone}`}>{place.phone}</Link></Typography>}
+    {place.facilities.length > 0 && <Typography variant="body2">There is: {place.facilities.join(', ')}</Typography>}
     {full && <Words>{place.directions}</Words>}
     {place.map && <Link variant="body2" href={place.map} target="_blank" rel="noopener noreferrer">Show on a map</Link>}
   </div>

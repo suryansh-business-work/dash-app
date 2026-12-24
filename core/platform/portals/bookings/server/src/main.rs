@@ -14,9 +14,11 @@ mod guard;
 mod hours;
 mod lengths;
 mod me;
+mod meetings;
 mod notices;
 mod online;
 mod outcome;
+mod partner;
 mod price;
 mod proof;
 mod public;
@@ -48,7 +50,11 @@ use std::process::ExitCode;
 use std::sync::Arc;
 use std::time::Duration;
 
-pub struct Bookings;
+#[derive(Default)]
+pub struct Bookings {
+    /// Where the API keys of other systems are checked.
+    keys: partner::Keys,
+}
 
 async fn indexes(records: &Records) -> Result<(), mongodb::error::Error> {
     let add = async |coll: &str, keys: Document, options: IndexOptions| {
@@ -91,6 +97,7 @@ async fn indexes(records: &Records) -> Result<(), mongodb::error::Error> {
         "detail.online.id",
         "detail.backs.requests",
         "detail.backs.status",
+        "detail.idem",
     ] {
         add(bookings::MODULE, doc! { "orgId": 1, key: 1 }, plain()).await?;
     }
@@ -126,6 +133,7 @@ async fn indexes(records: &Records) -> Result<(), mongodb::error::Error> {
         plain(),
     )
     .await?;
+    meetings::indexes(&records.db).await?;
     add(proof::COLL, doc! { "orgId": 1, "proof": 1 }, plain()).await?;
     add(proof::COLL, doc! { "orgId": 1, "email": 1 }, plain()).await?;
     // Kept a little longer than they work, to count how many an address got.
@@ -151,6 +159,11 @@ impl Extension for Bookings {
             chat::ASKED.to_owned(),
             salon::VISITS[0].to_owned(),
             salon::VISITS[1].to_owned(),
+            meetings::HEARD[0].to_owned(),
+            meetings::HEARD[1].to_owned(),
+            meetings::HEARD[2].to_owned(),
+            meetings::HEARD[3].to_owned(),
+            meetings::HEARD[4].to_owned(),
         ]
     }
 
@@ -180,7 +193,7 @@ impl Extension for Bookings {
     }
 
     fn public_routes(self: Arc<Self>) -> axum::Router<AppState> {
-        public::router()
+        public::router().merge(partner::router(self.keys.clone()))
     }
 
     fn mcp_tools(self: Arc<Self>) -> Vec<McpTool> {
@@ -199,5 +212,5 @@ impl Extension for Bookings {
 const DEFINITION: &str = include_str!("../../portal.json");
 
 fn main() -> ExitCode {
-    portal_engine::run_with(DEFINITION, Some(Arc::new(Bookings)))
+    portal_engine::run_with(DEFINITION, Some(Arc::new(Bookings::default())))
 }

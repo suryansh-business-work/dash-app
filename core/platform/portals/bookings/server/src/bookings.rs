@@ -10,6 +10,7 @@ use crate::events;
 use crate::lengths;
 use crate::notices::{self, about, note};
 use crate::online;
+use crate::partner::Partner;
 use crate::price::{self, Quote};
 use crate::setup::{Policy, Setup, questions};
 use crate::slots::{self, Busy, Crew, Plan};
@@ -62,6 +63,8 @@ pub struct Detail {
     pub keys: Vec<String>,
     /// Sent by the page with one attempt, so that a second click books nothing twice.
     pub idem: String,
+    /// The system that booked it over the API.
+    pub partner: Option<Partner>,
     /// The person, room and equipment it takes.
     pub crew: Vec<String>,
     /// For how many hours before the start a reminder has gone out.
@@ -70,6 +73,8 @@ pub struct Detail {
     pub free: bool,
     /// What has to be paid before it is sure, in hundredths.
     pub due: i64,
+    /// The part of the price that is the cleaning fee, in hundredths, as it was when it was booked.
+    pub fee: i64,
     pub wait_pay: bool,
     pub wait_team: bool,
     /// When the visitor accepted the rules.
@@ -202,6 +207,8 @@ pub struct Ask {
     pub team: bool,
     /// Id of the waiting list entry whose offer this takes up.
     pub offer: String,
+    /// The system that books over the API, not on the page.
+    pub partner: Option<Partner>,
 }
 
 /// What is booked, the same for a service and an event.
@@ -462,7 +469,10 @@ async fn booked(
     plan: Option<&Plan<'_>>,
 ) -> ApiResult<(Booking, String)> {
     if !ask.idem.is_empty() {
-        let same = doc! { "detail.idem": &ask.idem, "values.email": &ask.email };
+        let mut same = doc! { "detail.idem": &ask.idem };
+        if ask.partner.is_none() {
+            same.insert("values.email", &ask.email);
+        }
         if let Some(rec) = tx.recs(MODULE, same, doc! {}).await?.pop() {
             let mut b = Booking::new(rec)?;
             let key = notices::new_key(&mut b.detail.keys);
@@ -514,8 +524,10 @@ async fn booked(
         answers: answers(of, &ask.answers, ask.team)?,
         policy: setup.policy(of.s("policy")),
         idem: ask.idem.clone(),
+        partner: ask.partner.clone(),
         crew: got.crew.clone(),
         due: q.now,
+        fee: q.fee,
         wait_pay,
         wait_team,
         accepted: if ask.team { String::new() } else { iso(now()) },
@@ -528,7 +540,11 @@ async fn booked(
     } else {
         ask.name.clone()
     };
-    note(&mut detail, &who, "Booked");
+    let how = ask
+        .partner
+        .as_ref()
+        .map_or_else(|| "Booked".to_owned(), |p| format!("Booked by {}", p.name));
+    note(&mut detail, &who, how);
     let place = of.s("place");
     let zone = plan.map_or_else(|| of.s("timeZone").to_owned(), |p| p.zone.name.clone());
     let what = if event { of.s("title") } else { of.s("name") };

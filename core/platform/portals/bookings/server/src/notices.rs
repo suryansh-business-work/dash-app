@@ -168,7 +168,16 @@ fn facts(setup: &Setup, b: &Booking) -> Vec<(&'static str, String)> {
                 String::new()
             },
         ),
+        ("Cleaning fee", fee_in_price(setup, b)),
     ]
+}
+
+/// The part of the price that is the cleaning fee; empty without one.
+pub fn fee_in_price(setup: &Setup, b: &Booking) -> String {
+    match b.detail.fee {
+        0 => String::new(),
+        fee => format!("{} of the price", setup.money(fee)),
+    }
 }
 
 /// How to pay what is still owed.

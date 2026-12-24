@@ -8,13 +8,42 @@ use crate::hours::{self, Hours};
 use crate::setup::{Settings, Setup};
 use crate::slots::Crew;
 use crate::staff::{self, NewBooking, NewSeries, Span, Step};
-use crate::{bookings, door, public, series};
+use crate::{bookings, door, meetings, public, series};
 use mongodb::bson::{Document, doc};
 use portal_engine::error::{ApiError, ApiResult};
 use portal_engine::mcp::{McpTool, ToolCall};
 use schemars::JsonSchema;
 use serde::Deserialize;
 use serde_json::{Map, Value, json};
+
+#[derive(Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+struct Met {
+    /// Only the meetings of this booking (id).
+    #[serde(default)]
+    booking: String,
+}
+
+#[derive(Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+struct SendNotes {
+    /// Id of the booking.
+    booking: String,
+    how: meetings::Send,
+}
+
+#[derive(Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+struct TickItem {
+    /// Id of the meeting.
+    id: String,
+    /// Which action item: 0 for the first one.
+    index: usize,
+    /// What the action item says, word for word.
+    text: String,
+    /// False takes the tick back.
+    done: bool,
+}
 
 /// No arguments besides the organization.
 #[derive(Deserialize, JsonSchema)]
@@ -384,6 +413,25 @@ pub fn tools() -> Vec<McpTool> {
         McpTool::write("check_in_ticket", "Let in whoever shows this ticket code. Says why when it does not work.", |c: ToolCall, a: Ticket| async move {
             let cx = cx(&c);
             door::check_in(cx, &Setup::load(cx).await?, &a.code, &a.event).await
+        }),
+        McpTool::read("booking_meetings", "The online meetings the note taker was sent to, newest first, of one booking or of all.", |c: ToolCall, a: Met| async move {
+            let cx = cx(&c);
+            let of = match a.booking.as_str() {
+                "" => None,
+                id => Some(Booking::of(cx, id).await?),
+            };
+            meetings::list(cx, of.as_ref()).await
+        }),
+        McpTool::read("get_booking_meeting", "One meeting with its notes: summary, decisions, action items, follow-ups and blockers.", |c: ToolCall, a: One| async move { meetings::page(cx(&c), &a.id).await }),
+        McpTool::write("send_booking_note_taker", "Send the note taker to the Google Meet of a booking. It joins as a guest, listens and writes notes. Ask the person first, and never say for them that everyone was told.", |c: ToolCall, a: SendNotes| async move {
+            let cx = cx(&c);
+            let b = Booking::of(cx, &a.booking).await?;
+            meetings::send(cx, &b, &a.how).await?;
+            meetings::list(cx, Some(&b)).await
+        })
+        .confirmed(),
+        McpTool::write("tick_booking_meeting_action", "Tick an action item of a meeting, or take the tick back.", |c: ToolCall, a: TickItem| async move {
+            meetings::tick(cx(&c), &a.id, a.index, &a.text, a.done).await
         }),
         McpTool::read("get_event", "Everything about one event: places, who booked, who waits, who came.", |c: ToolCall, a: One| async move {
             let cx = cx(&c);

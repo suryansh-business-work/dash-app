@@ -73,7 +73,7 @@ function Board({ d }: Readonly<{ d: Facts }>) {
         <Events title="Events today" empty="No event today." list={d.events} tell={(e) => `${clock(e.startsAt, e.timeZone)} · ${e.booked} of ${e.seats} booked · ${e.attended} came`} />
         <Visits title="Waiting for an answer or a payment" empty="Nothing waits." list={d.pending} />
         <Visits title="Money to give back" empty="Nothing to give back." list={d.refunds} />
-        <Events title="Too few people so far" empty="Every event has the people it needs." list={d.atRisk} tell={(e) => `${e.booked} of ${e.minGuests} needed (${e.missing} more), decided ${when(e.closesAt, e.timeZone)}${e.held > 0 ? ` · ${money(e.held)} would go back` : ''}`} />
+        <Events title="Too few people so far" empty="Every event has the people it needs." list={d.atRisk} tell={(e) => `${e.booked} of ${e.minGuests} needed (${e.missing} more), decided ${when(e.closesAt, e.timeZone)}${e.held > 0 ? ` · ${money(e.held)} would go back` : ''}${e.shortfall > 0 ? ` · ${money(e.shortfall)} short of its costs` : ''}`} />
         <Fullness load={d.load} />
       </Box>
     </Stack>

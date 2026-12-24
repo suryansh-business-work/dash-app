@@ -16,10 +16,10 @@ import { Block, FactLine, Note, PlaceText, Title, Words, type Fact } from './par
 type Tell = (amount: number) => string;
 
 function servicePrice(s: Service, tell: Tell): string {
-  if (s.price <= 0) return 'Free';
+  if (s.price <= 0) return s.fee > 0 ? '' : 'Free';
   return [tell(s.price), s.lengths.length > 0 && 'an hour', s.perPerson && 'per person'].filter(Boolean).join(' ');
 }
-export const serviceFacts = (s: Service, tell: Tell): Fact[] => [s.lengths.length > 1 ? `${length(s.lengths[0]!)} to ${length(s.lengths.at(-1)!)}` : length(s.duration), servicePrice(s, tell), s.online && 'online'];
+export const serviceFacts = (s: Service, tell: Tell): Fact[] => [s.lengths.length > 1 ? `${length(s.lengths[0]!)} to ${length(s.lengths.at(-1)!)}` : length(s.duration), servicePrice(s, tell), s.fee > 0 && `${tell(s.fee)} cleaning fee`, s.online && 'online'];
 
 function places(e: EventCard): string {
   if (!e.open) return 'booking is closed';

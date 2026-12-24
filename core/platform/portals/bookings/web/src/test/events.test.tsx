@@ -333,3 +333,21 @@ describe('repeating events', () => {
     expect(await screen.findByText('No such rule.')).toBeInTheDocument();
   });
 });
+
+describe('what an event costs', () => {
+  const GET = `GET ${API}/events/e1`;
+
+  it('shows how much the bookings do not pay for yet', async () => {
+    open(EventsPage, 'events/e1', { [GET]: event({}, { plan: plan({ cost: 100 }), worth: 30 }) });
+    await press('About', 'tab');
+    expect(await screen.findByText('Not paid for by bookings yet')).toBeInTheDocument();
+    expect(screen.getByText(/70/)).toBeInTheDocument();
+  });
+
+  it('may be left empty', async () => {
+    const { api } = open(EventsPage, 'events/e1/edit', { [GET]: event({}, { plan: plan({ cost: 100 }) }), [`PUT ${API}/events/e1`]: event() });
+    fireEvent.change(await screen.findByLabelText(/^What it costs you/), { target: { value: '' } });
+    fireEvent.submit(screen.getByLabelText(/^What it costs you/).closest('form')!);
+    await waitFor(() => expect(api.to(`PUT ${API}/events/e1`)[0]?.body).toMatchObject({ plan: { cost: 0, price: 15 } }));
+  });
+});

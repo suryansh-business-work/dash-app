@@ -72,6 +72,9 @@ pub struct Plan {
     /// Price for one person.
     #[serde(default)]
     pub price: f64,
+    /// What the event costs the organization. Only the team sees it.
+    #[serde(default)]
+    pub cost: f64,
     /// none, at-visit or before.
     #[serde(default = "at_visit")]
     pub payment: String,
@@ -165,6 +168,9 @@ impl Plan {
                 ));
             }
         }
+        if self.cost < 0.0 {
+            return Err(bad("cost", "Use an amount from 0."));
+        }
         for (field, id, kinds) in [
             ("leader", &self.leader, "person"),
             ("room", &self.room, "room"),
@@ -199,7 +205,7 @@ impl Plan {
             "image": some(&self.image).map(|id| json!({ "id": id })), "startsAt": iso(start),
             "endsAt": iso(start + self.minutes * MINUTE), "timeZone": zone.name, "place": some(&self.place),
             "leader": some(&self.leader), "room": some(&self.room), "link": some(&self.link), "seats": self.seats,
-            "minGuests": Some(self.min_guests).filter(|n| *n > 0), "maxGuests": self.max_guests, "price": types::from_price(&self.types).unwrap_or(self.price),
+            "minGuests": Some(self.min_guests).filter(|n| *n > 0), "maxGuests": self.max_guests, "price": types::from_price(&self.types).unwrap_or(self.price), "cost": Some(self.cost).filter(|n| *n > 0.0),
             "payment": self.payment, "closesAt": iso(start - self.closes_hours * HOUR), "policy": some(&self.policy),
             "questions": some(&self.questions), "prepare": some(&self.prepare), "public": self.public,
             "unlisted": self.unlisted, "linkName": some(&self.link_name),

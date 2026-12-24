@@ -30,6 +30,7 @@ export const eventSchema = y.object({
   types: y.array(y.object({
     id: y.string().default(''), name: rules.text(100).required('Give it a name.'), note: rules.text(500), price: rules.money().required('Enter 0 when it is free.'), seats: rules.whole(1, 100_000), on: y.boolean().required(),
   })).required(),
+  cost: rules.money(),
   payment: y.string().required(),
   closesHours: rules.whole(0, 2160),
   policy: y.string().default(''),
@@ -44,7 +45,7 @@ export const eventSchema = y.object({
 });
 
 const NEW = {
-  title: '', category: '', description: '', start: '', minutes: 60, place: '', leader: '', room: '', link: '', seats: 10, minGuests: 0, maxGuests: 4, price: 0, payment: 'at-visit', closesHours: 0, policy: '',
+  title: '', category: '', description: '', start: '', minutes: 60, place: '', leader: '', room: '', link: '', seats: 10, minGuests: 0, maxGuests: 4, price: 0, cost: 0, payment: 'at-visit', closesHours: 0, policy: '',
   questions: '', prepare: '', public: true, unlisted: false, linkName: '', types: [] as TicketType[],
 };
 
@@ -72,12 +73,12 @@ export function EventForm({ plan, picture, repeats = false, many = false, submit
   const text = (n: number) => String(n);
   const form = useSchemaForm(eventSchema, {
     defaultValues: {
-      ...known, minutes: text(known.minutes), seats: text(known.seats), minGuests: text(known.minGuests), maxGuests: text(known.maxGuests), price: text(known.price), closesHours: text(known.closesHours),
+      ...known, minutes: text(known.minutes), seats: text(known.seats), minGuests: text(known.minGuests), maxGuests: text(known.maxGuests), price: text(known.price), cost: text(known.cost), closesHours: text(known.closesHours),
       types: known.types.map((t) => ({ ...t, price: text(t.price), seats: text(t.seats) })), picture: picture ? [picture] : [], every: '', interval: '1', weekdays: [] as string[], until: '',
     },
     onSubmit: async ({ picture: files, every, interval, weekdays, until, linkName, ...rest }) => {
       const rule = every ? { every, interval, weekdays: every === 'week' ? weekdays : [], until } : null;
-      await onSave({ ...rest, linkName: every ? '' : linkName, image: files[0]?.id ?? '' }, rule);
+      await onSave({ ...rest, cost: rest.cost ?? 0, linkName: every ? '' : linkName, image: files[0]?.id ?? '' }, rule);
     },
   });
   const [every, online, types, shown] = form.watch(['every', 'link', 'types', 'public']);
@@ -122,6 +123,7 @@ export function EventForm({ plan, picture, repeats = false, many = false, submit
             <FormNumber name="maxGuests" label="Most people in one booking" required />
             <FormNumber name="minGuests" label="People it needs" required hint="With fewer when booking closes it is cancelled and everyone gets their money back. 0: no such rule." />
             {types.length === 0 && <FormMoney name="price" label="Price per person" required />}
+            <FormMoney name="cost" label="What it costs you" hint="The room, the teacher, the material. Only your team sees it." />
             <FormSelect name="payment" label="Payment" options={PAYMENT} />
             <FormNumber name="closesHours" label="Booking closes (hours before)" required />
           </Side>

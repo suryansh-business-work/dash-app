@@ -124,6 +124,9 @@ pub async fn check(records: &Records, draft: &mut Draft) -> ApiResult<()> {
                     "One booking cannot have more people than there are places.",
                 ));
             }
+            if v.cents("fee") < 0 {
+                return Err(bad("fee", "Use an amount from 0."));
+            }
             if v.cents("deposit") > 0 && v.s("payment") != "before" {
                 return Err(bad(
                     "deposit",
