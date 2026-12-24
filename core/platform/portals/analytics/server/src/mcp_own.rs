@@ -190,6 +190,13 @@ fn provider_tools() -> Vec<McpTool> {
             },
         ),
         McpTool::read(
+            "list_app_store_readings",
+            "The daily readings of the App Store and Google Play, the newest first: how many reviews were read, how many were new, and why one failed.",
+            |call: ToolCall, _: NoArgs| async move {
+                crate::store_days::log_of(&call.state.records.db, &call.org).await
+            },
+        ),
+        McpTool::read(
             "get_code_quality",
             "What SonarQube measured of the project now: the quality gate and its conditions, bugs, vulnerabilities, hotspots, code smells, coverage, duplication, debt and the worst open issues. Read through Integrations.",
             |call: ToolCall, a: FreshArgs| async move {

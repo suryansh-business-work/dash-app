@@ -3,7 +3,7 @@ import { Alerts } from './Alerts.tsx';
 import { AppDownloads } from './AppDownloads.tsx';
 import { Costs, Growth, Revenue, Testing, WorkingTime } from './Dashboards.tsx';
 import { DataAccess } from './DataAccess.tsx';
-import { Campaigns, Content, Customers, Forms, Legal, Links, ManualTests, Messages, Money, Payments, Payouts, People, Staff, Support } from './Departments.tsx';
+import { AppErrors, AutomatedTests, Campaigns, Content, Customers, Forms, Legal, Links, ManualTests, Messages, Money, Payments, Payouts, People, Safety, SocialAccounts, Staff, StoredFiles, Support } from './Departments.tsx';
 import { Events } from './Events.tsx';
 import { Funnels } from './Funnels.tsx';
 import { Journeys } from './Journeys.tsx';
@@ -28,7 +28,7 @@ import { ComponentHeatmap } from './ComponentHeatmap.tsx';
 import { Sessions } from './Sessions.tsx';
 import { StoredData } from './StoredData.tsx';
 import { TeamTargets } from './TeamTargets.tsx';
-import { AnswerTimes, BackgroundJobs, DatabaseUse, ServerKeys, ServerUse } from './Technical.tsx';
+import { AnswerTimes, BackgroundJobs, DatabaseUse, ServerKeys, ServerUse, StressTests } from './Technical.tsx';
 import { TimeSpent } from './TimeSpent.tsx';
 import { Tracking } from './Tracking.tsx';
 import { TrackingHealth } from './TrackingHealth.tsx';
@@ -84,6 +84,12 @@ export const custom: CustomSections = {
   content: Content,
   testing: Testing,
   'manual-tests': ManualTests,
+  'automated-tests': AutomatedTests,
+  'stress-tests': StressTests,
+  'app-errors': AppErrors,
+  social: SocialAccounts,
+  safety: Safety,
+  'stored-files': StoredFiles,
   'code-quality': CodeQuality,
   'google-analytics': GoogleInsights,
   'store-insights': StoreInsights,

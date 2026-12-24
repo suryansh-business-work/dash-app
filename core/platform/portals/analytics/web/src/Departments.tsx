@@ -76,3 +76,28 @@ export const ManualTests = page(
   'Runs of test cases by hand: how many ran and finished, the pass rate, failed and blocked cases, what is still left, and per environment. From the manual runs in Tests.',
   'No manual run was started in this period.',
 );
+export const AutomatedTests = page(
+  'automated',
+  'Runs your CI reported: how many passed, failed and flaky tests, how long they take, and the newest coverage of each project against the period before. From the test runs in Tests.',
+  'No run was reported in this period. Connect your CI in Tests.',
+);
+export const SocialAccounts = page(
+  'social',
+  'Followers of your social accounts and what they gained, and the likes, comments, shares and views of the posts written in the period, by network. From the social accounts and posts in Marketing.',
+  'No social account is connected in Marketing yet.',
+);
+export const AppErrors = page(
+  'errors',
+  'Which release of your apps brought new errors, how often they happened, what is solved and what came back. From the errors in Tech.',
+  'No new error was seen in this period.',
+);
+export const Safety = page(
+  'safety',
+  'Sign-in checks that failed, exceptions people asked for, and accounts people asked to delete. Nobody is named. From Tech.',
+  'Nothing of this happened in this period.',
+);
+export const StoredFiles = page(
+  'files',
+  'How much space files take in every portal, which kinds they are, and how much was added. Names of files are not kept. From the files every portal tells about.',
+  'No file is stored yet.',
+);

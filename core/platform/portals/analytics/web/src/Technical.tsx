@@ -31,3 +31,8 @@ export const ServerKeys = page(
   'Configuration keys that are needed and not set, per service and environment, from the key list in the Tech portal. Only counts come here, never a key or its value.',
   'The key list in the Tech portal has nothing for this period.',
 );
+export const StressTests = page(
+  'stress',
+  'Stress tests by scenario: how many ran to their end, failed requests, requests per second, the slowest answers and the most users at once. From the stress tests in Tests, which only the platform team sees.',
+  'No stress test was started in this period.',
+);

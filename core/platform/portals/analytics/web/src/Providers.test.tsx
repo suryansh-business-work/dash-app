@@ -9,6 +9,7 @@ vi.mock('react-chartjs-2', () => ({ Line: () => null, Bar: () => null, Doughnut:
 
 const SETTINGS = `${API}/outside`;
 const empty: Outside = { gaProperty: '', gaConnection: '', appleAppId: '', appleConnection: '', playPackage: '', playConnection: '', sonarProject: '', sonarBranch: '', sonarConnection: '' };
+const LOG = `GET ${API}/outside/stores/log`;
 const unset = (what: string) => ({ status: 400, body: { error: `Nothing to read yet: write the ${what} under Choose what is read.` } });
 const review = (over = {}) => ({ store: 'apple', rating: 4, title: 'Nice', text: 'Works well', author: 'kim', at: '2026-12-02T10:00:00Z', version: '2.1', territory: 'IND', replied: false, ...over });
 
@@ -57,6 +58,10 @@ describe('GoogleInsights', () => {
 describe('StoreInsights', () => {
   it('shows ratings, reviews and what a store could not tell', async () => {
     mockApi({
+      [LOG]: { keptDays: 90, pulls: [
+        { id: 'a', store: 'App Store', at: '2026-12-02T03:00:00Z', read: 0, new: 0, error: 'The key is not valid.' },
+        { id: 'b', store: 'Google Play', at: '2026-12-02T03:00:00Z', read: 12, new: 3, error: '' },
+      ] },
       [`GET ${API}/outside/stores`]: {
         window: window2, board: board([tile('stores-rating', 'Average rating', 4.2, 4)]),
         reviews: [review(), review({ store: 'play', rating: null, title: '', text: '', author: '', version: '', territory: '', replied: true, at: '2026-12-01T10:00:00Z' })],
@@ -71,12 +76,17 @@ describe('StoreInsights', () => {
     expect(screen.getByText('Answered')).toBeInTheDocument();
     expect(screen.getByText(/^★★★★ Nice/)).toBeInTheDocument();
     expect(screen.getAllByText(/—/).length).toBeGreaterThan(0);
+    const daily = within(await screen.findByRole('table', { name: 'Daily readings' }));
+    expect(daily.getByRole('row', { name: /App Store Failed The key is not valid/ })).toBeInTheDocument();
+    expect(daily.getByRole('row', { name: /Google Play Read 12 3/ })).toBeInTheDocument();
+    expect(screen.getByText(/Readings of the last 90 days are kept/)).toBeInTheDocument();
   });
 
   it('says when there is no review, and asks for the app ids', async () => {
-    const api = mockApi({ [`GET ${API}/outside/stores`]: { window: window2, board: board([]), reviews: [], problems: [] }, [`GET ${SETTINGS}`]: empty, [`PUT ${SETTINGS}`]: empty });
+    const api = mockApi({ [`GET ${API}/outside/stores`]: { window: window2, board: board([]), reviews: [], problems: [] }, [LOG]: { keptDays: 90, pulls: [] }, [`GET ${SETTINGS}`]: empty, [`PUT ${SETTINGS}`]: empty });
     show(<StoreInsights title="Store ratings" />);
     expect(await screen.findByText('No review yet.')).toBeInTheDocument();
+    expect(await screen.findByText(/The first reading comes within a day/)).toBeInTheDocument();
     await userEvent.click(screen.getByRole('button', { name: 'Choose what is read' }));
     const dialog = within(await screen.findByRole('dialog'));
     await userEvent.type(await dialog.findByRole('textbox', { name: /App Store app id/ }), '12');

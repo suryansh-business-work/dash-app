@@ -5,9 +5,10 @@
 
 use crate::business::{Board, Line as Series, Slice, Table, Tile, Trend};
 use crate::departments::{down, parts, up};
-use crate::period::{PeriodQuery, Window, day_key, iso, rate};
+use crate::period::{PeriodQuery, Window, day_key, rate, series_from_days};
 use crate::routes::{manager, scope, window_json};
 use crate::store::{self, coll};
+use crate::store_days;
 use axum::extract::{Path, Query, State};
 use axum::http::HeaderMap;
 use axum::routing::get;
@@ -155,10 +156,12 @@ pub fn router() -> Router<AppState> {
         .route("/o/{org}/analytics/outside/google", get(google))
         .route("/o/{org}/analytics/outside/stores", get(stores))
         .route("/o/{org}/analytics/outside/code", get(code))
+        .merge(store_days::router())
 }
 
 pub async fn ensure_indexes(db: &mongodb::Database) -> mongodb::error::Result<()> {
     LINE.ensure_indexes(db).await?;
+    store_days::ensure_indexes(db).await?;
     coll(db, CACHE)
         .create_index(store::gone_after("endsAt", Duration::ZERO))
         .await
@@ -352,16 +355,11 @@ pub fn ga_board(a: &Value, w: &Window) -> Board {
     let series = |key: &str, label: &str| Series {
         key: key.into(),
         label: label.into(),
-        values: w
-            .buckets
-            .iter()
-            .map(|b| {
-                days.iter()
-                    .filter(|d| text(d, "day") == *b)
-                    .filter_map(|d| num(d, key))
-                    .sum()
-            })
-            .collect(),
+        values: series_from_days(
+            days.iter()
+                .filter_map(|d| Some((d["day"].as_str()?, num(d, key)?))),
+            w,
+        ),
     };
     let trend = Trend {
         key: "ga-days".into(),
@@ -448,7 +446,7 @@ pub async fn google_of(
 // ---- App stores ----
 
 /// One review as both stores tell it.
-fn review(store: &str, r: &Value) -> Value {
+pub fn review(store: &str, r: &Value) -> Value {
     json!({ "store": store, "rating": num(r, "rating"), "title": text(r, "title"), "text": text(r, "text"),
         "author": text(r, "author"), "at": text(r, "at"), "version": text(r, "version"), "territory": text(r, "territory"),
         "replied": !text(r, "reply").is_empty() })
@@ -581,44 +579,23 @@ pub async fn stores_of(
     fresh: bool,
 ) -> ApiResult<Value> {
     let set = load(&records.db, org).await?;
-    if set.apple_app_id.is_empty() && set.play_package.is_empty() {
+    let apps = store_days::apps(&set);
+    if apps.is_empty() {
         return Err(missing("App Store app id or the Google Play package"));
     }
     let (w, _) = scope(&records.db, org, q).await?;
-    let mut reviews = Vec::new();
+    let (mut reviews, mut stars) = (Vec::new(), Vec::new());
     let mut problems = Vec::new();
-    let stores = [
-        (
-            "apple",
-            "App Store",
-            "applestats.reviews",
-            &set.apple_app_id,
-            &set.apple_connection,
-            "appId",
-        ),
-        (
-            "play",
-            "Google Play",
-            "playstats.reviews",
-            &set.play_package,
-            &set.play_connection,
-            "package",
-        ),
-    ];
-    for (store, name, kind, app, connection, arg) in stores {
-        if app.is_empty() {
-            continue;
+    for app in &apps {
+        match store_days::read(records, org, by, app, w.prev_from, fresh).await {
+            Ok((read, _)) => reviews.extend(read),
+            Err(e) => problems.push(json!({ "store": app.name, "error": e.message })),
         }
-        let mut args = json!({ "since": iso(w.prev_from) });
-        args[arg] = json!(app);
-        let ask = (kind, connection.as_str(), args);
-        match asked(records, org, by, ask, fresh).await {
-            Ok(a) => reviews.extend(rows(&a, "reviews").iter().map(|r| review(store, r))),
-            Err(e) => problems.push(json!({ "store": name, "error": e.message })),
-        }
+        // What was read is kept too, so the figures also know what the store no longer tells.
+        stars.extend(store_days::kept(&records.db, org, app, w.prev_from).await?);
     }
     reviews.sort_by_key(|r| std::cmp::Reverse(instant(r)));
-    let board = store_board(&reviews, &w);
+    let board = store_board(&stars, &w);
     reviews.truncate(REVIEWS);
     Ok(
         json!({ "window": window_json(&w), "board": board, "reviews": reviews, "problems": problems }),
@@ -755,6 +732,7 @@ pub async fn code_of(records: &Records, org: &str, by: &str, fresh: bool) -> Api
 mod tests {
     use super::*;
     use crate::departments::tests::{fortnight, noon, value};
+    use crate::period::iso;
 
     #[test]
     fn checks_what_is_written() {
@@ -825,6 +803,23 @@ mod tests {
         assert!(ga_board(&json!({}), &w).table.is_none());
         let args = ga_args("123", &w);
         assert_eq!(args["to"], json!(w.buckets.last().unwrap()));
+    }
+
+    #[test]
+    fn a_long_period_adds_the_days_of_a_week_up() {
+        let w = crate::period::last_days(60, 0, noon(14));
+        assert!(w.buckets.len() < 15, "weeks: {:?}", w.buckets);
+        let day = |n: i64| json!({ "day": day_key(noon(n), 0), "sessions": 5 });
+        let b = ga_board(&json!({ "days": [day(1), day(2), day(3)] }), &w);
+        assert_eq!(b.trends[0].series[1].values.iter().sum::<f64>(), 15.0);
+        assert_eq!(
+            b.trends[0].series[1]
+                .values
+                .iter()
+                .copied()
+                .fold(0.0, f64::max),
+            15.0
+        );
     }
 
     #[test]

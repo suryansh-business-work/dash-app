@@ -24,7 +24,7 @@ pub const TARGETS: &str = "_tile_targets";
 const MONTH_DAYS: f64 = 30.0;
 const MOST: f64 = 1e15;
 /// Counts and amounts that do not add up over days: people seen twice are one person, an average is no total.
-const NOT_TOTALS: [&str; 23] = [
+const NOT_TOTALS: [&str; 31] = [
     "product-active-users",
     "product-daily-average",
     "product-weekly",
@@ -48,6 +48,14 @@ const NOT_TOTALS: [&str; 23] = [
     "customers-active",
     "customers-worth",
     "messages-each",
+    "social-followers",
+    "social-accounts",
+    "social-lost",
+    "social-each",
+    "errors-open",
+    "errors-back",
+    "files-size",
+    "files-count",
 ];
 
 pub fn router() -> Router<AppState> {

@@ -367,6 +367,26 @@
             {
               "value": "manual",
               "label": "Manual tests"
+            },
+            {
+              "value": "automated",
+              "label": "Automated tests"
+            },
+            {
+              "value": "social",
+              "label": "Social accounts"
+            },
+            {
+              "value": "errors",
+              "label": "Errors by release"
+            },
+            {
+              "value": "safety",
+              "label": "Trust and safety"
+            },
+            {
+              "value": "files",
+              "label": "Stored files"
             }
           ]
         },
@@ -1757,6 +1777,26 @@
               "label": "Manual tests"
             },
             {
+              "value": "automated",
+              "label": "Automated tests"
+            },
+            {
+              "value": "social",
+              "label": "Social accounts"
+            },
+            {
+              "value": "errors",
+              "label": "Errors by release"
+            },
+            {
+              "value": "safety",
+              "label": "Trust and safety"
+            },
+            {
+              "value": "files",
+              "label": "Stored files"
+            },
+            {
               "value": "testing",
               "label": "Testing"
             }
@@ -2604,6 +2644,24 @@
       "group": "Departments"
     },
     {
+      "id": "social",
+      "label": "Social accounts",
+      "kind": "custom",
+      "group": "Departments"
+    },
+    {
+      "id": "safety",
+      "label": "Trust and safety",
+      "kind": "custom",
+      "group": "Departments"
+    },
+    {
+      "id": "stored-files",
+      "label": "Stored files",
+      "kind": "custom",
+      "group": "Departments"
+    },
+    {
       "id": "google-analytics",
       "label": "Google Analytics",
       "kind": "custom",
@@ -2638,6 +2696,18 @@
     {
       "id": "manual-tests",
       "label": "Manual tests",
+      "kind": "custom",
+      "group": "Testing"
+    },
+    {
+      "id": "automated-tests",
+      "label": "Automated tests",
+      "kind": "custom",
+      "group": "Testing"
+    },
+    {
+      "id": "app-errors",
+      "label": "Errors by release",
       "kind": "custom",
       "group": "Testing"
     },
@@ -2678,6 +2748,13 @@
     {
       "id": "server-keys",
       "label": "Server keys",
+      "kind": "custom",
+      "group": "Platform",
+      "admin": true
+    },
+    {
+      "id": "stress-tests",
+      "label": "Stress tests",
       "kind": "custom",
       "group": "Platform",
       "admin": true

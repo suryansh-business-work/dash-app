@@ -3,6 +3,7 @@
 //! - readings Tech takes (`tech.readings.snapshot`): the machine, the database, how fast each portal answers, and how
 //!   many configuration keys are missing;
 //! - every call of a tool (`<portal>.mcp-calls.created`): how long it took and whether it worked, never who called;
+//! - the followers of an organization's social accounts, once a day, as Marketing tells them (for `dept_social.rs`);
 //! - every error of a portal's server (`<portal>.server-errors.created`), also the ones of background jobs.
 //!
 //! A reading is kept by its time, so one heard twice is the same reading.
@@ -30,6 +31,9 @@ const KINDS: [&str; 4] = ["server", "database", "portals", "env-keys"];
 const KEEP_DAYS: i64 = 400;
 /// There are many more calls and errors than readings.
 const KEEP_MANY_DAYS: i64 = 100;
+/// The followers of an organization's social accounts, one reading per account and day.
+pub const FOLLOWERS: &str = "followers";
+const ACCOUNT: [&str; 2] = ["marketing.channels.created", "marketing.channels.updated"];
 const MOST_ROWS: usize = 1_000;
 const MOST_PARTS: usize = 200;
 const MOST_NUMBERS: usize = 20;
@@ -81,6 +85,9 @@ pub async fn hear(db: &Database, ev: &Envelope) -> DbResult<()> {
         return hear_readings(db, ev).await;
     }
     let heard = parse_instant(&ev.occurred_at).unwrap_or_else(store::now);
+    if ACCOUNT.contains(&ev.kind.as_str()) && ev.source == "marketing" && !ev.org_id.is_empty() {
+        return hear_followers(db, ev, heard).await;
+    }
     let (at, until) = (DateTime::from_millis(heard), ends(heard, KEEP_MANY_DAYS));
     let values = &ev.data["values"];
     if ev.kind == format!("{}.mcp-calls.created", ev.source) {
@@ -104,6 +111,28 @@ pub async fn hear(db: &Database, ev: &Envelope) -> DbResult<()> {
         }
     }
     Ok(())
+}
+
+/// The last telling of a day is the one that is kept.
+async fn hear_followers(db: &Database, ev: &Envelope, heard: i64) -> DbResult<()> {
+    let (Some(id), Some(n)) = (
+        ev.data["id"].as_str(),
+        ev.data["values"][FOLLOWERS].as_f64(),
+    ) else {
+        return Ok(());
+    };
+    let day = crate::period::day_key(heard, 0);
+    let key = format!("{}|{FOLLOWERS}|{id}|{day}", ev.org_id);
+    let rows = store::coll(db, READINGS);
+    let later = doc! { "_id": &key, "at": { "$gt": DateTime::from_millis(heard) } };
+    if rows.find_one(later).await?.is_some() {
+        return Ok(());
+    }
+    let one = doc! {
+        "orgId": &ev.org_id, "what": FOLLOWERS, "at": DateTime::from_millis(heard), "endsAt": ends(heard, KEEP_DAYS),
+        "v": {}, "parts": [{ "name": id, "v": { FOLLOWERS: n } }],
+    };
+    put(db, READINGS, key, one).await
 }
 
 async fn hear_readings(db: &Database, ev: &Envelope) -> DbResult<()> {

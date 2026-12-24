@@ -22,6 +22,7 @@ type Condition = { metric: string; status: string; actual: string; threshold: st
 type Issue = { type: string; severity: string; message: string; file: string; line: number | null; rule: string };
 type GoogleAnswer = { window: Window; board: Board; property: string };
 type StoresAnswer = { window: Window; board: Board; reviews: Review[]; problems: Array<{ store: string; error: string }> };
+type Pull = { id: string; store: string; at: string; read: number; new: number; error: string };
 type CodeAnswer = { project: string; gate: string; conditions: Condition[]; board: Board; issues: Issue[]; analysedAt: string };
 
 const CONNECTION = y.string().trim().default('').matches(/^[A-Za-z0-9_-]{0,64}$/, 'Paste the connection’s id from Integrations, or leave it empty');
@@ -110,6 +111,43 @@ export function GoogleInsights({ title }: Readonly<{ title: string }>) {
 
 const stars = (n: number | null) => (n === null ? '—' : '★'.repeat(Math.round(n)));
 
+/** What the daily reading of the stores brought, or why a store refused it. */
+function DailyReadings() {
+  const { org } = usePortal();
+  const state = useApi<{ pulls: Pull[]; keptDays: number }>(analyticsApi(org.slug, 'outside/stores/log'));
+  return (
+    <Card title="Daily readings">
+      <Loaded state={state}>
+        {(d) => (
+          <Stack spacing={1}>
+            <Typography variant="body2" color="text.secondary">
+              {d.pulls.length === 0 ? 'The stores are read once a day. The first reading comes within a day.' : `The stores are read once a day. Readings of the last ${d.keptDays} days are kept.`}
+            </Typography>
+            {d.pulls.length > 0 && (
+              <ScrollBox label="Daily readings">
+                <Table size="small" aria-label="Daily readings">
+                  <TableHead><TableRow><TableCell>When</TableCell><TableCell>Store</TableCell><TableCell>Result</TableCell><TableCell align="right">Reviews read</TableCell><TableCell align="right">New</TableCell></TableRow></TableHead>
+                  <TableBody>
+                    {d.pulls.map((p) => (
+                      <TableRow key={p.id}>
+                        <TableCell>{when(p.at)}</TableCell>
+                        <TableCell>{p.store}</TableCell>
+                        <TableCell><StatusChip label={p.error ? 'Failed' : 'Read'} tone={p.error ? 'bad' : 'good'} /> {p.error}</TableCell>
+                        <TableCell align="right">{p.read}</TableCell>
+                        <TableCell align="right">{p.new}</TableCell>
+                      </TableRow>
+                    ))}
+                  </TableBody>
+                </Table>
+              </ScrollBox>
+            )}
+          </Stack>
+        )}
+      </Loaded>
+    </Card>
+  );
+}
+
 /** App stores: ratings and reviews of your apps in the App Store and Google Play. */
 export function StoreInsights({ title }: Readonly<{ title: string }>) {
   const { org } = usePortal();
@@ -119,7 +157,7 @@ export function StoreInsights({ title }: Readonly<{ title: string }>) {
       <PeriodBar value={period} onChange={setPeriod} compares />
       <ProviderPage<StoresAnswer>
         title={title}
-        description="How people rate your apps and what they write, from the App Store and Google Play through their connections in Integrations. Google Play gives only the last week’s reviews. Downloads are under App downloads."
+        description="How people rate your apps and what they write, from the App Store and Google Play through their connections in Integrations. Google Play gives only the last week’s reviews; the stars of older ones are kept from the day the apps were named here. Downloads are under App downloads."
         group="stores"
         path={`${analyticsApi(org.slug, 'outside/stores')}?${query}`}
       >
@@ -140,6 +178,7 @@ export function StoreInsights({ title }: Readonly<{ title: string }>) {
                 </Stack>
               )}
             </Card>
+            <DailyReadings />
           </Stack>
         )}
       </ProviderPage>

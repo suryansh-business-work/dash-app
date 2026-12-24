@@ -112,7 +112,7 @@ pub fn tools() -> Vec<McpTool> {
         .confirmed(),
         McpTool::read(
             "get_platform_dashboard",
-            "A technical dashboard of the platform itself against the compared period: server (processor, memory, disk, load, restarts), database (size, growth, answer time), answers (how long portals and their tools take, with p95, and errors), background (failed background jobs per portal) or keys (configuration keys that are missing, never a value). `since` is when readings began. For the platform team.",
+            "A technical dashboard of the platform itself against the compared period: server (processor, memory, disk, load, restarts), database (size, growth, answer time), answers (how long portals and their tools take, with p95, and errors), background (failed background jobs per portal) keys (configuration keys that are missing, never a value) or stress (stress tests by scenario). `since` is when readings began. For the platform team.",
             |call: ToolCall, a: TechnicalArgs| async move {
                 jobs::team_call(&call, technical::REFUSAL)?;
                 let db = &call.state.records.db;

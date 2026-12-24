@@ -3,7 +3,14 @@
 use super::control::root;
 use super::*;
 
-const AREAS: [&str; 5] = ["server", "database", "answers", "background", "keys"];
+const AREAS: [&str; 6] = [
+    "server",
+    "database",
+    "answers",
+    "background",
+    "keys",
+    "stress",
+];
 const PLATFORM: &str = "platform";
 
 fn from(source: &str, kind: &str, org: &str, data: Value) -> Envelope {
