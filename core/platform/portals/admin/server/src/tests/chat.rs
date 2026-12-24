@@ -647,3 +647,116 @@ async fn chat_tools_act_as_the_person() {
     assert_eq!(calls["items"], json!([]));
     w.h.drop().await;
 }
+
+#[tokio::test]
+async fn messages_are_forwarded_and_taken_back_together() {
+    let w = world().await;
+    let post = |who: &str, path: String, body: Value| {
+        let (w, who) = (&w, who.to_owned());
+        async move { w.chat(&who, Method::POST, &path, Some(body)).await }
+    };
+    let with = |email: &str| json!({ "email": email });
+    let (_, us) = post(&w.owner, "/direct".into(), with("member@acme.com")).await;
+    let us = us["id"].as_str().unwrap().to_owned();
+    let at = |t: &str| format!("/threads/{t}/messages");
+    let (_, file) =
+        w.h.upload(
+            &format!("/api/o/{ORG}/admin/chat/threads/{us}/files"),
+            "plan.txt",
+            b"the plan",
+            Some(&w.member),
+        )
+        .await;
+    let (_, first) = post(
+        &w.member,
+        at(&us),
+        json!({ "text": "Read this", "files": [file["id"]] }),
+    )
+    .await;
+    let (_, second) = post(&w.owner, at(&us), json!({ "text": "I will" })).await;
+    let ids = json!([second["id"], first["id"]]);
+
+    // To a person and to a public channel one is not in yet, oldest first, with the file.
+    let (_, ch) = post(&w.admin, "/channels".into(), json!({ "name": "Plans" })).await;
+    let cid = ch["id"].as_str().unwrap().to_owned();
+    let to = json!({ "messages": ids, "threads": [cid, cid], "people": ["admin@acme.com"] });
+    let (s, v) = post(&w.owner, "/messages/forward".into(), to).await;
+    assert_eq!(s, StatusCode::OK, "{v}");
+    assert_eq!(
+        (v["forwarded"].as_i64(), v["to"].as_array().map(Vec::len)),
+        (Some(2), Some(2))
+    );
+    let page = w.chat_ok(&w.admin, Method::GET, &at(&cid), None).await;
+    let got = page["messages"].as_array().unwrap();
+    assert_eq!(got.len(), 2);
+    assert_eq!(
+        (
+            &got[0]["text"],
+            &got[0]["from"],
+            &got[0]["forwardedFrom"],
+            &got[1]["text"]
+        ),
+        (
+            &json!("Read this"),
+            &json!("owner@acme.com"),
+            &json!("member@acme.com"),
+            &json!("I will")
+        )
+    );
+    // Its file is one of this conversation now, and outlives the first message.
+    let copy = got[0]["files"][0]["id"].as_str().unwrap().to_owned();
+    assert_ne!(copy, file["id"].as_str().unwrap());
+    let gone = format!("/messages/{}", first["id"].as_str().unwrap());
+    w.chat_ok(&w.member, Method::DELETE, &gone, None).await;
+    let path = format!("/api/o/{ORG}/admin/chat/files/{copy}");
+    let res =
+        w.h.raw(
+            Method::GET,
+            &path,
+            axum::body::Body::empty(),
+            None,
+            Some(&w.admin),
+        )
+        .await;
+    assert_eq!(res.status(), StatusCode::OK);
+    // Forwarded again, it still says who wrote it first.
+    let on = json!({ "messages": [got[0]["id"]], "threads": [us] });
+    post(&w.admin, "/messages/forward".into(), on.clone()).await;
+    let (s, _) = post(&w.admin, "/messages/forward".into(), on).await;
+    assert_eq!(
+        s,
+        StatusCode::NOT_FOUND,
+        "a conversation one does not read takes nothing"
+    );
+    let on = json!({ "messages": [got[0]["id"]], "people": ["member@acme.com"] });
+    let (_, sent) = post(&w.admin, "/messages/forward".into(), on).await;
+    let there = sent["to"][0].as_str().unwrap();
+    let page = w.chat_ok(&w.member, Method::GET, &at(there), None).await;
+    assert_eq!(page["messages"][0]["forwardedFrom"], "member@acme.com");
+
+    for bad in [
+        json!({ "messages": [], "threads": [cid] }),
+        json!({ "messages": [second["id"]] }),
+        json!({ "messages": [first["id"]], "threads": [cid] }),
+    ] {
+        let (s, v) = post(&w.owner, "/messages/forward".into(), bad.clone()).await;
+        assert_eq!(s, StatusCode::UNPROCESSABLE_ENTITY, "{bad}: {v}");
+    }
+
+    // All or none: a member may not take back what the owner wrote.
+    let (_, mine) = post(&w.member, at(&cid), json!({ "text": "Mine" })).await;
+    let both = json!({ "messages": [mine["id"], got[1]["id"]] });
+    let (s, _) = post(&w.member, "/messages/take-back".into(), both.clone()).await;
+    assert_eq!(s, StatusCode::FORBIDDEN);
+    let page = w.chat_ok(&w.member, Method::GET, &at(&cid), None).await;
+    assert!(
+        page["messages"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .all(|m| m["deletedAt"].is_null())
+    );
+    let (s, v) = post(&w.admin, "/messages/take-back".into(), both).await;
+    assert_eq!((s, v["takenBack"].as_i64()), (StatusCode::OK, Some(2)));
+    w.h.drop().await;
+}

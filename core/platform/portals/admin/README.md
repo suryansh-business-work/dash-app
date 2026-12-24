@@ -222,6 +222,10 @@ The people of the organization (members of it; the DashApp team looks in but doe
   what nobody sent for a day. Search finds file names, the text export names them.
 - **Voice notes**: the browser records the microphone (5 minutes at most) and sends the sound like a file, with `?seconds=`
   and `?peaks=` (up to 100 numbers from 0 to 100) for its length and waveform. WebM, Ogg and MP4 sound are taken.
+- **Several at once**: `POST messages/forward { messages, threads, people }` writes up to 50 messages again in up to 10
+  conversations (a person: the direct one), with their files and `forwardedFrom`, who wrote them first; every place is
+  checked before anything is written. `POST messages/take-back { messages }` takes them all back or, when one is not the
+  caller's to take back, none.
 - **Live**: every change goes at once to the pages of the conversation's people as `admin.chat` on the engine's live
   stream, and who is writing (`POST threads/{id}/typing`). Who is here comes from the live board (seen in the last five
   minutes).

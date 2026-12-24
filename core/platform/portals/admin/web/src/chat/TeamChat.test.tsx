@@ -20,6 +20,11 @@ const toast = async (text: string) => {
   const said = (await screen.findByText(text)).closest<HTMLElement>('.MuiAlert-root')!;
   await userEvent.click(said.querySelector('button')!);
 };
+const more = async (line: ReturnType<typeof within>, name: string) => {
+  await userEvent.click(line.getByRole('button', { name: 'More' }));
+  await userEvent.click(await screen.findByRole('menuitem', { name }));
+  await waitFor(() => expect(screen.queryByRole('menu')).not.toBeInTheDocument());
+};
 const openSales = async () => {
   await userEvent.click(await screen.findByRole('button', { name: /# sales/ }));
   return screen.findByRole('list', { name: 'Messages' });
@@ -115,31 +120,34 @@ describe('TeamChat', () => {
     await waitFor(() => expect(api.to(`POST ${CHAT}/messages/m1/reactions`)[0]?.body).toEqual({ emoji: '❤️' }));
     await userEvent.click(screen.getByRole('button', { name: '👍 from Asha, ravi' }));
     await waitFor(() => expect(api.to(`POST ${CHAT}/messages/m2/reactions`)[0]?.body).toEqual({ emoji: '👍' }));
-    await userEvent.click(first.getByRole('button', { name: 'Pin' }));
+    await more(first, 'Pin');
     await waitFor(() => expect(api.to(`POST ${CHAT}/messages/m1/pin`)).toHaveLength(1));
 
     const own = within(screen.getAllByRole('listitem', { name: 'Message of Olga' })[0]!);
-    expect(own.getByRole('button', { name: 'Unpin' })).toBeInTheDocument();
+    await userEvent.click(own.getByRole('button', { name: 'More' }));
+    expect(await screen.findByRole('menuitem', { name: 'Unpin' })).toBeInTheDocument();
+    await userEvent.keyboard('{Escape}');
+    await waitFor(() => expect(screen.queryByRole('menu')).not.toBeInTheDocument());
     await userEvent.click(own.getByRole('button', { name: '(edited)' }));
     expect(await screen.findByText(/Old words/)).toBeInTheDocument();
     await userEvent.click(screen.getByRole('button', { name: 'Close' }));
-    await userEvent.click(own.getByRole('button', { name: 'Edit' }));
+    await more(own, 'Edit');
     const edit = within(await screen.findByRole('dialog', { name: 'Change the message' }));
     await userEvent.clear(edit.getByRole('textbox', { name: /Message/ }));
     await userEvent.type(edit.getByRole('textbox', { name: /Message/ }), 'Better');
     await userEvent.click(edit.getByRole('button', { name: 'Save' }));
     await waitFor(() => expect(api.to(`PUT ${CHAT}/messages/m2`)[0]?.body).toEqual({ text: 'Better' }));
 
-    await userEvent.click(own.getByRole('button', { name: 'Take back' }));
+    await more(own, 'Take back');
     await userEvent.click(within(await screen.findByRole('dialog', { name: 'Take this message back?' })).getByRole('button', { name: 'Cancel' }));
     expect(api.to(`DELETE ${CHAT}/messages/m2`)).toHaveLength(0);
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
-    await userEvent.click(own.getByRole('button', { name: 'Take back' }));
+    await more(own, 'Take back');
     await userEvent.click(within(await screen.findByRole('dialog', { name: 'Take this message back?' })).getByRole('button', { name: 'Take back' }));
     await toast('Database down');
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
     api.set(`POST ${CHAT}/messages/m1/pin`, { status: 500, body: { error: 'No pin' } });
-    await userEvent.click(first.getByRole('button', { name: 'Pin' }));
+    await more(first, 'Pin');
     await toast('No pin');
   });
 

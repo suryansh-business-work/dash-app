@@ -138,7 +138,7 @@ export const thread = (over: Partial<Thread> = {}): Thread => ({
 
 export const message = (over: Partial<Message> = {}): Message => ({
   id: 'm1', thread: 'c-1', from: 'asha@acme.com', text: 'Hello', replyTo: null, mentions: [], reactions: [], at: '2026-12-20T10:00:00Z',
-  editedAt: null, deletedAt: null, pinnedAt: null, pinnedBy: null, edits: 0, files: [], ...over,
+  editedAt: null, deletedAt: null, pinnedAt: null, pinnedBy: null, edits: 0, files: [], forwardedFrom: null, ...over,
 });
 
 export const overview = (over: Partial<Overview> = {}): Overview => ({

@@ -1,6 +1,6 @@
 import {
   Card, errorMessage, FormCheckboxes, FormDialog, FormSwitch, FormText, formatDateTime, notifyError, notifySuccess, request,
-  SectionHeader, useApi, useDebounced, useOrgStream, usePortal, useSchemaForm, y,
+  SectionHeader, t, useApi, useDebounced, useOrgStream, usePortal, useSchemaForm, y,
 } from '@dashapp/platform-ui';
 import Box from '@mui/material/Box';
 import Button from '@mui/material/Button';
@@ -18,6 +18,7 @@ import { useCalls } from './Call.tsx';
 import { Composer } from './Composer.tsx';
 import { MessageLine } from './MessageLine.tsx';
 import { MOST } from './schema.ts';
+import { ForwardDialog, MOST_CHOSEN, SelectionBar } from './Selection.tsx';
 
 const textSchema = y.object({ text: y.string().trim().required('Write a message').max(MOST, `Keep it to ${MOST} characters`) });
 const NAME = 'Name the channel in 2 to 60 characters';
@@ -98,6 +99,8 @@ function Conversation({ data, thread, typing, onChanged, onCall }: Readonly<{ da
   const [editing, setEditing] = useState<Message | null>(null);
   const [history, setHistory] = useState<Message | null>(null);
   const [settings, setSettings] = useState(false);
+  const [chosen, setChosen] = useState<string[] | null>(null);
+  const [forwarding, setForwarding] = useState<Message[] | null>(null);
   const page = useApi<ThreadPage>(`${threadApi(org.slug, thread.id, '/messages')}${before ? `?before=${encodeURIComponent(before)}` : ''}`);
   const last = page.data?.messages.at(-1)?.id;
   const changed = useRef(onChanged);
@@ -116,6 +119,14 @@ function Conversation({ data, thread, typing, onChanged, onCall }: Readonly<{ da
   };
   const mayChange = thread.kind === 'channel' && (data.manages || thread.createdBy === data.me);
   const messages = page.data?.messages ?? [];
+  const picked = messages.filter((m) => !m.deletedAt && chosen?.includes(m.id));
+  const choose = (m: Message) => {
+    const had = chosen ?? [];
+    if (had.includes(m.id)) setChosen(had.filter((x) => x !== m.id));
+    else if (had.length < MOST_CHOSEN) setChosen([...had, m.id]);
+    else notifyError(t('Choose at most {{n}} messages at once.', { n: MOST_CHOSEN }));
+  };
+  const actions = { reply: setReplyTo, edit: setEditing, edits: setHistory, forward: (m: Message) => setForwarding([m]), choose };
   return (
     <Card
       title={titleOf(thread, data.people)}
@@ -144,12 +155,14 @@ function Conversation({ data, thread, typing, onChanged, onCall }: Readonly<{ da
         {page.data && messages.length === 0 && <Typography variant="body2" color="text.secondary">No message yet. Say hello.</Typography>}
         <Box component="ul" sx={{ p: 0, m: 0, maxHeight: 480, overflowY: 'auto' }} aria-label="Messages">
           {messages.map((m) => (
-            <MessageLine key={m.id} m={m} me={data.me} manages={data.manages} people={data.people} all={messages} onReply={() => setReplyTo(m)} onEdit={() => setEditing(m)} onEdits={() => setHistory(m)} />
+            <MessageLine key={m.id} m={m} me={data.me} manages={data.manages} people={data.people} all={messages} chosen={chosen && chosen.includes(m.id)} on={actions} />
           ))}
         </Box>
         {typing && <Typography variant="caption" color="text.secondary">{nameOf(data.people, typing)} is writing…</Typography>}
+        {chosen && <SelectionBar messages={picked} data={data} onForward={() => setForwarding(picked)} onDone={() => setChosen(null)} />}
         <Composer thread={thread} replyTo={replyTo} onCancelReply={() => setReplyTo(null)} onSent={() => { setReplyTo(null); setBefore(null); page.reload(); onChanged(); }} />
       </Stack>
+      {forwarding && <ForwardDialog messages={forwarding} data={data} onClose={() => setForwarding(null)} onDone={() => { setForwarding(null); setChosen(null); onChanged(); }} />}
       {editing && <EditDialog message={editing} onClose={() => { setEditing(null); page.reload(); }} />}
       {history && <Edits message={history} onClose={() => setHistory(null)} />}
       {settings && <ChannelDialog people={data.people} me={data.me} thread={thread} onClose={() => setSettings(false)} onSaved={onChanged} />}

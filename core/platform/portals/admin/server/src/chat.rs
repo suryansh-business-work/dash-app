@@ -32,6 +32,9 @@ const READS: &str = "_chat_reads";
 pub const EVENT: &str = "chat";
 const PAGE: i64 = 50;
 const MOST_TEXT: usize = 4000;
+/// How many messages are forwarded or taken back at once, and to how many places.
+const MOST_CHOSEN: usize = 50;
+const MOST_PLACES: usize = 10;
 const REACTIONS: [&str; 8] = ["👍", "❤️", "😂", "🎉", "😮", "😢", "🙏", "✅"];
 
 pub fn coll(db: &Database, name: &str) -> Collection<Document> {
@@ -506,7 +509,7 @@ pub fn message_json(m: &Document) -> Value {
         "at": iso(m.get_datetime("at").ok().copied()), "editedAt": iso(m.get_datetime("editedAt").ok().copied()),
         "deletedAt": iso(m.get_datetime("deletedAt").ok().copied()), "pinnedAt": iso(m.get_datetime("pinnedAt").ok().copied()),
         "pinnedBy": m.get_str("pinnedBy").ok(), "edits": m.get_array("edits").map(Vec::len).unwrap_or(0),
-        "files": if deleted { Vec::new() } else { files_of(m) },
+        "files": if deleted { Vec::new() } else { files_of(m) }, "forwardedFrom": m.get_str("forwardedFrom").ok(),
     })
 }
 
@@ -664,36 +667,156 @@ pub async fn send(
             "The message this answers is not in this conversation.",
         ));
     }
-    if !joined(&t, &me.email) {
-        coll(db, THREADS)
-            .update_one(
-                doc! { "_id": id },
-                doc! { "$addToSet": { "members": &me.email } },
-            )
-            .await?;
-        t = thread(db, org, id, &me.email).await?;
-    }
-    let named = mentions(records, org, &t, &text).await?;
-    let now = DateTime::now();
-    let mut row = doc! { "_id": token(12), "orgId": org, "thread": id, "from": &me.email, "text": &text, "mentions": &named,
-    "reactions": [], "edits": [], "at": now };
+    t = enter(records, org, me, t).await?;
+    let mut extra = Document::new();
     if let Some(r) = &m.reply_to {
-        row.insert("replyTo", r);
+        extra.insert("replyTo", r);
     }
-    row.insert("files", &files);
-    chat_files::sent(db, &files, row.get_str("_id").unwrap_or_default()).await?;
+    keep(records, org, me, &t, &text, &files, extra).await
+}
+
+/// `me` is in the thread now: writing in a public channel joins it.
+async fn enter(records: &Records, org: &str, me: &Me, t: Document) -> ApiResult<Document> {
+    if joined(&t, &me.email) {
+        return Ok(t);
+    }
+    let id = t.get_str("_id").unwrap_or_default();
+    coll(&records.db, THREADS)
+        .update_one(
+            doc! { "_id": id },
+            doc! { "$addToSet": { "members": &me.email } },
+        )
+        .await?;
+    thread(&records.db, org, id, &me.email).await
+}
+
+/// Keeps a checked message in the thread and tells its people.
+async fn keep(
+    records: &Records,
+    org: &str,
+    me: &Me,
+    t: &Document,
+    text: &str,
+    files: &[Document],
+    extra: Document,
+) -> ApiResult<Value> {
+    let db = &records.db;
+    let id = t.get_str("_id").unwrap_or_default();
+    let named = mentions(records, org, t, text).await?;
+    let now = DateTime::now();
+    let mid = token(12);
+    let mut row = doc! { "_id": &mid, "orgId": org, "thread": id, "from": &me.email, "text": text, "mentions": &named,
+    "reactions": [], "edits": [], "files": files, "at": now };
+    row.extend(extra);
+    chat_files::sent(db, files, &mid).await?;
     coll(db, MESSAGES).insert_one(&row).await?;
-    let short = in_short(&row);
     coll(db, THREADS)
         .update_one(
             doc! { "_id": id },
-            doc! { "$set": { "lastAt": now, "lastText": &short } },
+            doc! { "$set": { "lastAt": now, "lastText": in_short(&row) } },
         )
         .await?;
     read(records, org, me, id).await?;
     let out = message_json(&row);
-    tell(records, org, &t, "message", json!({ "message": out })).await?;
+    tell(records, org, t, "message", json!({ "message": out })).await?;
     Ok(out)
+}
+
+/// Which messages go where: to conversations `me` reads, and to people of the organization.
+#[derive(Debug, Default, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct Forward {
+    pub messages: Vec<String>,
+    pub threads: Vec<String>,
+    pub people: Vec<String>,
+}
+
+/// The messages a person chose, oldest first, none of them taken back.
+async fn chosen(db: &Database, org: &str, me: &Me, ids: &[String]) -> ApiResult<Vec<Document>> {
+    let ids: HashSet<&String> = ids.iter().collect();
+    if ids.is_empty() || ids.len() > MOST_CHOSEN {
+        return Err(one(
+            "messages",
+            &format!("Choose 1 to {MOST_CHOSEN} messages."),
+        ));
+    }
+    let mut out = Vec::new();
+    for id in ids {
+        let (_, m) = message(db, org, me, id).await?;
+        if m.get_datetime("deletedAt").is_ok() {
+            return Err(one("messages", "One of the messages was taken back."));
+        }
+        out.push(m);
+    }
+    out.sort_by_key(|m| m.get_datetime("at").map_or(0, |d| d.timestamp_millis()));
+    Ok(out)
+}
+
+/// Writes the chosen messages again in other conversations, with their files, saying who wrote them first.
+pub async fn forward(records: &Records, org: &str, me: &Me, f: &Forward) -> ApiResult<Value> {
+    let db = &records.db;
+    let messages = chosen(db, org, me, &f.messages).await?;
+    if f.threads.is_empty() && f.people.is_empty() || f.threads.len() + f.people.len() > MOST_PLACES
+    {
+        return Err(one(
+            "to",
+            &format!("Choose 1 to {MOST_PLACES} conversations or people."),
+        ));
+    }
+    let mut ids = f.threads.clone();
+    for email in &f.people {
+        let t = direct(records, org, me, email).await?;
+        ids.push(t["id"].as_str().unwrap_or_default().to_owned());
+    }
+    // Every place is checked before anything is written.
+    let mut places: Vec<Document> = Vec::new();
+    for id in ids {
+        let t = thread(db, org, &id, &me.email).await?;
+        still_open(&t)?;
+        if !places.iter().any(|p| p.get_str("_id") == t.get_str("_id")) {
+            places.push(t);
+        }
+    }
+    let mut to = Vec::new();
+    for t in places {
+        let t = enter(records, org, me, t).await?;
+        let id = t.get_str("_id").unwrap_or_default();
+        for m in &messages {
+            let files = chat_files::again(db, org, me, id, m).await?;
+            let first = m.get_str("forwardedFrom").or(m.get_str("from"));
+            let extra = doc! { "forwardedFrom": first.unwrap_or_default() };
+            let text = m.get_str("text").unwrap_or_default();
+            keep(records, org, me, &t, text, &files, extra).await?;
+        }
+        to.push(id.to_owned());
+    }
+    Ok(json!({ "forwarded": messages.len(), "to": to }))
+}
+
+/// Takes several messages back at once; when one may not be, none is.
+pub async fn delete_many(
+    records: &Records,
+    org: &str,
+    me: &Me,
+    ids: &[String],
+) -> ApiResult<Value> {
+    let messages = chosen(&records.db, org, me, ids).await?;
+    for m in &messages {
+        may_delete(m, me)?;
+    }
+    for m in &messages {
+        delete(records, org, me, m.get_str("_id").unwrap_or_default()).await?;
+    }
+    Ok(json!({ "takenBack": messages.len() }))
+}
+
+fn may_delete(m: &Document, me: &Me) -> ApiResult<()> {
+    if m.get_str("from") == Ok(me.email.as_str()) || me.manages {
+        return Ok(());
+    }
+    Err(ApiError::forbidden(
+        "Only the writer, an owner or an admin takes a message back.",
+    ))
 }
 
 /// A message of a thread `me` reads.
@@ -755,11 +878,7 @@ pub async fn edits(records: &Records, org: &str, me: &Me, mid: &str) -> ApiResul
 /// The writer or a manager takes a message back: its place stays, its words and earlier wordings go.
 pub async fn delete(records: &Records, org: &str, me: &Me, mid: &str) -> ApiResult<Value> {
     let (t, m) = message(&records.db, org, me, mid).await?;
-    if m.get_str("from") != Ok(me.email.as_str()) && !me.manages {
-        return Err(ApiError::forbidden(
-            "Only the writer, an owner or an admin takes a message back.",
-        ));
-    }
+    may_delete(&m, me)?;
     coll(&records.db, MESSAGES)
         .update_one(doc! { "_id": mid }, doc! { "$set": { "text": "", "edits": [], "reactions": [], "files": [], "deletedAt": DateTime::now() }, "$unset": { "pinnedAt": "", "pinnedBy": "" } })
         .await?;
@@ -956,6 +1075,12 @@ struct Archive {
     archived: bool,
 }
 
+#[derive(Debug, Default, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+struct Chosen {
+    messages: Vec<String>,
+}
+
 type Org = Path<String>;
 type OrgId = Path<(String, String)>;
 
@@ -1082,6 +1207,26 @@ async fn taken_back(
     Ok(Json(delete(&s.records, &org, &me, &id).await?))
 }
 
+async fn forwarded(
+    State(s): State<AppState>,
+    h: HeaderMap,
+    Path(org): Org,
+    Json(f): Json<Forward>,
+) -> ApiResult<Json<Value>> {
+    let me = me(&s, &h, &org).await?;
+    Ok(Json(forward(&s.records, &org, &me, &f).await?))
+}
+
+async fn many_taken_back(
+    State(s): State<AppState>,
+    h: HeaderMap,
+    Path(org): Org,
+    Json(c): Json<Chosen>,
+) -> ApiResult<Json<Value>> {
+    let me = me(&s, &h, &org).await?;
+    Ok(Json(delete_many(&s.records, &org, &me, &c.messages).await?))
+}
+
 async fn wordings(
     State(s): State<AppState>,
     h: HeaderMap,
@@ -1142,6 +1287,11 @@ pub fn router() -> Router<AppState> {
         .route(
             "/o/{org}/admin/chat/messages/{id}",
             put(edited).delete(taken_back),
+        )
+        .route("/o/{org}/admin/chat/messages/forward", post(forwarded))
+        .route(
+            "/o/{org}/admin/chat/messages/take-back",
+            post(many_taken_back),
         )
         .route("/o/{org}/admin/chat/messages/{id}/edits", get(wordings))
         .route("/o/{org}/admin/chat/messages/{id}/reactions", post(reacted))

@@ -13,6 +13,8 @@ export type ChatFile = { id: string; name: string; mime: string; size: number; v
 export type Message = {
   id: string; thread: string; from: string; text: string; replyTo: string | null; mentions: string[]; reactions: Reaction[];
   at: string; editedAt: string | null; deletedAt: string | null; pinnedAt: string | null; pinnedBy: string | null; edits: number; files: ChatFile[];
+  /** Who wrote a forwarded message first. */
+  forwardedFrom: string | null;
 };
 export type Overview = { me: string; manages: boolean; people: Person[]; threads: Thread[] };
 export type ThreadPage = { thread: Thread; messages: Message[]; pinned: Message[]; more: boolean };

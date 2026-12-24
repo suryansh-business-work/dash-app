@@ -174,6 +174,32 @@ pub async fn sent(db: &Database, rows: &[Document], message: &str) -> ApiResult<
     Ok(())
 }
 
+/// The files of message `m` once more, for the conversation it is forwarded to: new rows over the same bytes.
+pub async fn again(
+    db: &Database,
+    org: &str,
+    me: &Me,
+    thread: &str,
+    m: &Document,
+) -> ApiResult<Vec<Document>> {
+    let message = m.get_str("_id").unwrap_or_default();
+    let of = doc! { "orgId": org, "message": message };
+    let mut rows = coll(db, FILES).find(of).await?.gather().await?;
+    // In the order the message shows them.
+    let shown = m.get_array("files").cloned().unwrap_or_default();
+    rows.sort_by_key(|r| {
+        shown.iter().position(|f| {
+            f.as_document()
+                .is_some_and(|f| f.get_str("_id") == r.get_str("_id"))
+        })
+    });
+    for r in &mut rows {
+        r.extend(doc! { "_id": token(12), "thread": thread, "message": Bson::Null, "by": &me.email, "at": DateTime::now() });
+        coll(db, FILES).insert_one(&*r).await?;
+    }
+    Ok(rows)
+}
+
 /// Removes file rows, and the bytes no other row uses.
 async fn drop_rows(db: &Database, which: Document) -> ApiResult<u64> {
     let rows = coll(db, FILES).find(which).await?.gather().await?;
