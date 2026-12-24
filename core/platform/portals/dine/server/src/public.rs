@@ -10,11 +10,12 @@ use crate::reserve::{self, NewReservation};
 use crate::{floor, settings};
 use axum::extract::{Path, Query, State};
 use axum::http::{HeaderMap, HeaderValue, header};
-use axum::response::{IntoResponse, Response};
+use axum::response::{Html, IntoResponse, Response};
 use axum::routing::{get, post};
 use axum::{Json, Router};
 use mongodb::bson::{Document, doc};
 use portal_engine::checkout::{self, Ask};
+use portal_engine::config::portal_url;
 use portal_engine::customer::{Customer, open, signed_in};
 use portal_engine::error::ApiResult;
 use portal_engine::files;
@@ -49,6 +50,7 @@ pub fn router() -> Router<AppState> {
         .route(&at("/table/{code}/orders"), post(order_at_table))
         .route(&at("/table/{code}/pay/{id}"), post(pay_at_table))
         .route(&at("/table/{code}/call"), post(call))
+        .route(&at("/paid"), get(paid))
         .route(&at("/orders"), get(my_orders).post(order))
         .route(&at("/orders/{id}"), get(my_order))
         .route(&at("/orders/{id}/{work}"), post(work))
@@ -306,13 +308,28 @@ struct Back {
     back: String,
 }
 
-/// Only pages of the web are returned to; an app gives the address of its own site.
-fn back(b: &Back) -> &str {
-    if b.back.starts_with("https://") && b.back.len() < 500 {
-        &b.back
+/// Where the payment page leads back to. The gateway needs a page of this platform: the guest's own when they pay on
+/// this portal's pages, else the one that sends them back to the app.
+fn back(org: &str, b: &Back) -> String {
+    let ours = portal_url("dine");
+    let page = b
+        .back
+        .strip_prefix(&ours)
+        .is_some_and(|p| p.starts_with('/'));
+    if page && b.back.len() < 500 {
+        b.back.clone()
     } else {
-        ""
+        format!("{ours}/api/public/dine/{org}/paid")
     }
+}
+
+/// The page after paying in the app. It knows nothing of the payment: the app shows how that went.
+async fn paid() -> Html<&'static str> {
+    Html(
+        "<!doctype html><html lang=\"en\"><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width\">\
+         <title>Back to the app</title><body style=\"color-scheme:light dark;font-family:system-ui,sans-serif;text-align:center;padding:20vh 24px\">\
+         <h1>You can go back to the app</h1><p>Your order there shows the payment in a moment.</p></body></html>",
+    )
 }
 
 async fn pay_at_table(
@@ -327,7 +344,7 @@ async fn pay_at_table(
     if o.s("table") != t.id {
         return Err(missing("This order"));
     }
-    pay(&st.records, &org, &o, back(&b)).await
+    pay(&st.records, &org, &o, &back(&org, &b)).await
 }
 
 #[derive(Deserialize)]
@@ -409,7 +426,7 @@ async fn work(
     let after = match what.as_str() {
         "pay" => {
             let b: Back = crate::desk::read(body)?;
-            return pay(&st.records, &org, &o, back(&b)).await;
+            return pay(&st.records, &org, &o, &back(&org, &b)).await;
         }
         "cancel" => orders::take_back(&st.records, &org, &id, &app()).await?,
         "rate" => {

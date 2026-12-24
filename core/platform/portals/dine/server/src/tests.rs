@@ -728,6 +728,8 @@ async fn guests_order_from_the_table_qr() {
         ),
         (1, Some(69_300), Some("D1001"))
     );
+    let back = asked[0]["returnUrl"].as_str().unwrap();
+    assert!(back.ends_with("/t/acme/x"), "{back}");
     let source = json!(format!(
         "dine.payment-requests:{}",
         asked[0]["requestId"].as_str().unwrap()

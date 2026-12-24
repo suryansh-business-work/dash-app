@@ -204,6 +204,13 @@ async fn a_guest_orders_in_the_app() {
     let early = w.act(ida, order.button("Pay ₹703 online"), &order).await;
     assert_eq!(early.0, 409, "the gateway has not answered yet");
     let asked = w.h.told("dine.payment-requests.created").await;
+    // The gateway needs a page of this platform to lead back to.
+    let back = asked[0]["returnUrl"].as_str().unwrap();
+    let path = back.strip_prefix(&portal_engine::config::portal_url("dine"));
+    let page =
+        w.h.with_headers(Method::GET, path.unwrap(), axum::body::Body::empty(), &[]);
+    let (status, page) = page.await;
+    assert!(status == 200 && String::from_utf8_lossy(&page).contains("back to the app"));
     let source = json!(format!(
         "dine.payment-requests:{}",
         asked[0]["requestId"].as_str().unwrap()
