@@ -22,9 +22,18 @@ fn home() -> Value {
 impl World {
     /// A paid order of two mugs with a whole address: its id and number.
     pub(super) async fn to_send(&self, cod: bool) -> (String, String) {
+        self.sent_of("MUG", cod).await
+    }
+
+    /// [`Self::to_send`] with two of another product, paid.
+    pub(super) async fn to_send_of(&self, sku: &str) -> (String, String) {
+        self.sent_of(sku, false).await
+    }
+
+    async fn sent_of(&self, sku: &str, cod: bool) -> (String, String) {
         let mut body = json!({
             "name": "Asha Rao", "email": "asha@example.com", "phone": "+91 98765 43210", "delivery": home(),
-            "lines": [{ "variant": "MUG", "quantity": 2 }], "payOnDelivery": cod,
+            "lines": [{ "variant": sku, "quantity": 2 }], "payOnDelivery": cod,
         });
         if !cod {
             body["payment"] = json!({ "method": "card" });
@@ -543,6 +552,62 @@ async fn the_customer_hears_that_it_comes_today() {
     let today: Vec<_> = all.iter().filter(|l| l.contains("today")).collect();
     assert_eq!(today.len(), 1, "{all:?}");
     assert!(today[0].contains("ready"), "{today:?}");
+    w.h.drop().await;
+}
+
+#[tokio::test]
+async fn the_customer_hears_that_nobody_was_home() {
+    let w = sending().await;
+    w.settings(json!({ "customerEmails": true })).await;
+    let (id, number) = w.to_send(true).await;
+    w.booked(&id, "AWB1").await;
+    for status in ["out-for-delivery", "failed-delivery", "failed-delivery"] {
+        w.news(&number, status, "AWB1").await;
+    }
+    let all = w.letters("shipped", "asha@example.com").await;
+    let missed: Vec<_> = all.iter().filter(|l| l.contains("next try")).collect();
+    assert_eq!(missed.len(), 1, "{all:?}");
+    assert!(missed[0].contains("ready"), "{missed:?}");
+    let v = w.values("orders", &id).await;
+    assert!(v["deliveryFailedAt"].is_string(), "{v:?}");
+    w.h.drop().await;
+}
+
+#[tokio::test]
+async fn an_order_closes_when_its_parcel_came_back() {
+    let w = sending().await;
+    w.settings(json!({ "customerEmails": true, "teamEmail": "team@acme.com" }))
+        .await;
+    let (id, number) = w.to_send(false).await;
+    assert_eq!(w.list("products").await[0]["stock"], json!(8));
+    w.booked(&id, "AWB1").await;
+    for status in ["failed-delivery", "returning"] {
+        w.news(&number, status, "AWB1").await;
+    }
+    assert_eq!(w.values("orders", &id).await["status"], "shipped");
+    for _ in 0..2 {
+        w.news(&number, "returned", "AWB1").await;
+    }
+    let v = w.values("orders", &id).await;
+    assert_eq!(
+        (&v["status"], &v["cancelReason"]),
+        (&json!("cancelled"), &json!("not-delivered"))
+    );
+    assert_eq!(w.list("products").await[0]["stock"], json!(10));
+    let told = w.letters("cancelled", "asha@example.com").await;
+    assert!(told.len() == 1 && told[0].contains("came back"), "{told:?}");
+    let team = w.letters("team", "team@acme.com").await;
+    assert!(team.last().unwrap().contains("give the money back"));
+
+    // Nothing was paid at the door, and a shop may count its goods itself.
+    w.settings(json!({ "restockOnCancel": false })).await;
+    let (id, number) = w.to_send(true).await;
+    w.booked(&id, "AWB2").await;
+    w.news(&number, "returned", "AWB2").await;
+    assert_eq!(w.values("orders", &id).await["due"], json!(0.0));
+    assert_eq!(w.list("products").await[0]["stock"], json!(8));
+    let team = w.letters("team", "team@acme.com").await;
+    assert!(!team.last().unwrap().contains("give the money back"));
     w.h.drop().await;
 }
 

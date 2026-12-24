@@ -765,6 +765,11 @@
           "type": "datetime"
         },
         {
+          "key": "deliveryFailedAt",
+          "label": "Could not be delivered at",
+          "type": "datetime"
+        },
+        {
           "key": "cancelledAt",
           "label": "Cancelled at",
           "type": "datetime"
@@ -2435,6 +2440,10 @@
         {
           "value": "duplicate-order",
           "label": "Duplicate order"
+        },
+        {
+          "value": "not-delivered",
+          "label": "Could not be delivered"
         },
         {
           "value": "other",

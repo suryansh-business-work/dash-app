@@ -41,6 +41,9 @@ pub fn page_url(org: &str, path: &str) -> String {
     format!("{}/p/{org}{path}", portal_url("ecomm"))
 }
 
+/// How the timeline says that an order ended because its parcel came back.
+pub const CLOSED: &str = "Closed: the parcel came back";
+
 #[derive(Debug, Default)]
 pub struct Letter {
     /// A value of the notice's `kind`.
@@ -207,7 +210,13 @@ pub async fn order(
     } else if is("cancelled") {
         letter.kind = "cancelled";
         letter.subject = format!("Your order {number} was cancelled");
-        letter.lines = vec!["Your order was cancelled.".into()];
+        let back = news.iter().any(|e| e.text.starts_with(CLOSED));
+        letter.lines = vec![if back {
+            "The parcel could not be delivered and came back to us, so your order was closed."
+                .into()
+        } else {
+            "Your order was cancelled.".into()
+        }];
     } else if is("shipped") {
         letter.kind = "shipped";
         let first = !news.iter().any(|e| e.text == "Tracking changed");
@@ -258,26 +267,59 @@ pub async fn arriving(
     let Some(to) = opt(v, "email").filter(|_| settings.page.emails) else {
         return Ok(());
     };
-    let number = s(v, "number");
-    let mut lines = vec![String::from("The courier is on the way to you today.")];
+    let subject = format!("Your order {} arrives today", s(v, "number"));
+    let to = to.to_owned();
+    let lines = vec!["The courier is on the way to you today.".into()];
+    on_its_way(tx, settings, order, (&to, subject), lines, due).await
+}
+
+/// Tells the customer that the courier came and could not hand the parcel over.
+pub async fn not_delivered(
+    tx: &mut Tx<'_>,
+    settings: &Settings,
+    order: &Stored,
+    due: i64,
+) -> ApiResult<()> {
+    let v = order.values();
+    let Some(to) = opt(v, "email").filter(|_| settings.page.emails) else {
+        return Ok(());
+    };
+    let subject = format!("We could not deliver your order {}", s(v, "number"));
+    let to = to.to_owned();
+    let lines = vec![
+        "The courier tried to deliver your parcel today and could not hand it over.".into(),
+        "Please keep your phone close, so that the courier can reach you for the next try. If the address or the day does not suit you, write to us.".into(),
+    ];
+    on_its_way(tx, settings, order, (&to, subject), lines, due).await
+}
+
+/// A letter about a parcel that is with the courier.
+async fn on_its_way(
+    tx: &mut Tx<'_>,
+    settings: &Settings,
+    order: &Stored,
+    (to, subject): (&str, String),
+    mut lines: Vec<String>,
+    due: i64,
+) -> ApiResult<()> {
+    let v = order.values();
     if due > 0 {
         let owed = money::shown(due, &tx.records.currency(tx.org));
         lines.push(format!("Please have {owed} ready."));
     }
     let letter = Letter {
         kind: "shipped",
-        subject: format!("Your order {number} arrives today"),
+        subject,
         name: s(v, "customerName").to_owned(),
         lines,
         button: settings.page.on.then(|| {
-            let path = format!("/track?order={}", link_part(number));
+            let path = format!("/track?order={}", link_part(s(v, "number")));
             ("See your order", page_url(tx.org, &path))
         }),
         order: Some(order.id().to_owned()),
         ..Letter::default()
     };
-    let to = to.to_owned();
-    letter.send(tx, settings, &to).await
+    letter.send(tx, settings, to).await
 }
 
 /// Asks the customer to pay an order the shop placed for them.

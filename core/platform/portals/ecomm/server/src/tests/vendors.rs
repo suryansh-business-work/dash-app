@@ -1057,6 +1057,50 @@ async fn a_seller_sees_and_ships_only_their_own_orders() {
 }
 
 #[tokio::test]
+async fn a_seller_hears_about_their_orders() {
+    let w = shop().await;
+    let (cookie, _) = w.seller(SOFIA, "Zed Ceramics").await;
+    let (tom, _) = w.seller("tom@acme.com", "Tom Tools").await;
+    w.listed(&cookie, "Mug", "ZM", 100).await;
+    w.listed(&tom, "Hammer", "TH", 50).await;
+    w.settings(json!({ "shippingOn": true, "parcelWeight": 400, "pickupName": "Main", "pickupPostcode": "411001" }))
+        .await;
+    let before = w.letters("seller", SOFIA).await.len();
+    let toms = w.letters("seller", "tom@acme.com").await.len();
+    let new = async || w.letters("seller", SOFIA).await.split_off(before);
+    // An order nobody paid is nothing to send yet.
+    let o = w.order(&[("ZM", 2), ("TH", 1)], false).await;
+    assert!(new().await.is_empty());
+    let id = id_of(&o);
+    w.done(
+        &format!("/orders/{id}/payments"),
+        json!({ "method": "card" }),
+    )
+    .await;
+    let told = new().await;
+    assert_eq!(told.len(), 1, "{told:?}");
+    assert!(told[0].contains("2 x Mug") && !told[0].contains("Hammer"));
+    assert!(!told[0].contains("Asha"), "nothing about the buyer");
+    w.done(&format!("/orders/{id}/cancel"), json!({})).await;
+    let told = new().await;
+    assert!(
+        told.len() == 2 && told[1].contains("do not send"),
+        "{told:?}"
+    );
+
+    let (id, number) = w.to_send_of("ZM").await;
+    w.booked(&id, "AWB1").await;
+    for status in ["failed-delivery", "returning", "returned"] {
+        w.news(&number, status, "AWB1").await;
+    }
+    let told = new().await;
+    assert_eq!(told.len(), 6, "{told:?}");
+    assert!(told[5].contains("Came back to the shop"), "{told:?}");
+    assert_eq!(w.letters("seller", "tom@acme.com").await.len(), toms + 2);
+    w.h.drop().await;
+}
+
+#[tokio::test]
 async fn offers_lower_the_commission_for_the_days_they_hold() {
     let w = shop().await;
     let (cookie, vendor) = w.seller(SOFIA, "Zed Ceramics").await;

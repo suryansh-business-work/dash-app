@@ -7,6 +7,7 @@
 
 pub mod bank;
 pub mod listings;
+pub mod news;
 pub mod offers;
 pub mod orders;
 pub mod payouts;

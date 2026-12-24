@@ -739,6 +739,9 @@ pub async fn welcome(
     if d.web && !d.test && by_hand {
         carts::ordered(tx, s(order.values(), "email"), order).await?;
     }
+    if vendors::news::to_send(order) {
+        vendors::news::ordered(tx, settings, order, d).await?;
+    }
     if d.web {
         let total = money::shown(d.total, &tx.records.currency(tx.org));
         let subject = format!("New order {} for {total}", s(order.values(), "number"));

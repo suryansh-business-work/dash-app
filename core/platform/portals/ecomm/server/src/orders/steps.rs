@@ -4,13 +4,14 @@ use super::shape::put_figures;
 use super::{Detail, MISSING, MODULE, welcome};
 use crate::in_tx;
 use crate::money::{self, Money};
-use crate::notices::{self, SHOPPER};
+use crate::notices::{self, CLOSED, SHOPPER};
 use crate::own;
 use crate::parcels::{self, CallBack};
 use crate::settings::{Refunds, Settings};
 use crate::stock::{self, Why};
 use crate::tx::{Save, Stored, Tx, next_number, same_version};
 use crate::util::{Values, bad_field, clean, conflict, int, now_iso, opt, s, yes};
+use crate::vendors::news;
 use crate::{coupons, credit, customers, online, referrals, subscriptions};
 use futures::TryStreamExt;
 use mongodb::bson::{Bson, DateTime, Document, doc};
@@ -125,7 +126,12 @@ pub async fn keep(
             }
             welcome(tx, &settings, &saved, d, !d.renewal).await?;
         }
-        _ => notices::order(tx, &settings, &saved, d, &d.events[known..]).await?,
+        _ => {
+            notices::order(tx, &settings, &saved, d, &d.events[known..]).await?;
+            if !news::to_send(before) && news::to_send(&saved) {
+                news::ordered(tx, &settings, &saved, d).await?;
+            }
+        }
     }
     Ok(saved)
 }
@@ -275,6 +281,8 @@ pub struct Step {
     pub note: String,
 }
 
+/// The cancel reason of an order whose parcel came back.
+const NOT_DELIVERED: &str = "not-delivered";
 /// An order's way; a cancelled one left it.
 const WAY: [&str; 5] = ["pending", "paid", "packed", "shipped", "delivered"];
 
@@ -551,8 +559,8 @@ pub async fn cancel(
         let before = tx.live(MODULE, id, MISSING).await?;
         same_version(&before, input.version)?;
         let mut d: Detail = before.detail()?;
-        let mut values = before.values().clone();
-        match s(&values, "status") {
+        let values = before.values();
+        match s(values, "status") {
             "cancelled" => return Err(conflict("This order is already cancelled.")),
             "shipped" | "delivered" => {
                 return Err(conflict(
@@ -569,81 +577,120 @@ pub async fn cancel(
             let text = "Asked the courier to cancel the parcel, to cancel the order";
             d.event(tx, "parcel", text, &note);
             return tx
-                .save(MODULE, &before, &values, Some(&d), Save::Figure)
+                .save(MODULE, &before, values, Some(&d), Save::Figure)
                 .await;
         }
-        online::close(tx, id).await?;
-        let number = s(&values, "number").to_owned();
-        let back: Vec<stock::Change> = d
-            .lines
-            .iter()
-            .map(|l| {
-                let mut c = l.change(l.quantity);
-                if !restock {
-                    c.pieces = 0;
-                }
-                c
-            })
-            .collect();
-        let why = Why {
-            kind: "cancelled",
-            order: Some(&number),
-            ..Why::default()
-        };
-        if !d.test {
-            stock::shift(tx, &back, &why, &settings).await?;
-        }
-        if let (Some(c), true) = (opt(&values, "customer"), d.points_used > 0)
-            && tx.maybe(customers::MODULE, c).await?.is_some()
-        {
-            let note = "The order was cancelled";
-            customers::points(tx, c, "given-back", d.points_used, Some(&number), note).await?;
-        }
-        if let Some(c) = d.coupon.as_ref().filter(|_| !d.test) {
-            coupons::count(tx, c, -1).await?;
-        }
-        d.event(
-            tx,
-            "cancelled",
-            if restock {
-                "Cancelled, back in stock"
-            } else {
-                "Cancelled"
-            },
-            &note,
-        );
-        values.insert("status".into(), json!("cancelled"));
-        values.insert("cancelledAt".into(), json!(now_iso()));
-        values.insert("cancelReason".into(), json!(input.why));
-        // Store credit goes back by itself, as points do.
-        let credit = (d.credit_used - d.credit_back).min(d.paid - d.refunded);
-        if credit > 0 && has_customer(tx, &values).await? {
-            let back = Refund {
-                method: credit::METHOD.into(),
-                note: "The order was cancelled".into(),
-                ..Refund::default()
-            };
-            give_back(tx, &before, &values, &mut d, credit, &back).await?;
-        }
-        if let Some(r) = input.refund.as_ref().filter(|_| d.paid > d.refunded) {
-            send_back(tx, &before, &values, &mut d, r.amount, r, None).await?;
-        } else if settings.online.refunds == Refunds::Auto {
-            online::all_back(tx, &before, &mut d).await?;
-        }
-        if let Some(id) = d.subscription.as_ref().filter(|_| d.quiet) {
-            subscriptions::unpaid(tx, id, &number, &settings).await?;
-        }
-        let saved = keep(tx, &before, values, &d).await?;
-        if actor.email == SHOPPER && !d.quiet {
-            let subject = format!("Order {number} was cancelled by the customer");
-            let mut lines = vec![s(saved.values(), "items").to_owned()];
-            if d.paid > d.refunded {
-                lines.push("It was paid: give the money back on the order's page.".into());
-            }
-            notices::team(tx, &settings, subject, lines, &saved).await?;
-        }
-        Ok(saved)
+        undo(tx, &before, d, input, &note, restock, &settings).await
     })
+}
+
+/// Takes an order back: stock, points, coupon and store credit, and the money as `input` or the shop settings say. The
+/// caller checked that it may be.
+async fn undo(
+    tx: &mut Tx<'_>,
+    before: &Stored,
+    mut d: Detail,
+    input: &Cancel,
+    note: &str,
+    restock: bool,
+    settings: &Settings,
+) -> ApiResult<Stored> {
+    let mut values = before.values().clone();
+    let came_back = s(&values, "status") == "shipped";
+    let ready = news::to_send(before);
+    online::close(tx, before.id()).await?;
+    let number = s(&values, "number").to_owned();
+    let back: Vec<stock::Change> = d
+        .lines
+        .iter()
+        .map(|l| {
+            let mut c = l.change(l.quantity);
+            if !restock {
+                c.pieces = 0;
+            }
+            c
+        })
+        .collect();
+    let why = Why {
+        kind: "cancelled",
+        order: Some(&number),
+        ..Why::default()
+    };
+    if !d.test {
+        stock::shift(tx, &back, &why, settings).await?;
+    }
+    if let (Some(c), true) = (opt(&values, "customer"), d.points_used > 0)
+        && tx.maybe(customers::MODULE, c).await?.is_some()
+    {
+        let note = "The order was cancelled";
+        customers::points(tx, c, "given-back", d.points_used, Some(&number), note).await?;
+    }
+    if let Some(c) = d.coupon.as_ref().filter(|_| !d.test) {
+        coupons::count(tx, c, -1).await?;
+    }
+    d.event(
+        tx,
+        "cancelled",
+        &format!(
+            "{}{}",
+            if came_back { CLOSED } else { "Cancelled" },
+            if restock { ", back in stock" } else { "" }
+        ),
+        note,
+    );
+    values.insert("status".into(), json!("cancelled"));
+    values.insert("cancelledAt".into(), json!(now_iso()));
+    values.insert("cancelReason".into(), json!(input.why));
+    // Store credit goes back by itself, as points do.
+    let credit = (d.credit_used - d.credit_back).min(d.paid - d.refunded);
+    if credit > 0 && has_customer(tx, &values).await? {
+        let back = Refund {
+            method: credit::METHOD.into(),
+            note: "The order was cancelled".into(),
+            ..Refund::default()
+        };
+        give_back(tx, before, &values, &mut d, credit, &back).await?;
+    }
+    if let Some(r) = input.refund.as_ref().filter(|_| d.paid > d.refunded) {
+        send_back(tx, before, &values, &mut d, r.amount, r, None).await?;
+    } else if settings.online.refunds == Refunds::Auto {
+        online::all_back(tx, before, &mut d).await?;
+    }
+    if let Some(id) = d.subscription.as_ref().filter(|_| d.quiet) {
+        subscriptions::unpaid(tx, id, &number, settings).await?;
+    }
+    let saved = keep(tx, before, values, &d).await?;
+    if !came_back && !d.quiet && (ready || s(before.values(), "status") == "packed") {
+        news::called_off(tx, settings, &saved, &d).await?;
+    }
+    if tx.actor.email == SHOPPER && !d.quiet {
+        let subject = format!("Order {number} was cancelled by the customer");
+        let mut lines = vec![s(saved.values(), "items").to_owned()];
+        if d.paid > d.refunded {
+            lines.push("It was paid: give the money back on the order's page.".into());
+        }
+        notices::team(tx, settings, subject, lines, &saved).await?;
+    }
+    Ok(saved)
+}
+
+/// Closes an order whose parcels all came back undelivered, as a cancelled one: the goods are in the shop again and the
+/// buyer has nothing to pay for.
+pub async fn came_back(
+    tx: &mut Tx<'_>,
+    before: &Stored,
+    note: &str,
+    settings: &Settings,
+) -> ApiResult<Stored> {
+    let offered = tx.records.choices(tx.org, MODULE, "cancelReason");
+    let known = offered.iter().any(|(v, _)| v == NOT_DELIVERED);
+    let input = Cancel {
+        why: known.then(|| NOT_DELIVERED.to_owned()),
+        ..Cancel::default()
+    };
+    let d: Detail = before.detail()?;
+    let restock = settings.restock_on_cancel;
+    undo(tx, before, d, &input, note, restock, settings).await
 }
 
 async fn has_customer(tx: &mut Tx<'_>, values: &Values) -> ApiResult<bool> {

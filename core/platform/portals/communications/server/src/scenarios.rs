@@ -91,6 +91,8 @@ enum When {
     Created,
     /// The field holds this value now, and did not before.
     Becomes(&'static str, &'static str),
+    /// The field holds something new.
+    Changes(&'static str),
     /// The field changed while another holds this value.
     Moves(&'static str, &'static str, &'static str),
 }
@@ -195,7 +197,7 @@ const PAYER: (&str, &[Var]) = ("customerPhone", INVOICE);
 const ASKER: (&str, &[Var]) = ("phone", TICKET);
 const APPLICANT: (&str, &[Var]) = ("phone", CANDIDATE);
 
-const HAPPENINGS: [Happening; 18] = [
+const HAPPENINGS: [Happening; 19] = [
     on(
         "order-placed",
         SHOP,
@@ -215,6 +217,13 @@ const HAPPENINGS: [Happening; 18] = [
         SHOP,
         "An order is on its way",
         When::Becomes("status", "shipped"),
+        BUYER,
+    ),
+    on(
+        "order-not-delivered",
+        SHOP,
+        "An order could not be delivered",
+        When::Changes("deliveryFailedAt"),
         BUYER,
     ),
     on(
@@ -344,6 +353,9 @@ impl Happening {
             (When::Created, "created") => Some(self.id.to_owned()),
             (When::Becomes(k, v), "created") if is(k, v) => Some(self.id.to_owned()),
             (When::Becomes(k, v), "updated") if is(k, v) && changed(k) => Some(self.id.to_owned()),
+            (When::Changes(k), "updated") if changed(k) && !is(k, "") => {
+                Some(format!("{}:{}", self.id, text(values, k)))
+            }
             // The first time belongs to what confirms it.
             (When::Moves(k, state, v), "updated")
                 if changed(k) && !changed(state) && is(state, v) && !is(k, "") =>
@@ -770,6 +782,13 @@ mod tests {
             ["order-shipped"]
         );
         assert_eq!(at("ecomm.orders.updated", json!(["note"]), &shipped), none);
+        let mut missed = shipped.clone();
+        missed["deliveryFailedAt"] = json!("2026-12-24T10:00:00Z");
+        assert_eq!(
+            at("ecomm.orders.updated", json!(["deliveryFailedAt"]), &missed),
+            ["order-not-delivered"]
+        );
+        assert_eq!(at("ecomm.orders.updated", json!(["note"]), &missed), none);
         assert_eq!(
             at(
                 "ecomm.orders.created",

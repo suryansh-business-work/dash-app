@@ -683,7 +683,7 @@ impl PortalDef {
 /// The most modules one portal holds.
 pub const MAX_MODULES: usize = 20;
 /// The most fields one module holds.
-pub const MAX_FIELDS: usize = 32;
+pub const MAX_FIELDS: usize = 40;
 
 fn check_module(m: &mut Module, p: &mut Vec<String>) {
     if !slug_ok(&m.id) {
