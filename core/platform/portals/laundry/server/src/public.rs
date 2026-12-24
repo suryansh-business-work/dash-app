@@ -3,16 +3,16 @@
 //! session is a random key the app keeps, stored here only as its SHA-256. With it a customer sees their orders and
 //! package, books pickups and keeps their address.
 
-use crate::kit::{Get, Values, by_phone, find, invalid, now_ms, patch, vals};
+use crate::kit::{Get, Values, by_phone, find, invalid, locked, now_ms, patch, vals};
 use crate::orders::{self, NewCustomer, Pickup};
-use crate::{flow, notify};
+use crate::{buy, flow, notify};
 use axum::extract::{Path, State};
 use axum::http::{HeaderMap, StatusCode};
 use axum::routing::{get, post};
 use axum::{Json, Router};
 use mongodb::bson::{DateTime, Document, doc};
 use portal_engine::customer::{
-    check_code, contact, fingerprint, new_code, new_key, open, use_code,
+    HEADER, check_code, contact, fingerprint, new_code, new_key, open, signed_in, use_code,
 };
 use portal_engine::error::{ApiError, ApiResult};
 use portal_engine::http::AppState;
@@ -39,6 +39,8 @@ pub fn router() -> Router<AppState> {
         .route(&at("/me"), get(me).put(edit_me))
         .route(&at("/me/orders/{id}"), get(my_order))
         .route(&at("/me/pickups"), post(book))
+        .route(&at("/me/plans/{id}/buy"), post(buy_plan))
+        .route(&at("/me/packages/{id}/stop"), post(stop_renewal))
         .route(&at("/me/logout"), post(logout))
         .merge(crate::screens::customer_router())
 }
@@ -225,9 +227,39 @@ async fn verify(
     ))
 }
 
-/// The signed-in customer of the app.
+/// The laundry's own record of who signed in at the Customers portal, by the phone they proved; made when they are new.
+async fn of_app(st: &AppState, h: &HeaderMap, org: &str) -> ApiResult<RecordView> {
+    let who = signed_in(st, h, org).await?;
+    let records = &st.records;
+    let known = || by_phone(records, org, "customers", &who.phone);
+    if let Some(c) = known().await? {
+        return Ok(c);
+    }
+    let named = [who.name.trim(), "Customer"];
+    let new = NewCustomer {
+        name: named[usize::from(named[0].is_empty())].to_owned(),
+        phone: who.phone.clone(),
+        ..NewCustomer::default()
+    };
+    // Two screens open at once: one of them makes the record.
+    let make = async {
+        match known().await? {
+            Some(c) => Ok(c),
+            None => {
+                let by = Actor::person(CUSTOMER);
+                orders::customer_of(records, org, "", Some(&new), "", &by).await
+            }
+        }
+    };
+    locked(records, org, &format!("customer:{}", who.id), make).await
+}
+
+/// The signed-in customer of the app: at the Customers portal, or with this portal's own code.
 pub async fn session(st: &AppState, h: &HeaderMap, org: &str) -> ApiResult<RecordView> {
     open(st, h, org, LOOK).await?;
+    if h.contains_key(HEADER) {
+        return of_app(st, h, org).await;
+    }
     let key = h
         .get("x-laundry-session")
         .and_then(|v| v.to_str().ok())
@@ -311,15 +343,21 @@ pub fn own_changes(body: &Values) -> ApiResult<Values> {
     Ok(out)
 }
 
+/// The signed-in customer, when they change something.
+async fn writer(st: &AppState, h: &HeaderMap, org: &str) -> ApiResult<RecordView> {
+    let c = session(st, h, org).await?;
+    st.limiter
+        .check(WRITE.0, client_ip(h).as_deref(), org, WRITE.1)?;
+    Ok(c)
+}
+
 async fn edit_me(
     State(st): State<AppState>,
     h: HeaderMap,
     Path(org): Path<String>,
     Json(body): Json<Value>,
 ) -> ApiResult<Json<Value>> {
-    let c = session(&st, &h, &org).await?;
-    st.limiter
-        .check(WRITE.0, client_ip(&h).as_deref(), &org, WRITE.1)?;
+    let c = writer(&st, &h, &org).await?;
     let changes = own_changes(&vals(body))?;
     let after = patch(
         &st.records,
@@ -354,11 +392,33 @@ async fn book(
     Path(org): Path<String>,
     Json(p): Json<Pickup>,
 ) -> ApiResult<Json<Value>> {
-    let c = session(&st, &h, &org).await?;
-    st.limiter
-        .check(WRITE.0, client_ip(&h).as_deref(), &org, WRITE.1)?;
+    let c = writer(&st, &h, &org).await?;
     let o = orders::book_pickup(&st.records, &org, &c, &p, &Actor::person(CUSTOMER)).await?;
     Ok(Json(public_order(&st.records, &org, &o).await?))
+}
+
+/// Begins to pay a month of a package.
+async fn buy_plan(
+    State(st): State<AppState>,
+    h: HeaderMap,
+    Path((org, plan)): Path<(String, String)>,
+) -> ApiResult<Json<Value>> {
+    let c = writer(&st, &h, &org).await?;
+    let id = buy::begin(&st.records, &org, &c, &plan).await?;
+    Ok(Json(
+        json!({ "purchase": id, "route": format!("plans/pay/{id}") }),
+    ))
+}
+
+/// A package does not renew by itself any more; it stays until its month is over.
+async fn stop_renewal(
+    State(st): State<AppState>,
+    h: HeaderMap,
+    Path((org, id)): Path<(String, String)>,
+) -> ApiResult<Json<Value>> {
+    let c = writer(&st, &h, &org).await?;
+    buy::stop(&st.records, &org, &c, &id).await?;
+    Ok(Json(json!({ "stopped": true })))
 }
 
 async fn logout(

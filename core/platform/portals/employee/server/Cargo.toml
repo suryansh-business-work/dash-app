@@ -7,6 +7,7 @@ description = "dashapp.cloud Employee portal: self-service for every employee: m
 
 [dependencies]
 axum = "0.8.9"
+dashapp-sdui = { path = "../../../sdui/rust" }
 futures = "0.3.34"
 mongodb = { version = "3.11.0", default-features = false, features = ["compat-3-0-0", "rustls-tls"] }
 portal-engine = { path = "../../../engine" }

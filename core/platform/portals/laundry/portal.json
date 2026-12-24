@@ -777,6 +777,11 @@
           "defaultValue": true
         },
         {
+          "key": "paid",
+          "label": "Paid in the app",
+          "type": "currency"
+        },
+        {
           "key": "status",
           "label": "Status",
           "type": "select",

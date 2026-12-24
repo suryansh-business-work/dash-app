@@ -49,6 +49,7 @@ pub fn router(ext: Arc<Employee>) -> Router<AppState> {
         )
         .merge(crate::routes_people::router())
         .merge(crate::routes_desk::router())
+        .merge(crate::screens::router())
         .layer(Extension(ext))
 }
 

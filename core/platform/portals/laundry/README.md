@@ -90,9 +90,11 @@ Generic records API (`/api/o/{org}/records/{module}`…) lists and reads every m
 | `GET branches` | Open branches and the organization's name |
 | `POST code` `{contact}` | Sends a 6-digit code by WhatsApp (phone) or email; 5 an hour per contact |
 | `POST verify` `{contact, code, name?}` | `{ session, until, customer }`; a new phone signs up with `name` |
-| `GET me`, `PUT me` | With header `x-laundry-session`: customer, latest orders, current package; change name, email, address, landmark, lat, lng, whatsapp, preferences |
+| `GET me`, `PUT me` | With header `x-customer-session` (signed in at the Customers portal) or `x-laundry-session` (signed in here): customer, latest orders, current package; change name, email, address, landmark, lat, lng, whatsapp, preferences |
 | `GET me/orders/{id}`, `POST me/pickups`, `POST me/logout` | |
-| `GET me/screens/{home\|order/{id}\|pickup\|profile}` | SDUI screens of the customer app |
+| `POST me/plans/{id}/buy` | Begins to pay a month of a package: `{ purchase, route }`, where `route` is the screen that pays it. The month begins once Integrations says the money came: today, or the day after the package the customer has |
+| `POST me/packages/{id}/stop` | The package does not renew by itself any more |
+| `GET me/screens/{home\|order/{id}\|pickup\|plans\|plans/pay/{purchase}\|profile}` | SDUI screens of the customer app |
 
 ## With other portals (events only)
 
@@ -101,6 +103,7 @@ Generic records API (`/api/o/{org}/records/{module}`…) lists and reads every m
 | `laundry.notices.created` | Communications | Sends WhatsApp, SMS or email (codes as secrets); `communications.messages.updated` marks them sent or failed here |
 | `laundry.orders.created/updated` (received) | Finance | A draft invoice per order, once, not for package-only orders; money taken at the counter stays in this portal's payments |
 | `laundry.wages.updated` (approved) | Finance | A payout to the worker; `finance.payouts.updated` paid marks the sheet paid |
+| `laundry.payment-requests.created` | Integrations | A page to pay a package on; `integrations.checkouts.updated` and `integrations.payments.updated` say what became of it |
 | `laundry.customers.created` | CRM | A contact |
 | `hr.employees.created/updated` | here | New people become workers; people who left stop working |
 

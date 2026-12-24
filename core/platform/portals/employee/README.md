@@ -64,6 +64,7 @@ creates it. The portal does not start without it; `PORTAL_DEV=1` uses a developm
 | `POST me/leave/preview` | The working days a request would take, what is left after it and why it would be refused |
 | `POST me/leave` | Apply for leave |
 | `POST me/leave/{id}/cancel` | Cancel my leave |
+| `GET employee/screens/{home\|attendance\|attendance/{month}\|leave\|pay}` | The screens of the employee app as server-driven UI; their buttons call the routes above |
 | `GET me/pay` | My salary structure: the one of now, a later one and those before. Nobody else's, an owner's included |
 | `GET me/records/{module}` | My own records of an owned module |
 | `GET me/team` | The people who report to me and their leave |

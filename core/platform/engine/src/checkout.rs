@@ -78,6 +78,19 @@ pub async fn page(records: &Records, org: &str, about: &str) -> ApiResult<Option
     Ok(last.as_ref().map(shown))
 }
 
+/// [`page`], once Integrations has answered or a few seconds have passed: a phone then opens it without asking again.
+pub async fn ready(records: &Records, org: &str, about: &str) -> ApiResult<Option<Value>> {
+    let mut now = page(records, org, about).await?;
+    for _ in 0..10 {
+        if now.as_ref().is_none_or(|p| p["status"] != "waiting") {
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(300)).await;
+        now = page(records, org, about).await?;
+    }
+    Ok(now)
+}
+
 /// Asks for a page to pay `a.amount`; a page still open for the same amount is given again.
 pub async fn ask(records: &Records, org: &str, by: &str, a: Ask<'_>) -> ApiResult<Value> {
     let currency = records.currency(org);

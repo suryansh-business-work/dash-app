@@ -5,7 +5,7 @@ format, three runtimes:
 
 | Package | Path | Use |
 | --- | --- | --- |
-| `dashapp-sdui` (Rust) | `rust/` | Builders (`ui.rs`), the types, and `check()`, which finds mistakes before a screen is sent |
+| `dashapp-sdui` (Rust) | `rust/` | Builders (`ui.rs`), forms and their requests (`forms.rs`), the types, and `check()`, which finds mistakes before a screen is sent |
 | `@dashapp/sdui` (React + MUI) | `web/` | `SduiScreen`, the component registry, signals, the action runner and the signal feed |
 | `sdui-core` (Kotlin Multiplatform) | `kotlin/sdui-core` | Parsing, signals, templates, conditions, the action runner and the signal feed |
 | `sdui-compose` (Compose Multiplatform) | `kotlin/sdui-compose` | The Compose renderer and the website theme (light and dark) |

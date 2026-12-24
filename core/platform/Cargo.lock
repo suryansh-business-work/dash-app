@@ -3180,6 +3180,7 @@ name = "portal-employee"
 version = "0.1.0"
 dependencies = [
  "axum",
+ "dashapp-sdui",
  "futures",
  "mongodb",
  "portal-engine",

@@ -36,6 +36,9 @@ mod routes;
 mod routes_desk;
 mod routes_people;
 mod rules;
+mod screens;
+#[cfg(test)]
+mod screens_tests;
 mod signing;
 #[cfg(test)]
 mod signing_tests;

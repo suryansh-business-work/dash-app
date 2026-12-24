@@ -6,9 +6,11 @@
 //! `core/platform/sdui/README.md`; every renderer reads the same JSON.
 
 mod check;
+mod forms;
 pub mod ui;
 
 pub use check::{KNOWN_TYPES, check};
+pub use forms::{entry, pairs};
 
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
