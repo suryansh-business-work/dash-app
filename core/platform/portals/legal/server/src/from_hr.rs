@@ -14,10 +14,9 @@ use portal_engine::reactions::source_ref;
 use portal_engine::records::Records;
 use serde_json::{Map, Value, json};
 
-pub const EVENTS: [&str; 3] = [
+pub const EVENTS: [&str; 2] = [
     "hr.legal-assignments.created",
     "hr.legal-assignments.updated",
-    "hr.legal-assignments.deleted",
 ];
 /// The answer to what could not be asked. No record stands behind it: its id is HR's own.
 const REFUSED: &str = "legal.signature-requests.refused";
@@ -35,7 +34,7 @@ pub async fn take(records: &Records, ev: &Envelope) -> ApiResult<()> {
     }
     let status = text(v, "status").unwrap_or_default();
     let back = matches!(status.as_str(), "cancelled" | "withdrawn");
-    if back || ev.kind == EVENTS[2] {
+    if back {
         take_back(records, ev, &source).await?;
     }
     Ok(())

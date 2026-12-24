@@ -1,9 +1,12 @@
 // Checks every portal definition (portals/<id>/portal.json) against the catalog and against each other.
-// The Rust engine repeats the per-portal checks at startup; this script adds the cross-portal ones (reactions).
+// The Rust engine repeats the per-portal checks at startup; this script adds the cross-portal ones (reactions, events
+// nobody sends) and that docs/events.md and docs/icons.html are up to date.
 //   node scripts/check-portals.mjs            exit 1 on any problem
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { events } from './events.mjs';
+import { icons } from './icons.mjs';
 import { checkCapabilities } from './lib/capabilities.mjs';
 
 const root = fileURLToPath(new URL('..', import.meta.url));
@@ -294,6 +297,7 @@ for (const app of catalog.apps) {
 }
 checkReactions(portals);
 problems.push(...checkCapabilities(JSON.parse(readFileSync(join(root, 'catalog/capabilities.json'), 'utf8')), portals));
+if (!problems.length) problems.push(...events(true), ...icons(true));
 if (problems.length) {
   console.error(problems.map((p) => `- ${p}`).join('\n'));
   console.error(`\n${problems.length} problem${problems.length === 1 ? '' : 's'} in ${portals.size} portal definitions.`);

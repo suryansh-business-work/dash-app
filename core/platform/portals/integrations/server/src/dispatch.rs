@@ -53,7 +53,10 @@ const LOOKUP_STALE_MS: i64 = 65_000;
 pub fn bindings() -> Vec<String> {
     REQUESTS
         .iter()
-        .flat_map(|(p, m)| ["created", "updated", "deleted"].map(|a| format!("{p}.{m}.{a}")))
+        .flat_map(|(p, m)| ["created", "updated", "deleted"].map(|a| (*p, format!("{p}.{m}.{a}"))))
+        // Tech only ever asks for a message, once.
+        .filter(|(p, event)| *p != "tech" || event.ends_with(".created"))
+        .map(|(_, event)| event)
         .chain([
             AI_REQUESTS.to_owned(),
             LOOKUPS.to_owned(),

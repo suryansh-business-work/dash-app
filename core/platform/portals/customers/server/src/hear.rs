@@ -148,10 +148,6 @@ const SOURCES: [Source; 13] = [
         on: "ecomm.customers",
         ..JOINED
     },
-    Source {
-        on: "pos.customers",
-        ..JOINED
-    },
 ];
 
 /// Ratings that other portals collect: the event, its name, phone, email, rating, words and what it is about.
