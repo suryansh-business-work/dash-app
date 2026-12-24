@@ -21,12 +21,16 @@ pub const LINES: &str = "bot_transcript";
 pub const RUNS: &str = "bot_runs";
 pub const INBOX: &str = "bot_inbox";
 pub const LOG: &str = "bot_log";
+/// One row for every time a step asked the model.
+pub const AI: &str = "bot_ai";
 /// Until when each person has seen the chats that wait.
 pub const SEEN: &str = "bot_seen";
 pub const SETTINGS: &str = "bot_settings";
 
 /// The event log keeps this many days.
 pub const LOG_DAYS: i64 = 180;
+/// What the model steps took is kept this many days.
+pub const AI_DAYS: i64 = 400;
 /// A dealt-with message is remembered this many days, so the same one sent again is not answered twice.
 pub const INBOX_DAYS: i64 = 30;
 /// A quiet time without an end: until a person gives the chat back.
@@ -174,6 +178,10 @@ pub struct Run {
     pub result: String,
     pub error: String,
     pub rev: i64,
+    /// Every step it was at, once, for the report.
+    pub seen: Vec<String>,
+    /// The person did not answer its last question in time.
+    pub quit: bool,
 }
 
 pub const ACTIVE: [&str; 3] = ["running", "waiting-reply", "waiting-delay"];
@@ -338,6 +346,9 @@ pub async fn ensure(records: &Records) -> Result<(), mongodb::error::Error> {
         .await?;
     on(INBOX)
         .create_indexes([keys(doc! { "state": 1, "chat": 1, "order": 1 }), expires()])
+        .await?;
+    on(AI)
+        .create_indexes([keys(doc! { "orgId": 1, "at": -1 }), expires()])
         .await?;
     on(LOG)
         .create_indexes([keys(doc! { "orgId": 1, "at": -1 }), expires()])

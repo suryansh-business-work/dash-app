@@ -1,5 +1,5 @@
 /** The Agents API (server/src/routes.rs), as the pages use it. */
-import { orgApi, request, withQuery, type FlowGraph, type FlowIssue, type PortalRecord, type TableQuery } from '@dashapp/platform-ui';
+import { orgApi, request, withQuery, type FlowGraph, type FlowIssue, type FlowNode, type PortalRecord, type TableQuery } from '@dashapp/platform-ui';
 
 export type Bot = PortalRecord & { stats: { runs: number; active: number; failed: number; lastAt: string | null }; issues: number };
 export type BotDetail = { bot: PortalRecord; graph: FlowGraph; issues: FlowIssue[] };
@@ -35,6 +35,21 @@ export type ChatDetail = {
   more: boolean;
 };
 export type RunDetail = { run: Run; answers: Array<{ name: string; value: string }>; lines: Line[] };
+/** Conversations counted by how they ended; `rate` is the share (percent) of the ended ones that did what the bot is for. */
+export type Ends = {
+  started: number; completed: number; handover: number; abandoned: number; failed: number; stopped: number; active: number;
+  rate: number | null; avgSeconds: number | null; avgSteps: number | null;
+};
+export type BotReport = {
+  from: string;
+  to: string;
+  totals: Ends & { people: number; chats: number };
+  days: Array<Ends & { date: string }>;
+  bots: Array<Ends & { id: string; name: string; people: number }>;
+  ai: { calls: number; failed: number; avgMs: number | null; tokens: number };
+  /** Only for one bot: how many people reached each step, and how many conversations were lost there. */
+  steps: Array<{ node: FlowNode; people: number; runs: number; left: number }> | null;
+};
 export type Page<T> = { items: T[]; total: number; counts?: Record<string, number> };
 export type LogRow = {
   id: string; at: string; type: string; note: string; bot: string; botName: string; number: string; phone: string; name: string; chat: string; run: string; by: string;
@@ -71,6 +86,7 @@ export const paths = {
   chats: (org: string, q: Record<string, string>) => withQuery(`${orgApi(org)}/chats`, query(q)),
   chat: (org: string, c: string) => `${orgApi(org)}/chats/${id(c)}`,
   waiting: (org: string) => `${orgApi(org)}/waiting`,
+  report: (org: string, q: Record<string, string>) => withQuery(`${orgApi(org)}/report`, query(q)),
   runs: (org: string, q: Record<string, string>) => withQuery(`${orgApi(org)}/runs`, query(q)),
   run: (org: string, r: string) => `${orgApi(org)}/runs/${id(r)}`,
   settings: (org: string) => `${orgApi(org)}/bot-settings`,

@@ -683,6 +683,12 @@
       "group": "Answer"
     },
     {
+      "id": "report",
+      "label": "Analytics",
+      "kind": "custom",
+      "group": "History"
+    },
+    {
       "id": "runs",
       "label": "Runs",
       "kind": "custom",

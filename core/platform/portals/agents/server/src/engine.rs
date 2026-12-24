@@ -7,6 +7,7 @@
 //! every commit, so a person who takes the chat over while a turn is being decided wins: the turn is decided again.
 
 use crate::flow::{self, AiNeed, Effect, Graph, Heard, Next, Node, Out, Reply, Vars};
+use crate::report::{HANDED_OVER, NO_ANSWER, NOT_UNDERSTOOD, OPTED_OUT};
 use crate::store::{
     self, ACTIVE, Chat, FOREVER, HOUR_MS, Item, Line, LogRow, Run, Settings, new_id, now_ms, text,
     tick, yes,
@@ -77,6 +78,8 @@ pub fn prompts() -> Vec<PromptDef> {
 #[derive(Debug, Clone)]
 pub struct Ask {
     run: String,
+    bot: String,
+    test: bool,
     steps: i64,
     need: AiNeed,
     business: String,
@@ -349,6 +352,7 @@ async fn settle(records: &Records, key: &str, token: &str, mut what: What) -> Ap
         let Some(ask) = ask else {
             return Ok(());
         };
+        let begun = now_ms();
         let answer = {
             let asking = ask_model(records, org, key, &ask);
             tokio::pin!(asking);
@@ -360,7 +364,27 @@ async fn settle(records: &Records, key: &str, token: &str, mut what: What) -> Ap
                 }
             }
         };
-        what = What::Ai(ask, answer);
+        count_call(records, org, &ask, &answer, now_ms() - begun).await;
+        what = What::Ai(ask, answer.map(|(text, _)| text));
+    }
+}
+
+/// Writes down what a model step took, for the report. It never stops the bot.
+async fn count_call(
+    records: &Records,
+    org: &str,
+    ask: &Ask,
+    answer: &Result<(String, i64), String>,
+    ms: i64,
+) {
+    let row = doc! {
+        "_id": new_id(), "orgId": org, "at": now_ms(), "bot": &ask.bot, "run": &ask.run, "test": ask.test,
+        "ok": answer.is_ok(), "ms": ms, "tokens": answer.as_ref().map_or(0, |(_, n)| *n),
+        "expireAt": store::expiry(store::AI_DAYS),
+    };
+    let rows = records.db.collection::<Document>(store::AI);
+    if let Err(e) = rows.insert_one(row).await {
+        tracing::warn!(error = %e, "a model step could not be counted");
     }
 }
 
@@ -388,7 +412,13 @@ async fn conversation(records: &Records, key: &str) -> Result<String, mongodb::e
         .join("\n"))
 }
 
-async fn ask_model(records: &Records, org: &str, key: &str, ask: &Ask) -> Result<String, String> {
+/// The model's text and the tokens it took.
+async fn ask_model(
+    records: &Records,
+    org: &str,
+    key: &str,
+    ask: &Ask,
+) -> Result<(String, i64), String> {
     let said = conversation(records, key)
         .await
         .map_err(|e| e.to_string())?;
@@ -410,7 +440,7 @@ async fn ask_model(records: &Records, org: &str, key: &str, ask: &Ask) -> Result
     if answer.text.trim().is_empty() {
         return Err("The model answered nothing.".into());
     }
-    Ok(answer.text)
+    Ok((answer.text, i64::try_from(answer.tokens).unwrap_or(0)))
 }
 
 // ---- Which bot answers ----
@@ -989,8 +1019,7 @@ impl Turn {
         let said = flow::words(&item.text);
         if self.settings.stop_words.contains(&said) {
             self.opt(true).await?;
-            self.stop_runs("", "The person opted out", "", |_| true)
-                .await?;
+            self.stop_runs("", OPTED_OUT, "", |_| true).await?;
             self.stop_elsewhere().await?;
             self.log("opted-out", &item.text, None, "");
             let answer = self.settings.stop_text.clone();
@@ -1057,6 +1086,7 @@ impl Turn {
             l.run.clone_from(&run.id);
         }
         run.vars.insert("message".into(), item.text.clone());
+        run.quit = false;
         let graph = Graph::parse(&run.graph);
         let file = if item.message_kind != "media" {
             String::new()
@@ -1100,9 +1130,7 @@ impl Turn {
     /// An opt-out counts on every number: the person's runs in other chats end too.
     async fn stop_elsewhere(&self) -> ApiResult<()> {
         let theirs = doc! { "orgId": &self.org, "phone": &self.chat.phone, "chat": { "$ne": &self.chat.key } };
-        end_runs(&self.records, theirs, "The person opted out")
-            .await
-            .map(|_| ())
+        end_runs(&self.records, theirs, OPTED_OUT).await.map(|_| ())
     }
 
     async fn start_by_hand(&mut self, item: &Item) -> ApiResult<Option<Ask>> {
@@ -1204,7 +1232,7 @@ impl Turn {
         };
         let rev = Some(run.rev);
         if self.opted_out() {
-            self.cancelled(&mut run, "The person opted out", "");
+            self.cancelled(&mut run, OPTED_OUT, "");
             self.runs.push((run, rev));
             return Ok(None);
         }
@@ -1217,7 +1245,10 @@ impl Turn {
         let graph = Graph::parse(&run.graph);
         run.held = false;
         match run.status.as_str() {
-            "waiting-reply" => self.leave(run, rev, &graph, "timeout").await,
+            "waiting-reply" => {
+                run.quit = true;
+                self.leave(run, rev, &graph, "timeout").await
+            }
             "waiting-delay" => self.leave(run, rev, &graph, "next").await,
             // A model step that was asked and never came back: the portal stopped meanwhile.
             _ => {
@@ -1309,10 +1340,10 @@ impl Turn {
         let next = graph.next(&run.node, exit).cloned();
         if next.is_none() {
             let result = match exit {
-                "timeout" => "No answer in time",
+                "timeout" => NO_ANSWER,
                 "other" => {
                     self.wait("lost");
-                    "No answer the bot understands"
+                    NOT_UNDERSTOOD
                 }
                 _ => "Finished",
             };
@@ -1395,6 +1426,9 @@ impl Turn {
             walked += 1;
             run.steps += 1;
             run.node.clone_from(&node.id);
+            if !run.seen.contains(&node.id) {
+                run.seen.push(node.id.clone());
+            }
             run.status = "running".into();
             let (effects, next) = flow::enter(&node, &mut run.vars, false);
             if !self.apply(&mut run, effects).await? {
@@ -1427,6 +1461,8 @@ impl Turn {
                     run.due_at = self.now;
                     let ask = Ask {
                         run: run.id.clone(),
+                        bot: run.bot.clone(),
+                        test: run.test,
                         steps: run.steps,
                         need,
                         business: self.business.clone(),
@@ -1472,7 +1508,7 @@ impl Turn {
             format!("The bot gave the chat to a person: {note}")
         };
         self.line("note", "", "note", &said, &run.id);
-        run.end("completed", "Given to a person", self.now);
+        run.end("completed", HANDED_OVER, self.now);
         self.log("handover", note, Some(run), "");
         Ok(())
     }

@@ -14,6 +14,8 @@ use serde_json::{Value, json};
 use std::sync::Arc;
 use std::time::Duration;
 
+mod report;
+
 const DEFINITION: &str = include_str!("../../portal.json");
 const ORG: &str = "acme";
 const NUMBER: &str = "+919800000000";

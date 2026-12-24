@@ -4,6 +4,7 @@
 use crate::bots::{self, LinkInput, SaveInput};
 use crate::chats::{self, Query, SayInput, StartInput};
 use crate::flow::{Graph, TestInput};
+use crate::report::{self, ReportInput};
 use crate::routes::try_out;
 use crate::store::{self, Settings};
 use crate::templates;
@@ -315,6 +316,12 @@ pub fn tools() -> Vec<McpTool> {
             |c, a: OneChat| async move {
                 chats::release(&c.state.records, &c.org, &a.chat, &c.actor.email).await
             },
+        ),
+        McpTool::read(
+            "get_bot_report",
+            "How the bots did in a range of days: people, conversations started, finished, given to a person, abandoned and \
+             failed, per day and per bot, and what the AI steps took. With a bot: how many people reached each step.",
+            |c, a: ReportInput| async move { report::read(&c.state.records, &c.org, &a).await },
         ),
         McpTool::read(
             "list_bot_runs",

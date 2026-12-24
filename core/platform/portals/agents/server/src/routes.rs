@@ -5,6 +5,7 @@
 use crate::bots::{self, LinkInput, SaveInput};
 use crate::chats::{self, Query as Filter, SayInput, SeenInput, StartInput};
 use crate::flow::{self, Graph, TestInput, Vars};
+use crate::report::{self, ReportInput};
 use crate::store::{self, Settings, text};
 use crate::templates;
 use axum::extract::{Path, Query, State};
@@ -42,6 +43,7 @@ pub fn router() -> Router<AppState> {
         .route("/o/{org}/chats/{id}/pause", post(chat_pause))
         .route("/o/{org}/chats/{id}/release", post(chat_release))
         .route("/o/{org}/waiting", get(waiting_read).put(waiting_seen))
+        .route("/o/{org}/report", get(report_read))
         .route("/o/{org}/runs", get(run_list))
         .route("/o/{org}/runs/{id}", get(run_read))
         .route("/o/{org}/runs/{id}/cancel", post(run_cancel))
@@ -356,6 +358,17 @@ async fn waiting_seen(
 }
 
 // ---- History ----
+
+/// What the bots did in a range of days.
+async fn report_read(
+    State(s): State<AppState>,
+    headers: HeaderMap,
+    Path(org): Path<String>,
+    Query(q): Query<ReportInput>,
+) -> Answer {
+    member(&s, &headers, &org).await?;
+    Ok(Json(report::read(&s.records, &org, &q).await?))
+}
 
 async fn run_list(
     State(s): State<AppState>,

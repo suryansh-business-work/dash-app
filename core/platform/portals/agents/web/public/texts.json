@@ -4,6 +4,7 @@
     "A message has at most 4096 characters.",
     "A person has this chat. Give it back first.",
     "A word cannot both stop and start messages.",
+    "Choose at most 366 days, the first one before the last.",
     "Choose existing bots.",
     "Enter the file's https:// address.",
     "Fix the bot's problems before it goes live.",
@@ -32,6 +33,7 @@
     "Use at most 20 test contacts.",
     "Use at most 20 words of at most 40 characters.",
     "Write a message.",
+    "Write days like 2026-12-31.",
     "Write the phone number with its country code, like +91 98765 43210."
   ]
 }

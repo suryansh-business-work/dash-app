@@ -13,7 +13,7 @@ const table = () => screen.findByRole('table', { name: 'Bots' });
 
 describe('the bots', () => {
   it('have a page for every custom section', () => {
-    expect(Object.keys(custom)).toEqual(['header', 'bots', 'numbers', 'settings', 'chats', 'runs', 'log']);
+    expect(Object.keys(custom)).toEqual(['header', 'bots', 'numbers', 'settings', 'chats', 'report', 'runs', 'log']);
   });
 
   it('show what each did and open in the builder', async () => {

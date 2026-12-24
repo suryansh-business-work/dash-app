@@ -4,7 +4,7 @@ import { record, renderPage, sessionAs } from '@dashapp/platform-ui/testing';
 import { act } from '@testing-library/react';
 import type { ReactElement } from 'react';
 import { useLocation } from 'react-router-dom';
-import type { Bot, BusinessNumber, Chat, ChatDetail, Line, LogRow, Run, Template, Values, WaitingChat, WaitingChats } from './api.ts';
+import type { Bot, BotReport, BusinessNumber, Chat, ChatDetail, Ends, Line, LogRow, Run, Template, Values, WaitingChat, WaitingChats } from './api.ts';
 
 export const admin = sessionAs('agents', 'admin', 'asha@acme.com');
 export const member = sessionAs('agents', 'member', 'max@acme.com');
@@ -58,6 +58,15 @@ export const run = (over: Partial<Run> = {}): Run => ({
 export const detail = (over: Partial<ChatDetail> = {}): ChatDetail => ({
   chat: chat(), contact: { id: 'p1', name: 'Ravi', tags: ['vip'], optedOut: false, notes: '' }, refused: '', quietHours: 4, runs: [], lines: [line(5), line(6, { by: 'bot', text: 'Hi!', status: 'read' })],
   more: false, ...over,
+});
+
+export const ends = (over: Partial<Ends> = {}): Ends => ({
+  started: 10, completed: 5, handover: 2, abandoned: 1, failed: 1, stopped: 0, active: 1, rate: 77.8, avgSeconds: 200, avgSteps: 4, ...over,
+});
+export const report = (over: Partial<BotReport> = {}): BotReport => ({
+  from: '2026-12-09', to: '2026-12-10', totals: { ...ends(), people: 8, chats: 9 },
+  days: [{ ...ends({ started: 0, completed: 0, handover: 0, abandoned: 0, failed: 0, active: 0 }), date: '2026-12-09' }, { ...ends(), date: '2026-12-10' }],
+  bots: [{ ...ends(), id: 'b1', name: 'Front desk', people: 8 }], ai: { calls: 6, failed: 1, avgMs: 1840, tokens: 5200 }, steps: null, ...over,
 });
 
 export const logRow = (over: Partial<LogRow> = {}): LogRow => ({
