@@ -299,6 +299,37 @@
       ]
     },
     {
+      "id": "account-deletions",
+      "name": "Account deletions",
+      "singular": "Account deletion",
+      "description": "Customers who asked in an app for their account to be deleted. Tech keeps the waiting time and closes the request; until the day the customer can keep the account.",
+      "titleField": "name",
+      "writes": "extension",
+      "defaultSort": {"field": "createdAt", "dir": "desc"},
+      "fields": [
+        {"key": "name", "label": "Customer name", "type": "text", "required": true, "list": true, "search": true},
+        {"key": "customer", "label": "Customer", "type": "ref", "module": "customers", "required": true, "list": true, "filter": true},
+        {"key": "phone", "label": "Phone", "type": "phone", "required": true, "list": true, "search": true},
+        {"key": "reason", "label": "Reason", "type": "longtext"},
+        {
+          "key": "status",
+          "label": "Status",
+          "type": "select",
+          "options": [
+            {"value": "waiting", "label": "Waiting"},
+            {"value": "kept", "label": "Account kept"},
+            {"value": "refused", "label": "Refused"},
+            {"value": "done", "label": "Deleted"}
+          ],
+          "required": true,
+          "list": true,
+          "filter": true,
+          "defaultValue": "waiting"
+        },
+        {"key": "goesOn", "label": "Deletes on", "type": "date", "list": true}
+      ]
+    },
+    {
       "id": "notices",
       "name": "Messages",
       "singular": "Message",
@@ -330,7 +361,8 @@
             {"value": "reward", "label": "Reward"},
             {"value": "birthday", "label": "Birthday"},
             {"value": "reply", "label": "Reply"},
-            {"value": "offer", "label": "Offer"}
+            {"value": "offer", "label": "Offer"},
+            {"value": "account", "label": "Account"}
           ],
           "list": true,
           "filter": true
@@ -445,6 +477,7 @@
     {"id": "activity", "label": "Timeline", "kind": "module", "group": "Customers", "module": "activity"},
     {"id": "segments", "label": "Segments", "kind": "custom", "group": "Customers", "module": "segments", "paths": ["customers"]},
     {"id": "sign-ins", "label": "App sign-ins", "kind": "module", "group": "Customers", "module": "sign-ins"},
+    {"id": "account-deletions", "label": "Account deletions", "kind": "module", "group": "Customers", "module": "account-deletions"},
     {"id": "points", "label": "Points", "kind": "module", "group": "Loyalty", "module": "points"},
     {"id": "rewards", "label": "Rewards", "kind": "module", "group": "Loyalty", "module": "rewards"},
     {"id": "vouchers", "label": "Vouchers", "kind": "custom", "group": "Loyalty", "module": "vouchers", "paths": ["customers"]},

@@ -2,6 +2,7 @@ package cloud.dashapp.mobile
 
 import androidx.compose.ui.test.ComposeUiTest
 import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.assertContentDescriptionEquals
 import androidx.compose.ui.test.assertHeightIsAtLeast
 import androidx.compose.ui.test.assertIsNotSelected
 import androidx.compose.ui.test.assertIsSelected
@@ -248,6 +249,38 @@ class AppUiTest {
         }
 
     @Test
+    fun theBellCountsAndLeadsToTheMessagesAndTheMenuToHelp() =
+        runComposeUiTest {
+            val count = "GET /api/public/customers/fresh/me/inbox/count"
+            val portal =
+                FakePortal().apply {
+                    on("GET /api/public/shop/fresh/me/screens/home", screen("home", "Hello Meera"))
+                    on(count, """{"unread":3}""")
+                    on(
+                        "GET /api/public/customers/fresh/me/screens/inbox",
+                        """{"schema":1,"id":"inbox","root":{"type":"column","children":[{"type":"button","label":"Mark all as read",
+                           "onClick":[{"type":"emit","signal":"inbox.read"}]}]}}""",
+                    )
+                    on("GET /api/public/support/fresh/me/screens/help", screen("help", "How can we help?"))
+                }
+            val store = MemoryStore(mapOf(SecureStore.SESSION to KEY, SecureStore.ORG to "fresh"))
+            setContent { App(FakePlatform(Kind.Shop, store, portal.engine, org = "fresh")) }
+            waitForText("Hello Meera")
+            waitForTag("bell:count")
+            onNodeWithTag("bell").assertContentDescriptionEquals("Messages, 3 new").performClick()
+            waitForText("Mark all as read")
+            assertEquals(KEY, portal.last(count).headers["x-customer-session"])
+            portal.on(count, """{"unread":0}""")
+            onNodeWithText("Mark all as read").performClick()
+            waitUntil(timeoutMillis = 5_000) { onAllNodesWithTag("bell:count").fetchSemanticsNodes().isEmpty() }
+
+            onNodeWithTag("account").performClick()
+            onNodeWithTag("help").performClick()
+            waitForText("How can we help?")
+            assertEquals("support.dashapp.cloud", portal.last("GET /api/public/support/fresh/me/screens/help").url.host)
+        }
+
+    @Test
     fun theCrmAppShowsTheNoteTakerBetweenItsOwnScreens() =
         runComposeUiTest {
             val portal =
@@ -260,6 +293,9 @@ class AppUiTest {
                 }
             setContent { App(FakePlatform(Kind.Crm, MemoryStore(mapOf(SecureStore.TOKEN to "tok")), portal.engine)) }
             waitForText("Three calls today")
+            // The team has no inbox and no customers' help.
+            assertEquals(0, onAllNodesWithTag("bell").fetchSemanticsNodes().size)
+            assertTrue(portal.log.none { it.contains("inbox") })
             onNodeWithTag("tab:more").performClick()
             waitForText("More to do")
             onNodeWithText("Open order").performClick()

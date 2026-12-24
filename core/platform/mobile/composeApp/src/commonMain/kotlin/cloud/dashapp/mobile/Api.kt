@@ -87,7 +87,8 @@ class ApiException(
 /**
  * The addresses of a [kind]. Screens name requests by absolute path (`/api/...`); they resolve against its portal, but for
  * what another portal has. The path alone decides that, so it holds for screens, lists, writes, uploads and files alike:
- * - customers: the `profile` screen and `/api/public/customers/...` are the Customers portal's;
+ * - customers: the `profile` and `inbox` screens and `/api/public/customers/...` are the Customers portal's, the `help`
+ *   screens and `/api/public/support/...` the Support portal's;
  * - CRM: the `notetaker` screens and the note taker's and assistant's paths are the AI portal's.
  */
 class Endpoints(
@@ -97,29 +98,38 @@ class Endpoints(
     val customers: String = Config.CUSTOMERS_URL,
     val mobile: String = Config.MOBILE_URL,
     private val ai: String = Config.AI_URL,
+    private val support: String = Config.SUPPORT_URL,
 ) {
-    /** The one other portal that gets the sign-in of this kind. */
-    private val other: String? =
+    /** The other portals that get the sign-in of this kind. */
+    private val others: List<String> =
         when {
-            !kind.staff -> customers
-            kind == Kind.Crm -> ai
-            else -> null
+            !kind.staff -> listOf(customers, support)
+            kind == Kind.Crm -> listOf(ai)
+            else -> emptyList()
         }
 
-    /** The path the [other] portal has for [path], or null when [path] is the app's own portal's. */
+    /** The address one of the [others] has for [path], or null when [path] is the app's own portal's. */
     private fun elsewhere(path: String): String? =
         when {
-            !kind.staff -> customersPath(path)
-            kind == Kind.Crm -> aiPath(path)
+            !kind.staff -> sharedPath(path)
+            kind == Kind.Crm -> aiPath(path)?.let { ai.trimEnd('/') + it }
             else -> null
         }
 
-    private fun customersPath(path: String): String? =
-        if (path.startsWith(CUSTOMERS_API)) {
-            path
-        } else {
-            PROFILE.matchEntire(path)?.destructured?.let { (org, rest) -> "$CUSTOMERS_API$org/me/screens/profile$rest" }
+    /** What every customer app has alike. */
+    private fun sharedPath(path: String): String? {
+        val shared = SHARED.matchEntire(path)?.destructured
+        val there =
+            shared?.let { (org, route, rest) ->
+                val api = if (route == "help") SUPPORT_API else CUSTOMERS_API
+                "$api$org/me/screens/$route$rest"
+            } ?: path
+        return when {
+            there.startsWith(CUSTOMERS_API) -> customers.trimEnd('/') + there
+            there.startsWith(SUPPORT_API) -> support.trimEnd('/') + there
+            else -> null
         }
+    }
 
     private fun aiPath(path: String): String? =
         if (AI_API.containsMatchIn(path)) {
@@ -135,13 +145,12 @@ class Endpoints(
         val u = url.trim()
         if (u.startsWith("https://") || u.startsWith("http://")) return u
         val path = if (u.startsWith("/")) u else "/$u"
-        val there = elsewhere(path)
-        return if (there != null && other != null) other.trimEnd('/') + there else base.trimEnd('/') + path
+        return elsewhere(path) ?: (base.trimEnd('/') + path)
     }
 
-    /** True when [url] (already resolved) may get the sign-in: the app's portal, and the [other] one of its kind. */
+    /** True when [url] (already resolved) may get the sign-in: the app's portal, and the [others] of its kind. */
     fun isOwn(url: String): Boolean =
-        listOfNotNull(base, other).map { it.trimEnd('/') }.any { root ->
+        (others + base).map { it.trimEnd('/') }.any { root ->
             url == root || url.startsWith("$root/") || url.startsWith("$root?")
         }
 
@@ -153,7 +162,8 @@ class Endpoints(
 
     private companion object {
         const val CUSTOMERS_API = "/api/public/customers/"
-        val PROFILE = Regex("/api/public/[^/?]+/([^/?]+)/me/screens/profile((?:[/?].*)?)")
+        const val SUPPORT_API = "/api/public/support/"
+        val SHARED = Regex("/api/public/[^/?]+/([^/?]+)/me/screens/(profile|inbox|help)((?:[/?].*)?)")
         val NOTETAKER = Regex("/api/o/([^/?]+)/crm/screens/notetaker(?:/([^?]*))?(\\?.*)?")
 
         /** What only the AI portal answers. `/api/o/{org}/ai/...` is not in it: every portal has that for its own prompts. */
@@ -367,6 +377,10 @@ class Api(
         val reply = send("POST", "${endpoints.mobile}/api/public/mobile/${brand.org}/apps/${brand.code}/hello", body, null)
         return if (reply.ok) runCatching { SduiJson.decodeFromJsonElement<Hello>(reply.body) }.getOrNull() else null
     }
+
+    /** Tells the Mobile Apps portal what broke ([Crashes.report]); answers the status. */
+    suspend fun crashes(report: JsonObject): Int =
+        send("POST", "${endpoints.mobile}/api/public/mobile/${brand.org}/apps/${brand.code}/crashes", report, null).status
 
     fun close() = http.close()
 

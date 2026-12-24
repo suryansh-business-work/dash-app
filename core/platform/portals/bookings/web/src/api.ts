@@ -4,6 +4,8 @@ import type { PortalRecord } from '@dashapp/platform-ui';
 export type BookingRow = {
   id: string; number: string; kind: 'service' | 'event'; what: string; name: string; guests: number; startsAt: string; endsAt: string; timeZone: string; status: string;
   attended: number; payment: string; resource: string; with: string | null; refundDue: number;
+  /** The name of its kind of ticket, at an event that has them. */
+  ticketType: string;
 };
 export type EventRow = {
   id: string; title: string; startsAt: string; endsAt: string; timeZone: string; seats: number; booked: number; attended: number; waiting: number; minGuests: number; closesAt: string; missing: number; held: number;
@@ -30,14 +32,22 @@ export type Booking = {
   outcome: { result: string; note: string; by: string; at: string } | null;
 };
 
+/** One kind of ticket of an event. */
+export type TicketType = { id: string; name: string; note: string; price: number; seats: number; on: boolean };
 export type Plan = {
   title: string; category: string; description: string; image: string; start: string; minutes: number; place: string; leader: string; room: string; link: string; seats: number; minGuests: number;
-  maxGuests: number; price: number; payment: string; closesHours: number; policy: string; questions: string; prepare: string; public: boolean;
+  maxGuests: number; price: number; payment: string; closesHours: number; policy: string; questions: string; prepare: string; public: boolean; types: TicketType[];
+  /** No list shows it; its link opens it. */
+  unlisted: boolean;
+  /** The last part of its link, or empty. */
+  linkName: string;
 };
 export type EventBooking = BookingRow & { email: string; phone: string; price: number; people: Array<{ name: string; came: string }> };
-export type Waiting = { id: string; name: string; email: string; guests: number; status: string; offeredUntil: string };
+export type Waiting = { id: string; name: string; email: string; guests: number; ticketType: string; status: string; offeredUntil: string };
 export type EventPage = {
-  record: PortalRecord; plan: Plan; place: string | null; leader: string | null; room: string | null; bookings: EventBooking[]; worth: number; waitlist: Waiting[]; page: string;
+  record: PortalRecord; plan: Plan; place: string | null; leader: string | null; room: string | null; bookings: EventBooking[]; worth: number;
+  /** How many of each kind of ticket are booked. */
+  sold: Record<string, number>; waitlist: Waiting[]; page: string;
   said: Array<{ at: string; by: string; text: string; to: number }>;
 };
 export type Rule = { every: string; interval: number; weekdays: string[]; until: string };
@@ -53,4 +63,4 @@ export type Settings = {
   timeZone: string; payNote: string; payLink: string; payOnline: boolean; holdMinutes: number; offerHours: number; reminders: number[]; whatsapp: boolean; teamEmail: string; seriesDays: number; version: number;
 };
 export type SettingsPage = Settings & { usedName: string; usedZone: string; address: string; canEdit: boolean };
-export type LetIn = { booking: string; number: string; what: string; name: string; came: number; of: number; startsAt: string; timeZone: string; unpaid: number };
+export type LetIn = { booking: string; number: string; what: string; ticketType: string; name: string; came: number; of: number; startsAt: string; timeZone: string; unpaid: number };

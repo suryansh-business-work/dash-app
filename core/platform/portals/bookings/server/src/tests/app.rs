@@ -2,8 +2,8 @@
 
 use super::*;
 
-const NINA: &str = "+919800000801";
-const OMAR: &str = "+919800000802";
+pub const NINA: &str = "+919800000801";
+pub const OMAR: &str = "+919800000802";
 
 impl World {
     /// A sign-in as the Customers portal tells it; the key the app keeps.
@@ -17,7 +17,7 @@ impl World {
         key
     }
 
-    async fn app(&self, key: &str, method: Method, path: &str, body: Value) -> Said {
+    pub async fn app(&self, key: &str, method: Method, path: &str, body: Value) -> Said {
         let body = (method != Method::GET).then_some(body);
         let path = format!("/api/public/bookings/{ORG}/me{path}");
         let headers = [("x-customer-session", key)];
@@ -287,7 +287,13 @@ async fn the_app_needs_a_sign_in_and_knows_its_screens() {
 
 impl World {
     /// Proves an address in the app with the code from the message: the ticket and the code.
-    async fn mail_code(&self, key: &str, what: &str, event: &str, email: &str) -> (String, String) {
+    pub async fn mail_code(
+        &self,
+        key: &str,
+        what: &str,
+        event: &str,
+        email: &str,
+    ) -> (String, String) {
         let ask = json!({ "what": what, "event": event, "email": email });
         let sent = ok(self.app(key, Method::POST, "/code", ask).await);
         let route = sent["route"].as_str().unwrap().to_owned();

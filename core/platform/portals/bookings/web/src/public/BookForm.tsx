@@ -10,7 +10,7 @@ import { Price, useQuote } from '../quote.tsx';
 import { useVisit, type Ask, type Mine, type Offer, type Policy } from './page.ts';
 import { Note, ReadAll, Rules, Trap, Words } from './parts.tsx';
 
-export type Wanted = { service: string; start: string; with: string } | { event: string };
+export type Wanted = { service: string; start: string; with: string; minutes?: number } | { event: string; ticketType?: string };
 export type KeptPlace = Offer & { key: string };
 
 export const detailsSchema = (asks: readonly Ask[], waits: boolean) => y.object({

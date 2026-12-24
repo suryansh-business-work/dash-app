@@ -1,11 +1,12 @@
 /** The form of an event, also of one that repeats: what, when, how many, the price and its rules. */
 import {
-  Card, Form, FormCheckboxes, FormDate, FormDateTime, FormFile, FormMoney, FormNumber, FormSelect, FormSubmit, FormSwitch, FormText, msg, rules, useChoices, usePortal, useSchemaForm, y,
+  Card, Form, FormCheckboxes, FormDate, FormDateTime, FormFile, FormMoney, FormNumber, FormRows, FormSelect, FormSubmit, FormSwitch, FormText, msg, rules, useChoices, usePortal, useSchemaForm, y,
   type FileValue,
 } from '@dashapp/platform-ui';
 import Button from '@mui/material/Button';
 import Stack from '@mui/material/Stack';
-import type { Plan, Rule } from '../api.ts';
+import Typography from '@mui/material/Typography';
+import type { Plan, Rule, TicketType } from '../api.ts';
 import { Side, useOptions } from '../common.tsx';
 
 const WEEK = [['mon', 'Monday'], ['tue', 'Tuesday'], ['wed', 'Wednesday'], ['thu', 'Thursday'], ['fri', 'Friday'], ['sat', 'Saturday'], ['sun', 'Sunday']].map(([value, label]) => ({ value: value!, label: label! }));
@@ -26,11 +27,16 @@ export const eventSchema = y.object({
     .test('fits', msg('Not more than there are places.'), (least, { parent }) => !(least > (parent as Plan).seats)),
   maxGuests: rules.whole(1, 100),
   price: rules.money().required('Enter 0 when it is free.'),
+  types: y.array(y.object({
+    id: y.string().default(''), name: rules.text(100).required('Give it a name.'), note: rules.text(500), price: rules.money().required('Enter 0 when it is free.'), seats: rules.whole(1, 100_000), on: y.boolean().required(),
+  })).required(),
   payment: y.string().required(),
   closesHours: rules.whole(0, 2160),
   policy: y.string().default(''),
   questions: rules.text(1000), prepare: rules.text(2000),
   public: y.boolean().required(),
+  unlisted: y.boolean().required(),
+  linkName: y.string().trim().default('').matches(/^([a-z0-9][a-z0-9-]{1,58}[a-z0-9])?$/, msg('Use 3 to 60 small letters, digits and hyphens, such as launch-party.')),
   every: y.string().default(''),
   interval: rules.whole(1, 52),
   weekdays: y.array(y.string().required()).required(),
@@ -39,7 +45,7 @@ export const eventSchema = y.object({
 
 const NEW = {
   title: '', category: '', description: '', start: '', minutes: 60, place: '', leader: '', room: '', link: '', seats: 10, minGuests: 0, maxGuests: 4, price: 0, payment: 'at-visit', closesHours: 0, policy: '',
-  questions: '', prepare: '', public: true,
+  questions: '', prepare: '', public: true, unlisted: false, linkName: '', types: [] as TicketType[],
 };
 
 type Props = Readonly<{
@@ -47,12 +53,14 @@ type Props = Readonly<{
   picture?: FileValue;
   /** Asks whether it repeats. */
   repeats?: boolean;
+  /** It is the plan of many dates, which cannot share one link. */
+  many?: boolean;
   submit: string;
   onSave: (plan: Plan, rule: Rule | null) => Promise<unknown>;
   onCancel: () => void;
 }>;
 
-export function EventForm({ plan, picture, repeats = false, submit, onSave, onCancel }: Props) {
+export function EventForm({ plan, picture, repeats = false, many = false, submit, onSave, onCancel }: Props) {
   const { definition } = usePortal();
   const image = definition.modules.find((m) => m.id === 'events')!.fields.find((f) => f.key === 'image')!;
   const categories = useChoices('events', 'category');
@@ -65,14 +73,14 @@ export function EventForm({ plan, picture, repeats = false, submit, onSave, onCa
   const form = useSchemaForm(eventSchema, {
     defaultValues: {
       ...known, minutes: text(known.minutes), seats: text(known.seats), minGuests: text(known.minGuests), maxGuests: text(known.maxGuests), price: text(known.price), closesHours: text(known.closesHours),
-      picture: picture ? [picture] : [], every: '', interval: '1', weekdays: [] as string[], until: '',
+      types: known.types.map((t) => ({ ...t, price: text(t.price), seats: text(t.seats) })), picture: picture ? [picture] : [], every: '', interval: '1', weekdays: [] as string[], until: '',
     },
-    onSubmit: async ({ picture: files, every, interval, weekdays, until, ...rest }) => {
+    onSubmit: async ({ picture: files, every, interval, weekdays, until, linkName, ...rest }) => {
       const rule = every ? { every, interval, weekdays: every === 'week' ? weekdays : [], until } : null;
-      await onSave({ ...rest, image: files[0]?.id ?? '' }, rule);
+      await onSave({ ...rest, linkName: every ? '' : linkName, image: files[0]?.id ?? '' }, rule);
     },
   });
-  const [every, online] = form.watch(['every', 'link']);
+  const [every, online, types, shown] = form.watch(['every', 'link', 'types', 'public']);
   return (
     <Form form={form} label={submit}>
       <Card title="What">
@@ -113,18 +121,36 @@ export function EventForm({ plan, picture, repeats = false, submit, onSave, onCa
             <FormNumber name="seats" label="Places" required />
             <FormNumber name="maxGuests" label="Most people in one booking" required />
             <FormNumber name="minGuests" label="People it needs" required hint="With fewer when booking closes it is cancelled and everyone gets their money back. 0: no such rule." />
-            <FormMoney name="price" label="Price per person" required />
+            {types.length === 0 && <FormMoney name="price" label="Price per person" required />}
             <FormSelect name="payment" label="Payment" options={PAYMENT} />
             <FormNumber name="closesHours" label="Booking closes (hours before)" required />
           </Side>
           <FormSelect name="policy" label="Cancellation rules" none="The standard ones" options={policies} />
         </Stack>
       </Card>
+      <Card title="Kinds of tickets">
+        <Typography variant="body2" color="text.secondary" sx={{ mb: 1.5 }}>Early bird, regular, VIP: each with its own price and number. Without any, everybody pays the price above.</Typography>
+        <FormRows<Record<string, unknown>> name="types" label="Ticket" addLabel="Add a ticket" newRow={() => ({ id: '', name: '', note: '', price: '0', seats: '10', on: true })} reorderable>
+          {(nameOf) => (
+            <Stack spacing={2}>
+              <Side columns={3}>
+                <FormText name={nameOf('name')} label="Name of the ticket" required />
+                <FormMoney name={nameOf('price')} label="Price" required />
+                <FormNumber name={nameOf('seats')} label="How many" required hint="The places of the event stay the limit for all of them together." />
+              </Side>
+              <FormText name={nameOf('note')} label="What is in it" />
+              <FormSwitch name={nameOf('on')} label="On sale" />
+            </Stack>
+          )}
+        </FormRows>
+      </Card>
       <Card title="For the people who come">
         <Stack spacing={2}>
           <FormText name="questions" label="Questions to ask" multiline minRows={2} hint="One question on each line. End a line with * when the answer is needed." />
           <FormText name="prepare" label="Good to know" multiline minRows={2} hint="Goes into the confirmation and the reminder." />
           <FormSwitch name="public" label="On the booking page" />
+          {shown && <FormSwitch name="unlisted" label="Only for people with the link" hint="No list shows it. Whoever has the link can open and book it." />}
+          {shown && !many && !every && <FormText name="linkName" label="Name in the link" hint="Such as launch-party. Empty: the usual link. A new name ends the old link." />}
         </Stack>
       </Card>
       <Stack direction="row" sx={{ gap: 1 }}>

@@ -8,6 +8,10 @@
 mod desk;
 mod feedback;
 mod hear;
+mod inbox;
+mod leaving;
+#[cfg(test)]
+mod leaving_tests;
 mod notify;
 mod people;
 mod points;
@@ -17,6 +21,8 @@ mod segments;
 mod settings;
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod tests_inbox;
 mod tools;
 
 use crate::kit::{Get, invalid};
@@ -53,6 +59,7 @@ async fn indexes(records: &Records) -> Result<(), mongodb::error::Error> {
         ("points", "values.expiresOn"),
         ("vouchers", "values.code"),
         ("sign-ins", "values.keyHash"),
+        ("account-deletions", "values.customer"),
     ] {
         let index = IndexModel::builder()
             .keys(doc! { "orgId": 1, key: 1 })
@@ -64,8 +71,9 @@ async fn indexes(records: &Records) -> Result<(), mongodb::error::Error> {
         .keys(doc! { "expireAt": 1 })
         .options(over)
         .build();
-    coll(public::CODES).create_index(codes).await?;
-    Ok(())
+    coll(public::CODES).create_index(codes.clone()).await?;
+    coll(leaving::CODES).create_index(codes).await?;
+    inbox::indexes(records).await
 }
 
 /// Rules on the generic screens and MCP.
@@ -121,7 +129,10 @@ impl Extension for Customers {
     }
 
     fn bindings(&self) -> Vec<String> {
-        hear::bindings()
+        let mut all = hear::bindings();
+        all.extend(inbox::HEARD.map(str::to_owned));
+        all.extend(leaving::HEARD.map(str::to_owned));
+        all
     }
 
     fn customers(&self) -> bool {
@@ -141,7 +152,11 @@ impl Extension for Customers {
         records: &'a Records,
         ev: &'a Envelope,
     ) -> BoxFuture<'a, Result<(), String>> {
-        Box::pin(hear::heard(records, ev))
+        Box::pin(async move {
+            inbox::heard(records, ev).await?;
+            leaving::heard(records, ev).await.map_err(|e| e.message)?;
+            hear::heard(records, ev).await
+        })
     }
 
     fn routes(self: Arc<Self>) -> axum::Router<AppState> {
@@ -149,7 +164,7 @@ impl Extension for Customers {
     }
 
     fn public_routes(self: Arc<Self>) -> axum::Router<AppState> {
-        public::router()
+        public::router().merge(inbox::router())
     }
 
     fn mcp_tools(self: Arc<Self>) -> Vec<McpTool> {

@@ -58,6 +58,9 @@ struct FreeTimes {
     /// Id of the person they want.
     #[serde(default)]
     with: String,
+    /// How long in minutes, for a service whose visitors choose.
+    #[serde(default)]
+    minutes: i64,
 }
 
 fn seven() -> i64 {
@@ -97,6 +100,9 @@ struct Move {
     /// Id of the other event, for a booking of an event.
     #[serde(default)]
     event: String,
+    /// Id of the ticket type there; leave it out for the same one.
+    #[serde(default)]
+    ticket_type: String,
 }
 
 #[derive(Deserialize, JsonSchema)]
@@ -198,6 +204,15 @@ struct SeriesEdit {
     /// The id of the repeating event.
     id: String,
     plan: Plan,
+}
+
+#[derive(Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+struct Switch {
+    /// The id of the event.
+    id: String,
+    /// Take bookings again; false closes it for now.
+    open: bool,
 }
 
 #[derive(Deserialize, JsonSchema)]
@@ -326,7 +341,8 @@ pub fn tools() -> Vec<McpTool> {
         }),
         McpTool::read("free_times", "Free times of a service with places left and prices. Use a start from here to book or move.", |c: ToolCall, a: FreeTimes| async move {
             let cx = cx(&c);
-            public::free(cx, &Setup::load(cx).await?, &a.service, &a.from, a.days, a.guests, &a.with).await
+            let asked = public::Days { service: a.service, from: a.from, days: a.days, guests: a.guests, with: a.with, minutes: a.minutes };
+            public::free(cx, &Setup::load(cx).await?, &asked).await
         }),
         McpTool::read("quote_booking", "What a booking would cost, with price rules and a coupon. Books nothing.", |c: ToolCall, a: NewBooking| async move {
             let cx = cx(&c);
@@ -339,7 +355,7 @@ pub fn tools() -> Vec<McpTool> {
             staff::full(cx, &setup, &b).await
         }),
         McpTool::write("move_booking", "Move a booking to another start, person or event. The visitor gets a message.", |c: ToolCall, a: Move| async move {
-            step(&c, &a.id, "move", Step { start: a.start, with: a.with, event: a.event, ..Step::default() }).await
+            step(&c, &a.id, "move", Step { start: a.start, with: a.with, event: a.event, ticket_type: a.ticket_type, ..Step::default() }).await
         }),
         McpTool::write("cancel_booking", "Cancel a booking. The visitor is told and all money they paid is marked to give back, unless refund says less.", |c: ToolCall, a: Cancel| async move {
             step(&c, &a.id, "cancel", Step { reason: a.why, note: a.note, refund: a.refund, ..Step::default() }).await
@@ -385,6 +401,9 @@ pub fn tools() -> Vec<McpTool> {
         })
         .confirmed(),
         McpTool::write("publish_event", "Open a draft or cancelled event for booking and tell the people who follow events like it.", |c: ToolCall, a: One| async move { event_step(&c, &a.id, "publish", Step::default()).await }),
+        McpTool::write("close_event_booking", "Stop new bookings of an event for now, or take them again with open true. Its page and its bookings stay.", |c: ToolCall, a: Switch| async move {
+            event_step(&c, &a.id, if a.open { "open-booking" } else { "close-booking" }, Step::default()).await
+        }),
         McpTool::write("cancel_event", "Call an event off: every booking is cancelled with all money back and everybody is told (owners and admins).", |c: ToolCall, a: Cancel| async move {
             event_step(&c, &a.id, "cancel", Step { reason: a.why, note: a.note, ..Step::default() }).await
         })

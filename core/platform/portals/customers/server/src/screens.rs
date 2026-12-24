@@ -1,10 +1,10 @@
 //! The "Profile" tab of every customer app of an organization (`GET /api/public/customers/{org}/me/screens/{route}`), as
-//! server-driven UI: `profile`, `profile/edit`, `profile/feedback` and `profile/history`. Their buttons use the customers'
-//! API in `public.rs`.
+//! server-driven UI: `profile`, `profile/edit`, `profile/feedback`, `profile/history` and `profile/delete` (`leaving.rs`). Their buttons use the customers'
+//! API in `public.rs`. `inbox` and what is under it are in `inbox.rs`.
 
 use crate::kit::{Get, find};
 use crate::public::{Answer, LOOK, customer};
-use crate::{points, settings};
+use crate::{leaving, points, settings};
 use axum::Json;
 use axum::extract::{Path, State};
 use axum::http::HeaderMap;
@@ -31,18 +31,30 @@ pub async fn screen(
     h: HeaderMap,
     Path((org, route)): Path<(String, String)>,
 ) -> Answer {
+    let route = route.trim_matches('/').to_owned();
+    if route.split('/').next() == Some("inbox") {
+        let shown = crate::inbox::screen(&st, &h, &org, &route).await?;
+        return sent(&shown);
+    }
     let p = Page {
         who: customer(&st, &h, &org, LOOK).await?,
         records: &st.records,
         org: &org,
     };
-    let shown = match route.trim_matches('/') {
+    let shown = match route.as_str() {
         "profile" => p.profile().await?,
         "profile/edit" => p.edit(),
         "profile/feedback" => p.feedback().await?,
         "profile/history" => p.history().await?,
+        "profile/delete" | "profile/delete/code" => {
+            leaving::screen(p.records, &org, &p.who, &route).await?
+        }
         _ => return Err(ApiError::not_found("No such screen.")),
     };
+    sent(&shown)
+}
+
+fn sent(shown: &Screen) -> Answer {
     shown
         .checked()
         .map(Json)
@@ -114,6 +126,7 @@ impl Page<'_> {
                 rewards.iter().map(|r| self.reward(r, c.f("points"))),
             ));
         }
+        parts.push(leaving::doorway(self.records, self.org, c).await?);
         Ok(Screen::new("customer-profile", "Profile", column(parts)).form("reward", &[]))
     }
 

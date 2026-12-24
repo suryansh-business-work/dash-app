@@ -155,6 +155,7 @@ fn facts(setup: &Setup, b: &Booking) -> Vec<(&'static str, String)> {
     vec![
         ("Number", v.s("number").to_owned()),
         ("What", v.s("what").to_owned()),
+        ("Ticket", v.s("ticketType").to_owned()),
         ("When", Setup::when(&zone, v.at("startsAt"))),
         ("Where", place.unwrap_or_default()),
         ("With", with.unwrap_or_default()),

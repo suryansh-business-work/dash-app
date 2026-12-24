@@ -36,6 +36,7 @@ async fn tell(
         json!({ "customer": c.id }),
     )
     .await?;
+    crate::inbox::add(records, org, c, kind, (subject, body)).await?;
     Ok(true)
 }
 

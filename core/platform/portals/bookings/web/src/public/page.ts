@@ -6,7 +6,9 @@ export type Ask = { question: string; needed: boolean };
 export type Policy = { name: string; lines: string[]; text: string };
 export type Person = { id: string; name: string; title: string; bio: string; photo: string | null };
 export type Service = {
-  id: string; name: string; category: string; description: string; image: string | null; duration: number; seats: number; maxGuests: number; price: number; perPerson: boolean; payment: string;
+  id: string; name: string; category: string; description: string; image: string | null; duration: number;
+  /** Minutes a visitor chooses from; none when it always takes as long. The price is for an hour then. */
+  lengths: number[]; seats: number; maxGuests: number; price: number; perPerson: boolean; payment: string;
   approval: boolean; place: string; online: boolean; timeZone: string; people: Person[]; questions: Ask[]; policy: Policy; until: string;
 };
 export type Place = { id: string; name: string; address: string; city: string; phone: string; map: string; directions: string };
@@ -14,15 +16,17 @@ export type Facts = {
   name: string; logo: boolean; headline: string; about: string; colour: string; look: 'auto' | 'light' | 'dark'; shape: 'round' | 'square'; email: string; phone: string; website: string; terms: string;
   privacyUrl: string; timeZone: string; currency: string; services: Service[]; places: Place[]; serviceCategories: FormOption[]; eventCategories: FormOption[]; cancelReasons: FormOption[];
 };
+/** A kind of ticket of an event, with how many are left. */
+export type TicketKind = { id: string; name: string; note: string; price: number; left: number };
 export type EventCard = {
   id: string; title: string; category: string; description: string; image: string | null; startsAt: string; endsAt: string; closesAt: string; timeZone: string; place: string; leader: string | null; room: string | null;
-  left: number; maxGuests: number; price: number; payment: string; open: boolean; interested: number;
+  left: number; maxGuests: number; price: number; payment: string; open: boolean; interested: number; types: TicketKind[];
 };
 export type EventList = { total: number; pageSize: number; events: EventCard[] };
 export type EventFacts = EventCard & { status: string; questions: Ask[]; policy: Policy; prepare: string; otherDates?: Array<{ id: string; startsAt: string }> };
-export type Offer = { event: string; name: string; phone: string; guests: number; until: string };
+export type Offer = { event: string; name: string; phone: string; guests: number; ticketType: string; until: string };
 export type Mine = {
-  number: string; kind: 'service' | 'event'; what: string; service: string; event: string; startsAt: string; endsAt: string; timeZone: string; place: string; with: string | null; name: string; email: string; phone: string;
+  number: string; kind: 'service' | 'event'; what: string; service: string; event: string; ticketType: string; startsAt: string; endsAt: string; timeZone: string; place: string; with: string | null; name: string; email: string; phone: string;
   guests: Array<{ name: string; code: string; qr: string[] | null; came: boolean }>; status: string; price: number; discount: number; paid: number; refunded: number; refundDue: number; payment: string; owed: number;
   holdUntil: string; payNote: string; payLink: string | null; waitTeam: boolean; canCancel: boolean; back: number; canMove: boolean; policy: Policy; prepare: string; link: string; cancelNote: string;
   /** The page of the payment gateway: whether it can be used now, and how the newest one stands. */

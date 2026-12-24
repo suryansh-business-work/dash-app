@@ -1,6 +1,7 @@
 //! Screens of the customers' phone app as server-driven UI (`sdui/README.md`), so a change here reaches Android, iOS and
 //! the web without a release: `GET /api/public/bookings/{org}/me/screens/{route}` with `home`, `mine`,
-//! `service/{id}[/{day}]` (free times), `book/{service}/{start}`, `event/{id}`,
+//! `service/{id}[/{day}]` (free times), `hours/{service}/{minutes}[/{day}]` (free times for a length the visitor
+//! chose), `book/{service}/{start}[/{minutes}]`, `event/{id}`,
 //! `wait/{event}[/{ticket}]`, `follow/{event}[/{ticket}]`, `booking/{id}`, `pay/{booking}` and
 //! `move/{id}[/{day}]`.
 //! The profile is a screen of the Customers portal.
@@ -9,12 +10,13 @@
 
 use crate::bookings::{self, Ask, Booking};
 use crate::chat::label;
-use crate::cx::{Cx, Read, Rec, Values, amount, iso, new_id, now};
+use crate::cx::{Cx, Read, Rec, Values, iso, new_id, now};
 use crate::me::{ahead, all, clash, mine, offered, waits};
-use crate::public::{Answer, LOOK, enter, free, on_page, visitor};
+use crate::public::{Answer, Days, LOOK, enter, free, on_page, visitor};
 use crate::setup::{Setup, questions};
 use crate::slots::Crew;
-use crate::{events, notices, online, slots::Plan};
+use crate::types::{self, Room, TicketType};
+use crate::{events, lengths, notices, online, slots::Plan};
 use axum::extract::{Path, State};
 use axum::http::HeaderMap;
 use axum::routing::get;
@@ -76,9 +78,12 @@ async fn screen(
     let screen = match parts.as_slice() {
         ["home"] => v.home().await?,
         ["mine"] => v.mine().await?,
-        ["service", id] => v.service(id, "").await?,
-        ["service", id, day] => v.service(id, day).await?,
-        ["book", service, start] => v.book(service, start).await?,
+        ["service", id] => v.service(id, "", "").await?,
+        ["service", id, day] => v.service(id, "", day).await?,
+        ["hours", id, minutes] => v.service(id, minutes, "").await?,
+        ["hours", id, minutes, day] => v.service(id, minutes, day).await?,
+        ["book", service, start] => v.book(service, start, "").await?,
+        ["book", service, start, minutes] => v.book(service, start, minutes).await?,
         ["event", id] => v.event(id).await?,
         [what @ ("wait" | "follow"), id] => v.by_mail(what, id, "").await?,
         [what @ ("wait" | "follow"), id, ticket] => v.by_mail(what, id, ticket).await?,
@@ -115,6 +120,10 @@ struct Offer<'a> {
     kind: &'a str,
     start: i64,
     end: i64,
+    /// How long, for a service whose visitors choose; else 0.
+    minutes: i64,
+    /// The tickets to choose from, with what is left of each.
+    types: Vec<(TicketType, i64)>,
     most: i64,
     with: Vec<(String, String)>,
 }
@@ -161,7 +170,9 @@ impl View<'_> {
             parts.push(section("Your next booking", [timeline([self.line(next)])]));
         }
         let services = self.services().await?;
-        let events = self.events(doc! {}).await?;
+        let events = self
+            .events(doc! { "values.unlisted": { "$ne": true } })
+            .await?;
         if services.is_empty() && events.is_empty() {
             parts.push(empty("Nothing to book yet", "Please look again later."));
         }
@@ -169,17 +180,18 @@ impl View<'_> {
             parts.push(section("Book a time", services));
         }
         if !events.is_empty() {
-            let rows = events.iter().map(|(e, left)| {
+            let rows = events.iter().map(|(e, room)| {
                 let v = &e.v;
-                let seats = if *left > 0 {
-                    format!("{left} places left")
-                } else {
-                    "Full".into()
-                };
+                let price = self.price(v.cents("price"));
+                let several = room.on().count() > 1;
                 let about = [
                     self.at(v.s("place"), v.at("startsAt")),
-                    self.price(v.cents("price")),
-                    seats,
+                    if several {
+                        format!("From {price}")
+                    } else {
+                        price
+                    },
+                    left_text(room.left, "places left", "Full"),
                 ];
                 let go = vec![Action::navigate(format!("event/{}", e.id))];
                 entry(
@@ -213,7 +225,12 @@ impl View<'_> {
         let found = self.cx.find("services", shown, sort).await?;
         let one = |s: &Rec| {
             let v = &s.v;
-            let facts = format!("{} min · {}", v.n("duration"), self.price(v.cents("price")));
+            let price = self.price(v.cents("price"));
+            let facts = if lengths::chosen(v) {
+                format!("From {} · {price} an hour", lengths::words(v.n("duration")))
+            } else {
+                format!("{} min · {price}", v.n("duration"))
+            };
             let mut lines = Vec::from_iter(self.picture(v, v.s("name")));
             lines.extend(said(v.s("description"), "caption"));
             let go = vec![Action::navigate(format!("service/{}", s.id))];
@@ -227,24 +244,22 @@ impl View<'_> {
     }
 
     /// Events people can book now that also match, with how many places are left.
-    async fn events(&self, more: mongodb::bson::Document) -> ApiResult<Vec<(Rec, i64)>> {
+    async fn events(&self, more: mongodb::bson::Document) -> ApiResult<Vec<(Rec, Room)>> {
         let mut open = doc! { "values.public": true, "values.status": "published", "values.startsAt": { "$gt": iso(now()) } };
         open.extend(more);
         let sort = doc! { "values.startsAt": 1 };
         let found = self.cx.find(events::MODULE, open, sort).await?;
         let kept = events::kept(self.cx).await?;
-        let left = |e: &Rec| {
-            let kept = kept.get(&e.id).copied().unwrap_or(0);
-            (e.v.n("seats") - e.v.n("booked") - kept).max(0)
-        };
-        let open = |e: &Rec| now() < e.v.at("closesAt").max(1);
-        let all = found.into_iter().filter(open).take(LISTED);
-        Ok(all
-            .map(|e| {
-                let n = left(&e);
-                (e, n)
-            })
-            .collect())
+        let open = |e: &Rec| events::takes(&e.v);
+        let mut out = Vec::new();
+        for e in found.into_iter().filter(open) {
+            let room = events::room(&e, &kept)?;
+            if room.sells() {
+                out.push((e, room));
+            }
+        }
+        out.truncate(LISTED);
+        Ok(out)
     }
 
     async fn mine(&self) -> ApiResult<Screen> {
@@ -293,16 +308,20 @@ impl View<'_> {
     /// The next days with free times of a service; `pick` makes the actions of a time from its start.
     async fn times(
         &self,
-        service: &str,
-        from: &str,
-        guests: i64,
+        asked: Days,
         more: &str,
         pick: impl Fn(&str, &str) -> Vec<Action>,
     ) -> ApiResult<Vec<Node>> {
-        if !from.is_empty() && !is_date(from) {
+        if !asked.from.is_empty() && !is_date(&asked.from) {
             return Err(ApiError::not_found("No such day."));
         }
-        let found = free(self.cx, &self.setup, service, from, LOOK_AHEAD, guests, "").await?;
+        let found = {
+            let asked = Days {
+                days: LOOK_AHEAD,
+                ..asked
+            };
+            free(self.cx, &self.setup, &asked).await?
+        };
         let mut days: Vec<(&str, Vec<Node>)> = Vec::new();
         for s in found["slots"].as_array().into_iter().flatten() {
             let get = |key: &str| s[key].as_str().unwrap_or_default();
@@ -339,39 +358,72 @@ impl View<'_> {
         Ok(parts)
     }
 
-    async fn service(&self, id: &str, from: &str) -> ApiResult<Screen> {
+    /// A service with its free times. Where visitors choose how long, `minutes` is their choice, empty for the shortest.
+    async fn service(&self, id: &str, minutes: &str, from: &str) -> ApiResult<Screen> {
         let s = on_page(self.cx, "services", id).await?;
         let v = &s.v;
+        let choice = lengths::all(v);
+        let minutes = length_of(v, minutes)?;
         let mut parts = Vec::from_iter(self.picture(v, v.s("name")));
         parts.extend(said(v.s("description"), "body"));
-        parts.push(key_values(vec![
-            ("Takes".to_owned(), format!("{} minutes", v.n("duration"))),
-            ("Price from".to_owned(), self.price(v.cents("price"))),
-        ]));
+        let price = self.price(v.cents("price"));
+        let chosen = if choice.is_empty() {
+            parts.push(key_values(vec![
+                ("Takes".to_owned(), format!("{} minutes", v.n("duration"))),
+                ("Price from".to_owned(), price),
+            ]));
+            String::new()
+        } else {
+            parts.push(key_values([("Price for an hour".to_owned(), price)]));
+            let one = |m: &i64| {
+                let look = if *m == minutes {
+                    "primary"
+                } else {
+                    "secondary"
+                };
+                let go = vec![Action::navigate(format!("hours/{id}/{m}"))];
+                button(&lengths::words(*m), look, go)
+            };
+            parts.push(section("How long?", [grid(90, choice.iter().map(one))]));
+            format!("/{minutes}")
+        };
         let pick = |start: &str, _: &str| {
             let ms = crate::cx::ms_of(start).unwrap_or(0);
-            vec![Action::navigate(format!("book/{id}/{ms}"))]
+            vec![Action::navigate(format!("book/{id}/{ms}{chosen}"))]
         };
-        let more = format!("service/{id}");
-        parts.extend(self.times(id, from, 1, &more, pick).await?);
+        let more = if chosen.is_empty() {
+            format!("service/{id}")
+        } else {
+            format!("hours/{id}{chosen}")
+        };
+        let asked = Days {
+            service: id.to_owned(),
+            from: from.to_owned(),
+            minutes,
+            ..Days::default()
+        };
+        parts.extend(self.times(asked, &more, pick).await?);
         Ok(Screen::new("bookings-service", v.s("name"), column(parts)))
     }
 
-    async fn book(&self, id: &str, start: &str) -> ApiResult<Screen> {
+    async fn book(&self, id: &str, start: &str, minutes: &str) -> ApiResult<Screen> {
         let s = on_page(self.cx, "services", id).await?;
+        let minutes = length_of(&s.v, minutes)?;
         // Up to the year 9999, which is all a date can say.
         let start: i64 = start
             .parse()
             .ok()
             .filter(|ms| (0..253_402_300_800_000).contains(ms))
             .ok_or_else(|| ApiError::not_found("No such time."))?;
-        let plan = Plan::new(&self.setup, &s, Crew::of(self.cx, id).await?);
+        let plan = Plan::new(&self.setup, &s, Crew::of(self.cx, id).await?).lasting(minutes);
         let person = |r: &&Rec| (r.id.clone(), r.v.s("name").to_owned());
         let offer = Offer {
             of: &s,
             kind: "service",
             start,
-            end: start + s.v.n("duration") * crate::cx::MINUTE,
+            end: start + plan.minutes() * crate::cx::MINUTE,
+            minutes,
+            types: Vec::new(),
             most: s.v.n("maxGuests").max(1),
             with: plan.people().iter().map(person).collect(),
         };
@@ -384,18 +436,32 @@ impl View<'_> {
     }
 
     async fn event(&self, id: &str) -> ApiResult<Screen> {
-        let e = on_page(self.cx, events::MODULE, id).await?;
-        let v = &e.v;
+        let e = on_page(self.cx, events::MODULE, &events::named(self.cx, id).await?).await?;
+        let (v, id) = (&e.v, &e.id);
         let found = self.events(doc! { "_id": id }).await?;
-        let left = found.first().map(|(_, left)| *left);
+        let left = found.first().map(|(_, room)| room.left);
         let waits = waits(self.cx, &self.me, id).await?;
         let kept = offered(&waits).filter(|_| v.s("status") == "published");
         let mut parts = Vec::from_iter(self.picture(v, v.s("title")));
         parts.extend(said(v.s("description"), "body"));
         parts.extend(waits.iter().flat_map(|w| self.waiting(&e, w)));
+        let mut sold: Vec<_> = found.iter().flat_map(|(_, r)| r.on().cloned()).collect();
+        if !sold.is_empty() {
+            parts.push(self.tickets_of(&sold));
+        }
         let most = v.n("maxGuests").max(1);
         let room = match (kept, left) {
-            (Some(w), _) => w.v.n("guests"),
+            (Some(w), _) => {
+                // What is kept for them is one kind of ticket.
+                let (all, guests) = (e.detail::<events::Detail>()?, w.v.n("guests"));
+                let mine = types::wanted(w);
+                let of = all.types().iter().filter(|t| t.id == mine);
+                let of: Vec<_> = of.map(|t| (t.clone(), guests)).collect();
+                if !of.is_empty() {
+                    sold = of;
+                }
+                guests
+            }
             (None, Some(n)) => {
                 parts.push(if n == 0 {
                     banner("This event is full.", tone::WARNING)
@@ -416,6 +482,8 @@ impl View<'_> {
                 kind: "event",
                 start: v.at("startsAt"),
                 end: v.at("endsAt"),
+                minutes: 0,
+                types: sold.iter().filter(|t| t.1 > 0).cloned().collect(),
                 most: room,
                 with: Vec::new(),
             };
@@ -424,7 +492,8 @@ impl View<'_> {
             form = fields;
         }
         let go = |what: &str| vec![Action::navigate(format!("{what}/{id}"))];
-        if waits.is_empty() && left.is_some_and(|n| n < most) {
+        let short = sold.iter().any(|t| t.1 < most) || left.is_some_and(|n| n < most);
+        if waits.is_empty() && left.is_some() && short {
             if room > 0 {
                 parts.push(text("More people than places are left?", "caption"));
             }
@@ -435,6 +504,17 @@ impl View<'_> {
         Ok(filled(screen, &form).form("change", &[]))
     }
 
+    /// The kinds of tickets with their prices and what is left of each.
+    fn tickets_of(&self, types: &[(TicketType, i64)]) -> Node {
+        let one = |(t, left): &(TicketType, i64)| {
+            let left = left_text(*left, "left", "Sold out");
+            let about = [t.note.clone(), self.price(t.cents()), left];
+            let about: Vec<String> = about.into_iter().filter(|a| !a.is_empty()).collect();
+            (t.name.clone(), about.join(" · "))
+        };
+        section("Tickets", [key_values(types.iter().map(one))])
+    }
+
     /// Their place on a waiting list: how it stands, and the way off it.
     fn waiting(&self, e: &Rec, w: &Rec) -> Vec<Node> {
         let v = &w.v;
@@ -443,8 +523,12 @@ impl View<'_> {
             let text = format!("A place is kept for you until {until}. Book it here.");
             banner(text, tone::SUCCESS)
         } else {
+            let of = match v.s("ticketType") {
+                "" => String::new(),
+                name => format!(" for {name}"),
+            };
             let text = format!(
-                "You are on the waiting list. We write to {} when a place comes free.",
+                "You are on the waiting list{of}. We write to {} when a place comes free.",
                 v.s("email")
             );
             banner(text, tone::INFO)
@@ -488,6 +572,13 @@ impl View<'_> {
             f.text("code", "Code", "");
             if waits {
                 f.text("name", "Your name", &self.me.name);
+                let all: events::Detail = e.detail()?;
+                let on = all.types().iter().filter(|t| t.on);
+                let on: Vec<(String, String)> =
+                    on.map(|t| (t.id.clone(), t.name.clone())).collect();
+                if let Some((first, _)) = on.first() {
+                    f.pick("ticketType", "Ticket", &on, first);
+                }
                 let n: Vec<(String, String)> = (1..=e.v.n("maxGuests").max(1))
                     .map(|n| (n.to_string(), n.to_string()))
                     .collect();
@@ -517,6 +608,9 @@ impl View<'_> {
             service: id("service"),
             event: id("event"),
             start: o.start,
+            minutes: o.minutes,
+            // The price of each one is told in the choice.
+            ticket: o.types.first().map_or_else(String::new, |t| t.0.id.clone()),
             guests: 1,
             ..Ask::default()
         };
@@ -525,13 +619,18 @@ impl View<'_> {
         if let Some(p) = self.setup.place(v.s("place")) {
             facts.push(("Where".to_owned(), address(p)));
         }
+        if o.minutes > 0 {
+            facts.push(("How long".to_owned(), lengths::words(o.minutes)));
+        }
         let each = o.kind == "event" || v.on("perPerson");
         let word = if each && o.most > 1 {
             "Price per person"
         } else {
             "Price"
         };
-        facts.push((word.to_owned(), self.price(q.each)));
+        if o.types.is_empty() {
+            facts.push((word.to_owned(), self.price(q.each)));
+        }
         if q.now > 0 && q.now < q.total {
             facts.push(("To pay now".to_owned(), self.setup.money(q.now)));
         }
@@ -551,11 +650,26 @@ impl View<'_> {
             ("guests".to_owned(), json!("1")),
             ("with".to_owned(), json!("")),
             ("note".to_owned(), json!("")),
+            ("ticketType".to_owned(), json!(ask.ticket)),
         ];
         let input =
             |key: &str, label: &str| text_field(&format!("book.{key}"), label, "book.errors", key);
         parts.push(input("name", "Your name"));
         parts.push(input("email", "Email for the confirmation"));
+        if !o.types.is_empty() {
+            let name = |(t, _): &(TicketType, i64)| {
+                let text = format!("{} · {}", t.name, self.price(t.cents()));
+                (t.id.clone(), text)
+            };
+            let all: Vec<(String, String)> = o.types.iter().map(name).collect();
+            parts.push(select(
+                "book.ticketType",
+                "Ticket",
+                &pairs(&all),
+                "book.errors",
+                "ticketType",
+            ));
+        }
         if o.most > 1 {
             let n: Vec<(String, String)> = (1..=o.most)
                 .map(|n| (n.to_string(), n.to_string()))
@@ -599,7 +713,8 @@ impl View<'_> {
         parts.push(input("note", "Message (optional)"));
         parts.push(self.rules(v.s("policy")));
         let body = json!({
-            "service": ask.service, "event": ask.event, "start": iso(o.start), "accepted": true, "attempt": new_id(),
+            "service": ask.service, "event": ask.event, "start": iso(o.start), "minutes": o.minutes,
+            "ticketType": signal("book.ticketType"), "accepted": true, "attempt": new_id(),
             "name": signal("book.name"), "email": signal("book.email"), "guests": signal("book.guests"),
             "with": signal("book.with"), "note": signal("book.note"), "answers": answers,
         });
@@ -663,12 +778,36 @@ impl View<'_> {
                 parts.push(section("How to prepare", [how]));
             }
         }
+        if v.s("status") != "cancelled" {
+            parts.push(self.on_the_way(&b));
+        }
         if v.cents("refundDue") > 0 {
             let due = self.setup.money(v.cents("refundDue"));
             parts.push(banner(format!("You get {due} back."), tone::INFO));
         }
         parts.extend(self.changes(&b));
         Ok(Screen::new("bookings-booking", v.s("number"), column(parts)).form("change", &[]))
+    }
+
+    /// Into the phone's calendar, and to the place on a map.
+    fn on_the_way(&self, b: &Booking) -> Node {
+        let url = self.url(&format!("bookings/{}/calendar.ics", b.rec.id));
+        let mut go = vec![button(
+            "Add to calendar",
+            "secondary",
+            vec![Action::OpenUrl { url }],
+        )];
+        let place = self.setup.place(b.rec.v.s("place"));
+        let map = place.map_or("", |p| p.v.s("map"));
+        if map.starts_with("https://") {
+            let url = map.to_owned();
+            go.push(button(
+                "Show on a map",
+                "secondary",
+                vec![Action::OpenUrl { url }],
+            ));
+        }
+        row(go)
     }
 
     fn facts(&self, b: &Booking) -> Vec<(String, String)> {
@@ -679,6 +818,9 @@ impl View<'_> {
         }
         if let Some(r) = self.setup.resources.get(v.s("resource")) {
             facts.push(("With".to_owned(), r.v.s("name").to_owned()));
+        }
+        if !v.s("ticketType").is_empty() {
+            facts.push(("Ticket".to_owned(), v.s("ticketType").to_owned()));
         }
         facts.push(("People".to_owned(), v.n("guests").to_string()));
         facts.push(("Price".to_owned(), self.price(v.cents("price"))));
@@ -814,10 +956,14 @@ impl View<'_> {
         if v.s("event").is_empty() {
             let pick = |start: &str, when: &str| go(json!({ "start": start }), when);
             let more = format!("move/{id}");
-            parts.extend(
-                self.times(v.s("service"), from, v.n("guests"), &more, pick)
-                    .await?,
-            );
+            let asked = Days {
+                service: v.s("service").to_owned(),
+                from: from.to_owned(),
+                guests: v.n("guests"),
+                minutes: b.minutes(),
+                ..Days::default()
+            };
+            parts.extend(self.times(asked, &more, pick).await?);
         } else {
             let rows = self.other_dates(&b).await?;
             let rows: Vec<Value> = rows
@@ -850,15 +996,45 @@ impl View<'_> {
         if now.v.s("series").is_empty() {
             return Ok(Vec::new());
         }
-        let same = doc! { "values.series": now.v.s("series"), "_id": { "$ne": &now.id } };
-        let mut all = self.events(same).await?;
-        // One with another price has to be booked anew.
-        all.retain(|(e, left)| {
-            *left >= b.rec.v.n("guests")
-                && amount(e.v.cents("price")) == amount(now.v.cents("price"))
-        });
-        Ok(all)
+        let same = doc! { "values.series": now.v.s("series"), "values.unlisted": { "$ne": true }, "_id": { "$ne": &now.id } };
+        let each = types::price(&now, &b.detail.ticket)?;
+        let name = b.rec.v.s("ticketType");
+        let mut out = Vec::new();
+        for (e, room) in self.events(same).await? {
+            let on: Vec<TicketType> = room.on().map(|t| t.0.clone()).collect();
+            let ticket = types::like(&on, &b.detail.ticket, name, each);
+            let (price, left) = match ticket {
+                Some(t) => (t.cents(), room.left_of(&t.id)),
+                None => (e.v.cents("price"), room.left),
+            };
+            // One with another price has to be booked anew.
+            let known = ticket.is_some() || on.is_empty();
+            if known && price == each && left >= b.rec.v.n("guests") {
+                out.push((e, left));
+            }
+        }
+        Ok(out)
     }
+}
+
+/// `3 places left`, or that there are none.
+fn left_text(left: i64, some: &str, none: &str) -> String {
+    if left > 0 {
+        format!("{left} {some}")
+    } else {
+        none.to_owned()
+    }
+}
+
+/// The length in an address: one a visitor may choose, or the shortest when none is given. 0 for a fixed length.
+fn length_of(service: &Values, given: &str) -> ApiResult<i64> {
+    let all = lengths::all(service);
+    let gone = || ApiError::not_found("No such length.");
+    if given.is_empty() {
+        return Ok(all.first().copied().unwrap_or(0));
+    }
+    let minutes = given.parse().map_err(|_| gone())?;
+    all.contains(&minutes).then_some(minutes).ok_or_else(gone)
 }
 
 fn filled(screen: Screen, fields: &[(String, Value)]) -> Screen {

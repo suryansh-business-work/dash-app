@@ -1,6 +1,6 @@
 /** One event: who comes, who waits, and opening, changing, copying, closing or calling it off. */
 import {
-  Card, DetailHero, DetailPage, fileUrl, FormDateTime, FormDialog, FormSelect, FormText, KeyValues, notifySuccess, request, rules, StatTile, useApi, useChoices, useConfirm, useSchemaForm, y,
+  Card, DetailHero, DetailPage, fileUrl, FormDateTime, FormDialog, FormSelect, FormText, KeyValues, notifySuccess, request, rules, StatTile, StatusChip, useApi, useChoices, useConfirm, useSchemaForm, y,
 } from '@dashapp/platform-ui';
 import Button from '@mui/material/Button';
 import Link from '@mui/material/Link';
@@ -12,7 +12,7 @@ import { act, Choice, free, Line, Lines, longDay, money, people, send, span, use
 
 type Values = {
   title: string; status: string; startsAt: string; endsAt: string; timeZone: string; seats: number; booked: number; waiting: number; interested: number; attended: number; minGuests?: number; closesAt: string;
-  price: number; category?: string; cancelReason?: string; cancelNote?: string; series?: string; image?: { id: string };
+  price: number; category?: string; cancelReason?: string; cancelNote?: string; series?: string; closed?: boolean; image?: { id: string };
 };
 
 function CopyEvent({ id, onClose }: Readonly<{ id: string; onClose: () => void }>) {
@@ -68,7 +68,7 @@ function Comers({ list }: Readonly<{ list: EventBooking[] }>) {
       {list.map((b) => (
         <Line
           key={b.id} main={<Link component="button" onClick={() => open('bookings', `/${b.id}`)}>{b.name}</Link>}
-          detail={[b.number, people(b.guests), free(b.price), b.email, b.phone, b.attended > 0 && `${b.attended} came`].filter(Boolean).join(' · ')}
+          detail={[b.number, people(b.guests), b.ticketType, free(b.price), b.email, b.phone, b.attended > 0 && `${b.attended} came`].filter(Boolean).join(' · ')}
           end={<><Choice value={b.status} /><Choice field="payment" value={b.payment} /></>}
         />
       ))}
@@ -81,10 +81,18 @@ function Waitlist({ list, zone, onLeave }: Readonly<{ list: Waiting[]; zone: str
     <Lines title="Waiting list" empty="Nobody is waiting.">
       {list.map((w) => (
         <Line
-          key={w.id} main={w.name} detail={[people(w.guests), w.email, w.status === 'offered' && `offered until ${when(w.offeredUntil, zone)}`].filter(Boolean).join(' · ')}
+          key={w.id} main={w.name} detail={[people(w.guests), w.ticketType, w.email, w.status === 'offered' && `offered until ${when(w.offeredUntil, zone)}`].filter(Boolean).join(' · ')}
           end={<><Choice module="waitlist" value={w.status} />{(w.status === 'waiting' || w.status === 'offered') && <Button color="inherit" onClick={() => onLeave(w)}>Take off</Button>}</>}
         />
       ))}
+    </Lines>
+  );
+}
+
+function Tickets({ e }: Readonly<{ e: EventPage }>) {
+  return (
+    <Lines title="Kinds of tickets" empty="">
+      {e.plan.types.map((t) => <Line key={t.id} main={t.name} detail={[free(t.price), t.note].filter(Boolean).join(' · ')} end={<>{`${e.sold[t.id] ?? 0} of ${t.seats}`}<StatusChip label={t.on ? 'On sale' : 'Off'} tone={t.on ? 'good' : 'neutral'} /></>} />)}
     </Lines>
   );
 }
@@ -101,6 +109,7 @@ function About({ e }: Readonly<{ e: EventPage }>) {
         <KeyValues items={[
           ['Category', v.category && category.label(v.category)], ['Place', e.place], ['Led by', e.leader], ['Room', e.room], ['Booking closes', when(v.closesAt, v.timeZone)],
           ['People it needs', e.plan.minGuests > 0 && e.plan.minGuests], ['Interested', v.interested], ['On the booking page', e.plan.public ? <Link key="page" href={e.page} target="_blank" rel="noopener noreferrer">{e.page}</Link> : 'No'],
+          ['Who finds it', e.plan.public && e.plan.unlisted && 'Only people with the link'],
           ['Repeats', v.series && <Link key="series" component="button" onClick={() => open('series', `/${v.series}`)}>See all dates</Link>],
           ['Why it was cancelled', v.status === 'cancelled' && [v.cancelReason && reason.label(v.cancelReason), v.cancelNote].filter(Boolean).join('. ')],
         ]} />
@@ -111,7 +120,7 @@ function About({ e }: Readonly<{ e: EventPage }>) {
 }
 
 export function EventView({ id }: Readonly<{ id: string }>) {
-  const { api, home, boss, go, open } = useDesk('events');
+  const { api, home, boss, go, open: show } = useDesk('events');
   const confirm = useConfirm();
   const state = useApi<EventPage>(api(`events/${id}`));
   const [after, setAfter] = useState<EventPage | null>(null);
@@ -129,7 +138,9 @@ export function EventView({ id }: Readonly<{ id: string }>) {
   };
   const begun = Date.parse(v.startsAt) <= Date.now();
   const live = v.status === 'draft' || v.status === 'published';
-  const short = v.status === 'published' && !begun && v.booked < e.plan.minGuests;
+  const open = v.status === 'published' && !begun;
+  const shut = open && Boolean(v.closed);
+  const short = open && v.booked < e.plan.minGuests;
   const comes = e.bookings.some((b) => ['pending', 'confirmed', 'completed'].includes(b.status));
   const waiting = e.waitlist.filter((w) => w.status === 'waiting' || w.status === 'offered').length;
   return (
@@ -138,11 +149,12 @@ export function EventView({ id }: Readonly<{ id: string }>) {
         backTo={home} backLabel="Events" tabsLabel="Parts of the event"
         hero={(
           <DetailHero
-            title={v.title} subtitle={`${longDay(v.startsAt, v.timeZone)}, ${span(v.startsAt, v.endsAt, v.timeZone)} (${v.timeZone})`} chips={<Choice module="events" value={v.status} />}
+            title={v.title} subtitle={`${longDay(v.startsAt, v.timeZone)}, ${span(v.startsAt, v.endsAt, v.timeZone)} (${v.timeZone})`} chips={<><Choice module="events" value={v.status} />{shut && <StatusChip label="Booking is closed" tone="warn" />}</>}
             actions={(
               <>
                 {!begun && (v.status === 'draft' || v.status === 'cancelled') && <Button variant="contained" color="inherit" onClick={() => step('publish', 'It is open for booking.')}>{v.status === 'draft' ? 'Open for booking' : 'Open it again'}</Button>}
-                {v.status === 'published' && <Button color="inherit" variant="outlined" onClick={() => open('check-in', `?event=${id}`)}>Check in</Button>}
+                {v.status === 'published' && <Button color="inherit" variant="outlined" onClick={() => show('check-in', `?event=${id}`)}>Check in</Button>}
+                {open && <Button color="inherit" variant="outlined" onClick={() => (shut ? step('open-booking', 'It takes bookings again.') : step('close-booking', 'It takes no new bookings now.'))}>{shut ? 'Take bookings again' : 'Stop booking'}</Button>}
                 {live && !begun && <Button color="inherit" variant="outlined" onClick={() => go(`/${id}/edit`)}>Change</Button>}
                 {v.status === 'published' && begun && <Button color="inherit" variant="outlined" onClick={() => void complete()}>Close</Button>}
                 {comes && <Button color="inherit" variant="outlined" onClick={() => setAsking('write')}>Write to everybody</Button>}
@@ -155,7 +167,7 @@ export function EventView({ id }: Readonly<{ id: string }>) {
                 <StatTile label="Booked" value={`${v.booked} of ${v.seats}`} hint={short ? `${e.plan.minGuests - v.booked} more needed` : undefined} />
                 <StatTile label="Came" value={v.attended} />
                 <StatTile label="Waiting" value={waiting} />
-                <StatTile label="Price" value={free(e.plan.price)} />
+                <StatTile label="Price" value={free(e.plan.price)} hint={e.plan.types.length > 1 ? 'The lowest one' : undefined} />
                 <StatTile label="Worth" value={money(e.worth)} />
               </>
             )}
@@ -163,6 +175,7 @@ export function EventView({ id }: Readonly<{ id: string }>) {
         )}
         tabs={[
           { value: 'people', label: 'Who booked', count: e.bookings.length, content: <Comers list={e.bookings} /> },
+          ...(e.plan.types.length > 0 ? [{ value: 'tickets', label: 'Tickets', count: e.plan.types.length, content: <Tickets e={e} /> }] : []),
           { value: 'waiting', label: 'Waiting list', count: waiting, content: <Waitlist list={e.waitlist} zone={v.timeZone} onLeave={leave} /> },
           { value: 'said', label: 'Messages', count: e.said.length, content: <SaidToAll e={e} zone={v.timeZone} /> }, { value: 'about', label: 'About', content: <About e={e} /> },
         ]}

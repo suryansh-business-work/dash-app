@@ -34,7 +34,7 @@ const ONE_VALID: Duration = Duration::from_secs(90 * 86_400);
 const AGAIN_MS: i64 = 5 * 60_000;
 const MOST: i64 = 100;
 /// New tickets one address may open from its page in an hour.
-const NEW_PER_HOUR: u64 = 10;
+pub const NEW_PER_HOUR: u64 = 10;
 
 /// The line that ends an email about `ticket`: its personal page. None while Settings does not offer the pages.
 pub async fn page_line(
@@ -70,7 +70,7 @@ async fn of_address(records: &Records, org: &str, email: &str) -> ApiResult<Vec<
     Ok(found)
 }
 
-fn line_of(t: &RecordView) -> Value {
+pub fn line_of(t: &RecordView) -> Value {
     let v = &t.values;
     let status = text(v, "status").unwrap_or_default();
     json!({
@@ -90,7 +90,7 @@ fn unread(ticket: &RecordView, replies: &[RecordView]) -> bool {
 }
 
 /// A ticket as its customer reads it: no notes, no lines about who moved it, and the team by name, not by address.
-async fn conversation(records: &Records, org: &str, ticket: RecordView) -> ApiResult<Value> {
+pub async fn conversation(records: &Records, org: &str, ticket: RecordView) -> ApiResult<Value> {
     let s = settings(records, org).await?;
     let replies = replies_of(records, org, &ticket.id).await?;
     let ticket = if unread(&ticket, &replies) {

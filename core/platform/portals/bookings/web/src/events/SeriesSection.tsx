@@ -31,7 +31,7 @@ function SeriesView({ id }: Readonly<{ id: string }>) {
     return (
       <Page title={`Change ${title}`} description="Every date still to come changes. People who booked hear of a new time or place.">
         <EventForm
-          plan={data.plan} submit="Change all dates" onCancel={() => setChanging(false)}
+          many plan={data.plan} submit="Change all dates" onCancel={() => setChanging(false)}
           onSave={async (plan) => {
             const { changed } = await send<{ changed: number }>('PUT', api(`series/${id}`), plan);
             notifySuccess(`Changed: ${changed}`);

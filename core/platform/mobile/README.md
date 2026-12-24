@@ -32,21 +32,27 @@ lists, writes, uploads and files:
 | Kinds | Route or path | Portal | Asked at |
 | --- | --- | --- | --- |
 | Customers' | `profile`, `profile/…` | Customers | `/api/public/customers/{org}/me/screens/profile…` |
+| Customers' | `inbox`, `inbox/{id}` | Customers | `/api/public/customers/{org}/me/screens/inbox…` |
 | Customers' | `/api/public/customers/…` | Customers | the same path |
+| Customers' | `help`, `help/…` | Support | `/api/public/support/{org}/me/screens/help…` |
+| Customers' | `/api/public/support/…` | Support | the same path |
 | `crm` | `notetaker`, `notetaker/{route}` | AI | `/api/o/{org}/notetaker/screens/home`, `…/screens/{route}` |
 | `crm` | `/api/o/{org}/notetaker/…`, `/api/o/{org}/assistant/…` | AI | the same path |
 
 `/api/o/{org}/ai/…` stays with the app's own portal: every portal has it, for its own prompts. The token or session goes
-only to the app's portal and the other one of its kind in this table, never to another host, also not after a redirect.
+only to the app's portal and the others of its kind in this table, never to another host, also not after a redirect.
+
+A customer's top bar has a bell with the number of new messages (`GET /api/public/customers/{org}/me/inbox/count`, asked at
+every page, every minute, and when a screen emits `inbox.read`) that opens `inbox`; the account menu has "Help".
 
 ## Layout
 
 | Path | What it is |
 | --- | --- |
-| `composeApp/src/commonMain` | `Config.kt` (kinds, tabs, URLs, the secure store), `Platform.kt` (what a phone gives the app), `Api.kt` (HTTP client and its headers), `CustomerSignIn.kt` (the customer's code steps), `AppModel.kt` (state of every app), `Riding.kt` (a rider's place and what waits for a network), `App.kt` (which page is shown, in the chosen theme), `Shell.kt` (the one shell of all kinds: top bar, organization switcher, tabs, `ScreenHost`), `SettingsScreen.kt`, `SignInScreens.kt` |
-| `composeApp/src/androidMain` | `MainActivity`, the Keystore-encrypted store; the brand from `BuildConfig` |
+| `composeApp/src/commonMain` | `Config.kt` (kinds, tabs, URLs, the secure store), `Platform.kt` (what a phone gives the app), `Api.kt` (HTTP client and its headers), `CustomerSignIn.kt` (the customer's code steps), `AppModel.kt` (state of every app), `Crashes.kt` (what broke, until it is sent), `Riding.kt` (a rider's place and what waits for a network), `App.kt` (which page is shown, in the chosen theme), `Shell.kt` (the one shell of all kinds: top bar, organization switcher, tabs, `ScreenHost`), `Bell.kt` (new messages of a customer), `SettingsScreen.kt`, `SignInScreens.kt` |
+| `composeApp/src/androidMain` | `MainActivity`, the Keystore-encrypted store, `LastWords.kt` (hears a crash); the brand from `BuildConfig` |
 | `composeApp/src/rider` | The manifest of rider apps: only they ask where the phone is |
-| `composeApp/src/iosMain` | `MainViewController`, the Keychain store; the brand from `Info.plist` |
+| `composeApp/src/iosMain` | `MainViewController`, the Keychain store, `LastWords.kt` (hears a crash); the brand from `Info.plist` |
 | `composeApp/src/commonTest`, `jvmTest` | Unit tests (Ktor's `MockEngine`) and Compose UI tests on the JVM |
 | `iosApp/` | The Xcode project; `Configuration/Config.xcconfig` holds the defaults |
 | `scripts/brand.py`, `scripts/lanes.sh` | Used by the build workflow: the app's values and icon, and the fastlane lanes |
@@ -80,6 +86,16 @@ kept on the phone, in order, and sent once there is one; the server's answer dec
 At the start the app tells the Mobile Apps portal its version (`hello`). The portal answers with the latest and the
 oldest allowed version: older than the oldest, the app asks for the update and does nothing else; older than the latest,
 it shows a notice that can be closed.
+
+## Crashes
+
+An error nobody caught, and a screen the server could not make or the app could not read, stay on the phone until the next
+start; then the app tells the Mobile Apps portal (`crashes`), and platform admins see them in the Logs portal under
+DashApp's own errors. A report has the app's version, organization, the phone's model and system, the kind of error, the
+places in the code and the screen's route without ids or what was looked for. Tokens, phone numbers and typed text stay
+out: `Clean` in `Crashes.kt` takes out quoted words, addresses, tokens and numbers, and leaves out the whole message of an
+error that may repeat what was typed. At most 5 different errors are kept. A crash inside a system library of an iPhone
+(a signal, not a Kotlin error) is not caught; Apple's own reports have those.
 
 ## Build it yourself
 

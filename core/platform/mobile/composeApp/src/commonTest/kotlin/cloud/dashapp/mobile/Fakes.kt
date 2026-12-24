@@ -72,8 +72,17 @@ class FakePlatform(
 
     override val system = "android"
     override val language = "hi-IN"
+    override val model = "Pixel 8"
+    override val os = "Android 15"
+
+    /** What hears of a crash. */
+    var told: ((Throwable) -> Unit)? = null
     val opened = mutableListOf<String>()
     var place: Place? = null
+
+    override fun onCrash(told: (Throwable) -> Unit) {
+        this.told = told
+    }
 
     override fun openUrl(url: String) {
         opened += url

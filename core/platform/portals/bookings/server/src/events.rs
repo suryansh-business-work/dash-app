@@ -8,6 +8,7 @@ use crate::door;
 use crate::notices::{Letter, new_key, page};
 use crate::setup::Setup;
 use crate::slots::{self, Busy};
+use crate::types::{self, Room, TicketType, Waits};
 use futures::{StreamExt, stream};
 use mongodb::bson::{Bson, doc};
 use portal_engine::error::{ApiError, ApiResult};
@@ -15,7 +16,7 @@ use portal_engine::links::token_hash;
 use portal_engine::values::is_email;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 
 pub const MODULE: &str = "events";
 pub const WAIT: &str = "waitlist";
@@ -89,6 +90,15 @@ pub struct Plan {
     /// Shown on the booking page.
     #[serde(default = "yes")]
     pub public: bool,
+    /// On the booking page only for people who have its link: no list shows it.
+    #[serde(default)]
+    pub unlisted: bool,
+    /// The last part of its address on the booking page, such as launch-party; empty for the usual one.
+    #[serde(default, rename = "linkName")]
+    pub link_name: String,
+    /// Kinds of tickets, each with its own price and number. None: everybody pays the price above.
+    #[serde(default)]
+    pub types: Vec<TicketType>,
 }
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
@@ -103,6 +113,17 @@ pub struct Detail {
     pub off: Vec<String>,
     /// What the team wrote to everybody who booked, the newest last.
     pub said: Vec<Said>,
+    /// How many people have booked each ticket type.
+    pub sold: BTreeMap<String, i64>,
+}
+
+impl Detail {
+    pub fn types(&self) -> &[TicketType] {
+        self.plan.as_ref().map_or(&[], |p| &p.types)
+    }
+    pub fn sold(&self, ticket: &str) -> i64 {
+        self.sold.get(ticket).copied().unwrap_or(0)
+    }
 }
 
 /// One message to everybody who booked.
@@ -117,6 +138,14 @@ pub struct Said {
 }
 
 impl Plan {
+    /// The plan as it is kept, with an id for each ticket type; `old` is what it was before.
+    pub fn ready(&self, old: &[TicketType]) -> ApiResult<Self> {
+        Ok(Self {
+            types: types::ready(&self.types, self.seats, old)?,
+            ..self.clone()
+        })
+    }
+
     fn values(&self, setup: &Setup) -> ApiResult<crate::cx::Values> {
         let zone = setup.zone_of(&self.place);
         let start = zone.parse(&self.start);
@@ -148,6 +177,12 @@ impl Plan {
                 return Err(bad(field, "Choose from your team and rooms."));
             }
         }
+        if !(self.link_name.is_empty() || names_page(&self.link_name)) {
+            return Err(bad(
+                "linkName",
+                "Use 3 to 60 small letters, digits and hyphens, such as launch-party.",
+            ));
+        }
         if !self.place.is_empty() && setup.place(&self.place).is_none() {
             return Err(bad("place", "Choose one of your places."));
         }
@@ -164,11 +199,73 @@ impl Plan {
             "image": some(&self.image).map(|id| json!({ "id": id })), "startsAt": iso(start),
             "endsAt": iso(start + self.minutes * MINUTE), "timeZone": zone.name, "place": some(&self.place),
             "leader": some(&self.leader), "room": some(&self.room), "link": some(&self.link), "seats": self.seats,
-            "minGuests": Some(self.min_guests).filter(|n| *n > 0), "maxGuests": self.max_guests, "price": self.price,
+            "minGuests": Some(self.min_guests).filter(|n| *n > 0), "maxGuests": self.max_guests, "price": types::from_price(&self.types).unwrap_or(self.price),
             "payment": self.payment, "closesAt": iso(start - self.closes_hours * HOUR), "policy": some(&self.policy),
             "questions": some(&self.questions), "prepare": some(&self.prepare), "public": self.public,
+            "unlisted": self.unlisted, "linkName": some(&self.link_name),
         })))
     }
+}
+
+/// Can this be the name of a page? An id of an event is never one.
+fn names_page(name: &str) -> bool {
+    let plain = |b: u8| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-';
+    let id = name.len() == 32 && name.bytes().all(|b| b.is_ascii_hexdigit());
+    (3..=60).contains(&name.len())
+        && name.bytes().all(plain)
+        && !name.starts_with('-')
+        && !name.ends_with('-')
+        && !id
+}
+
+/// Keeps the name of a page for one event, whoever else wants it at the same time.
+async fn name_page(tx: &mut Tx<'_>, name: &str, event: &str) -> ApiResult<()> {
+    if name.is_empty() {
+        return Ok(());
+    }
+    tx.lock(&[format!("page:{name}")]).await?;
+    let others = doc! { "values.linkName": name, "_id": { "$ne": event } };
+    if tx.recs(MODULE, others, doc! {}).await?.is_empty() {
+        return Ok(());
+    }
+    Err(bad(
+        "linkName",
+        "Another event has this name. Choose another one.",
+    ))
+}
+
+/// The address of its page: its own name, or its id.
+pub fn address(event: &Rec) -> &str {
+    match event.v.s("linkName") {
+        "" => &event.id,
+        name => name,
+    }
+}
+
+/// The id of the event whose page has this name; what is no name of a page is an id already.
+pub async fn named(cx: Cx<'_>, name: &str) -> ApiResult<String> {
+    if !names_page(name) {
+        return Ok(name.to_owned());
+    }
+    let found = cx
+        .find(MODULE, doc! { "values.linkName": name }, doc! {})
+        .await?;
+    Ok(found.first().map_or(name, |e| &e.id).to_owned())
+}
+
+/// Stops new bookings and lets the page stay, or takes them again. Who waits hears of free places once it is open.
+pub async fn close(cx: Cx<'_>, setup: &Setup, id: &str, closed: bool) -> ApiResult<Rec> {
+    change!(cx, |tx| {
+        tx.lock(&[guard(id)]).await?;
+        let mut rec = tx.rec(MODULE, id).await?;
+        if rec.v.s("status") != "published" {
+            return Err(taken("This event is not open for booking."));
+        }
+        rec.v.insert("closed".into(), closed.into());
+        let rec = tx.save::<Value>(MODULE, &rec, None).await?;
+        offer(tx, setup, id).await?;
+        Ok(rec)
+    })
 }
 
 /// Who leads it and its room.
@@ -207,15 +304,19 @@ async fn occupy(tx: &mut Tx<'_>, setup: &Setup, event: &Rec) -> ApiResult<()> {
 
 pub async fn create(cx: Cx<'_>, setup: &Setup, plan: &Plan, series: &str) -> ApiResult<Rec> {
     let mut v = plan.values(setup)?;
+    let plan = plan.ready(&[])?;
     v.insert("status".into(), "draft".into());
     if !series.is_empty() {
         v.insert("series".into(), series.into());
     }
     let detail = Detail {
-        plan: Some(plan.clone()),
+        plan: Some(plan),
         ..Detail::default()
     };
-    change!(cx, |tx| tx.new_rec(MODULE, &v, &detail).await)
+    change!(cx, |tx| {
+        name_page(tx, v.s("linkName"), "").await?;
+        tx.new_rec(MODULE, &v, &detail).await
+    })
 }
 
 /// The bookings of an event that hold a place.
@@ -294,7 +395,9 @@ pub async fn update(
     version: i64,
     plan: &Plan,
 ) -> ApiResult<Rec> {
+    let old: Detail = cx.get(MODULE, id).await?.detail()?;
     let new = plan.values(setup)?;
+    let plan = &plan.ready(old.types())?;
     let (rec, moved, joins) = change!(cx, |tx| {
         tx.lock(&[guard(id)]).await?;
         let mut rec = tx.rec(MODULE, id).await?;
@@ -304,6 +407,7 @@ pub async fn update(
         if !matches!(rec.v.s("status"), "draft" | "published") {
             return Err(taken("This event is over or cancelled."));
         }
+        name_page(tx, &plan.link_name, id).await?;
         if plan.seats < rec.v.n("booked") {
             return Err(bad(
                 "seats",
@@ -317,17 +421,18 @@ pub async fn update(
         };
         rec.v.extend(new.clone());
         let mut detail: Detail = rec.detail()?;
+        types::may_change(&detail, &plan.types, &wished(tx, id).await?)?;
         detail.plan = Some(plan.clone());
         let open = rec.v.s("status") == "published";
         if open && other(&["startsAt", "endsAt", "leader", "room", "seats"]) {
             occupy(tx, setup, &rec).await?;
         }
-        if open {
-            offer(tx, setup, id).await?;
-        }
         let moved = open && other(&["startsAt", "place"]);
         let joins = open && !moved && other(&["link"]);
         let rec = tx.save(MODULE, &rec, Some(&detail)).await?;
+        if open {
+            offer(tx, setup, id).await?;
+        }
         Ok((rec, moved, joins))
     })?;
     if moved {
@@ -364,6 +469,7 @@ pub async fn publish(cx: Cx<'_>, setup: &Setup, id: &str) -> ApiResult<Rec> {
         }
         occupy(tx, setup, &rec).await?;
         rec.v.insert("status".into(), "published".into());
+        rec.v.insert("closed".into(), Value::Bool(false));
         rec.v.insert("cancelReason".into(), Value::Null);
         rec.v.insert("cancelNote".into(), Value::Null);
         tx.save::<Value>(MODULE, &rec, None).await
@@ -506,6 +612,8 @@ pub async fn copy(cx: Cx<'_>, setup: &Setup, id: &str, start: &str) -> ApiResult
         setup,
         &Plan {
             start: start.to_owned(),
+            // The first one keeps its name.
+            link_name: String::new(),
             ..plan
         },
         "",
@@ -519,12 +627,37 @@ async fn offered(tx: &mut Tx<'_>, event: &str) -> ApiResult<Vec<Rec>> {
     tx.recs(WAIT, open, doc! {}).await
 }
 
-fn people(list: &[Rec]) -> i64 {
-    list.iter().map(|w| w.v.n("guests")).sum()
+/// The ticket types people on the waiting list want, those with an offer too.
+async fn wished(tx: &mut Tx<'_>, event: &str) -> ApiResult<Vec<String>> {
+    let open = doc! { "values.event": event, "values.status": { "$in": ["waiting", "offered"] } };
+    let all = tx.recs(WAIT, open, doc! {}).await?;
+    Ok(all.iter().map(types::wanted).collect())
 }
 
-/// Checks that an event takes these people, with its guard held, and answers it with its start and end.
-pub async fn seat(tx: &mut Tx<'_>, ask: &Ask) -> ApiResult<(Rec, i64, i64)> {
+/// Adds `by` people to what is booked of an event and of the ticket they have. The event's guard is held.
+pub async fn count(tx: &mut Tx<'_>, event: &str, ticket: &str, by: i64) -> ApiResult<()> {
+    figure(tx, MODULE, event, "booked", by).await?;
+    if ticket.is_empty() {
+        return Ok(());
+    }
+    let of = doc! { "_id": event, "orgId": tx.cx.org };
+    let path = format!("detail.sold.{ticket}");
+    tx.set(MODULE, of, doc! { "$inc": { path: by } }, false)
+        .await
+        .map(|_| ())
+}
+
+/// A place somebody can have at an event.
+pub struct Seat {
+    pub event: Rec,
+    pub start: i64,
+    pub end: i64,
+    /// The ticket they get, when the event has several types.
+    pub ticket: Option<TicketType>,
+}
+
+/// Checks that an event takes these people, with its guard held.
+pub async fn seat(tx: &mut Tx<'_>, ask: &Ask) -> ApiResult<Seat> {
     tx.lock(&[guard(&ask.event)]).await?;
     let event = tx.rec(MODULE, &ask.event).await?;
     let v = &event.v;
@@ -532,7 +665,8 @@ pub async fn seat(tx: &mut Tx<'_>, ask: &Ask) -> ApiResult<(Rec, i64, i64)> {
     if v.s("status") != "published" {
         return Err(taken("This event cannot be booked."));
     }
-    if now() >= start || (!ask.team && ask.offer.is_empty() && closes > 0 && now() >= closes) {
+    let shut = v.on("closed") || (closes > 0 && now() >= closes);
+    if now() >= start || (!ask.team && ask.offer.is_empty() && shut) {
         return Err(taken("Booking for this event has closed."));
     }
     if !ask.team && ask.guests > v.n("maxGuests") {
@@ -542,18 +676,44 @@ pub async fn seat(tx: &mut Tx<'_>, ask: &Ask) -> ApiResult<(Rec, i64, i64)> {
         ));
     }
     let mut kept = offered(tx, &event.id).await?;
+    let mine = kept.iter().find(|w| w.id == ask.offer);
+    let mine = mine.map(types::wanted).unwrap_or_default();
     kept.retain(|w| w.id != ask.offer);
-    let left = v.n("seats") - v.n("booked") - people(&kept);
+    let room = Room::of(&event, &kept)?;
+    let all = event.detail::<Detail>()?;
+    let given = if ask.ticket.is_empty() {
+        &mine
+    } else {
+        &ask.ticket
+    };
+    let ticket = types::pick(all.types(), given)?.cloned();
+    if let Some(t) = &ticket
+        && !(t.on || ask.team || mine == t.id)
+    {
+        return Err(bad("ticketType", "This ticket is not on sale."));
+    }
+    let left = room.left_of(ticket.as_ref().map_or("", |t| &t.id));
     if left < ask.guests {
-        let mut full = taken(if left > 0 {
-            format!("Only {left} places are left.")
-        } else {
-            "This event is full.".into()
-        });
-        full.extra = Some(("left", json!(left.max(0))));
+        let mut full = taken(full(left, ticket.as_ref()));
+        full.extra = Some(("left", json!(left)));
         return Err(full);
     }
-    Ok((event, start, end))
+    Ok(Seat {
+        event,
+        start,
+        end,
+        ticket,
+    })
+}
+
+/// Says how many places are left when they are too few.
+fn full(left: i64, ticket: Option<&TicketType>) -> String {
+    match (left, ticket) {
+        (0, None) => "This event is full.".into(),
+        (_, None) => format!("Only {left} places are left."),
+        (0, Some(t)) => format!("There are no {} tickets left.", t.name),
+        (_, Some(t)) => format!("Only {left} {} tickets are left.", t.name),
+    }
 }
 
 /// An offer was taken up.
@@ -577,27 +737,30 @@ async fn leave(tx: &mut Tx<'_>, id: &str, status: &str) -> ApiResult<()> {
 /// Offers free places to whoever waits longest and fits in. The event's guard is held.
 pub async fn offer(tx: &mut Tx<'_>, setup: &Setup, event: &str) -> ApiResult<()> {
     let rec = tx.rec(MODULE, event).await?;
-    if rec.v.s("status") != "published" || rec.v.at("startsAt") <= now() {
+    let shut = rec.v.s("status") != "published" || rec.v.on("closed");
+    if shut || rec.v.at("startsAt") <= now() {
         return Ok(());
     }
-    let kept = offered(tx, event).await?;
-    let mut left = rec.v.n("seats") - rec.v.n("booked") - people(&kept);
+    let mut kept = offered(tx, event).await?;
+    let all: Detail = rec.detail()?;
+    let on = |id: &str| id.is_empty() || all.types().iter().any(|t| t.id == id && t.on);
     let waiting = doc! { "values.event": event, "values.status": "waiting" };
     for mut w in tx
         .recs(WAIT, waiting, doc! { "createdAt": 1, "_id": 1 })
         .await?
     {
         let guests = w.v.n("guests");
-        if guests > left {
+        let ticket = types::wanted(&w);
+        if !on(&ticket) || guests > Room::of(&rec, &kept)?.left_of(&ticket) {
             continue;
         }
-        left -= guests;
         let until = (now() + setup.settings.offer_hours * HOUR).min(rec.v.at("startsAt"));
         w.v.insert("status".into(), "offered".into());
         w.v.insert("offeredUntil".into(), iso(until).into());
         let mut keys = Vec::new();
         let key = new_key(&mut keys);
-        tx.save(WAIT, &w, Some(&json!({ "keys": keys }))).await?;
+        let w = tx.save(WAIT, &w, Some(&Waits { keys, ticket })).await?;
+        kept.push(w.clone());
         let zone = setup.zone_of(rec.v.s("place"));
         let letter = Letter {
             kind: "waitlist",
@@ -609,6 +772,7 @@ pub async fn offer(tx: &mut Tx<'_>, setup: &Setup, event: &str) -> ApiResult<()>
             )],
             rows: vec![
                 ("When", Setup::when(&zone, rec.v.at("startsAt"))),
+                ("Ticket", w.v.s("ticketType").to_owned()),
                 ("People", guests.to_string()),
             ],
             link: Some((
@@ -647,11 +811,23 @@ pub async fn wait(cx: Cx<'_>, setup: &Setup, ask: &Ask) -> ApiResult<(Rec, usize
             Err(e) if matches!(&e.extra, Some(("left", _))) => {}
             Err(e) => return Err(e),
         }
+        let event = tx.rec(MODULE, &ask.event).await?;
+        let all: Detail = event.detail()?;
+        let ticket = types::pick(all.types(), &ask.ticket)?;
+        if let Some(t) = ticket.filter(|t| t.seats < ask.guests) {
+            return Err(bad(
+                "guests",
+                format!("There are only {} of them.", t.seats),
+            ));
+        }
+        let of = ticket.map_or("", |t| &t.id);
         let list =
             doc! { "values.event": &ask.event, "values.status": { "$in": ["waiting", "offered"] } };
-        let list = tx
+        let mut list = tx
             .recs(WAIT, list, doc! { "createdAt": 1, "_id": 1 })
             .await?;
+        // There is one line for each ticket type.
+        list.retain(|w| types::wanted(w) == of);
         if let Some(i) = list.iter().position(|w| w.v.s("email") == ask.email) {
             return Ok((list[i].clone(), i + 1));
         }
@@ -660,10 +836,14 @@ pub async fn wait(cx: Cx<'_>, setup: &Setup, ask: &Ask) -> ApiResult<(Rec, usize
         }
         let v = values(json!({
             "name": name, "email": ask.email, "phone": ask.phone, "event": ask.event, "guests": ask.guests, "status": "waiting",
+            "ticketType": ticket.map(|t| t.name.as_str()),
         }));
-        let rec = tx.new_rec(WAIT, &v, &json!({})).await?;
+        let detail = Waits {
+            ticket: of.to_owned(),
+            ..Waits::default()
+        };
+        let rec = tx.new_rec(WAIT, &v, &detail).await?;
         figure(tx, MODULE, &ask.event, "waiting", 1).await?;
-        let event = tx.rec(MODULE, &ask.event).await?;
         let letter = Letter {
             kind: "waitlist",
             subject: format!("You are on the waiting list: {}", event.v.s("title")),
@@ -672,10 +852,13 @@ pub async fn wait(cx: Cx<'_>, setup: &Setup, ask: &Ask) -> ApiResult<(Rec, usize
                 "You are number {}. We write to you when a place comes free.",
                 list.len() + 1
             )],
-            rows: vec![(
-                "When",
-                Setup::when(&setup.zone_of(event.v.s("place")), event.v.at("startsAt")),
-            )],
+            rows: vec![
+                (
+                    "When",
+                    Setup::when(&setup.zone_of(event.v.s("place")), event.v.at("startsAt")),
+                ),
+                ("Ticket", ticket.map(|t| t.name.clone()).unwrap_or_default()),
+            ],
             ..Letter::default()
         };
         letter.send(tx, setup, &ask.email, &ask.phone).await?;
@@ -773,11 +956,15 @@ async fn tell_fans(cx: Cx<'_>, setup: &Setup, event: &Rec) -> ApiResult<()> {
         .update_one(mark, doc! { "$set": { "detail.told": true } })
         .await?;
     let kind = event.v.s("category");
-    let any = vec![
+    let mut any = vec![
         doc! { "values.event": &event.id },
         doc! { "values.event": Bson::Null, "values.category": Bson::Null },
         doc! { "values.event": Bson::Null, "values.category": kind },
     ];
+    if event.v.on("unlisted") {
+        // Only who follows this very event has its link.
+        any.truncate(1);
+    }
     let mut fans = cx
         .find(
             FANS,
@@ -862,18 +1049,28 @@ pub async fn tick(cx: Cx<'_>, setup: &Setup, event: &Rec) -> ApiResult<()> {
     })
 }
 
-/// How many places of each event are kept for people from its waiting list.
-pub async fn kept(cx: Cx<'_>) -> ApiResult<HashMap<String, i64>> {
+/// The places of each event that are kept for people from its waiting list.
+pub async fn kept(cx: Cx<'_>) -> ApiResult<HashMap<String, Vec<Rec>>> {
     let open = doc! { "values.status": "offered", "values.offeredUntil": { "$gt": iso(now()) } };
-    let mut out = HashMap::new();
+    let mut out: HashMap<String, Vec<Rec>> = HashMap::new();
     for w in cx.find(WAIT, open, doc! {}).await? {
-        *out.entry(w.v.s("event").to_owned()).or_default() += w.v.n("guests");
+        out.entry(w.v.s("event").to_owned()).or_default().push(w);
     }
     Ok(out)
 }
 
-/// What a list or calendar shows of an event; `kept` places wait for somebody.
-pub fn card(setup: &Setup, e: &Rec, kept: i64) -> Value {
+/// How many places an event has left; `kept` is what [`kept`] answers.
+pub fn room(e: &Rec, kept: &HashMap<String, Vec<Rec>>) -> ApiResult<Room> {
+    Room::of(e, kept.get(&e.id).map_or(&[], Vec::as_slice))
+}
+
+/// Does it take bookings of visitors now, if there is room?
+pub fn takes(v: &crate::cx::Values) -> bool {
+    v.s("status") == "published" && !v.on("closed") && now() < v.at("closesAt").max(1)
+}
+
+/// What a list or calendar shows of an event.
+pub fn card(setup: &Setup, e: &Rec, room: &Room) -> Value {
     let v = &e.v;
     let name = |key: &str| {
         setup
@@ -881,13 +1078,12 @@ pub fn card(setup: &Setup, e: &Rec, kept: i64) -> Value {
             .get(v.s(key))
             .map(|r| r.v.s("name").to_owned())
     };
-    let left = v.n("seats") - v.n("booked") - kept;
-    let open = v.s("status") == "published" && now() < v.at("closesAt").max(1);
+    let open = takes(v) && room.sells();
     json!({
         "id": e.id, "title": v.s("title"), "category": v.s("category"), "description": v.s("description"),
         "image": v.get("image").map_or(&Value::Null, |i| &i["id"]), "startsAt": v.s("startsAt"), "endsAt": v.s("endsAt"),
         "closesAt": v.s("closesAt"), "timeZone": v.s("timeZone"), "place": v.s("place"), "leader": name("leader"),
-        "room": name("room"), "left": left.max(0), "maxGuests": v.n("maxGuests"), "price": amount(v.cents("price")),
+        "room": name("room"), "left": room.left, "types": room.json(), "maxGuests": v.n("maxGuests"), "price": amount(v.cents("price")),
         "payment": v.s("payment"), "open": open, "interested": v.n("interested"),
     })
 }

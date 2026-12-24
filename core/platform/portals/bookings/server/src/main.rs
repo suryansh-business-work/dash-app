@@ -12,6 +12,7 @@ mod door;
 mod events;
 mod guard;
 mod hours;
+mod lengths;
 mod me;
 mod notices;
 mod online;
@@ -29,6 +30,7 @@ mod staff;
 mod tests;
 mod ticket;
 mod tools;
+mod types;
 mod zone;
 
 use mongodb::IndexModel;

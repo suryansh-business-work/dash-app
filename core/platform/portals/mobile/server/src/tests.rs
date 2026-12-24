@@ -761,3 +761,50 @@ async fn phones_say_hello_and_hear_of_updates() {
     );
     w.h.drop().await;
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn phones_tell_what_broke_without_saying_who() {
+    let w = World::new().await;
+    let code = w.one("apps", &w.app).await.s("code").to_owned();
+    let tell = async |code: &str, body: Value| {
+        let path = format!("/api/public/mobile/{ORG}/apps/{code}/crashes");
+        let ip = [("x-real-ip", "203.0.113.7")];
+        w.h.call_with(Method::POST, &path, Some(body), None, &ip)
+            .await
+            .0
+    };
+    let one = json!({ "name": "java.lang.IllegalStateException", "message": "No \"Asha Rao\" at asha@x.test, call 9876543210", "screen": "orders/a1b2?q=asha",
+        "stack": "java.lang.IllegalStateException: Asha Rao\n\tat cloud.dashapp.mobile.Shell.draw(Shell.kt:88)\nCaused by: java.io.IOException: 9876543210", "fatal": true, "times": 2 });
+    let odd = json!({ "name": " " });
+    let body = |version: &str, errors: Vec<Value>| json!({ "device": "d-1", "platform": "ios", "version": version, "model": "iPhone15,3", "os": "iOS 18.1", "errors": errors });
+    let many = [vec![odd.clone()], vec![one; 9]].concat();
+    assert_eq!(tell(&code, body("1.4.0", many)).await, 202);
+    // Nothing to pass on: no version, no kind of error. A stranger's app and unknown fields are refused.
+    assert_eq!(tell(&code, body("next", vec![odd.clone()])).await, 202);
+    assert_eq!(tell(&code, body("1.4.0", vec![odd])).await, 202);
+    assert_eq!(tell("none", body("1.4.0", vec![])).await, 404);
+    let typed =
+        json!({ "device": "d", "platform": "ios", "version": "1.0", "errors": [], "typed": "x" });
+    assert_eq!(tell(&code, typed).await, 422);
+    // Five calls a minute from one address; one that cannot be read is not counted.
+    assert_eq!(tell(&code, body("1.4.0", vec![])).await, 202);
+    assert_eq!(tell(&code, body("1.4.0", vec![])).await, 429);
+
+    let sent = w.h.told("mobile.screen-errors.created").await;
+    assert_eq!(sent.len(), 1);
+    assert_eq!(sent[0]["platform"], "ios");
+    let errors = sent[0]["errors"].as_array().unwrap();
+    assert_eq!(errors.len(), 4);
+    assert_eq!(
+        errors[0],
+        json!({
+            "name": "java.lang.IllegalStateException", "message": "No [value] at [email], call #", "component": "phone app", "page": "orders/:id", "release": "1.4.0",
+            "stack": "Casa (acme), food app · iPhone15,3 · iOS 18.1 · ended the app, 2 times\nat cloud.dashapp.mobile.Shell.draw(Shell.kt:88)\nCaused by: java.io.IOException",
+        })
+    );
+    let all = sent[0].to_string();
+    for secret in ["Asha", "asha@", "q=", "9876543210", "d-1"] {
+        assert!(!all.contains(secret), "{secret}: {all}");
+    }
+    w.h.drop().await;
+}

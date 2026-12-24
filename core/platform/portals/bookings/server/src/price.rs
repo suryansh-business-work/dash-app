@@ -2,6 +2,7 @@
 //! of people and a coupon. All sums are whole hundredths.
 
 use crate::cx::{Read, Rec, Values, amount, bad, now};
+use crate::lengths;
 use crate::setup::Setup;
 use crate::slots::weekday_key;
 use crate::zone::{Zone, minutes};
@@ -46,8 +47,20 @@ fn fits(rule: &Values, service: &str, day: &str, minute: i64) -> bool {
         && (hour("fromTime", 0)..hour("untilTime", 1440)).contains(&minute)
 }
 
-/// The price of one start of a service before people and coupons, and the rule behind it.
-pub fn of_start(setup: &Setup, service: &Rec, zone: &Zone, start: i64) -> (i64, String) {
+/// The price of `minutes` from one start of a service before people and coupons, and the rule behind it.
+pub fn of_start(
+    setup: &Setup,
+    service: &Rec,
+    zone: &Zone,
+    start: i64,
+    minutes: i64,
+) -> (i64, String) {
+    let (price, rule) = usual(setup, service, zone, start);
+    (lengths::price(&service.v, price, minutes), rule)
+}
+
+/// The price at a start: for the whole visit, or for one hour where visitors choose how long.
+fn usual(setup: &Setup, service: &Rec, zone: &Zone, start: i64) -> (i64, String) {
     let base = service.v.cents("price");
     let (day, minute) = (zone.day(start), zone.minute(start));
     let Some(rule) = setup

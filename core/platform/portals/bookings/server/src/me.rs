@@ -7,8 +7,11 @@ use crate::cx::{Cx, Read, Rec, bad, iso, ms_of, now, taken};
 use crate::events;
 use crate::online;
 use crate::proof;
-use crate::public::{Answer, KEY, LOOK, WRITE, enter, my_json, on_page, tickets_pdf, visitor};
+use crate::public::{
+    Answer, KEY, LOOK, WRITE, calendar_file, enter, my_json, on_page, tickets_pdf, visitor,
+};
 use crate::setup::Setup;
+use crate::types;
 use axum::extract::{Path, State};
 use axum::http::HeaderMap;
 use axum::response::Response;
@@ -35,6 +38,7 @@ pub fn router() -> Router<AppState> {
         .route(&at("/bookings/{id}/move"), post(move_mine))
         .route(&at("/bookings/{id}/pay"), post(pay))
         .route(&at("/bookings/{id}/tickets.pdf"), get(tickets))
+        .route(&at("/bookings/{id}/calendar.ics"), get(calendar))
 }
 
 fn digits(phone: &str) -> String {
@@ -136,7 +140,15 @@ async fn overview(State(st): State<AppState>, Path(org): Path<String>, h: Header
         .map(|b| {
             let v = &b.rec.v;
             let keep = [
-                "number", "kind", "what", "startsAt", "endsAt", "timeZone", "status", "guests",
+                "number",
+                "kind",
+                "what",
+                "ticketType",
+                "startsAt",
+                "endsAt",
+                "timeZone",
+                "status",
+                "guests",
                 "price",
             ];
             let mut out = json!({ "id": b.rec.id });
@@ -177,9 +189,13 @@ async fn told(cx: Cx<'_>, setup: &Setup, b: &Booking) -> Answer {
 struct Order {
     service: String,
     start: String,
+    /// How long in minutes, for a service whose visitors choose.
+    minutes: Value,
     /// Id of the person they want.
     with: String,
     event: String,
+    /// Id of the ticket type, for an event that has some.
+    ticket_type: String,
     /// A number, or the text of a choice.
     guests: Value,
     name: String,
@@ -191,14 +207,15 @@ struct Order {
     attempt: String,
 }
 
-fn people(given: &Value) -> ApiResult<i64> {
+/// A whole number, or the text of a choice; `none` when nothing was given.
+fn number(field: &str, given: &Value, none: i64) -> ApiResult<i64> {
     let n = match given {
-        Value::Null => Some(1),
-        Value::String(s) if s.is_empty() => Some(1),
+        Value::Null => Some(none),
+        Value::String(s) if s.is_empty() => Some(none),
         Value::String(s) => s.trim().parse().ok(),
         other => other.as_i64(),
     };
-    n.ok_or_else(|| bad("guests", "Enter a whole number."))
+    n.ok_or_else(|| bad(field, "Enter a whole number."))
 }
 
 async fn book(
@@ -222,7 +239,7 @@ async fn book(
     // The same attempt at another time is another booking, and nobody else's attempt is ever found.
     let idem = match o.attempt.as_str() {
         "" => String::new(),
-        a => format!("{}:{a}:{id}:{}", me.id, o.start),
+        a => format!("{}:{a}:{id}:{}{}", me.id, o.start, o.ticket_type),
     };
     let kept = if module == events::MODULE {
         waits(cx, &me, id).await?
@@ -230,14 +247,20 @@ async fn book(
         Vec::new()
     };
     let ask = Ask {
-        offer: offered(&kept).map_or_else(String::new, |w| w.id.clone()),
+        offer: kept
+            .iter()
+            .filter(|w| types::wanted(w) == o.ticket_type)
+            .find(|w| w.v.s("status") == "offered")
+            .map_or_else(String::new, |w| w.id.clone()),
+        ticket: o.ticket_type,
+        minutes: number("minutes", &o.minutes, 0)?,
         event: if module == events::MODULE {
             o.event.clone()
         } else {
             String::new()
         },
         start: ms_of(&o.start).unwrap_or(0),
-        guests: people(&o.guests)?,
+        guests: number("guests", &o.guests, 1)?,
         name: if o.name.trim().is_empty() {
             me.name.clone()
         } else {
@@ -272,6 +295,9 @@ struct ByMail {
     code: String,
     name: String,
     guests: Value,
+    /// Id of the ticket type they wait for; `ticket` is the one of the code.
+    #[serde(rename = "ticketType")]
+    ticket_type: String,
 }
 
 async fn send_code(
@@ -311,7 +337,7 @@ async fn wait(
     let (cx, setup) = enter(&st, &h, &org, &who, KEY).await?;
     let me = signed_in(&st, &h, &org).await?;
     let e = on_page(cx, events::MODULE, &m.event).await?;
-    let guests = people(&m.guests)?;
+    let guests = number("guests", &m.guests, 1)?;
     let most = e.v.n("maxGuests").max(1);
     if !(1..=most).contains(&guests) {
         return Err(bad("guests", format!("Choose 1 to {most} people.")));
@@ -322,6 +348,7 @@ async fn wait(
     };
     let ask = Ask {
         event: m.event.clone(),
+        ticket: m.ticket_type.clone(),
         guests,
         name,
         email: mail_of(cx, &m).await?,
@@ -373,6 +400,8 @@ struct Change {
     start: String,
     with: String,
     event: String,
+    #[serde(rename = "ticketType")]
+    ticket_type: String,
 }
 
 async fn cancel(
@@ -437,6 +466,7 @@ async fn move_mine(
         start,
         with: c.with,
         event: c.event,
+        ticket: c.ticket_type,
         overlap: true,
     };
     let b = bookings::move_to(cx, &setup, &id, &to, By::Visitor).await?;
@@ -452,6 +482,17 @@ async fn tickets(
     let (cx, setup) = enter(&st, &h, &org, &who, KEY).await?;
     let me = signed_in(&st, &h, &org).await?;
     tickets_pdf(&setup, &mine(cx, &me, &id).await?)
+}
+
+async fn calendar(
+    State(st): State<AppState>,
+    Path((org, id)): Path<(String, String)>,
+    h: HeaderMap,
+) -> ApiResult<Response> {
+    let who = visitor();
+    let (cx, setup) = enter(&st, &h, &org, &who, KEY).await?;
+    let me = signed_in(&st, &h, &org).await?;
+    Ok(calendar_file(&setup, &mine(cx, &me, &id).await?))
 }
 
 /// Still to come and not cancelled, the next one first.

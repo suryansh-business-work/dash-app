@@ -41,6 +41,7 @@ fun App(
     val appScope = rememberCoroutineScope()
     LaunchedEffect(model) { model.start() }
     LaunchedEffect(model) { model.hello() }
+    LaunchedEffect(model) { model.tellCrashes() }
     DashTheme(theme, look, colorOf(model.brand.color)) {
         Box(Modifier.fillMaxSize().background(LocalDashPalette.current.page)) {
             if (update.update == "must") {

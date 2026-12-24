@@ -159,6 +159,9 @@ object Config {
     /** Signs customers in for every app of an organization, and has their profile. */
     const val CUSTOMERS_URL = "https://customers.dashapp.cloud"
 
+    /** Answers customers of every app: the `help` screens. */
+    const val SUPPORT_URL = "https://support.dashapp.cloud"
+
     /** The meeting note taker, whose screens the CRM app shows too. */
     const val AI_URL = "https://ai.dashapp.cloud"
 

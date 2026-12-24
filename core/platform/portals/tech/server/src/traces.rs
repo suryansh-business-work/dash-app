@@ -1,4 +1,4 @@
-//! What Tech itself knows about one person, by their email address: counted for the people who decide about an account
+//! What Tech itself knows about one person, by their email address (or the phone they asked with in an app): counted for the people who decide about an account
 //! deletion, and taken out when it is done. Sign-ins go away; a report or an issue stays, without who sent it.
 
 use crate::clock::{same_email, split_list, text};
@@ -59,6 +59,10 @@ async fn flags(records: &Records, org: &str, email: &str, by: Option<&str>) -> A
 
 /// What there is of a person: a word for it and how many.
 pub async fn count(records: &Records, org: &str, email: &str) -> ApiResult<Vec<(String, u64)>> {
+    // An empty text would fit every record without an address.
+    if email.trim().is_empty() {
+        return Ok(vec![]);
+    }
     let log = records.coll(signins::SIGN_INS);
     let mut found = vec![(
         "sign-ins".to_owned(),
@@ -86,6 +90,9 @@ pub async fn erase(
     by: &str,
 ) -> ApiResult<Vec<(String, u64)>> {
     let found = count(records, org, email).await?;
+    if found.is_empty() {
+        return Ok(found);
+    }
     signins::drop_where(records, org, theirs(org, "email", email)).await?;
     let blank = doc! { "$set": { "values.reportedBy": Bson::Null, "updatedAt": DateTime::now(), "updatedBy": by }, "$inc": { "version": 1_i64 } };
     for (module, _) in SENT {

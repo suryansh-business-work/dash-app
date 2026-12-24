@@ -5,11 +5,14 @@ mod app;
 mod booking;
 mod chat;
 mod event;
+mod hourly;
+mod links;
 mod money;
 mod online;
 mod page;
 mod salon;
 mod team;
+mod tickets;
 
 use crate::cx::{DAY, Read, Values, iso, now, values};
 use crate::{Bookings, DEFINITION};

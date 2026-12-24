@@ -83,8 +83,14 @@ themselves, or take their request back. They name their address and type the cod
 as a hash (`tech_codes`), 15 minutes, 5 tries, 3 codes an hour for an address and 300 a day for an organization. The page
 answers the same for every address until the code is right, so it never says whether an address is known.
 
+**From the customer apps.** A customer asks in the app and proves the phone they signed in with (Customers portal,
+`leaving.rs`). Tech hears `customers.account-deletions.created` and makes the same kind of request (`server/src/leaving.rs`),
+with the phone in the place of the email; its `source` names the customer's wish, so the app learns the day from
+`tech.deletion-requests.*`. `customers.account-deletions.updated` with `kept` cancels it. Because the customer was shown a
+day until which they can change their mind, such a request cannot be completed before it, and its day can only move later.
+
 **What other portals keep.** Tech hears `*.*.created`, `updated`, `deleted` and `restored` and remembers which records
-name an address, with the address hashed (`tech_holdings`). A request shows those lists with links. It knows only what was
+name an address, or a phone in a field such as `phone` or `customerPhone`, with both hashed (`tech_holdings`). A request shows those lists with links. It knows only what was
 said since it began to listen, and it only points: no portal lets another one erase its records. The request also says
 what stays: backups, the audit history in Logs, messages that were sent, and records older than that.
 

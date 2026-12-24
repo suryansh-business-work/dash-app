@@ -59,7 +59,7 @@ function Camera({ Reader, onCode }: Readonly<{ Reader: DetectorClass; onCode: (c
 }
 
 const spoken = ({ ok, no, used }: Said) => (ok
-  ? <><strong>{ok.name} can go in.</strong> {ok.what}, {when(ok.startsAt, ok.timeZone)}. {ok.came} of {ok.of} are here.{ok.unpaid > 0 && ` Still to pay: ${money(ok.unpaid)}.`}</>
+  ? <><strong>{ok.name} can go in.</strong> {ok.what}{ok.ticketType && ` (${ok.ticketType})`}, {when(ok.startsAt, ok.timeZone)}. {ok.came} of {ok.of} are here.{ok.unpaid > 0 && ` Still to pay: ${money(ok.unpaid)}.`}</>
   : <><strong>Do not let in.</strong> {no}{used && ` It was used at ${used}.`}</>);
 
 export function CheckIn({ title }: Readonly<{ title: string }>) {
@@ -109,7 +109,7 @@ export function CheckIn({ title }: Readonly<{ title: string }>) {
       </Card>
       {said.length > 1 && (
         <Lines title="Before that" empty="">
-          {said.slice(1).map((s) => <Line key={s.at} main={s.ok ? s.ok.name : s.code} detail={s.ok ? `Went in, ${s.ok.what}` : s.no} />)}
+          {said.slice(1).map((s) => <Line key={s.at} main={s.ok ? s.ok.name : s.code} detail={s.ok ? ['Went in', s.ok.what, s.ok.ticketType].filter(Boolean).join(', ') : s.no} />)}
         </Lines>
       )}
     </Page>

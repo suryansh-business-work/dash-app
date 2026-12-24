@@ -257,6 +257,7 @@ pub fn pdf(setup: &Setup, b: &Booking) -> ApiResult<Vec<u8>> {
         let mut lines = vec![
             (setup.name.clone(), true, 12.0),
             (v.s("what").to_owned(), true, 20.0),
+            (v.s("ticketType").to_owned(), true, 14.0),
             (Setup::when(&zone, v.at("startsAt")), false, 12.0),
         ];
         if let Some(p) = place {

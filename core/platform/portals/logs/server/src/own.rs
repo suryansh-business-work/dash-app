@@ -146,7 +146,15 @@ pub async fn on_event(records: &Records, ev: &Envelope) -> ApiResult<()> {
         serde_json::from_value(values["errors"].clone()).unwrap_or_default();
     let person = values["person"].as_str().unwrap_or_default();
     let server = ev.kind.ends_with(".server-errors.created");
-    let platform = if server { "server" } else { "web" };
+    // The Mobile Apps portal passes on what broke in phone apps, and says on which phones.
+    let phone = ["android", "ios"]
+        .into_iter()
+        .find(|p| values["platform"] == *p);
+    let platform = match phone {
+        Some(phone) if !server => phone,
+        _ if server => "server",
+        _ => "web",
+    };
     let kept = keep(records, &ev.source, errors, person, platform).await;
     kept.map(|_| ())
 }

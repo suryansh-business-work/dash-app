@@ -68,8 +68,10 @@ class AppModel(
 
     private val outbox = Outbox(api, store)
 
+    private val crashes = Crashes(platform.crashes).also { kept -> platform.onCrash { kept.crashed(it, route) } }
+
     /** What screens talk to: a rider's app keeps the steps of a stop when there is no connection. */
-    val client: SduiClient = if (kind == Kind.Rider) outbox else api
+    val client: SduiClient = crashes.watching(if (kind == Kind.Rider) outbox else api)
 
     /** What a rider's app does by itself; nothing in the other apps. */
     val riding: Riding? = if (kind == Kind.Rider) Riding(platform, api, outbox) else null
@@ -171,13 +173,20 @@ class AppModel(
     /** An app made for one organization opens only that one. */
     private fun theirs(orgs: List<SessionOrg>): List<SessionOrg> = if (brand.org.isEmpty()) orgs else orgs.filter { it.slug == brand.org }
 
-    /** Says hello to the Mobile Apps portal: it counts the versions in use, and says when this one is too old. */
+    /** A random text that tells this phone from others. */
     @OptIn(ExperimentalUuidApi::class)
+    private fun device(): String = store[SecureStore.DEVICE] ?: Uuid.random().toString().also { store[SecureStore.DEVICE] = it }
+
+    /** Tells the Mobile Apps portal what broke before this start. An app made by hand has nobody to tell. */
+    suspend fun tellCrashes() {
+        if (brand.code.isNotEmpty()) crashes.send { api.crashes(Crashes.report(it, device(), brand.version, platform)) }
+    }
+
+    /** Says hello to the Mobile Apps portal: it counts the versions in use, and says when this one is too old. */
     suspend fun hello() {
         if (brand.code.isEmpty()) return
-        val device = store[SecureStore.DEVICE] ?: Uuid.random().toString().also { store[SecureStore.DEVICE] = it }
         try {
-            api.hello(device, platform.system)?.let { updateFlow.value = it }
+            api.hello(device(), platform.system)?.let { updateFlow.value = it }
         } catch (e: CancellationException) {
             throw e
         } catch (
@@ -305,6 +314,9 @@ class AppModel(
 
     companion object {
         const val HOME = "home"
+
+        /** A customer's help: questions, their tickets and a call back. A screen of the Support portal. */
+        const val HELP = "help"
 
         /** The one page that is not a server's; the colon keeps it apart from a server's routes. */
         const val SETTINGS = "app:settings"

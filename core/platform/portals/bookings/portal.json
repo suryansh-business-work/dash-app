@@ -62,6 +62,30 @@
           "list": true
         },
         {
+          "key": "hourly",
+          "label": "Visitors choose how long",
+          "type": "boolean",
+          "filter": true,
+          "help": "For a hall, a court or a studio: the price is for one hour, and each booking has the place to itself."
+        },
+        {
+          "key": "leastMinutes",
+          "label": "Shortest booking (minutes)",
+          "type": "number",
+          "help": "When visitors choose how long. 60 is one hour."
+        },
+        {
+          "key": "mostMinutes",
+          "label": "Longest booking (minutes)",
+          "type": "number"
+        },
+        {
+          "key": "stepMinutes",
+          "label": "Longer in steps of (minutes)",
+          "type": "number",
+          "help": "With 30 they can book 1 hour, 1 h 30 min, 2 hours and so on."
+        },
+        {
           "key": "step",
           "label": "A start every (minutes)",
           "type": "number",
@@ -100,7 +124,8 @@
           "label": "Price",
           "type": "currency",
           "currency": "INR",
-          "list": true
+          "list": true,
+          "help": "For one hour when visitors choose how long."
         },
         {
           "key": "perPerson",
@@ -868,6 +893,25 @@
           "filter": true
         },
         {
+          "key": "unlisted",
+          "label": "Only for people with the link",
+          "type": "boolean",
+          "defaultValue": false,
+          "filter": true
+        },
+        {
+          "key": "linkName",
+          "label": "Name in the link",
+          "type": "text"
+        },
+        {
+          "key": "closed",
+          "label": "Booking is closed for now",
+          "type": "boolean",
+          "defaultValue": false,
+          "filter": true
+        },
+        {
           "key": "status",
           "label": "Status",
           "type": "select",
@@ -1094,6 +1138,12 @@
           "type": "ref",
           "module": "events",
           "filter": true
+        },
+        {
+          "key": "ticketType",
+          "label": "Ticket",
+          "type": "text",
+          "search": true
         },
         {
           "key": "what",
@@ -1497,6 +1547,11 @@
           "required": true,
           "list": true,
           "filter": true
+        },
+        {
+          "key": "ticketType",
+          "label": "Ticket",
+          "type": "text"
         },
         {
           "key": "guests",

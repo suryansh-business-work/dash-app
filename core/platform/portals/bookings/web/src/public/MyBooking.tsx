@@ -106,7 +106,7 @@ function Move({ b, change, onClose }: DialogPart) {
     defaultValues: { start: '', with: '', event: '' }, onSubmit: async (v) => { await change('move', v); notifySuccess('Your booking is moved.'); onClose(); },
   });
   const person = form.watch('with');
-  const query = (from: string) => new URLSearchParams({ service: b.service, from, days: '7', guests: String(b.guests.length), with: person }).toString();
+  const query = (from: string) => new URLSearchParams({ service: b.service, from, days: '7', guests: String(b.guests.length), with: person, minutes: String((Date.parse(b.endsAt) - Date.parse(b.startsAt)) / 60_000) }).toString();
   return (
     <FormDialog title="Move your booking" description="The price stays the same." submitLabel="Move" busyLabel="Moving…" maxWidth="md" form={form} onClose={onClose}>
       {b.event ? <FormSelect name="event" label="To this event" required options={events} hint={list.data && events.length === 0 ? 'There is no other event with room for you.' : undefined} /> : (
@@ -179,7 +179,7 @@ function Open({ b, change, file }: Part & Readonly<{ file: (path: string, name: 
       <Title sub={`${longDay(b.startsAt, b.timeZone)}, ${span(b.startsAt, b.endsAt, b.timeZone)} (${b.timeZone})`}>{b.what}</Title>
       <Status b={b} />
       <Block title={`Booking ${b.number}`}>
-        <KeyValues items={[['Name', b.name], ['People', people(b.guests.length)], ['With', b.with], ['Join online', b.link && <Link key="link" href={b.link} target="_blank" rel="noopener noreferrer">{b.link}</Link>]]} />
+        <KeyValues items={[['Name', b.name], ['Ticket', b.ticketType], ['People', people(b.guests.length)], ['With', b.with], ['Join online', b.link && <Link key="link" href={b.link} target="_blank" rel="noopener noreferrer">{b.link}</Link>]]} />
         <Stack direction="row" sx={{ gap: 1, flexWrap: 'wrap' }}>
           {sure && <Button color="inherit" variant="outlined" onClick={() => file('my/tickets', `${b.number}.pdf`)}>Tickets as PDF</Button>}
           {b.status !== 'cancelled' && <Button color="inherit" variant="outlined" onClick={() => file('my/calendar', `${b.number}.ics`)}>Add to my calendar</Button>}

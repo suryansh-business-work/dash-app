@@ -67,6 +67,7 @@ async fn ask(records: &Records, org: &str, body: &Value) -> ApiResult<Value> {
         reason: Some(reason.clone()),
         channel: Some("website".into()),
         requested_at: None,
+        phone: None,
     };
     let values = check_request(&input, &crate::clock::today(), 1).map_err(ApiError::invalid)?;
     let email = text(&values, "email").unwrap_or_default();
@@ -131,6 +132,7 @@ async fn confirm(records: &Records, org: &str, body: &Value) -> ApiResult<Value>
         reason: word("reason"),
         channel: Some("website".into()),
         requested_at: None,
+        phone: None,
     };
     let made = accounts::ask(records, org, &input, VISITOR).await?;
     Ok(json!({ "state": "asked", "day": made["request"]["values"]["scheduledDeleteAt"] }))

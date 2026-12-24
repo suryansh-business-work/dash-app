@@ -20,7 +20,7 @@ import { AskRefund, CancelBooking, DecideResult, EditBooking, MoneyDialog, MoveB
 
 type Values = {
   number: string; name: string; what: string; kind: string; status: string; payment: string; startsAt: string; endsAt: string; timeZone: string; guests: number; price: number; discount: number; coupon?: string;
-  paid: number; refunded: number; refundDue: number; email: string; phone?: string; note?: string; teamNote?: string; channel?: string; cancelReason?: string; cancelNote?: string; event?: string;
+  paid: number; refunded: number; refundDue: number; email: string; phone?: string; note?: string; teamNote?: string; channel?: string; cancelReason?: string; cancelNote?: string; event?: string; ticketType?: string;
 };
 export const valuesOf = (b: Booking) => b.record.values as unknown as Values;
 
@@ -100,7 +100,7 @@ function Details({ b }: Readonly<{ b: Booking }>) {
       <Card title="Details">
         <KeyValues items={[
           ['What', v.event ? <Link component="button" onClick={() => open('events', `/${v.event}`)}>{v.what}</Link> : v.what], ['When', `${longDay(v.startsAt, v.timeZone)}, ${span(v.startsAt, v.endsAt, v.timeZone)} (${v.timeZone})`],
-          ['Place', b.place], ['With', b.crew.join(', ')], ['Email', <Link key="mail" href={`mailto:${v.email}`}>{v.email}</Link>], ['Phone', v.phone && <Link href={`tel:${v.phone}`}>{v.phone}</Link>],
+          ['Ticket', v.ticketType], ['Place', b.place], ['With', b.crew.join(', ')], ['Email', <Link key="mail" href={`mailto:${v.email}`}>{v.email}</Link>], ['Phone', v.phone && <Link href={`tel:${v.phone}`}>{v.phone}</Link>],
           ['Join online', b.link && <Link key="link" href={b.link} target="_blank" rel="noopener noreferrer">{b.link}</Link>],
           ['Note', v.note], ['Note of the team', v.teamNote], ...b.answers.map((a): [string, ReactNode] => [a.question, a.answer]),
           ...(v.status === 'cancelled' ? [['Why it was cancelled', [v.cancelReason && reason.label(v.cancelReason), v.cancelNote].filter(Boolean).join('. ')] as [string, ReactNode]] : []),

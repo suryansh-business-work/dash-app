@@ -10,7 +10,7 @@ sign-in of every customer app (salon, food, laundry, shop) is this portal's.
 | --- | --- | --- |
 | `customers` | API | Who they are, tags and consent. What is counted (visits, spent, points, rating, first and last seen) is this portal's alone |
 | `rewards`, `segments` | API | What points buy; rules that group customers |
-| `activity`, `points`, `vouchers`, `feedback`, `sign-ins`, `notices` | extension | Only this portal's routes and events change them |
+| `activity`, `points`, `vouchers`, `feedback`, `sign-ins`, `notices`, `account-deletions` | extension | Only this portal's routes and events change them |
 
 ## Rules
 
@@ -46,6 +46,42 @@ sign-in of every customer app (salon, food, laundry, shop) is this portal's.
 
 `GET me/screens/{route}` (`server/src/screens.rs`) is the "Profile" tab of every customer app, whichever portal the app is
 for: `profile` (points, vouchers, rewards), `profile/edit`, `profile/feedback` and `profile/history`.
+
+### Inbox
+
+`server/src/inbox.rs`: what the organization told a customer, in every customer app: `inbox` (with categories: orders, visits,
+payments, points, offers, help) and `inbox/{id}`; opening a message reads it. The apps show the number of new ones on a bell.
+
+| Route | What |
+| --- | --- |
+| `GET me/inbox?category&page&pageSize` | The messages of the phone that signed in, newest first |
+| `GET me/inbox/count` | `{unread}` |
+| `POST me/inbox/read`, `POST me/inbox/{id}/read` | All of them, or one, are read |
+
+It hears the letters of the portals (`<portal>.notices.created` of ecomm, laundry, dine, pos, fleet, salon, bookings and
+realstate) and `support.tickets.*`, and keeps what this portal tells people itself. Only the kinds of letters named in
+`category` are shown: never a sign-in code, a letter to the team or a gift card's code. A message belongs to a phone, by its
+last ten digits. A letter by email waits until the phone of its order, visit or booking is known, and an email never opens
+an inbox. The same news by email and on WhatsApp is one message. Links are left out: they open pages for one person.
+Messages stay 180 days (`_customers_inbox`), the phone of an order 800 days (`_customers_inbox_refs`); both are private
+collections, no records, so no page of the team shows them.
+
+### Delete my account
+
+`server/src/leaving.rs`, reached from `profile`: `profile/delete` says what goes and what stays, `profile/delete/code` takes
+the code, and while a wish waits both show the day.
+
+| Route | What |
+| --- | --- |
+| `POST me/deletion/code` | Sends a code to the phone the customer signed in with. 409 when their record has another number by now |
+| `POST me/deletion` `{code, reason}` | Asks: `{state: "waiting", day}`; `day` is null when Tech has not answered within 5 seconds. Asking twice is one wish |
+| `POST me/deletion/withdraw` | Keeps the account, until the request is closed. 409 when nothing waits |
+
+This portal only keeps the wish (`account-deletions`: `name`, `customer`, `phone`, `reason`, `status` waiting, kept, refused or
+done, `goesOn`). Tech hears `customers.account-deletions.created|updated`, lets it wait the days of its settings, and answers with
+`tech.deletion-requests.created|updated`. A wish that is over stays over. When Tech closes the request as deleted, all the customer's
+sign-ins end and their inbox goes. Records are not erased by an event: the team deletes the customer here, as in every portal, and Tech's
+page lists what is left. An email in the profile is not proven and never part of a wish.
 
 ## MCP tools
 

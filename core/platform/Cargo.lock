@@ -3663,6 +3663,7 @@ name = "portal-support"
 version = "0.1.0"
 dependencies = [
  "axum",
+ "dashapp-sdui",
  "futures",
  "mongodb",
  "portal-engine",

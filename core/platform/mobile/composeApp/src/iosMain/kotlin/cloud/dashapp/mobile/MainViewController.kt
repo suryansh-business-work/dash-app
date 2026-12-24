@@ -62,6 +62,7 @@ import platform.Security.kSecReturnData
 import platform.Security.kSecValueData
 import platform.UIKit.UIActivityViewController
 import platform.UIKit.UIApplication
+import platform.UIKit.UIDevice
 import platform.UIKit.UIGraphicsBeginImageContextWithOptions
 import platform.UIKit.UIGraphicsEndImageContext
 import platform.UIKit.UIGraphicsGetImageFromCurrentImageContext
@@ -99,8 +100,12 @@ class IosPlatform : Platform {
     override val language: String get() = (NSLocale.preferredLanguages.firstOrNull() as? String).orEmpty()
     override val store: SecureStore = KeychainStore()
     override val engine: HttpClientEngine = Darwin.create()
+    override val model: String = phoneModel()
+    override val os: String = "iOS ${UIDevice.currentDevice.systemVersion}"
     private val finder = PlaceFinder()
     private val camera = Camera()
+
+    override fun onCrash(told: (Throwable) -> Unit) = LastWords.listen(told)
 
     override fun openUrl(url: String) {
         val u = NSURL.URLWithString(url) ?: return

@@ -9,7 +9,7 @@ page, once it is turned on in Settings; with live chat, My tickets and urgent he
 - `portal.json`: 20 modules, KPIs, charts, sections and reactions.
 - `server/`: the engine plus an `Extension`. `src/routes.rs` has the routes, `src/rules.rs` the logic and its unit
   tests, `table.rs` the server side tables, `transcripts.rs` and `docx.rs` the transcripts, `customers.rs` the
-  customer history, `rating.rs`, `my_tickets.rs` and `help.rs` the public pages, `visitor_chat.rs` and `visitor_live.rs` the customer's side of
+  customer history, `rating.rs`, `my_tickets.rs` and `help.rs` the public pages, `me.rs` help in the customer apps, `visitor_chat.rs` and `visitor_live.rs` the customer's side of
   live chat, `sos.rs` urgent alerts, `payments.rs` the payment a ticket is about, `mail_rules.rs` word rules and incoming
   addresses, `mail_in.rs` what an arriving email does, `dashboard.rs` the dashboard, `rich.rs` the formatted text of replies, `uploads.rs` the files of
   people who do not sign in, `subtitles.rs` the subtitles of learnings, `versions.rs` a learning in other languages, `inbox.rs` the inboxes connected in Integrations, `alerts.rs` alert rules, `approvals.rs` what needs a yes from Admin, `playbook.rs` answers from the playbook, `ask.rs` the AI prompts, `mcp.rs` the MCP tools. The Learning console is `audience.rs` (who may watch, areas, chapters), `progress.rs` (how far each person got), `playlists.rs`, `learn.rs` (the library and the player's data) and `learn_mcp.rs`. End-to-end tests are in
@@ -109,6 +109,22 @@ The help page (`GET /api/public/o/:org/support/learnings`) shows only `everyone`
 | `POST .../chats/live` | The same `key`, answered with a stream of server-sent events for the visitor's open page: an empty `changed` when their own chat changed or an agent types, and the page asks `look`. At most 4 pages per chat. A page without the stream asks every 4 seconds. |
 | `POST .../files`, `.../files/:upload/:n`, `.../files/:upload/done` | A picture for a problem report or an urgent alert, or a file in live chat, in pieces of 200 KB and at most 10 MB. |
 | `POST /api/public/support/mail/:key` | An email from a mail provider, to a mailbox's incoming address. |
+
+### In the customer apps (`server/src/me.rs`)
+
+Every customer app has the same help, under `/api/public/support/:org/me`. The customer signed in with the Customers portal
+(`x-customer-session`), which proves their phone: their tickets and calls are those with that phone, by its last ten digits,
+also when the team typed it. An email never opens anything here, and what is somebody else's answers 404. It is open while
+the help page is; without it `help` says so and all else answers 404.
+
+| Route | What |
+| --- | --- |
+| `GET screens/help`, `help/question/:id`, `help/new`, `help/call`, `help/ticket/:id` | The screens, drawn by the app |
+| `GET questions?q&category&page&pageSize` | Shown FAQs, as a list |
+| `POST tickets` `{category, subject, message, photo}` | A ticket (channel `app`); at most 10 an hour. Answers its `id` and `route` |
+| `POST tickets/:id/replies` `{body, photo}`, `POST tickets/:id/rating` `{rating, comment}` | An answer or a rating, by the rules of the personal ticket page |
+| `POST calls` `{reason, when}` | A callback request; `when` is empty or one of the times on the screen. One at a time |
+| `POST photo` | One picture as the form part `file`, at most 10 MB, when Settings takes pictures with a problem. The answer goes into `photo` of a ticket or reply |
 
 Forms take 5 a minute from one address and 300 for one organization, reads 60 and 6000, chats 120 and 12000; past that
 the answer is 429. A form whose hidden `website` box is filled is thanked and dropped.

@@ -11,12 +11,12 @@ import Typography from '@mui/material/Typography';
 import { useEffect, useState } from 'react';
 import { Link, useLocation, useParams } from 'react-router-dom';
 import type { Slot } from '../api.ts';
-import { longDay, people, span, when } from '../common.tsx';
+import { free, length, longDay, people, span, when } from '../common.tsx';
 import { SlotPicker } from '../SlotPicker.tsx';
 import { BookForm, type KeptPlace } from './BookForm.tsx';
 import { Follow } from './Follow.tsx';
 import { eventFacts, serviceFacts } from './HomePage.tsx';
-import { useVisit, withKey, type EventFacts, type Offer, type Person, type Service } from './page.ts';
+import { useVisit, withKey, type EventFacts, type Offer, type Person, type Service, type TicketKind } from './page.ts';
 import { Block, FactLine, Note, PlaceText, Title, WithEmail, Words } from './parts.tsx';
 
 const WHY = 'We send a code to your address, so that your booking reaches you and nobody books in your name.';
@@ -55,13 +55,21 @@ function Team({ all, value, onChange }: Readonly<{ all: Person[]; value: string;
   );
 }
 
+/** How long, where the visitor chooses. */
+const Length = ({ all, value, onChange }: Readonly<{ all: number[]; value: number; onChange: (minutes: number) => void }>) => (all.length > 0 ? (
+  <TextField select label="How long?" value={value} onChange={(e) => onChange(Number(e.target.value))} sx={{ maxWidth: 240 }}>
+    {all.map((n) => <MenuItem key={n} value={n}>{length(n)}</MenuItem>)}
+  </TextField>
+) : null);
+
 function BookService({ s }: Readonly<{ s: Service }>) {
   const { api, money, placeOf } = useVisit();
   const [guests, setGuests] = useState(1);
   const [person, setPerson] = useState('');
+  const [minutes, setMinutes] = useState(s.lengths[0] ?? 0);
   const [slot, setSlot] = useState<Slot | null>(null);
   const place = placeOf(s.place);
-  const query = (from: string) => new URLSearchParams({ service: s.id, from, days: '7', guests: String(guests), with: person }).toString();
+  const query = (from: string) => new URLSearchParams({ service: s.id, from, days: '7', guests: String(guests), with: person, ...(minutes > 0 && { minutes: String(minutes) }) }).toString();
   return (
     <>
       <Title sub={serviceFacts(s, money).filter(Boolean).join(' · ')}>{s.name}</Title>
@@ -69,16 +77,17 @@ function BookService({ s }: Readonly<{ s: Service }>) {
       <Words>{s.description}</Words>
       {s.approval && <Note text="We look at each request and answer by email." />}
       <Block title="When">
-        {/* More people, or somebody else, have other free times. */}
+        {/* More people, somebody else, or a longer visit have other free times. */}
+        <Length all={s.lengths} value={minutes} onChange={(n) => { setMinutes(n); setSlot(null); }} />
         <Guests most={s.maxGuests} value={guests} onChange={(n) => { setGuests(n); setSlot(null); }} />
         {s.people.length > 1 && <Team all={s.people} value={person} onChange={(id) => { setPerson(id); setSlot(null); }} />}
-        <SlotPicker key={`${guests}/${person}`} details money={money} value={slot?.start ?? ''} until={s.until} onPick={setSlot} path={(from) => withQuery(`${api}/slots`, query(from))} />
+        <SlotPicker key={`${guests}/${person}/${minutes}`} details money={money} value={slot?.start ?? ''} until={s.until} onPick={setSlot} path={(from) => withQuery(`${api}/slots`, query(from))} />
       </Block>
       {slot && (
         <Block title="Your details">
-          <Typography role="status">You chose <strong>{when(slot.start, s.timeZone)}</strong>.</Typography>
+          <Typography role="status">You chose <strong>{when(slot.start, s.timeZone)}</strong>{minutes > 0 && ` for ${length(minutes)}`}.</Typography>
           <WithEmail why={WHY}>
-            {({ proof }) => <BookForm key={guests} proof={proof} wanted={{ service: s.id, start: slot.start, with: person }} guests={guests} asks={s.questions} policy={s.policy} payment={s.payment} />}
+            {({ proof }) => <BookForm key={guests} proof={proof} wanted={{ service: s.id, start: slot.start, with: person, ...(minutes > 0 && { minutes }) }} guests={guests} asks={s.questions} policy={s.policy} payment={s.payment} />}
           </WithEmail>
         </Block>
       )}
@@ -104,18 +113,52 @@ function useOffer(key: string): KeptPlace | null | undefined {
   return offer;
 }
 
+/** The kinds of ticket, each with its price, what is in it and how many are left. */
+function Kinds({ all, value, onChange }: Readonly<{ all: TicketKind[]; value: string; onChange: (id: string) => void }>) {
+  const { money } = useVisit();
+  return (
+    <Stack component="fieldset" sx={{ border: 0, p: 0, m: 0 }}>
+      <Typography component="legend" variant="subtitle2" sx={{ mb: 1 }}>Which ticket?</Typography>
+      <Box sx={{ display: 'grid', gap: 1, gridTemplateColumns: 'repeat(auto-fill, minmax(min(100%, 220px), 1fr))' }}>
+        {all.map((t) => (
+          <Button
+            key={t.id} color="inherit" variant={t.id === value ? 'contained' : 'outlined'} aria-pressed={t.id === value} onClick={() => onChange(t.id)}
+            sx={{ justifyContent: 'flex-start', alignItems: 'flex-start', textAlign: 'left', minHeight: 52, overflowWrap: 'anywhere' }}
+          >
+            <span>
+              {t.name}, {free(t.price, money)}
+              <Typography component="span" variant="caption" sx={{ display: 'block', color: 'inherit' }}>{t.left > 0 ? `${t.left} left` : 'Sold out, with a waiting list'}</Typography>
+              {t.note && <Typography component="span" variant="caption" sx={{ display: 'block', color: 'inherit' }}>{t.note}</Typography>}
+            </span>
+          </Button>
+        ))}
+      </Box>
+    </Stack>
+  );
+}
+
+function noRoom(left: number, ticket: TicketKind | undefined): string {
+  if (left > 0) return `There is only room for ${people(left)}.`;
+  return ticket ? `There are no ${ticket.name} tickets left.` : 'Every place is taken.';
+}
+
 function BookEvent({ e, offer }: Readonly<{ e: EventFacts; offer?: KeptPlace }>) {
   const [guests, setGuests] = useState(1);
+  const [chosen, setChosen] = useState(() => (e.types.find((t) => t.left > 0) ?? e.types[0])?.id);
+  const ticketType = offer ? offer.ticketType : chosen;
+  const ticket = e.types.find((t) => t.id === ticketType);
+  const left = ticket?.left ?? e.left;
   const n = offer?.guests ?? guests;
-  const waits = !offer && n > e.left;
+  const waits = !offer && n > left;
   const form = (proof: string) => (
-    <BookForm key={`${n}/${waits}`} proof={proof} wanted={{ event: e.id }} guests={n} asks={e.questions} policy={e.policy} payment={e.payment} waits={waits} offer={offer} />
+    <BookForm key={`${n}/${waits}/${ticketType}`} proof={proof} wanted={{ event: e.id, ...(ticketType && { ticketType }) }} guests={n} asks={e.questions} policy={e.policy} payment={e.payment} waits={waits} offer={offer} />
   );
-  if (offer) return <Block title="Book"><Alert severity="success">We keep {people(n)} for you until {when(offer.until, e.timeZone)}.</Alert>{form('')}</Block>;
+  if (offer) return <Block title="Book"><Alert severity="success">We keep {people(n)}{ticket && ` (${ticket.name})`} for you until {when(offer.until, e.timeZone)}.</Alert>{form('')}</Block>;
   return (
     <Block title={waits ? 'Waiting list' : 'Book'}>
+      {e.types.length > 0 && <Kinds all={e.types} value={ticketType!} onChange={setChosen} />}
       <Guests most={e.maxGuests} value={guests} onChange={setGuests} />
-      {waits && <Typography>{e.left > 0 ? `There is only room for ${people(e.left)}.` : 'Every place is taken.'} Leave your name, and we write to you when there is room.</Typography>}
+      {waits && <Typography>{noRoom(left, ticket)} Leave your name, and we write to you when there is room.</Typography>}
       <WithEmail why={WHY}>{({ proof }) => form(proof)}</WithEmail>
     </Block>
   );

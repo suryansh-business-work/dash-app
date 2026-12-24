@@ -23,7 +23,7 @@ export const list = (...items: PortalRecord[]) => ({ items, total: items.length,
 
 export const row = (change: Partial<BookingRow> = {}): BookingRow => ({
   id: 'b1', number: 'BK-1', kind: 'service', what: 'Haircut', name: 'Ida Moe', guests: 1, startsAt: '2027-03-01T09:00:00Z', endsAt: '2027-03-01T10:00:00Z', timeZone: 'Europe/Berlin', status: 'confirmed', attended: 0,
-  payment: 'unpaid', resource: 'r1', with: 'Ben', refundDue: 0, ...change,
+  payment: 'unpaid', resource: 'r1', with: 'Ben', refundDue: 0, ticketType: '', ...change,
 });
 export const eventRow = (change: Partial<EventRow> = {}): EventRow => ({
   id: 'e1', title: 'Yoga', startsAt: '2027-03-01T17:00:00Z', endsAt: '2027-03-01T18:00:00Z', timeZone: 'Europe/Berlin', seats: 10, booked: 3, attended: 1, waiting: 0, minGuests: 5, closesAt: '2027-03-01T15:00:00Z', missing: 2, held: 0, ...change,
@@ -43,13 +43,13 @@ export const booking = (values: Record<string, unknown> = {}, change: Partial<Bo
 
 export const plan = (change: Partial<Plan> = {}): Plan => ({
   title: 'Yoga', category: '', description: 'Bring a mat.', image: '', start: '2027-03-01T18:00', minutes: 60, place: 'p1', leader: 'r1', room: 'r2', link: '', seats: 10, minGuests: 0, maxGuests: 4, price: 15, payment: 'at-visit',
-  closesHours: 2, policy: '', questions: '', prepare: '', public: true, ...change,
+  closesHours: 2, policy: '', questions: '', prepare: '', public: true, unlisted: false, linkName: '', types: [], ...change,
 });
 export const event = (values: Record<string, unknown> = {}, change: Partial<EventPage> = {}): EventPage => ({
   record: record('e1', {
     title: 'Yoga', status: 'published', startsAt: from(48), endsAt: from(49), timeZone: 'UTC', seats: 10, booked: 2, waiting: 0, interested: 1, attended: 0, closesAt: from(46), price: 15, ...values,
   }),
-  plan: plan(), place: 'Main Street', leader: 'Ben', room: 'Studio', bookings: [], worth: 30, waitlist: [], said: [], page: 'https://bookings.example.com/p/acme/e/e1', ...change,
+  plan: plan(), place: 'Main Street', leader: 'Ben', room: 'Studio', bookings: [], worth: 30, sold: {}, waitlist: [], said: [], page: 'https://bookings.example.com/p/acme/e/e1', ...change,
 });
 export const series = (change: Partial<SeriesPage> = {}): SeriesPage => ({
   record: record('x1', { title: 'Yoga', active: true, made: 8 }), plan: plan(), rule: { every: 'week', interval: 1, weekdays: ['mon'], until: '' }, skipped: [],
@@ -74,7 +74,7 @@ export const CHOICES = {
     return list(...all.filter((r) => !kind || r.values.kind === kind));
   },
   [`GET ${M}/events`]: list(record('e1', { title: 'Yoga' }), record('e2', { title: 'Pilates' })),
-  [`GET ${API}/services/s1/crew`]: { people: ['r1'], rooms: [], equipment: [] }, [`GET ${API}/services/s1/slots`]: slots(), [`POST ${API}/quote`]: quote(),
+  [`GET ${API}/services/s1/crew`]: { people: ['r1'], rooms: [], equipment: [] }, [`GET ${API}/services/s1/lengths`]: { lengths: [] }, [`GET ${API}/services/s1/slots`]: slots(), [`POST ${API}/quote`]: quote(),
 };
 
 let place = '';

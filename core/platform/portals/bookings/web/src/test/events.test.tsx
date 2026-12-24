@@ -130,8 +130,8 @@ describe('one event', () => {
     { ...row({ id: 'b1', name: 'Ida Moe', attended: 1 }), email: 'ida@example.com', phone: '', price: 15, people: [] }, { ...row({ id: 'b2', name: 'Olaf', guests: 2 }), email: 'olaf@example.com', phone: '+47 1', price: 0, people: [] },
   ];
   const waitlist = [
-    { id: 'w1', name: 'Zoe', email: 'zoe@example.com', guests: 1, status: 'offered', offeredUntil: from(5) }, { id: 'w2', name: 'Max', email: 'max@example.com', guests: 2, status: 'waiting', offeredUntil: '' },
-    { id: 'w3', name: 'Tom', email: 'tom@example.com', guests: 1, status: 'left', offeredUntil: '' },
+    { id: 'w1', name: 'Zoe', email: 'zoe@example.com', guests: 1, ticketType: '', status: 'offered', offeredUntil: from(5) }, { id: 'w2', name: 'Max', email: 'max@example.com', guests: 2, ticketType: '', status: 'waiting', offeredUntil: '' },
+    { id: 'w3', name: 'Tom', email: 'tom@example.com', guests: 1, ticketType: '', status: 'left', offeredUntil: '' },
   ];
 
   it('shows who comes and who waits', async () => {
