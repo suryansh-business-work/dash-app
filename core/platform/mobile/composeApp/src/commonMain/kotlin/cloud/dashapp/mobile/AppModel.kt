@@ -56,7 +56,7 @@ class AppModel(
         MutableStateFlow(store[SecureStore.THEME]?.let { t -> ThemeMode.entries.firstOrNull { it.name == t } } ?: ThemeMode.System)
     val theme: StateFlow<ThemeMode> = themeFlow.asStateFlow()
 
-    val api = Api(platform.engine, brand, store, onUnauthorized = ::expired, endpoints = endpoints, language = platform.language)
+    val api = Api(platform.engine, brand, store, onUnauthorized = ::expired, endpoints = endpoints, language = platform.language, camera = platform::photo)
 
     private val outbox = Outbox(api, store)
 
@@ -186,7 +186,7 @@ class AppModel(
 
     /** A link of a screen: a file of the portal is fetched with the sign-in and shown, the rest opens in the browser. */
     suspend fun openLink(url: String): String? {
-        if (url.startsWith("https://") || url.startsWith("http://")) {
+        if (listOf("https://", "http://", "tel:").any(url::startsWith)) {
             platform.openUrl(url)
             return null
         }

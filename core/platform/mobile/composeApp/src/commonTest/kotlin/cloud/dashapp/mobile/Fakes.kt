@@ -87,6 +87,8 @@ class FakePlatform(
     }
 
     override suspend fun locate(): Place? = place
+
+    override suspend fun photo(): ByteArray? = "a photo".encodeToByteArray()
 }
 
 /** The customer API scripted call by call, for the sign-in steps. */

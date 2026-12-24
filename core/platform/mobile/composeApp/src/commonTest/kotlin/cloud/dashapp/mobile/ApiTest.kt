@@ -72,6 +72,21 @@ class EndpointsTest {
 }
 
 class ApiTest {
+    @Test
+    fun aPictureGoesWithTheSignIn() =
+        runTest {
+            val portal = FakePortal()
+            portal.on("POST /api/o/acme/files", """{"id":"f1"}""", 201)
+            val store = MemoryStore().apply { this[SecureStore.TOKEN] = "t" }
+            val api = Api(portal.engine, Brand(Kind.Rider, "Rider"), store, onUnauthorized = {}, camera = { byteArrayOf(1) })
+            assertEquals(1, api.photo()?.size)
+            assertTrue(api.upload("/api/o/acme/files", "photo.jpg", byteArrayOf(1, 2)).ok)
+            val sent = portal.last("POST /api/o/acme/files")
+            assertEquals("Bearer t", sent.headers["Authorization"])
+            assertEquals("1", sent.headers["x-portal-request"])
+            assertTrue(sent.body.contentType.toString().startsWith("multipart/form-data"))
+        }
+
     private fun api(
         portal: FakePortal,
         kind: Kind,

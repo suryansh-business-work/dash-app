@@ -34,4 +34,7 @@ interface Platform {
 
     /** Where the phone is, asking for the permission the first time; null when the person or the phone says no. */
     suspend fun locate(): Place?
+
+    /** A JPEG from the camera, small enough to send on a slow network; null when the person took none. */
+    suspend fun photo(): ByteArray?
 }

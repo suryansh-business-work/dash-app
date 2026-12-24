@@ -62,7 +62,7 @@ data class DashPalette(
         val shade = { contrast: Float -> (0..STEPS).map { lerp(color, end, it.toFloat() / STEPS) }.first { contrastOf(it, page) >= contrast || it == end } }
         val main = shade(MAIN_CONTRAST)
         val on = if (contrastOf(main, Color.White) >= contrastOf(main, Color.Black)) Color.White else Color.Black
-        return copy(accent = main, accentText = shade(TEXT_CONTRAST), accentSoft = main.copy(alpha = SOFT), onAccent = on, button = main, onButton = on)
+        return copy(accent = main, accentText = shade(TEXT_CONTRAST), accentSoft = main.copy(alpha = BRAND_SOFT), onAccent = on, button = main, onButton = on)
     }
 
     /** Series colours for charts, readable on [card]. */
@@ -124,7 +124,7 @@ data class DashPalette(
 private const val STEPS = 20
 private const val MAIN_CONTRAST = 4.5f
 private const val TEXT_CONTRAST = 6f
-private const val SOFT = 0.1f
+private const val BRAND_SOFT = 0.1f
 private const val FLARE = 0.05f
 private const val HEX = 16
 private const val OPAQUE = 0xFF000000

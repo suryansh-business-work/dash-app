@@ -6,7 +6,11 @@ import android.content.ActivityNotFoundException
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.graphics.Matrix
 import android.location.LocationManager
+import android.media.ExifInterface
 import android.net.Uri
 import android.os.Bundle
 import android.os.CancellationSignal
@@ -26,7 +30,10 @@ import androidx.core.location.LocationManagerCompat
 import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
 import io.ktor.client.engine.HttpClientEngine
 import io.ktor.client.engine.okhttp.OkHttp
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlinx.coroutines.withContext
+import java.io.ByteArrayOutputStream
 import java.io.File
 import java.security.GeneralSecurityException
 import java.security.KeyStore
@@ -46,11 +53,18 @@ class MainActivity : ComponentActivity() {
             answer = null
         }
 
+    private var taken: ((Boolean) -> Unit)? = null
+    private val taking =
+        registerForActivityResult(ActivityResultContracts.TakePicture()) { ok ->
+            taken?.invoke(ok)
+            taken = null
+        }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         installSplashScreen()
         enableEdgeToEdge()
         super.onCreate(savedInstanceState)
-        val platform = AndroidPlatform(this, ::ask)
+        val platform = AndroidPlatform(this, ::ask, ::take)
         val model = AppModel(platform)
         onBackPressedDispatcher.addCallback(
             this,
@@ -67,6 +81,17 @@ class MainActivity : ComponentActivity() {
         setContent { App(platform, model) }
     }
 
+    /** Opens the camera, which writes the picture to [into]; false when none was taken. */
+    private suspend fun take(into: Uri): Boolean =
+        suspendCancellableCoroutine { waiting ->
+            taken = { if (waiting.isActive) waiting.resume(it) }
+            try {
+                taking.launch(into)
+            } catch (_: ActivityNotFoundException) {
+                taken?.invoke(false)
+            }
+        }
+
     /** Asks the person for the first of these permissions; true when one of them was given. */
     private suspend fun ask(permissions: List<String>): Boolean =
         suspendCancellableCoroutine { waiting ->
@@ -78,6 +103,7 @@ class MainActivity : ComponentActivity() {
 class AndroidPlatform(
     private val context: Context,
     private val ask: suspend (List<String>) -> Boolean,
+    private val take: suspend (Uri) -> Boolean,
 ) : Platform {
     override val brand =
         Brand(
@@ -100,11 +126,51 @@ class AndroidPlatform(
         name: String,
         bytes: ByteArray,
     ) {
-        val file = File(context.cacheDir, "opened").apply { mkdirs() }.resolve(File(name).name.ifEmpty { "file" })
+        val file = shared(File(name).name.ifEmpty { "file" })
         file.writeBytes(bytes)
-        val uri = FileProvider.getUriForFile(context, "${context.packageName}.files", file)
+        val uri = uriOf(file)
         val type = MimeTypeMap.getSingleton().getMimeTypeFromExtension(file.extension.lowercase()) ?: "application/octet-stream"
         show(Intent(Intent.ACTION_VIEW).setDataAndType(uri, type).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION))
+    }
+
+    /** A file other apps may open while this app says so. */
+    private fun shared(name: String) = File(context.cacheDir, "opened").apply { mkdirs() }.resolve(name)
+
+    private fun uriOf(file: File): Uri = FileProvider.getUriForFile(context, "${context.packageName}.files", file)
+
+    override suspend fun photo(): ByteArray? {
+        val file = shared("photo.jpg")
+        if (!take(uriOf(file))) return null
+        return withContext(Dispatchers.IO) { smaller(file).also { file.delete() } }
+    }
+
+    /** The picture upright, at most [SIDE] pixels on its longer side. */
+    private fun smaller(file: File): ByteArray? {
+        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        BitmapFactory.decodeFile(file.path, bounds)
+        val longer = maxOf(bounds.outWidth, bounds.outHeight)
+        val whole = BitmapFactory.decodeFile(file.path, BitmapFactory.Options().apply { inSampleSize = maxOf(1, longer / SIDE) }) ?: return null
+        val turn =
+            when (ExifInterface(file.path).getAttributeInt(ExifInterface.TAG_ORIENTATION, 0)) {
+                ExifInterface.ORIENTATION_ROTATE_90 -> 90f
+                ExifInterface.ORIENTATION_ROTATE_180 -> 180f
+                ExifInterface.ORIENTATION_ROTATE_270 -> 270f
+                else -> 0f
+            }
+        val scale = minOf(1f, SIDE.toFloat() / maxOf(whole.width, whole.height))
+        val change =
+            Matrix().apply {
+                postScale(scale, scale)
+                postRotate(turn)
+            }
+        val out = ByteArrayOutputStream()
+        Bitmap.createBitmap(whole, 0, 0, whole.width, whole.height, change, true).compress(Bitmap.CompressFormat.JPEG, QUALITY, out)
+        return out.toByteArray()
+    }
+
+    private companion object {
+        const val SIDE = 1600
+        const val QUALITY = 80
     }
 
     private fun show(intent: Intent) {

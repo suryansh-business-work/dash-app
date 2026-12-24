@@ -99,6 +99,7 @@ object Components {
             "list" to { n, s -> ListNode(n, s) },
             "textField" to { n, s -> TextFieldNode(n, s) },
             "select" to { n, s -> SelectNode(n, s) },
+            "capture" to { n, s -> CaptureNode(n, s) },
             "button" to { n, s -> ButtonNode(n, s) },
             "tabs" to { n, s -> TabsNode(n, s) },
             "chat" to { n, s -> ChatNode(n, s) },

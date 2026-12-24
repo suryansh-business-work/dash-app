@@ -6,12 +6,16 @@ import cloud.dashapp.sdui.compose.SduiClient
 import io.ktor.client.HttpClient
 import io.ktor.client.engine.HttpClientEngine
 import io.ktor.client.plugins.HttpTimeout
+import io.ktor.client.request.HttpRequestBuilder
+import io.ktor.client.request.forms.MultiPartFormDataContent
+import io.ktor.client.request.forms.formData
 import io.ktor.client.request.header
 import io.ktor.client.request.request
 import io.ktor.client.request.setBody
 import io.ktor.client.statement.bodyAsBytes
 import io.ktor.client.statement.bodyAsText
 import io.ktor.http.ContentType
+import io.ktor.http.Headers
 import io.ktor.http.HttpHeaders
 import io.ktor.http.HttpMethod
 import io.ktor.http.content.TextContent
@@ -137,6 +141,7 @@ class Api(
     private val onUnauthorized: () -> Unit,
     private val endpoints: Endpoints = Endpoints(brand.kind),
     private val language: String = "",
+    private val camera: suspend () -> ByteArray? = { null },
 ) : SduiClient,
     CustomerAuth {
     private val http =
@@ -162,6 +167,25 @@ class Api(
         return reply
     }
 
+    override suspend fun photo(): ByteArray? = camera()
+
+    override suspend fun upload(
+        url: String,
+        name: String,
+        bytes: ByteArray,
+    ): Reply {
+        val target = endpoints.resolve(url)
+        val part =
+            formData {
+                append(
+                    "file",
+                    bytes,
+                    Headers.build { append(HttpHeaders.ContentDisposition, "filename=\"$name\"") },
+                )
+            }
+        return replied(target, authFor(target)) { setBody(MultiPartFormDataContent(part)) }
+    }
+
     /** A file of the portal, fetched with the sign-in: its name and content, or null when it does not come. */
     suspend fun file(url: String): Pair<String, ByteArray>? {
         val target = endpoints.resolve(url)
@@ -178,16 +202,26 @@ class Api(
         body: JsonElement?,
         auth: Pair<String, String>?,
     ): Reply {
+        val verb = HttpMethod.parse(method.uppercase())
+        return replied(url, auth, verb) {
+            if (verb != HttpMethod.Get) setBody(TextContent(body?.toString() ?: "{}", ContentType.Application.Json))
+        }
+    }
+
+    private suspend fun replied(
+        url: String,
+        auth: Pair<String, String>?,
+        verb: HttpMethod = HttpMethod.Post,
+        more: HttpRequestBuilder.() -> Unit,
+    ): Reply {
         val res =
             http.request(url) {
-                this.method = HttpMethod.parse(method.uppercase())
+                method = verb
                 header(HttpHeaders.Accept, "application/json")
                 if (language.isNotEmpty()) header(HttpHeaders.AcceptLanguage, language)
                 auth?.let { header(it.first, it.second) }
-                if (this.method != HttpMethod.Get) {
-                    header(AuthHeaders.WRITE_GUARD, "1")
-                    setBody(TextContent(body?.toString() ?: "{}", ContentType.Application.Json))
-                }
+                if (verb != HttpMethod.Get) header(AuthHeaders.WRITE_GUARD, "1")
+                more()
             }
         val text = res.bodyAsText()
         val json =

@@ -13,7 +13,9 @@
 	<string>$(APP_CODE)</string>
 	<key>AppColor</key>
 	<string>$(APP_COLOR)</string>
-	<!-- Only a rider's app asks (Riding.kt). -->
+	<!-- Only a rider's app asks for these two. -->
+	<key>NSCameraUsageDescription</key>
+	<string>To take a photo of a delivery.</string>
 	<key>NSLocationWhenInUseUsageDescription</key>
 	<string>Customers see where their delivery is while you are on duty.</string>
 	<key>CADisableMinimumFrameDurationOnPhone</key>

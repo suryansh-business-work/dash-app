@@ -12,6 +12,7 @@ import kotlinx.cinterop.addressOf
 import kotlinx.cinterop.alloc
 import kotlinx.cinterop.memScoped
 import kotlinx.cinterop.ptr
+import kotlinx.cinterop.readBytes
 import kotlinx.cinterop.useContents
 import kotlinx.cinterop.usePinned
 import kotlinx.cinterop.value
@@ -23,6 +24,8 @@ import platform.CoreFoundation.CFMutableDictionaryRef
 import platform.CoreFoundation.CFRelease
 import platform.CoreFoundation.CFTypeRefVar
 import platform.CoreFoundation.kCFBooleanTrue
+import platform.CoreGraphics.CGRectMake
+import platform.CoreGraphics.CGSizeMake
 import platform.CoreLocation.CLLocation
 import platform.CoreLocation.CLLocationManager
 import platform.CoreLocation.CLLocationManagerDelegateProtocol
@@ -59,6 +62,16 @@ import platform.Security.kSecReturnData
 import platform.Security.kSecValueData
 import platform.UIKit.UIActivityViewController
 import platform.UIKit.UIApplication
+import platform.UIKit.UIGraphicsBeginImageContextWithOptions
+import platform.UIKit.UIGraphicsEndImageContext
+import platform.UIKit.UIGraphicsGetImageFromCurrentImageContext
+import platform.UIKit.UIImage
+import platform.UIKit.UIImageJPEGRepresentation
+import platform.UIKit.UIImagePickerController
+import platform.UIKit.UIImagePickerControllerDelegateProtocol
+import platform.UIKit.UIImagePickerControllerOriginalImage
+import platform.UIKit.UIImagePickerControllerSourceType
+import platform.UIKit.UINavigationControllerDelegateProtocol
 import platform.UIKit.UIViewController
 import platform.UIKit.popoverPresentationController
 import platform.darwin.NSObject
@@ -87,6 +100,7 @@ class IosPlatform : Platform {
     override val store: SecureStore = KeychainStore()
     override val engine: HttpClientEngine = Darwin.create()
     private val finder = PlaceFinder()
+    private val camera = Camera()
 
     override fun openUrl(url: String) {
         val u = NSURL.URLWithString(url) ?: return
@@ -108,6 +122,68 @@ class IosPlatform : Platform {
     }
 
     override suspend fun locate(): Place? = finder.find()
+
+    override suspend fun photo(): ByteArray? = camera.take()
+}
+
+/** The phone's camera, one picture at a time. */
+private class Camera :
+    NSObject(),
+    UIImagePickerControllerDelegateProtocol,
+    UINavigationControllerDelegateProtocol {
+    private var waiting: CancellableContinuation<ByteArray?>? = null
+
+    suspend fun take(): ByteArray? =
+        suspendCancellableCoroutine { w ->
+            waiting = w
+            val source = UIImagePickerControllerSourceType.UIImagePickerControllerSourceTypeCamera
+            val top = UIApplication.sharedApplication.keyWindow?.rootViewController
+            if (top == null || !UIImagePickerController.isSourceTypeAvailable(source)) {
+                taken(null)
+            } else {
+                val picker = UIImagePickerController()
+                picker.sourceType = source
+                picker.delegate = this
+                top.presentViewController(picker, animated = true, completion = null)
+            }
+        }
+
+    private fun taken(photo: ByteArray?) {
+        waiting?.takeIf { it.isActive }?.resume(photo)
+        waiting = null
+    }
+
+    override fun imagePickerController(
+        picker: UIImagePickerController,
+        didFinishPickingMediaWithInfo: Map<Any?, *>,
+    ) {
+        val image = didFinishPickingMediaWithInfo[UIImagePickerControllerOriginalImage] as? UIImage
+        picker.dismissViewControllerAnimated(true, completion = null)
+        taken(image?.let { UIImageJPEGRepresentation(smaller(it), QUALITY) }?.let(::bytesOf))
+    }
+
+    override fun imagePickerControllerDidCancel(picker: UIImagePickerController) {
+        picker.dismissViewControllerAnimated(true, completion = null)
+        taken(null)
+    }
+
+    /** The picture upright, at most [SIDE] pixels on its longer side. */
+    private fun smaller(image: UIImage): UIImage {
+        val (width, height) = image.size.useContents { width to height }
+        val scale = minOf(1.0, SIDE / maxOf(width, height))
+        UIGraphicsBeginImageContextWithOptions(CGSizeMake(width * scale, height * scale), true, 1.0)
+        image.drawInRect(CGRectMake(0.0, 0.0, width * scale, height * scale))
+        val out = UIGraphicsGetImageFromCurrentImageContext()
+        UIGraphicsEndImageContext()
+        return out ?: image
+    }
+
+    private fun bytesOf(data: NSData): ByteArray = data.bytes?.readBytes(data.length.toInt()) ?: ByteArray(0)
+
+    private companion object {
+        const val SIDE = 1600.0
+        const val QUALITY = 0.8
+    }
 }
 
 /** One look at where the phone is; the first one asks the person. */

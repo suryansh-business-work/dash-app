@@ -58,6 +58,14 @@ class Outbox(
         }
     }
 
+    override suspend fun upload(
+        url: String,
+        name: String,
+        bytes: ByteArray,
+    ): Reply = client.upload(url, name, bytes)
+
+    override suspend fun photo(): ByteArray? = client.photo()
+
     /** Sends what waits, as far as the connection lets it. */
     suspend fun flush() = one.withLock { sendAll() }
 

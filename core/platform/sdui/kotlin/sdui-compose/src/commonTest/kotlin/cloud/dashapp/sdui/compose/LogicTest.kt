@@ -8,6 +8,7 @@ import cloud.dashapp.sdui.SignalBus
 import cloud.dashapp.sdui.SignalEvent
 import cloud.dashapp.sdui.SignalStore
 import cloud.dashapp.sdui.Tone
+import androidx.compose.ui.geometry.Offset
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.async
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
@@ -126,6 +127,17 @@ class LogicTest {
         assertEquals(p.accentText, p.tone(Tone.ACCENT))
         assertEquals(p.textSecondary, p.tone(null))
         assertEquals(5, p.series.size)
+    }
+
+    @Test
+    fun aSignatureIsAPicture() {
+        val png = Ink.png(listOf(listOf(Offset(10f, 10f), Offset(90f, 40f)), listOf(Offset(50f, 25f))), 100, 50)
+        assertEquals(listOf(0x89, 0x50, 0x4E, 0x47), png.take(4).map { it.toInt() and 0xFF })
+        // 480 wide, so 240 high: 61 bytes a line, and the frame around them.
+        assertEquals(480, png[18].toInt() and 0xFF shl 8 or (png[19].toInt() and 0xFF))
+        assertEquals(240, png[23].toInt() and 0xFF)
+        assertEquals(240 * 61 + 68, png.size)
+        assertTrue(png.drop(48).count { it.toInt() != 0 && it.toInt() != -1 } > 100, "there is ink")
     }
 
     @Test
