@@ -17,7 +17,7 @@ use portal_engine::records::{Actor, Outcome, RecordView, Records};
 use serde::Deserialize;
 use serde_json::{Map, Value, json};
 
-const NO_SUBMISSION: &str = "Submission not found";
+pub const NO_SUBMISSION: &str = "Submission not found";
 const NO_SUBSCRIBER: &str = "Subscriber not found";
 /// What the team writes on a submission; the rest is what the visitor sent.
 const ANSWER: [&str; 3] = ["status", "assignee", "note"];

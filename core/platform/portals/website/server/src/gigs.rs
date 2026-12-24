@@ -59,7 +59,7 @@ fn refuse(message: impl Into<String>) -> ApiError {
 }
 
 /// Values as a struct: nothing (null) is the same as left out.
-fn read<T: DeserializeOwned>(values: &Map<String, Value>) -> ApiResult<T> {
+pub fn read<T: DeserializeOwned>(values: &Map<String, Value>) -> ApiResult<T> {
     let mut values = values.clone();
     values.retain(|_, v| !v.is_null());
     serde_json::from_value(Value::Object(values))
