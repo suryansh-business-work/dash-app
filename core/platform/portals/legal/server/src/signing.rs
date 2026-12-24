@@ -362,10 +362,10 @@ async fn policy_audience(
     if people.len() > MAX_ASKED {
         return Err(field_error("people", "Ask at most 500 people at a time"));
     }
-    let hash = copies::fingerprint("policies", policy);
+    let good = rules::good_hashes(&policy.values);
     let mut done: Vec<String> = open.to_vec();
     for a in having(records, org, "acceptances", "policy", &policy.id).await? {
-        if get_text(&a, "contentHash") == hash {
+        if good.contains(&get_text(&a, "contentHash")) {
             done.push(get_text(&a, "email"));
         }
     }

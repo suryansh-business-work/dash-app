@@ -12,6 +12,8 @@ export type Wording = {
   content: string;
   contentHash: string;
   editedBy: string;
+  /** Who published it, where that is known. */
+  approvedBy?: string;
   createdAt: string;
   isCurrent: boolean;
 };
@@ -25,6 +27,8 @@ export type AcceptanceDetail = {
   policy: PortalRecord | null;
   acceptedVersion: Wording | null;
   isCurrent: boolean;
+  /** The wording since then differs by small corrections only, so nothing is asked again. */
+  stillCounts: boolean;
   policyHistory: Wording[];
   personAcceptances: PortalRecord[];
   outstanding: PortalRecord[];

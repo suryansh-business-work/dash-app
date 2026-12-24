@@ -594,12 +594,19 @@ pub struct PolicyInput {
     pub requires_acceptance: Option<bool>,
     /// Who can see it once published: public (everyone), staff or hr.
     pub audience: Option<String>,
+    /// How carefully the text is handled: public, internal or confidential.
+    pub classification: Option<String>,
     pub sort_order: Option<f64>,
     pub effective_date: Option<String>,
     pub next_review: Option<String>,
     pub owner: Option<String>,
+    /// Someone of the organization, told before and after the next review.
+    pub owner_email: Option<String>,
     pub url: Option<String>,
     pub content: Option<String>,
+    /// Edits of a published wording only: a small correction. Whoever accepted the wording before it is not asked
+    /// again. Owners and admins choose it.
+    pub small_fix: Option<bool>,
     /// Edits only: email everyone who accepted it, when the wording changed.
     pub notify: Option<bool>,
     pub notify_summary: Option<String>,
@@ -610,6 +617,8 @@ pub struct PolicyInput {
 pub const EVERYONE: &str = "public";
 pub const STAFF: &str = "staff";
 const POLICY_AUDIENCES: [&str; 3] = [EVERYONE, STAFF, "hr"];
+const CONFIDENTIAL: &str = "confidential";
+const POLICY_CLASSES: [&str; 3] = ["public", "internal", CONFIDENTIAL];
 
 /// Who can see a policy; one from before the choice was there is for everyone.
 pub fn audience(values: &Map<String, Value>) -> &str {
@@ -617,6 +626,55 @@ pub fn audience(values: &Map<String, Value>) -> &str {
         Some(a) if !a.is_empty() => a,
         _ => EVERYONE,
     }
+}
+
+/// The class a new policy has when nobody chose one: it follows who can see it.
+fn class_for(audience: &str) -> &'static str {
+    match audience {
+        EVERYONE => "public",
+        STAFF => "internal",
+        _ => CONFIDENTIAL,
+    }
+}
+
+/// A confidential policy is not one everyone may read.
+pub fn check_class(values: &Map<String, Value>) -> FieldErrors {
+    let mut e = FieldErrors::new();
+    let class = text(values, "classification").unwrap_or_default();
+    if class == CONFIDENTIAL && audience(values) == EVERYONE {
+        let message = "A policy for everyone cannot be confidential";
+        e.insert("classification".into(), message.into());
+    }
+    e
+}
+
+/// How many replaced wordings still count: far more than anybody corrects.
+const STILL_MAX: usize = 50;
+
+/// The wordings before small corrections: who accepted one of them has accepted the current one.
+fn still_accepted(values: &Map<String, Value>) -> Vec<String> {
+    let all = text(values, "stillAccepted").unwrap_or_default();
+    all.lines().map(str::to_owned).collect()
+}
+
+/// [`still_accepted`] once the wording of `before` is replaced by a small correction.
+pub fn after_small_fix(before: &Map<String, Value>) -> String {
+    let mut all = still_accepted(before);
+    let content = before.get("content").and_then(Value::as_str);
+    let hash = content_hash(content.unwrap_or_default());
+    if !all.contains(&hash) {
+        all.push(hash);
+    }
+    let extra = all.len().saturating_sub(STILL_MAX);
+    all.split_off(extra).join("\n")
+}
+
+/// Every wording whose acceptance counts for the policy as it is now.
+pub fn good_hashes(values: &Map<String, Value>) -> Vec<String> {
+    let mut all = still_accepted(values);
+    let content = values.get("content").and_then(Value::as_str);
+    all.push(content_hash(content.unwrap_or_default()));
+    all
 }
 
 /// A policy's values from the form. A slug is made from the title when none is given; `creating` fills the
@@ -692,6 +750,19 @@ pub fn check_policy(
         }
         None => {}
     }
+    match input.classification.as_deref().map(str::trim) {
+        Some(c) if POLICY_CLASSES.contains(&c) => {
+            out.insert("classification".into(), json!(c));
+        }
+        Some("") | None if creating => {
+            let class = class_for(audience(&out));
+            out.insert("classification".into(), json!(class));
+        }
+        Some("") | None => {}
+        Some(_) => {
+            e.insert("classification".into(), "Choose a class".into());
+        }
+    }
     for (key, value) in [
         ("effectiveDate", &input.effective_date),
         ("nextReview", &input.next_review),
@@ -716,6 +787,9 @@ pub fn check_policy(
         if let Some(v) = value {
             out.insert(key.into(), json!(v.trim()));
         }
+    }
+    if let Some(v) = &input.owner_email {
+        out.insert("ownerEmail".into(), json!(v.trim().to_lowercase()));
     }
     if let Some(r) = input.requires_acceptance {
         out.insert("requiresAcceptance".into(), json!(r));
@@ -745,10 +819,17 @@ pub fn policy_snapshot(values: &Map<String, Value>) -> Map<String, Value> {
         .and_then(Value::as_str)
         .unwrap_or_default()
         .to_owned();
-    let mut out: Map<String, Value> = ["title", "slug", "category", "editedBy"]
-        .into_iter()
-        .filter_map(|k| values.get(k).map(|v| (k.to_owned(), v.clone())))
-        .collect();
+    let mut out: Map<String, Value> = [
+        "title",
+        "slug",
+        "category",
+        "editedBy",
+        "approvedBy",
+        "approvedAt",
+    ]
+    .into_iter()
+    .filter_map(|k| values.get(k).map(|v| (k.to_owned(), v.clone())))
+    .collect();
     out.insert("contentHash".into(), json!(content_hash(&content)));
     out.insert("content".into(), json!(content));
     out
@@ -765,6 +846,8 @@ pub struct Wording {
     pub content: String,
     pub content_hash: String,
     pub edited_by: String,
+    /// Who published it; blank when nobody did.
+    pub approved_by: String,
     pub created_at: String,
     pub is_current: bool,
 }
@@ -1200,6 +1283,7 @@ mod tests {
             content: content.into(),
             content_hash: String::new(),
             edited_by: String::new(),
+            approved_by: String::new(),
             created_at: created.into(),
             is_current: false,
         }

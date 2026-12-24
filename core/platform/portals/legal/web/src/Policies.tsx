@@ -46,7 +46,7 @@ export function Policies({ title, consent = false }: Readonly<{ title: string; c
         pinned={consent ? { category: 'consent' } : {}}
         tabs={{ field: 'status', all: 'All' }}
         filters={consent ? [] : ['category']}
-        columns={['title', 'policyNo', 'slug', 'category', 'status', 'audience', 'effectiveDate', 'requiresAcceptance']}
+        columns={['title', 'policyNo', 'slug', 'category', 'status', 'audience', 'classification', 'effectiveDate', 'requiresAcceptance']}
         tone={toneOf}
         reloadKey={reloadKey}
         onOpen={open}
@@ -72,6 +72,16 @@ export function Policies({ title, consent = false }: Readonly<{ title: string; c
   );
 }
 
+/** Whether a new wording is only a small correction, so that nobody is asked to accept it again. */
+function SmallFixField({ asks }: Readonly<{ asks: boolean }>) {
+  return (
+    <FormSwitch
+      name="smallFix" label="Only a small correction"
+      hint={asks ? 'Whoever accepted the wording before is not asked again. Leave it off when the meaning changed.' : 'The wording stays approved as it was. Leave it off when the meaning changed.'}
+    />
+  );
+}
+
 /** What each choice of who can see a policy means. */
 const AUDIENCE: Record<string, string> = {
   public: 'It is on the public pages and in your apps once it is published.',
@@ -88,12 +98,15 @@ const valuesOf = (p: PortalRecord | null, consent: boolean) => ({
   status: str(p?.values.status) || 'draft',
   requiresAcceptance: p ? p.values.requiresAcceptance !== false : true,
   audience: str(p?.values.audience) || 'public',
+  classification: str(p?.values.classification),
   sortOrder: num(p?.values.sortOrder)?.toString() ?? '0',
   effectiveDate: str(p?.values.effectiveDate),
   nextReview: str(p?.values.nextReview),
   owner: str(p?.values.owner),
+  ownerEmail: str(p?.values.ownerEmail),
   url: str(p?.values.url),
   content: str(p?.values.content),
+  smallFix: false,
   notify: false,
   notifySummary: '',
 });
@@ -122,10 +135,13 @@ export function PolicyForm({ policy, consent, onClose, onSaved }: Readonly<{ pol
   const [view, setView] = useState<'history' | 'notice' | 'people' | 'delete' | null>(null);
   const [done, setDone] = useState<string | null>(null);
   const isReworded = (content: string) => policy !== null && content !== str(policy.values.content);
+  // What people have accepted: the wording of a policy that is published already.
+  const rewordsPublished = (content: string) => isReworded(content) && policy?.values.status === 'published';
   const form = useSchemaForm(policySchema, {
     defaultValues: valuesOf(policy, consent),
     onSubmit: async (values) => {
-      const body = { ...values, notify: values.notify && isReworded(values.content), version: policy?.version };
+      const smallFix = values.smallFix && rewordsPublished(values.content);
+      const body = { ...values, smallFix, notify: values.notify && !smallFix && isReworded(values.content), version: policy?.version };
       if (policy) await api.editPolicy(org.slug, policy.id, body);
       else await api.createPolicy(org.slug, body);
       onSaved();
@@ -152,6 +168,9 @@ export function PolicyForm({ policy, consent, onClose, onSaved }: Readonly<{ pol
           {manager && <Button color="error" onClick={() => setView('delete')}>Delete</Button>}
         </Stack>
       )}
+      {policy && str(policy.values.approvedBy) && (
+        <Typography variant="body2" color="text.secondary">Approved by {str(policy.values.approvedBy)} on {formatDateTime(str(policy.values.approvedAt))}</Typography>
+      )}
       {done && <Alert severity="success">{done}</Alert>}
       <FormText name="title" label="Title" onChange={(title) => { if (!slugTouched) form.setValue('slug', slugify(title)); }} />
       <Row>
@@ -170,13 +189,18 @@ export function PolicyForm({ policy, consent, onClose, onSaved }: Readonly<{ pol
       </Row>
       <Row>
         <FormText name="owner" label="Owner" />
-        <FormText name="url" label="Published at (link)" />
+        <FormText name="ownerEmail" label="Owner's email" type="email" hint="They are told, with the alert addresses, two weeks before the next review and once it is late." />
       </Row>
-      <OptionField module="policies" field="audience" />
+      <FormText name="url" label="Published at (link)" />
+      <Row>
+        <OptionField module="policies" field="audience" />
+        <OptionField module="policies" field="classification" />
+      </Row>
       <Typography variant="body2" color="text.secondary">{AUDIENCE[str(form.watch('audience'))]}</Typography>
       <FormSwitch name="requiresAcceptance" label="People must accept it" />
       <FormWording name="content" label={consent ? 'Consent text' : 'Content'} />
-      {policy && isReworded(form.watch('content')) && manager && form.watch('status') === 'published' && <NotifyField policy={policy} />}
+      {manager && rewordsPublished(form.watch('content')) && <SmallFixField asks={form.watch('requiresAcceptance')} />}
+      {policy && isReworded(form.watch('content')) && manager && form.watch('status') === 'published' && !form.watch('smallFix') && <NotifyField policy={policy} />}
     </FormDialog>
       {view === 'people' && policy && (
         <Dialog open onClose={() => setView(null)} fullWidth maxWidth="md" aria-labelledby="people-title">
@@ -218,7 +242,7 @@ export function VersionsDialog({ policy, onClose }: Readonly<{ policy: PortalRec
         {history.data?.items.map((w) => (
           <Box key={w.id + w.versionNo} sx={{ py: 1.5, borderTop: 1, borderColor: 'divider' }}>
             <Typography variant="body2" sx={{ fontWeight: 600 }}>
-              Version {w.versionNo}{w.isCurrent ? ' (current)' : ''} · {formatDateTime(w.createdAt)} · {w.editedBy || 'unknown author'}
+              Version {w.versionNo}{w.isCurrent ? ' (current)' : ''} · {formatDateTime(w.createdAt)} · {w.editedBy || 'unknown author'}{w.approvedBy && ` · approved by ${w.approvedBy}`}
             </Typography>
             <Typography variant="caption" color="text.secondary" sx={{ fontFamily: 'monospace' }}>{w.contentHash.slice(0, 12)}</Typography>
             <Box tabIndex={0} role="group" aria-label={`Version ${w.versionNo}`} sx={{ maxHeight: 200, overflow: 'auto' }}><WordingView content={w.content} empty="—" /></Box>

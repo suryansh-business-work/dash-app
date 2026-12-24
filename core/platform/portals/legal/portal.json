@@ -217,13 +217,19 @@
         { "key": "status", "label": "Status", "type": "select", "required": true, "defaultValue": "draft", "list": true, "filter": true, "options": [{ "value": "draft", "label": "Draft" }, { "value": "in-review", "label": "In review" }, { "value": "published", "label": "Published" }, { "value": "retired", "label": "Retired" }] },
         { "key": "requiresAcceptance", "label": "Must be accepted", "type": "boolean", "defaultValue": true, "list": true, "filter": true, "help": "People must accept it (at sign-up or before they continue)." },
         { "key": "audience", "label": "Who can see it", "type": "select", "defaultValue": "public", "list": true, "filter": true, "options": [{ "value": "public", "label": "Everyone" }, { "value": "staff", "label": "All staff" }, { "value": "hr", "label": "HR only" }], "help": "Only a policy for everyone is on the public pages and in your apps. One for all staff is also kept from customers and partners, one for HR only from staff too, except who is asked to accept it." },
+        { "key": "classification", "label": "Class", "type": "select", "filter": true, "options": [{ "value": "public", "label": "Public" }, { "value": "internal", "label": "Internal" }, { "value": "confidential", "label": "Confidential" }], "help": "How carefully the text is handled. A policy for everyone is never confidential." },
         { "key": "sortOrder", "label": "Sort order", "type": "number", "defaultValue": 0 },
         { "key": "effectiveDate", "label": "Effective from", "type": "date", "list": true },
         { "key": "nextReview", "label": "Next review", "type": "date", "list": true },
         { "key": "owner", "label": "Owner", "type": "text", "search": true },
+        { "key": "ownerEmail", "label": "Owner's email", "type": "email", "help": "They are told, with the legal team, before and after the next review." },
+        { "key": "reminded", "label": "Reminder sent for", "type": "text", "help": "Kept by the reminders." },
+        { "key": "approvedBy", "label": "Approved by", "type": "email", "help": "Who published this wording." },
+        { "key": "approvedAt", "label": "Approved at", "type": "datetime" },
         { "key": "url", "label": "Published at", "type": "url" },
         { "key": "content", "label": "Content", "type": "longtext", "maxLength": 100000 },
         { "key": "contentHash", "label": "Wording fingerprint", "type": "text", "help": "SHA-256 of the content: what every acceptance records." },
+        { "key": "stillAccepted", "label": "Earlier wordings that still count", "type": "longtext", "help": "The fingerprints of the wordings that small corrections replaced, one a line: who accepted one of them is not asked again." },
         { "key": "versionCount", "label": "Wordings", "type": "number", "list": true },
         { "key": "editedBy", "label": "Wording by", "type": "email" },
         { "key": "lastNotifiedAt", "label": "Last change notice", "type": "datetime" },
@@ -238,7 +244,7 @@
       "description": "Every earlier wording of a policy, with the fingerprint acceptances record.",
       "titleField": "title", "writes": "extension",
       "defaultSort": { "field": "createdAt", "dir": "desc" },
-      "fields": [{ "key": "title", "label": "Title", "type": "text", "required": true, "list": true, "search": true }, { "key": "policy", "label": "Policy", "type": "ref", "module": "policies", "required": true, "list": true, "filter": true }, { "key": "versionNo", "label": "Version", "type": "number", "list": true }, { "key": "slug", "label": "Slug", "type": "text" }, { "key": "category", "label": "Category", "type": "select", "optionList": "legal-policy-categories" }, { "key": "content", "label": "Content", "type": "longtext", "maxLength": 100000 }, { "key": "contentHash", "label": "Wording fingerprint", "type": "text", "list": true, "search": true }, { "key": "editedBy", "label": "Wording by", "type": "email", "list": true }]
+      "fields": [{ "key": "title", "label": "Title", "type": "text", "required": true, "list": true, "search": true }, { "key": "policy", "label": "Policy", "type": "ref", "module": "policies", "required": true, "list": true, "filter": true }, { "key": "versionNo", "label": "Version", "type": "number", "list": true }, { "key": "slug", "label": "Slug", "type": "text" }, { "key": "category", "label": "Category", "type": "select", "optionList": "legal-policy-categories" }, { "key": "content", "label": "Content", "type": "longtext", "maxLength": 100000 }, { "key": "contentHash", "label": "Wording fingerprint", "type": "text", "list": true, "search": true }, { "key": "editedBy", "label": "Wording by", "type": "email", "list": true }, { "key": "approvedBy", "label": "Approved by", "type": "email", "list": true }, { "key": "approvedAt", "label": "Approved at", "type": "datetime" }]
     },
     {
       "id": "acceptances",

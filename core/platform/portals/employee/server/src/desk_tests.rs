@@ -329,6 +329,17 @@ async fn a_policy_is_read_and_signed_once_for_each_wording() {
     w.hears("legal.acceptances.created", "a2", &[], guest).await;
     assert_eq!(page(&w.asha).await["policies"][0]["waits"], false);
 
+    // A small correction asks nobody again and tells nobody again.
+    let told = w.says(ASHA, "To read and sign: Code of conduct").await;
+    let mut fixed = policy("security", "h4");
+    fixed["stillAccepted"] = json!("h3");
+    w.hears(on, "p1", &[], fixed).await;
+    let v = page(&w.asha).await["policies"][0].clone();
+    assert_eq!((&v["waits"], &v["changed"]), (&json!(false), &json!(false)));
+    assert_eq!(page(&w.ravi).await["policies"][0]["waits"], true);
+    let again = w.says(ASHA, "To read and sign: Code of conduct").await;
+    assert_eq!(told, again);
+
     let (_, none) = w.elsewhere("/me/policies").await;
     assert_eq!(none["policies"], json!([]));
     assert_eq!(w.elsewhere("/me/policies/p1").await.0, GONE);

@@ -97,10 +97,12 @@ export const policySchema = y.object({
   status: text.required('Pick a status'),
   requiresAcceptance: flag,
   audience: text,
+  classification: text,
   sortOrder: y.number().default(0),
   effectiveDate: rules.day(),
   nextReview: rules.day(),
   owner: text,
+  ownerEmail: text.email('Enter a valid email address'),
   url: rules.url(),
   content: y.string().default('').when('category', {
     is: 'consent',
@@ -109,6 +111,7 @@ export const policySchema = y.object({
       return length >= 20 || createError({ message: length ? 'Consent text must be at least 20 characters' : 'Consent text is required' });
     }),
   }),
+  smallFix: flag,
   notify: flag,
   notifySummary: under(1000),
 });
