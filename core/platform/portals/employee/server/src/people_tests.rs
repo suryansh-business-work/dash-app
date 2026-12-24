@@ -668,6 +668,75 @@ async fn a_request_is_answered_by_the_manager_and_closed_by_the_desk() {
 }
 
 #[tokio::test]
+async fn a_manager_answers_an_expense_claim_before_finance_does() {
+    let w = world().await;
+    let upload = format!("/api/o/{ORG}/files?module=expense-claims&field=bill");
+    let pdf = b"%PDF-1.4\n1 0 obj\n<<>>\nendobj\ntrailer\n<<>>\n%%EOF";
+    let (s, file) = w.h.upload(&upload, "bill.pdf", pdf, Some(&w.asha)).await;
+    assert!(s.is_success(), "{file}");
+    let bill = if file["file"].is_object() {
+        &file["file"]
+    } else {
+        &file
+    };
+    let values = json!({ "description": "Train", "amount": 800, "category": "travel", "date": "2026-12-01", "employee": ASHA,
+        "status": "submitted", "bill": bill, "managerDecision": "approved", "managerBy": "Me" });
+    let (s, v) = w
+        .post(&w.asha, "/m/expense-claims", json!({ "values": values }))
+        .await;
+    assert_eq!(s, MADE, "{v}");
+    assert!(
+        v["values"]["managerDecision"].is_null(),
+        "only a manager answers"
+    );
+    let id = v["id"].as_str().unwrap().to_owned();
+    let made = "employee.expense-claims.created";
+    w.hears_from(made, ASHA, &id, &[], v["values"].clone())
+        .await;
+    assert_eq!(w.says(MEERA, "Asha Rao claims an expense: Train").await, 1);
+
+    let team = w.see(&w.meera, "/me/team/overview").await;
+    assert_eq!(team["waiting"]["expenses"][0]["id"], json!(id));
+    assert_eq!(w.see(&w.meera, "/me/home").await["approvals"], 1);
+    let path = format!("/me/team/expenses/{id}/decision");
+    let paper = format!("/me/team/expenses/{id}/bill");
+    let yes = json!({ "decision": "approved", "note": "To the client" });
+    for who in [&w.ravi, &w.asha] {
+        assert_eq!(w.post(who, &path, yes.clone()).await.0, GONE);
+        assert_eq!(w.call(who, Method::GET, &paper, None).await.0, GONE);
+    }
+    assert_eq!(w.call(&w.meera, Method::GET, &paper, None).await.0, OK);
+    let no = json!({ "decision": "declined" });
+    w.refused(&w.meera, &path, no, &["note"]).await;
+    let (s, v) = w.post(&w.meera, &path, yes).await;
+    assert_eq!(s, OK, "{v}");
+    assert_eq!(
+        v["claim"]["values"]["status"], "submitted",
+        "Finance decides"
+    );
+    let told = "Your manager approved your expense claim: Train";
+    assert_eq!(w.says(ASHA, told).await, 1);
+    assert_eq!(w.see(&w.meera, "/me/home").await["approvals"], 0);
+
+    // Another amount needs another answer.
+    let r = w.only("expense-claims", "description", "Train").await;
+    let mut values = r.values;
+    values.insert("amount".into(), json!(900));
+    values.insert("bill".into(), Value::Null);
+    let body = json!({ "values": values, "version": r.version });
+    let record = format!("/m/expense-claims/{id}");
+    let (s, v) = w.call(&w.asha, Method::PUT, &record, Some(body)).await;
+    assert_eq!(s, OK, "{v}");
+    assert!(v["values"]["managerDecision"].is_null());
+    assert_eq!(w.call(&w.meera, Method::GET, &paper, None).await.0, GONE);
+    let back = format!("/me/expense-claims/{id}/withdraw");
+    assert_eq!(w.post(&w.asha, &back, json!({})).await.0, OK);
+    let no = json!({ "decision": "declined", "note": "Late" });
+    assert_eq!(w.post(&w.meera, &path, no).await.0, CLASH);
+    w.h.drop().await;
+}
+
+#[tokio::test]
 async fn a_colleague_stands_in_for_a_manager_who_is_away() {
     let w = world().await;
     let day = w.day().await;

@@ -624,7 +624,7 @@ And each portal hears these through the engine, but not those it sends itself:
 | `employee.pay-structures.*` | Salary structure |  |
 | `employee.bank-changes.*` | Bank account | HR |
 | `employee.targets.*` | Targets | HR |
-| `employee.expense-claims.*` | Expense claims | Finance |
+| `employee.expense-claims.*` | Expense claims | Finance, Employee |
 | `employee.requests.*` | Requests | HR, Employee |
 | `employee.holidays.*` | Holidays |  |
 | `employee.leave-types.*` | Leave types |  |
@@ -686,6 +686,7 @@ And each portal hears these through the engine, but not those it sends itself:
 | `tracker.daily-totals.created`, `.updated`, `.deleted` | Time Tracker | Daily totals | own code |
 | `tracker.pay-rates.updated` | Time Tracker | Pay rates | own code |
 | `employee.requests.created`, `.updated` | Employee | Requests | own code |
+| `employee.expense-claims.created` | Employee | Expense claims | own code |
 
 ## Finance
 

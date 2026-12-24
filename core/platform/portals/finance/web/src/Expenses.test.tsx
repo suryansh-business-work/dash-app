@@ -6,7 +6,7 @@ import { Expenses } from './Expenses.tsx';
 import { admin, byStatus, definition, FIN, M, member } from './fixtures.ts';
 
 const submitted = record({ description: 'Client lunch', amount: 1200, category: 'meals', date: '2026-12-01', submittedBy: 'asha@acme.com', status: 'submitted' }, { id: 'e1' });
-const approved = record({ description: 'Train to Pune', amount: 800, category: 'travel', date: '2026-11-20', submittedBy: 'ravi@acme.com', status: 'approved', receipt: 'https://bills.example/1' }, { id: 'e2' });
+const approved = record({ description: 'Train to Pune', amount: 800, category: 'travel', date: '2026-11-20', submittedBy: 'ravi@acme.com', status: 'approved', receipt: 'https://bills.example/1', managerDecision: 'approved', managerBy: 'Meera Iyer', managerNote: 'Needed' }, { id: 'e2' });
 const page = (session = admin) => renderPage(<Expenses title="Employee expenses" />, { session, definition });
 const sum = (count: number, total: number) => ({ count, total });
 const totals = { submitted: sum(1, 1200), approved: sum(2, 1600), paidThisMonth: sum(0, 0), rejected: sum(3, 90) };
@@ -84,7 +84,7 @@ describe('Expenses', () => {
   });
 
   it('approves without a note, and needs a pay day', async () => {
-    const anonymous = record({ description: 'Printer ink', amount: 300, category: 'office', date: '2026-12-02', status: 'submitted' }, { id: 'e3' });
+    const anonymous = record({ description: 'Printer ink', amount: 300, category: 'office', date: '2026-12-02', status: 'submitted', managerDecision: 'declined', managerBy: 'Meera Iyer' }, { id: 'e3' });
     const api = mockApi(routes({
       [`GET ${M('expenses')}`]: byStatus({ submitted: [anonymous], approved: [approved] }),
       [`POST ${FIN}/expenses/e3/review`]: { record: anonymous },

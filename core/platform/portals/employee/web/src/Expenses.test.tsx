@@ -81,7 +81,7 @@ describe('Expenses', () => {
   });
 
   it('shows a category it does not know as it is, and edits a claim with no amount yet', async () => {
-    const odd = record({ description: 'Gift for client', employee: 'asha@acme.com', category: 'gifts', date: '2026-11-05', status: 'submitted' }, { id: 'e4' });
+    const odd = record({ description: 'Gift for client', employee: 'asha@acme.com', category: 'gifts', date: '2026-11-05', status: 'submitted', managerDecision: 'approved', managerBy: 'Meera Iyer', managerNote: 'Fine' }, { id: 'e4' });
     const api = mockApi({ [`GET ${MINE}`]: { items: [odd] } });
     page();
     expect(await screen.findByText('gifts')).toBeInTheDocument();

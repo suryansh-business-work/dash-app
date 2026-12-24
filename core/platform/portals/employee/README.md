@@ -90,6 +90,8 @@ creates it. The portal does not start without it; `PORTAL_DEV=1` uses a developm
 | `GET me/tracked` | My tracked hours of a `month`, by day, what was expected and, when the Time Tracker has a rate for me, what they earned |
 | `GET me/team/overview` | A manager's page: people with today's attendance and leave, goals, trainings and reviews of the own reports, and what waits |
 | `POST me/team/requests/{id}/decision` | A manager's answer on a request; whoever runs the desk has the last word |
+| `POST me/team/expenses/{id}/decision` | A manager's answer on an expense claim that Finance has not decided; Finance reads it and has the last word. A change of the claim asks for a new answer |
+| `GET me/team/expenses/{id}/bill` | The uploaded receipt of such a claim, for the manager who answers it |
 | `POST me/team/goals/{id}/note`, `POST me/team/reviews/{id}` | A note on a report's goal; finish their review (`rating`, `score`, `assessment`, `actionPlan`) |
 | `GET`, `POST me/delegations`, `POST me/delegations/{id}/end` | Hand over approvals to a colleague, and end it |
 | `POST me/targets/{id}/submit` | Report on a target, or correct the report until HR reviews it |
@@ -190,7 +192,7 @@ contact details: `get_my_home`, `list_my_leave`, `preview_my_leave`, `apply_for_
 `mark_notices_read`, `withdraw_bank_change`, `list_my_goals`, `report_my_goal`, `report_my_training`,
 `send_my_self_assessment`, `list_my_records`, `list_announcements`, `get_my_attendance`, `mark_my_attendance`,
 `list_my_checklists`, `tick_my_step`, `list_my_requests`, `send_request`, `withdraw_my_request`, `get_my_team`,
-`decide_team_request`, `finish_team_review`, `note_team_goal`, `list_my_hand_overs`, `hand_over_approvals`,
+`decide_team_request`, `decide_team_expense`, `finish_team_review`, `note_team_goal`, `list_my_hand_overs`, `hand_over_approvals`,
 `end_hand_over`, `list_colleagues`, `get_my_work_arrangement`, `change_my_bio`, `get_my_notice_settings`,
 `change_my_notice_settings`, `list_my_help_tickets`, `get_help_ticket`, `open_help_ticket`, `answer_help_ticket`,
 `set_help_ticket_status`, `give_help_ticket`, `escalate_help_ticket`, `list_my_policies`, `read_policy`, `accept_policy`,

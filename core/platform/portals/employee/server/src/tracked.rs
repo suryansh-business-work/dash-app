@@ -154,11 +154,7 @@ pub async fn month(me: &Me<'_>, month: Option<String>) -> ApiResult<Value> {
         out.insert("day".into(), json!(d.day));
         Value::Object(out)
     };
-    let members = tenancy::members(&me.records.db, me.org).await?;
-    let opens = members.iter().any(|m| {
-        rules::same_email(&m.email, me.email)
-            && (m.role != "member" || m.portals.iter().any(|p| p == "tracker"))
-    });
+    let opens = opens(me).await?;
     Ok(json!({
         "month": month,
         "today": today,
@@ -167,5 +163,14 @@ pub async fn month(me: &Me<'_>, month: Option<String>) -> ApiResult<Value> {
         "days": all.iter().map(row).collect::<Vec<_>>(),
         // Where they see what was recorded, when they may open the Time Tracker.
         "details": opens.then(|| notices::link("tracker", me.org, "my-time")),
+    }))
+}
+
+/// May this person open the Time Tracker?
+pub async fn opens(me: &Me<'_>) -> ApiResult<bool> {
+    let members = tenancy::members(&me.records.db, me.org).await?;
+    Ok(members.iter().any(|m| {
+        rules::same_email(&m.email, me.email)
+            && (m.role != "member" || m.portals.iter().any(|p| p == "tracker"))
     }))
 }

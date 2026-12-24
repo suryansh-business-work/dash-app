@@ -5,7 +5,7 @@ use crate::notices::{self, Notice};
 use crate::routes::person;
 use crate::rules::{self, Problems, REASON_MAX, TeamDecision, same_email, text};
 use crate::store::{self, Me, clash, refuse, status_is};
-use crate::{attendance, checklists, growth, leave, requests};
+use crate::{attendance, checklists, expenses, growth, leave, requests, tracked};
 use portal_engine::calendar::calendar_days;
 use portal_engine::error::{ApiError, ApiResult};
 use portal_engine::records::{RecordView, Records};
@@ -272,6 +272,7 @@ pub async fn hand_overs(me: &Me<'_>) -> ApiResult<Value> {
 pub struct Waiting {
     pub leave: Vec<RecordView>,
     pub requests: Vec<RecordView>,
+    pub expenses: Vec<RecordView>,
     pub reviews: Vec<RecordView>,
     /// Open checklist steps of a manager: `{ checklist, employeeName, key, label, due, late }`.
     pub steps: Vec<Value>,
@@ -279,7 +280,11 @@ pub struct Waiting {
 
 impl Waiting {
     pub fn count(&self) -> usize {
-        self.leave.len() + self.requests.len() + self.reviews.len() + self.steps.len()
+        self.leave.len()
+            + self.requests.len()
+            + self.expenses.len()
+            + self.reviews.len()
+            + self.steps.len()
     }
 }
 
@@ -297,6 +302,10 @@ pub async fn waiting(me: &Me<'_>) -> ApiResult<Waiting> {
         requests: open(
             about(me, "requests", &all).await?,
             requests::waits_for_manager,
+        ),
+        expenses: open(
+            about(me, "expense-claims", &all).await?,
+            expenses::waits_for_manager,
         ),
         reviews: open(about(me, "reviews", &own).await?, |r| {
             status_is(r, "manager-review")
@@ -340,9 +349,11 @@ pub async fn overview(me: &Me<'_>) -> ApiResult<Value> {
         "trainings": store::views(&growth.trainings),
         "reviews": store::views(&growth.reviews),
         "standsInFor": stands_in_for(me).await?,
+        // Off-computer time is answered in the Time Tracker, by those who may open it.
+        "timeApprovals": tracked::opens(me).await?.then(|| notices::link("tracker", me.org, "approvals")),
         "waiting": {
             "leave": store::views(&w.leave), "requests": store::views(&w.requests),
-            "reviews": store::views(&w.reviews), "steps": w.steps,
+            "expenses": store::views(&w.expenses), "reviews": store::views(&w.reviews), "steps": w.steps,
         },
     }))
 }
