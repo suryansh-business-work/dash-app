@@ -884,6 +884,7 @@ async fn send_notices(
                 "In force from",
                 text(&policy.values, "effectiveDate").unwrap_or_default(),
             )],
+            ..Letter::default()
         }
         .send(records, org, to, &about, email)
         .await?;

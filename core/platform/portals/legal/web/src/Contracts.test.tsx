@@ -162,6 +162,7 @@ describe('Contracts', () => {
     vi.spyOn(window, 'open').mockReturnValueOnce(win as unknown as Window);
     const onChanged = view();
     expect(screen.getByRole('link', { name: 'PDF' })).toHaveAttribute('href', `${LEGAL}/contracts/c1/pdf`);
+    expect(screen.getByRole('link', { name: 'Word' })).toHaveAttribute('href', `${LEGAL}/contracts/c1/word`);
     await userEvent.click(screen.getByRole('button', { name: 'Print' }));
     expect(win.print).toHaveBeenCalledOnce();
     await userEvent.click(screen.getByRole('button', { name: 'Delete' }));

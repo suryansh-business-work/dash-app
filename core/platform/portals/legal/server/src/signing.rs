@@ -275,6 +275,7 @@ async fn invite(
             (label, url)
         }),
         facts: vec![("Answer by", until.chars().take(10).collect())],
+        ..Letter::default()
     }
     .send(records, org, &get_text(request, "signerEmail"), &[], by)
     .await

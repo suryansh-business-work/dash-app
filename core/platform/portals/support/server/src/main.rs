@@ -15,7 +15,6 @@ mod customers;
 mod dashboard;
 #[cfg(test)]
 mod dashboard_tests;
-mod docx;
 mod feed;
 #[cfg(test)]
 mod feed_tests;

@@ -165,6 +165,7 @@ export function PolicyForm({ policy, consent, onClose, onSaved }: Readonly<{ pol
           {manager && policy.values.status === 'published' && <Button size="small" color="inherit" onClick={() => setView('notice')}>Send change notice</Button>}
           <Button color="inherit" onClick={() => setView('people')}>Asked to accept</Button>
           <Button color="inherit" component="a" href={api.pdf(org.slug, 'policies', policy.id)}>PDF</Button>
+          <Button color="inherit" component="a" href={api.word(org.slug, 'policies', policy.id)}>Word</Button>
           {manager && <Button color="error" onClick={() => setView('delete')}>Delete</Button>}
         </Stack>
       )}

@@ -20,6 +20,7 @@ pub mod config;
 pub mod customer;
 pub mod def;
 pub mod definitions;
+pub mod docx;
 pub mod error;
 pub mod events;
 pub mod extension;

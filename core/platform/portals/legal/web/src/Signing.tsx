@@ -89,7 +89,7 @@ export function ShareDialog({ module, record, onClose }: Target) {
   return (
     <FormDialog
       title="Send the signed copy"
-      description="They get a link to read it and to download the PDF with every signature. It works for a year."
+      description="They get the PDF with every signature, and a link to read it that works for a year."
       submitLabel="Send"
       busyLabel="Sending…"
       onClose={onClose}

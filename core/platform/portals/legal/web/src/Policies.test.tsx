@@ -256,6 +256,7 @@ describe('Policies, more', () => {
     const api = mockApi({ [`GET ${LEGAL}/policies/p1/signing`]: unasked, [`POST ${LEGAL}/policies/p1/ask`]: { asked: 1, skipped: 0, record: privacy }, [`DELETE ${LEGAL}/delete/policies/p1`]: { status: 204 } });
     const onSaved = form();
     expect(screen.getByRole('link', { name: 'PDF' })).toHaveAttribute('href', `${LEGAL}/policies/p1/pdf`);
+    expect(screen.getByRole('link', { name: 'Word' })).toHaveAttribute('href', `${LEGAL}/policies/p1/word`);
     await userEvent.click(screen.getByRole('button', { name: 'Asked to accept' }));
     expect(await screen.findByText('Nobody was asked by email yet.')).toBeInTheDocument();
     await userEvent.click(screen.getByRole('button', { name: 'Ask people' }));

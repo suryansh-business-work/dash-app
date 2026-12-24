@@ -313,12 +313,38 @@ async fn people_sign_a_contract_through_their_own_links() {
     assert_eq!((s, &r["sent"]), (StatusCode::OK, &json!(1)));
     let sent = w.emails("ca@x.com", "copy").await;
     assert!(sent[0].1.contains("For the books"));
+    assert!(
+        sent[0]
+            .1
+            .contains("The PDF with the signatures is attached")
+    );
+    // What is attached is that PDF, behind the person's own link.
+    let copy = w.token("ca@x.com", "copy").await;
+    let notices = w.h.records.all(ORG, "notices", &Map::new()).await.unwrap();
+    let file = format!("/api/signing/{copy}/pdf");
+    let attached = |n: &&RecordView| {
+        n.values["email"] == "ca@x.com"
+            && n.values["attachments"]
+                .as_str()
+                .is_some_and(|a| a.ends_with(&file))
+    };
+    assert_eq!(notices.iter().filter(attached).count(), 1);
+    let (s, pdf) = w.download(&file, None).await;
+    assert_eq!(s, StatusCode::OK);
+    assert!(pdf.starts_with(b"%PDF-"));
     let own = format!("/api/o/{ORG}/legal/contracts/{id}/pdf");
     let (s, _) = w.download(&own, Some(&w.nisha)).await;
     assert_eq!(s, StatusCode::OK);
+    // The same paper to go on working on, as a Word file.
+    let own_word = format!("/api/o/{ORG}/legal/contracts/{id}/word");
+    let (s, file) = w.download(&own_word, Some(&w.nisha)).await;
+    assert_eq!(s, StatusCode::OK);
+    assert!(file.starts_with(b"PK"));
     let stranger = sso("someone@else.com", false);
-    let (s, _) = w.download(&own, Some(&stranger)).await;
-    assert_ne!(s, StatusCode::OK);
+    for file in [&own, &own_word] {
+        let (s, _) = w.download(file, Some(&stranger)).await;
+        assert_ne!(s, StatusCode::OK);
+    }
     w.h.drop().await;
 }
 

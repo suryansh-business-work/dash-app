@@ -27,6 +27,7 @@ mod snapshots;
 mod tests;
 mod tools;
 mod types;
+mod word;
 mod work;
 
 use axum::Router;

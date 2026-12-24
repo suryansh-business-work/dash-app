@@ -164,6 +164,7 @@ export const api = {
   cancel: (org: string, signature: string) => post<PortalRecord>(`${legalPath(org)}/signature-requests/${id(signature)}/cancel`),
   share: (org: string, module: Signable, record: string, body: unknown) => post<{ sent: number }>(`${legalPath(org)}/${module}/${id(record)}/share`, body),
   pdf: (org: string, module: Signable, record: string) => `${legalPath(org)}/${module}/${id(record)}/pdf`,
+  word: (org: string, module: Signable, record: string) => `${legalPath(org)}/${module}/${id(record)}/word`,
   attach: (org: string, module: Signable, record: PortalRecord, file: string | null) =>
     put<PortalRecord>(`${legalPath(org)}/${module}/${id(record.id)}/attachment`, { attachment: file ? { id: file } : null, version: record.version }),
   saveTemplate: (org: string, template: PortalRecord | null, body: object) =>

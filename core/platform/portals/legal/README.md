@@ -49,6 +49,7 @@ Employee portal of a person who is asked to accept it. The Tracker offers no pol
 | `PUT documents/{id}` | Edit an unsigned document; a change of wording keeps the old one as a version |
 | `DELETE delete/{documents, contracts, policies or templates}/{id}?version=` | Delete a record (soft). Any member an unsigned document or contract, only owners and admins a signed one, a published policy or a template. Acceptances of a deleted policy stay. |
 | `GET {documents, contracts or policies}/{id}/pdf` | The PDF: number, facts, wording and, once signed, a page with every signature |
+| `GET {documents, contracts or policies}/{id}/word` | The same as a Word file to go on working on, with any script; who signed stands in it, the pictures of the signatures do not |
 | `PUT {documents or contracts}/{id}/attachment` | Attach, replace or take off the file people sign; not once somebody was asked |
 | `POST documents/{id}/active` | Switch a document on or off |
 | `POST documents/{id}/clone` | Copy a document ("Copy of …"), unsigned, without its history |
@@ -59,7 +60,7 @@ Employee portal of a person who is asked to accept it. The Tracker offers no pol
 | `POST {documents, contracts or policies}/{id}/ask` | Ask people by email to sign, or (owners and admins) to accept a policy: `people`, `everyone`, `message`, `expiresInDays`. The wording locks until they signed or signing is stopped. |
 | `GET {…}/{id}/signing` | Who signs, every request with its evidence, and the ways allowed |
 | `POST {…}/{id}/signing/stop` | Owners and admins: end every open request and drop the signatures of an unfinished signing |
-| `POST {…}/{id}/share` | Email a link to the signed copy to up to 10 people; it works for a year |
+| `POST {…}/{id}/share` | Email the signed PDF and a link to it, which works for a year, to up to 10 people |
 | `GET paper-groups`, `POST paper-groups`, `PUT`, `DELETE paper-groups/{id}` | Read the groups and the papers that can be in one; owners, admins and people with a Manage role make, change and delete them |
 | `POST paper-groups/{id}/hand` | The same people: ask one `person` (`name`, `email`, `designation`) for every paper of the group, with a `message`. Answers with the titles asked for and, for each one left out, why. |
 | `POST signature-requests/{id}/remind`, `…/cancel` | Remind one person, or take them off |
@@ -167,7 +168,7 @@ Reading the modules works through the generic tools. Besides them: `create_docum
 ## Known gaps
 
 - The PDF (the engine's writer, `portal_engine::pdf`) writes Latin letters only; for other scripts use Print.
-- Emails link to papers instead of attaching them.
+- A signed copy goes out as an attached PDF and a link. The PDF is left out when it is over 5 MB or has letters the PDF writer lacks; an attached file of the paper is only linked. Requests to sign are always links.
 - A wording holds at most 100,000 characters, tags included; put a longer one in an attached file.
 - Accepting an appeal tells the other portals by the event of the appeal (`legal.appeals.updated`: `status`, `appealNo`, `account`, `accountType`, `action`, `points`, `subject`, `decidedBy`); the Admin portal lifts a points deduction its own health list quotes by its number. Other actions (a suspension, a removal) are held by no portal that listens yet.
 - The check of listing text finds what is written: it does not read pictures, and a number hidden in a riddle is for the AI second look, which the organization switches on in Legal settings. Apps must ask before they publish; portals do not ask on their own yet.
