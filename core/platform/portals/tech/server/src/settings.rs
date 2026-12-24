@@ -29,12 +29,13 @@ pub const PLATFORM: [&str; 5] = [
     "note-taker",
 ];
 /// The sections there is one of for the whole server, whichever organization's page they are changed on.
-pub const SERVER: [&str; 3] = ["backups", "installers", "note-taker"];
+pub const SERVER: [&str; 4] = ["authentication", "backups", "installers", "note-taker"];
 /// Where those are kept; no organization can have this name.
 pub const SERVER_PLACE: &str = "_server";
 /// What the history says of a saved section of the server: every field that changed, before and after.
 pub fn changes(section: &str, before: &Value, after: &Value) -> String {
     let title = match section {
+        "authentication" => "Sign-in",
         "backups" => "Backup schedule",
         "installers" => "App builds",
         _ => "Note taker",
@@ -74,6 +75,10 @@ pub fn changes(section: &str, before: &Value, after: &Value) -> String {
 
 /// Versions whose installers may stay.
 pub const INSTALLERS_MAX: i64 = 20;
+/// How long a sign-in may last, in minutes: a shorter one would lock out whoever wants to change it, and browsers keep
+/// nothing longer.
+const SHORTEST_SIGN_IN: u64 = 15;
+const LONGEST_SIGN_IN: u64 = 400 * 24 * 60;
 
 pub const DEFAULT_MESSAGE: &str = "Too many requests. Please slow down and try again shortly.";
 pub const RETENTION_MIN: i64 = 1;
@@ -108,7 +113,7 @@ pub fn defaults() -> Map<String, Value> {
     );
     m.insert(
         "authentication".into(),
-        json!({ "jwtExpiresIn": "7d", "jwtNoExpiry": false }),
+        json!({ "jwtExpiresIn": "30d", "jwtNoExpiry": false }),
     );
     m.insert(
         "deletions".into(),
@@ -271,15 +276,18 @@ fn ip_list(o: &Map<String, Value>, key: &str, errors: &mut FieldErrors) -> Strin
     items.join("\n")
 }
 
-/// `7d`, `12h`, `30m`: a whole number of minutes, hours or days.
-pub fn is_expiry(s: &str) -> bool {
+/// The minutes of a duration such as `30m`, `12h` or `7d`.
+pub fn minutes(s: &str) -> Option<u64> {
     let s = s.trim();
-    s.len() >= 2
-        && s[..s.len() - 1].parse::<u32>().is_ok_and(|n| n >= 1)
-        && matches!(
-            s.as_bytes()[s.len() - 1].to_ascii_lowercase(),
-            b'm' | b'h' | b'd'
-        )
+    let (number, unit) = s.split_at_checked(s.len().checked_sub(1)?)?;
+    let each = match unit.to_ascii_lowercase().as_str() {
+        "m" => 1,
+        "h" => 60,
+        "d" => 24 * 60,
+        _ => return None,
+    };
+    let n: u32 = number.parse().ok().filter(|n| *n >= 1)?;
+    Some(u64::from(n) * each)
 }
 
 /// The checked section, ready to store, or the messages by field.
@@ -330,11 +338,15 @@ pub fn check(section: &str, input: &Value) -> Result<Value, FieldErrors> {
         "authentication" => {
             let never = boolean(o, "jwtNoExpiry", &mut e);
             let expires = string(o, "jwtExpiresIn").to_lowercase();
-            if !never && !is_expiry(&expires) {
-                e.insert(
-                    "jwtExpiresIn".into(),
-                    "Use a duration such as 30m, 12h or 7d.".into(),
-                );
+            let wrong = match minutes(&expires) {
+                _ if never => None,
+                None => Some("Use a duration such as 30m, 12h or 7d."),
+                Some(m) if m < SHORTEST_SIGN_IN => Some("Use 15 minutes or more."),
+                Some(m) if m > LONGEST_SIGN_IN => Some("Use 400 days or less."),
+                Some(_) => None,
+            };
+            if let Some(why) = wrong {
+                e.insert("jwtExpiresIn".into(), why.into());
             }
             json!({ "jwtNoExpiry": never, "jwtExpiresIn": if never { Value::Null } else { json!(expires) } })
         }
@@ -614,7 +626,7 @@ mod tests {
         assert!(deletions(&all).places.is_empty() && !deletions(&all).auto_complete);
         assert_eq!(sign_ins(&all).keep_days, KEEP_SIGN_INS);
         assert!(all["deletions"].get("stray").is_none());
-        assert_eq!(all["authentication"]["jwtExpiresIn"], "7d");
+        assert_eq!(all["authentication"]["jwtExpiresIn"], "30d");
         assert!(global(&all).enabled);
         assert_eq!(global(&all).default_message, DEFAULT_MESSAGE);
     }
@@ -660,13 +672,17 @@ mod tests {
 
     #[test]
     fn token_expiry() {
-        assert!(is_expiry("7d") && is_expiry("12h") && is_expiry("30m") && is_expiry("1D"));
         assert!(
-            !is_expiry("0d")
-                && !is_expiry("d")
-                && !is_expiry("7w")
-                && !is_expiry("")
-                && !is_expiry("-1d")
+            ["7d", "12h", "30m", "1D"]
+                .iter()
+                .all(|s| minutes(s).is_some())
+        );
+        assert!(
+            minutes("0d").is_none()
+                && minutes("d").is_none()
+                && minutes("7w").is_none()
+                && minutes("").is_none()
+                && minutes("-1d").is_none()
         );
         let saved = check(
             "authentication",
@@ -680,7 +696,10 @@ mod tests {
         )
         .unwrap();
         assert_eq!(never["jwtExpiresIn"], Value::Null);
-        assert!(check("authentication", &json!({ "jwtExpiresIn": "soon" })).is_err());
+        for bad in ["soon", "14m", "401d", "0h", "9999999d"] {
+            assert!(check("authentication", &json!({ "jwtExpiresIn": bad })).is_err());
+        }
+        assert_eq!(minutes("12h"), Some(720));
     }
 
     #[test]

@@ -43,12 +43,12 @@ export function setSsoKey(k: KeyObject | null): void {
 
 const b64 = (value: string | Buffer) => Buffer.from(value).toString('base64url');
 
-export function signToken(user: SsoUser, now = Math.floor(Date.now() / 1000)): string | null {
+export function signToken(user: SsoUser, now = Math.floor(Date.now() / 1000), ttl = SSO_TTL_SECONDS): string | null {
   const k = privateKey();
   if (!k) return null;
   const header = b64(JSON.stringify({ alg: 'EdDSA', typ: 'JWT' }));
   const payload = b64(JSON.stringify({
-    iss: ISSUER, aud: AUDIENCE, sub: user.id, email: user.email, name: user.name, adm: user.admin, iat: now, exp: now + SSO_TTL_SECONDS,
+    iss: ISSUER, aud: AUDIENCE, sub: user.id, email: user.email, name: user.name, adm: user.admin, iat: now, exp: now + ttl,
     ...(user.session ? { sid: user.session } : {}),
   }));
   const signature = sign(null, Buffer.from(`${header}.${payload}`), k);
@@ -66,10 +66,10 @@ function appendCookie(res: ServerResponse, value: string): void {
   res.setHeader('set-cookie', [...list, value]);
 }
 
-/** Sets (or refreshes) the portals' sign-in cookie. Does nothing when SSO is off. */
-export function issueSso(res: ServerResponse, user: SsoUser, secure: boolean): void {
-  const token = signToken(user);
-  if (token) appendCookie(res, cookie(token, SSO_TTL_SECONDS, secure));
+/** Sets (or refreshes) the portals' sign-in cookie, for `ttl` seconds. Does nothing when SSO is off. */
+export function issueSso(res: ServerResponse, user: SsoUser, secure: boolean, ttl = SSO_TTL_SECONDS): void {
+  const token = signToken(user, undefined, ttl);
+  if (token) appendCookie(res, cookie(token, ttl, secure));
 }
 
 export function clearSso(res: ServerResponse, secure: boolean): void {

@@ -109,7 +109,7 @@ export async function confirmContact(req: IncomingMessage, res: ServerResponse, 
   // The old tokens carry the old address.
   await endSessions(user, { except: currentTokenHash(req) });
   const open = await currentSession(req);
-  if (open) await refreshSso(res, open.user, open.session._id);
+  if (open) await refreshSso(res, open.user, open.session);
   return toPublic(updated);
 }
 

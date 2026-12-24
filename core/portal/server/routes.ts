@@ -62,7 +62,7 @@ export const routes: Route[] = [
       const open = status.connected ? await currentSession(req) : null;
       if (!open) return { user: null, admin: false, db: status };
       // Keep the portals' sign-in fresh while the super-admin is open.
-      const setup = await refreshSso(res, open.user, open.session._id);
+      const setup = await refreshSso(res, open.user, open.session);
       const { email } = open.user;
       return { user: toPublic(open.user), admin: isPlatformAdmin(email), partner: await isOnlyPartner(email), db: status, ...(setup ? { setup } : {}) };
     },

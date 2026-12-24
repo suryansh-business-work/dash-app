@@ -96,7 +96,7 @@ async function ssoRedirect(req: IncomingMessage, res: ServerResponse, url: URL):
   let location = `/signin?next=${again}`;
   if (!open && back) location = await loginPageFor(back).then((page) => (page ? `${page}&next=${again}` : location), () => location);
   // Their organization waits for a second step: set it up, then come back here.
-  if (open) location = (await refreshSso(res, open.user, open.session._id)) ? `/?next=${again}` : back ?? '/';
+  if (open) location = (await refreshSso(res, open.user, open.session)) ? `/?next=${again}` : back ?? '/';
   res.writeHead(302, { ...SECURITY_HEADERS, location, 'cache-control': 'no-store' });
   res.end();
 }

@@ -1340,6 +1340,7 @@ And each portal hears these through the engine, but not those it sends itself:
 | `tech.rate-limit-alerts.created` | Rate limit alerts |  |
 | `tech.readings.snapshot` | Readings |  |
 | `tech.server-actions.created` | Server actions |  |
+| `tech.sign-in-length.snapshot` | Sign in length |  |
 | `tech.slack-messages.created` | Slack messages | Integrations |
 | `tech.traffic-rules.snapshot` | Traffic rules |  |
 

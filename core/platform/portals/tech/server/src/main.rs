@@ -73,6 +73,7 @@ mod servertools;
 #[cfg(test)]
 mod servertools_tests;
 mod settings;
+mod signinlength;
 mod signins;
 mod speech;
 #[cfg(test)]
@@ -209,6 +210,7 @@ impl Extension for Tech {
                 notetaker::tell(records, true)
                     .await
                     .map_err(|e| e.message)?;
+                signinlength::tell(records).await.map_err(|e| e.message)?;
             }
             notetaker::on_event(records, ev)
                 .await

@@ -11,6 +11,7 @@ import {
 } from '../auth.ts';
 import { seenSoon } from '../platform/seen.ts';
 import { signToken, SSO_TTL_SECONDS } from '../platform/sso.ts';
+import { signInLength } from './signInLength.ts';
 import { isPlatformAdmin } from '../platform/tenants.ts';
 import { HttpError, parseInput } from '../validate.ts';
 import { challenges, close, expired, find, open, type ChallengeDoc } from './codes.ts';
@@ -107,7 +108,7 @@ async function appSecondStep(req: IncomingMessage, user: UserDoc, doc: TwoFactor
 
 /**
  * `POST /api/auth/token`: the mobile app's sign-in with an email, a password and, when the account asks for it, a
- * code. Answers the portals' sign-in token (the same Ed25519 JWT as the SSO cookie, 12 hours) for the app to send as
+ * code. Answers the portals' sign-in token (the same Ed25519 JWT as the SSO cookie, 12 hours at most) for the app to send as
  * `Authorization: Bearer`.
  */
 export async function issueAppToken(req: IncomingMessage, body: unknown) {
@@ -117,10 +118,11 @@ export async function issueAppToken(req: IncomingMessage, body: unknown) {
   if (await setupNeeded(user)) throw new HttpError(403, 'Your organization asks for two-step sign-in. Sign in with a browser once to set it up.');
   const now = Math.floor(Date.now() / 1000);
   const id = new ObjectId();
-  const token = signToken(ssoUser(user, id), now);
+  const ttl = Math.min(SSO_TTL_SECONDS, (await signInLength()).longestMs / 1000);
+  const token = signToken(ssoUser(user, id), now, ttl);
   if (!token) throw new HttpError(503, 'Sign-in for the app is not set up on this server yet');
-  await newSession(req, user._id, SSO_TTL_SECONDS * 1000, { id, app: true });
+  await newSession(req, user._id, ttl * 1000, { id, app: true });
   await recordLogin(req, user._id, 'success');
   seenSoon(user.email);
-  return { token, expiresAt: now + SSO_TTL_SECONDS, user: { email: user.email, name: user.name, admin: isPlatformAdmin(user.email) } };
+  return { token, expiresAt: now + ttl, user: { email: user.email, name: user.name, admin: isPlatformAdmin(user.email) } };
 }

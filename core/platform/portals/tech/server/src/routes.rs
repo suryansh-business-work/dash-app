@@ -13,6 +13,7 @@ use crate::ratelimit::{self, Request, Rule, RuleInput};
 use crate::runtime::{self, Event};
 use crate::schedule;
 use crate::settings;
+use crate::signinlength;
 use crate::store;
 use crate::upkeep::{self, PACKAGES};
 use axum::extract::{Path, Query, State};
@@ -958,6 +959,9 @@ async fn put_settings(
     }
     if section == crate::notetaker::SECTION {
         crate::notetaker::tell(&state.records, true).await?;
+    }
+    if section == crate::signinlength::SECTION {
+        crate::signinlength::tell(&state.records).await?;
     }
     limits::changed(&state.records, &live, &org).await;
     Ok(Json(

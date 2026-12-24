@@ -136,7 +136,7 @@ function AuthForm({ initial, disabled, onSaved }: SectionProps<AuthSettings>) {
         <FormNumber name="value" label="Duration" disabled={unused} sx={{ maxWidth: 160 }} />
         <FormSelect name="unit" label="Unit" options={UNITS} disabled={unused} sx={{ maxWidth: 160 }} />
       </Stack>
-      <Typography variant="caption" color="text.secondary">How long a sign-in lasts before the person signs in again.</Typography>
+      <Typography variant="caption" color="text.secondary">How long a sign-in lasts before the person signs in again, on every portal: 15 minutes to 400 days. It also counts for people who are signed in now. Until somebody saves it here, a sign-in lasts 30 days at most and ends after a day without use. The phone apps ask again after 12 hours at the latest.</Typography>
     </Section>
   );
 }
