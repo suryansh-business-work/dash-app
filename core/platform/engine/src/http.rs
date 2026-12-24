@@ -208,17 +208,23 @@ pub fn router(state: AppState) -> Router {
         &state.cfg,
     );
     let csp = HeaderValue::from_str(&csp).unwrap_or(HeaderValue::from_static(CSP));
-    let (api, public, at_root) = match state.records.ext.clone() {
+    let (api, public, files_in, at_root) = match state.records.ext.clone() {
         Some(ext) => (
             api.merge(ext.clone().routes()),
             ext.clone().public_routes(),
+            ext.clone().public_uploads(),
             ext.root_routes(),
         ),
-        None => (api, Router::new(), Router::new()),
+        None => (api, Router::new(), Router::new(), Router::new()),
     };
     // Public write routes: no write guard (they never use the session), CORS for every origin.
     let public = public
         .layer(RequestBodyLimitLayer::new(BODY_LIMIT))
+        .merge(
+            files_in
+                .layer(DefaultBodyLimit::max(UPLOAD_LIMIT))
+                .layer(RequestBodyLimitLayer::new(UPLOAD_LIMIT)),
+        )
         .layer(middleware::from_fn(public_cors));
     // JSON bodies stay small; only uploads may be large.
     let uploads = Router::new()

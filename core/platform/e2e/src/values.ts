@@ -73,6 +73,10 @@ const SPECIAL: Readonly<Record<string, (n: number, module: Module) => unknown>> 
   'dishes.branches': () => undefined,
   'recipes.quantity': () => 0.1,
   'services.minutes': (n) => 15 * n,
+  // Mobile Apps: a colour, and versions of which the oldest that works is not after the newest.
+  'apps.color': () => '#4a1fb8',
+  'apps.minVersion': () => '1.0.0',
+  'apps.latest': () => '1.1.0',
   'places.timeZone': () => 'Europe/Lisbon',
   'bookings.timeZone': () => 'Europe/Lisbon',
   'enrollments.history': () => JSON.stringify([{ at: day(-2), kind: 'enrolled', step: 0, text: 'Enrolled' }]),

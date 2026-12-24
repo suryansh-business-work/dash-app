@@ -154,6 +154,11 @@ pub trait Extension: Send + Sync + 'static {
         Router::new()
     }
 
+    /// Public write routes that take whole files (under `/api/public/…`), up to the size of an upload.
+    fn public_uploads(self: Arc<Self>) -> Router<AppState> {
+        Router::new()
+    }
+
     /// MCP tools of this portal's own features (a payroll run, a lead score, a refund), served at `/mcp` next to the
     /// engine's generic tools; build them with [`McpTool::read`] and [`McpTool::write`]. Called at startup: a name
     /// that is not snake_case or repeats an engine tool or another of these stops the portal with an error.

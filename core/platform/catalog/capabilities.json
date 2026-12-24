@@ -20,5 +20,7 @@
   {"id": "stock", "name": "Stock of items in stores", "owner": "inventory/stock-levels"},
   {"id": "stock-counts", "name": "Counting stock", "owner": "inventory/counts"},
   {"id": "suppliers", "name": "Suppliers", "owner": "inventory/suppliers"},
-  {"id": "purchase-orders", "name": "Purchase orders and goods received", "owner": "inventory/purchase-orders"}
+  {"id": "purchase-orders", "name": "Purchase orders and goods received", "owner": "inventory/purchase-orders"},
+  {"id": "white-label-apps", "name": "Making phone apps under a business's own name", "owner": "mobile/builds"},
+  {"id": "app-versions", "name": "Which phone has which app version", "owner": "mobile/devices", "copies": ["pos"]}
 ]

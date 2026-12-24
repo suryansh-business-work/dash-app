@@ -3334,6 +3334,20 @@ dependencies = [
 ]
 
 [[package]]
+name = "portal-mobile"
+version = "0.1.0"
+dependencies = [
+ "axum",
+ "mongodb",
+ "portal-engine",
+ "schemars",
+ "serde",
+ "serde_json",
+ "tokio",
+ "tracing",
+]
+
+[[package]]
 name = "portal-pos"
 version = "0.1.0"
 dependencies = [

@@ -1,0 +1,56 @@
+# Mobile Apps portal
+
+`mobile.dashapp.cloud`: the phone apps of a business under its own name and icon. It makes them, sends them to the stores
+and knows which phone has which version. Every app is the same code ([`core/platform/mobile`](../../mobile)); a build brings
+the name, the icon, the colour, the ids, the organization and the kind (salon, food, laundry, rider…). Pages are screens the
+portals' servers send, so most changes need no new build.
+
+The Tech portal keeps apps an organization writes itself (stores, listings, crashes). This portal makes DashApp's own.
+
+## Modules (`portal.json`)
+
+| Module | Written by | What |
+| --- | --- | --- |
+| `apps` | API, owners and admins | Name, kind, icon, colour, ids of the stores, oldest version that still works. The code phones say hello with, and the number of phones, are kept by the portal |
+| `builds`, `releases`, `devices` | extension | Only this portal's routes change them |
+
+## Rules
+
+- **Builds** (`server/src/builds.rs`): one per phone system, numbered per app, one at a time. `queued`, `running`, `built`;
+  or `failed`, `cancelled`. The newest ten of an app keep their files. A link to a file works for a week. A build the machine
+  never spoke of again fails after four hours.
+- **Releases** (`releases.rs`): to testers at once; to everyone only after an owner or admin says yes. On Google Play it goes to
+  a part of the people first, then to more, and can be halted. Apple allows that only in App Store Connect. Once everyone can
+  have a version it becomes the newest one of the app.
+- **Updates**: an app says hello when it starts. Below the oldest version that works it must update; below the newest it may.
+  Phones are known by a fingerprint only, and forgotten after 90 days.
+
+## Team API (`/api/o/{org}/mobile/…`, DashApp sign-in)
+
+| Route | Who |
+| --- | --- |
+| `GET studio` · `POST builds/{id}/link/{apk, aab, ipa}` · `POST releases` | members |
+| `POST builds` `{app, platform?, version?}` · `POST builds/{id}/cancel` | owners, admins |
+| `POST releases/{id}/decide` `{yes, why}` · `POST releases/{id}/percent` `{percent}` (0 halts) | owners, admins |
+
+## Without a sign-in (`/api/public/mobile/…`)
+
+| Route | Who |
+| --- | --- |
+| `POST {org}/apps/{code}/hello` `{device, platform, version, language}` | the app |
+| `GET files/{token}` | whoever has the link |
+| `GET {org}/work/{builds, releases}/{id}`, `…/icon`, `…/file` · `POST` the same `{status, log, error, runUrl, signed}` · `PUT {org}/work/builds/{id}/files/{kind}` | the machine, header `x-build-key` |
+
+## The machine
+
+`.github/workflows/mobile-app.yml`, started through the GitHub connection of DashApp's own organization in Integrations. Each
+work has a key of its own that ends with it. Server settings:
+
+| Setting | What |
+| --- | --- |
+| `MOBILE_BUILD_ORG` | The organization whose GitHub connection starts the workflow |
+| `MOBILE_BUILD_REPO` | `owner/name` of the repository with the workflow |
+| `MOBILE_BUILD_REF` | The branch that is built; `main` when unset |
+
+Without the first two the portal says that making apps is not switched on. The keys of the stores are secrets of the GitHub
+environment `mobile` (DashApp's store accounts), or `mobile-<org>` for a business with its own: see the head of the workflow.

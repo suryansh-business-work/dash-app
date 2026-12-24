@@ -377,6 +377,25 @@ impl Harness {
             .expect("response")
     }
 
+    /// One request of a caller without a sign-in, with headers of its own and a raw body: the answer's status and bytes.
+    pub async fn with_headers(
+        &self,
+        method: Method,
+        path: &str,
+        body: Body,
+        headers: &[(&str, &str)],
+    ) -> (StatusCode, Vec<u8>) {
+        let mut req = Request::builder().method(method).uri(path);
+        for (k, v) in headers {
+            req = req.header(*k, *v);
+        }
+        let req = req.body(body).expect("request");
+        let res = self.app.clone().oneshot(req).await.expect("response");
+        let status = res.status();
+        let bytes = res.into_body().collect().await.expect("body").to_bytes();
+        (status, bytes.to_vec())
+    }
+
     /// POSTs one file as the multipart part `file` and answers like [`Harness::call`].
     pub async fn upload(
         &self,

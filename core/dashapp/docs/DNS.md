@@ -53,6 +53,7 @@ One A record per portal, all to the same server. Once all of them resolve, the n
 | A | `dine` | `148.135.136.107` |
 | A | `fleet` | `148.135.136.107` |
 | A | `inventory` | `148.135.136.107` |
+| A | `mobile` | `148.135.136.107` |
 
 ## Mail for Mailflare (mail.dashapp.cloud)
 
