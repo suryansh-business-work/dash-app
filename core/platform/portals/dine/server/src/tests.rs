@@ -1193,6 +1193,59 @@ async fn recipes_tell_the_cost_and_the_use() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn ingredients_follow_the_stock() {
+    let w = World::new().await;
+    let own = json!({ "name": "Cheese", "unit": "kg", "cost": 400 });
+    let cheese = w.make("ingredients", own).await;
+    let item = |name: &str, unit: &str, cost: f64, category: &str| json!({ "name": name, "unit": unit, "cost": cost, "category": category });
+    // The harness sends every record as x1: first it takes over the one of the same name, then it follows it.
+    w.tell(
+        "inventory.items.created",
+        json!(null),
+        item("Napkin", "piece", 1.0, "supplies"),
+    )
+    .await;
+    w.tell(
+        "inventory.items.created",
+        json!(null),
+        item("Cheese", "kg", 420.0, "ingredients"),
+    )
+    .await;
+    for _ in 0..2 {
+        w.tell(
+            "inventory.items.updated",
+            json!(null),
+            item("Mozzarella", "kg", 450.0, "ingredients"),
+        )
+        .await;
+    }
+    let all = w.all("ingredients").await;
+    let one = &all[0];
+    assert_eq!(
+        (
+            all.len(),
+            one.id.as_str(),
+            one.s("name"),
+            one.f("cost"),
+            one.s("item")
+        ),
+        (1, cheese.as_str(), "Mozzarella", 450.0, "x1")
+    );
+    let v = json!({ "id": "x2", "title": "Milk", "values": item("Milk", "l", 60.0, "ingredients"), "changed": [], "source": null });
+    w.h.send(Envelope::new(
+        "inventory.items.created",
+        "inventory",
+        ORG,
+        "system",
+        0,
+        v,
+    ))
+    .await;
+    assert_eq!(w.all("ingredients").await.len(), 2);
+    w.h.drop().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn restaurants_are_found_and_kept_apart() {
     let w = World::new().await;
     let seen = w.h.get("/api/public/dine-market?city=luck").await.1;

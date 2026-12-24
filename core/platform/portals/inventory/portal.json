@@ -1,0 +1,433 @@
+{
+  "id": "inventory",
+  "name": "Inventory",
+  "description": "Stock of every portal in one place: items, stores, movements, stock counts, suppliers, purchase orders and what runs low.",
+  "modules": [
+    {
+      "id": "items",
+      "name": "Items",
+      "singular": "Item",
+      "description": "Everything you keep in stock: goods to sell, ingredients and supplies.",
+      "titleField": "name",
+      "defaultSort": {"field": "name", "dir": "asc"},
+      "unique": [["name"], ["sku"], ["barcode"]],
+      "fields": [
+        {"key": "name", "label": "Name", "type": "text", "required": true, "list": true, "search": true},
+        {"key": "sku", "label": "Your code", "type": "text", "list": true, "search": true},
+        {"key": "barcode", "label": "Barcode", "type": "text", "search": true},
+        {"key": "category", "label": "Category", "type": "select", "optionList": "item-categories", "list": true, "filter": true},
+        {"key": "unit", "label": "Unit", "type": "select", "optionList": "units", "required": true, "list": true, "help": "What you count it in."},
+        {
+          "key": "cost",
+          "label": "Cost of one unit",
+          "type": "currency",
+          "currency": "INR",
+          "list": true,
+          "help": "The average of what you paid. It changes when goods come in."
+        },
+        {"key": "price", "label": "Price you sell it for", "type": "currency", "currency": "INR"},
+        {"key": "reorderAt", "label": "Order more below", "type": "number", "list": true, "help": "Empty: never."},
+        {"key": "reorderTo", "label": "Order up to", "type": "number"},
+        {"key": "supplier", "label": "Usual supplier", "type": "ref", "module": "suppliers", "list": true, "filter": true},
+        {"key": "onHand", "label": "In stock", "type": "number", "list": true, "help": "Kept by itself."},
+        {"key": "worth", "label": "Worth", "type": "currency", "currency": "INR", "list": true, "help": "Kept by itself."},
+        {"key": "low", "label": "Running low", "type": "boolean", "list": true, "filter": true, "help": "Kept by itself."},
+        {"key": "photo", "label": "Photo", "type": "file", "accept": ["image/png", "image/jpeg", "image/webp"], "maxSizeMb": 5},
+        {"key": "note", "label": "Note", "type": "longtext"},
+        {"key": "active", "label": "In use", "type": "boolean", "defaultValue": true, "list": true, "filter": true}
+      ]
+    },
+    {
+      "id": "stores",
+      "name": "Stores",
+      "singular": "Store",
+      "description": "Where stock is kept: shops, kitchens and warehouses.",
+      "titleField": "name",
+      "defaultSort": {"field": "name", "dir": "asc"},
+      "unique": [["name"]],
+      "fields": [
+        {"key": "name", "label": "Name", "type": "text", "required": true, "list": true, "search": true},
+        {
+          "key": "kind",
+          "label": "Kind",
+          "type": "select",
+          "options": [{"value": "shop", "label": "Shop"}, {"value": "kitchen", "label": "Kitchen"}, {"value": "warehouse", "label": "Warehouse"}, {"value": "van", "label": "Van"}],
+          "list": true,
+          "filter": true,
+          "defaultValue": "shop"
+        },
+        {"key": "address", "label": "Address", "type": "longtext"},
+        {"key": "person", "label": "Who looks after it", "type": "text", "list": true},
+        {"key": "main", "label": "Used when nothing else is said", "type": "boolean", "list": true, "help": "Orders of other portals take stock from here."},
+        {"key": "active", "label": "In use", "type": "boolean", "defaultValue": true, "list": true, "filter": true}
+      ]
+    },
+    {
+      "id": "suppliers",
+      "name": "Suppliers",
+      "singular": "Supplier",
+      "description": "Who you buy from.",
+      "titleField": "name",
+      "defaultSort": {"field": "name", "dir": "asc"},
+      "unique": [["name"]],
+      "fields": [
+        {"key": "name", "label": "Name", "type": "text", "required": true, "list": true, "search": true},
+        {"key": "contact", "label": "Contact person", "type": "text", "list": true},
+        {"key": "phone", "label": "Phone", "type": "phone", "list": true, "search": true},
+        {"key": "email", "label": "Email", "type": "email", "list": true, "search": true, "help": "Purchase orders go here."},
+        {"key": "gstin", "label": "GST number", "type": "text"},
+        {"key": "address", "label": "Address", "type": "longtext"},
+        {"key": "days", "label": "Days to deliver", "type": "number", "list": true, "defaultValue": 2},
+        {"key": "note", "label": "Note", "type": "longtext"},
+        {"key": "active", "label": "In use", "type": "boolean", "defaultValue": true, "list": true, "filter": true}
+      ]
+    },
+    {
+      "id": "stock-levels",
+      "name": "Stock levels",
+      "singular": "Stock level",
+      "description": "How much of an item is in each store.",
+      "titleField": "label",
+      "defaultSort": {"field": "label", "dir": "asc"},
+      "writes": "extension",
+      "fields": [
+        {"key": "label", "label": "Item", "type": "text", "required": true, "list": true, "search": true},
+        {"key": "item", "label": "Item", "type": "ref", "module": "items", "required": true, "filter": true},
+        {"key": "store", "label": "Store", "type": "ref", "module": "stores", "required": true, "list": true, "filter": true},
+        {"key": "quantity", "label": "In stock", "type": "number", "required": true, "list": true},
+        {"key": "countedAt", "label": "Last counted", "type": "datetime", "list": true}
+      ]
+    },
+    {
+      "id": "moves",
+      "name": "Stock movements",
+      "singular": "Movement",
+      "description": "Everything that came in or went out, and why.",
+      "titleField": "label",
+      "defaultSort": {"field": "createdAt", "dir": "desc"},
+      "writes": "extension",
+      "fields": [
+        {"key": "label", "label": "Item", "type": "text", "required": true, "list": true, "search": true},
+        {"key": "item", "label": "Item", "type": "ref", "module": "items", "required": true, "filter": true},
+        {"key": "store", "label": "Store", "type": "ref", "module": "stores", "required": true, "list": true, "filter": true},
+        {
+          "key": "kind",
+          "label": "What happened",
+          "type": "select",
+          "options": [
+            {"value": "received", "label": "Received"},
+            {"value": "used", "label": "Used"},
+            {"value": "sold", "label": "Sold"},
+            {"value": "wasted", "label": "Wasted"},
+            {"value": "returned", "label": "Sent back"},
+            {"value": "counted", "label": "Counted"},
+            {"value": "moved-in", "label": "Moved in"},
+            {"value": "moved-out", "label": "Moved out"}
+          ],
+          "required": true,
+          "list": true,
+          "filter": true
+        },
+        {"key": "quantity", "label": "Quantity", "type": "number", "required": true, "list": true, "help": "Below zero: it went out."},
+        {"key": "cost", "label": "Cost of one", "type": "currency", "currency": "INR"},
+        {"key": "worth", "label": "Worth", "type": "currency", "currency": "INR", "list": true},
+        {"key": "day", "label": "Day", "type": "date", "required": true, "list": true},
+        {"key": "note", "label": "Note", "type": "text", "list": true},
+        {"key": "order", "label": "Purchase order", "type": "ref", "module": "purchase-orders", "filter": true},
+        {"key": "portal", "label": "From", "type": "text"},
+        {"key": "record", "label": "Record", "type": "text"}
+      ]
+    },
+    {
+      "id": "purchase-orders",
+      "name": "Purchase orders",
+      "singular": "Purchase order",
+      "description": "What you order from suppliers, and what of it came.",
+      "titleField": "number",
+      "defaultSort": {"field": "createdAt", "dir": "desc"},
+      "writes": "extension",
+      "fields": [
+        {"key": "number", "label": "Number", "type": "text", "required": true, "list": true, "search": true},
+        {"key": "supplier", "label": "Supplier", "type": "ref", "module": "suppliers", "required": true, "list": true, "filter": true},
+        {"key": "supplierName", "label": "Supplier's name", "type": "text", "search": true},
+        {"key": "store", "label": "Store", "type": "ref", "module": "stores", "required": true, "list": true, "filter": true},
+        {
+          "key": "status",
+          "label": "Status",
+          "type": "select",
+          "options": [
+            {"value": "draft", "label": "Draft"},
+            {"value": "sent", "label": "Sent"},
+            {"value": "partly", "label": "Partly here"},
+            {"value": "received", "label": "Received"},
+            {"value": "cancelled", "label": "Cancelled"}
+          ],
+          "required": true,
+          "list": true,
+          "filter": true,
+          "defaultValue": "draft"
+        },
+        {"key": "lines", "label": "Lines", "type": "number", "list": true},
+        {"key": "total", "label": "Total", "type": "currency", "currency": "INR", "list": true},
+        {"key": "received", "label": "Worth received", "type": "currency", "currency": "INR"},
+        {"key": "expectedOn", "label": "Expected on", "type": "date", "list": true},
+        {"key": "sentAt", "label": "Sent at", "type": "datetime"},
+        {"key": "receivedOn", "label": "Received on", "type": "date"},
+        {"key": "bill", "label": "Supplier's bill number", "type": "text", "search": true},
+        {"key": "note", "label": "Note", "type": "longtext"}
+      ]
+    },
+    {
+      "id": "purchase-lines",
+      "name": "Purchase lines",
+      "singular": "Purchase line",
+      "description": "The items of each purchase order.",
+      "titleField": "label",
+      "defaultSort": {"field": "createdAt", "dir": "desc"},
+      "writes": "extension",
+      "fields": [
+        {"key": "label", "label": "Item", "type": "text", "required": true, "list": true, "search": true},
+        {"key": "order", "label": "Purchase order", "type": "ref", "module": "purchase-orders", "required": true, "list": true, "filter": true},
+        {"key": "item", "label": "Item", "type": "ref", "module": "items", "required": true, "filter": true},
+        {"key": "unit", "label": "Unit", "type": "text", "list": true},
+        {"key": "quantity", "label": "Ordered", "type": "number", "required": true, "list": true},
+        {"key": "received", "label": "Received", "type": "number", "list": true},
+        {"key": "price", "label": "Price of one", "type": "currency", "currency": "INR", "required": true, "list": true},
+        {"key": "total", "label": "Total", "type": "currency", "currency": "INR", "list": true}
+      ]
+    },
+    {
+      "id": "counts",
+      "name": "Stock counts",
+      "singular": "Stock count",
+      "description": "Counting what is really there, and correcting the stock.",
+      "titleField": "label",
+      "defaultSort": {"field": "createdAt", "dir": "desc"},
+      "writes": "extension",
+      "fields": [
+        {"key": "label", "label": "Count", "type": "text", "required": true, "list": true, "search": true},
+        {"key": "store", "label": "Store", "type": "ref", "module": "stores", "required": true, "list": true, "filter": true},
+        {
+          "key": "status",
+          "label": "Status",
+          "type": "select",
+          "options": [{"value": "open", "label": "Being counted"}, {"value": "closed", "label": "Closed"}, {"value": "cancelled", "label": "Cancelled"}],
+          "required": true,
+          "list": true,
+          "filter": true,
+          "defaultValue": "open"
+        },
+        {"key": "items", "label": "Items", "type": "number", "list": true},
+        {"key": "different", "label": "With a difference", "type": "number", "list": true},
+        {"key": "lost", "label": "Worth missing", "type": "currency", "currency": "INR", "list": true},
+        {"key": "found", "label": "Worth found", "type": "currency", "currency": "INR", "list": true},
+        {"key": "closedAt", "label": "Closed at", "type": "datetime", "list": true},
+        {"key": "closedBy", "label": "Closed by", "type": "text"}
+      ]
+    },
+    {
+      "id": "count-lines",
+      "name": "Counted items",
+      "singular": "Counted item",
+      "description": "What was expected and what was there.",
+      "titleField": "label",
+      "defaultSort": {"field": "createdAt", "dir": "desc"},
+      "writes": "extension",
+      "fields": [
+        {"key": "label", "label": "Item", "type": "text", "required": true, "list": true, "search": true},
+        {"key": "count", "label": "Stock count", "type": "ref", "module": "counts", "required": true, "list": true, "filter": true},
+        {"key": "item", "label": "Item", "type": "ref", "module": "items", "required": true, "filter": true},
+        {"key": "unit", "label": "Unit", "type": "text"},
+        {"key": "expected", "label": "Expected", "type": "number", "list": true},
+        {"key": "counted", "label": "Counted", "type": "number", "list": true},
+        {"key": "difference", "label": "Difference", "type": "number", "list": true},
+        {"key": "worth", "label": "Worth", "type": "currency", "currency": "INR", "list": true}
+      ]
+    },
+    {
+      "id": "notices",
+      "name": "Messages",
+      "singular": "Message",
+      "description": "WhatsApp and email messages this portal asks Communications to send.",
+      "titleField": "subject",
+      "defaultSort": {"field": "createdAt", "dir": "desc"},
+      "writes": "extension",
+      "fields": [
+        {"key": "subject", "label": "Subject", "type": "text", "required": true, "list": true, "search": true},
+        {"key": "email", "label": "Email", "type": "email", "list": true, "search": true},
+        {"key": "phone", "label": "Phone", "type": "phone", "list": true, "search": true},
+        {
+          "key": "channel",
+          "label": "Channel",
+          "type": "select",
+          "options": [{"value": "whatsapp", "label": "WhatsApp"}, {"value": "sms", "label": "SMS"}, {"value": "email", "label": "Email"}],
+          "required": true,
+          "list": true,
+          "filter": true,
+          "defaultValue": "whatsapp"
+        },
+        {
+          "key": "kind",
+          "label": "About",
+          "type": "select",
+          "options": [{"value": "order", "label": "Purchase order"}, {"value": "low", "label": "Running low"}],
+          "list": true,
+          "filter": true
+        },
+        {"key": "order", "label": "Purchase order", "type": "ref", "module": "purchase-orders", "filter": true},
+        {"key": "body", "label": "Message", "type": "longtext", "maxLength": 20000, "private": true},
+        {
+          "key": "status",
+          "label": "Status",
+          "type": "select",
+          "options": [{"value": "queued", "label": "Queued"}, {"value": "sent", "label": "Sent"}, {"value": "failed", "label": "Failed"}],
+          "required": true,
+          "list": true,
+          "filter": true,
+          "defaultValue": "queued"
+        },
+        {"key": "sentAt", "label": "Sent at", "type": "datetime", "list": true},
+        {"key": "error", "label": "Error", "type": "text"}
+      ]
+    }
+  ],
+  "optionLists": [
+    {
+      "id": "units",
+      "name": "Units",
+      "description": "What stock is counted in.",
+      "options": [
+        {"value": "pcs", "label": "Pieces"},
+        {"value": "kg", "label": "Kilograms"},
+        {"value": "g", "label": "Grams"},
+        {"value": "l", "label": "Litres"},
+        {"value": "ml", "label": "Millilitres"},
+        {"value": "box", "label": "Boxes"},
+        {"value": "pack", "label": "Packs"}
+      ]
+    },
+    {
+      "id": "item-categories",
+      "name": "Item categories",
+      "description": "What kinds of stock you keep.",
+      "options": [
+        {"value": "goods", "label": "Goods to sell"},
+        {"value": "ingredients", "label": "Ingredients"},
+        {"value": "supplies", "label": "Supplies"},
+        {"value": "packing", "label": "Packing"},
+        {"value": "spares", "label": "Spare parts"},
+        {"value": "other", "label": "Other"}
+      ]
+    }
+  ],
+  "kpis": [
+    {
+      "id": "worth",
+      "label": "Stock is worth",
+      "module": "items",
+      "kind": "sum",
+      "field": "worth",
+      "where": [],
+      "format": "currency",
+      "hint": "At what you paid",
+      "featured": true
+    },
+    {
+      "id": "low",
+      "label": "Running low",
+      "module": "items",
+      "kind": "count",
+      "where": [{"field": "low", "op": "eq", "value": true}],
+      "format": "number",
+      "hint": "Below the point to order more",
+      "featured": true
+    },
+    {
+      "id": "coming",
+      "label": "Orders on their way",
+      "module": "purchase-orders",
+      "kind": "count",
+      "where": [{"field": "status", "op": "in", "value": ["sent", "partly"]}],
+      "format": "number",
+      "hint": "Not here yet",
+      "featured": true
+    },
+    {
+      "id": "wasted",
+      "label": "Wasted",
+      "module": "moves",
+      "kind": "sum",
+      "field": "worth",
+      "where": [{"field": "kind", "op": "eq", "value": "wasted"}],
+      "format": "currency",
+      "hint": "Worth thrown away",
+      "featured": true
+    },
+    {
+      "id": "items",
+      "label": "Items",
+      "module": "items",
+      "kind": "count",
+      "where": [{"field": "active", "op": "ne", "value": false}],
+      "format": "number",
+      "hint": "In use"
+    }
+  ],
+  "widgets": [
+    {
+      "id": "movements",
+      "title": "What happened to stock",
+      "module": "moves",
+      "kind": "group",
+      "field": "kind",
+      "chart": "bar",
+      "description": "By reason.",
+      "featured": true
+    },
+    {
+      "id": "categories",
+      "title": "Worth by category",
+      "module": "items",
+      "kind": "group",
+      "field": "category",
+      "sumField": "worth",
+      "chart": "doughnut",
+      "description": "At what you paid.",
+      "featured": true
+    },
+    {
+      "id": "bought",
+      "title": "Bought from",
+      "module": "purchase-orders",
+      "kind": "group",
+      "field": "supplier",
+      "sumField": "received",
+      "chart": "bar",
+      "description": "Worth received by supplier."
+    }
+  ],
+  "sections": [
+    {"id": "overview", "label": "Overview", "kind": "overview"},
+    {"id": "stock", "label": "Stock", "kind": "custom", "group": "Stock", "module": "stock-levels", "paths": ["inventory"]},
+    {"id": "counts", "label": "Stock counts", "kind": "custom", "group": "Stock", "module": "counts", "paths": ["inventory"]},
+    {"id": "moves", "label": "Movements", "kind": "module", "group": "Stock", "module": "moves"},
+    {"id": "purchase-orders", "label": "Purchase orders", "kind": "custom", "group": "Buying", "module": "purchase-orders", "paths": ["inventory"]},
+    {"id": "suppliers", "label": "Suppliers", "kind": "module", "group": "Buying", "module": "suppliers"},
+    {"id": "items", "label": "Items", "kind": "module", "group": "Setup", "module": "items"},
+    {"id": "stores", "label": "Stores", "kind": "module", "group": "Setup", "module": "stores"},
+    {"id": "settings", "label": "Rules", "kind": "custom", "group": "Setup", "paths": ["inventory"]},
+    {"id": "lists", "label": "Lists", "kind": "lists", "group": "Setup"},
+    {"id": "purchase-lines", "label": "Purchase lines", "kind": "module", "group": "Records", "module": "purchase-lines"},
+    {"id": "count-lines", "label": "Counted items", "kind": "module", "group": "Records", "module": "count-lines"},
+    {"id": "notices", "label": "Messages", "kind": "module", "group": "Records", "module": "notices"}
+  ],
+  "reactions": [
+    {
+      "on": "communications.messages.updated",
+      "when": [{"field": "status", "op": "in", "value": ["sent", "failed"]}],
+      "action": "update",
+      "module": "notices",
+      "set": {"status": "$values.status", "sentAt": "$values.sentAt", "error": "$values.error"}
+    }
+  ]
+}

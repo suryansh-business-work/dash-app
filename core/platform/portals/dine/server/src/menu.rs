@@ -1,9 +1,10 @@
 //! The menu: what is served now, sizes and extras, what a line of an order costs, and what a dish costs to make.
 
-use crate::kit::{Get, find, invalid, local_text, now_ms, rupees};
+use crate::kit::{Get, find, invalid, local_text, locked, now_ms, patch, rupees, vals};
 use portal_engine::calendar::{add_days, weekday};
 use portal_engine::error::ApiResult;
-use portal_engine::records::{RecordView, Records};
+use portal_engine::events::Envelope;
+use portal_engine::records::{Actor, RecordView, Records};
 use schemars::JsonSchema;
 use serde::Deserialize;
 use serde_json::{Value, json};
@@ -254,6 +255,41 @@ pub async fn costs(records: &Records, org: &str) -> ApiResult<HashMap<String, f6
         *out.entry(r.s("dish").to_owned()).or_default() += part;
     }
     Ok(out)
+}
+
+/// Food items of the Inventory portal are ingredients here too: the one that knows the item, else one of the same name. The
+/// cost follows what the goods cost there.
+pub async fn stocked(records: &Records, ev: &Envelope) -> Result<(), String> {
+    let v = vals(ev.data["values"].clone());
+    let item = ev.data["id"].as_str().unwrap_or_default();
+    if ev.source != "inventory" || item.is_empty() || v.s("category") != "ingredients" {
+        return Ok(());
+    }
+    let org = &ev.org_id;
+    let who = Actor::person("inventory@dine");
+    locked(records, org, "stocked", async {
+        let mut known = find(records, org, "ingredients", json!({ "item": item })).await?;
+        if known.is_empty() {
+            let same = json!({ "name": v.s("name") });
+            known = find(records, org, "ingredients", same).await?;
+            known.retain(|i| i.s("item").is_empty() && i.s("unit") == v.s("unit"));
+        }
+        let new = vals(
+            json!({ "name": v.s("name"), "unit": v.s("unit"), "cost": v.f("cost"), "item": item }),
+        );
+        match known.first() {
+            None => records
+                .create(org, "ingredients", &new, None, &who)
+                .await
+                .map(|_| ()),
+            Some(i) if new.iter().all(|(k, v)| i.values.get(k) == Some(v)) => Ok(()),
+            Some(i) => patch(records, org, "ingredients", &i.id, &new, &who)
+                .await
+                .map(|_| ()),
+        }
+    })
+    .await
+    .map_err(|e| e.message)
 }
 
 /// The menu as the team works with it: every dish, whether it is available, and what it costs and leaves.

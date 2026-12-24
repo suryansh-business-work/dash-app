@@ -725,6 +725,36 @@
       }
     },
     {
+      "on": "inventory.purchase-orders.updated",
+      "when": [
+        {
+          "field": "status",
+          "op": "changed"
+        },
+        {
+          "field": "status",
+          "op": "eq",
+          "value": "received"
+        },
+        {
+          "field": "received",
+          "op": "ne",
+          "value": 0
+        }
+      ],
+      "action": "create",
+      "module": "expenses",
+      "set": {
+        "description": "$title",
+        "amount": "$values.received",
+        "category": "other",
+        "date": "$values.receivedOn",
+        "vendor": "$values.supplierName",
+        "status": "approved",
+        "notes": "$values.bill"
+      }
+    },
+    {
       "on": "fleet.settlements.created",
       "when": [
         {

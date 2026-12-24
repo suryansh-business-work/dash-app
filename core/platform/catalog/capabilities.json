@@ -16,5 +16,9 @@
   {"id": "table-reservations", "name": "Restaurant reservations", "owner": "dine/reservations"},
   {"id": "delivery-jobs", "name": "Delivery jobs with stops", "owner": "fleet/stops"},
   {"id": "riders", "name": "Riders, their duty and pay", "owner": "fleet/riders"},
-  {"id": "delivery-zones", "name": "Delivery zones and fees", "owner": "fleet/zones"}
+  {"id": "delivery-zones", "name": "Delivery zones and fees", "owner": "fleet/zones"},
+  {"id": "stock", "name": "Stock of items in stores", "owner": "inventory/stock-levels"},
+  {"id": "stock-counts", "name": "Counting stock", "owner": "inventory/counts"},
+  {"id": "suppliers", "name": "Suppliers", "owner": "inventory/suppliers"},
+  {"id": "purchase-orders", "name": "Purchase orders and goods received", "owner": "inventory/purchase-orders"}
 ]

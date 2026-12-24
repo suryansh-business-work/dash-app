@@ -3,7 +3,7 @@
 //! Orders, kitchen tickets, payments and reservations change only through this crate's rules (see each module).
 //!
 //! Other portals do the rest: Customers signs guests in to the food app and keeps their timeline, Fleet brings
-//! deliveries, Inventory takes what the kitchen used off the stock, Integrations takes payments online, Communications
+//! deliveries, Inventory brings the ingredients and takes what the kitchen used off the stock, Integrations takes payments online, Communications
 //! sends the messages (`dine.notices.*`), Finance books the money.
 
 mod desk;
@@ -37,6 +37,7 @@ use std::time::Duration;
 pub struct Dine;
 
 const JOBS: [&str; 2] = ["fleet.jobs.created", "fleet.jobs.updated"];
+const ITEMS: [&str; 2] = ["inventory.items.created", "inventory.items.updated"];
 
 /// What the rules look records up by.
 const INDEXES: &[(&str, &str)] = &[
@@ -97,7 +98,7 @@ impl Extension for Dine {
     }
 
     fn bindings(&self) -> Vec<String> {
-        let all = checkout::HEARD.iter().chain(&JOBS);
+        let all = checkout::HEARD.iter().chain(&JOBS).chain(&ITEMS);
         all.map(|k| (*k).to_owned()).collect()
     }
 
@@ -121,6 +122,8 @@ impl Extension for Dine {
         Box::pin(async move {
             if JOBS.contains(&ev.kind.as_str()) {
                 public::rider(records, ev).await
+            } else if ITEMS.contains(&ev.kind.as_str()) {
+                menu::stocked(records, ev).await
             } else {
                 public::money(records, ev).await
             }
