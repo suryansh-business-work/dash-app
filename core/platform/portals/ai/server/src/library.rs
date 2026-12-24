@@ -98,10 +98,11 @@ pub async fn before_write(records: &Records, draft: &mut Draft) -> ApiResult<()>
     }
     let was = draft.current.as_ref().map(|c| c.values.clone());
     let feature = is_feature(&draft.values) || was.as_ref().is_some_and(is_feature);
-    if feature && matches!(draft.via, Via::Api | Via::Workflow) {
-        if is_plain_member(records, &draft.org, &draft.actor).await? {
-            return Err(ApiError::forbidden(FEATURE_ADMINS));
-        }
+    if feature
+        && matches!(draft.via, Via::Api | Via::Workflow)
+        && is_plain_member(records, &draft.org, &draft.actor).await?
+    {
+        return Err(ApiError::forbidden(FEATURE_ADMINS));
     }
     match (draft.kind, &draft.current) {
         (WriteKind::Create, _) => check(None, &mut draft.values),

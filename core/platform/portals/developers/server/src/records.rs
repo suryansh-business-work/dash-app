@@ -410,15 +410,12 @@ mod tests {
 
     #[test]
     fn the_private_address_is_never_the_public_one() {
-        let mut cfg = Config::for_tests("developers", "mongodb://x", "t");
         let inside = Inside::default();
-        assert_eq!(inside.address(&cfg, "crm"), cfg.app_url("crm"));
-        cfg.dev_user = None;
-        assert_eq!(inside.address(&cfg, "crm"), "http://portal-crm:8080");
+        assert_eq!(inside.address("crm"), "http://portal-crm:8080");
         let set = Inside {
             pattern: Some("http://x/{id}".into()),
             key: None,
         };
-        assert_eq!(set.address(&cfg, "crm"), "http://x/crm");
+        assert_eq!(set.address("crm"), "http://x/crm");
     }
 }
