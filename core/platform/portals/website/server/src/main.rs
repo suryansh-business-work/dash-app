@@ -23,6 +23,7 @@ mod live;
 mod mail;
 mod preview;
 mod pricing;
+mod profiles;
 mod public;
 mod routes;
 mod rules;
@@ -93,6 +94,7 @@ impl Extension for Website {
             .chain(
                 [
                     pricing::EVENT,
+                    profiles::EVENTS,
                     gigs::partner::REQUEST,
                     STARTED,
                     portal_engine::asks::HEARD,
@@ -121,6 +123,7 @@ impl Extension for Website {
                 _ => Ok(()),
             };
             gigs.map_err(|e| e.message)?;
+            profiles::keep(records, ev).await?;
             links::keep(records, ev).await
         })
     }

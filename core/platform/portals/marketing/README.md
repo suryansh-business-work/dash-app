@@ -344,7 +344,7 @@ record form, MCP apps and workflows (`before_write`) and for the reply and moder
 portals are not held back.
 
 The profile link of every active account is on its record (`profileUrl`, with `network`), so other portals read it from the `marketing.channels.*`
-events; the footer of Marketing's own emails made of blocks lists them (network name, linked) under the closing lines.
+events; the footer of Marketing's own emails made of blocks lists them (network name, linked) under the closing lines, and the "Social profiles" live block of a Website page or footer shows them.
 
 ## Comments, direct messages and mentions
 

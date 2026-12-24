@@ -651,3 +651,87 @@ async fn the_plans_of_admin_are_shown_as_it_said_them_last() {
     assert!(w.html_at("/").await.contains("<h3>Platinum</h3>"));
     w.h.drop().await;
 }
+
+#[tokio::test]
+async fn the_social_accounts_of_marketing_are_linked() {
+    let w = world().await;
+    let s = w.site().await;
+    let tell = |org: &str, id: &str, action: &str, values: Value| {
+        let data =
+            json!({ "id": id, "title": "", "values": values, "changed": [], "source": null });
+        let kind = format!("marketing.channels.{action}");
+        w.h.send(Envelope::new(&kind, "marketing", org, "", 0, data))
+    };
+    let account = |network: &str, name: &str, url: &str| json!({ "network": network, "name": name, "profileUrl": url, "active": true });
+    let block = tag("social", json!({}));
+    w.publish("pages", &s.home, &block).await;
+    assert!(!w.html_at("/").await.contains("cms-profiles"));
+    let insta = account("instagram", "Acme <1>", "https://instagram.com/acme");
+    tell(ORG, "a", "created", insta.clone()).await;
+    tell(
+        ORG,
+        "b",
+        "created",
+        account("x", "Acme", "https://x.com/acme"),
+    )
+    .await;
+    tell(
+        ORG,
+        "c",
+        "created",
+        account("", "Our blog", "https://blog.example/"),
+    )
+    .await;
+    tell(ORG, "", "created", insta.clone()).await;
+    tell(
+        ORG,
+        "d",
+        "created",
+        account("facebook", "Bad", "javascript:alert(1)"),
+    )
+    .await;
+    tell(
+        "other",
+        "e",
+        "created",
+        account("facebook", "Others", "https://facebook.com/o"),
+    )
+    .await;
+    let html = w.html_at("/").await;
+    let link = |url: &str, label: &str| {
+        format!(
+            "<li><a href=\"{url}\" target=\"_blank\" rel=\"me noopener noreferrer\">{label}</a></li>"
+        )
+    };
+    let shown = [
+        link("https://instagram.com/acme", "Instagram"),
+        link("https://x.com/acme", "X"),
+        link("https://blog.example/", "Our blog"),
+    ];
+    assert!(
+        html.contains(&format!(
+            "<ul class=\"cms-tags cms-profiles\">{}</ul>",
+            shown.concat()
+        )),
+        "{html}"
+    );
+    // Two of one network go by their names; one that is off or deleted is gone.
+    tell(
+        ORG,
+        "f",
+        "created",
+        account("instagram", "Shop", "https://instagram.com/shop"),
+    )
+    .await;
+    let mut off = account("x", "Acme", "https://x.com/acme");
+    off["active"] = json!(false);
+    tell(ORG, "b", "updated", off).await;
+    tell(ORG, "c", "deleted", json!({})).await;
+    let html = w.html_at("/").await;
+    assert!(
+        html.contains(">Instagram: Acme &lt;1&gt;</a>") && html.contains(">Instagram: Shop</a>"),
+        "{html}"
+    );
+    assert!(!html.contains("x.com") && !html.contains("Our blog"));
+    w.h.drop().await;
+}
