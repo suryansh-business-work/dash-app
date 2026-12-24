@@ -5,7 +5,7 @@ import { fireEvent, screen, within } from '@testing-library/react';
 import type { ReactElement } from 'react';
 import { vi } from 'vitest';
 import portal from '../../../portal.json';
-import type { Asking, Call, CallPage, ConnectInfo, Connection, ConnectionPage, Rules, Tool, ToolList, Usage } from '../api.ts';
+import type { Asking, Call, CallPage, ConnectInfo, Connection, ConnectionPage, Offer, Rules, Share, SharePage, Tool, ToolList, Usage } from '../api.ts';
 
 export const API = '/api/o/acme/mcp';
 export const OFF = 'Acme Corp has turned AI apps (MCP) off.';
@@ -24,6 +24,17 @@ export const connection = (extra: Partial<Connection> = {}): Connection => ({
   createdAt: '2026-12-01T10:00:00Z', lastUsedAt: null, mine: true, ...extra,
 });
 export const connections = (items: Connection[], extra: Partial<ConnectionPage> = {}): ConnectionPage => ({ items, total: items.length, all: true, ...extra });
+
+export const share = (extra: Partial<Share> = {}): Share => ({
+  id: 's1', name: 'Orders for Acme', partner: 'Mia at Acme', sharedBy: 'asha@acme.com', sharedByName: 'Asha Rao', portal: 'crm', tools: ['list_records'], access: 'read', status: 'active', days: 30,
+  offerEndsAt: '2026-12-08T10:00:00Z', allowedAt: '2026-12-02T10:00:00Z', expiresAt: '2027-01-01T10:00:00Z', createdAt: '2026-12-01T10:00:00Z', lastUsedAt: null, mine: true, ...extra,
+});
+export const shares = (items: Share[], extra: Partial<SharePage> = {}): SharePage => ({ items, total: items.length, all: true, ...extra });
+export const offer = (extra: Partial<Offer> = {}): Offer => ({
+  name: 'Orders for Acme', partner: 'Mia at Acme', org: 'Acme Corp', by: { name: 'Asha Rao', email: 'asha@acme.com' }, portal: { id: 'crm', name: 'CRM', summary: 'Leads and deals.' },
+  tools: [{ name: 'list_records', about: 'Lists records.', kind: 'read' }, { name: 'create_record', about: 'Adds a record.', kind: 'write' }], access: 'write', days: 30, status: 'waiting',
+  offerEndsAt: '2026-12-08T10:00:00Z', expiresAt: null, ...extra,
+});
 
 export const tool = (extra: Partial<Tool> = {}): Tool => ({ name: 'move_lead', description: 'Moves a lead to a stage.\nSays why.', inputSchema: {}, kind: 'write', managers: true, generic: false, ...extra });
 export const tools = (): ToolList => ({

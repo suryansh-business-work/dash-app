@@ -29,6 +29,8 @@ pub const CALLS: &str = "mcp_calls";
 pub const TOOLS: &str = "mcp_tools";
 /// When each connection was last used.
 pub const USED: &str = "mcp_last_used";
+/// The secrets of shared connectors (hashes of their link and address), and what the link offered.
+pub const SHARED: &str = "mcp_shared";
 /// Who saved an organization's settings last.
 pub const SAVED: &str = "mcp_settings_saved";
 
@@ -94,6 +96,9 @@ pub async fn ensure_indexes(db: &Database) -> Result<(), Error> {
         .await?;
     coll(db, REFRESH)
         .create_indexes([gone_after("expiresAt", 0), by(doc! { "grant": 1 })])
+        .await?;
+    coll(db, SHARED)
+        .create_indexes([by(doc! { "code": 1 }), by(doc! { "token": 1 })])
         .await?;
     coll(db, CALLS)
         .create_indexes([

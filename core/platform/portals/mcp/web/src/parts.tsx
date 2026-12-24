@@ -11,7 +11,7 @@ import FormLabel from '@mui/material/FormLabel';
 import Stack from '@mui/material/Stack';
 import Typography from '@mui/material/Typography';
 import { useState } from 'react';
-import type { Connection, Tool } from './api.ts';
+import type { Connection, Share, Tool } from './api.ts';
 
 /** A text to copy: an address, a command or a file, with a Copy button that says whether it worked. */
 export function CopyText({ label, text }: Readonly<{ label: string; text: string }>) {
@@ -61,6 +61,14 @@ export function PortalTicks({ legend, portals, value, onChange, error, disabled 
 const STATUS: Record<Connection['status'], [string, Tone]> = { active: [msg('Active'), 'good'], expired: [msg('Expired'), 'warn'], revoked: [msg('Removed'), 'neutral'] };
 export function ConnectionStatus({ status }: Readonly<{ status: Connection['status'] }>) {
   const [label, tone] = STATUS[status];
+  return <StatusChip label={t(label)} tone={tone} />;
+}
+
+const SHARE_STATUS: Record<Share['status'], [string, Tone]> = {
+  waiting: [msg('Waiting for an answer'), 'info'], active: [msg('Working'), 'good'], declined: [msg('Not allowed'), 'neutral'], expired: [msg('Over'), 'warn'], revoked: [msg('Stopped'), 'neutral'],
+};
+export function ShareStatus({ status }: Readonly<{ status: Share['status'] }>) {
+  const [label, tone] = SHARE_STATUS[status];
   return <StatusChip label={t(label)} tone={tone} />;
 }
 

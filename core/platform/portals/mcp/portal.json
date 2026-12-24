@@ -60,6 +60,57 @@
       ]
     },
     {
+      "id": "shares",
+      "name": "Shared connectors",
+      "singular": "Shared connector",
+      "description": "Tools of one portal that a member shared with somebody outside, through that person's own AI app.",
+      "titleField": "name",
+      "writes": "extension",
+      "owner": "sharedBy",
+      "defaultSort": { "field": "createdAt", "dir": "desc" },
+      "fields": [
+        { "key": "name", "label": "Name", "type": "text", "required": true, "list": true, "search": true },
+        { "key": "partner", "label": "Shared with", "type": "text", "required": true, "list": true, "search": true },
+        { "key": "sharedBy", "label": "Shared by", "type": "email", "required": true, "list": true, "search": true },
+        { "key": "sharedByName", "label": "Name of who shared it", "type": "text" },
+        { "key": "portal", "label": "Portal", "type": "text", "required": true, "list": true, "filter": false },
+        { "key": "tools", "label": "Tools", "type": "tags", "required": true },
+        {
+          "key": "access",
+          "label": "May",
+          "type": "select",
+          "options": [
+            { "value": "read", "label": "Read" },
+            { "value": "write", "label": "Read and change" }
+          ],
+          "required": true,
+          "list": true,
+          "filter": true
+        },
+        {
+          "key": "status",
+          "label": "Status",
+          "type": "select",
+          "options": [
+            { "value": "waiting", "label": "Waiting for an answer" },
+            { "value": "active", "label": "Working" },
+            { "value": "declined", "label": "Not allowed" },
+            { "value": "expired", "label": "Over" },
+            { "value": "revoked", "label": "Stopped" }
+          ],
+          "required": true,
+          "list": true,
+          "filter": true
+        },
+        { "key": "days", "label": "Works for (days)", "type": "number" },
+        { "key": "offerEndsAt", "label": "Link works until", "type": "datetime" },
+        { "key": "allowedAt", "label": "Allowed on", "type": "datetime" },
+        { "key": "expiresAt", "label": "Works until", "type": "datetime", "list": true },
+        { "key": "endedBy", "label": "Stopped by", "type": "text" },
+        { "key": "endedWhy", "label": "Why it ended", "type": "text" }
+      ]
+    },
+    {
       "id": "prompts",
       "name": "Prompts",
       "singular": "Prompt",
@@ -109,6 +160,15 @@
       "featured": true
     },
     {
+      "id": "shared",
+      "label": "Shared connectors",
+      "module": "shares",
+      "kind": "count",
+      "where": [{ "field": "status", "op": "eq", "value": "active" }],
+      "format": "number",
+      "hint": "Connectors people outside work with now"
+    },
+    {
       "id": "writers",
       "label": "May change data",
       "module": "connections",
@@ -149,6 +209,7 @@
     { "id": "connect", "label": "Connect an AI app", "kind": "custom", "group": "Connect" },
     { "id": "connections", "label": "Connected apps", "kind": "custom", "group": "Connect", "module": "connections" },
     { "id": "tokens", "label": "Personal tokens", "kind": "custom", "group": "Connect" },
+    { "id": "shared", "label": "Shared connectors", "kind": "custom", "group": "Connect", "module": "shares" },
     { "id": "ready", "label": "Ready-made prompts", "kind": "custom", "group": "Use" },
     { "id": "tools", "label": "Tools", "kind": "custom", "group": "Use" },
     { "id": "coverage", "label": "Coverage", "kind": "custom", "group": "Use" },
