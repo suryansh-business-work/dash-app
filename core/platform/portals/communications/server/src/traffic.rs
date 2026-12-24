@@ -442,6 +442,10 @@ pub async fn follow(
             news.insert("costCurrency".into(), json!(currency));
         }
     }
+    let recording = rules::text(told, "recordingUrl");
+    if !recording.is_empty() {
+        news.insert("recordingUrl".into(), json!(recording));
+    }
     for _ in 0..5 {
         // Reports may come late: a call that is over does not ring again.
         let over = ["completed", "failed"].contains(&rules::text(&call.values, "status").as_str());

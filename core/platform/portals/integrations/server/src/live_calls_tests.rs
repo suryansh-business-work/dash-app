@@ -424,3 +424,52 @@ async fn a_finished_call_gets_its_price_from_the_carrier() {
     assert_eq!(asked(), 2, "a priced call is not asked about");
     h.drop().await;
 }
+
+#[tokio::test]
+async fn the_recording_of_a_call_can_be_heard_through_a_link_of_ours() {
+    const LIST: &str = "/api/v1/Account/A1/Recording/";
+    const SOUND: &str = "/api/v1/Account/A1/Recording/x1.mp3";
+    crate::voice::init("https://integrations.dashapp.cloud/", b"k");
+    let (ctx, seen, replies) = mock_live(vec![]).await;
+    let (h, ext) = harness_with(ctx).await;
+    let values = json!({ "auth_id": "A1", "auth_token": "tk-secret", "from": "+919800000000", "record_calls": "yes" });
+    let id = add(&h, "vobiz", "Voice", values).await;
+    let at = DateTime::from_millis(DateTime::now().timestamp_millis() - 3 * 60_000);
+    let call = json!({ "summary": "Asha", "channel": "call", "recipient": "+919876543210", "status": "completed", "cost": 1,
+        "connectionId": id, "reference": "r1", "callId": "u1", "sentAt": at.try_to_rfc3339_string().unwrap() });
+    let actor = Actor::person("asha@example.com");
+    let values = call.as_object().unwrap();
+    let made = h.records.create("demo", "deliveries", values, None, &actor);
+    let made = made.await.unwrap().id;
+    let conns = crate::store::coll(&h.records.db);
+    let list = json!({ "objects": [
+        { "call_uuid": "u0", "recording_url": "https://media.vobiz.ai/other.mp3" },
+        { "call_uuid": "u1", "recording_url": format!("https://media.vobiz.ai{SOUND}") }] });
+    answer(&replies, LIST, ok(list));
+    call_costs::sweep(&ext, &h.records).await.unwrap();
+    let row = h.records.get("demo", "deliveries", &made).await;
+    let row = row.unwrap().unwrap().values;
+    let url = row["recordingUrl"].as_str().unwrap().to_owned();
+    assert_eq!(url, crate::voice::recording_url(&made).unwrap());
+
+    answer(&replies, SOUND, ok(json!("sound")));
+    let (s, sound) = outside(&h, Method::GET, path(&url), "", None).await;
+    assert_eq!((s, sound.contains("sound")), (StatusCode::OK, true));
+    let asked = seen.lock().unwrap();
+    let last = asked.iter().rfind(|s| s.path == SOUND).unwrap();
+    assert_eq!(last.headers["x-auth-token"], "tk-secret");
+    drop(asked);
+
+    let forged = format!("/api/voice/recording/{made}/nope");
+    let (s, _) = outside(&h, Method::GET, &forged, "", None).await;
+    assert_eq!(s, StatusCode::NOT_FOUND);
+    let off = doc! { "$set": { "active": false } };
+    conns.update_one(doc! { "_id": &id }, off).await.unwrap();
+    let (s, _) = outside(&h, Method::GET, path(&url), "", None).await;
+    assert_eq!(
+        s,
+        StatusCode::NOT_FOUND,
+        "without the connection the link is dead"
+    );
+    h.drop().await;
+}

@@ -1,6 +1,7 @@
 //! What a call cost, in the carrier's own words. Carriers price a call some time after it ended, so each finished one
 //! is asked about after two minutes, and again after ten minutes, an hour and a day while no price came. A call has
-//! two lines (the agent's and the customer's): their prices are added up.
+//! two lines (the agent's and the customer's): their prices are added up. The recording is looked for in the same
+//! round, for connections that record: carriers have it some minutes after the call.
 
 use crate::Integrations;
 use crate::calls::logged;
@@ -8,6 +9,7 @@ use crate::carrier::{self, CallRecord};
 use crate::dispatch::MODULE;
 use crate::http::Ctx;
 use crate::receipts::millis;
+use crate::recordings;
 use crate::store::{self, Conn};
 use futures::TryStreamExt;
 use mongodb::Database;
@@ -106,26 +108,60 @@ async fn keep(
     records: &Records,
     org: &str,
     mut row: RecordView,
-    cost: (f64, String),
-) -> Result<(), String> {
+    news: Map<String, Value>,
+) -> Result<RecordView, String> {
     let actor = Actor {
         email: "integrations@events".into(),
         hops: 0,
     };
     for _ in 0..5 {
         let mut values = row.values.clone();
-        values.insert("cost".into(), json!(cost.0));
-        values.insert("currency".into(), json!(cost.1));
+        values.extend(news.clone());
         let done = records.update(org, MODULE, &row.id, &values, row.version, &actor);
         match done.await.map_err(|e| e.message)? {
             Outcome::Conflict(now) => row = now,
-            _ => break,
+            Outcome::Done(now) => return Ok(now),
+            Outcome::NotFound => break,
+        }
+    }
+    Ok(row)
+}
+
+/// The connections that have their calls recorded.
+async fn recording(records: &Records) -> Result<Vec<Bson>, String> {
+    let which = doc! { "slot": "voice", "config.record_calls": "yes", "active": { "$ne": false } };
+    let ids = store::coll(&records.db).distinct("_id", which).await;
+    ids.map_err(|e| e.to_string())
+}
+
+/// Saves where the recording of a call can be heard, once the carrier has it.
+async fn listen(
+    ext: &Integrations,
+    records: &Records,
+    conn: &Conn,
+    row: RecordView,
+) -> Result<(), String> {
+    let call = [text(&row.values, "callId"), text(&row.values, "reference")];
+    let Some(id) = call.into_iter().find(|c| !c.is_empty()) else {
+        return Ok(());
+    };
+    let found = recordings::find(&ext.ctx, conn, &id);
+    match logged(records, conn, "recording of a call", found).await {
+        Ok(Some(_)) => {
+            if let Some(url) = crate::voice::recording_url(&row.id) {
+                let news = Map::from_iter([("recordingUrl".to_owned(), json!(url))]);
+                keep(records, &conn.org, row, news).await?;
+            }
+        }
+        Ok(None) => {}
+        Err(e) => {
+            tracing::warn!(org = %conn.org, error = %e, "asking for the recording of a call failed");
         }
     }
     Ok(())
 }
 
-/// The schedule: finished calls without a price.
+/// The schedule: finished calls without a price, or without the recording that was asked for.
 pub async fn sweep(ext: &Integrations, records: &Records) -> Result<(), String> {
     let now = DateTime::now().timestamp_millis();
     let iso = |ms: i64| {
@@ -134,7 +170,8 @@ pub async fn sweep(ext: &Integrations, records: &Records) -> Result<(), String> 
     };
     let rows: Vec<Document> = records
         .coll(MODULE)
-        .find(doc! { "deletedAt": Bson::Null, "values.channel": "call", "values.status": "completed", "values.cost": Bson::Null,
+        .find(doc! { "deletedAt": Bson::Null, "values.channel": "call", "values.status": "completed",
+            "$or": [{ "values.cost": Bson::Null }, { "values.recordingUrl": Bson::Null, "values.connectionId": { "$in": recording(records).await? } }],
             "values.sentAt": { "$gte": iso(now - OLDEST), "$lte": iso(now - TIMES[0]) } })
         .sort(doc! { "values.sentAt": -1 })
         .limit(BATCH)
@@ -158,17 +195,23 @@ pub async fn sweep(ext: &Integrations, records: &Records) -> Result<(), String> 
         if !carrier::has_records(&conn.provider.id) {
             continue;
         }
-        match logged(
-            records,
-            &conn,
-            "what a call cost",
-            ask(&ext.ctx, &conn, &row.values),
-        )
-        .await
-        {
-            Ok(Some(cost)) => keep(records, &conn.org, row, cost).await?,
-            Ok(None) => {}
-            Err(e) => tracing::warn!(org = %conn.org, error = %e, "asking what a call cost failed"),
+        let mut row = row;
+        if row.values.get("cost").is_none_or(Value::is_null) {
+            let price = ask(&ext.ctx, &conn, &row.values);
+            match logged(records, &conn, "what a call cost", price).await {
+                Ok(Some((cost, currency))) => {
+                    let news = json!({ "cost": cost, "currency": currency });
+                    let news = news.as_object().cloned().unwrap_or_default();
+                    row = keep(records, &conn.org, row, news).await?;
+                }
+                Ok(None) => {}
+                Err(e) => {
+                    tracing::warn!(org = %conn.org, error = %e, "asking what a call cost failed");
+                }
+            }
+        }
+        if recordings::wanted(&conn) && text(&row.values, "recordingUrl").is_empty() {
+            listen(ext, records, &conn, row).await?;
         }
     }
     Ok(())

@@ -399,6 +399,12 @@ values `{ kind, status: "completed" | "failed", data, error }`. Each request is 
 | `stt.transcribe` (`media.rs`) | `{ url (https, at most 25 MB), language?, prompt? }` | `{ text, language, seconds, segments: [{ start, end, text, speaker? }] (ms), vtt, provider, model }`: a timed transcript and its WebVTT. OpenAI `whisper-1`, Deepgram (speakers named), ElevenLabs or, when nothing else can, Sarvam `saaras:v4` (at most 30 seconds) |
 | `maps.distance` (`maps.rs`) | `{ from: { lat, lng }, to: [{ lat, lng }] (1 to 24) }` | `{ items: [{ meters, seconds } or null where no road leads], provider }` by car without traffic, in the order asked: Google Maps (the server key, Routes API) or Mapbox (Matrix API) |
 
+**Call recordings** (`recordings.rs`): when a calling connection has "Record calls" on, `calls.costs` also looks for the
+recording of each finished call (after 2 and 10 minutes, an hour and a day) at Twilio, Plivo, Vobiz or Exotel, and writes
+`recordingUrl` on the delivery. The link is ours (`/api/voice/recording/{delivery}/{key}`, signed for that one call): who has it
+hears the sound, fetched from the carrier with the connection's keys each time. Nothing is stored here, and a connection that is
+switched off or removed ends its links.
+
 **Who may ask what** (`requests_in::allowed`): Marketing asks `tts.speak` and `image.generate` (reel voiceovers and pictures) and `drive.*` (its Google Drive page); Website, Tech and Support `stt.transcribe` (captions, the transcription studio, calls); Tech asks `dns.*`, `slack.channels`, `appstore.*` and `googleplay.*` (`requests_in::STORE_WORK`); Communications `slack.channels` and `vobiz.*`; the CRM `maps.distance` and its calling kinds; Finance, Support and Tests `slack.channels`; Tests and Mobile Apps `github.workflow-dispatch` (end to end and stress runs; builds and releases of apps);
 Intel `slack.channels`, `gmail.search`, `slack.history`, `github.*` and `mcp.*`; Analytics `analytics.ga-report`, `applestats.reviews`, `playstats.reviews` and `sonarqube.quality`; every portal `storage.upload` and `analytics.track`. Any other request is
 answered `failed` ("<portal> may not ask for this kind of work.") and nothing reaches the provider. The connection is looked up in the

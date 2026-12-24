@@ -413,6 +413,9 @@ pub async fn on_event(records: &Records, ev: &Envelope) -> Result<(), String> {
         let currency = values["currency"].as_str().unwrap_or_default();
         set.insert("cost", doc! { "amount": amount, "currency": currency });
     }
+    if let Some(url) = values["recordingUrl"].as_str().filter(|u| !u.is_empty()) {
+        set.insert("recordingUrl", url);
+    }
     if set.len() == 1 {
         return Ok(());
     }
@@ -427,6 +430,15 @@ pub async fn on_event(records: &Records, ev: &Envelope) -> Result<(), String> {
     let Some(d) = found else { return Ok(()) };
     let (lead, id) = (s(&d, "lead"), s(&d, "_id"));
     changed(records, &ev.org_id, &lead, &id).await;
+    if s(&d, "transcriptStatus") == "PENDING" && !s(&d, "recordingUrl").is_empty() {
+        // Somebody asked for the transcript before there was a recording. Reading a long one takes minutes, and the
+        // other events do not wait for it.
+        let (records, org, log) = (records.clone(), ev.org_id.clone(), id.clone());
+        tokio::spawn(async move {
+            // What went wrong is written on the call itself.
+            let _ = request_transcript(&records, &org, &log).await;
+        });
+    }
     let news = json!({ "lead": lead, "log": id, "status": s(&d, "status"), "phase": d.get_str("phase").ok() });
     records
         .live()

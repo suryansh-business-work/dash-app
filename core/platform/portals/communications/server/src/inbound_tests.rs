@@ -200,7 +200,7 @@ async fn a_workflow_writes_its_outcome_into_the_calls_timeline() {
 }
 
 #[tokio::test]
-async fn a_call_placed_here_is_followed_to_its_price() {
+async fn a_call_placed_here_is_followed_to_its_price_and_recording() {
     let (w, _, _) = world().await;
     let base = json!({ "summary": "Asha", "recipient": "+919876543210", "channel": "call", "provider": "Vobiz", "requestedBy": "crm",
         "sentAt": "2026-12-19T10:00:00Z", "reference": "r1", "status": "initiated", "fromNumber": "+919800000000", "durationMs": 312 });
@@ -246,14 +246,19 @@ async fn a_call_placed_here_is_followed_to_its_price() {
     priced["cost"] = json!(1.25);
     priced["currency"] = json!("INR");
     w.h.send(told(false, priced.clone())).await;
+    w.h.send(told(false, priced.clone())).await;
+    priced["recordingUrl"] = json!("https://rec.example/a.mp3");
+    w.h.send(told(false, priced.clone())).await;
     w.h.send(told(false, priced)).await;
     let c = call().await;
+    assert_eq!(c["recordingUrl"], "https://rec.example/a.mp3");
     assert_eq!(
         (&c["cost"], &c["costCurrency"]),
         (&json!(1.25), &json!("inr"))
     );
     let (_, lines) = w.get("/m/call-events?pageSize=50").await;
-    assert_eq!(lines["total"], 6, "{lines}");
+    assert_eq!(lines["total"], 7, "{lines}");
+    assert!(lines.to_string().contains("The recording is ready"));
     assert!(lines.to_string().contains("The call cost 1.25 INR"));
     w.h.drop().await;
 }

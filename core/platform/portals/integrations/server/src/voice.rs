@@ -98,6 +98,19 @@ pub fn browser_valid(connection: &str, key: &str) -> bool {
         .is_some_and(|s| same(&mac(&s.key, &["browser", connection]), key))
 }
 
+/// Where the recording of one call can be heard (`recordings.rs`).
+pub fn recording_url(delivery: &str) -> Option<String> {
+    let s = SIGNER.get()?;
+    let key = mac(&s.key, &["recording", delivery]);
+    Some(format!("{}/api/voice/recording/{delivery}/{key}", s.origin))
+}
+
+pub fn recording_valid(delivery: &str, key: &str) -> bool {
+    SIGNER
+        .get()
+        .is_some_and(|s| same(&mac(&s.key, &["recording", delivery]), key))
+}
+
 /// The call XML that rings the customer. `reference` is the carrier's id of the agent's leg.
 ///
 /// The carrier would fetch the answer link once more after the talk, and dial again, unless the dial has an `action`

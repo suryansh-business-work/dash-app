@@ -225,7 +225,7 @@ Incoming messages come from Integrations (`integrations.inbound-messages.created
 
 ## Call transcript
 
-When a call has a recording link and a transcript service is connected in Integrations (lookup kind `transcript`), asking for the transcript reads the recording and keeps the text. Without a connection the call says so (`FAILED`) and the transcript can still be pasted or tried again after a link is added.
+When the calling connection records, the carrier's recording appears on the call some minutes after it ended, as a link through Integrations that plays without the carrier's keys. A transcript asked for before that waits (`PENDING`) and is read then. When a call has a recording link and a transcript service is connected in Integrations (lookup kind `transcript`), asking for the transcript reads the recording and keeps the text. Without a connection the call says so (`FAILED`) and the transcript can still be pasted or tried again after a link is added.
 
 ## More ways to call
 

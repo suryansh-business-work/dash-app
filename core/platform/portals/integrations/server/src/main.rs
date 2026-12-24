@@ -103,6 +103,7 @@ mod receipts;
 #[cfg(test)]
 mod receipts_tests;
 mod reconcile;
+mod recordings;
 mod requests;
 mod requests_in;
 mod rings;
@@ -364,7 +365,9 @@ impl Extension for Integrations {
 
     /// Where providers post the messages people send and what became of ours, and where carriers ask about a call.
     fn public_routes(self: Arc<Self>) -> axum::Router<portal_engine::http::AppState> {
-        webhooks::public_routes(self.clone()).merge(live_calls::routes(self))
+        webhooks::public_routes(self.clone())
+            .merge(recordings::routes(self.clone()))
+            .merge(live_calls::routes(self))
     }
 
     /// Where a person types the code that was sent to them.

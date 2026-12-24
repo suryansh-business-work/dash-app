@@ -30,6 +30,7 @@
         { "key": "fromNumber", "label": "From number", "type": "text", "search": true, "help": "Calls: the carrier's number the customer sees." },
         { "key": "cost", "label": "Cost", "type": "number", "help": "Calls: what the carrier charged for both lines. It comes a few minutes after the call." },
         { "key": "currency", "label": "Currency", "type": "text" },
+        { "key": "recordingUrl", "label": "Recording", "type": "url", "help": "Calls: where it can be heard, when the connection records. It comes a few minutes after the call." },
         { "key": "callId", "label": "Carrier's id of the line", "type": "text" },
         { "key": "category", "label": "WhatsApp kind", "type": "select", "filter": true, "help": "What WhatsApp bills it as: the kind of its template, or what the delivery report says.", "options": [{ "value": "marketing", "label": "Marketing" }, { "value": "utility", "label": "Utility" }, { "value": "authentication", "label": "Sign-in code" }, { "value": "service", "label": "Answer within 24 hours" }] },
         { "key": "template", "label": "Template", "type": "text", "search": true, "help": "The WhatsApp template it was sent with." },

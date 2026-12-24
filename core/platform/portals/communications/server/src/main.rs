@@ -320,25 +320,31 @@ async fn call_event(records: &Records, ev: &Envelope) -> ApiResult<()> {
         return Ok(());
     };
     let call = traffic::follow(records, &ev.org_id, call, values).await?;
-    // One line per step, however often the event is delivered.
-    let status = traffic::step(values);
-    let source = format!("{delivery}:{status}");
-    if records
-        .find_by_source(&ev.org_id, "call-events", &source)
-        .await?
-        .is_some()
-    {
-        return Ok(());
+    let mut lines = vec![(traffic::step(values), message, kind, level)];
+    if !rules::text(values, "recordingUrl").is_empty() {
+        let ready = "The recording is ready".to_owned();
+        lines.push(("recorded".into(), ready, "recording", "info"));
     }
-    let line = json!({
-        "message": message, "call": call.id, "kind": kind, "level": level, "provider": rules::text(values, "provider"),
-        "data": Value::Object(values.clone()).to_string().chars().take(routes::BODY_MAX).collect::<String>(),
-    });
-    let line = line.as_object().cloned().unwrap_or_default();
-    let actor = Actor::person("integrations@communications");
-    records
-        .create(&ev.org_id, "call-events", &line, Some(source), &actor)
-        .await?;
+    for (step, message, kind, level) in lines {
+        // One line per step, however often the event is delivered.
+        let source = format!("{delivery}:{step}");
+        if records
+            .find_by_source(&ev.org_id, "call-events", &source)
+            .await?
+            .is_some()
+        {
+            continue;
+        }
+        let line = json!({
+            "message": message, "call": call.id, "kind": kind, "level": level, "provider": rules::text(values, "provider"),
+            "data": Value::Object(values.clone()).to_string().chars().take(routes::BODY_MAX).collect::<String>(),
+        });
+        let line = line.as_object().cloned().unwrap_or_default();
+        let actor = Actor::person("integrations@communications");
+        records
+            .create(&ev.org_id, "call-events", &line, Some(source), &actor)
+            .await?;
+    }
     Ok(())
 }
 
