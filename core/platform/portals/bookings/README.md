@@ -76,7 +76,8 @@ For the team, under `/api/o/{org}/bookings`:
 
 For visitors, under `/api/public/bookings/{org}`: the page itself, `logo`, `pictures/{id}`, `slots`, `events`,
 `events/{id}`, `code`, `verify`, `quote`, `book`, `wait`, `follow`, `unfollow`, `offer`, and with the private key `my`,
-`my/cancel`, `my/move`, `my/say`, `my/names`, `my/tickets` (PDF), `my/calendar` (ICS).
+`my/cancel`, `my/move`, `my/say`, `my/names`, `my/tickets` (PDF), `my/calendar` (ICS). `book` with `news: true` (the tick on the
+form of an event) also puts the visitor on the list of people who hear about new events.
 
 ## Events
 

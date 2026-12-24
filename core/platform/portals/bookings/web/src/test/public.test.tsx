@@ -302,9 +302,10 @@ describe('an event', () => {
     expect(screen.getByLabelText(/^Your name/)).toHaveValue('Zoe');
     expect(keys()).toContain('offer1');
     click('I accept these rules', 'checkbox');
+    click('Tell me by email about new events', 'checkbox');
     click('Book');
     await waitFor(() => expect(here()).toBe('/my#key1'));
-    expect(api.to(POST('/book'))[0]!.body).toMatchObject({ offer: 'offer1', guests: 2, proof: '' });
+    expect(api.to(POST('/book'))[0]!.body).toMatchObject({ offer: 'offer1', guests: 2, proof: '', news: true });
   });
 
   it('says when an offer ran out, and everybody can wait again', async () => {

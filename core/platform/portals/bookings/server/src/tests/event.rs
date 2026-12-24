@@ -431,6 +431,19 @@ async fn tickets_are_checked_at_the_door() {
 }
 
 #[tokio::test]
+async fn a_tick_while_booking_brings_news_of_new_events() {
+    let w = World::new().await;
+    let e = w.open_event(json!({ "seats": 5 })).await;
+    ok(w.book("a@x.test", json!({ "event": e, "news": true }))
+        .await);
+    ok(w.book("b@x.test", json!({ "event": e })).await);
+    w.open_event(json!({ "title": "Another" })).await;
+    assert_eq!(w.mails("interest", "a@x.test").await.len(), 1);
+    assert_eq!(w.mails("interest", "b@x.test").await.len(), 0);
+    w.h.drop().await;
+}
+
+#[tokio::test]
 async fn people_who_follow_hear_of_new_events_until_they_stop() {
     let w = World::new().await;
     let later = w.event(json!({ "category": "workshop" })).await;

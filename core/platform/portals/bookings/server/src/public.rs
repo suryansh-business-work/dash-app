@@ -490,6 +490,8 @@ struct Wish {
     offer: String,
     accepted: bool,
     overlap_ok: bool,
+    /// They also want to hear about new events.
+    news: bool,
     /// One attempt to book has one of these, however often it is sent.
     attempt: String,
 }
@@ -559,11 +561,16 @@ async fn book(
         _ => (proof::email(cx, &w.proof).await?, String::new()),
     };
     wanted(cx, &w).await?;
+    let news = w.news;
     let ask = Ask {
         offer: of,
         ..w.ask(email)
     };
     let (b, key) = bookings::make(cx, &setup, &ask).await?;
+    if news && let Err(e) = events::follow(cx, &ask.name, &ask.email, "", "").await {
+        // The booking stands: they can still ask for news on the page.
+        tracing::warn!(error = %e.message, event = %ask.event, "news was not kept");
+    }
     let mut out = my_json(cx, &setup, &b).await?;
     out["key"] = json!(key);
     Ok(Json(out))
