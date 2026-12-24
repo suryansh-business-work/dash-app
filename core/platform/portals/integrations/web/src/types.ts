@@ -245,7 +245,7 @@ export type CatalogueModel = {
   ownEnds: string | null;
 };
 /** A kind of question with the model that answers it; none is the one of chat, or of the default connection. */
-export type AiTask = { task: string; name: string; help: string; connection: string; model: string; features: string[]; warning: string };
+export type AiTask = { task: string; kind: string; name: string; help: string; connection: string; model: string; features: string[]; warning: string };
 export type AiCatalogue = {
   models: CatalogueModel[];
   connections: { id: string; name: string; provider: string; model: string; isDefault: boolean; active: boolean; status: ConnectionStatus; at: string | null; count: number; error: string }[];

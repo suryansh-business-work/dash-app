@@ -886,3 +886,40 @@ async fn ai_clients_get_the_files_made_for_them_kept_for_a_day() {
     assert!(v.get("file").is_none());
     h.drop().await;
 }
+
+#[tokio::test]
+async fn the_chosen_connection_and_model_do_the_work() {
+    let (ctx, seen) = mock(vec![("/v1/audio/speech", text(200, "mp3", "audio/mpeg"))]).await;
+    let h = harness(ctx).await;
+    let first = connected(&h, "openai", "First", json!({ "api_key": "sk-first1" })).await;
+    let second = connected(&h, "openai", "Second", json!({ "api_key": "sk-second" })).await;
+    let speech = doc! { "connection": &second, "model": "tts-9" };
+    let choice = doc! { "_id": "demo", "tasks": { "speech": speech } };
+    let kept = h.records.db.collection("_ai_defaults");
+    kept.insert_one(choice).await.unwrap();
+    for (n, args, through, key, model) in [
+        ("d1", json!({ "text": "Hi" }), "", "sk-second", "tts-9"),
+        (
+            "d2",
+            json!({ "text": "Hi", "model": "tts-1" }),
+            "",
+            "sk-second",
+            "tts-1",
+        ),
+        (
+            "d3",
+            json!({ "text": "Hi" }),
+            first.as_str(),
+            "sk-first1",
+            "gpt-4o-mini-tts",
+        ),
+    ] {
+        let v = asked(&h, "marketing", n, "tts.speak", args, through).await;
+        assert_eq!(v["status"], "completed", "{v}");
+        let seen = seen.lock().unwrap();
+        let last = seen.last().unwrap();
+        assert_eq!(last.header("authorization"), format!("Bearer {key}"));
+        assert_eq!(last.json()["model"], model);
+    }
+    h.drop().await;
+}

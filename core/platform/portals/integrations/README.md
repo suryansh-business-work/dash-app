@@ -483,7 +483,7 @@ Reading connections and `attention` is open to members; everything else asks for
 | `GET /connections/{id}/slack`, `POST …/slack/join`, `PUT …/slack/channel` | Permissions and channels; `{"channel"}` to join or to use by default |
 | `GET /connections/{id}/models`, `PUT /connections/{id}/model` | The models of an AI key; `{"model"}` chooses one |
 | `GET /ai-models`, `POST /ai-models/sync` | The catalogue with the defaults and limits (members may read); read it from the providers now |
-| `PUT /ai-models/{id}/price`, `PUT /ai-model-limits`, `PUT /ai-defaults` | An own price or end date; when a model counts as dear and how early its end is told; the model per kind of question |
+| `PUT /ai-models/{id}/price`, `PUT /ai-model-limits`, `PUT /ai-defaults` | An own price or end date; when a model counts as dear and how early its end is told; the model per kind of question, and for pictures, speech and transcripts |
 | `POST /connections/{id}/rates`, `POST /shipments/{id}/{track,label,cancel,retry,return}` | What a courier asks; where a parcel is, its label, calling it back, another try or the way back after a failed delivery |
 | `POST /connections/{id}/mail` | Read the inbox now; `{told, busy, started}` |
 | `POST /connections/{id}/warmup/revoke` | Take Google's access back (Gmail, managers); `{removed, note}` |

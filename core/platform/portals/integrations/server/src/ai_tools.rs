@@ -173,7 +173,7 @@ pub fn tools(ext: &Arc<Integrations>) -> Vec<McpTool> {
         ),
         McpTool::write(
             "set_ai_default",
-            "Choose the model that answers one kind of question in every portal: chat, quick or reasoning. Another \
+            "Choose the model that answers one kind of question in every portal (chat, quick or reasoning), or that makes pictures (image), reads aloud (speech) or writes down recordings (transcript). Another \
              model may cost more; the answer says what is wrong with it.",
             |call: ToolCall, a: DefaultArgs| async move {
                 let s = ai_defaults::Set {

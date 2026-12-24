@@ -192,6 +192,14 @@ pub async fn run_on(
         return Err("This connection cannot do that kind of work.".into());
     }
     let mut conn = store::open(&ext.vault, found)?;
+    let mut args = args.clone();
+    if crate::media::is_media(kind) && text(&args, "model").is_empty() {
+        let (through, model) = crate::ai_defaults::media(&records.db, &conn.org, kind).await?;
+        if through == conn.id && !model.is_empty() {
+            args["model"] = json!(model);
+        }
+    }
+    let args = &args;
     let before = conn.secrets.clone();
     let seen = conn.clone();
     let said = calls::logged(

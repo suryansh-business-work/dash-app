@@ -404,6 +404,14 @@ async fn each_kind_of_question_has_its_model() {
             json!({ "task": "chat", "features": ["crm.*"] }),
             "takes no features",
         ),
+        (
+            json!({ "task": "image", "connection": ids[0], "model": "claude-any" }),
+            "cannot do that",
+        ),
+        (
+            json!({ "task": "speech", "features": ["crm.*"] }),
+            "Only questions",
+        ),
     ] {
         let (s, e) = set(body).await;
         assert_eq!(s, StatusCode::BAD_REQUEST);

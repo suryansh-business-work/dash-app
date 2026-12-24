@@ -14,7 +14,7 @@ use crate::http::{Ctx, Req, provider_message, truncate};
 use crate::lookups::read;
 use crate::ops::text;
 use crate::store::{self, Conn};
-use crate::{Integrations, attachments, dispatch, ops, storage};
+use crate::{Integrations, ai_defaults, attachments, dispatch, ops, storage};
 use base64::Engine;
 use base64::engine::general_purpose::STANDARD;
 use futures::TryStreamExt;
@@ -90,6 +90,8 @@ pub async fn pick(
     id: &str,
     kind: &str,
 ) -> Result<Document, String> {
+    // The organization may have chosen who does this, unless a connection is kept for the portal that asks.
+    let (chosen, _) = ai_defaults::media(&records.db, org, kind).await?;
     let able: Vec<&str> = PROVIDERS.into_iter().filter(|p| serves(p, kind)).collect();
     let mut q = doc! { "org": org, "provider": { "$in": able } };
     if !id.is_empty() {
@@ -107,8 +109,10 @@ pub async fn pick(
     // Sarvam writes down short clips only, so it does when nothing else can.
     let short = |d: &&Document| kind == "stt.transcribe" && d.get_str("provider") == Ok("sarvam");
     let (last, first): (Vec<_>, Vec<_>) = mine.into_iter().chain(rest).partition(short);
+    let chosen = |d: &&Document| d.get_str("_id") == Ok(chosen.as_str()) || shared_with(d, portal);
+    let (first, others): (Vec<_>, Vec<_>) = first.into_iter().partition(chosen);
     let mut why = None;
-    for d in first.into_iter().chain(last) {
+    for d in first.into_iter().chain(others).chain(last) {
         match dispatch::usable(d, portal, requester, what(kind)) {
             Ok(()) => return Ok(d.clone()),
             Err(e) => {

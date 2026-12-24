@@ -26,9 +26,10 @@ const page: AiCatalogue = {
   ],
   limits: { dearInput: null, dearOutput: 25, warnDays: 90 },
   defaults: [
-    { task: 'chat', name: 'Chat and writing', help: 'Everything else.', connection: '', model: '', features: [], warning: '' },
-    { task: 'quick', name: 'Short and cheap', help: 'Labels.', connection: '', model: '', features: [], warning: '' },
-    { task: 'reasoning', name: 'Hard thinking', help: 'Plans.', connection: 'c1', model: 'm3', features: ['crm.score.*'], warning: 'Will be switched off on 2027-02-01.' },
+    { task: 'chat', kind: 'text', name: 'Chat and writing', help: 'Everything else.', connection: '', model: '', features: [], warning: '' },
+    { task: 'quick', kind: 'text', name: 'Short and cheap', help: 'Labels.', connection: '', model: '', features: [], warning: '' },
+    { task: 'reasoning', kind: 'text', name: 'Hard thinking', help: 'Plans.', connection: 'c1', model: 'm3', features: ['crm.score.*'], warning: 'Will be switched off on 2027-02-01.' },
+    { task: 'image', kind: 'image', name: 'Pictures', help: 'From a description.', connection: '', model: '', features: [], warning: '' },
   ],
   canManage: true,
 };
@@ -150,6 +151,19 @@ describe('AI models', () => {
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
     await userEvent.click(await screen.findByRole('button', { name: 'Choose the model: Short and cheap' }));
     expect(dialog().getByText(/model for chat and writing answers/)).toBeInTheDocument();
+    await userEvent.click(dialog().getByRole('button', { name: 'Cancel' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+
+    // Pictures are made by a model that makes pictures.
+    expect(screen.getByText('The first connection that can')).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: 'Choose the model: Pictures' }));
+    expect(dialog().getByText('Blank: the first connection that can does it.')).toBeInTheDocument();
+    await userEvent.click(dialog().getByRole('button', { name: 'Open' }));
+    expect(screen.queryByRole('option', { name: /Grand/ })).not.toBeInTheDocument();
+    await userEvent.click(await screen.findByRole('option', { name: 'Painter · Main AI' }));
+    await userEvent.click(dialog().getByRole('button', { name: 'Save' }));
+    expect(await screen.findByText('Pictures: Painter does it now.')).toBeInTheDocument();
+    expect(api.to(SET).at(-1)?.body).toEqual({ task: 'image', connection: 'c1', model: 'm4' });
   });
 
   it('reads the models now and says what went wrong', async () => {
