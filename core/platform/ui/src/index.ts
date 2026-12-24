@@ -38,6 +38,7 @@ export { BoardPage } from './boards/BoardPage.tsx';
 // An organization's brand (README, "An organization's brand").
 export { brandName, useBrand } from './brand/brand.ts';
 export { brandPalette, contrast } from './brand/palette.ts';
+export { COLOR_THEMES, themePalette, type ColorTheme } from './brand/colorThemes.ts';
 export { ThemeToggle } from './shell/ThemeToggle.tsx';
 export { NoticeBell, noticesChanged, useNoticesChanged, type Notice, type NoticeFeed } from './shell/NoticeBell.tsx';
 export type * from './types.ts';

@@ -20,7 +20,8 @@ import type { Board, Module, PortalRecord, RecordPage, Sort } from '../types.ts'
 import { useDebounced } from '../hooks.ts';
 import { useAddressFilters } from './listFilters.ts';
 import { SectionHeader } from './SectionHeader.tsx';
-import { palettes } from '../theme.ts';
+import { themePalette } from '../brand/colorThemes.ts';
+import { useColorMode } from '../colorMode.tsx';
 
 type Notice = { id: number; message: string; undo?: PortalRecord };
 let lastNotice = 0;
@@ -44,6 +45,7 @@ export function ModuleSection({ module, title, createUrl, level = 2 }: Readonly<
   const [problem, setProblem] = useState<{ message: string; conflict: boolean } | null>(null);
   const [notices, setNotices] = useState<Notice[]>([]);
   const search = useDebounced(query, 300);
+  const { mode, colorTheme } = useColorMode();
 
   const [selecting, setSelecting] = useState(false);
   const bulkActions = useBulkDelete(module);
@@ -131,7 +133,7 @@ export function ModuleSection({ module, title, createUrl, level = 2 }: Readonly<
         key={notice?.id} open={!!notice} autoHideDuration={undo ? 8000 : 4000} onClose={(_, reason) => reason !== 'clickaway' && hide()}
         message={notice?.message}
         action={undo ? (
-          <Button size="small" sx={{ color: (theme) => palettes[theme.palette.mode === 'dark' ? 'light' : 'dark'].accentText }} onClick={() => { hide(); void restore(undo); }}>{t('Undo')}</Button>
+          <Button size="small" sx={{ color: themePalette(colorTheme ?? 'dash', mode === 'dark' ? 'light' : 'dark').accentText }} onClick={() => { hide(); void restore(undo); }}>{t('Undo')}</Button>
         ) : undefined}
       />
     </Stack>

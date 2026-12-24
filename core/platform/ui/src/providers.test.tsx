@@ -47,6 +47,7 @@ describe('color mode without a provider or a browser setting', () => {
     expect(result.current).toMatchObject({ choice: 'light', mode: 'light' });
     expect(() => result.current.setChoice('dark')).not.toThrow();
     expect(() => result.current.setDensity('compact')).not.toThrow();
+    expect(() => result.current.setColorTheme('ocean')).not.toThrow();
   });
 
   it('works when storage is blocked: System, saved only in the cookie', () => {

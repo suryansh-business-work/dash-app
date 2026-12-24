@@ -3,12 +3,12 @@ import { render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { seriesColor, SERIES_COLORS_DARK } from './charts/chartTheme.ts';
-import { applyMode, choiceCookie, ColorModeProvider, COOKIE, cookieValue, DENSITY_KEY, parseChoice, readChoice, resolveMode, saveDensity, STORAGE_KEY, storedChoice, storedDensity } from './colorMode.tsx';
+import { applyMode, choiceCookie, ColorModeProvider, COLORS_KEY, COOKIE, cookieValue, DENSITY_KEY, parseChoice, readChoice, resolveMode, saveColorTheme, saveDensity, STORAGE_KEY, storedChoice, storedColorTheme, storedDensity } from './colorMode.tsx';
 import { ThemeToggle } from './shell/ThemeToggle.tsx';
 import { cssVariables, makeTheme, palettes, paletteOf, roomySpacing, theme, themes, tokens } from './theme.ts';
 
 function clearCookie() {
-  for (const name of [COOKIE, DENSITY_KEY]) document.cookie = `${name}=; Path=/; Max-Age=0`;
+  for (const name of [COOKIE, DENSITY_KEY, COLORS_KEY]) document.cookie = `${name}=; Path=/; Max-Age=0`;
 }
 
 afterEach(() => {
@@ -190,12 +190,15 @@ describe('ThemeToggle', () => {
     vi.spyOn(Storage.prototype, 'getItem').mockImplementation(() => { throw new Error('blocked'); });
     expect(storedChoice()).toBe('system');
     expect(storedDensity()).toBe('comfortable');
+    expect(storedColorTheme()).toBeNull();
   });
 
   it('keeps the density in the cookie when storage is full', () => {
     vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => { throw new Error('full'); });
     saveDensity('compact');
+    saveColorTheme('ocean');
     expect(storedDensity()).toBe('compact');
+    expect(storedColorTheme()).toBe('ocean');
   });
 
   it('starts from the saved choice', () => {
