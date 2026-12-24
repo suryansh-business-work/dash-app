@@ -34,9 +34,45 @@ pub async fn before_write(records: &Records, draft: &mut Draft) -> ApiResult<()>
         "reviews" => check_review(records, draft, &mut c).await?,
         "candidates" => check_candidate(draft, &mut c),
         "holidays" => check_holiday(draft, &mut c),
+        "targets" => check_target(draft, &mut c),
         _ => {}
     }
     c.done()
+}
+
+/// The goals of a target, one a line: a name, a colon, a number and its unit.
+const GOALS_MAX: usize = 20;
+
+/// What is wrong with the goals of a target.
+fn goals_problem(text: &str) -> Option<String> {
+    let mut names = Vec::new();
+    for line in text.lines().map(str::trim).filter(|l| !l.is_empty()) {
+        let told = line.rsplit_once(':').and_then(|(name, rest)| {
+            let number: f64 = rest.split_whitespace().next()?.parse().ok()?;
+            let good = !name.trim().is_empty() && number.is_finite() && number > 0.0;
+            good.then(|| name.trim().to_lowercase())
+        });
+        let Some(name) = told else {
+            return Some(format!(
+                "Write “{line}” as a name, a colon and a number above 0, like Calls: 200 calls"
+            ));
+        };
+        if names.contains(&name) {
+            return Some(format!("“{line}” has the name of another goal"));
+        }
+        names.push(name);
+    }
+    (names.len() > GOALS_MAX).then(|| format!("At most {GOALS_MAX} goals"))
+}
+
+fn check_target(draft: &Draft, c: &mut Check) {
+    let goals = draft.text("goals");
+    if goals == draft.was("goals") {
+        return;
+    }
+    if let Some(problem) = goals_problem(goals) {
+        c.fail("goals", problem);
+    }
 }
 
 /// Members see their own records here, but only HR writes them; what they may change is on the Employee portal.

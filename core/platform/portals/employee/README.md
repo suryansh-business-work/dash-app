@@ -11,7 +11,7 @@ Self-service for every member: their record, leave, payslips, bank details, targ
 | payslips | owner | HR (`hr.payroll-lines.updated` with `published` = true), with the state, date and bank reference of the payment |
 | pay-structures | employee | HR (`hr.compensation.created`, `.updated`, `.deleted`): what was agreed, from each date on |
 | bank-changes | owner | The person, with a proof file (PDF or image, up to 5 MB). HR's decision comes back from `hr.bank-requests.updated`. |
-| targets | owner | HR (`hr.targets.*`). The person reports progress. |
+| targets | owner | HR (`hr.targets.*`). The person reports progress, with a number for each of the target's `goals`; HR gets them as `goalResults`. |
 | expense-claims | employee | The person. Finance's status comes back from `finance.expenses.updated`. |
 | holidays, leave-types, work-rules | — | HR (`hr.holidays.*`, `hr.leave-types.*`, `hr.settings.*`). A deleted holiday is marked cancelled. |
 | notices | to | This portal, when HR, Finance or a manager decided something. Queued for an email too. |

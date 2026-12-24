@@ -279,8 +279,10 @@
         { "key": "dueDate", "label": "Due", "type": "date", "list": true },
         { "key": "goal", "label": "What good looks like", "type": "longtext" },
         { "key": "targetValue", "label": "Target value", "type": "number" },
+        { "key": "goals", "label": "Goals", "type": "longtext", "help": "One goal a line: its name, a number and its unit." },
         { "key": "status", "label": "Status", "type": "select", "required": true, "defaultValue": "assigned", "list": true, "filter": true, "options": [{ "value": "assigned", "label": "Assigned" }, { "value": "submitted", "label": "Submitted" }, { "value": "reviewed", "label": "Reviewed" }, { "value": "missed", "label": "Missed" }] },
         { "key": "achievedValue", "label": "Achieved", "type": "number" },
+        { "key": "goalResults", "label": "Goals reached", "type": "longtext", "help": "The report on each goal, one a line." },
         { "key": "selfPercent", "label": "My assessment (%)", "type": "number" },
         { "key": "selfComment", "label": "My comment", "type": "longtext", "help": "The whole report as HR reads it." },
         { "key": "reportNote", "label": "My report", "type": "longtext" },
@@ -741,7 +743,7 @@
       "module": "targets",
       "set": {
         "title": "$title", "employee": "$values.employee", "month": "$values.month", "dueDate": "$values.dueDate", "goal": "$values.goal",
-        "targetValue": "$values.targetValue", "status": "$values.status", "completionPercent": "$values.completionPercent",
+        "targetValue": "$values.targetValue", "goals": "$values.goals", "status": "$values.status", "completionPercent": "$values.completionPercent",
         "reviewNote": "$values.reviewNote"
       }
     },
@@ -751,7 +753,7 @@
       "module": "targets",
       "set": {
         "title": "$title", "employee": "$values.employee", "month": "$values.month", "dueDate": "$values.dueDate", "goal": "$values.goal",
-        "targetValue": "$values.targetValue", "status": "$values.status", "completionPercent": "$values.completionPercent",
+        "targetValue": "$values.targetValue", "goals": "$values.goals", "status": "$values.status", "completionPercent": "$values.completionPercent",
         "reviewNote": "$values.reviewNote"
       }
     },

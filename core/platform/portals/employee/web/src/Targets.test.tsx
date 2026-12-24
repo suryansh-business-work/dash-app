@@ -1,6 +1,6 @@
 import { formatDate } from '@dashapp/platform-ui';
 import { mockApi, record, renderPage } from '@dashapp/platform-ui/testing';
-import { fireEvent, screen, within } from '@testing-library/react';
+import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it } from 'vitest';
 import { member, ME } from './fixtures.ts';
@@ -43,7 +43,25 @@ describe('Targets', () => {
     await userEvent.type(within(dialog).getByLabelText('What you achieved'), ' and closed eight deals');
     await userEvent.click(within(dialog).getByRole('button', { name: 'Send to HR' }));
     await screen.findByText('Close 10 deals · 2026-12');
-    expect(api.to(`POST ${ME}/targets/t1/submit`)[0]?.body).toEqual({ selfPercent: 80, achievedValue: 8, selfComment: 'ok and closed eight deals', achievements: [{ title: 'Big client', details: 'for a year' }], version: 1 });
+    expect(api.to(`POST ${ME}/targets/t1/submit`)[0]?.body).toEqual({ selfPercent: 80, achievedValue: 8, selfComment: 'ok and closed eight deals', achievements: [{ title: 'Big client', details: 'for a year' }], goalResults: [], version: 1 });
+  });
+
+  it('takes a number for each goal and says how much of them is done', async () => {
+    const goals = record({ title: 'December', month: '2026-12', status: 'submitted', goals: 'New customers: 10\nCalls: 200 calls', goalResults: 'Calls: 100 of 200 calls', selfPercent: 25, reportNote: 'So far' }, { id: 't1' });
+    const api = mockApi({ [`GET ${ME}/records/targets`]: { items: [goals] }, [`POST ${ME}/targets/t1/submit`]: { target: goals } });
+    page();
+    expect(await screen.findByText('100 of 200 calls')).toBeInTheDocument();
+    expect(screen.getByText('10')).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: 'Correct my report' }));
+    const dialog = within(screen.getByRole('dialog'));
+    expect(dialog.getByText('By these numbers 25% of your goals is done.')).toBeInTheDocument();
+    expect(dialog.getByLabelText('Calls')).toHaveValue(100);
+    expect(dialog.queryByLabelText('Achieved value')).not.toBeInTheDocument();
+    await userEvent.type(dialog.getByLabelText('New customers'), '12');
+    expect(dialog.getByText('By these numbers 75% of your goals is done.')).toBeInTheDocument();
+    await userEvent.click(dialog.getByRole('button', { name: 'Send to HR' }));
+    await waitFor(() => expect(api.to(`POST ${ME}/targets/t1/submit`)).toHaveLength(1));
+    expect(api.to(`POST ${ME}/targets/t1/submit`)[0]?.body).toMatchObject({ goalResults: [{ goal: 'New customers', achieved: 12 }, { goal: 'Calls', achieved: 100 }] });
   });
 
   it('shows a failed load with a retry', async () => {

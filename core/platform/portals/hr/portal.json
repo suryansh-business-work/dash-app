@@ -367,8 +367,10 @@
         { "key": "dueDate", "label": "Due", "type": "date", "list": true },
         { "key": "goal", "label": "What good looks like", "type": "longtext" },
         { "key": "targetValue", "label": "Target value", "type": "number" },
+        { "key": "goals", "label": "Goals", "type": "longtext", "maxLength": 4000, "help": "One goal a line, at most 20, as a name, a colon, a number and its unit: New customers: 10 or Calls: 200 calls." },
         { "key": "status", "label": "Status", "type": "select", "required": true, "defaultValue": "assigned", "list": true, "filter": true, "options": [{ "value": "assigned", "label": "Assigned" }, { "value": "submitted", "label": "Submitted" }, { "value": "reviewed", "label": "Reviewed" }, { "value": "missed", "label": "Missed" }] },
         { "key": "achievedValue", "label": "Achieved", "type": "number" },
+        { "key": "goalResults", "label": "Goals reached", "type": "longtext", "help": "The employee's report on each goal." },
         { "key": "selfPercent", "label": "Self assessment (%)", "type": "number" },
         { "key": "selfComment", "label": "Employee's comment", "type": "longtext" },
         { "key": "completionPercent", "label": "Completion (%)", "type": "number", "help": "Set by HR; target-linked pay is paid at this share (0 to 100)." },
@@ -826,6 +828,7 @@
       "module": "targets",
       "set": {
         "achievedValue": "$values.achievedValue",
+        "goalResults": "$values.goalResults",
         "selfPercent": "$values.selfPercent",
         "selfComment": "$values.selfComment",
         "status": "submitted"

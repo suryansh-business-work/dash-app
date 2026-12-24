@@ -107,6 +107,25 @@ async fn goals_add_up_to_a_hundred_and_only_hr_writes_them() {
 }
 
 #[tokio::test]
+async fn a_target_holds_several_goals_and_takes_the_report_on_each() {
+    let w = world().await;
+    let target = |goals: &str| json!({ "title": "December", "employee": "asha@acme.com", "month": "2026-12", "status": "assigned", "goals": goals });
+    let many = "x: 1\n".repeat(2);
+    let long: String = (0..21).map(|n| format!("g{n}: 1\n")).collect();
+    let cases = ["Calls", "Calls: many", ": 5", "Calls: 0", &many, &long];
+    let cases = cases.iter().map(|g| ("goals", target(g))).collect();
+    w.refused("targets", cases).await;
+    let id = w
+        .made("targets", target("New customers: 10\n\nCalls: 200.5 calls"))
+        .await;
+    let (s, v) = w
+        .change("targets", &id, json!({ "month": "2026-11" }))
+        .await;
+    assert_eq!(s, OK, "{v}");
+    w.h.drop().await;
+}
+
+#[tokio::test]
 async fn trainings_keep_their_days_and_documents_their_order() {
     let w = world().await;
     w.hire("Asha Rao", "asha@acme.com", false).await;

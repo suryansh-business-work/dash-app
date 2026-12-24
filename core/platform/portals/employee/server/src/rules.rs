@@ -586,6 +586,54 @@ pub struct Achievement {
     pub details: String,
 }
 
+/// What was reached of one goal of a target, by the goal's name.
+#[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct GoalResult {
+    pub goal: String,
+    pub achieved: Option<f64>,
+}
+
+/// A goal of a target: "Calls: 200 calls" is Calls and "200 calls". HR's portal checks how they are written.
+fn goals_of(text: &str) -> Vec<(&str, &str)> {
+    let lines = text.lines().filter_map(|l| l.rsplit_once(':'));
+    lines
+        .map(|(name, much)| (name.trim(), much.trim()))
+        .collect()
+}
+
+/// The report on the goals, one a line ("Calls: 180 of 200 calls"); a goal nobody said a number for is left out.
+pub fn goal_results(goals: &str, said: &[GoalResult]) -> Result<Value, FieldErrors> {
+    let goals = goals_of(goals);
+    let mut e = FieldErrors::new();
+    let mut out = vec![String::new(); goals.len()];
+    for (i, r) in said.iter().enumerate() {
+        let of = goals.iter().position(|(name, _)| *name == r.goal.trim());
+        match (of, r.achieved) {
+            (None, _) => {
+                e.insert(
+                    format!("goalResults.{i}.goal"),
+                    "There is no such goal".into(),
+                );
+            }
+            (_, Some(n)) if !n.is_finite() || n < 0.0 => {
+                e.insert(
+                    format!("goalResults.{i}.achieved"),
+                    "Enter 0 or more".into(),
+                );
+            }
+            (Some(at), Some(n)) => out[at] = format!("{}: {n} of {}", goals[at].0, goals[at].1),
+            (Some(_), None) => {}
+        }
+    }
+    out.retain(|l| !l.is_empty());
+    match (e.is_empty(), out.is_empty()) {
+        (false, _) => Err(e),
+        (true, true) => Ok(Value::Null),
+        (true, false) => Ok(Value::String(out.join("\n"))),
+    }
+}
+
 /// A target report.
 #[derive(Debug, Default, Clone, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
@@ -594,6 +642,7 @@ pub struct TargetInput {
     pub self_percent: Option<f64>,
     pub self_comment: Option<String>,
     pub achievements: Vec<Achievement>,
+    pub goal_results: Vec<GoalResult>,
     /// The target's version when the form was opened: a change made since then answers 409.
     pub version: Option<i64>,
 }

@@ -76,7 +76,9 @@ export type ContactInput = {
   emergencyPhone: string;
 };
 export type Achievement = { title: string; details: string };
-export type TargetReport = { selfPercent: number; achievedValue: number | null; selfComment: string; achievements: Achievement[] };
+/** What was reached of a goal, by its name. */
+export type GoalResult = { goal: string; achieved: number | null };
+export type TargetReport = { selfPercent: number; achievedValue: number | null; selfComment: string; achievements: Achievement[]; goalResults: GoalResult[] };
 export type BankInput = {
   accountName: string;
   accountNumber: string;

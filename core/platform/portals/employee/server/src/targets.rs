@@ -13,7 +13,19 @@ pub async fn submit(me: &Me<'_>, id: &str, input: &TargetInput) -> ApiResult<Rec
     if !status_is(&t, "assigned") && !status_is(&t, "submitted") {
         return Err(clash("This target is no longer open for a report"));
     }
-    let mut set = rules::check_target(input).map_err(ApiError::invalid)?;
+    let goals = text(&t.values, "goals").unwrap_or_default();
+    let reached = rules::goal_results(&goals, &input.goal_results);
+    let mut set = match (rules::check_target(input), reached) {
+        (Ok(mut set), Ok(reached)) => {
+            set.insert("goalResults".into(), reached);
+            set
+        }
+        (report, reached) => {
+            let mut wrong = report.err().unwrap_or_default();
+            wrong.extend(reached.err().unwrap_or_default());
+            return Err(ApiError::invalid(wrong));
+        }
+    };
     if input.version.is_some_and(|v| v != t.version) {
         return Err(changed_under_you());
     }

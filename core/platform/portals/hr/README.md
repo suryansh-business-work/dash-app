@@ -13,7 +13,7 @@ The HR desk: people, pay, leave and payroll. Only the organization's owners and 
 | leave, leave-types, holidays, leave-adjustments | Leave requests come in from the Employee portal. A request also keeps what the manager answered (`managerDecision`, note, who and when) and when it was decided. HR also keeps the leave types, holidays and manual balance changes. |
 | payroll-runs, payroll-lines | One run per month. Each run has one line per employee, with breakdown, adjustments, holds, issues and published status. |
 | bank-requests | Bank-detail changes people ask for on the Employee portal, with a proof file. `accountNumber` holds the masked number; the full one is in the vault. One the employee takes back before HR decides becomes `withdrawn`. |
-| targets | Monthly targets with the person's own report and HR's review. |
+| targets | Monthly targets with the person's own report and HR's review. `goals` holds up to 20 goals, one a line (`Calls: 200 calls`); the person reports a number for each (`goalResults`). |
 | candidates | The hiring pipeline: every careers-page application from the Website portal arrives as an `applied` candidate. A rating (0 to 5), the interview day, a résumé file, and `stageLog` (JSON, who moved them when and why; written here only). `employeeRecord` is set when they are hired. |
 | reviews | Performance reviews: the goals of the cycle, the person's own part (`selfAssessment`), the manager's (rating, score 0 to 10, assessment, next steps) and a summary. |
 | goals | What someone works towards: measure, weight (the active goals of a person add up to 100 at most), days, progress. |
