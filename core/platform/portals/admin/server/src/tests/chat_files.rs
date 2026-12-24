@@ -171,3 +171,50 @@ async fn what_may_be_added_and_what_is_cleaned_up() {
     assert_eq!(w.file_of(&w.member, kept).await.0, StatusCode::OK);
     w.h.drop().await;
 }
+
+#[tokio::test]
+async fn a_voice_note_keeps_its_length_and_waveform() {
+    let w = world().await;
+    let t = w.talk_of(&w.owner, "member@acme.com").await;
+    let at = |q: &str| format!("/api/o/{ORG}/admin/chat/threads/{t}/files?{q}");
+    let sound = b"\x1a\x45\xdf\xa3\x9f\x42\x82\x84webm sound";
+    let (s, _) =
+        w.h.upload(&at("seconds=400"), "v.webm", sound, Some(&w.owner))
+            .await;
+    assert_eq!(s, StatusCode::UNPROCESSABLE_ENTITY, "too long");
+    let (s, _) =
+        w.h.upload(&at("seconds=4"), "v.webm", PNG, Some(&w.owner))
+            .await;
+    assert_eq!(s, StatusCode::UNPROCESSABLE_ENTITY, "not a sound");
+    let (s, v) =
+        w.h.upload(
+            &at("seconds=4.5&peaks=1,50,100"),
+            "v.webm",
+            sound,
+            Some(&w.owner),
+        )
+        .await;
+    assert_eq!(s, StatusCode::CREATED, "{v}");
+    let note = json!({ "seconds": 4.5, "peaks": [1, 50, 100] });
+    assert_eq!(
+        (&v["voice"], v["mime"].as_str()),
+        (&note, Some("audio/webm"))
+    );
+
+    let id = v["id"].as_str().unwrap();
+    let path = format!("/chat/threads/{t}/messages");
+    let (_, m) = w
+        .call(
+            &w.owner,
+            Method::POST,
+            &path,
+            Some(json!({ "files": [id] })),
+        )
+        .await;
+    assert_eq!(m["files"][0]["voice"], note);
+    let (_, h) = w.file_of(&w.member, id).await;
+    assert_eq!(h["content-type"], "audio/webm");
+    let (_, all) = w.call(&w.member, Method::GET, "/chat", None).await;
+    assert_eq!(all["threads"][0]["lastText"], "Voice note");
+    w.h.drop().await;
+}

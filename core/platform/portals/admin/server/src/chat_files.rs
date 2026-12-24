@@ -7,7 +7,7 @@
 
 use crate::chat::{self, Gather, Me, coll};
 use crate::routes::one;
-use axum::extract::{Multipart, Path, State};
+use axum::extract::{Multipart, Path, Query, State};
 use axum::http::{HeaderMap, HeaderValue, StatusCode, header};
 use axum::response::Response;
 use axum::routing::{get, post};
@@ -21,6 +21,7 @@ use portal_engine::http::AppState;
 use portal_engine::records::Records;
 use portal_engine::schedule::Schedule;
 use portal_engine::seal::token;
+use serde::Deserialize;
 use serde_json::{Value, json};
 use std::time::Duration;
 
@@ -29,6 +30,9 @@ pub const FILES: &str = "_chat_files";
 pub const KIND: &str = "chat";
 /// At most this many files in one message.
 pub const MOST: usize = 10;
+/// The longest voice note, and the most steps of its waveform.
+const MOST_SECONDS: f64 = 300.0;
+const MOST_PEAKS: usize = 100;
 /// A file nobody sent is removed after a day.
 const UNSENT_MS: i64 = 24 * 3_600_000;
 
@@ -46,11 +50,52 @@ pub async fn ensure(records: &Records) -> Result<(), mongodb::error::Error> {
         .map(|_| ())
 }
 
+/// What a voice note says of itself when it is sent: how long it is, and how loud it is along the way (0 to 100), for
+/// the waveform. A file with `seconds` is a voice note.
+#[derive(Debug, Default, Deserialize)]
+#[serde(default)]
+pub struct Voice {
+    pub seconds: Option<f64>,
+    pub peaks: String,
+}
+
+impl Voice {
+    fn doc(&self) -> ApiResult<Option<Document>> {
+        let Some(seconds) = self.seconds else {
+            return Ok(None);
+        };
+        if !(seconds > 0.0 && seconds <= MOST_SECONDS) {
+            return Err(one("file", "A voice note lasts at most 5 minutes."));
+        }
+        let peaks: Vec<i64> = self
+            .peaks
+            .split(',')
+            .filter_map(|p| p.trim().parse::<i64>().ok())
+            .map(|p| p.clamp(0, 100))
+            .take(MOST_PEAKS)
+            .collect();
+        Ok(Some(doc! { "seconds": seconds, "peaks": peaks }))
+    }
+}
+
+/// The type of a recording a browser made: WebM (Chrome, Edge), Ogg (Firefox) or MP4 (Safari).
+pub fn sound_of(b: &[u8]) -> Option<&'static str> {
+    if sniff(b, "") == Some("video/webm") {
+        return Some("audio/webm");
+    }
+    if b.starts_with(b"OggS") {
+        return Some("audio/ogg");
+    }
+    (b.get(4..8) == Some(b"ftyp")).then_some("audio/mp4")
+}
+
 /// A file as a message shows it.
 pub fn file_json(f: &Document) -> Value {
     let text = |k: &str| f.get_str(k).unwrap_or_default();
     json!({
         "id": text("_id"), "name": text("name"), "mime": text("mime"), "size": f.get_i64("size").unwrap_or(0),
+        "voice": f.get_document("voice").ok().map(|v| json!({ "seconds": v.get_f64("seconds").unwrap_or(0.0),
+            "peaks": v.get_array("peaks").map(|p| p.iter().filter_map(Bson::as_i64).collect::<Vec<_>>()).unwrap_or_default() })),
     })
 }
 
@@ -62,6 +107,7 @@ pub async fn add(
     thread: &str,
     name: &str,
     bytes: &[u8],
+    voice: &Voice,
 ) -> ApiResult<Value> {
     let db = &records.db;
     let t = chat::thread(db, org, thread, &me.email).await?;
@@ -72,15 +118,23 @@ pub async fn add(
     if bytes.len() > blobs::MAX_BYTES {
         return Err(one("file", "Use a file of at most 25 MB."));
     }
-    let mime = sniff(bytes, name).ok_or_else(|| {
-        one(
-            "file",
-            "This type of file is not allowed. Use a photo, a video, a PDF, an office document or a text file.",
-        )
-    })?;
+    let voice = voice.doc()?;
+    let mime = if voice.is_some() {
+        sound_of(bytes).ok_or_else(|| one("file", "This is not a voice recording."))?
+    } else {
+        sniff(bytes, name).ok_or_else(|| {
+            one(
+                "file",
+                "This type of file is not allowed. Use a photo, a video, a PDF, an office document or a text file.",
+            )
+        })?
+    };
     let kept = blobs::put(db, org, KIND, name, mime, bytes, &me.email).await?;
-    let row = doc! { "_id": token(12), "blob": &kept.id, "orgId": org, "thread": thread, "message": Bson::Null, "by": &me.email,
+    let mut row = doc! { "_id": token(12), "blob": &kept.id, "orgId": org, "thread": thread, "message": Bson::Null, "by": &me.email,
     "name": &kept.name, "mime": mime, "size": i64::try_from(kept.size).unwrap_or(i64::MAX), "at": DateTime::now() };
+    if let Some(voice) = voice {
+        row.insert("voice", voice);
+    }
     coll(db, FILES).insert_one(&row).await?;
     Ok(file_json(&row))
 }
@@ -215,6 +269,7 @@ async fn upload(
     State(s): State<AppState>,
     h: HeaderMap,
     Path((org, id)): OrgId,
+    Query(voice): Query<Voice>,
     mut parts: Multipart,
 ) -> ApiResult<(StatusCode, Json<Value>)> {
     let me = chat::me(&s, &h, &org).await?;
@@ -225,7 +280,7 @@ async fn upload(
         }
         let name = part.file_name().unwrap_or("file").to_owned();
         let bytes = part.bytes().await.map_err(bad)?;
-        let kept = add(&s.records, &org, &me, &id, &name, &bytes).await?;
+        let kept = add(&s.records, &org, &me, &id, &name, &bytes, &voice).await?;
         return Ok((StatusCode::CREATED, Json(kept)));
     }
     Err(ApiError::bad_request("Send the file in a part named file."))
@@ -265,4 +320,40 @@ pub fn router() -> Router<AppState> {
 /// The upload route apart: it takes bodies larger than JSON.
 pub fn uploads() -> Router<AppState> {
     Router::new().route("/o/{org}/admin/chat/threads/{id}/files", post(upload))
+}
+
+#[cfg(test)]
+mod unit {
+    use super::*;
+
+    #[test]
+    fn a_recording_is_known_by_its_bytes() {
+        assert_eq!(
+            sound_of(b"\x1a\x45\xdf\xa3\x9f\x42\x82\x84webm"),
+            Some("audio/webm")
+        );
+        assert_eq!(sound_of(b"OggS\0\x02"), Some("audio/ogg"));
+        assert_eq!(sound_of(b"\0\0\0\x18ftypiso5"), Some("audio/mp4"));
+        assert_eq!(sound_of(b"%PDF-1.7"), None);
+    }
+
+    #[test]
+    fn the_waveform_is_kept_within_bounds() {
+        let v = |seconds: Option<f64>, peaks: &str| Voice {
+            seconds,
+            peaks: peaks.into(),
+        };
+        assert!(v(None, "1").doc().unwrap().is_none());
+        assert!(v(Some(0.0), "").doc().is_err());
+        assert!(v(Some(300.5), "").doc().is_err());
+        assert!(v(Some(f64::NAN), "").doc().is_err());
+        let kept = v(Some(2.5), "5, 250,-3,x").doc().unwrap().unwrap();
+        assert_eq!(
+            kept,
+            doc! { "seconds": 2.5, "peaks": [5_i64, 100_i64, 0_i64] }
+        );
+        let many = vec!["7"; 500].join(",");
+        let kept = v(Some(1.0), &many).doc().unwrap().unwrap();
+        assert_eq!(kept.get_array("peaks").unwrap().len(), MOST_PEAKS);
+    }
 }

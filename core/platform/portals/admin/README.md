@@ -220,6 +220,8 @@ The people of the organization (members of it; the DashApp team looks in but doe
   was not sent. The bytes are kept as blobs, not as files of records: only who reads the conversation opens one, and before
   it is sent only who added it. Taking the message back removes its files; the schedule `admin.chat-files` removes every hour
   what nobody sent for a day. Search finds file names, the text export names them.
+- **Voice notes**: the browser records the microphone (5 minutes at most) and sends the sound like a file, with `?seconds=`
+  and `?peaks=` (up to 100 numbers from 0 to 100) for its length and waveform. WebM, Ogg and MP4 sound are taken.
 - **Live**: every change goes at once to the pages of the conversation's people as `admin.chat` on the engine's live
   stream, and who is writing (`POST threads/{id}/typing`). Who is here comes from the live board (seen in the last five
   minutes).

@@ -1,5 +1,5 @@
 /** Team chat and calls (`/api/o/:org/admin/chat/...`): the shapes the server answers with, and its paths. */
-import { request } from '@dashapp/platform-ui';
+import { request, t } from '@dashapp/platform-ui';
 import { adminApi } from '../api.ts';
 
 export type Person = { email: string; name: string; role: string; online: boolean };
@@ -9,7 +9,7 @@ export type Thread = {
 };
 export type Reaction = { by: string; emoji: string };
 /** A file of a message; its bytes are at `fileApi`. */
-export type ChatFile = { id: string; name: string; mime: string; size: number };
+export type ChatFile = { id: string; name: string; mime: string; size: number; voice: { seconds: number; peaks: number[] } | null };
 export type Message = {
   id: string; thread: string; from: string; text: string; replyTo: string | null; mentions: string[]; reactions: Reaction[];
   at: string; editedAt: string | null; deletedAt: string | null; pinnedAt: string | null; pinnedBy: string | null; edits: number; files: ChatFile[];
@@ -52,4 +52,4 @@ export function titleOf(t: Thread, people: Person[]): string {
 }
 
 /** A message in one line: its words, or the names of its files. */
-export const inShort = (m: Message): string => m.text || m.files.map((f) => f.name).join(', ');
+export const inShort = (m: Message): string => m.text || m.files.map((f) => (f.voice ? t('Voice note') : f.name)).join(', ');

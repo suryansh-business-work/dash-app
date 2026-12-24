@@ -8,7 +8,7 @@ import { CHAT, message, overview, stubUploads, thread } from './fakes.ts';
 import { TeamChat } from './TeamChat.tsx';
 
 const SEND = `POST ${CHAT}/threads/c-1/messages`;
-const file = (id: string, name: string, mime: string, size = 2048) => ({ id, name, mime, size });
+const file = (id: string, name: string, mime: string, size = 2048) => ({ id, name, mime, size, voice: null });
 const base = (over = {}) => ({
   [`GET ${CHAT}`]: overview(), [`GET ${CHAT}/calls`]: { items: [], ice: [] }, [`POST ${CHAT}/threads/c-1/read`]: { read: true },
   [`GET ${CHAT}/threads/c-1/messages`]: { thread: thread(), messages: [message()], pinned: [], more: false }, ...over,

@@ -53,6 +53,57 @@ export function stubMedia(refuse = false) {
   return { streams, getUserMedia };
 }
 
+/** A recorder a test ends by hand; it gives one piece of sound of the type `FakeRecorder.mime`. */
+export class FakeRecorder {
+  static all: FakeRecorder[] = [];
+  static mime = 'audio/webm';
+  mimeType = FakeRecorder.mime;
+  state = 'inactive';
+  ondataavailable: ((e: { data: Blob }) => void) | null = null;
+  onstop: (() => void) | null = null;
+  constructor(readonly stream: unknown, readonly options?: unknown) { FakeRecorder.all.push(this); }
+  start() { this.state = 'recording'; }
+  pause() { this.state = 'paused'; }
+  resume() { this.state = 'recording'; }
+  stop() {
+    this.state = 'inactive';
+    this.ondataavailable?.({ data: new Blob(['sound'], { type: this.mimeType }) });
+    this.onstop?.();
+  }
+}
+
+/** Sound in the browser: what is heard is as loud as `FakeSound.sample` (128 is silence). */
+export class FakeSound {
+  static all: FakeSound[] = [];
+  static sample = 192;
+  closed = false;
+  heard: unknown[] = [];
+  tones: Array<{ started: number }> = [];
+  currentTime = 0;
+  destination = {};
+  constructor() { FakeSound.all.push(this); }
+  createAnalyser() { return { fftSize: 0, getByteTimeDomainData: (into: Uint8Array) => into.fill(FakeSound.sample) }; }
+  createMediaStreamSource(stream: unknown) { this.heard.push(stream); return { connect: () => undefined }; }
+  createMediaStreamDestination() { return { stream: new FakeStream([new FakeTrack('audio')]) }; }
+  createGain() { return { gain: { value: 1 }, connect: (next: unknown) => next }; }
+  createOscillator() {
+    const tone = { started: 0, frequency: { value: 0 }, onended: null as (() => void) | null, connect: (next: unknown) => next, start: () => { tone.started += 1; }, stop: () => undefined };
+    this.tones.push(tone);
+    return tone;
+  }
+  close() { this.closed = true; return Promise.resolve(); }
+}
+
+/** Puts the recorder and the sound in place. */
+export function stubRecorder(mime = 'audio/webm') {
+  FakeRecorder.all = [];
+  FakeRecorder.mime = mime;
+  FakeSound.all = [];
+  FakeSound.sample = 192;
+  vi.stubGlobal('MediaRecorder', FakeRecorder);
+  vi.stubGlobal('AudioContext', FakeSound);
+}
+
 /** Uploads answer with `answers` in turn, each `{ status, body }` (after `wait`); the calls made are given back. */
 export function stubUploads(...answers: Array<{ status?: number; body: unknown; wait?: Promise<unknown> }>) {
   const sent: Array<{ url: string; name: string }> = [];

@@ -527,7 +527,11 @@ fn in_short(m: &Document) -> String {
     if !words.is_empty() {
         return words.chars().take(120).collect();
     }
-    let names: Vec<String> = files_of(m)
+    let files = files_of(m);
+    if files.iter().any(|f| !f["voice"].is_null()) {
+        return "Voice note".into();
+    }
+    let names: Vec<String> = files
         .iter()
         .filter_map(|f| f["name"].as_str().map(str::to_owned))
         .collect();
