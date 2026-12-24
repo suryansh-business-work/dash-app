@@ -80,6 +80,9 @@ async fn pictures_are_shown_while_something_on_the_page_uses_them() {
         .await;
     assert_eq!(w.visit(Method::GET, &path, Value::Null, "").await.0, 200);
     assert_eq!(w.see("").await["services"][0]["image"], json!(id));
+    let nina = w.signed("Nina", "+919800000801").await;
+    let url = format!("/api/public/bookings/{ORG}/pictures/{id}");
+    assert!(w.screen(&nina, "home").await.contains(&url));
     w.h.drop().await;
 }
 

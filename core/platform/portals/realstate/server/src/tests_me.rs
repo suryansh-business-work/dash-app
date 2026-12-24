@@ -51,6 +51,38 @@ fn files(screen: &str) -> Vec<String> {
 }
 
 #[tokio::test]
+async fn photos_of_projects_on_show_are_seen_by_whoever_signed_in() {
+    let w = World::new().await;
+    let s = w.site().await;
+    let png = b"\x89PNG\r\n\x1a\n\0\0\0\rIHDR\0\0\0\x01\0\0\0\x01\x08\x06\0\0\0";
+    let path = format!("/api/o/{ORG}/files");
+    let mut photos = Vec::new();
+    for name in ["front.png", "pool.png"] {
+        let kept = ok(w.h.upload(&path, name, png, Some(&w.boss)).await);
+        photos.push(id(&kept));
+    }
+    let key = w.phone("Meera", "+919811100022").await;
+    let url = |id: &str| format!("/api/public/realstate/{ORG}/me/photos/{id}");
+    assert_eq!(w.opens(&key, &url(&photos[0])).await.0, 404, "not used yet");
+    let coll = &w.h.records.coll("projects");
+    let project = &s.project;
+    let set = |v: Value| async move {
+        let set = mongodb::bson::doc! { "$set": mongodb::bson::to_bson(&v).unwrap() };
+        let one = mongodb::bson::doc! { "_id": project };
+        coll.update_one(one, set).await.unwrap();
+    };
+    set(json!({ "values.photos": [{ "id": photos[0] }, { "id": photos[1] }] })).await;
+    let home = w.sees(&key, "home").await;
+    assert!(home.contains(&url(&photos[0])) && !home.contains(&url(&photos[1])));
+    let shown = w.sees(&key, &format!("project/{}", s.project)).await;
+    assert!(photos.iter().all(|p| shown.contains(&url(p))), "{shown}");
+    assert_eq!(w.opens(&key, &url(&photos[1])).await.0, 200);
+    assert_eq!(w.opens("no", &url(&photos[1])).await.0, 401);
+    set(json!({ "values.status": "pre-launch" })).await;
+    assert_eq!(w.opens(&key, &url(&photos[1])).await.0, 404, "not on show");
+}
+
+#[tokio::test]
 async fn a_buyer_asks_for_a_visit_and_calls_it_off() {
     let w = World::new().await;
     let s = w.site().await;

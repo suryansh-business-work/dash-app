@@ -133,7 +133,22 @@ async fn the_app_shows_the_shop_and_takes_an_order() {
         .await;
     assert_eq!(none["total"], 0);
     let open = found["items"][0]["onClick"][0]["route"].as_str().unwrap();
+    let with = doc! { "$set": { "values.images": [{ "id": "p1" }, { "id": "p2" }] } };
+    let mugs = w.h.records.coll("products");
+    mugs.update_one(doc! { "values.name": "Mug" }, with)
+        .await
+        .unwrap();
     let product = w.screen(&rhea, open).await;
+    let photo = |n: usize| format!("/api/public/shop/{ORG}/images/p{n}");
+    let (home, shown) = (
+        w.screen(&rhea, "home").await.to_string(),
+        product.to_string(),
+    );
+    assert!(
+        home.contains(&photo(1)) && !home.contains(&photo(2)),
+        "{home}"
+    );
+    assert!(shown.contains(&photo(1)) && shown.contains(&photo(2)));
     w.press(&rhea, &product, "Add to cart", json!({})).await;
     let cart = w.screen(&rhea, "cart").await;
     assert!(cart.to_string().contains("2 × "), "{cart}");

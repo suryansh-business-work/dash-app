@@ -7,7 +7,7 @@ const OMAR: &str = "+919800000802";
 
 impl World {
     /// A sign-in as the Customers portal tells it; the key the app keeps.
-    async fn signed(&self, name: &str, phone: &str) -> String {
+    pub async fn signed(&self, name: &str, phone: &str) -> String {
         let key = portal_engine::customer::new_key();
         let v = json!({ "customer": format!("c-{name}"), "name": name, "phone": phone, "app": "bookings", "status": "active",
             "until": iso(now() + 30 * DAY), "keyHash": portal_engine::customer::fingerprint(&key) });
@@ -25,7 +25,7 @@ impl World {
     }
 
     /// A screen, already checked by the server, as text.
-    async fn screen(&self, key: &str, route: &str) -> String {
+    pub async fn screen(&self, key: &str, route: &str) -> String {
         let path = format!("/screens/{route}");
         ok(self.app(key, Method::GET, &path, Value::Null).await).to_string()
     }
@@ -97,6 +97,11 @@ async fn a_customer_books_moves_and_cancels_in_the_app() {
     let shown = w.screen(&nina, &format!("booking/{id}")).await;
     assert!(shown.contains("tickets.pdf"), "{shown}");
     assert!(shown.contains("Cancel booking"), "{shown}");
+    // A code for each of the two, as the door knows them.
+    assert_eq!(shown.matches("\"type\":\"qr\"").count(), 2, "{shown}");
+    for guest in made["guests"].as_array().unwrap() {
+        assert!(shown.contains(guest["code"].as_str().unwrap()), "{shown}");
+    }
     assert!(
         w.screen(&nina, &format!("book/{massage}/{ms}"))
             .await

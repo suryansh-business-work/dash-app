@@ -20,7 +20,7 @@ pub fn ok(said: Said) -> Value {
 
 pub struct World {
     pub h: Harness,
-    boss: String,
+    pub boss: String,
     hand: String,
 }
 

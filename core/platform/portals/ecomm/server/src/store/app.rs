@@ -19,7 +19,8 @@ use axum::extract::{Path, State};
 use axum::http::HeaderMap;
 use axum::routing::{get, post};
 use axum::{Json, Router};
-use dashapp_sdui::{Action, tone};
+use dashapp_sdui::ui::image;
+use dashapp_sdui::{Action, Node, tone};
 use portal_engine::calendar::day_name;
 use portal_engine::error::{ApiError, ApiResult};
 use portal_engine::http::AppState;
@@ -47,6 +48,11 @@ impl Shop<'_> {
     /// An address of the shop's own API.
     fn url(&self, path: &str) -> String {
         format!("/api/public/shop/{}/{path}", self.org)
+    }
+    /// A photo of the shop by its id, or nothing.
+    fn photo(&self, id: &Value, alt: &str) -> Option<Node> {
+        let url = self.url(&format!("images/{}", id.as_str()?));
+        Some(image(url, alt).set("ratio", 1.0))
     }
     /// An amount of an answer as people read it.
     fn cash(&self, amount: &Value) -> String {

@@ -4,15 +4,15 @@
 
 use crate::kit::{Read, today};
 use crate::ledger::{DUES, RECEIPTS};
-use crate::me::{Me, VISITS, ahead, on_show, shown, when};
+use crate::me::{Me, VISITS, ahead, on_show, photos, shown, when};
 use crate::sales;
 use axum::extract::{Path, State};
 use axum::http::HeaderMap;
 use axum::routing::get;
 use axum::{Json, Router};
 use dashapp_sdui::ui::{
-    badge, banner, button, card, column, empty, key_values, progress, row, section, select, submit,
-    text, text_field, timeline,
+    badge, banner, button, card, column, empty, grid, image, key_values, progress, row, section,
+    select, submit, text, text_field, timeline,
 };
 use dashapp_sdui::{Action, Condition, Node, Screen, entry, pairs, signal, tone};
 use mongodb::bson::doc;
@@ -190,22 +190,32 @@ async fn home(me: &Me<'_>) -> ApiResult<Screen> {
     Ok(Screen::new("realstate-home", "Home", column(parts)))
 }
 
+/// The first photos of a project.
+fn pictures(me: &Me<'_>, p: &RecordView, most: usize) -> Vec<Node> {
+    let org = me.cx.org;
+    let one = |id| {
+        image(
+            format!("/api/public/realstate/{org}/me/photos/{id}"),
+            p.values.s("name"),
+        )
+    };
+    photos(p).take(most).map(one).collect()
+}
+
 async fn projects(me: &Me<'_>) -> ApiResult<Node> {
     let all = on_show(&me.cx).await?;
     if all.is_empty() {
         return Ok(empty("Nothing on show now", "New projects appear here."));
     }
-    Ok(timeline(all.iter().map(|p| {
+    Ok(column(all.iter().map(|p| {
         let v = &p.values;
         let status = word(me, "projects", "status", v.s("status"));
         let about = [locality(p), status].join(" · ");
         let open = vec![Action::navigate(format!("project/{}", p.id))];
-        entry(
-            v.s("name"),
-            about.trim_start_matches(" · "),
-            tone::INFO,
-            Some(("See it", open)),
-        )
+        let mut parts = pictures(me, p, 1);
+        parts.push(text(about.trim_start_matches(" · "), "caption"));
+        parts.push(button("See it", "secondary", open));
+        card(Some(v.s("name")), parts)
     })))
 }
 
@@ -218,10 +228,17 @@ fn locality(p: &RecordView) -> String {
 async fn project(me: &Me<'_>, id: &str) -> ApiResult<Screen> {
     let p = shown(&me.cx, id).await?;
     let v = &p.values;
-    let mut parts = vec![
-        text(v.s("name"), "title"),
-        badge(word(me, "projects", "status", v.s("status")), tone::INFO),
-    ];
+    let mut pictures = pictures(me, &p, 9);
+    let more = pictures.split_off(pictures.len().min(1));
+    let mut parts = pictures;
+    if !more.is_empty() {
+        parts.push(grid(100, more));
+    }
+    parts.push(text(v.s("name"), "title"));
+    parts.push(badge(
+        word(me, "projects", "status", v.s("status")),
+        tone::INFO,
+    ));
     if !v.s("description").is_empty() {
         parts.push(text(v.s("description"), "body"));
     }

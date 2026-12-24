@@ -7,7 +7,7 @@
 
 use crate::bookings::{self, Ask, Booking};
 use crate::chat::label;
-use crate::cx::{Cx, Read, Rec, amount, iso, new_id, now};
+use crate::cx::{Cx, Read, Rec, Values, amount, iso, new_id, now};
 use crate::me::{ahead, all, clash, mine};
 use crate::public::{Answer, LOOK, enter, free, on_page, visitor};
 use crate::setup::{Setup, questions};
@@ -18,8 +18,8 @@ use axum::http::HeaderMap;
 use axum::routing::get;
 use axum::{Json, Router};
 use dashapp_sdui::ui::{
-    badge, banner, button, card, column, empty, grid, key_values, row, section, select, submit,
-    text, text_field, timeline,
+    badge, banner, button, card, column, empty, grid, image, key_values, qr, row, section, select,
+    submit, text, text_field, timeline,
 };
 use dashapp_sdui::{Action, Node, Screen, entry, pairs, signal, tone};
 use mongodb::bson::doc;
@@ -38,6 +38,19 @@ const LISTED: usize = 30;
 
 pub fn router() -> Router<AppState> {
     Router::new().route("/public/bookings/{org}/me/screens/{*route}", get(screen))
+}
+
+/// The code of everybody who has not come yet, which the team scans at the door.
+fn tickets(b: &Booking) -> Option<Node> {
+    let codes: Vec<Node> = (1..)
+        .zip(&b.detail.guests)
+        .filter(|(_, g)| b.live() && g.came.is_empty())
+        .map(|(n, g)| match g.name.as_str() {
+            "" => qr(&g.code, &format!("Ticket {n}")),
+            name => qr(&g.code, name),
+        })
+        .collect();
+    (!codes.is_empty()).then(|| section("Show this at the door", [grid(160, codes)]))
 }
 
 /// Whose screen it is.
@@ -103,6 +116,13 @@ struct Offer<'a> {
 impl View<'_> {
     fn url(&self, path: &str) -> String {
         format!("/api/public/bookings/{}/me/{path}", self.cx.org)
+    }
+
+    /// The picture of a service or an event, if it has one.
+    fn picture(&self, v: &Values, name: &str) -> Option<Node> {
+        let id = v.get("image")?["id"].as_str()?;
+        let url = format!("/api/public/bookings/{}/pictures/{id}", self.cx.org);
+        Some(image(url, name))
     }
 
     /// A moment on the clock of a place.
@@ -188,7 +208,8 @@ impl View<'_> {
         let one = |s: &Rec| {
             let v = &s.v;
             let facts = format!("{} min · {}", v.n("duration"), self.price(v.cents("price")));
-            let mut lines: Vec<Node> = said(v.s("description"), "caption").into_iter().collect();
+            let mut lines = Vec::from_iter(self.picture(v, v.s("name")));
+            lines.extend(said(v.s("description"), "caption"));
             let go = vec![Action::navigate(format!("service/{}", s.id))];
             lines.push(row([
                 text(facts, "body"),
@@ -297,7 +318,8 @@ impl View<'_> {
     async fn service(&self, id: &str, from: &str) -> ApiResult<Screen> {
         let s = on_page(self.cx, "services", id).await?;
         let v = &s.v;
-        let mut parts: Vec<Node> = said(v.s("description"), "body").into_iter().collect();
+        let mut parts = Vec::from_iter(self.picture(v, v.s("name")));
+        parts.extend(said(v.s("description"), "body"));
         parts.push(key_values(vec![
             ("Takes".to_owned(), format!("{} minutes", v.n("duration"))),
             ("Price from".to_owned(), self.price(v.cents("price"))),
@@ -342,7 +364,8 @@ impl View<'_> {
         let v = &e.v;
         let found = self.events(doc! { "_id": id }).await?;
         let left = found.first().map(|(_, left)| *left);
-        let mut parts: Vec<Node> = said(v.s("description"), "body").into_iter().collect();
+        let mut parts = Vec::from_iter(self.picture(v, v.s("title")));
+        parts.extend(said(v.s("description"), "body"));
         let mut form = Vec::new();
         match left {
             None => parts.push(banner("Booking for this event has closed.", tone::WARNING)),
@@ -507,10 +530,11 @@ impl View<'_> {
         parts.extend(self.paying(&b));
         parts.push(key_values(self.facts(&b)));
         if matches!(v.s("status"), "confirmed" | "completed") {
+            parts.extend(tickets(&b));
             let url = self.url(&format!("bookings/{id}/tickets.pdf"));
             parts.push(button(
-                "Show my ticket",
-                "primary",
+                "Save as PDF",
+                "secondary",
                 vec![Action::OpenUrl { url }],
             ));
             if b.link().starts_with("https://") {

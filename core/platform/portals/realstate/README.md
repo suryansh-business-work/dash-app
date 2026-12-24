@@ -52,6 +52,7 @@ another buyer answers 404.
 | Route | What |
 | --- | --- |
 | `POST visits` | Asks for a site visit: `{ project, at, pickup }`, with `at` on the organization's clock (`2026-12-27 11:00`), from an hour to 60 days ahead, at most five at once. The team's address in Settings gets an email |
+| `GET photos/{id}` | A photo of a project that is on show |
 | `POST visits/{id}/cancel` | Calls off a visit that is still to come |
 | `GET dues/{id}/demand.pdf`, `GET receipts/{id}/receipt.pdf`, `GET bookings/{id}/allotment.pdf` | Their own letters and receipts |
 | `GET screens/{home\|visits\|visit/{id}\|ask\|ask/{project}\|project/{id}\|booking/{id}\|documents}` | The screens as server-driven UI. The Customers portal serves the profile |

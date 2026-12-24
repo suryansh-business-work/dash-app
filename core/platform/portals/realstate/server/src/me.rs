@@ -26,6 +26,7 @@ use serde_json::{Value, json};
 pub const VISITS: &str = "visits";
 const VIA: &str = "app@realstate";
 const LOOK: (&str, Limit) = ("realstate.look", Limit::per_minute(120, 6000));
+const PHOTO: (&str, Limit) = ("realstate.photo", Limit::per_minute(300, 15_000));
 const WRITE: (&str, Limit) = ("realstate.write", Limit::per_minute(20, 600));
 /// Projects people may come and see.
 const ON_SHOW: [&str; 3] = ["launched", "under-construction", "ready"];
@@ -36,6 +37,7 @@ const HOUR: i64 = 3_600_000;
 pub fn router() -> Router<AppState> {
     let at = |path: &str| format!("/public/realstate/{{org}}/me/{path}");
     Router::new()
+        .route(&at("photos/{id}"), get(photo))
         .route(&at("visits"), post(ask))
         .route(&at("visits/{id}/cancel"), post(call_off))
         .route(&at("dues/{id}/demand.pdf"), get(demand))
@@ -142,6 +144,12 @@ impl<'a> Me<'a> {
 pub async fn on_show(cx: &Cx<'_>) -> ApiResult<Vec<RecordView>> {
     let open = doc! { "values.status": { "$in": ON_SHOW.to_vec() } };
     cx.find("projects", open, doc! { "values.name": 1 }).await
+}
+
+/// The ids of a project's photos, the cover first.
+pub fn photos(project: &RecordView) -> impl Iterator<Item = &str> {
+    let all = project.values.get("photos").and_then(Value::as_array);
+    all.into_iter().flatten().filter_map(|f| f["id"].as_str())
 }
 
 /// One of them, or 404.
@@ -260,6 +268,24 @@ async fn call_off(
     me.tell_team(format!("{name} cancelled a site visit"), &saved)
         .await?;
     Ok(Json(json!({ "id": saved.id })))
+}
+
+/// A photo of a project that is on show.
+async fn photo(
+    State(st): State<AppState>,
+    h: HeaderMap,
+    Path((org, id)): Path<(String, String)>,
+) -> ApiResult<Response> {
+    let me = Me::enter(&st, &h, &org, PHOTO).await?;
+    let used = on_show(&me.cx).await?;
+    if !used.iter().any(|p| photos(p).any(|x| x == id)) {
+        return Err(nothing());
+    }
+    let found = files::bytes(&st.records.db, &org, &id).await?;
+    let (meta, bytes) = found
+        .filter(|(m, _)| m.mime.starts_with("image/"))
+        .ok_or_else(nothing)?;
+    Ok(files::made(&meta.name, &meta.mime, bytes))
 }
 
 fn pdf((name, bytes): (String, Vec<u8>)) -> Response {

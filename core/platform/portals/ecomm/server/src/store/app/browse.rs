@@ -44,7 +44,8 @@ fn price(shop: &Shop<'_>, p: &Value) -> String {
 
 /// A product in a row of the first screen.
 fn tile(shop: &Shop<'_>, p: &Value) -> Node {
-    let mut parts = vec![text(word(p, "name"), "label"), text(price(shop, p), "body")];
+    let mut parts = Vec::from_iter(shop.photo(&p["image"], word(p, "name")));
+    parts.extend([text(word(p, "name"), "label"), text(price(shop, p), "body")]);
     let open = Action::navigate(format!("product/{}", word(p, "slug")));
     let mut buttons = vec![button("Open", "text", vec![open])];
     if p["soldOut"] == true {
@@ -55,6 +56,18 @@ fn tile(shop: &Shop<'_>, p: &Value) -> Node {
     }
     parts.push(row(buttons));
     card(None, parts)
+}
+
+/// The photos of a product: the first one large, the others small under it.
+fn photos(shop: &Shop<'_>, name: &str, all: &Value) -> Vec<Node> {
+    let ids = all.as_array().map_or(&[][..], Vec::as_slice);
+    let mut found = ids.iter().filter_map(|i| shop.photo(&i["id"], name));
+    let mut out = Vec::from_iter(found.next());
+    let more: Vec<Node> = found.take(8).collect();
+    if !more.is_empty() {
+        out.push(grid(100, more));
+    }
+    out
 }
 
 /// Orders on their way, one line each.
@@ -260,7 +273,8 @@ pub async fn product(shop: &Shop<'_>, slug: &str) -> ApiResult<Screen> {
         .collect();
     let there = on.iter().find(|x| x["soldOut"] == false);
     let first = there.or(on.first());
-    let mut parts = vec![text(s(v, "name"), "title")];
+    let mut parts = photos(shop, s(v, "name"), &v["images"]);
+    parts.push(text(s(v, "name"), "title"));
     if let [only] = on.as_slice() {
         let mut line = vec![text(shop.cash(&only["price"]), "heading")];
         if only["compareAtPrice"].is_number() {
