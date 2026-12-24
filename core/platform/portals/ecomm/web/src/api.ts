@@ -94,7 +94,9 @@ export type Need = {
   id: string; order: string; n: number; number: string; customerName: string; phone: string | null; city: string | null; total: number; payOnDelivery: boolean; orderStatus: string; case: ParcelCase;
   status: string; text: string; error: string; courier: string; awb: string; trackingUrl: string; since: number; waiting: string | null;
 };
-export type Needs = { items: Need[]; total: number; counts: Record<ParcelCase, number> };
+/** How the courier connection in Integrations stands. `low`: the last thing said about a wallet that runs out. */
+export type CourierLine = { state: string; message: string; provider: string; low: { text: string; at: number } | null };
+export type Needs = { items: Need[]; total: number; counts: Record<ParcelCase, number>; courier: CourierLine | null };
 /** What became of one of many orders; `done`: what was asked of it, such as its label. */
 export type SentOrder = { id: string; n: number; number: string; ok: boolean; error?: string; done?: unknown };
 

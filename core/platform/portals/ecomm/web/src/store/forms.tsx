@@ -1,5 +1,5 @@
 /** Forms of the shop page: sending one, how many of something, and what the cart costs now. */
-import { ApiError, errorMessage, useApi, useDebounced } from '@dashapp/platform-ui';
+import { ApiError, errorMessage, t, useApi, useDebounced } from '@dashapp/platform-ui';
 import Add from '@mui/icons-material/Add';
 import Remove from '@mui/icons-material/Remove';
 import Alert from '@mui/material/Alert';
@@ -31,7 +31,8 @@ export function useForm() {
     setBusy(false);
   };
   const problem: ReactNode = message && <Alert severity="error" sx={{ mt: 1 }}>{message}</Alert>;
-  return { busy, errors, problem, submit };
+  const clear = () => { setErrors({}); setMessage(''); };
+  return { busy, errors, problem, submit, clear };
 }
 
 type FilledProps = Readonly<{ label: string; fill: string; value: string; onChange: (value: string) => void; error?: string; help?: string; required?: boolean; type?: string; disabled?: boolean }>;
@@ -55,10 +56,10 @@ export function Quantity({ label, value, most, least = 1, onChange }: Readonly<{
   };
   return (
     <Stack direction="row" role="group" aria-label={label} sx={{ alignItems: 'center' }}>
-      <IconButton aria-label={`Fewer: ${label}`} disabled={value <= least} onClick={() => set(value - 1)}><Remove fontSize="small" /></IconButton>
+      <IconButton aria-label={t('Fewer: {{label}}', { label })} disabled={value <= least} onClick={() => set(value - 1)}><Remove fontSize="small" /></IconButton>
       <TextField size="small" value={typed} onChange={(e) => setTyped(e.target.value)} onBlur={leave} onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); leave(); } }}
         sx={{ width: 64 }} slotProps={{ htmlInput: { 'aria-label': label, inputMode: 'numeric', style: { textAlign: 'center' } } }} />
-      <IconButton aria-label={`More: ${label}`} disabled={value >= most} onClick={() => set(value + 1)}><Add fontSize="small" /></IconButton>
+      <IconButton aria-label={t('More: {{label}}', { label })} disabled={value >= most} onClick={() => set(value + 1)}><Add fontSize="small" /></IconButton>
     </Stack>
   );
 }

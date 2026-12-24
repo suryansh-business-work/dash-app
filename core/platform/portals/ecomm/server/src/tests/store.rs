@@ -2,6 +2,7 @@
 
 use super::*;
 use futures::TryStreamExt;
+use portal_engine::events::Envelope;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 const KEY: &str = "0123456789abcdef0123456789abcdef";
@@ -982,5 +983,41 @@ async fn a_newsletter_sign_up_is_passed_on() {
             .unwrap()
             .contains("\"asha@example.com\"")
     );
+    w.h.drop().await;
+}
+
+#[tokio::test]
+async fn the_page_can_be_read_in_the_languages_of_the_organization() {
+    let w = open_shop().await;
+    let tell = async |kind: &str, data: Value| {
+        let kind = format!("localization.{kind}.snapshot");
+        let ev = Envelope::new(&kind, "localization", ORG, "", 0, data);
+        w.h.send(ev).await;
+    };
+    let (_, facts) = w.visit("").await;
+    assert_eq!(
+        (&facts["languages"], &facts["language"]),
+        (&json!([]), &json!("en"))
+    );
+    assert_eq!(w.visit("/texts/hi").await.0, StatusCode::NOT_FOUND);
+
+    let all = json!([
+        { "code": "en", "name": "English", "nativeName": "English" }, { "code": "hi", "name": "Hindi", "nativeName": "हिन्दी" },
+    ]);
+    tell(
+        "languages",
+        json!({ "version": 1, "default": "hi", "languages": all }),
+    )
+    .await;
+    let bundle = json!({ "version": 1, "locale": "hi", "texts": { "Add to cart": "कार्ट में डालें" }, "places": { "orders.status": { "New": "नया" } } });
+    tell("texts-ecomm", bundle).await;
+    let (_, facts) = w.visit("").await;
+    assert_eq!(facts["language"], "hi");
+    assert_eq!(facts["languages"][1]["nativeName"], "हिन्दी");
+    let (status, texts) = w.visit("/texts/hi").await;
+    assert_eq!(status, OK);
+    assert_eq!(texts, json!({ "texts": { "Add to cart": "कार्ट में डालें" } }));
+    assert_eq!(w.visit("/texts/en").await.1, json!({ "texts": {} }));
+    assert_eq!(w.visit("/texts/fr").await.0, StatusCode::NOT_FOUND);
     w.h.drop().await;
 }

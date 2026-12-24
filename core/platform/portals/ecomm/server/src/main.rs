@@ -27,6 +27,7 @@ mod online;
 mod orders;
 mod own;
 mod parcels;
+mod passwords;
 mod phones;
 mod pictures;
 mod postcodes;
@@ -246,6 +247,7 @@ async fn indexes(records: &Records) -> Result<(), mongodb::error::Error> {
         (accounts::CODES, "expiresAt", 3600),
         (phones::COLL, "expiresAt", 3600),
         (accounts::SESSIONS, "expiresAt", 0),
+        (passwords::TRIES, "until", 0),
         (carts::COLL, "expiresAt", 0),
         (giftcards::WRONG, "until", 0),
         (activity::VIEWS, "at", 100 * 86_400),
@@ -282,6 +284,7 @@ impl Extension for Ecomm {
         [parcels::ANSWERS]
             .iter()
             .chain(&parcels::NEWS)
+            .chain(&parcels::line::EVENTS)
             .chain(&online::EVENTS)
             .chain(&phones::EVENTS)
             .chain(&vendors::payouts::EVENTS)
@@ -298,6 +301,8 @@ impl Extension for Ecomm {
         let kind = ev.kind.as_str();
         if online::EVENTS.contains(&kind) {
             Box::pin(online::on_event(records, ev))
+        } else if parcels::line::EVENTS.contains(&kind) {
+            Box::pin(parcels::line::on_event(records, ev))
         } else if phones::EVENTS.contains(&kind) {
             Box::pin(phones::on_event(records, ev))
         } else if vendors::payouts::EVENTS.contains(&kind) {

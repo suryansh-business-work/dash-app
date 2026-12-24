@@ -1,6 +1,7 @@
 //! What is kept of a parcel, how heavy and large it is, and how news changes it.
 
 use super::NO_ANSWER;
+use super::gift::To;
 use crate::orders::Line;
 use crate::orders::steps::Cancel;
 use crate::own;
@@ -149,6 +150,8 @@ pub struct Parcel {
     pub n: usize,
     /// It brings a return to the shop; `order_id` is the return's id then.
     pub back: bool,
+    /// It brings gift cards there; `order_id` is the number of their purchase then.
+    pub to: Option<To>,
     /// The order's number as the courier knows it, `ORD-1001-2` for its second parcel.
     pub number: String,
     /// Empty before anything was booked, then asked, failed, cancelled or one of [`rank`]'s.

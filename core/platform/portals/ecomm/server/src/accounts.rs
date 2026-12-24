@@ -10,7 +10,7 @@ use crate::own::write;
 use crate::settings::Settings;
 use crate::tx::{Save, Stored};
 use crate::util::{Values, bad_field, clean, from_now, new_id, opt, s, secret, six_digits, yes};
-use crate::{referrals, tx};
+use crate::{passwords, referrals, tx};
 use axum::http::{HeaderMap, StatusCode};
 use mongodb::bson::{Bson, DateTime, Document, doc};
 use mongodb::options::ReturnDocument;
@@ -135,6 +135,8 @@ pub struct Answer {
     pub name: String,
     /// Who sent them: another customer's code.
     pub referral: String,
+    /// A new password for the address the code proves; empty changes nothing.
+    pub password: String,
 }
 
 /// The email address a code proves. Every try counts, and a code opens one session only.
@@ -174,7 +176,16 @@ pub async fn verify(
     a: &Answer,
 ) -> ApiResult<(String, Stored)> {
     let name = clean(&a.name, 120, "name")?;
+    let set = !a.password.is_empty();
+    if set {
+        passwords::check(&a.password)?;
+    }
     let email = proven(records, org, a).await?;
+    let password = if set {
+        Some(passwords::made(&a.password).await?)
+    } else {
+        None
+    };
     let by = shopper();
     let key = secret();
     let customer: ApiResult<Stored> = in_tx!(records, org, &by, |tx| {
@@ -201,18 +212,58 @@ pub async fn verify(
             }
         };
         let c = referrals::join(tx, settings, c, &a.referral).await?;
-        let session = Session {
-            id: token_hash(&key),
-            org_id: org.to_owned(),
-            customer: c.id().to_owned(),
-            email: email.clone(),
-            created_at: DateTime::now(),
-            expires_at: from_now(DAYS * 86_400_000),
-        };
-        tx.insert(SESSIONS, write(&session)?).await?;
+        if let Some(made) = &password {
+            passwords::set(tx, &c, &email, made).await?;
+            // Whoever was in with the old one is out.
+            let all = doc! { "orgId": org, "customer": c.id() };
+            tx.remove(SESSIONS, all).await?;
+            changed(&c).send(tx, settings, &email).await?;
+        }
+        tx.insert(SESSIONS, session(org, &c, &key)?).await?;
         Ok(c)
     });
     Ok((key, customer?))
+}
+
+/// Tells the address that its account has a new password.
+fn changed(c: &Stored) -> Letter {
+    Letter {
+        kind: "code",
+        subject: "Your password was set".into(),
+        name: s(c.values(), "name").to_owned(),
+        lines: vec![
+            "Your account has a new password, and every other device was signed out.".into(),
+            "If this was not you, sign in with a code from an email and set another password."
+                .into(),
+        ],
+        ..Letter::default()
+    }
+}
+
+/// A new session of the customer, whose key only the browser gets.
+fn session(org: &str, c: &Stored, key: &str) -> ApiResult<Document> {
+    write(&Session {
+        id: token_hash(key),
+        org_id: org.to_owned(),
+        customer: c.id().to_owned(),
+        email: email_of(c).to_owned(),
+        created_at: DateTime::now(),
+        expires_at: from_now(DAYS * 86_400_000),
+    })
+}
+
+/// Signs in with the password that was set with a code before.
+pub async fn with_password(
+    records: &Records,
+    org: &str,
+    email: &str,
+    password: &str,
+) -> ApiResult<(String, Stored)> {
+    let c = passwords::owner(records, org, email, password).await?;
+    let key = secret();
+    let sessions = records.db.collection::<Document>(SESSIONS);
+    sessions.insert_one(session(org, &c, &key)?).await?;
+    Ok((key, c))
 }
 
 /// The session's key from the shop's own cookie.

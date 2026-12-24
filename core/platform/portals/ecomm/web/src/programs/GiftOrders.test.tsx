@@ -1,6 +1,6 @@
 import { mockApi } from '@dashapp/platform-ui/testing';
 import { fireEvent, screen, waitFor, within } from '@testing-library/react';
-import { address, click, dialog, open, SHOP } from '../test/fixtures.tsx';
+import { address, click, dialog, home, open, parcel, SHOP, type } from '../test/fixtures.tsx';
 import { GiftCardsPage } from './GiftCardsPage.tsx';
 import type { GiftOrder } from './GiftOrders.tsx';
 
@@ -22,7 +22,7 @@ describe('gift card orders', () => {
   test('are listed by status, read, and their codes sent again', async () => {
     const api = mockApi({
       [LIST]: { items: [order(), order({ id: 'GIFT-1002', purchase: 'GIFT-1002', fromName: '', fromEmail: '', delivery: 'print', status: 'printed', paid: false, method: null })], total: 2 },
-      [ONE]: { ...order({ delivery: 'mixed', sendOn: '2026-12-24' }), items: [item, paper], canResend: true }, [RESEND]: {},
+      [ONE]: { ...order({ delivery: 'mixed', sendOn: '2026-12-24' }), items: [item, paper], canResend: true, parcel: null }, [RESEND]: {},
     });
     show();
     expect(await screen.findByText('GIFT-1001')).toBeInTheDocument();
@@ -54,7 +54,7 @@ describe('gift card orders', () => {
   test('a member reads an order without sending it again; a plain one says less', async () => {
     mockApi({
       [LIST]: { items: [order()], total: 1 },
-      [ONE]: { ...order({ fromName: '', fromEmail: '', paid: false, method: null }), items: [{ ...item, toName: '', last4: null }], canResend: true },
+      [ONE]: { ...order({ fromName: '', fromEmail: '', paid: false, method: null }), items: [{ ...item, toName: '', last4: null }], canResend: true, parcel: null },
     });
     show('member');
     fireEvent.click(await screen.findByText('GIFT-1001'));
@@ -63,6 +63,32 @@ describe('gift card orders', () => {
     expect(within(box).getByText('From the shop')).toBeInTheDocument();
     expect(within(box).getByText(/to bela@example.com \(bela@example.com\)/)).toBeInTheDocument();
     expect(within(box).queryByRole('button', { name: 'Send the codes again' })).not.toBeInTheDocument();
+  });
+
+  test('a courier takes the cards on paper to somebody', async () => {
+    const step = (what: string) => `POST ${SHOP}/gift-card-orders/GIFT-1001/parcel/${what}`;
+    const one = (change: Parameters<typeof parcel>[0], more = {}) => ({
+      ...order({ delivery: 'print', status: 'sold' }), items: [paper], canResend: false, parcel: { ...parcel({ number: 'GIFT-1001', size: { weight: 100, length: 22, width: 16, height: 1 }, ...change }), to: { ...home, name: '' }, email: '', ...more },
+    });
+    const sent = { to: home, email: 'bela@example.com' };
+    const rates = [{ courier: '7', name: 'Fast', price: 60, days: 2, cod: false, recommended: true }];
+    const api = mockApi({
+      [LIST]: { items: [order()], total: 1 }, [ONE]: one({ can: { rates: true } }),
+      [step('rates')]: one({ can: { rates: true, book: true }, prices: { currency: 'EUR', rates } }, sent), [step('book')]: one({ status: 'booked', courier: 'Fast', can: { track: true } }, sent),
+    });
+    show();
+    fireEvent.click(await screen.findByText('GIFT-1001'));
+    fireEvent.click(await screen.findByRole('button', { name: 'Ask couriers for prices' }));
+    const box = await screen.findByRole('dialog', { name: 'Ask couriers for prices' });
+    expect(within(box).getByText(/Weigh and measure the packed envelope/)).toBeInTheDocument();
+    type('Name on the parcel', 'Bela Shah', box);
+    type('Email', 'bela@example.com', box);
+    click('Ask for prices', box);
+    fireEvent.click(await screen.findByRole('button', { name: 'Book Fast' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Book the courier' }));
+    expect(await screen.findByRole('button', { name: 'Where is it?' })).toBeInTheDocument();
+    expect(api.to(step('rates'))[0]!.body).toEqual({ parcel: { weight: 100, length: 22, width: 16, height: 1 }, address: { ...home, name: 'Bela Shah' }, email: 'bela@example.com' });
+    expect(api.to(step('book'))[0]!.body).toEqual({ courier: '7' });
   });
 
   test('open from the gift cards', async () => {

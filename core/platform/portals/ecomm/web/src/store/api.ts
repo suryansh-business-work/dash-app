@@ -12,6 +12,8 @@ export type ShopLink = { label: string; link: string };
 export type ShopLinks = { header: ShopLink[]; footer: Array<{ title: string; links: ShopLink[] }> };
 export type Option = { value: string; label: string };
 export type Facts = {
+  /** The languages the page can be read in, none where the organization chose none, and the one it starts with. */
+  languages: Array<{ code: string; name: string; nativeName: string; rtl: boolean }>; language: string;
   name: string; logo: string | null; open: boolean; currency: string; tagline: string; announcement: string; email: string; phone: string; address: string;
   legalName: string; taxNumber: string; whatsapp: string; socialLinks: string[]; categories: Category[]; brands: Group[]; collections: Group[];
   pages: Array<{ slug: string; title: string; footer: boolean }>; productTypes: Option[]; topics: { value: string; label: string }[]; returnReasons: Option[]; pricesIncludeTax: boolean; minOrder: number;
@@ -135,6 +137,8 @@ export type Order = {
 /** Who is signed in to the shop. `points` is null in a shop without points. */
 export type Account = {
   name: string; email: string; phone: string | null; marketing: boolean; addresses: SavedAddress[]; creditOn: boolean; credit: number; points: number | null; pointsWorth: number;
+  /** Whether a password was set beside the code from the email. */
+  password: boolean;
   referral: {
     code: string; link: string; message: string; reward: number | null; minOrder: number; joined: number; bought: number; earned: number; welcome: string | null;
   } | null;

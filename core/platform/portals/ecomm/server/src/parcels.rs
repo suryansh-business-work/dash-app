@@ -4,10 +4,13 @@
 //!
 //! An order has a parcel for every warehouse its products lie in (see [`packs`]), each under an id of its own, so two
 //! clicks or two people cannot book it twice. News takes an order only forward, once all its parcels are that far:
-//! booked is packed, on its way is shipped, delivered is delivered. A return can be fetched the same way (see [`back`]).
+//! booked is packed, on its way is shipped, delivered is delivered. A return can be fetched the same way (see [`back`]),
+//! and gift cards on paper can be sent (see [`gift`]).
 
 pub mod back;
 pub mod desk;
+pub mod gift;
+pub mod line;
 pub mod packs;
 mod shape;
 
@@ -625,6 +628,8 @@ async fn hear(
         if p.status != old.status {
             if p.back {
                 back::tell(tx, &p, &settings).await?;
+            } else if p.to.is_some() {
+                gift::tell(tx, &p, &old, &settings).await?;
             } else {
                 tell(tx, &p, &old, &settings).await?;
             }

@@ -545,3 +545,95 @@ async fn the_customer_hears_that_it_comes_today() {
     assert!(today[0].contains("ready"), "{today:?}");
     w.h.drop().await;
 }
+
+#[tokio::test]
+async fn the_desk_says_how_the_courier_connection_stands() {
+    let w = sending().await;
+    let line = async || w.get("/shipping").await["courier"].clone();
+    let tell = async |what: &str, at: &str, values: Value| {
+        let data = json!({ "id": "c1", "title": "", "values": values, "changed": [] });
+        let kind = format!("integrations.{what}");
+        let mut ev = Envelope::new(&kind, "integrations", ORG, "system", 0, data);
+        ev.occurred_at = at.to_owned();
+        w.h.send(ev).await;
+    };
+    let slot = |state: &str, message: &str| json!({ "slot": "shipping", "name": "Shipping", "state": state, "message": message, "provider": "Shiprocket", "connection": "Main", "connections": 1 });
+    let alert = |kind: &str, chosen: bool| json!({ "kind": kind, "slot": "shipping", "message": "Main has 12.00 INR left.", "isDefault": chosen });
+    assert_eq!(line().await, Value::Null);
+
+    let news = "slots.created";
+    let mut mail = slot("off", "Email is off.");
+    mail["slot"] = json!("email");
+    tell(news, "2026-12-01T10:00:00.000Z", mail).await;
+    tell(
+        "alerts.created",
+        "2026-12-01T10:00:00.000Z",
+        alert("low-balance", false),
+    )
+    .await;
+    tell(
+        "alerts.created",
+        "2026-12-01T10:00:00.000Z",
+        alert("expiring", true),
+    )
+    .await;
+    assert_eq!(line().await, Value::Null);
+
+    tell(
+        news,
+        "2026-12-01T10:00:00.000Z",
+        slot("working", "Sends through Main."),
+    )
+    .await;
+    let now = line().await;
+    assert_eq!(
+        (&now["state"], &now["low"]),
+        (&json!("working"), &Value::Null)
+    );
+    tell(
+        "alerts.created",
+        "2026-12-02T10:00:00.000Z",
+        alert("low-balance", true),
+    )
+    .await;
+    let news = "slots.updated";
+    tell(
+        news,
+        "2026-12-02T10:01:00.000Z",
+        slot("attention", "Main is low on credit."),
+    )
+    .await;
+    // Older news that comes late changes nothing.
+    tell(
+        news,
+        "2026-12-01T09:00:00.000Z",
+        slot("off", "Main is switched off."),
+    )
+    .await;
+    let now = line().await;
+    assert_eq!(
+        (&now["state"], &now["low"]["text"]),
+        (&json!("attention"), &json!("Main has 12.00 INR left."))
+    );
+    assert_eq!(
+        w.h.records
+            .db
+            .collection::<Document>("_shop_courier_lines")
+            .count_documents(doc! {})
+            .await
+            .unwrap(),
+        1
+    );
+
+    tell(
+        news,
+        "2026-12-03T10:00:00.000Z",
+        slot("working", "Sends through Main."),
+    )
+    .await;
+    assert_eq!(
+        line().await,
+        json!({ "state": "working", "message": "Sends through Main.", "provider": "Shiprocket", "low": null })
+    );
+    w.h.drop().await;
+}

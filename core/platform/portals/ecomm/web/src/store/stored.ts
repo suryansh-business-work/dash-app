@@ -50,7 +50,7 @@ function parsed<T>(raw: string | null, empty: T): T {
 }
 
 /** One kept value: it, and a way to change it that starts from what is kept now. */
-function useKept<T>(org: string, name: string, empty: T): [T, (change: (now: T) => T) => void] {
+export function useKept<T>(org: string, name: string, empty: T): [T, (change: (now: T) => T) => void] {
   const key = `shop.${org}.${name}`;
   const raw = useSyncExternalStore(subscribe, () => read(key));
   const value = useMemo(() => parsed(raw, empty), [raw, empty]);

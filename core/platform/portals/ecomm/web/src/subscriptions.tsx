@@ -1,5 +1,5 @@
 /** Subscriptions as the shop's desk and its shoppers both see them: how often something comes, and the form that says so. */
-import { FormDialog, FormSelect, FormText, rules, useSchemaForm, y } from '@dashapp/platform-ui';
+import { FormDialog, FormSelect, FormText, msg, rules, t, tn, useSchemaForm, y } from '@dashapp/platform-ui';
 import { NO_ADDRESS, type Address, type TimelineEvent } from './api.ts';
 import { COUNT, count } from './checks.ts';
 import { addressSchema, FormAddress, Row } from './common.tsx';
@@ -15,8 +15,8 @@ export type Subscription = {
   order: string | null; runs: number; events: TimelineEvent[]; createdAt: string;
 };
 
-export const everyWeeks = (weeks: number): string => (weeks === 1 ? 'Every week' : `Every ${weeks} weeks`);
-export const HOW: Record<How, string> = { delivery: 'The shop orders it, paid on arrival', online: 'The shop orders it, and each order is paid online', remind: 'An email says when it is time to order' };
+export const everyWeeks = (weeks: number): string => (weeks === 1 ? t('Every week') : tn(weeks, 'Every {{count}} week', 'Every {{count}} weeks'));
+export const HOW: Record<How, string> = { delivery: msg('The shop orders it, paid on arrival'), online: msg('The shop orders it, and each order is paid online'), remind: msg('An email says when it is time to order') };
 
 export type Choices = {
   /** How often it can come. */
@@ -28,12 +28,12 @@ export type Choices = {
 };
 export type SubscriptionValues = { name: string; quantity: number; weeks: number; how: How; phone: string; delivery: Address };
 
-const FILL = 'Fill this in.';
-const filled = () => rules.text(200).required(FILL);
+const FILL = msg('Fill this in.');
+const filled = () => rules.text(200).required(t(FILL));
 const schemaOf = ({ least, most }: Choices) => y.object({
-  name: rules.text(120).required(FILL),
-  quantity: count().required(COUNT).test('limits', `Choose ${least} to ${most}.`, (value) => Number(value) >= least && Number(value) <= most),
-  weeks: y.string().defined(), how: y.string().defined(), phone: rules.text(40).required(FILL),
+  name: rules.text(120).required(t(FILL)),
+  quantity: count().required(t(COUNT)).test('limits', t('Choose {{least}} to {{most}}.', { least, most }), (value) => Number(value) >= least && Number(value) <= most),
+  weeks: y.string().defined(), how: y.string().defined(), phone: rules.text(40).required(t(FILL)),
   delivery: addressSchema().shape({ line1: filled(), city: filled(), country: filled() }),
 });
 
@@ -65,16 +65,16 @@ export function SubscriptionDialog({ title, description, submitLabel, choices, s
   return (
     <FormDialog title={title} description={description} submitLabel={submitLabel} form={form} onClose={onClose}>
       <Row>
-        <FormText name="quantity" label="How many" size="small" required />
-        <FormSelect name="weeks" label="How often" size="small" required options={weeks.map((w) => ({ value: String(w), label: everyWeeks(w) }))} />
+        <FormText name="quantity" label={t('How many')} size="small" required />
+        <FormSelect name="weeks" label={t('How often')} size="small" required options={weeks.map((w) => ({ value: String(w), label: everyWeeks(w) }))} />
       </Row>
-      <FormSelect name="how" label="What happens then" size="small" required options={ways.map((value) => ({ value, label: HOW[value] }))} />
+      <FormSelect name="how" label={t('What happens then')} size="small" required options={ways.map((value) => ({ value, label: t(HOW[value]) }))} />
       <Row>
-        {naming && <FormText name="name" label="Contact name" size="small" required autoComplete="name" />}
-        <FormText name="phone" label="Contact phone" size="small" required autoComplete="tel" />
+        {naming && <FormText name="name" label={t('Contact name')} size="small" required autoComplete="name" />}
+        <FormText name="phone" label={t('Contact phone')} size="small" required autoComplete="tel" />
       </Row>
       {how === 'delivery' && (start.how !== how || start.phone !== phone) && prove?.(phone, wrong)}
-      <FormAddress name="delivery" group="Delivery address" />
+      <FormAddress name="delivery" group={t('Delivery address')} />
     </FormDialog>
   );
 }

@@ -24,11 +24,12 @@ use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
 use axum::{Json, Router};
 use futures::AsyncReadExt;
-use mongodb::bson::{Bson, Document, doc};
+use mongodb::bson::{Bson, Document, doc, from_bson};
 use mongodb::gridfs::GridFsBucket;
 use portal_engine::error::{ApiError, ApiResult};
 use portal_engine::files;
 use portal_engine::http::AppState;
+use portal_engine::i18n::{LANGUAGES, Language, SOURCE};
 use portal_engine::ratelimit::{Limit, client_ip};
 use portal_engine::records::{Actor, RecordView, Records};
 use portal_engine::tenancy::{self, ORGS};
@@ -51,6 +52,7 @@ pub fn router() -> Router<AppState> {
     Router::new()
         .route("/public/shop/{org}", get(facts))
         .route("/public/shop/{org}/logo", get(logo))
+        .route("/public/shop/{org}/texts/{locale}", get(texts))
         .route("/public/shop/{org}/images/{id}", get(image))
         .route("/public/shop/{org}/pages/{slug}", get(page))
         .route("/public/shop/{org}/home", get(catalogue::home))
@@ -86,6 +88,10 @@ pub fn router() -> Router<AppState> {
         .route("/public/shop/{org}/account", get(account::me))
         .route("/public/shop/{org}/account/code", post(account::ask))
         .route("/public/shop/{org}/account/verify", post(account::verify))
+        .route(
+            "/public/shop/{org}/account/password",
+            post(account::password),
+        )
         .route(
             "/public/shop/{org}/account/sign-out",
             post(account::sign_out),
@@ -270,7 +276,42 @@ async fn facts(State(st): State<AppState>, Path(org): Path<String>, h: HeaderMap
     let topics = questions::TOPICS.map(|(value, label)| json!({ "value": value, "label": label }));
     out["topics"] = json!(topics);
     out["codCode"] = json!(!settings.online.code.is_empty());
+    let (languages, language) = languages(records, &org).await?;
+    out["languages"] = json!(languages);
+    out["language"] = json!(language);
     Ok(Json(out))
+}
+
+/// The languages the page can be read in, and the one it starts with. None where the organization chose none in the
+/// Localization portal: then everything is in English.
+async fn languages(records: &Records, org: &str) -> ApiResult<(Vec<Language>, String)> {
+    let found = records
+        .db
+        .collection::<Document>(LANGUAGES)
+        .find_one(doc! { "_id": org })
+        .await?
+        .unwrap_or_default();
+    let all: Vec<Language> = found
+        .get("languages")
+        .and_then(|l| from_bson(l.clone()).ok())
+        .unwrap_or_default();
+    let first = found.get_str("default").unwrap_or(SOURCE).to_owned();
+    Ok((all, first))
+}
+
+/// The page's texts in one of its languages. The words that differ in a list of the staff are not for shoppers.
+async fn texts(
+    State(st): State<AppState>,
+    Path((org, locale)): Path<(String, String)>,
+    h: HeaderMap,
+) -> Answer {
+    opened(&st, &h, &org, READS).await?;
+    let (all, _) = languages(&st.records, &org).await?;
+    if !all.iter().any(|l| l.code == locale) {
+        return Err(ApiError::not_found("The shop has no such language."));
+    }
+    let bundle = st.records.texts(&org, &locale).await?;
+    Ok(Json(json!({ "texts": bundle.texts })))
 }
 
 /// How the shop dresses up today: the first occasion whose days it is.

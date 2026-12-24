@@ -8,6 +8,7 @@ use crate::in_tx;
 use crate::money;
 use crate::orders::Address;
 use crate::own::{Find, rows, whole};
+use crate::passwords;
 use crate::settings::Settings;
 use crate::tx::{self, Save, Stored, Tx, checked, same_version};
 use crate::util::{Values, bad_field, clean, conflict, day_in, from_now, int, opt, s};
@@ -165,6 +166,7 @@ pub async fn delete(records: &Records, org: &str, id: &str, actor: &Actor) -> Ap
             return Err(conflict("This customer still has store credit."));
         }
         bags::forget(tx, id).await?;
+        passwords::forget(tx, id).await?;
         tx.delete(MODULE, &c).await
     })
 }

@@ -203,3 +203,11 @@ describe('the cart and saved products of an account', () => {
     expect(within(screen.getByRole('main')).getByRole('link', { name: 'Sign in' })).toHaveAttribute('href', '/p/acme/account?next=/saved');
   });
 });
+
+test.each([
+  [30, false, '€30.00 more and delivery to some places is free.'], [0, true, 'Delivery is free.'],
+])('with %s missing for free delivery the cart says so', async (left, everywhere, said) => {
+  keep('cart', [{ variant: 'v1', quantity: 2 }]);
+  visit('/cart', { [POST('/cart')]: quote({ freeDelivery: { from: 50, left, everywhere } }) });
+  expect(await screen.findByText(said)).toBeInTheDocument();
+});

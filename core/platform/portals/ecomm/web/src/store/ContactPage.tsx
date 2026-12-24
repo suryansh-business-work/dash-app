@@ -1,5 +1,5 @@
 /** Writing to the shop, about an order or anything else: the team answers it by email. */
-import { Card, Loading } from '@dashapp/platform-ui';
+import { Card, Loading, t } from '@dashapp/platform-ui';
 import Alert from '@mui/material/Alert';
 import Box from '@mui/material/Box';
 import Button from '@mui/material/Button';
@@ -26,29 +26,29 @@ function ContactForm() {
   if (sent) {
     return (
       <Stack spacing={2} sx={{ maxWidth: 640, alignItems: 'flex-start' }}>
-        <Title>Thank you</Title>
-        <Alert severity="success">We have your question and answer it to {asked.email.trim()}.</Alert>
-        <To to="/shop">Go on shopping</To>
+        <Title>{t('Thank you')}</Title>
+        <Alert severity="success">{t('We have your question and answer it to {{value}}.', { value: asked.email.trim() })}</Alert>
+        <To to="/shop">{t('Go on shopping')}</To>
       </Stack>
     );
   }
   return (
-    <Box component="form" noValidate aria-label="Contact us" sx={{ maxWidth: 720 }}
+    <Box component="form" noValidate aria-label={t('Contact us')} sx={{ maxWidth: 720 }}
       onSubmit={(event) => void form.submit(async () => { await post(`${api}/questions`, { ...asked, website }); setSent(true); })(event)}>
-      <Title>Contact us</Title>
+      <Title>{t('Contact us')}</Title>
       <Card>
         <Stack spacing={1.5}>
           <Row>
-            <Filled label="Your name" fill="name" required {...part('name')} />
-            <Filled label="Your email" fill="email" type="email" required {...part('email')} />
-            <Filled label="Your phone" fill="tel" type="tel" {...part('phone')} />
-            <Choice label="What is it about?" options={facts.topics} {...part('topic')} />
+            <Filled label={t('Your name')} fill="name" required {...part('name')} />
+            <Filled label={t('Your email')} fill="email" type="email" required {...part('email')} />
+            <Filled label={t('Your phone')} fill="tel" type="tel" {...part('phone')} />
+            <Choice label={t('What is it about?')} options={facts.topics.map((o) => ({ ...o, label: t(o.label) }))} {...part('topic')} />
           </Row>
-          <Field label="Order number" help="If it is about an order, with the email you ordered with." {...part('orderNumber')} />
-          <Field label="Your question" required multiline {...part('message')} />
+          <Field label={t('Order number')} help={t('If it is about an order, with the email you ordered with.')} {...part('orderNumber')} />
+          <Field label={t('Your question')} required multiline {...part('message')} />
           <Trap value={website} onChange={setWebsite} />
           {form.problem}
-          <Box><Button type="submit" variant="contained" color="inherit" disabled={form.busy}>Send</Button></Box>
+          <Box><Button type="submit" variant="contained" color="inherit" disabled={form.busy}>{t('Send')}</Button></Box>
         </Stack>
       </Card>
     </Box>
@@ -56,7 +56,7 @@ function ContactForm() {
 }
 
 export function ContactPage() {
-  useTitle('Contact us');
+  useTitle(t('Contact us'));
   // The form starts with what the account knows.
   return useStore().asking ? <Loading /> : <ContactForm />;
 }

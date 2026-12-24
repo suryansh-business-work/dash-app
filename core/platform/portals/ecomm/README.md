@@ -12,16 +12,16 @@ order on the shop page at `/p/:org`, as a guest or with an account, once the org
   organization has its own.
 - `server/`: the `portal-ecomm` crate. `routes.rs` the API, `mcp.rs` the MCP tools (both call the same functions),
   `products.rs` (`products/shape.rs` variants and page texts), `stock.rs`, `pricing.rs` the sums of an order, `orders.rs`
-  (`orders/steps.rs` payments, status, refunds, cancelling), `online.rs` paying at the gateway (`online/back.rs` refunds through it, `online/desk.rs` the log and the clock), `phones.rs` the code before paying at the door, `parcels.rs` couriers (`parcels/shape.rs` size, prices and news, `parcels/packs.rs` what lies where, `parcels/desk.rs` parcels that need somebody and many orders at once), `warehouses.rs`, `remittances.rs` money collected at the door, `activity.rs` what happened with a product, `returns.rs` (`parcels/back.rs` the courier that fetches one), `sections.rs` what stands on the first page and over the deals (`store/sections.rs` as shoppers see it), `pictures.rs` its pictures, `menus.rs` the shop's own links, `customers.rs` (customers and points),
+  (`orders/steps.rs` payments, status, refunds, cancelling), `online.rs` paying at the gateway (`online/back.rs` refunds through it, `online/desk.rs` the log and the clock), `phones.rs` the code before paying at the door, `parcels.rs` couriers (`parcels/shape.rs` size, prices and news, `parcels/packs.rs` what lies where, `parcels/desk.rs` parcels that need somebody and many orders at once, `parcels/gift.rs` gift cards on paper, `parcels/line.rs` how the courier connection stands), `warehouses.rs`, `remittances.rs` money collected at the door, `activity.rs` what happened with a product, `returns.rs` (`parcels/back.rs` the courier that fetches one), `sections.rs` what stands on the first page and over the deals (`store/sections.rs` as shoppers see it), `pictures.rs` its pictures, `menus.rs` the shop's own links, `customers.rs` (customers and points),
   `reviews.rs`, `collections.rs`, `coupons.rs`, `bulk.rs` changes to many products and the parcel file, `alerts.rs` back in
-  stock, `accounts.rs` shoppers who sign in, `credit.rs` store credit, `giftcards.rs`, `referrals.rs`, `carts.rs` carts left
+  stock, `accounts.rs` shoppers who sign in, `passwords.rs` their passwords, `credit.rs` store credit, `giftcards.rs`, `referrals.rs`, `carts.rs` carts left
   behind, `bags.rs` the cart and saved products of an account, `subscriptions.rs`, `postcodes.rs`, `own.rs` the collections these keep beside the records, `notices.rs` the emails, `store.rs` the public API (`store/catalogue.rs` lists and product pages,
   `store/checkout.rs` cart and checkout, `store/pay.rs` the payment of an order, `store/mine.rs` a shopper's own order, `store/account.rs` the account, `store/head.rs` what search engines read), `settings.rs`, `dashboard.rs`, `ai.rs` the texts of products and shop pages, `guard.rs` the rules of the plain lists,
   `money.rs` whole minor units, `tx.rs` transactions, `team.rs` store managers, `vendors.rs` sellers (`vendors/` listings, places, orders, removals, offers and `routes.rs`).
 - `web/`: the pages in `web/src/` (`custom.tsx` lists them): dashboard, `orders/`, `online/` (payments at the gateway), `shipping/` (parcels that need somebody, money at the door, warehouses), `returns/`, `products/`, stock,
   customers, loyalty, reviews, collections, coupons, back in stock and settings; `page/` arranges the first page, the deals page, the menu and the footer; `print/` has labels with barcodes, gift cards on paper and the print window; `programs/` has store credit, gift cards, friends,
   subscriptions, carts and postal codes; `vendors/` has the Sellers section (staff), My seller pages (a seller) and `TeamPage.tsx` the store managers. Payments, categories, brands, filters,
-  emails and rates are the standard lists; shop pages are one too, with a button for the AI. `web/src/store/` is the shop page; `main.tsx` opens it for `/p/:org`.
+  emails and rates are the standard lists; shop pages are one too, with a button for the AI. `web/src/store/` is the shop page (`Language.tsx` its language); `main.tsx` opens it for `/p/:org`. Its texts go through `t()`, `tn()` and `msg()`; the pages of staff do not yet.
 
 ## How it works
 
@@ -50,6 +50,8 @@ order on the shop page at `/p/:org`, as a guest or with an account, once the org
   has to know where to fetch: Integrations is asked to register the address (kind `pickup`) and the page says how that went; an address that changed has to be registered again.
 - **Parcels that need somebody** (not booked, booked and not fetched for too long, not delivered, coming back) stand in one list, the oldest first. A failed delivery is answered
   with another try (a day and a word for the courier) or the way back. The couriers are asked through Integrations, which has to know the kinds `retry` and `return`.
+- **The courier connection**: the Parcels page says how the connection in Integrations stands and, when its wallet runs low, how much was left. Integrations
+  tells an amount only then, so a wallet with enough money shows none.
 - **Many orders at once**: book the recommended courier, open their labels, and print invoices, packing slips, address labels and the list for the courier.
 - **Money at the door**: an order paid on delivery is on its way, with the courier or received. Writing a payout of the courier down
   pays all of its orders or none, also when two people do it at once; what the courier kept as a fee is kept with the payout.
@@ -115,11 +117,16 @@ order on the shop page at `/p/:org`, as a guest or with an account, once the org
 - **Loyalty points** (off until the shop turns them on) are earned once an order is delivered and paid, and taken back with a refund. Every change
   is an entry with its balance.
 
-- **Accounts** (off until the shop turns them on): a shopper signs in with a code of six digits from an email, no password.
+- **Accounts** (off until the shop turns them on): a shopper signs in with a code of six digits from an email, or with a password.
   The code counts 10 minutes and five tries, at most five are sent to an address in an hour, and the answer is the same
   whether the shop knows the address or not. Codes and sessions are kept as hashes; a session is an HttpOnly cookie of this
   shop's address, lasts 30 days and has nothing to do with the sign-in of staff. Because of the cookie the account works on
   the shop page of DashApp, not on another website that uses the public API. A shop can ask everybody to sign in to order.
+  **A password** is set only together with a code from the email, also when it is forgotten or changed. Then every session of the account ends and the
+  shopper gets an email about it. It has 10 to 200 characters and is kept as a slow hash (scrypt). A wrong password, an account without one and an
+  unknown address get the same answer after the same work. An address has ten tries in an hour; the code works all the same.
+- **Language**: the shop page can be read in the languages the organization has in the Localization portal. The shopper picks one at the top, and the browser keeps
+  it; before that it is a language of the browser, else the organization's default. What the shop wrote itself, emails, page titles for search engines and messages without a translation stay as they are.
 - **Store credit** is a log that is only added to; what is left stands on the customer and changes in the same
   transaction, so two checkouts at once cannot spend the same credit. Credit can end after some days; what ends first is
   used first. What an order paid with credit goes back as credit when it is cancelled or refunded; money can also be
@@ -131,6 +138,7 @@ order on the shop page at `/p/:org`, as a guest or with an account, once the org
   **Cards on paper** are made in a batch of up to 100. Their codes are shown once, to print them; a code works only after staff wrote down the payment of that card, so one taken from the shelf
   is worth nothing. A bad print is cancelled together. No MCP tool makes them, because the codes would stay in a chat.
   **Gift card orders** (`giftcards/desk.rs`, the Orders button of Gift cards): the cards bought, given or printed together are one order, with who sent it, for whom, the amount, whether it was paid, how it goes out (by email, on paper or both) and where it stands (waiting for payment, goes out later, sent, printed, sold on paper, cancelled, mixed). A manager can send the codes of an order's emailed cards again (each gets a new code).
+  **A courier takes cards on paper** (`parcels/gift.rs`): once every card of the order is sold, staff give an address, and an email if somebody should hear of it, ask for prices and book, as with an order. The cards of an order go in one parcel. The news stands in the history of the cards.
 - **Friends**: every account has a code and a link. Who signs up with it counts as the friend of one customer; that customer
   gets store credit or a coupon once, when the friend's first order that is large enough was delivered and paid. A friend with the
   same phone number as the customer does not count. A later return does not take the reward back.
@@ -173,7 +181,7 @@ Any member of the organization with this portal is shop staff. (M) is for owners
 | `POST orders/:id/parcel/...?n=` | Which parcel of an order with several is meant; the first when left out. |
 | `POST orders/:id/parcel/rates` | Asks the couriers for prices; `{ weight, length, width, height }` (grams, cm) only where it differs. |
 | `POST orders/:id/parcel/retry`, `return`, `done` | Answers a delivery that failed: `{ date?, note? }`; `done` takes it off the list. |
-| `GET shipping?status=booking\|pickup\|delivery\|back` | Parcels that need somebody, with how many of each. |
+| `GET shipping?status=booking\|pickup\|delivery\|back` | Parcels that need somebody, with how many of each, and how the courier connection stands (`courier`). |
 | `POST shipping/book`, `labels`, `papers` | `{ orders }`, many at once: books the recommended courier, gives or asks for labels (each order answers for itself), everything printed papers say. |
 | `GET cod?status=&days=`, `GET cod/payouts`, `POST cod/payouts` | Orders paid at the door by where their money is; payouts of couriers; `{ orders, received?, method, reference, date?, note }` writes one down. |
 | `GET coupons/:id`, `PUT coupons/:id` (M) | A coupon with what it brought; what it counts for. |
@@ -192,6 +200,7 @@ Any member of the organization with this portal is shop staff. (M) is for owners
 | `POST gift-cards/:id/payment` | Writes the payment down for the whole purchase and sends its codes. |
 | `POST gift-cards/:id/send` (M), `cancel` (M) | A new code to an address (the old one stops working); cancel, with the money given back. |
 | `GET gift-card-orders`, `GET gift-card-orders/:id`, `POST gift-card-orders/:id/resend` (M) | Gift card orders by status, with how each card goes out; sends the emailed codes again. |
+| `POST gift-card-orders/:id/parcel/rates`, `book`, `label`, `track`, `cancel` | The courier that takes cards on paper; `rates` takes `{ parcel, address, email }`. |
 | `POST gift-cards/print` (M) | `{ amount, quantity, note }`: cards to print. The answer has their codes, once. |
 | `POST returns/:id/parcel/rates`, `book`, `label`, `track`, `cancel` | The courier that fetches a return, as with an order; `rates` also takes the `address` where the goods are. |
 | `GET sections/:page`, `PUT` (M), `POST sections/:page/preview` | What is arranged on `home` or `deals`: `{ version, sections }`; the preview answers what shoppers would see. |
@@ -235,6 +244,7 @@ At the door that number needs no other code.
 | Route | What it does |
 | --- | --- |
 | `GET ` (the shop itself), `logo`, `images/:id`, `pages/:slug` | Name, contact, menu and rules of the shop; only photos shoppers may see; its own texts. |
+| `GET texts/:locale` | The texts of the page in one of its languages (`languages` of the shop itself). |
 | `GET deals` | The sections and tabs of the deals page: `{ off, count }`, at least so many percent off; 0 for all. `GET products?sale=20` lists one. |
 | `GET home`, `GET products`, `GET suggest?q=` | Sections of the first page, or its usual rows; products by category, collection, brand, type, filters, price, sale, stock and search, with counts and an order, or by `slugs`; suggestions. |
 | `GET products/:slug`, `GET products/:slug/reviews` | A product with its variants, related products and the facts of schema.org; its reviews and stars. |
@@ -248,7 +258,8 @@ At the door that number needs no other code.
 | `POST newsletter` | The sign-up at the foot of the page: `{ email }`. Website adds it to its subscribers from `ecomm.newsletter-signups.created`. |
 | `POST alerts` | Asks for one email when a variant is back. |
 | `GET account` | Who is signed in: details, addresses, points, store credit and the code for friends; `{ account: null }` for a guest. |
-| `POST account/code`, `verify`, `sign-out` | Sends a code to an email; opens the session with it; ends this session or all of them. |
+| `POST account/code`, `verify`, `sign-out` | Sends a code to an email; opens the session with it, and sets a new `password` if one is sent; ends this session or all of them. |
+| `POST account/password` | `{ email, password }` opens the session with a password. |
 | `POST account/profile`, `addresses`, `addresses/delete` | Changes what the account keeps. |
 | `GET account/orders`, `returns`, `credit` | Only the shopper's own, by page. |
 | `GET account/bag`, `POST account/bag` | The cart and saved products of the account; `{ saved, cart, join }` takes their place, or joins them. |
@@ -281,7 +292,7 @@ gift card is never kept here, only in the event.
 
 In: `integrations.checkouts.updated`, `integrations.payments.updated` and `integrations.refunds.updated` say how a page, a payment and a refund stand; `communications.otp-logs.created` and
 `.updated` whether a code was sent and typed in. `integrations.shipping-answers.created` answers the courier's questions, and `integrations.shipments.created` and `.updated` are news of a parcel;
-they may come twice, late or in another order.
+they may come twice, late or in another order. `integrations.slots.created` and `.updated` and `integrations.alerts.created` say how the courier connection stands.
 
 `marketing.coupons.created`, `.updated` and `.deleted` keep the copy of the coupons; `communications.messages.updated`
 marks a notice as sent or failed and drops the text of a sent one.
@@ -301,7 +312,7 @@ Staff: `get_shop_dashboard`, `get_product`, `save_product`, `set_product_status`
 `list_online_payments`, `get_online_payment`, `check_online_payment`, `ask_parcel_prices`, `book_parcel` (confirm), `get_parcel_label`, `track_parcel`, `cancel_parcel` (confirm),
 `open_return`, `get_return`, `set_return_status`, `get_customer`, `save_customer`, `get_loyalty_overview`, `add_review`,
 `moderate_review`, `change_products`, `import_parcels`, `get_collection`, `preview_collection`, `save_collection`,
-`delete_collection` (confirm), `send_stock_alerts`, `list_store_credit`, `list_gift_cards`, `list_gift_card_orders`, `get_gift_card_order`, `resend_gift_card_order` (confirm), `get_gift_card`,
+`delete_collection` (confirm), `send_stock_alerts`, `list_store_credit`, `list_gift_cards`, `list_gift_card_orders`, `get_gift_card_order`, `resend_gift_card_order` (confirm), `ask_gift_parcel_prices`, `book_gift_parcel` (confirm), `follow_gift_parcel`, `cancel_gift_parcel` (confirm), `get_gift_card`,
 `record_gift_card_payment` (confirm), `get_referral_report`, `list_carts`, `send_cart_reminder` (confirm),
 `list_delivery_postcodes`, `list_subscriptions`, `get_subscription`, `change_subscription`, `list_warehouses`,
 `ask_return_pickup_prices`, `book_return_pickup` (confirm), `get_return_pickup_label`, `track_return_pickup`, `cancel_return_pickup` (confirm),
@@ -319,8 +330,8 @@ The engine's record tools read every list and write categories, brands, filters,
 
 ## Not here yet
 
-Cards that are charged by themselves for a subscription, stock per warehouse (a product lies in one), signing in with a password, phone or Google, an own domain, the shop page in other languages, invoices
-made on the server (they print from the browser), paying for a gift card online and gift cards sent by courier (a gift card order goes out by email or on paper only). Sellers: no photos or papers as files (a paper is named and numbered, the shop looks at it elsewhere), a seller cannot book the shop's couriers or get emails about orders, a removal never cancels or refunds orders (it waits for them), a seller's own courier is only a name and a tracking address, a bank account check needs Integrations to do `bank.verify` (it does not yet, so the account stays not checked with its reason), stock of a requested change is not changed (stock moves under Stock), and a product has one seller. Marketing
+Cards that are charged by themselves for a subscription, stock per warehouse (a product lies in one), signing in with a phone or Google, an own domain (the web server in front has to pass its visitors to this portal first), invoices
+made on the server (they print from the browser), paying for a gift card online, the amount in a courier's wallet that is not low. Sellers: no photos or papers as files (a paper is named and numbered, the shop looks at it elsewhere), a seller cannot book the shop's couriers or get emails about orders, a removal never cancels or refunds orders (it waits for them), a seller's own courier is only a name and a tracking address, a bank account check needs Integrations to do `bank.verify` (it does not yet, so the account stays not checked with its reason), stock of a requested change is not changed (stock moves under Stock), and a product has one seller. Marketing
 does not hear how often a coupon was used here.
 
 ## Tests

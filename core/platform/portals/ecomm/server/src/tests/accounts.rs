@@ -208,6 +208,130 @@ async fn a_code_opens_one_session() {
 }
 
 #[tokio::test]
+async fn a_password_is_set_with_a_code_and_ends_other_sessions() {
+    let w = shop_with_accounts().await;
+    let form = |email: &str, password: &str| json!({ "email": email, "password": password });
+    let (asha, me) = w
+        .signed("asha@example.com", json!({ "name": "Asha" }))
+        .await;
+    assert_eq!(me["password"], json!(false));
+
+    // Without a password, and for somebody the shop does not know: the same answer.
+    let (s, no_password) = w
+        .form(
+            "/account/password",
+            form("asha@example.com", "blue horse table"),
+        )
+        .await;
+    assert_eq!(s, INVALID);
+    let (s, unknown) = w
+        .form(
+            "/account/password",
+            form("nobody@example.com", "blue horse table"),
+        )
+        .await;
+    assert_eq!((s, &unknown), (INVALID, &no_password));
+    assert_eq!(
+        w.form("/account/password", form("asha", "x")).await.0,
+        INVALID
+    );
+
+    // One that is easy to guess is refused, and the code still counts.
+    let (ticket, code) = w.code("asha@example.com").await;
+    let mut set = json!({ "ticket": ticket, "code": code, "password": "short" });
+    let (s, v) = w.form("/account/verify", set.clone()).await;
+    assert_eq!((s, v["fields"]["password"].is_string()), (INVALID, true));
+    set["password"] = json!("blue horse table");
+    let v = w.sent("/account/verify", set).await;
+    assert_eq!(v["account"]["password"], json!(true));
+    assert_eq!(
+        w.shopper(&asha, "/account", None).await["account"],
+        Value::Null,
+        "the session from before is over"
+    );
+    let news = w.letter("code", "asha@example.com").await;
+    assert!(
+        news.contains("new password") && !news.contains("blue horse"),
+        "{news}"
+    );
+    let rows = w.h.records.db.collection::<Document>("_shop_passwords");
+    let row = format!("{:?}", rows.find_one(doc! {}).await.unwrap().unwrap());
+    assert!(!row.contains("blue horse"), "only a hash: {row}");
+
+    // It opens a session of this shop only, and only as it was typed.
+    let (s, v) = w
+        .form(
+            "/account/password",
+            form("asha@example.com", "blue horse tablet"),
+        )
+        .await;
+    assert_eq!((s, &v), (INVALID, &no_password));
+    let path = format!("/api/public/shop/{ORG}/account/password");
+    let body = Body::from(form(" Asha@Example.com", "blue horse table").to_string());
+    let kind = Some("application/json");
+    let res = w.h.raw(Method::POST, &path, body, kind, None).await;
+    assert_eq!(res.status(), OK);
+    let line = res.headers()["set-cookie"].to_str().unwrap().to_owned();
+    assert!(line.contains("HttpOnly") && line.contains("Path=/api/public/shop/acme;"));
+    let cookie = line.split(';').next().unwrap();
+    let me = w.shopper(cookie, "/account", None).await;
+    assert_eq!(me["account"]["name"], "Asha");
+
+    // Ten tries an hour for an address, whether the shop knows it or not; the right one does not count after that either.
+    for email in ["asha@example.com", "nobody@example.com"] {
+        for _ in 0..10 {
+            w.form("/account/password", form(email, "not this one"))
+                .await;
+        }
+        let (s, _) = w
+            .form("/account/password", form(email, "blue horse table"))
+            .await;
+        assert_eq!(s, StatusCode::TOO_MANY_REQUESTS, "{email}");
+    }
+    let tries =
+        w.h.records
+            .db
+            .collection::<Document>("_shop_password_tries");
+    let past = DateTime::from_millis(DateTime::now().timestamp_millis() - 1);
+    tries
+        .update_many(doc! {}, doc! { "$set": { "until": past } })
+        .await
+        .unwrap();
+    w.sent(
+        "/account/password",
+        form("asha@example.com", "blue horse table"),
+    )
+    .await;
+
+    // It belongs to the address it was set for, and goes with the customer.
+    let id = w.customer("asha@example.com").await;
+    let path = format!("/customers/{id}");
+    let other = json!({ "values": { "email": "new@example.com" } });
+    let (s, _) = w.call(&w.member, Method::PUT, &path, Some(other)).await;
+    assert_eq!(s, OK);
+    let (s, _) = w
+        .form(
+            "/account/password",
+            form("new@example.com", "blue horse table"),
+        )
+        .await;
+    assert_eq!(s, INVALID);
+    let (s, v) = w.call(&w.owner, Method::DELETE, &path, None).await;
+    assert!(s.is_success(), "{v}");
+    assert_eq!(rows.count_documents(doc! {}).await.unwrap(), 0);
+
+    w.settings(json!({ "accountsOn": false })).await;
+    let (s, _) = w
+        .form(
+            "/account/password",
+            form("new@example.com", "blue horse table"),
+        )
+        .await;
+    assert_eq!(s, NOT_FOUND);
+    w.h.drop().await;
+}
+
+#[tokio::test]
 async fn shoppers_look_after_their_account() {
     let w = shop_with_accounts().await;
     // Asha ordered as a guest before she signed in; Bela is somebody else.

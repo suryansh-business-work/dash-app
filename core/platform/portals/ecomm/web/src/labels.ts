@@ -1,4 +1,4 @@
-import type { Tone } from '@dashapp/platform-ui';
+import { msg, type Tone } from '@dashapp/platform-ui';
 
 /** The colour of a status, whichever record it is on. */
 const TONES: Record<string, Tone> = {
@@ -31,7 +31,7 @@ export const toneOf = (status: string): Tone => TONES[status] ?? 'neutral';
 export const STOCK_LABELS: Record<string, string> = { 'in-stock': 'In stock', 'low-stock': 'Low stock', 'out-of-stock': 'Out of stock', 'not-tracked': 'Not tracked' };
 
 export const CREDIT_LABELS: Record<string, string> = {
-  given: 'Given', taken: 'Taken away', refund: 'Refund', 'gift-card': 'Gift card', referral: 'Friend who bought', used: 'Used', 'given-back': 'Given back', expired: 'Ran out',
+  given: msg('Given'), taken: msg('Taken away'), refund: msg('Refund'), 'gift-card': msg('Gift card'), referral: msg('Friend who bought'), used: msg('Used'), 'given-back': msg('Given back'), expired: msg('Ran out'),
 };
 export const GIFT_LABELS: Record<string, string> = { waiting: 'Waiting for payment', printed: 'On paper, not sold', scheduled: 'Sent later', active: 'Can be used', used: 'Used', expired: 'Ran out', cancelled: 'Cancelled' };
 /** Tries to pay at the gateway, and refunds through it. */
@@ -39,7 +39,7 @@ export const ONLINE_LABELS: Record<string, string> = {
   waiting: 'Waits for the gateway', open: 'Being paid', authorised: 'Reserved', paid: 'Paid', failed: 'Failed', ended: 'Not paid', review: 'Needs a look', processing: 'On its way', refunded: 'Given back',
 };
 export const CART_LABELS: Record<string, string> = { open: 'Left behind', reminded: 'Reminded', ordered: 'Ordered', stopped: 'No more emails' };
-export const SUBSCRIPTION_LABELS: Record<string, string> = { active: 'Active', paused: 'Paused', failing: 'Could not be ordered', cancelled: 'Cancelled' };
+export const SUBSCRIPTION_LABELS: Record<string, string> = { active: msg('Active'), paused: msg('Paused'), failing: msg('Could not be ordered'), cancelled: msg('Cancelled') };
 export const CASE_LABELS: Record<string, string> = { booking: 'Not booked', pickup: 'Not fetched', delivery: 'Could not be delivered', back: 'Coming back' };
 export const COD_LABELS: Record<string, string> = { 'on-the-way': 'On the way', 'with-courier': 'With the courier', received: 'Received' };
 export const FRIEND_LABELS: Record<string, string> = { joined: 'Signed up', rewarded: 'Bought', refused: 'Not counted' };

@@ -8,7 +8,9 @@ use crate::own::Find;
 use crate::settings::Settings;
 use crate::tx::Stored;
 use crate::util::{Values, bad_field, int, yes};
-use crate::{bags, carts, credit, giftcards, money, orders, referrals, returns, subscriptions};
+use crate::{
+    bags, carts, credit, giftcards, money, orders, passwords, referrals, returns, subscriptions,
+};
 use axum::Json;
 use axum::extract::{Path, Query, State};
 use axum::http::{HeaderMap, HeaderValue, header};
@@ -53,6 +55,7 @@ async fn shown(records: &Records, org: &str, settings: &Settings, c: &Stored) ->
     let d: Detail = c.detail()?;
     let points = int(v, "points");
     Ok(json!({
+        "password": passwords::has(records, org, c).await?,
         "name": v["name"], "email": v["email"], "phone": v["phone"], "marketing": yes(v, "marketing"),
         "addresses": d.addresses, "creditOn": settings.credit.on, "credit": money::major(credit::of(c)?),
         "points": settings.loyalty.on.then_some(points),
@@ -104,6 +107,27 @@ pub async fn verify(
     let settings = offered(&st, &h, &org).await?;
     let f: accounts::Answer = read(body)?;
     let (key, c) = accounts::verify(&st.records, &org, &settings, &f).await?;
+    let account = shown(&st.records, &org, &settings, &c).await?;
+    with_cookie(&org, &key, accounts::DAYS, json!({ "account": account }))
+}
+
+#[derive(Debug, Default, Deserialize)]
+#[serde(deny_unknown_fields, default)]
+struct PasswordForm {
+    email: String,
+    password: String,
+}
+
+/// Signs in with a password instead of a code.
+pub async fn password(
+    State(st): State<AppState>,
+    Path(org): Path<String>,
+    h: HeaderMap,
+    Json(body): Json<Value>,
+) -> ApiResult<Response> {
+    let settings = offered(&st, &h, &org).await?;
+    let f: PasswordForm = read(body)?;
+    let (key, c) = accounts::with_password(&st.records, &org, &f.email, &f.password).await?;
     let account = shown(&st.records, &org, &settings, &c).await?;
     with_cookie(&org, &key, accounts::DAYS, json!({ "account": account }))
 }

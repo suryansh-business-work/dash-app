@@ -1,5 +1,5 @@
-/** A parcel: what the couriers ask for it, booking one, its label, where it is, and calling it back. One of an order goes to the customer, one of a return is fetched there. Answers come a moment later, so the card looks again while it waits. */
-import { Card, formatMoney, FormDialog, FormText, KeyValues, request, StatusChip, useConfirm, usePolling, useSchemaForm, y, type ConfirmOptions } from '@dashapp/platform-ui';
+/** A parcel: what the couriers ask for it, booking one, its label, where it is, and calling it back. One of an order goes to the customer, one of a return is fetched there, one of gift cards goes where its cards should. Answers come a moment later, so the card looks again while it waits. */
+import { Card, formatMoney, FormDialog, FormText, KeyValues, request, rules, StatusChip, useConfirm, usePolling, useSchemaForm, y, type ConfirmOptions } from '@dashapp/platform-ui';
 import Alert from '@mui/material/Alert';
 import Box from '@mui/material/Box';
 import Button from '@mui/material/Button';
@@ -18,7 +18,7 @@ const SIZE = { weight: 'Weight in grams', length: 'Length in cm', width: 'Width 
 type Side = keyof typeof SIZE;
 const SIDES = Object.keys(SIZE) as Side[];
 const side = () => count().required('Fill this in.');
-const schema = y.object({ weight: side(), length: side(), width: side(), height: side(), address: addressSchema() });
+const schema = y.object({ weight: side(), length: side(), width: side(), height: side(), address: addressSchema(), email: rules.text() });
 /** What the card says while no answer came. */
 const WAITING: Record<string, string> = {
   rates: 'Asking the couriers for their prices.', book: 'Booking the courier.', label: 'Asking for the label.', retry: 'Asking the courier to try again.', return: 'Asking the courier to bring it back.', track: 'Asking where the parcel is.', cancel: 'Calling the parcel back.',
@@ -61,21 +61,31 @@ function Booked({ parcel }: Readonly<{ parcel: Parcel }>) {
   return <KeyValues columns={1} items={items.flatMap(([label, value]) => (value ? [[label, value]] : []))} />;
 }
 
-/** Asks for the packed weight and size and, when a courier fetches it at a customer (`from`), for the address there. */
-function AskPrices({ parcel, from, onAsk, onClose }: Readonly<{ parcel: Parcel; from?: Address | null; onAsk: (body: Record<string, unknown>) => Promise<void>; onClose: () => void }>) {
+/** An address the desk gives with the size: where the courier fetches it or takes it. */
+export type AskedAddress = {
+  start: Address | null; group: string;
+  /** What to say about the weight and size. */
+  size: string;
+  /** Who hears about the parcel, where the desk may say so. */
+  email?: { start: string; help: string };
+};
+
+/** Asks for the packed weight and size and, where the parcel does not know it, for an address. */
+function AskPrices({ parcel, asked, onAsk, onClose }: Readonly<{ parcel: Parcel; asked?: AskedAddress; onAsk: (body: Record<string, unknown>) => Promise<void>; onClose: () => void }>) {
   const form = useSchemaForm(schema, {
-    defaultValues: { ...(Object.fromEntries(SIDES.map((key) => [key, String(parcel.size[key])])) as Record<Side, string>), address: { ...NO_ADDRESS, ...from } },
-    onSubmit: async ({ address, ...sizes }) => {
+    defaultValues: { ...(Object.fromEntries(SIDES.map((key) => [key, String(parcel.size[key])])) as Record<Side, string>), address: { ...NO_ADDRESS, ...asked?.start }, email: asked?.email?.start ?? '' },
+    onSubmit: async ({ address, email, ...sizes }) => {
       const size = Object.fromEntries(SIDES.map((key) => [key, Number(sizes[key])]));
-      await onAsk(from ? { parcel: size, address } : size);
+      await onAsk(asked ? { parcel: size, address, ...(asked.email && { email }) } : size);
       onClose();
     },
   });
   return (
     <FormDialog title="Ask couriers for prices" submitLabel="Ask for prices" form={form} onClose={onClose}
-      description={`Nothing is booked by asking. ${from ? 'Say how heavy and big the parcel is about; the customer packs it.' : 'Weigh and measure the packed parcel: a courier can charge more when it is not right.'}`}>
+      description={`Nothing is booked by asking. ${asked?.size ?? 'Weigh and measure the packed parcel: a courier can charge more when it is not right.'}`}>
       <Row>{SIDES.map((key) => <FormText key={key} name={key} label={SIZE[key]} size="small" required />)}</Row>
-      {from && <FormAddress name="address" group="Where the courier fetches it" />}
+      {asked && <FormAddress name="address" group={asked.group} />}
+      {asked?.email && <FormText name="email" label="Email" type="email" size="small" hint={asked.email.help} />}
     </FormDialog>
   );
 }
@@ -88,8 +98,8 @@ export type ParcelWords = {
 };
 
 /** `T` is what the parcel belongs to: `path` reads it and takes the steps, each with `query`. */
-export function ParcelCard<T>({ path, query = '', parcel, words, from, about, answers, onChange }: Readonly<{
-  path: string; query?: string; parcel: Parcel; words: ParcelWords; from?: Address | null; about?: ReactNode; answers?: ReactNode; onChange: (next: T) => void;
+export function ParcelCard<T>({ path, query = '', parcel, words, asked, about, answers, onChange }: Readonly<{
+  path: string; query?: string; parcel: Parcel; words: ParcelWords; asked?: AskedAddress; about?: ReactNode; answers?: ReactNode; onChange: (next: T) => void;
 }>) {
   const confirm = useConfirm();
   const [asking, setAsking] = useState(false);
@@ -131,7 +141,7 @@ export function ParcelCard<T>({ path, query = '', parcel, words, from, about, an
         {none && !can.rates && !waiting && <Typography variant="body2" color="text.secondary">{words.none}</Typography>}
         {parcel.steps.length > 0 && <ParcelSteps steps={parcel.steps} />}
       </Stack>
-      {asking && <AskPrices parcel={parcel} from={from} onAsk={(body) => send('rates', body)} onClose={() => setAsking(false)} />}
+      {asking && <AskPrices parcel={parcel} asked={asked} onAsk={(body) => send('rates', body)} onClose={() => setAsking(false)} />}
     </Card>
   );
 }
