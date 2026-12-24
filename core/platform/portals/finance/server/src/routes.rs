@@ -45,6 +45,7 @@ pub fn router(ext: Arc<Finance>) -> Router<AppState> {
             get(ledger_list).post(ledger_create),
         )
         .route("/o/{org}/finance/ledger/names", get(ledger_names))
+        .route("/o/{org}/finance/ledger/records", get(ledger_records))
         .route(
             "/o/{org}/finance/ledger/{id}",
             put(ledger_update).delete(ledger_delete),
@@ -415,6 +416,8 @@ async fn intake(
 
 // ---- Settings ----
 
+const DEFAULT_COMMISSION: &str = "partnerCommissionDefault";
+
 async fn settings_record(records: &Records, org: &str) -> ApiResult<Option<RecordView>> {
     Ok(every(records, org, "settings").await?.into_iter().next())
 }
@@ -443,6 +446,18 @@ fn effective(
     s
 }
 
+/// The settings as the page shows them, with the switch that is kept beside the record.
+async fn shown(
+    records: &Records,
+    org: &str,
+    saved: Option<&Map<String, Value>>,
+) -> ApiResult<Map<String, Value>> {
+    let mut s = effective(records, org, saved);
+    let on = crate::releases::default_commission(records, org).await?;
+    s.insert(DEFAULT_COMMISSION.into(), json!(on));
+    Ok(s)
+}
+
 async fn get_settings(
     State(state): State<AppState>,
     headers: HeaderMap,
@@ -451,7 +466,7 @@ async fn get_settings(
     member(&state, &headers, &org).await?;
     let saved = settings_record(&state.records, &org).await?;
     Ok(Json(json!({
-        "settings": effective(&state.records, &org, saved.as_ref().map(|r| &r.values)),
+        "settings": shown(&state.records, &org, saved.as_ref().map(|r| &r.values)).await?,
         "id": saved.as_ref().map(|r| r.id.clone()),
     })))
 }
@@ -463,7 +478,11 @@ async fn put_settings(
     Json(mut input): Json<Map<String, Value>>,
 ) -> ApiResult<Json<Value>> {
     let email = manager(&state, &headers, &org).await?;
+    let switch = input.remove(DEFAULT_COMMISSION);
     let mut errors = rules::check_settings(&input);
+    if switch.as_ref().is_some_and(|v| !v.is_boolean()) {
+        errors.insert(DEFAULT_COMMISSION.into(), "Choose yes or no.".into());
+    }
     let records = &state.records;
     let before = settings_record(records, &org).await?;
     if ["taxName", "gstRegistered", "gstin"]
@@ -485,6 +504,9 @@ async fn put_settings(
         errors.extend(tax::check(&next, &records.currency(&org)));
     }
     check(errors)?;
+    if let Some(on) = switch.as_ref().and_then(Value::as_bool) {
+        crate::releases::set_default_commission(records, &org, &email, on).await?;
+    }
     let saved = match before {
         Some(current) => save(&state.records, &org, "settings", &current, input, &email).await?,
         None => {
@@ -497,7 +519,7 @@ async fn put_settings(
         }
     };
     Ok(Json(
-        json!({ "settings": effective(records, &org, Some(&saved.values)), "id": saved.id }),
+        json!({ "settings": shown(records, &org, Some(&saved.values)).await?, "id": saved.id }),
     ))
 }
 
@@ -583,7 +605,7 @@ async fn startup_dashboard(
         fixed_monthly: number(&s, "fixedExpensesMonthly"),
     };
     let metrics = startup::compute(&pays, &spends, &from, &to, &today, k);
-    let own = crate::metrics::in_period(records, &org, &from, &to).await?;
+    let (own, told) = crate::metrics::in_period(records, &org, &from, &to).await?;
     Ok(Json(startup::answer(
         &from,
         &to,
@@ -591,6 +613,7 @@ async fn startup_dashboard(
         k,
         number(&s, "adSpend"),
         &own,
+        &told,
     )))
 }
 
@@ -652,6 +675,18 @@ async fn ledger_list(
         .map(Json)
 }
 
+async fn ledger_records(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Path(org): Path<String>,
+    Query(q): Query<crate::told::RecordQuery>,
+) -> ApiResult<Json<Value>> {
+    member(&state, &headers, &org).await?;
+    crate::told::offered(&state.records, &org, &q)
+        .await
+        .map(Json)
+}
+
 async fn ledger_names(
     State(state): State<AppState>,
     headers: HeaderMap,
@@ -699,7 +734,8 @@ pub(crate) async fn do_ledger_create(
     email: &str,
     input: &LedgerInput,
 ) -> ApiResult<Value> {
-    let values = rules::check_ledger(input, &[]).map_err(ApiError::invalid)?;
+    let mut values = rules::check_ledger(input, &[]).map_err(ApiError::invalid)?;
+    crate::told::link(records, org, &mut values, &input.related_record, None).await?;
     let saved = records
         .create(org, "ledger", &values, None, &Actor::person(email))
         .await?;
@@ -730,6 +766,9 @@ async fn ledger_update(
     if values.get("attachment").is_none_or(Value::is_null) {
         values.remove("attachment");
     }
+    let was = text(&current.values, "relatedRecord");
+    let record = &body.input.related_record;
+    crate::told::link(&state.records, &org, &mut values, record, was.as_deref()).await?;
     let saved = save(&state.records, &org, "ledger", &current, values, &email).await?;
     Ok(Json(json!({ "record": view(&saved) })))
 }

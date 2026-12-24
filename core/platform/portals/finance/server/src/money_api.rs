@@ -15,7 +15,7 @@ use crate::report::{self, MailReport};
 use crate::routes::{Scenario, manager, member, writer};
 use crate::rules::{is_day, today};
 use crate::steps::{self, Outcome, Verified};
-use crate::{alerts, gateway_news, month, pdf, slack};
+use crate::{alerts, gateway_news, month, pdf, proof, slack};
 use axum::extract::{Path, Query, State};
 use axum::http::HeaderMap;
 use axum::response::Response;
@@ -154,9 +154,18 @@ fn money_in() -> Router<AppState> {
             asks_of!(steps::evidence),
         )
         .route(
+            "/o/{org}/finance/failed-payments/{id}/proof",
+            post(read_proof),
+        )
+        .route(
             "/o/{org}/finance/failed-payments/{id}/verify",
             does_to!(manager, Verified, steps::verify),
         )
+}
+
+async fn read_proof(State(s): State<AppState>, h: HeaderMap, Path((org, id)): OrgId) -> Answer {
+    let by = manager(&s, &h, &org).await?;
+    proof::read(&s.records, &org, &by, &id).await.map(Json)
 }
 
 /// What goes through the connected payment gateway, and what it says.

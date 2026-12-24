@@ -14,6 +14,7 @@ import { attempt, Empty, FileLinks, Loaded, Log, Queue, ReadOnlyNote, Rows, Stat
 import { askGateway, evidencePath, verifyFailed, type Evidence } from './desk.ts';
 import { DECISIONS } from './Dialogs.tsx';
 import { PaymentDrawer } from './PaymentDetail.tsx';
+import { ProofReader } from './ProofReader.tsx';
 import { failedRefundSchema, failedReviewSchema, words } from './schemas.ts';
 import { Trail } from './Trail.tsx';
 
@@ -103,6 +104,7 @@ function CaseDrawer({ record: r, manager, onClose, onAct, onChange, onVerified }
       ]} />
       <PanelSection title="Proof from the customer">
         <FileLinks files={proof} empty="The customer sent no file." />
+        {manager && proof.length > 0 && <ProofReader id={r.id} />}
       </PanelSection>
       <PanelSection title="What your own books say">
         <Loaded from={evidence}>{(e) => <Books evidence={e} />}</Loaded>

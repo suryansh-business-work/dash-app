@@ -1,3 +1,4 @@
+import { formatDate } from '@dashapp/platform-ui';
 import { mockApi, record, renderPage } from '@dashapp/platform-ui/testing';
 import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
@@ -16,6 +17,9 @@ const startup = { from: '2026-12-01', to: '2026-12-12', metrics, settings: { cas
   { key: 'nps', label: 'NPS', unit: 'number', group: 'Product', meaning: '', formula: '', values: [], metric: { value: 42, deltaPct: 5 } },
   { key: 'churn', label: 'Churn', unit: 'pct', group: 'Product', meaning: '', formula: '', values: [], metric: null },
   { key: 'team', label: 'Team', unit: 'number', group: 'Product', meaning: '', formula: '', values: [], metric: { value: 7, deltaPct: null } },
+], told: [
+  { key: 'new_leads', label: 'New leads', metric: { value: 12, deltaPct: 20, series: [] }, since: '2026-01-04' },
+  { key: 'orders', label: 'Orders', metric: { value: 3, series: [] }, since: '2026-12-03' },
 ] };
 
 describe('Startup', () => {
@@ -36,6 +40,9 @@ describe('Startup', () => {
     expect(within(own).getByText('42')).toBeInTheDocument();
     expect(within(own).getByText('+5% on the previous period')).toBeInTheDocument();
     expect(within(own).getByText('No value for this period')).toBeInTheDocument();
+    const told = screen.getByText('From your other portals').closest('.MuiPaper-root') as HTMLElement;
+    expect(within(told).getByText('+20% on the previous period')).toBeInTheDocument();
+    expect(within(told).getByText(`Counted since ${formatDate('2026-12-03')}`)).toBeInTheDocument();
     expect(api.to(`GET ${FIN}/startup`)[0]?.query.get('from')).toMatch(/^\d{4}-\d{2}-01$/);
   });
 
@@ -57,10 +64,11 @@ describe('Startup', () => {
   });
 
   it('shows no bars and no hand-entered figures when there are none', async () => {
-    mockApi({ [`GET ${FIN}/startup`]: { ...startup, metrics: { mrr: { value: 5 } }, own: [] }, [`GET ${FIN}/settings`]: settingsAnswer() });
+    mockApi({ [`GET ${FIN}/startup`]: { ...startup, metrics: { mrr: { value: 5 } }, own: [], told: [] }, [`GET ${FIN}/settings`]: settingsAnswer() });
     renderPage(<Startup title="Startup dashboard" />, { session: admin, definition });
     expect(await screen.findByText('Revenue by month')).toBeInTheDocument();
     expect(screen.getAllByText('Nothing in this period.')).toHaveLength(2);
+    expect(screen.queryByText('From your other portals')).not.toBeInTheDocument();
     expect(screen.queryByText(/, entered by hand$/)).not.toBeInTheDocument();
   });
 });

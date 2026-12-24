@@ -28,6 +28,7 @@ mod orders;
 mod payees;
 mod payments;
 mod pdf;
+mod proof;
 mod reconcile;
 mod releases;
 mod rentals;
@@ -56,12 +57,16 @@ mod tests_seller_payouts;
 #[cfg(test)]
 mod tests_slack;
 #[cfg(test)]
+mod tests_told;
+#[cfg(test)]
 mod tests_wallets;
 mod time_invoices;
+mod told;
 mod tools;
 mod wallets;
 
 use gateway::Keys;
+use portal_engine::ai::PromptDef;
 use portal_engine::error::ApiResult;
 use portal_engine::events::Envelope;
 use portal_engine::extension::{BoxFuture, Draft, Extension, Via, WriteKind};
@@ -108,6 +113,7 @@ impl Extension for Finance {
             gateway::ensure_indexes(records)
                 .await
                 .map_err(|e| e.message)?;
+            told::ensure_indexes(records).await.map_err(|e| e.message)?;
             slack::LINE
                 .ensure_indexes(&records.db)
                 .await
@@ -127,7 +133,8 @@ impl Extension for Finance {
     /// Finance's own record events: each is kept in the change history, and some raise an alert (`alerts::EVENTS`).
     /// Also the money customers pay in other portals (`intake.rs`), what the payment gateway says (`gateway.rs`) and
     /// HR's salary lines (`salaries.rs`), time of the Tracker to invoice (`time_invoices.rs`), and what payees ask for
-    /// from their wallets in the Client portal (`wallets.rs`).
+    /// from their wallets in the Client portal (`wallets.rs`), and the records of other portals an expense is linked to
+    /// or the Startup dashboard counts (`told.rs`).
     fn bindings(&self) -> Vec<String> {
         history::bindings()
             .chain(
@@ -146,6 +153,7 @@ impl Extension for Finance {
                 ]
                 .map(str::to_owned),
             )
+            .chain(told::bindings())
             .collect()
     }
 
@@ -233,6 +241,10 @@ impl Extension for Finance {
         api::pages()
     }
 
+    fn ai_prompts(&self) -> Vec<PromptDef> {
+        proof::prompts()
+    }
+
     fn mcp_tools(self: Arc<Self>) -> Vec<McpTool> {
         tools::all(&self.keys())
     }
@@ -272,6 +284,7 @@ impl Extension for Finance {
                 return gateway::take(records, ev).await.map_err(|e| e.message);
             }
             if ev.source != records.def.id {
+                told::take(records, ev).await.map_err(|e| e.message)?;
                 return intake::take(records, ev).await.map_err(|e| e.message);
             }
             history::keep(records, ev).await.map_err(|e| e.message)?;

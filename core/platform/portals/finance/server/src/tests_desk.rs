@@ -828,6 +828,7 @@ async fn other_organizations_see_nothing() {
         "/releases/x",
         "/refunds/x",
         "/failed-payments/x/evidence",
+        "/ledger/records",
     ] {
         let (s, _) = w.ask(&stranger, Method::GET, path, Value::Null).await;
         assert_eq!(s, FORBIDDEN, "{path}");
@@ -869,6 +870,7 @@ async fn an_assistant_does_the_same_with_a_reason() {
         ("bank_account_checks", json!({})),
         ("month_comparison", json!({ "today": "2026-12-19" })),
         ("finance_metrics", json!({})),
+        ("ledger_records", json!({ "relatedType": "DEAL" })),
         ("finance_access", json!({})),
     ] {
         let args: Map<String, Value> = args.as_object().unwrap().clone();

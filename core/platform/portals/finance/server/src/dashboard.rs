@@ -159,7 +159,7 @@ pub fn dashboard(entries: &[Entry], from: Option<&str>, to: Option<&str>, today:
 }
 
 /// The ledger's option lists before anyone edits them: (kind, key, label, active).
-pub const DEFAULT_OPTIONS: [(&str, &str, &str, bool); 36] = [
+pub const DEFAULT_OPTIONS: [(&str, &str, &str, bool); 37] = [
     ("category", "FOOD_AND_BEVERAGE", "Food & beverage", true),
     ("category", "TRANSPORT", "Transport", true),
     ("category", "MARKETING", "Marketing", true),
@@ -208,6 +208,7 @@ pub const DEFAULT_OPTIONS: [(&str, &str, &str, bool); 36] = [
     ),
     ("related-type", "PROJECT", "Project", true),
     ("related-type", "CLIENT", "Client", true),
+    ("related-type", "DEAL", "Deal", true),
     ("related-type", "EVENT", "Event", true),
     ("related-type", "TEAM", "Team", true),
     ("related-type", "OTHER", "Other", true),

@@ -2,15 +2,16 @@
  * The startup dashboard: revenue (MRR, ARR, growth), profit, burn and runway, customers and payment health for a
  * period, each against the period before it. Worked out from payments, the ledger, approved claims and released
  * payroll; cash in the bank, fixed costs and ad spend are entered below by an owner or admin, and so are figures no
- * record holds. A drawer says what each figure means.
+ * record holds. Leads, sign-ups and orders are counted from other portals unless a figure of the same name is entered.
+ * A drawer says what each figure means.
  */
-import { Card, formatMoney, SectionHeader, Stat, useApi, usePortal } from '@dashapp/platform-ui';
+import { Card, formatDate, formatMoney, SectionHeader, Stat, useApi, usePortal } from '@dashapp/platform-ui';
 import Box from '@mui/material/Box';
 import Button from '@mui/material/Button';
 import Stack from '@mui/material/Stack';
 import { useState } from 'react';
 import { startupPath, type Metric, type Startup as StartupAnswer } from './api.ts';
-import { Bars, deltaText, Loading, Problem, RangePicker, thisMonth } from './common.tsx';
+import { Bars, deltaText, Loading, Problem, RangePicker, thisMonth, Tiles } from './common.tsx';
 import { MetricsDrawer, OwnFigures } from './Metrics.tsx';
 import { startupSettingsSchema } from './schemas.ts';
 import { SettingsForm, type SettingField } from './SettingsForm.tsx';
@@ -54,7 +55,10 @@ export function formatMetric(m: Metric | undefined, format: Tile['format']): str
 
 /** Every computed figure by its key: what the dashboard calls it and its value now. */
 const namesOf = (d: StartupAnswer | null) =>
-  Object.fromEntries(GROUPS.flatMap((g) => g.tiles).map((t) => [t.key, { label: t.label, now: d ? formatMetric(d.metrics[t.key], t.format) : '' }]));
+  Object.fromEntries([
+    ...GROUPS.flatMap((g) => g.tiles).map((t) => [t.key, { label: t.label, now: d ? formatMetric(d.metrics[t.key], t.format) : '' }] as const),
+    ...(d?.told ?? []).map((t) => [t.key, { label: t.label, now: String(t.metric.value) }] as const),
+  ]);
 
 export function Startup({ title }: Readonly<{ title: string }>) {
   const { org } = usePortal();
@@ -81,6 +85,11 @@ export function Startup({ title }: Readonly<{ title: string }>) {
               <Bars label="Spend by month" rows={(data.data.metrics.total_expenses?.series ?? []).map((p) => ({ key: p.label, total: p.value }))} format={formatMoney} />
             </Card>
           </Box>
+          {data.data.told.length > 0 && (
+            <Card title="From your other portals">
+              <Tiles items={data.data.told.map((t) => [t.label, t.metric.value, deltaText(t.metric.deltaPct) ?? `Counted since ${formatDate(t.since)}`])} />
+            </Card>
+          )}
           <OwnFigures rows={data.data.own} />
         </>
       )}

@@ -9,6 +9,7 @@ description = "dashapp.cloud Finance portal: invoices, the ledger, payments, ref
 axum = "0.8.9"
 base64 = "0.23.1"
 futures = "0.3.34"
+lopdf = { version = "0.48.0", default-features = false }
 mongodb = { version = "3.11.0", default-features = false, features = ["compat-3-0-0", "rustls-tls"] }
 portal-engine = { path = "../../../engine" }
 regex = "1.13.2"

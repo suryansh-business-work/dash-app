@@ -106,6 +106,19 @@ export type Evidence = {
 export const evidencePath = (org: string, id: string) => to(org, 'failed-payments', id, 'evidence');
 export const verifyFailed = (org: string, id: string, body: { verification: string; note: string }) => post<Saved>(to(org, 'failed-payments', id, 'verify'), body);
 
+type Fit = 'yes' | 'no' | 'unknown';
+/** What the AI read on a customer's proof, beside what the case and the books say. */
+export type ProofReading = {
+  outcome: 'paid' | 'failed' | 'pending' | 'unclear';
+  amount: { said: number | null; currency: string; expected: number; match: Fit };
+  date: { said: string | null; expected: string | null; match: Fit };
+  reference: { said: string[]; expected: string[]; match: Fit };
+  found: { id: string; reference: string; status: string } | null;
+  pictures: number;
+  unread: Array<{ name: string; why: string }>;
+};
+export const readProof = (org: string, id: string) => post<ProofReading>(to(org, 'failed-payments', id, 'proof'), {});
+
 // ---- Release requests ----
 
 export type Part = { label: string; amount: number };
@@ -152,7 +165,7 @@ export const monthPath = (org: string) => withQuery(to(org, 'month'), today());
 
 export type MetricUnit = 'number' | 'money' | 'pct';
 export type OwnFigure = { key: string; label: string; unit: MetricUnit; group: string; meaning: string; formula: string; values: Array<{ month: string; value: number }> };
-export type Meanings = { computed: Array<{ key: string; meaning: string; formula: string; setting: string }>; own: OwnFigure[] };
+export type Meanings = { computed: Array<{ key: string; label?: string; meaning: string; formula: string; setting: string | null }>; own: OwnFigure[] };
 /** An own figure as the Startup dashboard shows it for its period. */
 export type OwnInPeriod = OwnFigure & { metric: { value: number; deltaPct?: number | null; series?: Point[] } | null };
 export const metricsPath = (org: string) => to(org, 'metrics');

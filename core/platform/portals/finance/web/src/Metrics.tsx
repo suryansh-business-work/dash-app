@@ -75,7 +75,7 @@ export function MetricsDrawer({ names, onClose, onChange }: Readonly<{ names: Re
             </PanelSection>
             <PanelSection title="Worked out from your records">
               <Box component="ul" sx={list}>
-                {d.computed.map((c) => <Meaning key={c.key} name={names[c.key]?.label ?? c.key} now={names[c.key]?.now} meaning={c.meaning} formula={c.formula} />)}
+                {d.computed.map((c) => <Meaning key={c.key} name={names[c.key]?.label ?? c.label ?? c.key} now={names[c.key]?.now} meaning={c.meaning} formula={c.formula} />)}
               </Box>
             </PanelSection>
           </>

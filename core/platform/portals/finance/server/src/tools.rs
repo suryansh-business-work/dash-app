@@ -19,7 +19,8 @@ use crate::routes::{self, Decision, Paid, Release, Scenario, Settle, one, view};
 use crate::rules::{LedgerInput, ReleaseReview, TransferInput, WithdrawalDecision, today};
 use crate::salaries::{self, RunPaid, SalaryStep};
 use crate::steps::{self, Outcome, Retry, Verified};
-use crate::{alerts, gateway_news, month, slack};
+use crate::told::{self, RecordQuery};
+use crate::{alerts, gateway_news, month, proof, slack};
 use portal_engine::error::ApiResult;
 use portal_engine::mcp::{McpTool, ToolCall};
 use portal_engine::seal::Sealer;
@@ -346,6 +347,20 @@ fn desk_reads() -> Vec<McpTool> {
             "What the books say about the money of a failed-payment case, and what that suggests.",
             steps::evidence,
             id
+        ),
+        McpTool::read(
+            "read_payment_proof",
+            "Has the AI read the picture or PDF a customer sent with a failed-payment case, and says whether its amount, date and reference fit the case. Advice only: nothing is changed.",
+            |c: ToolCall, a: Id| async move {
+                proof::read(&c.state.records, &c.org, &c.actor.email, &a.id).await
+            },
+        ),
+        McpTool::read(
+            "ledger_records",
+            "Customers and deals of the CRM and projects of the Client portal an expense can be linked to, each with what was spent on it so far.",
+            |c: ToolCall, q: RecordQuery| async move {
+                told::offered(&c.state.records, &c.org, &q).await
+            },
         ),
         look!(
             "rental_detail",

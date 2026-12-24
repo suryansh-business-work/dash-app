@@ -31,6 +31,7 @@ const DEDUCTIONS: SettingField[] = [
   { key: 'priceIncludes', label: 'A price includes', kind: 'select', options: INCLUDES, help: 'What is inside the price a customer sees, and what is added to it.' },
   { key: 'platformFeePct', label: 'Platform fee (%)', kind: 'number', help: 'Up to 30%.' },
   { key: 'partnerCommissionPct', label: 'Partner commission (%)', kind: 'number' },
+  { key: 'partnerCommissionDefault', label: 'Use it for partners without a commission of their own', kind: 'bool', help: 'A payment release that says what a partner earned, and not the commission, keeps this share.' },
   { key: 'supplierCommissionPct', label: 'Supplier commission (%)', kind: 'number' },
   { key: 'productCommissionPct', label: 'Product commission (%)', kind: 'number', help: 'Up to 50%.' },
   { key: 'channelCutPct', label: 'Channel cut (%)', kind: 'number', help: 'Up to 10%.' },

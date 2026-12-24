@@ -26,7 +26,7 @@ export function byStatus(lists: Record<string, PortalRecord[]>) {
 }
 
 export const defaults = {
-  taxKind: null, priceIncludes: 'both', taxName: 'GST', gstRegistered: false, gstin: null, gstPct: 18, platformFeePct: 5, partnerCommissionPct: 10, supplierCommissionPct: 10,
+  taxKind: null, priceIncludes: 'both', taxName: 'GST', gstRegistered: false, gstin: null, gstPct: 18, platformFeePct: 5, partnerCommissionPct: 10, partnerCommissionDefault: false, supplierCommissionPct: 10,
   productCommissionPct: 5, channelCutPct: 3, cancellationDeductionPct: 0, minWithdrawalPartner: 1000, minWithdrawalSupplier: 1000,
   minWithdrawalAffiliate: 1000, minWithdrawalContractor: 1000, partnerPayoutMode: 'immediate', supplierPayoutMode: 'immediate',
   payoutDay: 'mon', payoutTime: '18:00', payoutsTo: 'bank', rentalsEnabled: true, rentalCommissionPct: 10, rentalCutoffHours: 2, rentalAutoReleaseDays: 3,
