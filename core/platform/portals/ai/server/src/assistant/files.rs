@@ -1,5 +1,5 @@
 //! Files a person sends along with a question. A page uploads them like any other file; when the question is asked,
-//! what the model needs of them (a picture, or the text of a table or text file) is copied into the assistant's own
+//! what the model needs of them (a picture, or the text of a PDF, a Word file, a table or a text file) is copied into the assistant's own
 //! store, where only their person reaches it, and goes with the chat. The upload itself is swept within a day.
 //!
 //! Their text reaches the model like the result of a tool: as data between marks it cannot close, read by the guard
@@ -7,7 +7,7 @@
 
 use super::settings::Settings;
 use super::turn::Message;
-use super::{guard, read, short};
+use super::{documents, guard, read, short};
 use crate::calls::in_days;
 use crate::desk::{Desk, bad_field, refuse};
 use mongodb::Database;
@@ -166,6 +166,7 @@ fn understood(name: &str, bytes: &[u8]) -> Result<(&'static str, String, bool), 
         Ok((TEXT, text, sheet.truncated))
     };
     let too_large = |max: usize| format!("{name} is larger than {} MB.", max / 1024 / 1024);
+    let named = |why: String| format!("{name}: {why}");
     let (kind, text, cut) = match sniff(bytes, name) {
         Some("image/png" | "image/jpeg" | "image/webp") => {
             if bytes.len() > IMAGE_BYTES_MAX {
@@ -178,13 +179,16 @@ fn understood(name: &str, bytes: &[u8]) -> Result<(&'static str, String, bool), 
         Some("text/csv" | "application/vnd.ms-excel") => table()?,
         Some(m) if m.ends_with("spreadsheetml.sheet") => table()?,
         Some("application/pdf") => {
-            return Err(format!(
-                "{name}: PDF files cannot be read yet. Copy the text into your question, or send a picture of the page."
-            ));
+            let (text, cut) = documents::pdf(bytes, ONE).map_err(named)?;
+            (TEXT, text, cut)
+        }
+        Some(m) if m.ends_with("wordprocessingml.document") => {
+            let (text, cut) = documents::word(bytes).map_err(named)?;
+            (TEXT, text, cut)
         }
         _ => {
             return Err(format!(
-                "{name}: use a PNG, JPEG or WebP picture, an Excel or CSV table, or a text file."
+                "{name}: use a PNG, JPEG or WebP picture, a PDF, a Word file (.docx), an Excel or CSV table, or a text file."
             ));
         }
     };
@@ -297,8 +301,12 @@ impl Desk {
         let mut out: Vec<Kept> = Vec::new();
         for id in ids {
             let (name, bytes) = self.uploaded(id).await?;
-            let (kind, text, cut) =
-                understood(&name, &bytes).map_err(|why| bad_field("files", why))?;
+            // Reading takes a while for a long file, and a broken one may stop the reader.
+            let (called, given) = (name.clone(), bytes);
+            let read = tokio::task::spawn_blocking(move || (understood(&called, &given), given));
+            let odd = || bad_field("files", format!("{name}: this file cannot be read."));
+            let (found, bytes) = read.await.map_err(|_| odd())?;
+            let (kind, text, cut) = found.map_err(|why| bad_field("files", why))?;
             let picture = (kind == PICTURE).then_some(Binary {
                 subtype: BinarySubtype::Generic,
                 bytes,
@@ -398,6 +406,7 @@ pub fn names(files: &[Kept]) -> Vec<Attached> {
 
 #[cfg(test)]
 mod tests {
+    use super::documents::tests::{a_pdf, a_word_file};
     use super::*;
 
     #[test]
@@ -409,13 +418,19 @@ mod tests {
         );
         let (kind, text, cut) = understood("notes.txt", "a ".repeat(20_000).as_bytes()).unwrap();
         assert_eq!((kind, text.chars().count(), cut), (TEXT, ONE, true));
+        let (kind, text, _) = understood("a.pdf", &a_pdf(&["Rent 120"])).unwrap();
+        assert_eq!((kind, text.as_str()), (TEXT, "[page 1]\nRent 120"));
+        let body = "<w:p><w:r><w:t>Rent 120</w:t></w:r></w:p>";
+        let (kind, text, _) = understood("a.docx", &a_word_file(body)).unwrap();
+        assert_eq!((kind, text.as_str()), (TEXT, "Rent 120"));
+        assert!(understood("a.docx", &a_word_file("")).is_err());
         let png = b"\x89PNG\r\n\x1a\n....";
         assert_eq!(understood("a.png", png).unwrap().0, PICTURE);
         for (name, bytes, why) in [
             (
                 "a.pdf",
                 b"%PDF-1.7\n".to_vec(),
-                "PDF files cannot be read yet",
+                "a.pdf: this PDF cannot be opened",
             ),
             ("a.gif", b"GIF89a....".to_vec(), "use a PNG"),
             ("a.txt", vec![b'a'; TEXT_BYTES + 1], "larger than 5 MB"),

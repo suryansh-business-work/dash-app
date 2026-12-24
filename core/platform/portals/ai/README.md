@@ -89,7 +89,8 @@ For owners and admins:
 - `GET audit`, `GET audit/verify` — every row is sealed with a hash over itself and the row before it; verify names the rows that do not fit, and says when rows were cut off the end.
 - `POST handovers/{id}/answer|close`.
 
-Files: at most 4 pictures (3 MB), Excel or CSV tables or text files (5 MB) with a question. They are uploaded like any file
+Files: at most 4 pictures (3 MB), PDF or Word files, Excel or CSV tables or text files (5 MB) with a question. A PDF or Word
+file is read as text (`assistant/documents.rs`), unpacked with a limit; a scan without text is refused with a hint. They are uploaded like any file
 and copied into the chat's own store, which only its person reads; the model gets them as data between marks, checked by
 the guard, without what looks like a password or a key.
 

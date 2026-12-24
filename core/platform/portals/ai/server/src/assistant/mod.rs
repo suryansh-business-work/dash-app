@@ -15,6 +15,7 @@ pub mod audit;
 pub mod chats;
 pub mod context;
 pub mod count;
+pub mod documents;
 pub mod feedback;
 pub mod files;
 pub mod guard;

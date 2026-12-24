@@ -179,7 +179,7 @@ pub struct QuestionInput {
     #[serde(default)]
     pub chat: String,
     pub question: String,
-    /// Ids of files the person uploaded in the AI portal, at most 4: pictures, Excel or CSV tables, text files.
+    /// Ids of files the person uploaded in the AI portal, at most 4: pictures, PDF or Word files, Excel or CSV tables, text files.
     #[serde(default)]
     pub files: Vec<String>,
     /// The page the person asks from, such as "CRM › Leads".
