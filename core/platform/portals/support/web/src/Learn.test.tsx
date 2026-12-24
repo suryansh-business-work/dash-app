@@ -61,6 +61,12 @@ describe('Learn', () => {
     expect(screen.queryByRole('button', { name: 'Clear filters' })).not.toBeInTheDocument();
   });
 
+  it('still shows the filters while the choices are not known', async () => {
+    mockApi({ [LIST]: library({ facets: undefined as unknown as LearnLibrary['facets'] }) });
+    render();
+    expect((await screen.findAllByText('Topic')).length).toBeGreaterThan(0);
+  });
+
   it('says so when there is nothing for the person yet', async () => {
     mockApi({ [LIST]: library({ items: [], total: 0, stats: { total: 0, done: 0, started: 0 } }) });
     render();
@@ -111,7 +117,7 @@ describe('Learn', () => {
   it('plays a video from where the person stopped and keeps their place', async () => {
     const api = mockApi({
       [LIST]: library(),
-      [ONE('a')]: watch('a', { progress: progress({ positionSec: 30, resumeSec: 30, percent: 25 }), item: item('a', { description: 'Open the app first.' }) }),
+      [ONE('a')]: watch('a', { progress: progress({ positionSec: 30, resumeSec: 30, percent: 25 }), item: item('a', { description: 'Open the app first.', thumbnail: 'f1' }), subtitles: [{ language: 'hi', url: `${API}/learn/a/subtitles/hi` }] }),
       [SAVE('a')]: { progress: progress({ positionSec: 41, percent: 33 }) },
     });
     render('/o/acme?watch=a');

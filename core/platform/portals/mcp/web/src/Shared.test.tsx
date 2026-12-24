@@ -138,3 +138,26 @@ test('nothing can be shared where AI apps are off', async () => {
   expect(await screen.findByText('Acme Corp has turned AI apps (MCP) off.')).toBeInTheDocument();
   expect(screen.getByRole('button', { name: 'Share a connector' })).toBeDisabled();
 });
+
+test('a portal the tool list does not know still offers the tools every portal has', async () => {
+  const open = connect({ portals: connect().portals.map((p) => ({ ...p, problem: null })) });
+  mockApi({ [LIST]: shares([]), [INFO]: open, [TOOLS]: tools() });
+  show(<Shared title="Shared connectors" />);
+  await waitFor(() => expect(screen.getByRole('button', { name: 'Share a connector' })).toBeEnabled());
+  click('Share a connector');
+  await pick('Portal', 'HR');
+  expect(screen.getByRole('checkbox', { name: 'list_records' })).not.toBeChecked();
+  expect(screen.queryByRole('checkbox', { name: 'delete_record' })).toBeNull();
+});
+
+test('when the tools cannot be read, a chosen portal offers none', async () => {
+  const open = connect({ portals: connect().portals.map((p) => ({ ...p, problem: null })) });
+  mockApi({ [LIST]: shares([]), [INFO]: open, [TOOLS]: { status: 500, body: { error: 'Not now' } } });
+  show(<Shared title="Shared connectors" />);
+  await waitFor(() => expect(screen.getByRole('button', { name: 'Share a connector' })).toBeEnabled());
+  click('Share a connector');
+  await pick('Portal', 'CRM');
+  expect(screen.queryByRole('checkbox')).toBeNull();
+  click('Cancel');
+  await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+});
