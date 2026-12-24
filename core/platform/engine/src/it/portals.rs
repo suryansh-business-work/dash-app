@@ -190,6 +190,8 @@ fn text_value(f: &Field, n: usize) -> String {
         format!("AB{}", char::from(b'A' + u8::try_from(n % 26).unwrap_or(0))),
         // A language code.
         ["en", "hi", "ta", "bn", "mr"][n % 5].to_owned(),
+        // The id of a phone app.
+        format!("com.example.app{n}"),
         // Digits (bank accounts, UAN), an IFSC, a PAN and a month key.
         format!("{:012}", 100_000_000_000 + n),
         format!("HDFC0{:06}", n),
