@@ -297,7 +297,7 @@ async fn a_scenario_writes_once_for_what_happened() {
         .await;
     assert_eq!(s, StatusCode::CREATED, "{v}");
     assert_eq!(v["items"][0]["templateName"], "order_update");
-    assert_eq!(v["happenings"].as_array().unwrap().len(), 18);
+    assert_eq!(v["happenings"].as_array().unwrap().len(), 19);
     let team = shipping(
         &template,
         json!({ "name": "Tell the team", "audience": "team", "numbers": "+91 90000 00001, +91 90000 00002" }),

@@ -786,7 +786,7 @@ mod tests {
         missed["deliveryFailedAt"] = json!("2026-12-24T10:00:00Z");
         assert_eq!(
             at("ecomm.orders.updated", json!(["deliveryFailedAt"]), &missed),
-            ["order-not-delivered"]
+            ["order-not-delivered:2026-12-24T10:00:00Z"]
         );
         assert_eq!(at("ecomm.orders.updated", json!(["note"]), &missed), none);
         assert_eq!(
