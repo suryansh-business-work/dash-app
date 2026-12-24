@@ -6,7 +6,7 @@
  * see which video (`Who may watch` of the learning), so this page shows only what it is sent.
  */
 import {
-  errorMessage, fileUrl, SectionHeader, useApi, useDebounced, useParam, usePortal,
+  errorMessage, fileUrl, hiddenText, SectionHeader, useApi, useDebounced, useParam, usePortal,
 } from '@dashapp/platform-ui';
 import Alert from '@mui/material/Alert';
 import Box from '@mui/material/Box';
@@ -115,9 +115,11 @@ function Cell({ item, onOpen }: Readonly<{ item: LearnItem; onOpen: (id: string)
   const p = item.progress;
   return (
     <Card role="listitem" variant="outlined">
-      <CardActionArea onClick={() => onOpen(item.id)} aria-label={`Watch ${item.title}`}>
+      <CardActionArea onClick={() => onOpen(item.id)}>
         {item.thumbnail && <Box component="img" src={fileUrl(org.slug, item.thumbnail)} alt="" loading="lazy" sx={{ width: '100%', height: 140, objectFit: 'cover', display: 'block' }} />}
         <CardContent>
+          {/* The button's name is what the card shows, after this word: a name of its own would hide the rest from speech input. */}
+          <Box component="span" sx={hiddenText}>Watch </Box>
           <Stack spacing={0.75}>
             <Typography variant="subtitle2">{item.title}</Typography>
             <Stack direction="row" sx={{ flexWrap: 'wrap', gap: 0.5 }}>

@@ -57,7 +57,7 @@ describe('Learn', () => {
     expect(all.getByText('No length')).toBeInTheDocument();
     expect(all.getByText('Finished')).toBeInTheDocument();
     expect(all.getByRole('progressbar', { name: 'Tickets: 48% watched' })).toBeInTheDocument();
-    expect(all.getByRole('button', { name: 'Watch Tickets' }).querySelector('img')).toHaveAttribute('src', expect.stringContaining('f1'));
+    expect(all.getByRole('button', { name: /^Watch Tickets/ }).querySelector('img')).toHaveAttribute('src', expect.stringContaining('f1'));
     expect(screen.queryByRole('button', { name: 'Clear filters' })).not.toBeInTheDocument();
   });
 
@@ -247,11 +247,11 @@ describe('Learn', () => {
       [ONE('x')]: { status: 404, body: { error: 'This video is not here any more.' } },
     });
     render();
-    await userEvent.click(await screen.findByRole('button', { name: 'Watch Video a' }));
+    await userEvent.click(await screen.findByRole('button', { name: /^Watch Video a/ }));
     expect(await screen.findByText('This video has no file to play.')).toBeInTheDocument();
     await userEvent.click(screen.getByRole('button', { name: 'Close' }));
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
-    await userEvent.click(screen.getByRole('button', { name: 'Watch Video x' }));
+    await userEvent.click(screen.getByRole('button', { name: /^Watch Video x/ }));
     const dialog = await screen.findByRole('dialog', { name: 'Video' });
     expect(await within(dialog).findByText('This video is not here any more.')).toBeInTheDocument();
     api.set(ONE('x'), watch('x'));

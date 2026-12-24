@@ -53,6 +53,9 @@ const SPECIAL: Readonly<Record<string, (n: number, module: Module) => unknown>> 
   'reels.aspect': (n) => ['9:16', '1:1', '4:5', '16:9'][(n - 1) % 4],
   // Goals, trainings, documents and attendance are the owner's, and HR takes them only for a person on record.
   'employees.email': (n) => (n === 1 ? people.owner.email : `person${n}@customer.example`),
+  // Planned work is still to come: the server completes a scheduled window whose end has passed, so its status would change under the test.
+  'maintenance.startsAt': (n) => day(n * 3),
+  'maintenance.endsAt': (n) => day(n * 3 + 2),
   'videos.url': (n) => `https://www.youtube.com/watch?v=sample0000${n}`,
   // A visit is five minutes or longer, and the pages of Bookings tell times where they happen.
   'services.duration': () => 60,
