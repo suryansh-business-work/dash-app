@@ -219,7 +219,7 @@ async fn full(records: &Records, org: &str, o: &RecordView) -> ApiResult<Value> 
     Ok(out)
 }
 
-/// A page to pay what is still due of an order.
+/// A page to pay what is still due of an order; `back`: the guest's own page, when they pay on one.
 pub async fn pay(
     records: &Records,
     org: &str,
@@ -239,7 +239,7 @@ pub async fn pay(
         name: o.s("guestName"),
         phone: o.s("guestPhone"),
         email: o.s("guestEmail"),
-        back,
+        back: &way_back(org, back),
         amount: o.f("due"),
     };
     checkout::ask(records, org, "guest@dine", ask)
@@ -310,14 +310,11 @@ struct Back {
 
 /// Where the payment page leads back to. The gateway needs a page of this platform: the guest's own when they pay on
 /// this portal's pages, else the one that sends them back to the app.
-fn back(org: &str, b: &Back) -> String {
+fn way_back(org: &str, page: &str) -> String {
     let ours = portal_url("dine");
-    let page = b
-        .back
-        .strip_prefix(&ours)
-        .is_some_and(|p| p.starts_with('/'));
-    if page && b.back.len() < 500 {
-        b.back.clone()
+    let known = page.strip_prefix(&ours).is_some_and(|p| p.starts_with('/'));
+    if known && page.len() < 500 {
+        page.to_owned()
     } else {
         format!("{ours}/api/public/dine/{org}/paid")
     }
@@ -344,7 +341,7 @@ async fn pay_at_table(
     if o.s("table") != t.id {
         return Err(missing("This order"));
     }
-    pay(&st.records, &org, &o, &back(&org, &b)).await
+    pay(&st.records, &org, &o, &b.back).await
 }
 
 #[derive(Deserialize)]
@@ -426,7 +423,7 @@ async fn work(
     let after = match what.as_str() {
         "pay" => {
             let b: Back = crate::desk::read(body)?;
-            return pay(&st.records, &org, &o, &back(&org, &b)).await;
+            return pay(&st.records, &org, &o, &b.back).await;
         }
         "cancel" => orders::take_back(&st.records, &org, &id, &app()).await?,
         "rate" => {

@@ -206,9 +206,9 @@ async fn a_guest_orders_in_the_app() {
     let asked = w.h.told("dine.payment-requests.created").await;
     // The gateway needs a page of this platform to lead back to.
     let back = asked[0]["returnUrl"].as_str().unwrap();
-    let path = back.strip_prefix(&portal_engine::config::portal_url("dine"));
+    let path = &back[back.find("/api/").unwrap()..];
     let page =
-        w.h.with_headers(Method::GET, path.unwrap(), axum::body::Body::empty(), &[]);
+        w.h.with_headers(Method::GET, path, axum::body::Body::empty(), &[]);
     let (status, page) = page.await;
     assert!(status == 200 && String::from_utf8_lossy(&page).contains("back to the app"));
     let source = json!(format!(

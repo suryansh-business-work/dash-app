@@ -713,7 +713,7 @@ async fn guests_order_from_the_table_qr() {
             .public(
                 Method::POST,
                 &format!("{at}/pay/{order}"),
-                json!({ "back": "https://dine.dashapp.cloud/t/acme/x" }),
+                json!({ "back": format!("{}/t/acme/x", portal_engine::config::portal_url("dine")) }),
                 "",
             )
             .await);
