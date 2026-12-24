@@ -13,8 +13,8 @@ use crate::table::{self, Change, Filter, Selection};
 use crate::transcripts::{self, About};
 use crate::visitor_chat::{self, VisitorInput};
 use crate::{
-    alerts, approvals, ask, canned, customers, dashboard, escalate, inbox, payments, playbook,
-    rating, suggest,
+    alerts, approvals, ask, canned, comments, customers, dashboard, escalate, inbox, payments,
+    playbook, rating, suggest,
 };
 use portal_engine::error::{ApiError, ApiResult};
 use portal_engine::mcp::{McpTool, ToolCall, schemars};
@@ -341,6 +341,14 @@ args!(NothingArgs {});
 args!(LearningArgs {
     /// The learning's id.
     learning: String,
+});
+args!(CommentArgs {
+    /// The learning's id.
+    learning: String,
+    /// The comment's id, from support_learning_comments.
+    comment: String,
+    /// Why it goes, at most 500 characters.
+    why: String,
 });
 args!(VersionsArgs {
     /// The learning's id.
@@ -848,6 +856,24 @@ fn upkeep_tools() -> Vec<McpTool> {
                 Ok(record(&saved))
             },
         ),
+        McpTool::read(
+            "support_learning_comments",
+            "The comments under a learning on the help page, newest first, with their ids.",
+            |call: ToolCall, a: LearningArgs| async move {
+                comments::list(&call.state.records, &call.org, &a.learning).await
+            },
+        ),
+        McpTool::write(
+            "support_remove_learning_comment",
+            "Take one comment off a learning on the help page, with a reason only the team keeps.",
+            |call: ToolCall, a: CommentArgs| async move {
+                let records = &call.state.records;
+                let by = &call.actor.email;
+                comments::take_off(records, &call.org, &a.learning, &a.comment, &a.why, by).await?;
+                Ok(json!({ "removed": true }))
+            },
+        )
+        .confirmed(),
         McpTool::write(
             "support_delete_learning",
             "Take a learning video off every list.",

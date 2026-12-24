@@ -26,7 +26,7 @@ import { Attach, ByDay, CHANNELS, Chip, Empty, filesOf, FormRich, labelOf, Loadi
 import { CustomerCard, CustomerPicker } from './Customers.tsx';
 import { chime, useLiveReload } from './live.ts';
 import { QueueTable, sayDone, type Cells } from './QueueTable.tsx';
-import { approvalSchema, changeSchema, escalateSchema, feedbackSchema, paymentSchema, reasonSchema, richReplySchema, ticketSchema } from './schemas.ts';
+import { approvalSchema, changeSchema, feedbackSchema, paymentSchema, reasonSchema, richReplySchema, ticketSchema, whySchema } from './schemas.ts';
 import { TranscriptMenu } from './Transcript.tsx';
 
 export function Tickets({ title }: Readonly<{ title: string }>) {
@@ -409,7 +409,7 @@ export function ReopenDialog({ onClose, onSubmit, title = 'Reopen ticket' }: Rea
 }
 
 function EscalateDialog({ onClose, onSubmit }: Readonly<{ onClose: () => void; onSubmit: (reason: string) => Promise<void> }>) {
-  const form = useSchemaForm(escalateSchema, { defaultValues: { reason: '' }, onSubmit: (values) => onSubmit(values.reason) });
+  const form = useSchemaForm(whySchema, { defaultValues: { reason: '' }, onSubmit: (values) => onSubmit(values.reason) });
   return (
     <FormDialog form={form} title="Escalate ticket" description="Its priority goes one step up, with the times that go with it. Whoever has the ticket is told; the customer is not." submitLabel="Escalate" onClose={onClose}>
       <FormText name="reason" label="Reason" size="small" multiline minRows={2} hint="Kept as an internal note." />

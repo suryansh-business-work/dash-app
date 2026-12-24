@@ -331,7 +331,8 @@
         { "key": "day", "label": "Day", "type": "date", "required": true, "list": true },
         { "key": "completed", "label": "Watched to the end", "type": "boolean" },
         { "key": "comment", "label": "Comment", "type": "longtext", "search": true },
-        { "key": "author", "label": "Shown as", "type": "text", "help": "The name next to a comment from the help page." }
+        { "key": "author", "label": "Shown as", "type": "text", "help": "The name next to a comment from the help page." },
+        { "key": "removedWhy", "label": "Why it was removed", "type": "text", "help": "Why the team took this comment off." }
       ]
     },
     {

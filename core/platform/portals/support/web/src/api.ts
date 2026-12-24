@@ -491,3 +491,9 @@ export const num = (v: unknown): number | null => (typeof v === 'number' && Numb
 
 /** Says that a Support page of this person is open, and hears whether new chats go to them. */
 export const sayHere = (org: string) => request<{ takesChats: boolean }>(`/api/o/${encodeURIComponent(org)}/support/here`, { method: 'POST' });
+
+/** A visitor's comment under a learning, as the team sees it. */
+export type LearningComment = { id: string; author: string; text: string; at: string };
+export const commentsPath = (org: string, learning: string) => `${learningPath(org, learning)}/comments`;
+export const removeComment = (org: string, learning: string, comment: string, reason: string) =>
+  request<{ items: LearningComment[] }>(`${commentsPath(org, learning)}/${encodeURIComponent(comment)}/remove`, { method: 'POST', body: { reason } });

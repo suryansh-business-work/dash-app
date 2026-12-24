@@ -55,7 +55,7 @@ export const replySchema = (nothing = 'Reply text is required') => y.object({
 });
 
 export const reasonSchema = y.object({ reason: text(500) });
-export const escalateSchema = y.object({ reason: text(500).required('Say why') });
+export const whySchema = y.object({ reason: text(500).required('Say why') });
 export const paymentSchema = y.object({ reference: text(120) });
 
 /** 1 to 5 and a comment. */

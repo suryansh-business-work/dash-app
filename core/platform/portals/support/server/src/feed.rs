@@ -676,7 +676,11 @@ fn comment_line(r: &RecordView, mine: &str) -> Value {
     })
 }
 
-async fn comments_of(records: &Records, org: &str, learning: &str) -> ApiResult<Vec<RecordView>> {
+pub async fn comments_of(
+    records: &Records,
+    org: &str,
+    learning: &str,
+) -> ApiResult<Vec<RecordView>> {
     let mut matching = Map::new();
     matching.insert("learning".into(), json!(learning));
     matching.insert("kind".into(), json!("comment"));

@@ -13,6 +13,7 @@ mod ask;
 mod audience;
 mod canned;
 mod chat_desk;
+mod comments;
 mod customers;
 mod dashboard;
 #[cfg(test)]
@@ -373,6 +374,7 @@ impl Extension for Support {
             .merge(suggest::router())
             .merge(escalate::router())
             .merge(chat_desk::router())
+            .merge(comments::router())
             .merge(rating::router())
             .merge(customers::router())
             .merge(dashboard::router())
