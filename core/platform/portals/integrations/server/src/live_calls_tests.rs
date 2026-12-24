@@ -1,15 +1,17 @@
 //! A call from its first ring to its end: the steps each carrier reports, hanging up, which connections a portal may
 //! call through, and calls people make from their browser.
 
+use crate::call_costs;
 use crate::health_tests::{MEMBER, OWNER, by, company};
-use crate::inbound_tests::{harness, outside};
-use crate::mock_tests::{Reply, Seen, conn, mock_live, ok};
+use crate::inbound_tests::{harness, harness_with, outside};
+use crate::mock_tests::{Reply, Seen, answer, conn, mock_live, ok};
 use crate::ops_tests::{answered, please};
 use crate::receipts::{State, read};
 use crate::routes_tests::add;
 use axum::http::{Method, StatusCode};
-use mongodb::bson::doc;
+use mongodb::bson::{DateTime, doc};
 use portal_engine::events::Envelope;
+use portal_engine::records::Actor;
 use portal_engine::testing::Harness;
 use serde_json::{Value, json};
 use std::sync::{Arc, Mutex};
@@ -228,6 +230,8 @@ async fn a_call_is_followed_from_ring_to_end_and_hung_up() {
         Some(42_000.0),
         "the talk, not the whole line"
     );
+    assert_eq!(d["fromNumber"], "+919800000000");
+
     h.drop().await;
 }
 
@@ -362,5 +366,61 @@ async fn a_browser_call_goes_through_only_for_a_member_who_may_call() {
     );
     let (s, xml) = outside(&h, Method::GET, "/api/voice/done", "", None).await;
     assert_eq!((s, xml.contains("<Hangup/>")), (StatusCode::OK, true));
+    h.drop().await;
+}
+
+#[tokio::test]
+async fn a_finished_call_gets_its_price_from_the_carrier() {
+    const LINE: &str = "/api/v1/Account/A1/cdr/u1";
+    const LINES: &str = "/api/v1/Account/A1/cdr";
+    let (ctx, seen, replies) = mock_live(vec![]).await;
+    let (h, ext) = harness_with(ctx).await;
+    let values = json!({ "auth_id": "A1", "auth_token": "tk-secret", "from": "+919800000000" });
+    let id = add(&h, "vobiz", "Voice", values).await;
+    let ago = |minutes: i64| {
+        let at = DateTime::from_millis(DateTime::now().timestamp_millis() - minutes * 60_000);
+        at.try_to_rfc3339_string().unwrap()
+    };
+    let call = json!({ "summary": "Asha", "channel": "call", "recipient": "+919876543210", "status": "completed",
+        "connectionId": id, "reference": "r1", "callId": "u1", "sentAt": ago(3) });
+    let actor = Actor::person("asha@example.com");
+    let values = call.as_object().unwrap();
+    let made = h.records.create("demo", "deliveries", values, None, &actor);
+    let made = made.await.unwrap().id;
+    let row = async || {
+        let d = h.records.get("demo", "deliveries", &made).await;
+        d.unwrap().unwrap().values
+    };
+    let asked = || {
+        let seen = seen.lock().unwrap();
+        seen.iter().filter(|s| s.path == LINE).count()
+    };
+    let line = |cost: Value| ok(json!({ "data": { "uuid": "u1", "total_cost": cost } }));
+    let others = json!({ "data": [
+        { "uuid": "u0", "start_time": "2026-01-01T00:00:00Z", "total_cost": "9" },
+        { "uuid": "u2", "start_time": ago(3), "total_cost": "0.6" }] });
+    answer(&replies, LINES, ok(others));
+    answer(&replies, LINE, line(Value::Null));
+    call_costs::sweep(&ext, &h.records).await.unwrap();
+    assert_eq!(asked(), 1);
+    assert_eq!(row().await["cost"], Value::Null);
+    answer(&replies, LINE, line(json!("0.4")));
+    call_costs::sweep(&ext, &h.records).await.unwrap();
+    assert_eq!(asked(), 1, "not again so soon");
+    let set = doc! { "$set": { "values.sentAt": ago(9), "values.channel": "sms" } };
+    let coll = h.records.coll("deliveries");
+    coll.update_one(doc! { "_id": &made }, set).await.unwrap();
+    call_costs::sweep(&ext, &h.records).await.unwrap();
+    assert_eq!(asked(), 1, "only calls");
+    let set = doc! { "$set": { "values.sentAt": ago(11), "values.channel": "call" } };
+    coll.update_one(doc! { "_id": &made }, set).await.unwrap();
+    call_costs::sweep(&ext, &h.records).await.unwrap();
+    let d = row().await;
+    assert_eq!(
+        (d["cost"].as_f64(), &d["currency"]),
+        (Some(1.0), &json!("INR"))
+    );
+    call_costs::sweep(&ext, &h.records).await.unwrap();
+    assert_eq!(asked(), 2, "a priced call is not asked about");
     h.drop().await;
 }

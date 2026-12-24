@@ -344,6 +344,10 @@ async fn run(ext: &Integrations, records: &Records, job: &Job) -> Result<(), Str
             put("provider", json!(went.conn.provider.name));
             put("connection", json!(went.conn.name));
             put("connectionId", json!(went.conn.id));
+            if p.channel == "call" {
+                let own = [went.conn.cfg("from"), went.conn.cfg("caller_id")];
+                put("fromNumber", json!(own.into_iter().find(|n| !n.is_empty())));
+            }
             if p.channel == "whatsapp" {
                 // Of a template that is not known here, the portal that asked may know the kind.
                 let told = job.values.get("category").and_then(Value::as_str);

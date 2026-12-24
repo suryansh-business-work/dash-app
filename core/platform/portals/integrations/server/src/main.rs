@@ -23,6 +23,7 @@ mod asks;
 #[cfg(test)]
 mod asks_tests;
 mod attachments;
+mod call_costs;
 mod calls;
 mod carrier;
 #[cfg(test)]
@@ -213,6 +214,7 @@ impl Extension for Integrations {
             push::init(db).await.map_err(|e| e.to_string())?;
             ai_limits::init(db).await.map_err(|e| e.to_string())?;
             reconcile::init(db).await.map_err(|e| e.to_string())?;
+            call_costs::init(db).await.map_err(|e| e.to_string())?;
             shipping::init(db).await.map_err(|e| e.to_string())?;
             payments::init(db).await.map_err(|e| e.to_string())?;
             mailbox::init(db).await.map_err(|e| e.to_string())?;
@@ -376,7 +378,19 @@ impl Extension for Integrations {
 
     fn schedules(self: Arc<Self>) -> Vec<Schedule> {
         let social = self.clone();
-        let (sending, reading, asking, listing, following, opening, paying, settling, testing) = (
+        let (
+            sending,
+            reading,
+            asking,
+            listing,
+            following,
+            opening,
+            paying,
+            settling,
+            pricing,
+            testing,
+        ) = (
+            self.clone(),
             self.clone(),
             self.clone(),
             self.clone(),
@@ -415,6 +429,11 @@ impl Extension for Integrations {
                     async move { reconcile::sweep(&ext, &records).await }
                 },
             ),
+            Schedule::every("calls.costs", Duration::from_secs(60), move |records| {
+                let ext = pricing.clone();
+                async move { call_costs::sweep(&ext, &records).await }
+            })
+            .lease(Duration::from_secs(900)),
             Schedule::every("models.sync", Duration::from_secs(900), move |records| {
                 let ext = listing.clone();
                 async move { ai_catalogue::sweep(&ext, &records).await }

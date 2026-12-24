@@ -30,6 +30,7 @@ mod mailboxes;
 #[cfg(test)]
 mod mailboxes_tests;
 mod mcp;
+mod mjml;
 mod notices;
 #[cfg(test)]
 mod notices_tests;
@@ -164,6 +165,7 @@ impl Extension for Communications {
                 }
                 ("templates", WriteKind::Create | WriteKind::Update) => {
                     let was = draft.current.as_ref().map(|c| &c.values);
+                    mjml::prepare(was, &mut draft.values)?;
                     design::prepare(was, &mut draft.values)
                 }
                 ("fragments", WriteKind::Delete) => {
@@ -203,6 +205,7 @@ impl Extension for Communications {
             } else if ev.kind == workflow::EVENT {
                 workflow::heard(records, ev).await
             } else if OWN_MESSAGES.contains(&ev.kind.as_str()) && ev.source == "communications" {
+                otp::own_code(records, ev).await.map_err(|e| e.message)?;
                 secrets::heard(records, ev).await
             } else if whatsapp::EVENTS.contains(&ev.kind.as_str()) {
                 whatsapp::heard(records, ev).await.map_err(|e| e.message)?;
@@ -313,8 +316,9 @@ async fn call_event(records: &Records, ev: &Envelope) -> ApiResult<()> {
     else {
         return Ok(());
     };
-    // One line per status, however often the event is delivered.
-    let status = rules::text(values, "status");
+    let call = traffic::follow(records, &ev.org_id, call, values).await?;
+    // One line per step, however often the event is delivered.
+    let status = traffic::step(values);
     let source = format!("{delivery}:{status}");
     if records
         .find_by_source(&ev.org_id, "call-events", &source)

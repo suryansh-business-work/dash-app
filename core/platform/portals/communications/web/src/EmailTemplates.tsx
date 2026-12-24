@@ -1,6 +1,6 @@
 /**
  * Email templates: the list on the left (with how much each was used), an editor on the right with a live preview
- * through the template's fragment, written in HTML or made of blocks, its variables with sample values, an AI writer, and a test send to one address.
+ * through the template's fragment, written in HTML or MJML or made of blocks, its variables with sample values, an AI writer, and a test send to one address.
  * Ready-made templates can be added, and put back as they were after a change.
  */
 import {
@@ -29,7 +29,7 @@ import {
 import { categoryLabel, Empty, Loading, Problem } from './common.tsx';
 import { draftEmail, installStarters, libraryPath, removeRecord, resetToOriginal, type Library } from './deskApi.ts';
 import { useRecords } from './records.ts';
-import { designOf, firstDesign } from './design.ts';
+import { designOf, firstDesign, firstMjml } from './design.ts';
 import { EmailDesigner } from './EmailDesigner.tsx';
 import { editorSchema, templateSchema, testSchema } from './schemas.ts';
 
@@ -52,6 +52,7 @@ function draftOf(t: PortalRecord): Draft {
     subject: str(t.values.subject),
     body: str(t.values.body),
     design: designOf(str(t.values.design)) ? str(t.values.design) : '',
+    mjml: str(t.values.mjml),
     footerNote: str(t.values.footerNote),
     fragment: str(t.values.fragment),
     active: t.values.active !== false,
@@ -61,13 +62,13 @@ function draftOf(t: PortalRecord): Draft {
 
 /** The variables the draft uses (the footer sentence is filled by the template itself), each with its sample. */
 export function draftVariables(d: Draft): Variable[] {
-  return detectVariables(`${d.subject}\n${d.design || d.body}\n${d.footerNote}`)
+  return detectVariables(`${d.subject}\n${d.design || d.mjml || d.body}\n${d.footerNote}`)
     .filter((k) => k !== 'footer_note')
     .map((key) => ({ key, sample: d.samples[key] ?? '' }));
 }
 
 /** A draft as it is saved: what counts as a change, and what autosave has already tried. */
-const snapshot = (d: Draft) => JSON.stringify([d.subject.trim(), d.design || d.body.trim(), d.footerNote.trim(), d.fragment || '', d.active, draftVariables(d)]);
+const snapshot = (d: Draft) => JSON.stringify([d.subject.trim(), d.design || d.mjml || d.body.trim(), d.footerNote.trim(), d.fragment || '', d.active, draftVariables(d)]);
 
 function CreateDialog({ org, onClose, onCreated }: Readonly<{ org: string; onClose: () => void; onCreated: (r: PortalRecord) => void }>) {
   const form = useSchemaForm(templateSchema, {
@@ -127,7 +128,7 @@ function WriterDialog({ org, category, draft, onWritten, onClose }: Readonly<{ o
     },
   });
   return (
-    <FormDialog title="Write with AI" description={`The AI sees this template as it is now. Read what it wrote before you save.${draft.design ? ' It writes HTML, which takes the place of the blocks.' : ''}`} submitLabel="Write" busyLabel="Writing…" form={form} onClose={onClose}>
+    <FormDialog title="Write with AI" description={`The AI sees this template as it is now. Read what it wrote before you save.${draft.design || draft.mjml ? ` It writes HTML, which takes the place of the ${draft.design ? 'blocks' : 'MJML'}.` : ''}`} submitLabel="Write" busyLabel="Writing…" form={form} onClose={onClose}>
       <FormText name="instruction" label="What should the email say?" required multiline minRows={3} hint="For example: shorter and friendlier, or: tell people their booking is confirmed, with the date and place." />
     </FormDialog>
   );
@@ -153,9 +154,9 @@ function StarterDialog({ org, library, onAdded, onClose }: Readonly<{ org: strin
   );
 }
 
-/** What the preview shows: the blocks when it has any, else the HTML. */
+/** What the preview shows: the blocks or the MJML when it has any, else the HTML. */
 const inputOf = (d: Draft, vars: Record<string, string>): RenderInput => ({
-  ...(d.design ? { design: designOf(d.design)!, body: '' } : { body: d.body }),
+  ...(d.design ? { design: designOf(d.design)!, body: '' } : d.mjml ? { mjml: d.mjml, body: '' } : { body: d.body }),
   subject: d.subject, fragment: d.fragment || null, footerNote: d.footerNote, vars,
 });
 
@@ -173,8 +174,8 @@ function Editor({ org, template, fragments, usage, manager, resettable, autosave
     defaultValues: draftOf(template),
     onSubmit: async (d) => onSaved(await updateRecord(org, 'templates', template, {
       subject: d.subject,
-      // The server writes the body of one made of blocks.
-      ...(d.design ? { design: d.design } : { design: null, body: d.body }),
+      // The server writes the body of one made of blocks or MJML.
+      ...(d.design ? { design: d.design, mjml: null } : d.mjml ? { design: null, mjml: d.mjml } : { design: null, mjml: null, body: d.body }),
       footerNote: d.footerNote, fragment: d.fragment, active: d.active, variables: JSON.stringify(draftVariables(d)),
     })),
   });
@@ -229,10 +230,14 @@ function Editor({ org, template, fragments, usage, manager, resettable, autosave
   const toBlocks = () => act({ title: 'Make it with blocks?', message: 'It starts with a heading and a text. The HTML it has now is replaced when you save.', confirmLabel: 'Use blocks' }, async () => {
     form.setValue('design', JSON.stringify(firstDesign(draft.subject)));
   });
-  const toHtml = () => act({ title: 'Go on in HTML?', message: 'You get the HTML of these blocks to change by hand. The blocks are gone when you save.', confirmLabel: 'Use HTML' }, async () => {
+  const toHtml = () => act({ title: 'Go on in HTML?', message: `You get the HTML of ${draft.mjml ? 'this MJML' : 'these blocks'} to change by hand. The ${draft.mjml ? 'MJML is' : 'blocks are'} gone when you save.`, confirmLabel: 'Use HTML' }, async () => {
     const { body } = await render(org, inputOf(draft, vars));
     form.setValue('body', body!);
     form.setValue('design', '');
+    form.setValue('mjml', '');
+  });
+  const toMjml = () => act({ title: 'Write it in MJML?', message: 'It starts with a heading and a text. The HTML it has now is replaced when you save.', confirmLabel: 'Use MJML' }, async () => {
+    form.setValue('mjml', firstMjml(draft.subject));
   });
   const design = designOf(draft.design);
 
@@ -260,10 +265,15 @@ function Editor({ org, template, fragments, usage, manager, resettable, autosave
             <FormText name="footerNote" label="Footer note" hint={'Fills {{footer_note}} in the fragment, e.g. "You get this because you joined {{company}}."'} />
             {design ? (
               <EmailDesigner design={design} onChange={(d) => form.setValue('design', JSON.stringify(d))} onHtml={() => void toHtml()} />
+            ) : draft.mjml ? (
+              <>
+                <FormField<string> name="mjml">{({ value, onChange, error }) => <CodeEditor label="MJML" language="html" value={value} onChange={(v) => onChange(v || '\n')} height={360} error={!!error} helperText={error} />}</FormField>
+                <Box><Button onClick={() => void toHtml()}>Go on in HTML</Button></Box>
+              </>
             ) : (
               <>
                 <FormField<string> name="body">{({ value, onChange, error }) => <CodeEditor label="Body (HTML)" language="html" value={value} onChange={onChange} height={360} error={!!error} helperText={error} />}</FormField>
-                <Box><Button onClick={() => void toBlocks()}>Make it with blocks</Button></Box>
+                <Box><Button onClick={() => void toBlocks()}>Make it with blocks</Button><Button onClick={() => void toMjml()}>Write it in MJML</Button></Box>
               </>
             )}
             <Card title="Variables">
@@ -289,7 +299,7 @@ function Editor({ org, template, fragments, usage, manager, resettable, autosave
         {writing && (
           <WriterDialog
             org={org} category={str(template.values.category)} draft={draft} onClose={() => setWriting(false)}
-            onWritten={(subject, body, samples) => { form.reset({ ...draft, subject, body, design: '', samples: { ...samples, ...draft.samples } }); setWriting(false); }}
+            onWritten={(subject, body, samples) => { form.reset({ ...draft, subject, body, design: '', mjml: '', samples: { ...samples, ...draft.samples } }); setWriting(false); }}
           />
         )}
       </Stack>

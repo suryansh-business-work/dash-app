@@ -312,8 +312,8 @@ pub async fn records(
     Ok((rows, more))
 }
 
-/// Everything the carrier keeps about one call, as it names it: its costs, lines, codecs and how it ended.
-pub async fn one_call(ctx: &Ctx, c: &Conn, id: &str) -> Result<Vec<(String, String)>, String> {
+/// The carrier's own record of one line.
+async fn one(ctx: &Ctx, c: &Conn, id: &str) -> Result<Value, String> {
     let plain = |x: char| x.is_ascii_alphanumeric() || x == '-' || x == '_';
     if id.is_empty() || id.len() > 100 || !id.chars().all(plain) {
         return Err("That is no id of a call.".into());
@@ -352,7 +352,35 @@ pub async fn one_call(ctx: &Ctx, c: &Conn, id: &str) -> Result<Vec<(String, Stri
         _ => return Err(format!("{} has no call records.", c.provider.name)),
     };
     let v = send_json(signed(c, ctx.http.get(ctx.url(&url)))).await?;
-    let v = v.pointer(inner).cloned().unwrap_or_default();
+    Ok(v.pointer(inner).cloned().unwrap_or_default())
+}
+
+/// One line as the carrier billed it.
+pub async fn line(ctx: &Ctx, c: &Conn, id: &str) -> Result<CallRecord, String> {
+    Ok(record(&one(ctx, c, id).await?))
+}
+
+/// The lines that were dialled from this one, at Twilio and Plivo.
+pub async fn lines_of(ctx: &Ctx, c: &Conn, id: &str) -> Result<Vec<CallRecord>, String> {
+    let (url, by, list) = if c.provider.id == "twilio-voice" {
+        let account = c.cfg("account_sid");
+        let url = format!("https://api.twilio.com/2010-04-01/Accounts/{account}/Calls.json");
+        (url, "ParentCallSid", "calls")
+    } else {
+        let url = format!(
+            "https://api.plivo.com/v1/Account/{}/Call/",
+            c.cfg("auth_id")
+        );
+        (url, "parent_call_uuid", "objects")
+    };
+    let v = send_json(signed(c, ctx.http.get(ctx.url(&url))).query(&[(by, id)])).await?;
+    let rows = v[list].as_array().into_iter().flatten();
+    Ok(rows.map(record).collect())
+}
+
+/// Everything the carrier keeps about one call, as it names it: its costs, lines, codecs and how it ended.
+pub async fn one_call(ctx: &Ctx, c: &Conn, id: &str) -> Result<Vec<(String, String)>, String> {
+    let v = one(ctx, c, id).await?;
     let mut out = Vec::new();
     facts("", &v, &mut out);
     if out.is_empty() {

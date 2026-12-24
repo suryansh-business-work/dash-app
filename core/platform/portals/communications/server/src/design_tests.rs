@@ -200,3 +200,42 @@ async fn an_ai_app_designs_a_template() {
     );
     w.h.drop().await;
 }
+
+#[tokio::test]
+async fn an_email_written_in_mjml_is_saved_and_previewed_as_html() {
+    let (w, general, _) = world().await;
+    let mail = |text: &str| {
+        format!(
+            "<mjml><mj-body><mj-section><mj-column><mj-text>{text}</mj-text></mj-column></mj-section></mj-body></mjml>"
+        )
+    };
+    let look = |mjml: &str| json!({ "mjml": mjml, "subject": "Hi", "fragment": general, "vars": { "name": "Asha", "company": "Acme" } });
+    let (s, r) = w.post("/email/render", look(&mail("Hello {{name}}"))).await;
+    assert_eq!(s, StatusCode::OK, "{r}");
+    let shown = r["html"].as_str().unwrap();
+    let (open, head) = (
+        shown.find("<body").unwrap(),
+        shown.find("<header>Acme</header>").unwrap(),
+    );
+    assert!(open < head && shown.contains("Hello Asha"), "{shown}");
+    assert!(r["body"].as_str().unwrap().contains("Hello {{name}}"));
+    let odd = look(
+        "<mjml><mj-body><mj-section padding=\"1px\" padding=\"2px\"></mj-section></mj-body></mjml>",
+    );
+    let (_, r) = w.post("/email/render", odd).await;
+    assert!(
+        r["warnings"][0].as_str().unwrap().starts_with("MJML: "),
+        "{r}"
+    );
+    let (s, r) = w.post("/email/render", look("<mjml><mj-body>")).await;
+    assert_eq!(s, StatusCode::UNPROCESSABLE_ENTITY);
+    assert!(r["error"].as_str().unwrap().contains("could not be read"));
+
+    let values = json!({ "name": "news", "channel": "email", "category": "transactional", "subject": "News", "body": "x",
+        "mjml": mail("One"), "status": "approved", "active": true });
+    let (s, made) = w.post("/m/templates", json!({ "values": values })).await;
+    assert_eq!(s, StatusCode::CREATED, "{made}");
+    let body = made["values"]["body"].as_str().unwrap();
+    assert!(body.contains("One") && body.contains("</body>"), "{body}");
+    w.h.drop().await;
+}

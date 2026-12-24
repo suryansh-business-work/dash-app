@@ -421,6 +421,7 @@ pub async fn save(
     }
     let raw = serde_json::to_string(&design).map_err(|e| ApiError::internal(&e))?;
     values.insert("design".into(), json!(raw));
+    values.insert("mjml".into(), Value::Null);
     if !subject.trim().is_empty() {
         values.insert("subject".into(), json!(subject.trim()));
     }

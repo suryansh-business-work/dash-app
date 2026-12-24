@@ -365,3 +365,49 @@ async fn otp_tools_follow_the_same_rules() {
     assert!(asha.call("send_code", args(code, true)).await.is_err());
     w.h.drop().await;
 }
+
+#[tokio::test]
+async fn otp_the_log_names_the_codes_other_portals_check_themselves() {
+    let (w, _, _) = world().await;
+    let told = |n: &str, from: &str, status: &str, category: &str| {
+        let values = json!({ "recipient": "asha@x.com", "channel": "email", "category": category, "status": status,
+            "subject": "123456 is your code", "sentAt": "2026-12-19T10:00:00Z", "secret": true });
+        let data = json!({ "id": n, "title": "x", "values": values, "source": from });
+        let kind = "communications.messages.updated";
+        Envelope::new(kind, "communications", ORG, "x@events", 1, data)
+    };
+    w.h.send(told("m1", "ecomm.notices:n1", "queued", "authentication"))
+        .await;
+    w.h.send(told("m2", "ecomm.notices:n2", "sent", "transactional"))
+        .await;
+    assert!(w.codes().await.is_empty());
+    for status in ["failed", "sent", "delivered", "sent"] {
+        w.h.send(told("m1", "ecomm.notices:n1", status, "authentication"))
+            .await;
+    }
+    let rows = w.codes().await;
+    assert_eq!(rows.len(), 1);
+    let v = &rows[0]["values"];
+    assert_eq!(
+        (&v["identifier"], &v["status"], &v["emailCount"]),
+        (&json!("asha@x.com"), &json!("sent"), &json!(1))
+    );
+    assert_eq!(
+        (&v["requestedBy"], &v["ownCode"]),
+        (&json!("ecomm"), &json!(true))
+    );
+    assert!(!rows[0].to_string().contains("123456"));
+    // It is in the numbers, but not among those that could have been verified here.
+    let day = &rows[0]["createdAt"].as_str().unwrap()[..10];
+    let (s, a) = w
+        .get(&format!(
+            "/otp/analytics?start=2026-12-19&end=2026-12-19&today={day}"
+        ))
+        .await;
+    assert_eq!(s, StatusCode::OK, "{a}");
+    assert_eq!(
+        (&a["total"]["total"], &a["verify_rate"]),
+        (&json!(1), &Value::Null)
+    );
+    w.h.drop().await;
+}
