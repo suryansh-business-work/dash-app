@@ -799,7 +799,8 @@ async fn policy_link(
     if let Some(url) = text(&policy.values, "url") {
         return Ok(Some(url));
     }
-    let open = settings::read(records, org).await?.public_pages;
+    let open = settings::read(records, org).await?.public_pages
+        && rules::audience(&policy.values) == rules::EVERYONE;
     let slug = text(&policy.values, "slug").unwrap_or_default();
     Ok(open.then(|| format!("{}/policies/{slug}", settings::public_url(org))))
 }
@@ -1087,7 +1088,13 @@ async fn acceptance_detail(
         .cloned();
     let mut mine = having(records, &org, "acceptances", "email", &email).await?;
     mine.sort_by_key(|a| std::cmp::Reverse(text(&a.values, "acceptedAt")));
-    let left = outstanding(records, &org, &mine).await?;
+    let mut left = outstanding(records, &org, &mine).await?;
+    let works_here = records.staff().is_staff(&org, &email).await?;
+    left.retain(|p| match rules::audience(&p.values) {
+        rules::EVERYONE => true,
+        rules::STAFF => works_here,
+        _ => false,
+    });
     let mut others = having(records, &org, "acceptances", "contentHash", &hash).await?;
     others.retain(|a| {
         a.id != acceptance.id && a.values.get("policy") == acceptance.values.get("policy")

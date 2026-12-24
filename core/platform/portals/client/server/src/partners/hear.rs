@@ -251,7 +251,8 @@ async fn reading(records: &Records, ev: &Envelope, policy: bool) -> ApiResult<()
         return Ok(());
     };
     let shown = if policy {
-        word(v, "status") == "published"
+        // One for staff or for HR is not for partners.
+        word(v, "status") == "published" && matches!(word(v, "audience"), "" | "public")
     } else {
         v["active"] == true && word(v, "audience").is_empty()
     };

@@ -25,7 +25,8 @@ Self-service for every member: their record, leave, payslips, bank details, targ
 | tickets | employee | Questions for the help desk. Who asked, the handler, and the owners and admins (the desk) see one; the topics are the organization's (`help-topics`) |
 
 Announcements are not a module, because their generic list would show drafts and news for managers to everyone: the
-extension keeps a copy of Communications' `announcements` in `_announcements`. Copies of what HR says about how people
+extension keeps a copy of Communications' `announcements` and of HR's (`hr.announcements.*`: for all staff, one department or
+chosen people) in `_announcements`. Copies of what HR says about how people
 work and what they show (`_people`, from `hr.people-details.updated`) and of exits (`_exits`, from `hr.exits.updated`) are
 its own too, because everyone may see only a part of them. `_notice_choices` holds which notices each person wants.
 `_ticket_messages` holds what was said on a ticket; its files are on the ticket itself, so a note of the desk has none.
@@ -100,7 +101,7 @@ creates it. The portal does not start without it; `PORTAL_DEV=1` uses a developm
 | `POST me/meetings/{id}/items/{index}` | Tick an action item given to me (or in a meeting I sent), or take the tick back (`done`); 409 when the notes changed meanwhile |
 
 A policy waits for a person when Legal asked them to sign it, or when it must be accepted and its category is one HR chose in
-its settings (`staffPolicies`).
+its settings (`staffPolicies`). A consent form, and a policy Legal marked for HR only, is shown only to a person who was asked.
 
 Documents and contracts are read and signed here when Legal sent the wording (`legal.papers-to-sign.snapshot`); the answer goes to
 Legal, which closes the request or says why it could not take it (`legal.paper-signatures.refused`: the person gets a notice and

@@ -532,3 +532,32 @@ async fn ai_apps_do_the_same() {
     assert_eq!(hours["days"], json!([]));
     w.h.drop().await;
 }
+
+#[tokio::test]
+async fn a_policy_for_hr_only_is_shown_to_whom_legal_asked() {
+    let w = world_that(true).await;
+    w.change(
+        ("work-rules", "name", "default"),
+        "staffPolicies",
+        json!(["security"]),
+    )
+    .await;
+    let mut p = policy("security", "h1");
+    p["audience"] = json!("hr");
+    w.hears("legal.policies.created", "p1", &[], p).await;
+    let page = async |who: &str| w.see(who, "/me/policies").await["policies"].clone();
+    assert_eq!(page(&w.asha).await, json!([]));
+    assert_eq!(w.says(ASHA, "To read and sign").await, 0);
+    let on = "legal.signature-requests.created";
+    w.hears(on, "r1", &[], request("policy", "p1", "sent"))
+        .await;
+    assert_eq!(page(&w.asha).await[0]["waits"], true);
+    assert_eq!(page(&w.ravi).await, json!([]));
+
+    // For all staff, it is there for everybody.
+    let mut p = policy("security", "h1");
+    p["audience"] = json!("staff");
+    w.hears("legal.policies.updated", "p1", &[], p).await;
+    assert_eq!(page(&w.ravi).await[0]["waits"], true);
+    w.h.drop().await;
+}

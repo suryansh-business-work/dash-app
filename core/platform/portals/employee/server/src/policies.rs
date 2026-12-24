@@ -34,6 +34,8 @@ pub const EVENTS: [&str; 10] = [
 ];
 /// Forms for customers and partners: shown here only to whom Legal or HR asked.
 const CONSENT: &str = "consent";
+/// Policies Legal keeps for HR: the same.
+const HR_ONLY: &str = "hr";
 const GONE: &str = "Policy not found";
 pub const LEFT: &str = "Your employment has ended, so you cannot sign";
 
@@ -54,6 +56,15 @@ pub struct Policy {
     must: bool,
     published: bool,
     order: f64,
+    /// Who Legal says can see it; blank is everyone.
+    #[serde(default)]
+    audience: String,
+}
+
+impl Policy {
+    fn only_if_asked(&self) -> bool {
+        self.category == CONSENT || self.audience == HR_ONLY
+    }
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -182,10 +193,11 @@ pub async fn on_event(records: &Records, ev: &Envelope) -> ApiResult<()> {
             must: v.get("requiresAcceptance") != Some(&Value::Bool(false)),
             published: text(v, "status").as_deref() == Some("published"),
             order: v.get("sortOrder").and_then(Value::as_f64).unwrap_or(0.0),
+            audience: text(v, "audience").unwrap_or_default(),
             org_id: org,
         };
         policies(records).replace_one(one, &p).upsert(true).await?;
-        let all = p.published && p.must && !before;
+        let all = p.published && p.must && !p.only_if_asked() && !before;
         if all
             && for_everyone(records, &p.org_id)
                 .await?
@@ -329,10 +341,10 @@ async fn policies_of(me: &Me<'_>, asked: &[Paper]) -> ApiResult<Vec<Mine>> {
             .iter()
             .find(|r| r.kind == "policy" && r.paper == policy.id && r.waits())
             .cloned();
-        if policy.category == CONSENT && request.is_none() && of().next().is_none() {
+        if policy.only_if_asked() && request.is_none() && of().next().is_none() {
             return None;
         }
-        let must = policy.must && everyone.contains(&policy.category);
+        let must = policy.must && !policy.only_if_asked() && everyone.contains(&policy.category);
         Some(Mine {
             changed: now.is_none() && of().next().is_some(),
             waits: now.is_none() && (must || request.is_some()),

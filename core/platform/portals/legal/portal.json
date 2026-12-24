@@ -204,6 +204,7 @@
         { "key": "revision", "label": "Version label", "type": "text" },
         { "key": "status", "label": "Status", "type": "select", "required": true, "defaultValue": "draft", "list": true, "filter": true, "options": [{ "value": "draft", "label": "Draft" }, { "value": "in-review", "label": "In review" }, { "value": "published", "label": "Published" }, { "value": "retired", "label": "Retired" }] },
         { "key": "requiresAcceptance", "label": "Must be accepted", "type": "boolean", "defaultValue": true, "list": true, "filter": true, "help": "People must accept it (at sign-up or before they continue)." },
+        { "key": "audience", "label": "Who can see it", "type": "select", "defaultValue": "public", "list": true, "filter": true, "options": [{ "value": "public", "label": "Everyone" }, { "value": "staff", "label": "All staff" }, { "value": "hr", "label": "HR only" }], "help": "Only a policy for everyone is on the public pages and in your apps. One for all staff is also kept from customers and partners, one for HR only from staff too, except who is asked to accept it." },
         { "key": "sortOrder", "label": "Sort order", "type": "number", "defaultValue": 0 },
         { "key": "effectiveDate", "label": "Effective from", "type": "date", "list": true },
         { "key": "nextReview", "label": "Next review", "type": "date", "list": true },

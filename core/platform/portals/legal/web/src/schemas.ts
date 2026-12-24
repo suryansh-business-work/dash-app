@@ -96,6 +96,7 @@ export const policySchema = y.object({
   revision: text,
   status: text.required('Pick a status'),
   requiresAcceptance: flag,
+  audience: text,
   sortOrder: y.number().default(0),
   effectiveDate: rules.day(),
   nextReview: rules.day(),

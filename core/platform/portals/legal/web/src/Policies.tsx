@@ -46,7 +46,7 @@ export function Policies({ title, consent = false }: Readonly<{ title: string; c
         pinned={consent ? { category: 'consent' } : {}}
         tabs={{ field: 'status', all: 'All' }}
         filters={consent ? [] : ['category']}
-        columns={['title', 'policyNo', 'slug', 'category', 'status', 'effectiveDate', 'requiresAcceptance']}
+        columns={['title', 'policyNo', 'slug', 'category', 'status', 'audience', 'effectiveDate', 'requiresAcceptance']}
         tone={toneOf}
         reloadKey={reloadKey}
         onOpen={open}
@@ -72,6 +72,13 @@ export function Policies({ title, consent = false }: Readonly<{ title: string; c
   );
 }
 
+/** What each choice of who can see a policy means. */
+const AUDIENCE: Record<string, string> = {
+  public: 'It is on the public pages and in your apps once it is published.',
+  staff: 'Only the people who work here see it, in the Employee portal.',
+  hr: 'Nobody sees it outside this portal, except who is asked to accept it.',
+};
+
 const valuesOf = (p: PortalRecord | null, consent: boolean) => ({
   title: str(p?.values.title),
   slug: str(p?.values.slug),
@@ -80,6 +87,7 @@ const valuesOf = (p: PortalRecord | null, consent: boolean) => ({
   revision: str(p?.values.revision),
   status: str(p?.values.status) || 'draft',
   requiresAcceptance: p ? p.values.requiresAcceptance !== false : true,
+  audience: str(p?.values.audience) || 'public',
   sortOrder: num(p?.values.sortOrder)?.toString() ?? '0',
   effectiveDate: str(p?.values.effectiveDate),
   nextReview: str(p?.values.nextReview),
@@ -164,6 +172,8 @@ export function PolicyForm({ policy, consent, onClose, onSaved }: Readonly<{ pol
         <FormText name="owner" label="Owner" />
         <FormText name="url" label="Published at (link)" />
       </Row>
+      <OptionField module="policies" field="audience" />
+      <Typography variant="body2" color="text.secondary">{AUDIENCE[str(form.watch('audience'))]}</Typography>
       <FormSwitch name="requiresAcceptance" label="People must accept it" />
       <FormWording name="content" label={consent ? 'Consent text' : 'Content'} />
       {policy && isReworded(form.watch('content')) && manager && form.watch('status') === 'published' && <NotifyField policy={policy} />}

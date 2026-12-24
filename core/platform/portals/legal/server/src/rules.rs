@@ -592,6 +592,8 @@ pub struct PolicyInput {
     pub revision: Option<String>,
     pub status: Option<String>,
     pub requires_acceptance: Option<bool>,
+    /// Who can see it once published: public (everyone), staff or hr.
+    pub audience: Option<String>,
     pub sort_order: Option<f64>,
     pub effective_date: Option<String>,
     pub next_review: Option<String>,
@@ -602,6 +604,19 @@ pub struct PolicyInput {
     pub notify: Option<bool>,
     pub notify_summary: Option<String>,
     pub version: Option<i64>,
+}
+
+/// Who a policy is for: customers and the public, the people who work here, or HR alone.
+pub const EVERYONE: &str = "public";
+pub const STAFF: &str = "staff";
+const POLICY_AUDIENCES: [&str; 3] = [EVERYONE, STAFF, "hr"];
+
+/// Who can see a policy; one from before the choice was there is for everyone.
+pub fn audience(values: &Map<String, Value>) -> &str {
+    match values.get("audience").and_then(Value::as_str) {
+        Some(a) if !a.is_empty() => a,
+        _ => EVERYONE,
+    }
 }
 
 /// A policy's values from the form. A slug is made from the title when none is given; `creating` fills the
@@ -662,6 +677,18 @@ pub fn check_policy(
         }
         None if creating => {
             out.insert("status".into(), json!("draft"));
+        }
+        None => {}
+    }
+    match &input.audience {
+        Some(a) if POLICY_AUDIENCES.contains(&a.as_str()) => {
+            out.insert("audience".into(), json!(a));
+        }
+        Some(_) => {
+            e.insert("audience".into(), "Choose who can see it".into());
+        }
+        None if creating => {
+            out.insert("audience".into(), json!(EVERYONE));
         }
         None => {}
     }
@@ -1468,6 +1495,8 @@ mod tests {
         .unwrap();
         assert_eq!(ok["slug"], "privacy-policy");
         assert_eq!(ok["status"], "draft");
+        assert_eq!(audience(&ok), EVERYONE);
+        assert_eq!(audience(&Map::new()), EVERYONE);
         assert_eq!(ok["contentHash"], content_hash("abc"));
         let edit = check_policy(
             &PolicyInput {

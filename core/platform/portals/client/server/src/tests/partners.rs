@@ -949,6 +949,12 @@ async fn money_and_reading_come_from_the_other_portals_for_this_partner_alone() 
         ),
         (
             "legal.policies.updated",
+            "acme",
+            "staff",
+            json!({ "title": "Travel", "status": "published", "audience": "staff" }),
+        ),
+        (
+            "legal.policies.updated",
             "globex",
             "c",
             json!({ "title": "Theirs", "status": "published" }),

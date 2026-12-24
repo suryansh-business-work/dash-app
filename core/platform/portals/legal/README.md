@@ -13,7 +13,7 @@ Documents and their versions, contracts and their obligations, templates, signat
 | signature-requests | One person asked to sign a document or contract, or to accept a policy: their own link, what they did, when, how, from which address and browser, and the fingerprint of the wording they were shown. |
 | legal-requests | What the business asks the legal team for (`REQ-000001`): kind, priority, who handles it, the answer, and the contract or document it became. |
 | legal-settings | One record: the ways people may sign, days to answer, reminders, alert addresses, receipts, and which public pages are open. |
-| policies | Policies and consent forms (category `consent`): slug, status, whether people must accept them, wording and its fingerprint (sha-256), and the last change notice. |
+| policies | Policies and consent forms (category `consent`): slug, status, who can see them (`audience`: `public`, `staff` or `hr`), whether people must accept them, wording and its fingerprint (sha-256), and the last change notice. |
 | policy-versions | Each earlier wording of a policy, kept with its own author and fingerprint. |
 | acceptances | Who accepted which policy in which wording: one record per person, policy and fingerprint. |
 | notices | Every email the portal sends (change notices, links to sign, reminders, receipts, alerts), queued for the Communications portal (its reaction on `legal.notices.created` makes an email; the reaction here on `communications.messages.updated` copies sent or failed, `sentAt` and `error` back). The text is private to AI apps and events because it can hold a person's link to sign, and is cleared once the email is sent. |
@@ -27,6 +27,10 @@ Documents and their versions, contracts and their obligations, templates, signat
 | compliance | Compliance tasks by regulation and due date, with the same reminders. |
 
 Pages: Documents, Contracts, Templates, Signature requests, Requests to legal, Policies, Consents, Acceptance log, Grievances, Grievance officer, Appeals, By type, Reported content, Content checks and Legal settings (with the keys of the apps) are custom pages (`web/src/`). Document history, policy history, emails sent, blocked accounts, obligations and compliance use the generic module pages. `?open=<id>` in the address of Documents, Contracts, Templates, Policies, Requests and Reported content opens that record.
+
+Who can see a published policy: one for everyone (`public`, also a policy without a choice) is on the public pages, in the apps
+with a key and on the Client portal; one for all staff only on the Employee portal; one for HR only nowhere but here, except on the
+Employee portal of a person who is asked to accept it. The Tracker offers no policy of HR as the text people agree to.
 
 ## Extension API (`server/`, under `/api/o/{org}/legal`)
 
@@ -90,7 +94,7 @@ Numbers are never reused: the next one counts from the highest ever handed out, 
 
 | Route | What it does |
 | --- | --- |
-| `GET /api/public/legal/{org}` | Policies (never consent forms), officer, open forms, kinds of request, and the reasons and kinds of content of the report form |
+| `GET /api/public/legal/{org}` | Policies for everyone (never consent forms), officer, open forms, kinds of request, and the reasons and kinds of content of the report form |
 | `GET /api/public/legal/{org}/policies/{slug}`, `…/pdf` | One policy, and its PDF |
 | `POST /api/public/legal/{org}/forms/{grievance, appeal, request or report}` | Send a form; answers `{ reference }`. 5 a minute per address; a filled-in `website` field is a robot and is dropped. |
 

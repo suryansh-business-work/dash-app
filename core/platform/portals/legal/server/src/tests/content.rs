@@ -14,6 +14,7 @@ const OK: StatusCode = StatusCode::OK;
 const MADE: StatusCode = StatusCode::CREATED;
 const WRONG: StatusCode = StatusCode::UNPROCESSABLE_ENTITY;
 const NO_KEY: StatusCode = StatusCode::UNAUTHORIZED;
+const NONE: StatusCode = StatusCode::NOT_FOUND;
 
 impl World {
     /// A key of the organization that opens `opens`.
@@ -600,5 +601,76 @@ async fn a_deleted_account_is_written_on_what_it_accepted() {
     let (_, d) = w.get(&w.nisha, &path).await;
     assert_eq!(d["sameWordingCount"], 1, "{d}");
     assert_eq!(d["sameWording"][0]["values"]["email"], "sara@x.com");
+    w.h.drop().await;
+}
+
+#[tokio::test]
+async fn a_policy_for_staff_or_for_hr_stays_inside() {
+    let w = world().await;
+    let key = w.key(&["policies"]).await;
+    let open = json!({ "settings": { "publicPages": true } });
+    assert_eq!(w.put(&w.owner, "/legal/settings", open).await.0, OK);
+    let mut made = Vec::new();
+    for (title, audience) in [
+        ("Terms", "public"),
+        ("Travel", "staff"),
+        ("Pay bands", "hr"),
+    ] {
+        let body = json!({ "title": title, "status": "published", "category": "terms", "audience": audience, "content": format!("The words of {title}.") });
+        made.push(w.make("policies", body).await);
+    }
+    let odd = json!({ "title": "Odd", "audience": "friends" });
+    let (s, e) = w.post(&w.nisha, "/legal/policies", odd).await;
+    assert_eq!((s, e["fields"]["audience"].is_string()), (WRONG, true));
+
+    // The public pages and the organization's apps know of the first one alone.
+    let public = |path: &str| format!("/api/public/legal/{ORG}{path}");
+    let (_, v) = w.h.get(&public("")).await;
+    assert_eq!(v["policies"].as_array().unwrap().len(), 1, "{v}");
+    for (slug, status) in [("terms", OK), ("travel", NONE), ("pay-bands", NONE)] {
+        let page = public(&format!("/policies/{slug}"));
+        assert_eq!(w.h.get(&page).await.0, status, "{slug}");
+        assert_eq!(w.download(&format!("{page}/pdf"), None).await.0, status);
+    }
+    let who = json!({ "email": "ravi@x.com" });
+    let (_, v) = w.app(&key, "policies/pending", who).await;
+    let left = v["policies"].as_array().unwrap();
+    assert_eq!((left.len(), &left[0]["title"]), (1, &json!("Terms")));
+    let hash = crate::rules::content_hash("The words of Travel.");
+    let yes = json!({ "email": "ravi@x.com", "policies": [{ "id": made[1]["id"], "contentHash": hash }] });
+    let (s, e) = w.app(&key, "policies/accept", yes).await;
+    assert_eq!((s, e["fields"]["policyIds"].is_string()), (WRONG, true));
+
+    // What somebody still has to accept: a customer never the internal ones, nobody the ones of HR.
+    for (email, titles) in [
+        ("ravi@x.com", vec!["Travel"; 0]),
+        ("nisha@acme.com", vec!["Travel"]),
+    ] {
+        let yes = json!({ "email": email, "policyIds": [made[0]["id"]] });
+        let (s, a) = w.post(&w.nisha, "/legal/acceptances", yes).await;
+        assert_eq!(s, MADE, "{a}");
+        let path = format!(
+            "/legal/acceptances/{}/detail",
+            a["items"][0]["id"].as_str().unwrap()
+        );
+        let (_, d) = w.get(&w.nisha, &path).await;
+        let left = d["outstanding"].as_array().unwrap().iter();
+        let left: Vec<&str> = left
+            .map(|p| p["values"]["title"].as_str().unwrap())
+            .collect();
+        assert_eq!(left, titles, "{email}");
+    }
+
+    // A notice about an internal one has no link to a public page.
+    let path = format!("/legal/policies/{}/notify", made[1]["id"].as_str().unwrap());
+    let yes = json!({ "email": "nisha@acme.com", "policyIds": [made[1]["id"]] });
+    w.post(&w.nisha, "/legal/acceptances", yes).await;
+    assert_eq!(w.post(&w.owner, &path, json!({})).await.0, OK);
+    let notice = w.all("notices").await.into_iter();
+    let notice = notice
+        .filter(|n| n.values["kind"] == "policy")
+        .last()
+        .unwrap();
+    assert!(notice.values.get("policyUrl").is_none_or(Value::is_null));
     w.h.drop().await;
 }

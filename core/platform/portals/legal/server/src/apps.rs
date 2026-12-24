@@ -40,12 +40,15 @@ pub fn router() -> Router<AppState> {
 
 // ---- Policies ----
 
-/// The published policies `email` has not accepted in their current wording, in their order; consent forms are
-/// personal and never asked for here.
+/// The published policies for everyone that `email` has not accepted in their current wording, in their order;
+/// consent forms are personal and never asked for here.
 async fn still_to_accept(records: &Records, org: &str, email: &str) -> ApiResult<Vec<Value>> {
     let mine = having(records, org, "acceptances", "email", email).await?;
     let mut left = outstanding(records, org, &mine).await?;
-    left.retain(|p| text(&p.values, "category").as_deref() != Some("consent"));
+    left.retain(|p| {
+        text(&p.values, "category").as_deref() != Some("consent")
+            && rules::audience(&p.values) == rules::EVERYONE
+    });
     let order = |p: &RecordView| {
         let at = p.values.get("sortOrder").and_then(Value::as_f64);
         at.unwrap_or_default()
@@ -113,6 +116,13 @@ async fn accept(
     let Yes { policies, mut who } = read_form(body)?;
     for p in &policies {
         let now = records.get(&org, "policies", &p.id).await?;
+        // An internal policy is not there for an app.
+        if now
+            .as_ref()
+            .is_some_and(|r| rules::audience(&r.values) != rules::EVERYONE)
+        {
+            return Err(field_error("policyIds", routes::POLICY_NOT_FOUND));
+        }
         if now.is_some_and(|r| rules::content_hash(wording(&r.values)) != p.content_hash) {
             return Err(clash(CHANGED));
         }

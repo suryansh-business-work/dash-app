@@ -45,6 +45,18 @@ describe('Policies', () => {
     });
   });
 
+  it('says who will see a policy and saves the choice', async () => {
+    const api = mockApi({ [`PUT ${LEGAL}/policies/p1`]: { policy: privacy, notified: 0 } });
+    const onSaved = form();
+    expect(screen.getByText('It is on the public pages and in your apps once it is published.')).toBeInTheDocument();
+    await userEvent.click(screen.getByText('Everyone'));
+    await userEvent.click(await screen.findByText('HR only', { selector: 'li' }));
+    expect(screen.getByText('Nobody sees it outside this portal, except who is asked to accept it.')).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(onSaved).toHaveBeenCalled());
+    expect(api.to(`PUT ${LEGAL}/policies/p1`)[0]?.body).toMatchObject({ audience: 'hr' });
+  });
+
   it('shows the server’s slug clash under the slug', async () => {
     mockApi({
       [`GET ${M}/policies`]: page([]),
