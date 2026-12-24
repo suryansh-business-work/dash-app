@@ -60,7 +60,7 @@ function cookie(value: string, maxAge: number, secure: boolean): string {
   return `${SSO_COOKIE}=${value}; HttpOnly; SameSite=Lax; Path=/; Max-Age=${maxAge}${domain ? `; Domain=${domain}` : ''}${secure ? '; Secure' : ''}`;
 }
 
-function appendCookie(res: ServerResponse, value: string): void {
+export function appendCookie(res: ServerResponse, value: string): void {
   const existing = res.getHeader('set-cookie');
   const list = Array.isArray(existing) ? existing : existing ? [String(existing)] : [];
   res.setHeader('set-cookie', [...list, value]);

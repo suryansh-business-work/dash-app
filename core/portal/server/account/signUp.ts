@@ -15,6 +15,7 @@ import { requestLimit } from '../rateLimit.ts';
 import { HttpError, parseInput } from '../validate.ts';
 import { addCode, close, expired, find, finish, open } from './codes.ts';
 import { channelsReady, masked, sendCode } from './deliver.ts';
+import { noteDevice } from './newDevice.ts';
 import { checkSignUp, recordConsent } from './policy.ts';
 import { challengeSchema, confirmMessageSchema } from './schemas.ts';
 
@@ -38,6 +39,7 @@ async function createAccount(req: IncomingMessage, res: ServerResponse, doc: Use
     throw error;
   }
   await recordConsent(doc._id, clientIp(req), 'sign-up');
+  await noteDevice(req, res, doc, true);
   await recordLogin(req, doc._id, 'signup');
   await startSession(req, res, doc);
   return toPublic(doc);

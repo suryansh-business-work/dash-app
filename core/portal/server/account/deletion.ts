@@ -15,6 +15,7 @@ import { avatars } from '../profile.ts';
 import { HttpError, parseInput } from '../validate.ts';
 import { challenges } from './codes.ts';
 import { masked, noticeSoon, sendNotice } from './deliver.ts';
+import { knownDevices } from './newDevice.ts';
 import { consents, readPolicy } from './policy.ts';
 import { deletionSchema } from './schemas.ts';
 import { endSessions } from './sessions.ts';
@@ -101,7 +102,7 @@ async function erase(user: UserDoc): Promise<void> {
   await endSessions(user);
   await Promise.all([
     twoFactors().deleteOne({ _id: user._id }), challenges().deleteMany({ userId: user._id }), avatars().deleteOne({ userId: user._id }),
-    loginEvents().deleteMany({ userId: user._id }), consents().deleteMany({ userId: user._id }), getDb().collection('passwordResets').deleteMany({ userId: user._id }),
+    loginEvents().deleteMany({ userId: user._id }), knownDevices().deleteMany({ userId: user._id }), consents().deleteMany({ userId: user._id }), getDb().collection('passwordResets').deleteMany({ userId: user._id }),
   ]);
   await users().deleteOne({ _id: user._id });
 }

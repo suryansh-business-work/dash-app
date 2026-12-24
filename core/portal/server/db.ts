@@ -58,6 +58,8 @@ async function ensureCollections(db: Db): Promise<void> {
     db.collection('accountDeletionRuns').createIndexes([{ key: { at: 1 }, expireAfterSeconds: 365 * 24 * 60 * 60 }]),
     db.collection('accountConsents').createIndexes([{ key: { userId: 1, at: -1 } }]),
     db.collection('accountSecurityLog').createIndexes([{ key: { org: 1, at: -1 } }]),
+    // Devices an account was used on (server/account/newDevice.ts), so a new one can be told apart.
+    db.collection('accountDevices').createIndexes([{ key: { userId: 1 } }, { key: { expiresAt: 1 }, expireAfterSeconds: 0 }]),
     db.collection('avatars').createIndexes([{ key: { userId: 1 }, unique: true }]),
   ]);
 }

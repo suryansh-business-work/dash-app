@@ -6,6 +6,7 @@
 import { randomBytes } from 'node:crypto';
 import type { IncomingMessage } from 'node:http';
 import type { ObjectId } from 'mongodb';
+import { forgetDevices } from './account/newDevice.ts';
 import { endSessions } from './account/sessions.ts';
 import { clearFailures, clientIp, sha256, users, type UserDoc } from './auth.ts';
 import { passwordResetSchema, resetRequestSchema, RESET_MINUTES } from './authSchemas.ts';
@@ -91,7 +92,7 @@ export async function resetPassword(req: IncomingMessage, body: unknown): Promis
   // The old hash in the filter: a password changed in the meantime wins.
   const { matchedCount } = await users().updateOne({ _id: user._id, passwordHash: user.passwordHash }, { $set: set });
   if (matchedCount === 0) throw gone();
-  await Promise.all([endSessions(user), resets().deleteMany({ userId: user._id })]);
+  await Promise.all([endSessions(user), forgetDevices(user._id), resets().deleteMany({ userId: user._id })]);
   clearFailures(user.email);
   const send = sender();
   if (send) void deliver('password changed', async () => send({ to: user.email, ...(await renderPasswordChangedEmail({ name: user.name, email: user.email, url: `${origin()}/forgot-password` })) }));

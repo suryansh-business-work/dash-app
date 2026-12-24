@@ -200,6 +200,12 @@ Set `PORTAL_MONGODB_URI` to use another MongoDB. The portal starts without the d
 - Sessions use a random token in an `HttpOnly`, `SameSite=Strict` cookie. Only a SHA-256 hash of the token is stored. Sessions expire after 24 hours idle or 30 days in total, and MongoDB removes expired sessions with a TTL index.
 - Sign-in is rate-limited: 5 failures per account or 20 per IP address in 15 minutes. Wrong passwords and unknown emails get the same message.
 - The sign-in and sign-up pages work from 320 px wide, in light and dark (the switch is in the corner), with the keyboard and a screen reader.
+- **A sign-in from a new device** is told by email, with the time, the device, its IP address and a button to choose a new
+  password (`server/account/newDevice.ts`). A browser is known by a random cookie of its own (`portal_device`, 400 days,
+  only its hash is stored, in `accountDevices`), or by the same kind of browser at the same address in the last 90 days.
+  The mobile app is known by its kind only, because phones change their address all day. A new password makes every
+  device unknown again, except the one it was changed on. The first sign-in of a new account is not told. Without a mail
+  server nothing is sent.
 - **Forgot password?** on every sign-in page emails a link to choose a new one (`POST /api/auth/forgot { email, page? }`,
   `POST /api/auth/reset { token, password }`). It works once, for 30 minutes, and not after any other password change.
   Only its SHA-256 hash is stored (`passwordResets`), and the token is after the `#` of the address, so no log sees it.

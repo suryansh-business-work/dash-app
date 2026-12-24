@@ -11,6 +11,7 @@ import {
 } from '../auth.ts';
 import { seenSoon } from '../platform/seen.ts';
 import { signToken, SSO_TTL_SECONDS } from '../platform/sso.ts';
+import { noteDevice } from './newDevice.ts';
 import { signInLength } from './signInLength.ts';
 import { isPlatformAdmin } from '../platform/tenants.ts';
 import { HttpError, parseInput } from '../validate.ts';
@@ -28,6 +29,7 @@ export async function signIn(req: IncomingMessage, res: ServerResponse, body: un
   const user = await checkPassword(req, body);
   const doc = await twoFactorOf(user._id);
   if (!isOn(doc)) {
+    await noteDevice(req, res, user);
     await recordLogin(req, user._id, 'success');
     await startSession(req, res, user);
     return toPublic(user);
@@ -78,6 +80,7 @@ export async function finishSignIn(req: IncomingMessage, res: ServerResponse, bo
   }
   // Of two requests with two right codes, one signs in.
   if (!(await close(challenge._id))) throw expired();
+  await noteDevice(req, res, user);
   await settle(challenge, 'success');
   await startSession(req, res, user);
   return toPublic(user);
@@ -122,6 +125,7 @@ export async function issueAppToken(req: IncomingMessage, body: unknown) {
   const token = signToken(ssoUser(user, id), now, ttl);
   if (!token) throw new HttpError(503, 'Sign-in for the app is not set up on this server yet');
   await newSession(req, user._id, ttl * 1000, { id, app: true });
+  await noteDevice(req, null, user);
   await recordLogin(req, user._id, 'success');
   seenSoon(user.email);
   return { token, expiresAt: now + ttl, user: { email: user.email, name: user.name, admin: isPlatformAdmin(user.email) } };

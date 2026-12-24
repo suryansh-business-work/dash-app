@@ -6,12 +6,13 @@ import { getDb } from './db.ts';
 import { DUMMY_HASH, hashPassword, verifyPassword } from './password.ts';
 import { cookieSecurity, PUBLIC_MODE, requestIp } from './publicMode.ts';
 import { describeDevice } from './userAgent.ts';
+import { forgetDevices } from './account/newDevice.ts';
 import { setupNeeded } from './account/orgSecurity.ts';
 import { endSessions } from './account/sessions.ts';
 import { signInLength } from './account/signInLength.ts';
 import { checkCurrentPassword } from './account/twoFactor.ts';
 import { seenSoon } from './platform/seen.ts';
-import { clearSso, issueSso, SSO_TTL_SECONDS, type SsoUser } from './platform/sso.ts';
+import { appendCookie, clearSso, issueSso, SSO_TTL_SECONDS, type SsoUser } from './platform/sso.ts';
 import { isPlatformAdmin } from './platform/tenants.ts';
 import { HttpError, parseInput } from './validate.ts';
 
@@ -108,7 +109,7 @@ export function currentTokenHash(req: IncomingMessage): string | null {
 }
 
 function setCookie(res: ServerResponse, token: string, maxAgeSeconds: number): void {
-  res.setHeader('set-cookie', `${COOKIE}=${token}; HttpOnly; SameSite=Strict; Path=/; Max-Age=${maxAgeSeconds}${cookieSecurity(PUBLIC_MODE)}`);
+  appendCookie(res, `${COOKIE}=${token}; HttpOnly; SameSite=Strict; Path=/; Max-Age=${maxAgeSeconds}${cookieSecurity(PUBLIC_MODE)}`);
 }
 
 /** Writes a new session down and answers its id and token. The app's sign-ins keep only the id. */
@@ -172,6 +173,7 @@ export async function changePassword(req: IncomingMessage, body: unknown): Promi
   await checkCurrentPassword(req, user, input.currentPassword);
   if (input.currentPassword === input.newPassword) throw new HttpError(400, 'newPassword: Choose a password different from the current one');
   await users().updateOne({ _id: user._id }, { $set: { passwordHash: await hashPassword(input.newPassword), updatedAt: new Date() } });
+  await forgetDevices(user._id, req);
   return { changed: true, signedOut: await endSessions(user, { except: currentTokenHash(req) }) };
 }
 
