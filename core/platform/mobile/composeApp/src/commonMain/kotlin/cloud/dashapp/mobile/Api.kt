@@ -5,7 +5,9 @@ import cloud.dashapp.sdui.SduiJson
 import cloud.dashapp.sdui.compose.SduiClient
 import io.ktor.client.HttpClient
 import io.ktor.client.engine.HttpClientEngine
+import io.ktor.client.plugins.HttpSend
 import io.ktor.client.plugins.HttpTimeout
+import io.ktor.client.plugins.plugin
 import io.ktor.client.request.HttpRequestBuilder
 import io.ktor.client.request.forms.MultiPartFormDataContent
 import io.ktor.client.request.forms.formData
@@ -82,27 +84,64 @@ class ApiException(
     message: String,
 ) : Exception(message)
 
-/** The addresses of a [kind]. Screens name requests by absolute path (`/api/...`); they resolve against its portal. */
+/**
+ * The addresses of a [kind]. Screens name requests by absolute path (`/api/...`); they resolve against its portal, but for
+ * what another portal has. The path alone decides that, so it holds for screens, lists, writes, uploads and files alike:
+ * - customers: the `profile` screen and `/api/public/customers/...` are the Customers portal's;
+ * - CRM: the `notetaker` screens and the note taker's and assistant's paths are the AI portal's.
+ */
 class Endpoints(
     private val kind: Kind,
     private val base: String = kind.base,
     val auth: String = Config.AUTH_URL,
     val customers: String = Config.CUSTOMERS_URL,
     val mobile: String = Config.MOBILE_URL,
+    private val ai: String = Config.AI_URL,
 ) {
+    /** The one other portal that gets the sign-in of this kind. */
+    private val other: String? =
+        when {
+            !kind.staff -> customers
+            kind == Kind.Crm -> ai
+            else -> null
+        }
+
+    /** The path the [other] portal has for [path], or null when [path] is the app's own portal's. */
+    private fun elsewhere(path: String): String? =
+        when {
+            !kind.staff -> customersPath(path)
+            kind == Kind.Crm -> aiPath(path)
+            else -> null
+        }
+
+    private fun customersPath(path: String): String? =
+        if (path.startsWith(CUSTOMERS_API)) {
+            path
+        } else {
+            PROFILE.matchEntire(path)?.destructured?.let { (org, rest) -> "$CUSTOMERS_API$org/me/screens/profile$rest" }
+        }
+
+    private fun aiPath(path: String): String? =
+        if (AI_API.containsMatchIn(path)) {
+            path
+        } else {
+            NOTETAKER.matchEntire(path)?.destructured?.let { (org, route, query) ->
+                "/api/o/$org/notetaker/screens/${route.ifEmpty { "home" }}$query"
+            }
+        }
+
     /** [url] as the app requests it: full URLs stay, paths are completed with the portal's address. */
     fun resolve(url: String): String {
         val u = url.trim()
-        return when {
-            u.startsWith("https://") || u.startsWith("http://") -> u
-            u.startsWith("/") -> base.trimEnd('/') + u
-            else -> base.trimEnd('/') + "/" + u
-        }
+        if (u.startsWith("https://") || u.startsWith("http://")) return u
+        val path = if (u.startsWith("/")) u else "/$u"
+        val there = elsewhere(path)
+        return if (there != null && other != null) other.trimEnd('/') + there else base.trimEnd('/') + path
     }
 
-    /** True when [url] (already resolved) may get the sign-in: the app's portal, and Customers for a customer's app. */
+    /** True when [url] (already resolved) may get the sign-in: the app's portal, and the [other] one of its kind. */
     fun isOwn(url: String): Boolean =
-        listOfNotNull(base, customers.takeIf { !kind.staff }).map { it.trimEnd('/') }.any { root ->
+        listOfNotNull(base, other).map { it.trimEnd('/') }.any { root ->
             url == root || url.startsWith("$root/") || url.startsWith("$root?")
         }
 
@@ -110,7 +149,16 @@ class Endpoints(
     fun screens(org: String): String = if (kind.staff) "/api/o/$org/${kind.api}/screens" else "/api/public/${kind.api}/$org/me/screens"
 
     /** The sign-in of an organization's customers. */
-    fun customer(org: String): String = "$customers/api/public/customers/$org"
+    fun customer(org: String): String = "$customers$CUSTOMERS_API$org"
+
+    private companion object {
+        const val CUSTOMERS_API = "/api/public/customers/"
+        val PROFILE = Regex("/api/public/[^/?]+/([^/?]+)/me/screens/profile((?:[/?].*)?)")
+        val NOTETAKER = Regex("/api/o/([^/?]+)/crm/screens/notetaker(?:/([^?]*))?(\\?.*)?")
+
+        /** What only the AI portal answers. `/api/o/{org}/ai/...` is not in it: every portal has that for its own prompts. */
+        val AI_API = Regex("^/api/o/[^/?]+/(notetaker|assistant)([/?]|$)")
+    }
 }
 
 /** The auth header of each app: staff send their DashApp token, customers their session. */
@@ -150,6 +198,15 @@ class Api(
             install(HttpTimeout) {
                 requestTimeoutMillis = TIMEOUT_MS
                 socketTimeoutMillis = TIMEOUT_MS
+            }
+        }.apply {
+            // A redirect repeats the headers; the sign-in does not go along to another host.
+            plugin(HttpSend).intercept { request ->
+                if (!endpoints.isOwn(request.url.buildString())) {
+                    request.headers.remove(HttpHeaders.Authorization)
+                    request.headers.remove(AuthHeaders.SESSION_HEADER)
+                }
+                execute(request)
             }
         }
 

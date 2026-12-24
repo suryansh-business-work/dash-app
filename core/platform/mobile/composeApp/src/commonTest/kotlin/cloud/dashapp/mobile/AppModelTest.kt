@@ -25,7 +25,9 @@ class KindTest {
         assertEquals(Kind.Shop, Kind.of(null))
         assertEquals(Kind.Shop, Kind.of("admin"))
         assertEquals("https://dine.dashapp.cloud", Kind.Food.base)
-        assertEquals(setOf(Kind.SalonTeam, Kind.FoodTeam, Kind.LaundryTeam, Kind.Rider, Kind.Employee), Kind.entries.filter { it.staff }.toSet())
+        assertEquals(setOf(Kind.SalonTeam, Kind.FoodTeam, Kind.LaundryTeam, Kind.Rider, Kind.Employee, Kind.Crm), Kind.entries.filter { it.staff }.toSet())
+        assertEquals(12, Kind.entries.size)
+        assertEquals(listOf("home", "leads", "calendar", "more"), Kind.of("crm").tabs.map { it.route })
     }
 
     @Test
@@ -370,6 +372,33 @@ class BrandedAppTest {
             val asked = portal.seen.size
             AppModel(FakePlatform(brand.copy(code = ""), store, portal.engine)).hello()
             assertEquals(asked, portal.seen.size) // made by hand: nobody to tell
+        }
+
+    @Test
+    fun theCrmAppWalksThroughTheNoteTakersScreensAndBack() =
+        runTest {
+            val portal =
+                FakePortal().apply {
+                    on("GET /api/session", SESSION)
+                    on("GET /api/o/fresh/notetaker/meetings/m1/notes.md", "# Notes")
+                }
+            val platform = FakePlatform(Kind.Crm, MemoryStore(mapOf(SecureStore.TOKEN to "tok")), portal.engine)
+            val m = AppModel(platform)
+            m.start()
+            m.navigate("more")
+            m.navigate("notetaker")
+            m.navigate("notetaker/meetings/m1")
+            assertEquals(listOf("more", "notetaker", "notetaker/meetings/m1"), m.routes.value)
+            m.client.request("GET", "${m.screensUrl}/${m.route}", null)
+            assertEquals("https://ai.dashapp.cloud/api/o/fresh/notetaker/screens/meetings/m1", portal.seen.last().url.toString())
+            assertNull(m.openLink("/api/o/fresh/notetaker/meetings/m1/notes.md"))
+            assertEquals(listOf("notes.md # Notes"), platform.opened)
+            assertEquals("ai.dashapp.cloud", portal.seen.last().url.host)
+            assertEquals("Bearer tok", portal.seen.last().headers["Authorization"])
+            assertTrue(m.back())
+            assertEquals("notetaker", m.route)
+            assertTrue(m.back())
+            assertEquals("more", m.route)
         }
 
     @Test

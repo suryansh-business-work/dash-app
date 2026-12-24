@@ -2,7 +2,12 @@ package cloud.dashapp.mobile
 
 import cloud.dashapp.sdui.Reply
 import cloud.dashapp.sdui.SduiJson
+import io.ktor.client.engine.mock.MockEngine
+import io.ktor.client.engine.mock.respond
+import io.ktor.client.request.HttpRequestData
 import io.ktor.http.HttpHeaders
+import io.ktor.http.HttpStatusCode
+import io.ktor.http.headersOf
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonPrimitive
@@ -37,6 +42,55 @@ class EndpointsTest {
         assertFalse(Endpoints(Kind.LaundryTeam).isOwn("https://customers.dashapp.cloud/api/x"))
         assertFalse(customer.isOwn("https://laundry.dashapp.cloud.evil.example/api/x"))
         assertFalse(customer.isOwn("https://app.dashapp.cloud/api/auth/token"))
+    }
+
+    @Test
+    fun everyCustomersProfileIsTheCustomersPortals() {
+        val there = "https://customers.dashapp.cloud/api/public/customers/fresh"
+        for (kind in Kind.entries.filter { !it.staff }) {
+            val e = Endpoints(kind)
+            assertEquals("$there/me/screens/profile", e.resolve("${e.screens("fresh")}/profile"), kind.id)
+            assertEquals("$there/me/screens/profile?tab=a", e.resolve("${e.screens("fresh")}/profile?tab=a"), kind.id)
+            assertEquals("$there/me/screens/profile/edit", e.resolve("${e.screens("fresh")}/profile/edit"), kind.id)
+            assertEquals("$there/me/files", e.resolve("api/public/customers/fresh/me/files"), kind.id)
+            assertEquals("${kind.base}${e.screens("fresh")}/profiles", e.resolve("${e.screens("fresh")}/profiles"), kind.id)
+            assertEquals("${kind.base}${e.screens("fresh")}/home", e.resolve("${e.screens("fresh")}/home"), kind.id)
+        }
+        val here = Endpoints(Kind.Laundry, "http://10.0.2.2:9120", customers = "http://10.0.2.2:9130/")
+        assertEquals("http://10.0.2.2:9130/api/public/customers/fresh/me", here.resolve("/api/public/customers/fresh/me"))
+        assertTrue(here.isOwn("http://10.0.2.2:9130/api/public/customers/fresh/me"))
+    }
+
+    @Test
+    fun theCrmAppAsksTheAiPortalForTheNoteTaker() {
+        val crm = Endpoints(Kind.Crm)
+        val ai = "https://ai.dashapp.cloud/api/o/fresh"
+        val screens = crm.screens("fresh")
+        assertEquals("/api/o/fresh/crm/screens", screens)
+        assertEquals("$ai/notetaker/screens/home", crm.resolve("$screens/notetaker"))
+        assertEquals("$ai/notetaker/screens/home", crm.resolve("$screens/notetaker/"))
+        assertEquals("$ai/notetaker/screens/home?tab=mine", crm.resolve("$screens/notetaker?tab=mine"))
+        assertEquals("$ai/notetaker/screens/meetings/m1?q=a/b", crm.resolve("$screens/notetaker/meetings/m1?q=a/b"))
+        assertEquals("$ai/notetaker/meetings?page=1", crm.resolve("/api/o/fresh/notetaker/meetings?page=1"))
+        assertEquals("$ai/assistant/chats", crm.resolve("/api/o/fresh/assistant/chats"))
+        for (own in listOf("$screens/leads", "$screens/notetakers", "/api/o/fresh/crm/pipeline", "/api/o/fresh/ai/prompts", "/api/session")) {
+            assertEquals("https://crm.dashapp.cloud$own", crm.resolve(own))
+        }
+        assertTrue(crm.isOwn("$ai/notetaker/meetings"))
+        assertFalse(crm.isOwn("https://ai.dashapp.cloud.evil.example/api/x"))
+        assertFalse(crm.isOwn("https://customers.dashapp.cloud/api/x"))
+    }
+
+    @Test
+    fun theOtherAppsKeepToTheirOwnPortals() {
+        for (kind in Kind.entries.filter { it != Kind.Crm }) {
+            val e = Endpoints(kind)
+            assertFalse(e.isOwn("https://ai.dashapp.cloud/api/x"), kind.id)
+            assertEquals("${kind.base}/api/o/fresh/notetaker/meetings", e.resolve("/api/o/fresh/notetaker/meetings"), kind.id)
+        }
+        val rider = Endpoints(Kind.Rider)
+        assertEquals("https://fleet.dashapp.cloud/api/public/customers/fresh/me", rider.resolve("/api/public/customers/fresh/me"))
+        assertEquals("https://fleet.dashapp.cloud/api/o/fresh/fleet/screens/profile", rider.resolve("/api/o/fresh/fleet/screens/profile"))
     }
 
     @Test
@@ -143,6 +197,50 @@ class ApiTest {
             api.request("GET", "https://maps.example/elsewhere", null)
             assertNull(portal.seen[1].headers[HttpHeaders.Authorization])
             assertEquals(1, ended)
+        }
+
+    @Test
+    fun theOtherPortalGetsTheSignInOfItsKind() =
+        runTest {
+            val portal = FakePortal()
+            val store = MemoryStore(mapOf(SecureStore.TOKEN to "tok", SecureStore.SESSION to KEY))
+            var ended = 0
+            val shop = api(portal, Kind.Shop, store) { ended++ }
+            shop.request("GET", "/api/public/shop/fresh/me/screens/profile", null)
+            shop.upload("/api/public/customers/fresh/me/files", "photo.jpg", byteArrayOf(1))
+            assertEquals("https://customers.dashapp.cloud/api/public/customers/fresh/me/screens/profile", portal.seen[0].url.toString())
+            assertEquals("customers.dashapp.cloud", portal.seen[1].url.host)
+            portal.seen.forEach {
+                assertEquals(KEY, it.headers["x-customer-session"])
+                assertNull(it.headers[HttpHeaders.Authorization])
+            }
+
+            portal.on("POST /api/o/fresh/notetaker/meetings", """{"error":"Sign in."}""", 401)
+            api(portal, Kind.Crm, store) { ended++ }.request("POST", "/api/o/fresh/notetaker/meetings", null)
+            val asked = portal.seen.last()
+            assertEquals("ai.dashapp.cloud", asked.url.host)
+            assertEquals("Bearer tok", asked.headers[HttpHeaders.Authorization])
+            assertEquals("1", asked.headers["x-portal-request"])
+            assertNull(asked.headers["x-customer-session"])
+            assertEquals(1, ended)
+        }
+
+    @Test
+    fun aRedirectToAnotherHostLeavesTheSignInBehind() =
+        runTest {
+            for (kind in listOf(Kind.Shop, Kind.Crm)) {
+                val seen = mutableListOf<HttpRequestData>()
+                val engine =
+                    MockEngine { req ->
+                        seen += req
+                        val next = if (seen.size == 1) "${kind.base}/api/b" else "https://files.example/c"
+                        if (seen.size < 3) respond("", HttpStatusCode.Found, headersOf(HttpHeaders.Location, next)) else respond("ok")
+                    }
+                val store = MemoryStore(mapOf(SecureStore.TOKEN to "tok", SecureStore.SESSION to KEY))
+                val header = if (kind.staff) HttpHeaders.Authorization else "x-customer-session"
+                assertEquals("ok", Api(engine, Brand(kind, "Fresh"), store, {}).file("/api/a")?.second?.decodeToString())
+                assertEquals(listOf(true, true, false), seen.map { header in it.headers }, kind.id)
+            }
         }
 
     @Test

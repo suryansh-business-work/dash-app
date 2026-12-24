@@ -28,7 +28,8 @@
             {"value": "realestate", "label": "Real estate: units and dues"},
             {"value": "shop", "label": "Shop: browse and buy"},
             {"value": "bookings", "label": "Bookings: classes and events"},
-            {"value": "employee", "label": "Employees: leave, payslips, requests"}
+            {"value": "employee", "label": "Employees: leave, payslips, requests"},
+            {"value": "crm", "label": "Sales team: leads, calls and meetings"}
           ],
           "required": true,
           "list": true,

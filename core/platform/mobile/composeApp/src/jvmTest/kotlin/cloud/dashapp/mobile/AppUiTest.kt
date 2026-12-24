@@ -89,7 +89,7 @@ class AppUiTest {
                     on("GET /api/public/laundry/fresh/me/screens/home", screen("home", "Hello Meera"))
                     on("GET /api/public/laundry/fresh/me/screens/order/o1", screen("o1", "Order AND-1001"))
                     on("GET /api/public/laundry/fresh/me/screens/pickup", screen("pickup", "Book a pickup"))
-                    on("GET /api/public/laundry/fresh/me/screens/profile", screen("profile", "My details"))
+                    on("GET /api/public/customers/fresh/me/screens/profile", screen("profile", "My details"))
                     on("POST /api/public/customers/fresh/me/logout", """{"ok":true}""")
                 }
             val store = MemoryStore()
@@ -245,6 +245,32 @@ class AppUiTest {
             waitForTag("customer:send")
             assertNull(store[SecureStore.SESSION])
             assertEquals("ocean", store[SecureStore.LOOK])
+        }
+
+    @Test
+    fun theCrmAppShowsTheNoteTakerBetweenItsOwnScreens() =
+        runComposeUiTest {
+            val portal =
+                FakePortal().apply {
+                    on("GET /api/session", SESSION)
+                    on("GET /api/o/fresh/crm/screens/home", screen("home", "Three calls today"))
+                    on("GET /api/o/fresh/crm/screens/more", screen("more", "More to do", "notetaker"))
+                    on("GET /api/o/fresh/notetaker/screens/home", screen("home", "Your meetings", "notetaker/meetings/m1"))
+                    on("GET /api/o/fresh/notetaker/screens/meetings/m1", screen("m1", "Call with Casa"))
+                }
+            setContent { App(FakePlatform(Kind.Crm, MemoryStore(mapOf(SecureStore.TOKEN to "tok")), portal.engine)) }
+            waitForText("Three calls today")
+            onNodeWithTag("tab:more").performClick()
+            waitForText("More to do")
+            onNodeWithText("Open order").performClick()
+            waitForText("Your meetings")
+            onNodeWithText("Open order").performClick()
+            waitForText("Call with Casa")
+            onNodeWithTag("tab:more").assertIsSelected()
+            onNodeWithTag("back").performClick()
+            waitForText("Your meetings")
+            onNodeWithTag("back").performClick()
+            waitForText("More to do")
         }
 
     @Test

@@ -9,7 +9,7 @@ data class Tab(
 
 /**
  * What an app is for. The same code makes all of them; the build says which one it is ([Brand]). Every page is a screen
- * of the portal at [host], so a kind only needs its tabs here.
+ * of the portal at [host], so a kind only needs its tabs here. The few screens another portal has are in [Endpoints].
  */
 enum class Kind(
     val id: String,
@@ -111,6 +111,14 @@ enum class Kind(
         "Attendance, leave and payslips.",
         listOf(HOME, Tab("attendance", "Attendance", "◷"), Tab("leave", "Leave", "☀"), Tab("pay", "Pay", "₹")),
     ),
+    Crm(
+        "crm",
+        "crm",
+        "crm",
+        true,
+        "Your leads, calls, meetings and follow-ups.",
+        listOf(TODAY, Tab("leads", "Leads", "☺"), Tab("calendar", "Calendar", "◷"), Tab("more", "More", "≡")),
+    ),
     ;
 
     /** The portal: its API and every screen. */
@@ -148,8 +156,11 @@ object Config {
     /** The super-admin, which owns DashApp accounts: staff trade an email and password for a token here. */
     const val AUTH_URL = "https://app.dashapp.cloud"
 
-    /** Signs customers in for every app of an organization. */
+    /** Signs customers in for every app of an organization, and has their profile. */
     const val CUSTOMERS_URL = "https://customers.dashapp.cloud"
+
+    /** The meeting note taker, whose screens the CRM app shows too. */
+    const val AI_URL = "https://ai.dashapp.cloud"
 
     /** Knows the versions of the apps. */
     const val MOBILE_URL = "https://mobile.dashapp.cloud"

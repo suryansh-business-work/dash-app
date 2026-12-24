@@ -10,6 +10,7 @@ business and starts the builds; nothing about a single business is in this folde
 | `salon-team`, `food-team`, `laundry-team` | The team | Salon, Dine, Laundry | Their DashApp account |
 | `rider` | Delivery partners | Fleet | Their DashApp account |
 | `employee` | Employees | Employee | Their DashApp account |
+| `crm` | The sales team | CRM; the note taker from AI | Their DashApp account |
 
 Kotlin Multiplatform with Compose Multiplatform. The apps have almost no screens of their own: every page is an SDUI
 screen of a portal's server, drawn by the shared renderer in `core/platform/sdui/kotlin/sdui-compose`. A change to a
@@ -21,8 +22,22 @@ screen reaches all phones without a release.
 - Customers: `GET /api/public/{segment}/{org}/me/screens/{route}` with `x-customer-session`.
 
 Every kind starts at `home`; `Kind` in `Config.kt` has each kind's tabs, which are routes too. Other routes a screen
-links to are pushed. A link to `/api/….pdf` is fetched with the sign-in and opened in the phone's PDF app; full `https`
-links open in the browser. The token or session goes to DashApp's portals only, never to another host a screen links to.
+links to are pushed. A link to a file (`/api/….pdf`) is fetched with the sign-in and opened in the phone's app for it; when
+there is none, as often with `.md` or `.csv`, Android offers its share sheet. iOS always shows the share sheet. Full `https`
+links open in the browser.
+
+A path belongs to the app's own portal, except these. `Endpoints` in `Api.kt` decides by the path alone, for screens,
+lists, writes, uploads and files:
+
+| Kinds | Route or path | Portal | Asked at |
+| --- | --- | --- | --- |
+| Customers' | `profile`, `profile/…` | Customers | `/api/public/customers/{org}/me/screens/profile…` |
+| Customers' | `/api/public/customers/…` | Customers | the same path |
+| `crm` | `notetaker`, `notetaker/{route}` | AI | `/api/o/{org}/notetaker/screens/home`, `…/screens/{route}` |
+| `crm` | `/api/o/{org}/notetaker/…`, `/api/o/{org}/assistant/…` | AI | the same path |
+
+`/api/o/{org}/ai/…` stays with the app's own portal: every portal has it, for its own prompts. The token or session goes
+only to the app's portal and the other one of its kind in this table, never to another host, also not after a redirect.
 
 ## Layout
 

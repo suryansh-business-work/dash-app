@@ -373,7 +373,7 @@ async fn what_cannot_be_made_says_why() {
     let bare = id(&ok(w
         .save(
             BOSS,
-            json!({ "name": "Bare", "kind": "shop", "account": "own", "active": true }),
+            json!({ "name": "Bare", "kind": "crm", "account": "own", "active": true }),
         )
         .await));
     assert_eq!(

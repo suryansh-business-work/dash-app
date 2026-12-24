@@ -3,6 +3,7 @@ package cloud.dashapp.mobile
 import android.Manifest
 import android.annotation.SuppressLint
 import android.content.ActivityNotFoundException
+import android.content.ClipData
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
@@ -129,8 +130,22 @@ class AndroidPlatform(
         val file = shared(File(name).name.ifEmpty { "file" })
         file.writeBytes(bytes)
         val uri = uriOf(file)
-        val type = MimeTypeMap.getSingleton().getMimeTypeFromExtension(file.extension.lowercase()) ?: "application/octet-stream"
-        show(Intent(Intent.ACTION_VIEW).setDataAndType(uri, type).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION))
+        val type = typeOf(file.extension.lowercase())
+        val view = Intent(Intent.ACTION_VIEW).setDataAndType(uri, type).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        show(view, shareSheet(uri, type, file.name))
+    }
+
+    /** The phone's share sheet, for a file that no app shows: to keep it, or send it on. */
+    private fun shareSheet(
+        uri: Uri,
+        type: String,
+        name: String,
+    ): Intent {
+        val send = Intent(Intent.ACTION_SEND).setType(type).putExtra(Intent.EXTRA_STREAM, uri)
+        // The permission to read goes along with the clip.
+        send.clipData = ClipData.newRawUri(name, uri)
+        send.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        return Intent.createChooser(send, name).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
     }
 
     /** A file other apps may open while this app says so. */
@@ -173,12 +188,18 @@ class AndroidPlatform(
         const val QUALITY = 80
     }
 
-    private fun show(intent: Intent) {
-        try {
-            context.startActivity(intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
-        } catch (_: ActivityNotFoundException) {
-            Toast.makeText(context, "No app on this phone opens it.", Toast.LENGTH_LONG).show()
-        }
+    /** Opens the first of [intents] that an app on this phone takes. */
+    private fun show(vararg intents: Intent) {
+        val taken =
+            intents.any {
+                try {
+                    context.startActivity(it.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                    true
+                } catch (_: ActivityNotFoundException) {
+                    false
+                }
+            }
+        if (!taken) Toast.makeText(context, "No app on this phone opens it.", Toast.LENGTH_LONG).show()
     }
 
     private fun may(permission: String) = ContextCompat.checkSelfPermission(context, permission) == PackageManager.PERMISSION_GRANTED
@@ -201,6 +222,12 @@ class AndroidPlatform(
             }
         }
     }
+}
+
+/** The type of a file by its [extension]. Many phones do not know Markdown; every app that takes text can take it. */
+private fun typeOf(extension: String): String {
+    val known = if (extension == "md") "text/plain" else MimeTypeMap.getSingleton().getMimeTypeFromExtension(extension)
+    return known ?: "application/octet-stream"
 }
 
 /** Preferences encrypted with an AES-GCM key that never leaves the Android Keystore. */
