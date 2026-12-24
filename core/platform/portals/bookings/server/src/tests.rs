@@ -6,6 +6,7 @@ mod booking;
 mod chat;
 mod event;
 mod money;
+mod online;
 mod page;
 mod salon;
 mod team;

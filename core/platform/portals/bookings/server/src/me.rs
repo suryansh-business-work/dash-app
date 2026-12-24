@@ -3,8 +3,10 @@
 //! not proven here: it only says where the confirmation goes, and nothing about other bookings with it is told.
 
 use crate::bookings::{self, Ask, Booking, By, MODULE, Off, To};
-use crate::cx::{Cx, Read, bad, iso, ms_of, now, taken};
+use crate::cx::{Cx, Read, Rec, bad, iso, ms_of, now, taken};
 use crate::events;
+use crate::online;
+use crate::proof;
 use crate::public::{Answer, KEY, LOOK, WRITE, enter, my_json, on_page, tickets_pdf, visitor};
 use crate::setup::Setup;
 use axum::extract::{Path, State};
@@ -12,7 +14,7 @@ use axum::http::HeaderMap;
 use axum::response::Response;
 use axum::routing::{get, post};
 use axum::{Json, Router};
-use mongodb::bson::doc;
+use mongodb::bson::{Document, doc};
 use portal_engine::customer::{Customer, signed_in};
 use portal_engine::error::{ApiError, ApiResult};
 use portal_engine::http::AppState;
@@ -24,9 +26,14 @@ pub fn router() -> Router<AppState> {
     Router::new()
         .route(&at(""), get(overview))
         .route(&at("/book"), post(book))
+        .route(&at("/code"), post(send_code))
+        .route(&at("/wait"), post(wait))
+        .route(&at("/wait/{id}/leave"), post(leave))
+        .route(&at("/follow"), post(follow))
         .route(&at("/bookings/{id}"), get(one))
         .route(&at("/bookings/{id}/cancel"), post(cancel))
         .route(&at("/bookings/{id}/move"), post(move_mine))
+        .route(&at("/bookings/{id}/pay"), post(pay))
         .route(&at("/bookings/{id}/tickets.pdf"), get(tickets))
 }
 
@@ -51,22 +58,47 @@ fn same_phone(a: &str, b: &str) -> bool {
         || (!whole(b) && y.len() >= 10 && x.ends_with(y))
 }
 
-/// Every booking of this customer, the latest first.
-pub async fn all(cx: Cx<'_>, me: &Customer) -> ApiResult<Vec<Booking>> {
+/// The records of a module with this customer's phone number that also match `more`.
+async fn with_phone(
+    cx: Cx<'_>,
+    me: &Customer,
+    module: &str,
+    more: Document,
+    sort: Document,
+) -> ApiResult<Vec<Rec>> {
     let number: Vec<String> = digits(&me.phone).chars().map(String::from).collect();
     let tail = number[number.len().saturating_sub(7)..].join("[^0-9]*");
     if number.len() < 7 {
         return Ok(Vec::new());
     }
-    let like = doc! { "values.phone": { "$regex": format!("{tail}[^0-9]*$") } };
-    let found = cx
-        .find(MODULE, like, doc! { "values.startsAt": -1 })
-        .await?;
-    found
-        .into_iter()
-        .filter(|b| same_phone(b.v.s("phone"), &me.phone))
-        .map(Booking::new)
-        .collect()
+    let mut like = doc! { "values.phone": { "$regex": format!("{tail}[^0-9]*$") } };
+    like.extend(more);
+    let mut found = cx.find(module, like, sort).await?;
+    found.retain(|b| same_phone(b.v.s("phone"), &me.phone));
+    Ok(found)
+}
+
+/// Every booking of this customer, the latest first.
+pub async fn all(cx: Cx<'_>, me: &Customer) -> ApiResult<Vec<Booking>> {
+    let sort = doc! { "values.startsAt": -1 };
+    let found = with_phone(cx, me, MODULE, doc! {}, sort).await?;
+    found.into_iter().map(Booking::new).collect()
+}
+
+/// The waiting lists they are on: they wait, or a place is kept for them now. With `event` only that one.
+pub async fn waits(cx: Cx<'_>, me: &Customer, event: &str) -> ApiResult<Vec<Rec>> {
+    let mut open = doc! { "$or": [
+        { "values.status": "waiting" }, { "values.status": "offered", "values.offeredUntil": { "$gt": iso(now()) } },
+    ] };
+    if !event.is_empty() {
+        open.insert("values.event", event);
+    }
+    with_phone(cx, me, events::WAIT, open, doc! { "createdAt": 1 }).await
+}
+
+/// The place that is kept for them at an event, from the waiting list.
+pub fn offered(waits: &[Rec]) -> Option<&Rec> {
+    waits.iter().find(|w| w.v.s("status") == "offered")
 }
 
 /// One of their bookings; somebody else's is not there.
@@ -192,7 +224,13 @@ async fn book(
         "" => String::new(),
         a => format!("{}:{a}:{id}:{}", me.id, o.start),
     };
+    let kept = if module == events::MODULE {
+        waits(cx, &me, id).await?
+    } else {
+        Vec::new()
+    };
     let ask = Ask {
+        offer: offered(&kept).map_or_else(String::new, |w| w.id.clone()),
         event: if module == events::MODULE {
             o.event.clone()
         } else {
@@ -219,6 +257,112 @@ async fn book(
     };
     let (b, _) = bookings::make(cx, &setup, &ask).await?;
     told(cx, &setup, &b).await
+}
+
+/// The waiting list and news go by email, and a sign-in proves a phone number only. So the address is shown to be theirs
+/// first, with a code as on the page: nobody puts somebody else's address on a list, or learns that it is on one.
+#[derive(Deserialize, Default)]
+#[serde(default)]
+struct ByMail {
+    /// `wait` or `follow`.
+    what: String,
+    event: String,
+    email: String,
+    ticket: String,
+    code: String,
+    name: String,
+    guests: Value,
+}
+
+async fn send_code(
+    State(st): State<AppState>,
+    Path(org): Path<String>,
+    h: HeaderMap,
+    Json(m): Json<ByMail>,
+) -> Answer {
+    let who = visitor();
+    let (cx, setup) = enter(&st, &h, &org, &who, WRITE).await?;
+    signed_in(&st, &h, &org).await?;
+    let what = match m.what.as_str() {
+        "wait" => "wait",
+        "follow" => "follow",
+        _ => return Err(ApiError::bad_request("Choose what the code is for.")),
+    };
+    on_page(cx, events::MODULE, &m.event).await?;
+    let ticket = proof::ask(cx, &setup, &m.email).await?;
+    let route = format!("{what}/{}/{ticket}", m.event);
+    Ok(Json(json!({ "route": route })))
+}
+
+/// The address a code was sent to, once the code is right.
+async fn mail_of(cx: Cx<'_>, m: &ByMail) -> ApiResult<String> {
+    let proof = proof::verify(cx, &m.ticket, &m.code).await?;
+    proof::email(cx, &proof).await
+}
+
+/// Puts them on the waiting list of an event, with their proven phone number.
+async fn wait(
+    State(st): State<AppState>,
+    Path(org): Path<String>,
+    h: HeaderMap,
+    Json(m): Json<ByMail>,
+) -> Answer {
+    let who = visitor();
+    let (cx, setup) = enter(&st, &h, &org, &who, KEY).await?;
+    let me = signed_in(&st, &h, &org).await?;
+    let e = on_page(cx, events::MODULE, &m.event).await?;
+    let guests = people(&m.guests)?;
+    let most = e.v.n("maxGuests").max(1);
+    if !(1..=most).contains(&guests) {
+        return Err(bad("guests", format!("Choose 1 to {most} people.")));
+    }
+    let name = match m.name.trim() {
+        "" => me.name.clone(),
+        n => n.to_owned(),
+    };
+    let ask = Ask {
+        event: m.event.clone(),
+        guests,
+        name,
+        email: mail_of(cx, &m).await?,
+        phone: me.phone.clone(),
+        ..Ask::default()
+    };
+    let (_, place) = events::wait(cx, &setup, &ask).await?;
+    let route = format!("event/{}", m.event);
+    Ok(Json(json!({ "route": route, "place": place })))
+}
+
+/// Takes them off a waiting list. A place that was kept for them goes to the next one.
+async fn leave(
+    State(st): State<AppState>,
+    Path((org, id)): Path<(String, String)>,
+    h: HeaderMap,
+) -> Answer {
+    let who = visitor();
+    let (cx, setup) = enter(&st, &h, &org, &who, WRITE).await?;
+    let me = signed_in(&st, &h, &org).await?;
+    if !waits(cx, &me, "").await?.iter().any(|w| w.id == id) {
+        return Err(ApiError::not_found("You are not on this list any more."));
+    }
+    events::unwait(cx, &setup, &id).await?;
+    Ok(Json(json!({ "ok": true })))
+}
+
+/// News about an event, to an address they showed to be theirs.
+async fn follow(
+    State(st): State<AppState>,
+    Path(org): Path<String>,
+    h: HeaderMap,
+    Json(m): Json<ByMail>,
+) -> Answer {
+    let who = visitor();
+    let (cx, _) = enter(&st, &h, &org, &who, KEY).await?;
+    let me = signed_in(&st, &h, &org).await?;
+    on_page(cx, events::MODULE, &m.event).await?;
+    let email = mail_of(cx, &m).await?;
+    events::follow(cx, &me.name, &email, &m.event, "").await?;
+    Ok(Json(json!({ "route": format!("event/{}", m.event) })))
 }
 
 #[derive(Deserialize, Default)]
@@ -249,6 +393,22 @@ async fn cancel(
     };
     let b = bookings::cancel(cx, &setup, &id, off).await?;
     told(cx, &setup, &b).await
+}
+
+/// Asks for a page to pay on; the screen shows what came of it.
+async fn pay(
+    State(st): State<AppState>,
+    Path((org, id)): Path<(String, String)>,
+    h: HeaderMap,
+) -> Answer {
+    let who = visitor();
+    let (cx, setup) = enter(&st, &h, &org, &who, WRITE).await?;
+    let me = signed_in(&st, &h, &org).await?;
+    let b = mine(cx, &me, &id).await?;
+    let page = online::pay(cx, &setup, &b).await?;
+    Ok(Json(
+        json!({ "route": format!("pay/{id}"), "status": page["status"], "url": page["url"] }),
+    ))
 }
 
 async fn move_mine(

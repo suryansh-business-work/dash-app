@@ -289,12 +289,18 @@ pub async fn my_returns(
     h: HeaderMap,
 ) -> Answer {
     let (_, who) = signed(&st, &h, &org).await?;
-    let mine = doc! { "orgId": &org, "deletedAt": Bson::Null, "values.customer": who.id() };
-    let mine = st
-        .records
-        .coll(orders::MODULE)
-        .distinct("_id", mine)
-        .await?;
+    Ok(Json(returned(&st.records, &org, &who, q.page).await?))
+}
+
+/// A page of the shopper's returns, newest first.
+pub(super) async fn returned(
+    records: &Records,
+    org: &str,
+    who: &Stored,
+    page: i64,
+) -> ApiResult<Value> {
+    let mine = doc! { "orgId": org, "deletedAt": Bson::Null, "values.customer": who.id() };
+    let mine = records.coll(orders::MODULE).distinct("_id", mine).await?;
     let filter = doc! { "values.order": { "$in": mine } };
     let row = |r: &RecordView| {
         let keys = ["number", "orderNumber", "status", "items", "refundAmount"];
@@ -302,8 +308,7 @@ pub async fn my_returns(
         out["openedAt"] = json!(r.created_at);
         out
     };
-    let out = theirs(&st.records, &org, returns::MODULE, filter, q.page, row).await?;
-    Ok(Json(out))
+    theirs(records, org, returns::MODULE, filter, page, row).await
 }
 
 /// The shopper's own lines of the store credit log, without staff's names.

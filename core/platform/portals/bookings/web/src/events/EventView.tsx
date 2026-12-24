@@ -1,6 +1,6 @@
 /** One event: who comes, who waits, and opening, changing, copying, closing or calling it off. */
 import {
-  Card, DetailHero, DetailPage, fileUrl, FormDateTime, FormDialog, FormSelect, FormText, KeyValues, request, rules, StatTile, useApi, useChoices, useConfirm, useSchemaForm, y,
+  Card, DetailHero, DetailPage, fileUrl, FormDateTime, FormDialog, FormSelect, FormText, KeyValues, notifySuccess, request, rules, StatTile, useApi, useChoices, useConfirm, useSchemaForm, y,
 } from '@dashapp/platform-ui';
 import Button from '@mui/material/Button';
 import Link from '@mui/material/Link';
@@ -38,6 +38,26 @@ function CallOff({ e, onClose, onDone }: Readonly<{ e: EventPage; onClose: () =>
       <FormSelect name="reason" label="Reason" required options={reasons} />
       <FormText name="note" label="What people are told" multiline minRows={2} />
     </FormDialog>
+  );
+}
+
+function WriteAll({ e, onClose, onDone }: Readonly<{ e: EventPage; onClose: () => void; onDone: (e: EventPage) => void }>) {
+  const { api } = useDesk('events');
+  const form = useSchemaForm(y.object({ text: rules.text(2000).required('Write a message.') }), {
+    defaultValues: { text: '' }, onSubmit: async (body) => { onDone(await send('POST', api(`events/${e.record.id}/say`), body)); notifySuccess('The message is on its way.'); onClose(); },
+  });
+  return (
+    <FormDialog title="Write to everybody who booked" description="Each of them gets it by email with a link to their booking, where they can answer." submitLabel="Send" busyLabel="Sending…" form={form} onClose={onClose}>
+      <FormText name="text" label="Message" multiline minRows={4} required />
+    </FormDialog>
+  );
+}
+
+function SaidToAll({ e, zone }: Readonly<{ e: EventPage; zone: string }>) {
+  return (
+    <Lines title="Messages to everybody" empty="Nothing was sent yet.">
+      {e.said.toReversed().map((s) => <Line key={s.at + s.text} main={<span style={{ whiteSpace: 'pre-line' }}>{s.text}</span>} detail={`${when(s.at, zone)} · ${s.by} · ${s.to === 1 ? '1 booking' : `${s.to} bookings`}`} />)}
+    </Lines>
   );
 }
 
@@ -95,7 +115,7 @@ export function EventView({ id }: Readonly<{ id: string }>) {
   const confirm = useConfirm();
   const state = useApi<EventPage>(api(`events/${id}`));
   const [after, setAfter] = useState<EventPage | null>(null);
-  const [asking, setAsking] = useState<'copy' | 'off' | null>(null);
+  const [asking, setAsking] = useState<'copy' | 'off' | 'write' | null>(null);
   const e = after ?? state.data;
   if (!e) return <DetailPage backTo={home} backLabel="Events" hero={null} loading={!state.error} error={state.error} onRetry={state.reload} />;
   const v = e.record.values as unknown as Values;
@@ -110,6 +130,7 @@ export function EventView({ id }: Readonly<{ id: string }>) {
   const begun = Date.parse(v.startsAt) <= Date.now();
   const live = v.status === 'draft' || v.status === 'published';
   const short = v.status === 'published' && !begun && v.booked < e.plan.minGuests;
+  const comes = e.bookings.some((b) => ['pending', 'confirmed', 'completed'].includes(b.status));
   const waiting = e.waitlist.filter((w) => w.status === 'waiting' || w.status === 'offered').length;
   return (
     <>
@@ -124,6 +145,7 @@ export function EventView({ id }: Readonly<{ id: string }>) {
                 {v.status === 'published' && <Button color="inherit" variant="outlined" onClick={() => open('check-in', `?event=${id}`)}>Check in</Button>}
                 {live && !begun && <Button color="inherit" variant="outlined" onClick={() => go(`/${id}/edit`)}>Change</Button>}
                 {v.status === 'published' && begun && <Button color="inherit" variant="outlined" onClick={() => void complete()}>Close</Button>}
+                {comes && <Button color="inherit" variant="outlined" onClick={() => setAsking('write')}>Write to everybody</Button>}
                 <Button color="inherit" variant="outlined" onClick={() => setAsking('copy')}>Copy</Button>
                 {boss && live && <Button color="error" variant="outlined" onClick={() => setAsking('off')}>Call off</Button>}
               </>
@@ -141,10 +163,12 @@ export function EventView({ id }: Readonly<{ id: string }>) {
         )}
         tabs={[
           { value: 'people', label: 'Who booked', count: e.bookings.length, content: <Comers list={e.bookings} /> },
-          { value: 'waiting', label: 'Waiting list', count: waiting, content: <Waitlist list={e.waitlist} zone={v.timeZone} onLeave={leave} /> }, { value: 'about', label: 'About', content: <About e={e} /> },
+          { value: 'waiting', label: 'Waiting list', count: waiting, content: <Waitlist list={e.waitlist} zone={v.timeZone} onLeave={leave} /> },
+          { value: 'said', label: 'Messages', count: e.said.length, content: <SaidToAll e={e} zone={v.timeZone} /> }, { value: 'about', label: 'About', content: <About e={e} /> },
         ]}
       />
       {asking === 'copy' && <CopyEvent id={id} onClose={() => setAsking(null)} />}
+      {asking === 'write' && <WriteAll e={e} onClose={() => setAsking(null)} onDone={setAfter} />}
       {asking === 'off' && <CallOff e={e} onClose={() => setAsking(null)} onDone={setAfter} />}
     </>
   );

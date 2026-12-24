@@ -14,6 +14,7 @@ mod guard;
 mod hours;
 mod me;
 mod notices;
+mod online;
 mod outcome;
 mod price;
 mod proof;
@@ -33,6 +34,7 @@ mod zone;
 use mongodb::IndexModel;
 use mongodb::bson::{Bson, Document, doc};
 use mongodb::options::IndexOptions;
+use portal_engine::checkout;
 use portal_engine::error::ApiResult;
 use portal_engine::events::Envelope;
 use portal_engine::extension::{BoxFuture, Draft, Extension};
@@ -84,6 +86,9 @@ async fn indexes(records: &Records) -> Result<(), mongodb::error::Error> {
         "values.event",
         "values.refundDue",
         "detail.ask.id",
+        "detail.online.id",
+        "detail.backs.requests",
+        "detail.backs.status",
     ] {
         add(bookings::MODULE, doc! { "orgId": 1, key: 1 }, plain()).await?;
     }
@@ -127,12 +132,19 @@ async fn indexes(records: &Records) -> Result<(), mongodb::error::Error> {
 
 impl Extension for Bookings {
     fn init<'a>(&'a self, records: &'a Records) -> BoxFuture<'a, Result<(), String>> {
-        Box::pin(async move { indexes(records).await.map_err(|e| e.to_string()) })
+        Box::pin(async move {
+            {
+                let made = indexes(records).await.and(checkout::indexes(records).await);
+                made.map_err(|e| e.to_string())
+            }
+        })
     }
 
     fn bindings(&self) -> Vec<String> {
         vec![
             clock::PAID.to_owned(),
+            online::PAGES.to_owned(),
+            online::REFUNDS.to_owned(),
             asks::ANSWERED.to_owned(),
             chat::ASKED.to_owned(),
             salon::VISITS[0].to_owned(),

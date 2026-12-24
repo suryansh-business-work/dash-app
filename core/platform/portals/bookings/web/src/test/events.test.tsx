@@ -209,6 +209,31 @@ describe('one event', () => {
     expect(api.to(at('copy'))[0]!.body).toEqual({ start: '2027-04-01T18:00' });
   });
 
+  it('writes one message to everybody who booked, and keeps what was sent', async () => {
+    const said = [{ at: from(-2), by: 'asha@acme.com', text: 'Bring a mat.', to: 1 }, { at: from(-1), by: 'ben@acme.com', text: 'We start late.', to: 2 }];
+    const booked = [{ ...row({ id: 'b2', status: 'confirmed' }), email: 'ida@example.com', phone: '', price: 15, people: [] }];
+    const { api, unmount } = show(event({}, { bookings: booked }), { [at('say')]: event({}, { bookings: booked, said }) }, 'member');
+    await press('Write to everybody');
+    fireEvent.click((await dialog()).getByRole('button', { name: 'Send' }));
+    expect(await screen.findByText('Write a message.')).toBeInTheDocument();
+    fireEvent.change((await dialog()).getByLabelText(/^Message/), { target: { value: 'We start late.' } });
+    fireEvent.click((await dialog()).getByRole('button', { name: 'Send' }));
+    expect(await screen.findByText('The message is on its way.')).toBeInTheDocument();
+    expect(api.to(at('say'))[0]!.body).toEqual({ text: 'We start late.' });
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    click(/^Messages/, 'tab');
+    expect(await screen.findByText(/ben@acme\.com · 2 bookings$/)).toBeInTheDocument();
+    expect(screen.getByText(/asha@acme\.com · 1 booking$/)).toBeInTheDocument();
+    click('Write to everybody');
+    fireEvent.click((await dialog()).getByRole('button', { name: 'Cancel' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    unmount();
+    // Nobody comes: there is nobody to write to.
+    show(event({}, { bookings: [{ ...booked[0]!, status: 'cancelled' }] }));
+    expect(await screen.findByRole('button', { name: 'Copy' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Write to everybody' })).toBeNull();
+  });
+
   it('is called off by owners with a reason, and members cannot', async () => {
     const { api, unmount } = show(event(), { [at('cancel')]: event({ status: 'cancelled' }) });
     await press('Call off');

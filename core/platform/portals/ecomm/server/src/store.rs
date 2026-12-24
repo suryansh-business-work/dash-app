@@ -149,6 +149,11 @@ pub fn router() -> Router<AppState> {
         .merge(app::router())
 }
 
+/// The public routes that take files.
+pub fn uploads() -> Router<AppState> {
+    app::uploads()
+}
+
 /// The settings of an active organization that opened its shop page.
 async fn opened(
     st: &AppState,

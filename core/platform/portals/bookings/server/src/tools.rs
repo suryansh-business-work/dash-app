@@ -148,6 +148,15 @@ struct Say {
 
 #[derive(Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
+struct SayAll {
+    /// The event's id.
+    id: String,
+    /// What to tell everybody who booked.
+    text: String,
+}
+
+#[derive(Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
 struct Change {
     /// The booking's id.
     id: String,
@@ -382,6 +391,10 @@ pub fn tools() -> Vec<McpTool> {
         .confirmed(),
         McpTool::write("complete_event", "Close an event that has taken place; people who did not check in count as not come.", |c: ToolCall, a: One| async move { event_step(&c, &a.id, "complete", Step::default()).await }),
         McpTool::write("copy_event", "The same event again on another date, as a draft.", |c: ToolCall, a: Copy| async move { event_step(&c, &a.id, "copy", Step { start: a.start, ..Step::default() }).await }),
+        McpTool::write("message_event", "Write one message to everybody who booked an event. Each one gets it by email (and WhatsApp when that is on).", |c: ToolCall, a: SayAll| async move {
+            event_step(&c, &a.id, "say", Step { text: a.text, ..Step::default() }).await
+        })
+        .confirmed(),
         McpTool::read("get_repeating_event", "A repeating event: its plan, its rule, the dates to come and the ones that were left out.", |c: ToolCall, a: One| async move { staff::series_full(cx(&c), &a.id).await }),
         McpTool::write("repeat_event", "Make an event that repeats daily, weekly or monthly; its dates are added some weeks ahead.", |c: ToolCall, a: NewSeries| async move {
             let cx = cx(&c);

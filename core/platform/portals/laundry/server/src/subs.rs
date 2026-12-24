@@ -3,6 +3,7 @@
 //! ends packages whose month is over, renews those that renew by themselves (carrying unused pieces when the package
 //! says so) and tells customers whose quota is nearly used.
 
+use crate::buy;
 use crate::kit::{Get, conflict, find, invalid, must, patch, rupees, vals};
 use crate::notify;
 use crate::settings;
@@ -173,6 +174,15 @@ pub async fn round(records: &Records, org: &str) -> ApiResult<usize> {
                 continue;
             }
             if plan.values.contains_key("active") && !plan.yes("active") {
+                continue;
+            }
+            // A month paid in the app since the last round takes the place of the one that comes by itself.
+            let paid = buy::packages(records, org, &c.id, &start).await?;
+            if paid
+                .iter()
+                .any(|p| p.s("start") <= month_end(&start).as_str())
+            {
+                carry(records, org, &sub, &start, carried, &who).await?;
                 continue;
             }
             let next = Month {

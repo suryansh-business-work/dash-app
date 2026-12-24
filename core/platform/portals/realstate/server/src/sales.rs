@@ -63,6 +63,12 @@ pub struct Book {
     pub applicant2: String,
 }
 
+/// The days a partner keeps a buyer they registered are over.
+pub fn lapsed(buyer: &RecordView, s: &Settings) -> bool {
+    let since = buyer.values.s("partnerSince");
+    !since.is_empty() && add_days(since, s.lead_days) < today()
+}
+
 /// The partner who owns the buyer now, and the brokerage percent of this sale.
 async fn partner_of(
     cx: &Cx<'_>,
@@ -75,9 +81,7 @@ async fn partner_of(
     if p.values.s("status") != "approved" {
         return Ok(None);
     }
-    let s = Settings::load(cx).await?;
-    let since = buyer.values.s("partnerSince");
-    if !since.is_empty() && add_days(since, s.lead_days) < today() {
+    if lapsed(buyer, &Settings::load(cx).await?) {
         return Ok(None);
     }
     let percent = if p

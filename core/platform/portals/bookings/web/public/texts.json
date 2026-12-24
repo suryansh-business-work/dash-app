@@ -27,6 +27,7 @@
     "Choose from your team, rooms and equipment.",
     "Choose one of the options.",
     "Choose one of your places.",
+    "Choose what the code is for.",
     "Choose what you want to book.",
     "Confirm your email address first.",
     "Enter a link starting with https://.",
@@ -50,6 +51,8 @@
     "No such time.",
     "No ticket has this code.",
     "Nobody came to this one, so there is nothing to decide.",
+    "Nobody has booked this event yet.",
+    "Not everybody could be told. Look at the bookings, and write to those who miss the message.",
     "Nothing waits for an answer here.",
     "One booking cannot have more people than there are places.",
     "Only an event that has started can be closed.",
@@ -69,6 +72,7 @@
     "These hours overlap.",
     "This booking already waits for an answer.",
     "This booking cannot be moved again. Please contact us.",
+    "This booking cannot be paid online now.",
     "This booking does not wait for anything.",
     "This booking is not confirmed.",
     "This booking page is not open.",
@@ -86,6 +90,7 @@
     "This is not the code we sent.",
     "This link does not work any more.",
     "This link does not work any more. Ask for a new one.",
+    "This message was sent a moment ago.",
     "This place in the list is gone.",
     "This time cannot be booked. Choose another one.",
     "Use a date and time like 2027-03-28T18:30.",
@@ -101,6 +106,7 @@
     "Use fewer hours than for all money back.",
     "Use times like 09:30, the start before the end.",
     "Write a message.",
+    "You are not on this list any more.",
     "You have something else booked at that time."
   ]
 }

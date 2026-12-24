@@ -8,6 +8,7 @@ use crate::cx::{
 };
 use crate::events;
 use crate::notices::{self, about, note};
+use crate::online;
 use crate::price::{self, Quote};
 use crate::setup::{Policy, Setup, questions};
 use crate::slots::{self, Busy, Crew, Plan};
@@ -75,6 +76,9 @@ pub struct Detail {
     pub rule: String,
     /// The latest request to give money back.
     pub ask: Request,
+    /// What was paid on a page of the payment gateway, and what goes back the same way.
+    pub online: Vec<online::Paid>,
+    pub backs: Vec<online::Back>,
     pub log: Vec<Entry>,
 }
 
@@ -106,9 +110,14 @@ impl Booking {
             link => link,
         }
     }
-    /// Money in minus money out.
+    /// Money in minus money out, and minus what is on its way out.
     pub fn kept(&self) -> i64 {
-        self.rec.v.cents("paid") - self.rec.v.cents("refunded")
+        self.rec.v.cents("paid") - self.rec.v.cents("refunded") - self.flying()
+    }
+    /// What the payment gateway is giving back right now.
+    pub fn flying(&self) -> i64 {
+        let backs = self.detail.backs.iter().filter(|b| b.flies());
+        backs.map(|b| b.cents).sum()
     }
     /// What is still missing before it is sure.
     pub fn owed(&self) -> i64 {
@@ -625,10 +634,11 @@ pub async fn cancel(cx: Cx<'_>, setup: &Setup, id: &str, off: Off<'_>) -> ApiRes
         b.set("cancelledBy", off.by.key());
         b.set("cancelReason", Some(off.reason).filter(|r| !r.is_empty()));
         b.set("cancelNote", Some(&*said).filter(|n| !n.is_empty()));
-        b.set("refundDue", amount(due));
+        b.set("refundDue", amount(due + b.flying()));
         b.set("holdUntil", Value::Null);
         let by = who(tx, &b, off.by);
         note(&mut b.detail, &by, "Cancelled");
+        online::send_back(tx, setup, &mut b, due).await?;
         let mut lines = vec![said.clone()];
         if off.by != By::Visitor {
             let why = reasons
@@ -860,6 +870,8 @@ pub struct Money {
     pub method: String,
     pub reference: String,
     pub note: String,
+    /// It went through the payment gateway, on a page of this portal.
+    pub online: bool,
 }
 
 pub async fn money(cx: Cx<'_>, setup: &Setup, id: &str, m: &Money) -> ApiResult<Booking> {
@@ -870,104 +882,108 @@ pub async fn money(cx: Cx<'_>, setup: &Setup, id: &str, m: &Money) -> ApiResult<
     if !m.method.is_empty() && !methods.iter().any(|(v, _)| *v == m.method) {
         return Err(bad("method", "Choose one of the options."));
     }
-    let reference = text("reference", &m.reference, 200)?;
-    let said = text("note", &m.note, 1000)?;
+    let m = Money {
+        reference: text("reference", &m.reference, 200)?,
+        note: text("note", &m.note, 1000)?,
+        ..m.clone()
+    };
     change!(cx, |tx| {
         let mut b = Booking::within(tx, id).await?;
-        let of = doc! { "values.booking": id, "values.reference": &reference, "values.kind": if m.refund { "refund" } else { "payment" } };
-        if !reference.is_empty() && !tx.recs("payments", of, doc! {}).await?.is_empty() {
-            // The same payment told twice.
-            return Ok(b);
-        }
-        if m.refund && !m.boss && !b.detail.ask.allows(m.cents) {
-            return Err(ApiError::forbidden(
-                "Only owners and admins can give money back. Ask them for it first.",
-            ));
-        }
-        if m.refund && m.cents > b.kept() {
-            return Err(bad(
-                "amount",
-                format!("At most {} can be given back.", setup.money(b.kept())),
-            ));
-        }
-        let key = if m.refund { "refunded" } else { "paid" };
-        let sum = b.rec.v.cents(key) + m.cents;
-        b.set(key, amount(sum));
-        let was = b.rec.v.cents("refundDue");
-        if m.refund {
-            b.set("refundDue", amount((was - m.cents).max(0)));
-            b.detail.ask.close(tx).await?;
-            b.detail.ask.cents = (b.detail.ask.cents - m.cents).max(0);
-        } else if !b.live() && b.rec.v.s("status") == "cancelled" {
-            // It came after the booking was cancelled: all of it goes back.
-            b.set("refundDue", amount(was + m.cents));
-        }
-        b.settle();
-        let word = if m.refund { "Gave back" } else { "Received" };
-        let by = tx.cx.who.email.clone();
-        note(
-            &mut b.detail,
-            &by,
-            format!("{word} {}", setup.money(m.cents)),
-        );
-        let sure = b.sure();
-        let line = if m.refund {
-            "We gave you back"
-        } else {
-            "We received"
-        };
-        let lines = vec![format!("{line} {}.", setup.money(m.cents)), said.clone()];
-        let letter = about(
-            tx,
-            setup,
-            &mut b,
-            if sure { "booked" } else { "payment" },
-            lines,
-        );
-        b.save(tx).await?;
-        let v = &b.rec.v;
-        let row = values(json!({
-            "number": format!("{}-{}", if m.refund { "RF" } else { "PY" }, code(7)), "kind": if m.refund { "refund" } else { "payment" },
-            "booking": id, "bookingNumber": v.s("number"), "customerName": v.s("name"), "email": v.s("email"),
-            "method": Some(&m.method).filter(|x| !x.is_empty()), "amount": amount(m.cents), "reference": reference, "note": said,
-        }));
-        tx.new_rec("payments", &row, &json!({})).await?;
-        letter.send(tx, setup, v.s("email"), v.s("phone")).await?;
+        count(tx, setup, &mut b, &m).await?;
         Ok(b)
     })
 }
 
-/// A payment the gateway captured with a booking's number as its reference.
-pub async fn captured(cx: Cx<'_>, v: &Values) -> ApiResult<()> {
-    let found = cx
-        .find(MODULE, doc! { "values.number": v.s("reference") }, doc! {})
-        .await?;
-    let Some(b) = found.first().filter(|_| v.s("status") == "captured") else {
+/// May this much be given back?
+fn refundable(setup: &Setup, b: &Booking, m: &Money) -> ApiResult<()> {
+    if !m.boss && !b.detail.ask.allows(m.cents) {
+        return Err(ApiError::forbidden(
+            "Only owners and admins can give money back. Ask them for it first.",
+        ));
+    }
+    // What the gateway gave back was looked at by whoever heard of it.
+    if m.online || m.cents <= b.kept() {
         return Ok(());
-    };
-    let setup = Setup::load(cx).await?;
-    let m = Money {
-        refund: false,
-        boss: true,
-        // Gateways count in the smallest unit, as we do.
-        cents: v.n("amount"),
-        method: "online-payment".into(),
-        reference: v.s("providerPaymentId").to_owned(),
-        note: String::new(),
-    };
-    let known =
-        cx.r.choices(cx.org, "payments", "method")
-            .iter()
-            .any(|(k, _)| *k == m.method);
-    let m = if known {
-        m
+    }
+    let most = setup.money(b.kept());
+    let flying = b.flying();
+    let why = if flying > 0 {
+        let sum = setup.money(flying);
+        format!(
+            "{sum} is on its way back through the payment gateway. At most {most} more can be given back."
+        )
     } else {
-        Money {
-            method: String::new(),
-            ..m
-        }
+        format!("At most {most} can be given back.")
     };
-    money(cx, &setup, &b.id, &m).await.map(|_| ())
+    Err(bad("amount", why))
+}
+
+/// Is this payment or refund written down already?
+pub async fn told(tx: &mut Tx<'_>, id: &str, m: &Money) -> ApiResult<bool> {
+    let kind = if m.refund { "refund" } else { "payment" };
+    let of = doc! { "values.booking": id, "values.reference": &m.reference, "values.kind": kind };
+    Ok(!m.reference.is_empty() && !tx.recs("payments", of, doc! {}).await?.is_empty())
+}
+
+/// Puts money into a booking, or takes it out, and saves it. Money the booking does not need is marked to give back,
+/// and sent back at once when it came through the gateway. False when this was told before.
+pub async fn count(tx: &mut Tx<'_>, setup: &Setup, b: &mut Booking, m: &Money) -> ApiResult<bool> {
+    let id = b.rec.id.clone();
+    if told(tx, &id, m).await? {
+        return Ok(false);
+    }
+    let was = b.rec.v.cents("refundDue");
+    let (key, word, line) = if m.refund {
+        ("refunded", "Gave back", "We gave you back")
+    } else {
+        ("paid", "Received", "We received")
+    };
+    let sum = setup.money(m.cents);
+    let mut lines = vec![format!("{line} {sum}."), m.note.clone()];
+    let by = tx.cx.who.email.clone();
+    if m.refund {
+        refundable(setup, b, m)?;
+    }
+    note(&mut b.detail, &by, format!("{word} {sum}"));
+    let before = b.rec.v.cents(key);
+    b.set(key, amount(before + m.cents));
+    if m.refund {
+        b.set("refundDue", amount((was - m.cents).max(0)));
+        b.detail.ask.close(tx).await?;
+        b.detail.ask.cents = (b.detail.ask.cents - m.cents).max(0);
+    } else {
+        if m.online {
+            b.detail.online.push(online::Paid {
+                id: m.reference.clone(),
+                cents: m.cents,
+                back: 0,
+            });
+        }
+        let extra = online::extra(b, before, m);
+        if extra > 0 {
+            b.set("refundDue", amount(was + extra));
+            let part = setup.money(extra);
+            lines.push(format!(
+                "Your booking does not need {part}, so you get it back."
+            ));
+            if m.online {
+                online::send_back(tx, setup, b, extra).await?;
+            }
+        }
+    }
+    b.settle();
+    let kind = if b.sure() { "booked" } else { "payment" };
+    let letter = about(tx, setup, b, kind, lines);
+    b.save(tx).await?;
+    let v = &b.rec.v;
+    let row = values(json!({
+        "number": format!("{}-{}", if m.refund { "RF" } else { "PY" }, code(7)), "kind": if m.refund { "refund" } else { "payment" },
+        "booking": id, "bookingNumber": v.s("number"), "customerName": v.s("name"), "email": v.s("email"),
+        "method": Some(&m.method).filter(|x| !x.is_empty()), "amount": amount(m.cents), "reference": m.reference, "note": m.note,
+    }));
+    tx.new_rec("payments", &row, &json!({})).await?;
+    letter.send(tx, setup, v.s("email"), v.s("phone")).await?;
+    Ok(true)
 }
 
 /// What the team may change without moving it.

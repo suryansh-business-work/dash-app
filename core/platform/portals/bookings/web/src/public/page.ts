@@ -25,6 +25,8 @@ export type Mine = {
   number: string; kind: 'service' | 'event'; what: string; service: string; event: string; startsAt: string; endsAt: string; timeZone: string; place: string; with: string | null; name: string; email: string; phone: string;
   guests: Array<{ name: string; code: string; qr: string[] | null; came: boolean }>; status: string; price: number; discount: number; paid: number; refunded: number; refundDue: number; payment: string; owed: number;
   holdUntil: string; payNote: string; payLink: string | null; waitTeam: boolean; canCancel: boolean; back: number; canMove: boolean; policy: Policy; prepare: string; link: string; cancelNote: string;
+  /** The page of the payment gateway: whether it can be used now, and how the newest one stands. */
+  payPage: { on: boolean; status: string; url: string };
   talk: Array<{ at: string; from: 'visitor' | 'team'; name: string; text: string }>;
 };
 
@@ -58,6 +60,9 @@ async function answer(path: string, key: string, body?: unknown): Promise<Respon
   const said = await response.json().catch(() => null) as { error?: string; fields?: Record<string, string> } | null;
   throw new ApiError(response.status, said?.error ?? 'This did not work. Try again in a moment.', said?.fields, said);
 }
+
+/** Where another site is opened; its own object so that tests can watch it. */
+export const browser = { leave: (url: string): void => window.location.assign(url) };
 
 /** A call with the private key from a message. */
 export const withKey = async <T>(path: string, key: string, body?: unknown): Promise<T> => (await answer(path, key, body)).json() as Promise<T>;

@@ -49,7 +49,7 @@ export const event = (values: Record<string, unknown> = {}, change: Partial<Even
   record: record('e1', {
     title: 'Yoga', status: 'published', startsAt: from(48), endsAt: from(49), timeZone: 'UTC', seats: 10, booked: 2, waiting: 0, interested: 1, attended: 0, closesAt: from(46), price: 15, ...values,
   }),
-  plan: plan(), place: 'Main Street', leader: 'Ben', room: 'Studio', bookings: [], worth: 30, waitlist: [], page: 'https://bookings.example.com/p/acme/e/e1', ...change,
+  plan: plan(), place: 'Main Street', leader: 'Ben', room: 'Studio', bookings: [], worth: 30, waitlist: [], said: [], page: 'https://bookings.example.com/p/acme/e/e1', ...change,
 });
 export const series = (change: Partial<SeriesPage> = {}): SeriesPage => ({
   record: record('x1', { title: 'Yoga', active: true, made: 8 }), plan: plan(), rule: { every: 'week', interval: 1, weekdays: ['mon'], until: '' }, skipped: [],
@@ -61,7 +61,7 @@ export const slots = (change: Partial<Slots> = {}): Slots => ({
 });
 export const quote = (change: Partial<Quote> = {}): Quote => ({ each: 40, people: 1, rule: '', discount: 0, coupon: '', total: 40, now: 0, ...change });
 export const settings = (change: Partial<SettingsPage> = {}): SettingsPage => ({
-  page: true, name: '', headline: '', about: '', colour: '#1d4ed8', look: 'auto', shape: 'round', email: '', phone: '', website: '', terms: '', privacyUrl: '', timeZone: '', payNote: '', payLink: '', holdMinutes: 60, offerHours: 24,
+  page: true, name: '', headline: '', about: '', colour: '#1d4ed8', look: 'auto', shape: 'round', email: '', phone: '', website: '', terms: '', privacyUrl: '', timeZone: '', payNote: '', payLink: '', payOnline: true, holdMinutes: 60, offerHours: 24,
   reminders: [24, 5], whatsapp: false, teamEmail: '', seriesDays: 60, version: 3, usedName: 'Acme Corp', usedZone: 'Europe/Berlin', address: 'https://bookings.example.com/p/acme', canEdit: true, ...change,
 });
 

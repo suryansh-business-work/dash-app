@@ -89,7 +89,7 @@ pub async fn begin(records: &Records, org: &str, c: &RecordView, plan: &str) -> 
         name: c.s("name"),
         phone: c.s("phone"),
         email: c.s("email"),
-        back: "",
+        back: &crate::public::paid_page(org),
         amount: price,
     };
     checkout::ask(records, org, CUSTOMER, ask).await?;

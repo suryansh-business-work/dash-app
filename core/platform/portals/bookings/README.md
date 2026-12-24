@@ -14,7 +14,7 @@ reasons, payment methods) are option lists each organization changes under Lists
 | Today | Who comes, what waits for an answer or a payment, money to give back, events with too few people (how many are missing and the money paid for them that would go back), how full the week is |
 | Calendar | Appointments, events and days off by day, week and month, for everybody or one person, room or place |
 | Bookings | The list, booking for somebody, and one booking: people and tickets, messages, money, history; move, cancel, change |
-| Events | The list, the form, and one event: who booked, who waits, opening, changing, copying, closing, calling off |
+| Events | The list, the form, and one event: who booked, who waits, opening, changing, copying, closing, calling off, one message to everybody who booked |
 | Repeating events | One plan and one rule; dates are added ahead, all of them can be changed or ended together |
 | Check-in | A ticket is typed, or read by the camera in browsers that have `BarcodeDetector` (Chrome, Edge, Android) |
 | Services, Team and rooms, Places | The records, who and what a service needs, and opening hours with days that are different |
@@ -36,6 +36,14 @@ list, news of events, and `/my#<key>` with tickets, paying, moving, cancelling a
 - **Prices**: the price of a service, changed by the first price rule that fits (weekday, hours, dates), times people when
   it is per person, minus a coupon. A booking keeps the price and the cancellation rules it was made with.
 - **Payment** is none, at the visit, or before. A place that must be paid before is kept for some minutes and then free again.
+- **Paying online** (`server/src/online.rs`, the setting `payOnline`, on by default) opens a page of the payment gateway that
+  is connected in Integrations. Only what Integrations says counts, never the browser: once the money is there the booking is
+  confirmed. The gateway never sees the private key: the visitor comes back to `/my?paid=1`, and the tab they left from
+  knows the booking. When no gateway answers, or online payment is off, the organization's own link to pay is left.
+- **Money back by itself**: a cancelled booking that was paid there gets what the rules give back through the gateway, no
+  matter who cancelled it. So does money the booking does not need: it came after the hold ran out, or it was paid twice. The gateway is asked up to 3
+  times, 10 and 20 minutes apart; after that the team gets a message and gives it back another way. While money is on its
+  way nobody can give the same money back by hand. A refund made in Finance or at the gateway itself is counted too.
 - **Cancelling** by the visitor gives back what the rules say; by the team everything, unless an owner or admin chooses
   another amount. When the team moves a booking, the visitor may leave with all their money.
 - **Events** with a least number of people are called off when booking closes with fewer. A place that gets free is
@@ -70,13 +78,13 @@ For the team, under `/api/o/{org}/bookings`:
 | `POST quote`, `POST book` | The price; a booking for somebody |
 | `GET, PUT bookings/{id}`, `GET bookings/{id}/tickets` | One booking; its tickets as PDF |
 | `POST bookings/{id}/{step}` | `cancel`, `move`, `confirm`, `pay`, `refund`, `say`, `came`, `finish`, `resend`, `ask-refund`, `unask`, `decide` |
-| `POST events`, `GET, PUT events/{id}`, `POST events/{id}/{step}` | `publish`, `cancel`, `complete`, `copy` |
+| `POST events`, `GET, PUT events/{id}`, `POST events/{id}/{step}` | `publish`, `cancel`, `complete`, `copy`, `say` (one message, `text`, to every booking that is not cancelled; the same words again within ten minutes are refused) |
 | `POST series`, `GET, PUT series/{id}`, `POST series/{id}/stop` | Repeating events |
 | `POST waitlist/{id}/leave`, `POST check-in` | Taking somebody off the list; letting a ticket in |
 
 For visitors, under `/api/public/bookings/{org}`: the page itself, `logo`, `pictures/{id}`, `slots`, `events`,
 `events/{id}`, `code`, `verify`, `quote`, `book`, `wait`, `follow`, `unfollow`, `offer`, and with the private key `my`,
-`my/cancel`, `my/move`, `my/say`, `my/names`, `my/tickets` (PDF), `my/calendar` (ICS). `book` with `news: true` (the tick on the
+`my/cancel`, `my/move`, `my/pay` (asks for a page to pay on; `payPage` in the answer has its `status` and `url`), `my/say`, `my/names`, `my/tickets` (PDF), `my/calendar` (ICS). `book` with `news: true` (the tick on the
 form of an event) also puts the visitor on the list of people who hear about new events.
 
 For the phone app, under `/api/public/bookings/{org}/me`, with the header `x-customer-session` (signed in at the Customers
@@ -88,7 +96,11 @@ portal). A booking is the customer's when its phone number is the one they prove
 | `POST me/book` | Books a service (`service`, `start`, `with`) or an event (`event`) with `guests`, `email`, `note`, `answers`, `accepted`, `attempt`; the answer has the `route` of the booking's screen. The phone is the proven one; the email is only where the confirmation goes |
 | `GET me/bookings/{id}`, `GET me/bookings/{id}/tickets.pdf` | One booking; its tickets |
 | `POST me/bookings/{id}/cancel`, `POST me/bookings/{id}/move` | By the same rules as on the page |
-| `GET me/screens/{home\|mine\|service/{id}[/{day}]\|book/{service}/{start}\|event/{id}\|booking/{id}\|move/{id}[/{day}]}` | The screens of the app as server-driven UI (`server/src/screens.rs`); `{start}` is in milliseconds. The profile is a screen of the Customers portal |
+| `POST me/bookings/{id}/pay` | Asks for a page of the payment gateway; the answer has its `status`, `url` and the `route` of the screen that shows it |
+| `POST me/code` | `what` (`wait` or `follow`), `event`, `email`: sends a code to the address and answers the `route` where it is entered. A sign-in proves a phone number only, and the waiting list and news go by email, so the address is proven first, as on the page |
+| `POST me/wait`, `POST me/follow` | `event`, `ticket`, `code` (and for the list `guests`, `name`): puts them on the waiting list with their proven phone number, or sends them news of the event |
+| `POST me/wait/{id}/leave` | Takes them off a waiting list. A place that is kept for them is booked with `me/book`, without the link from the email |
+| `GET me/screens/{home\|mine\|service/{id}[/{day}]\|book/{service}/{start}\|event/{id}\|wait/{event}[/{ticket}]\|follow/{event}[/{ticket}]\|booking/{id}\|pay/{booking}\|move/{id}[/{day}]}` | The screens of the app as server-driven UI (`server/src/screens.rs`); `{start}` is in milliseconds. The profile is a screen of the Customers portal |
 
 ## Events
 
@@ -99,6 +111,7 @@ Every record tells the other portals when it changes (`bookings.<module>.created
 | `bookings.notices.created` (status queued) | Communications sends it by email or WhatsApp. Kinds: `code`, `booked`, `pending`, `moved`, `cancelled`, `payment`, `reminder`, `waitlist`, `interest`, `message` hold a code or a private link and must go out as `secret`; `team` does not. The text of a secret one is in the event only, the record says that it is not kept. |
 | `bookings.approval-requests.asked`, `.closed` | Admin: a refund a member asks for, or that needs no answer any more |
 | `bookings.outcomes.created`, `.updated` | Whoever works on with the person: the booking, approved or denied |
+| `bookings.payment-requests.created` | Integrations: `checkout`, a page to pay a booking on, or `refund`, money back from a payment that was made on such a page |
 | `bookings.payments.created` | Finance: `kind` payment or refund, amount, method, reference and whose booking |
 | `bookings.booking-answers.created` | AI: the answer to a WhatsApp flow's ask (`ask`, `run`, `kind`): the free times (`slots` with `start` and a `label` like "Mon 4 Jan, 09:30"), or the booking it made (`booking`, `when`, `status`), or `error` |
 
@@ -110,11 +123,12 @@ the times the page offers (the next 1 to 30 days, at most 9), and a booking made
 "AI assistant" with the contact's name, number and email. The email gets the usual confirmation with the private link,
 which never goes back to the chat. The contact proved their number by writing from it; the email is not proven with a code.
 
-It also hears `integrations.payments.updated` (a payment whose reference is a booking number pays that booking),
+It also hears `integrations.checkouts.updated` (the page to pay on), `integrations.payments.updated` (a payment whose reference is a booking number pays that booking),
+`integrations.refunds.updated` (money that went back, or did not),
 `admin.approvals.updated` (the answer to a refund somebody asked for),
 `communications.messages.updated` (what became of a message), `marketing.coupons.*` and `hr.holidays.*`.
 
-Every five minutes the clock ends holds that ran out, sends reminders, offers free places, calls off events with too few
+Every five minutes the clock ends holds that ran out, asks again for refunds the gateway did not make, sends reminders, offers free places, calls off events with too few
 people, closes visits and events that are over, and adds dates to repeating events.
 
 ## MCP tools
@@ -127,7 +141,7 @@ Besides the engine's tools for records:
   `finish_booking`, `resend_booking`, `check_in_ticket`, `create_event`, `publish_event`, `complete_event`,
   `copy_event`, `repeat_event`, `stop_repeating_event`, `leave_waitlist`, `set_opening_hours`, `set_service_crew`,
   `ask_booking_refund`, `withdraw_refund_request`.
-- Write after a confirmation: `cancel_booking`, `record_booking_refund`, `change_event`, `cancel_event`,
+- Write after a confirmation: `cancel_booking`, `record_booking_refund`, `change_event`, `cancel_event`, `message_event`,
   `change_repeating_event`, `save_booking_settings`, `decide_booking_result`.
 
 ## Tests

@@ -11,7 +11,7 @@ const HOUR: i64 = 3_600_000;
 
 impl World {
     /// Signs a phone in at the Customers portal; the key its app keeps.
-    async fn phone(&self, name: &str, phone: &str) -> String {
+    pub async fn phone(&self, name: &str, phone: &str) -> String {
         let key = new_key();
         let v = json!({ "customer": format!("c-{name}"), "name": name, "phone": phone, "app": "realstate", "status": "active",
             "until": iso(now_ms() + 24 * HOUR), "keyHash": fingerprint(&key) });
@@ -19,7 +19,7 @@ impl World {
         key
     }
 
-    async fn app(&self, key: &str, method: Method, path: &str, body: Value) -> Said {
+    pub async fn app(&self, key: &str, method: Method, path: &str, body: Value) -> Said {
         let body = (method != Method::GET).then_some(body);
         let path = format!("/api/public/realstate/{ORG}/me/{path}");
         self.h
@@ -28,13 +28,13 @@ impl World {
     }
 
     /// A screen of the app as text.
-    async fn sees(&self, key: &str, route: &str) -> String {
+    pub async fn sees(&self, key: &str, route: &str) -> String {
         let path = format!("screens/{route}");
         ok(self.app(key, Method::GET, &path, Value::Null).await).to_string()
     }
 
     /// Status and start of a file the app opens.
-    async fn opens(&self, key: &str, url: &str) -> (u16, bool) {
+    pub async fn opens(&self, key: &str, url: &str) -> (u16, bool) {
         let (status, bytes) = self
             .h
             .with_headers(Method::GET, url, Body::empty(), &[(HEADER, key)])
@@ -44,7 +44,7 @@ impl World {
 }
 
 /// The addresses of the files a screen opens.
-fn files(screen: &str) -> Vec<String> {
+pub fn files(screen: &str) -> Vec<String> {
     let mut parts = screen.split('"');
     let all = parts.by_ref().filter(|p| p.ends_with(".pdf"));
     all.map(str::to_owned).collect()
@@ -191,10 +191,22 @@ async fn a_buyer_sees_what_is_paid_and_opens_only_their_own_letters() {
     );
     let shown = w.sees(&key, &format!("booking/{booking}")).await;
     assert!(shown.contains("On booking") && shown.contains("Allotted"));
+    // The demand letter that was sent opens from the booking and from the home screen.
+    let letter = format!("dues/{next}/demand.pdf");
+    assert!(shown.contains(&letter), "{shown}");
+    // What is left is the whole rest of the price, and what is asked for now stands beside it.
+    assert!(shown.contains("Left") && shown.contains("Due now"));
+    let v = w.values("bookings", &booking).await;
+    let left = crate::kit::money(v.paise("total") - v.paise("collected"), "INR");
+    assert!(shown.contains(&left), "{left}: {shown}");
     let papers = w.sees(&key, "documents").await;
     assert!(!papers.contains(bounced) && !papers.contains("difficult"));
     let all = files(&papers);
-    assert!(all.len() >= 3, "allotment, demand and receipt: {papers}");
+    assert!(
+        all.len() >= 4,
+        "allotment, demand, receipt and cost sheet: {papers}"
+    );
+    assert!(papers.contains("quote.pdf"), "{papers}");
     let other = w.phone("Ravi", "+919811100033").await;
     for url in &all {
         assert_eq!(w.opens(&key, url).await, (200, true), "{url}");

@@ -470,7 +470,7 @@ pub async fn full(cx: Cx<'_>, setup: &Setup, b: &Booking) -> ApiResult<Value> {
     Ok(json!({
         "record": b.rec.view(), "guests": guests, "answers": d.answers, "policy": { "name": d.policy.name, "lines": d.policy.lines() },
         "crew": names, "place": setup.place(v.s("place")).map(|p| p.v.s("name")), "rule": d.rule, "waitPay": d.wait_pay, "waitTeam": d.wait_team,
-        "owed": amount(b.owed()), "kept": amount(b.kept()), "back": amount(back), "accepted": d.accepted, "log": d.log, "payments": pays,
+        "owed": amount(b.owed()), "kept": amount(b.kept()), "flying": amount(b.flying()), "back": amount(back), "accepted": d.accepted, "log": d.log, "payments": pays,
         "talk": door::talk(cx, &b.rec.id).await?, "link": b.link(), "ask": d.ask.json(), "outcome": outcome::json(outcome::of(cx, &b.rec.id).await?.as_ref()),
     }))
 }
@@ -549,6 +549,7 @@ pub async fn act(cx: Cx<'_>, is_boss: bool, id: &str, step: &str, s: &Step) -> A
             method: s.method.clone(),
             reference: s.reference.clone(),
             note: s.note.clone(),
+            online: false,
         })
     };
     match step {
@@ -646,7 +647,7 @@ pub async fn event_full(cx: Cx<'_>, setup: &Setup, e: &Rec) -> ApiResult<Value> 
     Ok(json!({
         "record": e.view(), "plan": detail.plan, "place": setup.place(e.v.s("place")).map(|p| p.v.s("name")),
         "leader": setup.resources.get(e.v.s("leader")).map(|r| r.v.s("name")), "room": setup.resources.get(e.v.s("room")).map(|r| r.v.s("name")),
-        "bookings": list, "worth": amount(money),
+        "said": detail.said, "bookings": list, "worth": amount(money),
         "waitlist": waiting.iter().map(|w| json!({ "id": w.id, "name": w.v.s("name"), "email": w.v.s("email"), "guests": w.v.n("guests"), "status": w.v.s("status"), "offeredUntil": w.v.s("offeredUntil") })).collect::<Vec<_>>(),
         "page": crate::notices::page(cx.org, &format!("/e/{}", e.id)),
     }))
@@ -701,7 +702,7 @@ async fn edit_event(
     event_full(cx, &setup, &e).await.map(Json)
 }
 
-/// One step of an event: `publish`, `cancel`, `complete` or `copy`.
+/// One step of an event: `publish`, `cancel`, `complete`, `copy` or `say`.
 pub async fn event_act(
     cx: Cx<'_>,
     is_boss: bool,
@@ -718,6 +719,7 @@ pub async fn event_act(
         }
         "complete" => events::complete(cx, id).await,
         "copy" => events::copy(cx, &setup, id, &s.start).await,
+        "say" => events::say(cx, &setup, id, &s.text).await,
         _ => Err(ApiError::not_found("No such step.")),
     }
 }

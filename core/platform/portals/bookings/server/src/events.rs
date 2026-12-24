@@ -4,6 +4,7 @@
 use crate::bookings::{self, Ask, By, Edit, Off, figure};
 use crate::change;
 use crate::cx::{Cx, DAY, HOUR, MINUTE, Read, Rec, Tx, amount, bad, iso, now, taken, values};
+use crate::door;
 use crate::notices::{Letter, new_key, page};
 use crate::setup::Setup;
 use crate::slots::{self, Busy};
@@ -17,7 +18,7 @@ use serde_json::{Value, json};
 use std::collections::HashMap;
 
 pub const MODULE: &str = "events";
-const WAIT: &str = "waitlist";
+pub const WAIT: &str = "waitlist";
 const FANS: &str = "interests";
 
 fn yes() -> bool {
@@ -100,6 +101,19 @@ pub struct Detail {
     pub checked: bool,
     /// The bookings that calling the event off cancelled: they are told when it is opened again.
     pub off: Vec<String>,
+    /// What the team wrote to everybody who booked, the newest last.
+    pub said: Vec<Said>,
+}
+
+/// One message to everybody who booked.
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Said {
+    pub at: String,
+    pub by: String,
+    pub text: String,
+    /// How many bookings got it.
+    pub to: i64,
 }
 
 impl Plan {
@@ -209,6 +223,51 @@ async fn booked(cx: Cx<'_>, event: &str) -> ApiResult<Vec<Rec>> {
     let live = doc! { "values.event": event, "values.status": { "$in": ["pending", "confirmed"] } };
     cx.find(bookings::MODULE, live, doc! { "createdAt": 1 })
         .await
+}
+
+/// Writes to everybody who booked: each one finds it on their booking and can answer there. People who cancelled are left
+/// out. The same words again within ten minutes are a second click, not a second message.
+pub async fn say(cx: Cx<'_>, setup: &Setup, id: &str, text: &str) -> ApiResult<Rec> {
+    let text = crate::cx::text("text", text, 2000)?;
+    if text.is_empty() {
+        return Err(bad("text", "Write a message."));
+    }
+    let of = doc! { "values.event": id, "values.status": { "$in": ["pending", "confirmed", "completed"] } };
+    let all = cx
+        .find(bookings::MODULE, of, doc! { "createdAt": 1 })
+        .await?;
+    let to = i64::try_from(all.len()).unwrap_or(0);
+    change!(cx, |tx| {
+        let rec = tx.rec(MODULE, id).await?;
+        let mut detail: Detail = rec.detail()?;
+        if all.is_empty() {
+            return Err(taken("Nobody has booked this event yet."));
+        }
+        let soon = iso(now() - 10 * MINUTE);
+        if detail.said.iter().any(|s| s.text == text && s.at > soon) {
+            return Err(taken("This message was sent a moment ago."));
+        }
+        let over = detail.said.len().saturating_sub(49);
+        detail.said.drain(..over);
+        detail.said.push(Said {
+            at: iso(now()),
+            by: cx.who.email.clone(),
+            text: text.clone(),
+            to,
+        });
+        tx.save(MODULE, &rec, Some(&detail)).await
+    })?;
+    let text = &text;
+    let told = each(all, |b| async move {
+        door::say(cx, setup, &b.id, By::Team, &cx.who.email, text).await
+    });
+    if let Err(e) = told.await {
+        tracing::warn!(error = %e.message, event = id, "a message did not reach everybody");
+        return Err(taken(
+            "Not everybody could be told. Look at the bookings, and write to those who miss the message.",
+        ));
+    }
+    cx.get(MODULE, id).await
 }
 
 /// Runs `act` for many records, a few at a time. The first problem is the answer; the others still happen.

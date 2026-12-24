@@ -38,6 +38,7 @@ export type EventBooking = BookingRow & { email: string; phone: string; price: n
 export type Waiting = { id: string; name: string; email: string; guests: number; status: string; offeredUntil: string };
 export type EventPage = {
   record: PortalRecord; plan: Plan; place: string | null; leader: string | null; room: string | null; bookings: EventBooking[]; worth: number; waitlist: Waiting[]; page: string;
+  said: Array<{ at: string; by: string; text: string; to: number }>;
 };
 export type Rule = { every: string; interval: number; weekdays: string[]; until: string };
 export type SeriesPage = { record: PortalRecord; plan: Plan; rule: Rule; skipped: string[]; ahead: Array<{ id: string; startsAt: string; timeZone: string; booked: number; seats: number; status: string }> };
@@ -49,7 +50,7 @@ export type Crew = { people: string[]; rooms: string[]; equipment: string[] };
 
 export type Settings = {
   page: boolean; name: string; headline: string; about: string; colour: string; look: string; shape: string; email: string; phone: string; website: string; terms: string; privacyUrl: string;
-  timeZone: string; payNote: string; payLink: string; holdMinutes: number; offerHours: number; reminders: number[]; whatsapp: boolean; teamEmail: string; seriesDays: number; version: number;
+  timeZone: string; payNote: string; payLink: string; payOnline: boolean; holdMinutes: number; offerHours: number; reminders: number[]; whatsapp: boolean; teamEmail: string; seriesDays: number; version: number;
 };
 export type SettingsPage = Settings & { usedName: string; usedZone: string; address: string; canEdit: boolean };
 export type LetIn = { booking: string; number: string; what: string; name: string; came: number; of: number; startsAt: string; timeZone: string; unpaid: number };

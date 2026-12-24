@@ -7,11 +7,11 @@ use crate::util::day_in;
 use portal_engine::customer;
 use portal_engine::events::Envelope;
 
-const PHONE: &str = "+919800000702";
+pub(super) const PHONE: &str = "+919800000702";
 
 impl World {
     /// The key of somebody who signed in to the app, as the Customers portal tells it.
-    async fn in_app(&self, id: &str, name: &str, phone: &str) -> String {
+    pub(super) async fn in_app(&self, id: &str, name: &str, phone: &str) -> String {
         let key = customer::new_key();
         let v = json!({ "customer": id, "name": name, "phone": phone, "app": "shop", "status": "active",
             "until": format!("{}T00:00:00Z", day_in(30)), "keyHash": customer::fingerprint(&key) });
@@ -23,7 +23,12 @@ impl World {
         key
     }
 
-    async fn app(&self, key: &str, path: &str, body: Option<Value>) -> (StatusCode, Value) {
+    pub(super) async fn app(
+        &self,
+        key: &str,
+        path: &str,
+        body: Option<Value>,
+    ) -> (StatusCode, Value) {
         let path = format!("/api/public/shop/{ORG}/{path}");
         let ip = somebody();
         let headers = [("x-real-ip", ip.as_str()), (customer::HEADER, key)];
@@ -35,7 +40,7 @@ impl World {
         self.h.call_with(method, &path, body, None, &headers).await
     }
 
-    async fn screen(&self, key: &str, route: &str) -> Value {
+    pub(super) async fn screen(&self, key: &str, route: &str) -> Value {
         let (s, v) = self.app(key, &format!("me/screens/{route}"), None).await;
         assert_eq!(s, OK, "{route}: {v}");
         v
@@ -43,13 +48,19 @@ impl World {
 
     /// Presses the button whose label starts with `label`, as the app does: the signals of the form are filled in from
     /// the screen's state and `typed`. The answer.
-    async fn press(&self, key: &str, screen: &Value, label: &str, typed: Value) -> Value {
+    pub(super) async fn press(
+        &self,
+        key: &str,
+        screen: &Value,
+        label: &str,
+        typed: Value,
+    ) -> Value {
         let (s, v) = self.tried(key, screen, label, typed).await;
         assert_eq!(s, OK, "{label}: {v}");
         v
     }
 
-    async fn tried(
+    pub(super) async fn tried(
         &self,
         key: &str,
         screen: &Value,
@@ -91,7 +102,7 @@ fn filled(body: &Value, state: &Value) -> Value {
     }
 }
 
-fn button<'a>(node: &'a Value, label: &str) -> Option<&'a Value> {
+pub(super) fn button<'a>(node: &'a Value, label: &str) -> Option<&'a Value> {
     if node["label"].as_str().is_some_and(|l| l.starts_with(label)) && node["onClick"].is_array() {
         return Some(node);
     }
@@ -100,7 +111,7 @@ fn button<'a>(node: &'a Value, label: &str) -> Option<&'a Value> {
 }
 
 /// The address form as it is typed in.
-fn home_address() -> Value {
+pub(super) fn home_address() -> Value {
     json!({ "address.line1": "1 High Street", "address.city": "Pune", "address.country": "India", "address.postalCode": "411001" })
 }
 

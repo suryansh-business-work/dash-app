@@ -47,15 +47,25 @@ reasons a buyer is lost, banks, property portals and snag areas are option lists
 
 Public routes under `/api/public/realstate/{org}/me`, signed in at the Customers portal (`x-customer-session`). The buyer
 is the one with the phone they signed in with; somebody new becomes a buyer with their first visit. What belongs to
-another buyer answers 404.
+another buyer or partner answers 404. Free units are the available ones and those on hold for this buyer, in projects
+on show. Prices follow the project's own price list; the only discount shown is that of the payment plan looked at.
 
 | Route | What |
 | --- | --- |
 | `POST visits` | Asks for a site visit: `{ project, at, pickup }`, with `at` on the organization's clock (`2026-12-27 11:00`), from an hour to 60 days ahead, at most five at once. The team's address in Settings gets an email |
 | `GET photos/{id}` | A photo of a project that is on show |
 | `POST visits/{id}/cancel` | Calls off a visit that is still to come |
+| `GET projects/{id}/units?configuration=&page=&pageSize=` | A page of the free units of a project |
+| `GET units/{id}/plans/{file}` | A floor plan (picture or PDF) of a free unit |
+| `GET quotes/{id}/quote.pdf` | A cost sheet the sales team sent them (`sent` or `booked`) |
+| `POST bookings/{id}/snags` | Reports a snag in their own home: `{ title, area, notes }`, as `severity: minor` and `reportedBy: buyer`. The same open one twice is refused, and so are more than 100 waiting. The team gets an email. Snags of an earlier owner of the unit, notes and vendors are never shown |
+| `GET partner/leads?q=&page=&pageSize=` | A channel partner's own buyers |
+| `POST partner/leads` | Registers a buyer: `{ name, phone, email, configuration, notes }`. A phone or email that is known already is refused without a word about whose it is |
 | `GET dues/{id}/demand.pdf`, `GET receipts/{id}/receipt.pdf`, `GET bookings/{id}/allotment.pdf` | Their own letters and receipts |
 | `GET screens/{home\|visits\|visit/{id}\|ask\|ask/{project}\|project/{id}\|booking/{id}\|documents}` | The screens as server-driven UI. The Customers portal serves the profile |
+| `GET screens/{units/{project}\|unit/{id}\|unit/{id}/{plan}}` | Free units, and one with its floor plans, cost sheet, and what each stage of a payment plan asks for |
+| `GET screens/{snags/{booking}\|snag/{id}\|report/{booking}}` | Snags of their own home |
+| `GET screens/{partner\|partner/register\|partner/lead/{id}}` | For somebody whose phone is that of an approved channel partner, reached from `home`; 404 for everybody else. Their buyers with the stage and until when they are theirs, and the brokerage of each sale. Once the days of a registration are over without a sale, only the name and the days are shown |
 
 ## MCP
 

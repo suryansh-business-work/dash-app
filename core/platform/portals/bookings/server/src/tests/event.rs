@@ -741,3 +741,59 @@ async fn an_event_that_opens_again_tells_whom_its_call_off_cancelled() {
     assert_eq!(w.mails("interest", "a@x.test").await.len(), 1);
     w.h.drop().await;
 }
+
+#[tokio::test]
+async fn one_message_goes_to_everybody_who_booked() {
+    let w = World::new().await;
+    let id = w.open_event(json!({})).await;
+    let path = format!("bookings/events/{id}/say");
+    let say = |text: &str| json!({ "text": text });
+    let none = w.hand(Method::POST, &path, say("Hello")).await;
+    assert_eq!(none.0, 409, "{}", none.1);
+    assert_eq!(
+        field(&w.hand(Method::POST, &path, say("  ")).await, "text"),
+        "Write a message."
+    );
+    let mut keys = Vec::new();
+    for who in ["a@x.test", "b@x.test", "gone@x.test"] {
+        let made = ok(w.book(who, json!({ "event": id })).await);
+        keys.push(made["key"].as_str().unwrap().to_owned());
+    }
+    ok(w.visit(Method::POST, "/my/cancel", json!({}), &keys[2])
+        .await);
+    let words = "The door is at the back.\nBring an apron.";
+    let after = ok(w.hand(Method::POST, &path, say(words)).await);
+    assert_eq!(
+        (
+            &after["said"][0]["to"],
+            &after["said"][0]["by"],
+            &after["said"][0]["text"]
+        ),
+        (&json!(2), &json!(HAND), &json!(words))
+    );
+    for who in ["a@x.test", "b@x.test"] {
+        let mail = w.mails("message", who).await;
+        assert_eq!(mail.len(), 1, "{who}");
+        assert!(mail[0].s("body").contains("The door is at the back."));
+        assert!(mail[0].on("secret"), "it has a private link");
+    }
+    assert!(w.mails("message", "gone@x.test").await.is_empty());
+    // It is in the conversation of the booking, where they can answer.
+    let mine = ok(w.visit(Method::GET, "/my", Value::Null, &keys[0]).await);
+    assert_eq!(mine["talk"][0]["text"], words);
+    // A second click sends nothing.
+    assert_eq!(w.hand(Method::POST, &path, say(words)).await.0, 409);
+    assert_eq!(w.mails("message", "a@x.test").await.len(), 1);
+
+    // Somebody whose conversation is full is told to the team; the others get theirs.
+    let full = w.get(&format!("bookings/events/{id}")).await["bookings"][0]["id"].clone();
+    let talk = w.h.records.db.collection::<Document>(crate::door::TALK);
+    let rows = (0..500)
+        .map(|n| doc! { "_id": format!("t{n}"), "orgId": ORG, "booking": full.as_str().unwrap() });
+    talk.insert_many(rows).await.unwrap();
+    let part = w.hand(Method::POST, &path, say("We start late.")).await;
+    assert_eq!(part.0, 409);
+    assert!(part.1.to_string().contains("Not everybody"), "{}", part.1);
+    assert_eq!(w.mails("message", "b@x.test").await.len(), 2);
+    w.h.drop().await;
+}

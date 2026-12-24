@@ -6,7 +6,7 @@ use crate::bookings::{self, Ask, Booking, By, MODULE, Off, To};
 use crate::cx::{Cx, DAY, Read, Rec, VISITOR, amount, bad, iso, ms_of, now};
 use crate::setup::{Policy, Setup, questions};
 use crate::slots::{Crew, Plan};
-use crate::{door, events, notices, proof, ticket};
+use crate::{door, events, notices, online, proof, ticket};
 use axum::extract::{Path, Query, State};
 use axum::http::{HeaderMap, HeaderValue, StatusCode, header};
 use axum::response::{IntoResponse, Response};
@@ -56,6 +56,7 @@ pub fn router() -> Router<AppState> {
         .route(&at("/my"), get(mine))
         .route(&at("/my/cancel"), post(cancel))
         .route(&at("/my/move"), post(move_mine))
+        .route(&at("/my/pay"), post(pay))
         .route(&at("/my/say"), post(say))
         .route(&at("/my/names"), post(names))
         .route(&at("/my/tickets"), get(tickets))
@@ -661,7 +662,7 @@ pub async fn my_json(cx: Cx<'_>, setup: &Setup, b: &Booking) -> ApiResult<Value>
         "name": v.s("name"), "email": v.s("email"), "phone": v.s("phone"), "guests": guests, "status": v.s("status"),
         "price": amount(v.cents("price")), "discount": amount(v.cents("discount")), "paid": amount(v.cents("paid")),
         "refunded": amount(v.cents("refunded")), "refundDue": amount(v.cents("refundDue")), "payment": v.s("payment"),
-        "owed": amount(b.owed()), "holdUntil": v.s("holdUntil"), "payNote": setup.settings.pay_note, "payLink": notices::pay_link(setup, b),
+        "owed": amount(b.owed()), "holdUntil": v.s("holdUntil"), "payNote": setup.settings.pay_note, "payLink": notices::pay_link(setup, b), "payPage": online::state(cx, setup, b).await?,
         "waitTeam": d.wait_team, "canCancel": open, "back": amount(back), "canMove": open && v.n("moves") < d.policy.moves,
         "policy": policy_json(&d.policy), "prepare": d.prepare, "link": if sure { b.link() } else { "" },
         "cancelNote": v.s("cancelNote"), "talk": door::talk(cx, &b.rec.id).await?,
@@ -735,6 +736,17 @@ own!(move_mine, |cx, setup, b, c| {
     }
     bookings::move_to(cx, &setup, &b.rec.id, &to, By::Visitor).await
 });
+/// Asks for a page to pay on. The answer is the booking with how that page stands.
+async fn pay(State(st): State<AppState>, Path(org): Path<String>, h: HeaderMap) -> Answer {
+    let who = visitor();
+    let (cx, setup) = enter(&st, &h, &org, &who, WRITE).await?;
+    let b = bookings::by_key(cx, key_of(&h)).await?;
+    let page = online::pay(cx, &setup, &b).await?;
+    let mut out = my_json(cx, &setup, &Booking::of(cx, &b.rec.id).await?).await?;
+    out["payPage"] = page;
+    Ok(Json(out))
+}
+
 own!(say, |cx, setup, b, c| door::say(
     cx,
     &setup,

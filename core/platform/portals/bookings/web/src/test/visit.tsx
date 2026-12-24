@@ -28,7 +28,7 @@ export const events = (...all: EventCard[]) => ({ total: all.length, pageSize: 2
 export const mine = (change: Partial<Mine> = {}): Mine => ({
   number: 'BK-1', kind: 'service', what: 'Haircut', service: 's1', event: '', startsAt: from(48), endsAt: from(49), timeZone: 'UTC', place: 'p1', with: 'Ben', name: 'Ida Moe', email: 'ida@example.com', phone: '',
   guests: [{ name: 'Ida Moe', code: 'AAAA2222BBBB3333', qr: ['101', '010', '101'], came: false }], status: 'confirmed', price: 40, discount: 0, paid: 0, refunded: 0, refundDue: 0, payment: 'unpaid', owed: 0, holdUntil: '', payNote: '', payLink: null,
-  waitTeam: false, canCancel: true, back: 0, canMove: true, policy, prepare: '', link: '', cancelNote: '', talk: [], ...change,
+  waitTeam: false, canCancel: true, back: 0, canMove: true, policy, prepare: '', link: '', cancelNote: '', payPage: { on: false, status: 'none', url: '' }, talk: [], ...change,
 });
 
 /** Opens an address of the booking page of "acme". */

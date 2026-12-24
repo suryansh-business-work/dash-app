@@ -1,6 +1,8 @@
 //! Screens of the customers' phone app as server-driven UI (`sdui/README.md`), so a change here reaches Android, iOS and
 //! the web without a release: `GET /api/public/bookings/{org}/me/screens/{route}` with `home`, `mine`,
-//! `service/{id}[/{day}]` (free times), `book/{service}/{start}`, `event/{id}`, `booking/{id}` and `move/{id}[/{day}]`.
+//! `service/{id}[/{day}]` (free times), `book/{service}/{start}`, `event/{id}`,
+//! `wait/{event}[/{ticket}]`, `follow/{event}[/{ticket}]`, `booking/{id}`, `pay/{booking}` and
+//! `move/{id}[/{day}]`.
 //! The profile is a screen of the Customers portal.
 //!
 //! Every screen is checked with `dashapp_sdui::check` before it is sent.
@@ -8,15 +10,16 @@
 use crate::bookings::{self, Ask, Booking};
 use crate::chat::label;
 use crate::cx::{Cx, Read, Rec, Values, amount, iso, new_id, now};
-use crate::me::{ahead, all, clash, mine};
+use crate::me::{ahead, all, clash, mine, offered, waits};
 use crate::public::{Answer, LOOK, enter, free, on_page, visitor};
 use crate::setup::{Setup, questions};
 use crate::slots::Crew;
-use crate::{events, notices, slots::Plan};
+use crate::{events, notices, online, slots::Plan};
 use axum::extract::{Path, State};
 use axum::http::HeaderMap;
 use axum::routing::get;
 use axum::{Json, Router};
+use dashapp_sdui::form::Form;
 use dashapp_sdui::ui::{
     badge, banner, button, card, column, empty, grid, image, key_values, qr, row, section, select,
     submit, text, text_field, timeline,
@@ -77,7 +80,10 @@ async fn screen(
         ["service", id, day] => v.service(id, day).await?,
         ["book", service, start] => v.book(service, start).await?,
         ["event", id] => v.event(id).await?,
+        [what @ ("wait" | "follow"), id] => v.by_mail(what, id, "").await?,
+        [what @ ("wait" | "follow"), id, ticket] => v.by_mail(what, id, ticket).await?,
         ["booking", id] => v.booking(id).await?,
+        ["pay", id] => v.pay(id).await?,
         ["move", id] => v.moving(id, "").await?,
         ["move", id, day] => v.moving(id, day).await?,
         _ => return Err(ApiError::not_found("No such screen.")),
@@ -260,6 +266,24 @@ impl View<'_> {
             let rows: Vec<Value> = next.iter().map(|b| self.line(b)).collect();
             parts.push(section("Coming up", [timeline(rows)]));
         }
+        let mut lists = Vec::new();
+        for w in waits(self.cx, &self.me, "").await? {
+            let Ok(e) = self.cx.get(events::MODULE, w.v.s("event")).await else {
+                continue;
+            };
+            let (word, colour) = if w.v.s("status") == "offered" {
+                ("A place is kept for you", tone::SUCCESS)
+            } else {
+                ("You wait for a place", tone::INFO)
+            };
+            let when = self.at(e.v.s("place"), e.v.at("startsAt"));
+            let go = vec![Action::navigate(format!("event/{}", e.id))];
+            let about = format!("{when} · {word}");
+            lists.push(entry(e.v.s("title"), about, colour, Some(("See it", go))));
+        }
+        if !lists.is_empty() {
+            parts.push(section("Waiting lists", [timeline(lists)]));
+        }
         if !over.is_empty() {
             parts.push(section("Before", [timeline(over)]));
         }
@@ -364,29 +388,119 @@ impl View<'_> {
         let v = &e.v;
         let found = self.events(doc! { "_id": id }).await?;
         let left = found.first().map(|(_, left)| *left);
+        let waits = waits(self.cx, &self.me, id).await?;
+        let kept = offered(&waits).filter(|_| v.s("status") == "published");
         let mut parts = Vec::from_iter(self.picture(v, v.s("title")));
         parts.extend(said(v.s("description"), "body"));
-        let mut form = Vec::new();
-        match left {
-            None => parts.push(banner("Booking for this event has closed.", tone::WARNING)),
-            Some(0) => parts.push(banner("This event is full.", tone::WARNING)),
-            Some(n) => {
-                parts.push(badge(format!("{n} places left"), tone::INFO));
-                let offer = Offer {
-                    of: &e,
-                    kind: "event",
-                    start: v.at("startsAt"),
-                    end: v.at("endsAt"),
-                    most: v.n("maxGuests").max(1).min(n),
-                    with: Vec::new(),
-                };
-                let (more, fields) = self.form(&offer).await?;
-                parts.extend(more);
-                form = fields;
+        parts.extend(waits.iter().flat_map(|w| self.waiting(&e, w)));
+        let most = v.n("maxGuests").max(1);
+        let room = match (kept, left) {
+            (Some(w), _) => w.v.n("guests"),
+            (None, Some(n)) => {
+                parts.push(if n == 0 {
+                    banner("This event is full.", tone::WARNING)
+                } else {
+                    badge(format!("{n} places left"), tone::INFO)
+                });
+                most.min(n)
             }
+            (None, None) => {
+                parts.push(banner("Booking for this event has closed.", tone::WARNING));
+                0
+            }
+        };
+        let mut form = Vec::new();
+        if room > 0 {
+            let offer = Offer {
+                of: &e,
+                kind: "event",
+                start: v.at("startsAt"),
+                end: v.at("endsAt"),
+                most: room,
+                with: Vec::new(),
+            };
+            let (more, fields) = self.form(&offer).await?;
+            parts.extend(more);
+            form = fields;
         }
+        let go = |what: &str| vec![Action::navigate(format!("{what}/{id}"))];
+        if waits.is_empty() && left.is_some_and(|n| n < most) {
+            if room > 0 {
+                parts.push(text("More people than places are left?", "caption"));
+            }
+            parts.push(button("Join the waiting list", "secondary", go("wait")));
+        }
+        parts.push(button("Tell me news of this event", "text", go("follow")));
         let screen = Screen::new("bookings-event", v.s("title"), column(parts));
-        Ok(filled(screen, &form))
+        Ok(filled(screen, &form).form("change", &[]))
+    }
+
+    /// Their place on a waiting list: how it stands, and the way off it.
+    fn waiting(&self, e: &Rec, w: &Rec) -> Vec<Node> {
+        let v = &w.v;
+        let word = if v.s("status") == "offered" {
+            let until = self.at(e.v.s("place"), v.at("offeredUntil"));
+            let text = format!("A place is kept for you until {until}. Book it here.");
+            banner(text, tone::SUCCESS)
+        } else {
+            let text = format!(
+                "You are on the waiting list. We write to {} when a place comes free.",
+                v.s("email")
+            );
+            banner(text, tone::INFO)
+        };
+        let url = self.url(&format!("wait/{}/leave", w.id));
+        let call = Action::send("POST", url, json!({}), "change", vec![Action::Reload]);
+        let ask = Action::confirm("Leave the waiting list?", "", "Leave it", vec![call]);
+        let off = button("Leave the waiting list", "text", vec![ask]).set("busy", "change.busy");
+        vec![word, off]
+    }
+
+    /// The waiting list or the news of an event: first the address, then the code that was sent to it.
+    async fn by_mail(&self, what: &str, id: &str, ticket: &str) -> ApiResult<Screen> {
+        let e = on_page(self.cx, events::MODULE, id).await?;
+        let waits = what == "wait";
+        let (title, done) = if waits {
+            ("Waiting list", "You are on the waiting list.")
+        } else {
+            ("News", "We write to you when there is news.")
+        };
+        let mut f = Form::new("mail");
+        f.fixed("event", id);
+        let mut parts = vec![text(e.v.s("title"), "title")];
+        if ticket.is_empty() {
+            let why = if waits {
+                "We write to you when a place comes free. First we send a code to see that the address is yours."
+            } else {
+                "We write to you when there is news of this event. First we send a code to see that the address is yours."
+            };
+            parts.push(text(why, "body"));
+            let last = all(self.cx, &self.me).await?;
+            let email = last.first().map_or("", |b| b.rec.v.s("email"));
+            f.fixed("what", what);
+            f.text("email", "Email", email).typed("email");
+            let then = vec![Action::navigate("$event.route")];
+            let send = f.send("POST", self.url("code"), then);
+            parts.extend(f.with_button("Send me a code", send));
+        } else {
+            parts.push(text("Enter the code from our email.", "body"));
+            f.fixed("ticket", ticket);
+            f.text("code", "Code", "");
+            if waits {
+                f.text("name", "Your name", &self.me.name);
+                let n: Vec<(String, String)> = (1..=e.v.n("maxGuests").max(1))
+                    .map(|n| (n.to_string(), n.to_string()))
+                    .collect();
+                f.pick("guests", "People", &n, "1");
+            }
+            let then = vec![
+                Action::toast(done, tone::SUCCESS),
+                Action::navigate("$event.route"),
+            ];
+            let send = f.send("POST", self.url(what), then);
+            parts.extend(f.with_button("Confirm", send));
+        }
+        Ok(f.on(Screen::new("bookings-mail", title, column(parts))))
     }
 
     /// What is booked, for how much and under which rules, and the form that books it with its first values.
@@ -527,7 +641,7 @@ impl View<'_> {
         let v = &b.rec.v;
         let (word, colour) = status(&b);
         let mut parts = vec![row([text(v.s("what"), "title"), badge(word, colour)])];
-        parts.extend(self.paying(&b));
+        parts.extend(self.paying(&b).await?);
         parts.push(key_values(self.facts(&b)));
         if matches!(v.s("status"), "confirmed" | "completed") {
             parts.extend(tickets(&b));
@@ -574,11 +688,12 @@ impl View<'_> {
         facts
     }
 
-    /// How to pay what is still owed, while the place is held.
-    fn paying(&self, b: &Booking) -> Vec<Node> {
+    /// How to pay what is still owed, while the place is held: on a page of the payment gateway, and by the
+    /// organization's own link where there is no gateway or it did not answer.
+    async fn paying(&self, b: &Booking) -> ApiResult<Vec<Node>> {
         let owed = b.owed();
-        if !b.live() || owed == 0 {
-            return Vec::new();
+        if !b.live() || owed == 0 || b.detail.wait_team {
+            return Ok(Vec::new());
         }
         let until = self.at(b.rec.v.s("place"), b.rec.v.at("holdUntil"));
         let due = self.setup.money(owed);
@@ -586,12 +701,65 @@ impl View<'_> {
             format!("Pay {due} by {until} to keep your place."),
             tone::WARNING,
         )];
-        parts.extend(said(&self.setup.settings.pay_note, "body"));
+        let page = online::state(self.cx, &self.setup, b).await?;
+        if page["on"] == json!(true) {
+            let url = self.url(&format!("bookings/{}/pay", b.rec.id));
+            let done = vec![Action::navigate("$event.route")];
+            let go = Action::send("POST", url, json!({}), "change", done);
+            parts.push(button("Pay online", "primary", vec![go]).set("busy", "change.busy"));
+        }
+        if page["on"] != json!(true) || page["status"] == "failed" {
+            parts.extend(self.own_way(b));
+        }
+        Ok(parts)
+    }
+
+    /// What the organization says about paying, and its own link.
+    fn own_way(&self, b: &Booking) -> Vec<Node> {
+        let mut parts = Vec::from_iter(said(&self.setup.settings.pay_note, "body"));
         if let Some(url) = notices::pay_link(&self.setup, b) {
             parts.push(button("Pay now", "primary", vec![Action::OpenUrl { url }]));
             parts.push(button("I have paid", "text", vec![Action::Reload]));
         }
         parts
+    }
+
+    /// The page of the payment gateway, and what became of it.
+    async fn pay(&self, id: &str) -> ApiResult<Screen> {
+        let b = mine(self.cx, &self.me, id).await?;
+        let page = online::state(self.cx, &self.setup, &b).await?;
+        let mut parts = vec![text(b.rec.v.s("what"), "title")];
+        let again = |label: &str| button(label, "secondary", vec![Action::Reload]);
+        let go = |label: &str| {
+            let there = vec![Action::navigate(format!("booking/{id}"))];
+            button(label, "text", there)
+        };
+        if b.live() && b.owed() > 0 {
+            parts.push(key_values([(
+                "To pay".to_owned(),
+                self.setup.money(b.owed()),
+            )]));
+        }
+        match page["status"].as_str().unwrap_or_default() {
+            _ if !b.live() => parts.push(banner("This booking is over or cancelled.", tone::ERROR)),
+            _ if b.owed() == 0 => parts.push(banner("Paid. Thank you!", tone::SUCCESS)),
+            "open" => {
+                let url = page["url"].as_str().unwrap_or_default().to_owned();
+                parts.push(button("Pay now", "primary", vec![Action::OpenUrl { url }]));
+                parts.push(again("I have paid"));
+            }
+            "waiting" => {
+                parts.push(banner("The payment page is being made.", tone::INFO));
+                parts.push(again("Check again"));
+            }
+            _ => {
+                let text = "The payment page did not open. Try again, or pay another way.";
+                parts.push(banner(text, tone::WARNING));
+                parts.extend(self.own_way(&b));
+            }
+        }
+        parts.push(go("My booking"));
+        Ok(Screen::new("bookings-pay", "Pay", column(parts)))
     }
 
     /// Moving and cancelling, as long as the rules allow it.

@@ -453,6 +453,10 @@ async fn assistants_use_the_same_rules() {
             .unwrap_err()
             .contains("owners and admins")
     );
+    let all =
+        json!({ "org": ORG, "id": event, "text": "Hello", "reason": reason, "confirm": true });
+    let told = hand.call("message_event", all).await.unwrap_err();
+    assert!(told.contains("Nobody has booked"), "{told}");
     let stop = json!({ "org": ORG, "id": event, "reason": reason, "confirm": true });
     assert!(
         hand.call("cancel_event", stop)

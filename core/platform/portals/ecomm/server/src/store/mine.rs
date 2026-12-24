@@ -20,7 +20,7 @@ use axum::http::HeaderMap;
 use futures::TryStreamExt;
 use mongodb::bson::{Bson, DateTime, Document, doc};
 use portal_engine::error::{ApiError, ApiResult};
-use portal_engine::files;
+use portal_engine::files::{self, FileMeta};
 use portal_engine::http::AppState;
 use portal_engine::links::token_hash;
 use portal_engine::media::IMAGE_TYPES;
@@ -329,7 +329,25 @@ struct ReturnForm {
     to_credit: bool,
     /// Ids that `photo` answered.
     #[serde(default)]
-    photos: Vec<String>,
+    photos: Vec<Shot>,
+}
+
+/// A photo of a return: its id, or the whole answer of the upload, as the app sends it. Null when none was taken.
+#[derive(Deserialize)]
+#[serde(untagged)]
+enum Shot {
+    Id(String),
+    File { id: String },
+    Nothing(()),
+}
+
+impl Shot {
+    fn id(self) -> Option<String> {
+        match self {
+            Self::Id(id) | Self::File { id } => Some(id),
+            Self::Nothing(()) => None,
+        }
+    }
 }
 
 #[derive(Deserialize)]
@@ -375,11 +393,21 @@ pub async fn photo(
     let who = accounts::signed_in(&st, &org, &settings, &h).await?;
     let (o, _) = owned(records, &org, &f.proof, who.as_ref()).await?;
     let picture = decoded(&f.photo).unwrap_or_default();
-    let mime = files::sniff(&picture, "").filter(|m| IMAGE_TYPES.contains(m));
-    let mime = mime.ok_or_else(|| bad_field("photos", "Choose a picture."))?;
-    let name = photo_name(&o);
-    let kept = files::save(records, &org, SHOPPER, &name, mime, &picture).await?;
+    let kept = keep_photo(records, &org, &o, &picture).await?;
     Ok(Json(json!({ "id": kept.id })))
+}
+
+/// Keeps a photo of what comes back of an order.
+pub(super) async fn keep_photo(
+    records: &Records,
+    org: &str,
+    o: &Stored,
+    picture: &[u8],
+) -> ApiResult<FileMeta> {
+    let mime = files::sniff(picture, "").filter(|m| IMAGE_TYPES.contains(m));
+    let mime = mime.ok_or_else(|| bad_field("photos", "Choose a picture."))?;
+    let name = photo_name(o);
+    Ok(files::save(records, org, SHOPPER, &name, mime, picture).await?)
 }
 
 /// What a photo is called: it says the order, so that no return takes one of another order.
@@ -398,7 +426,8 @@ pub async fn send_back(
     let records = &st.records;
     let who = accounts::signed_in(&st, &org, &settings, &h).await?;
     let (o, _) = owned(records, &org, &f.proof, who.as_ref()).await?;
-    let theirs = files::lookup(&records.db, &org, &f.photos).await?;
+    let photos: Vec<String> = f.photos.into_iter().filter_map(Shot::id).collect();
+    let theirs = files::lookup(&records.db, &org, &photos).await?;
     if theirs.values().any(|p| p.name != photo_name(&o)) {
         return Err(bad_field("photos", "Choose the photos once more."));
     }
@@ -409,7 +438,7 @@ pub async fn send_back(
         comments: f.comments,
         late: false,
         to_credit: f.to_credit && opt(o.values(), "customer").is_some(),
-        photos: f.photos,
+        photos,
     };
     returns::open(records, &org, &input, false, &shopper()).await?;
     Ok(Json(

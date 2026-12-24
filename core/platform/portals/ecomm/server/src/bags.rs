@@ -40,6 +40,9 @@ struct Bag {
     /// The discount code typed in the app.
     #[serde(default)]
     coupon: String,
+    /// Pay with points in the app, as far as the shop allows it.
+    #[serde(default)]
+    points: bool,
     at: DateTime,
 }
 
@@ -49,6 +52,10 @@ pub struct InApp {
     /// Variants and how many of each.
     pub lines: Vec<(String, i64)>,
     pub coupon: String,
+    /// Pay with points as far as the shop allows it.
+    pub points: bool,
+    /// The ids of the products kept for later, the latest first.
+    pub saved: Vec<String>,
 }
 
 /// What the app does to it.
@@ -61,6 +68,14 @@ pub enum Step {
     Set { variant: String, quantity: i64 },
     /// A discount code; empty for none.
     Coupon { code: String },
+    /// Pay with points, or not.
+    Points { on: bool },
+    /// These too. What is there already counts once, with the larger number.
+    Join { lines: Vec<Piece> },
+    /// Keeps a product for later, by its id.
+    Save { product: String },
+    /// Does not keep it any more.
+    Drop { product: String },
     /// Everything was ordered.
     Empty {},
 }
@@ -73,6 +88,15 @@ pub struct Form {
     cart: Vec<Piece>,
     /// Adds this to what the account has; otherwise it takes its place.
     join: bool,
+}
+
+impl Piece {
+    pub fn new(variant: &str, quantity: i64) -> Self {
+        Self {
+            variant: variant.to_owned(),
+            quantity,
+        }
+    }
 }
 
 fn mine(org: &str, customer: &str) -> Document {
@@ -177,6 +201,7 @@ pub async fn keep(records: &Records, org: &str, customer: &str, f: &Form) -> Api
             saved,
             cart,
             coupon: old.as_ref().map(|b| b.coupon.clone()).unwrap_or_default(),
+            points: old.as_ref().is_some_and(|b| b.points),
             at: DateTime::now(),
         };
         put(tx, &bag, old.is_some()).await?;
@@ -206,6 +231,8 @@ pub async fn in_app(records: &Records, org: &str, customer: &str) -> ApiResult<I
     Ok(InApp {
         lines: lines.collect(),
         coupon: bag.coupon,
+        points: bag.points,
+        saved: bag.saved,
     })
 }
 
@@ -213,6 +240,12 @@ pub async fn in_app(records: &Records, org: &str, customer: &str) -> ApiResult<I
 pub async fn step(records: &Records, org: &str, customer: &str, step: &Step) -> ApiResult<()> {
     let by = Actor::person(SHOPPER);
     in_tx!(records, org, &by, |tx| {
+        if let Step::Save { product } = step {
+            let on_sale = doc! { "_id": product, "values.status": "active" };
+            if tx.all(products::MODULE, on_sale).await?.is_empty() {
+                return Err(ApiError::not_found("This product is no longer there."));
+            }
+        }
         let old = kept(tx, org, customer).await?;
         let there = old.is_some();
         let mut bag = old.unwrap_or_else(|| Bag {
@@ -221,6 +254,7 @@ pub async fn step(records: &Records, org: &str, customer: &str, step: &Step) -> 
             saved: vec![],
             cart: vec![],
             coupon: String::new(),
+            points: false,
             at: DateTime::now(),
         });
         bag.take(step);
@@ -244,9 +278,21 @@ impl Bag {
             Step::Coupon { code } => {
                 self.coupon = code.trim().chars().take(60).collect();
             }
+            Step::Points { on } => self.points = *on,
+            Step::Join { lines } => {
+                let cart = std::mem::take(&mut self.cart);
+                self.cart = joined(cart, &cleaned(lines));
+            }
+            Step::Save { product } => {
+                self.saved.retain(|p| p != product);
+                self.saved.insert(0, product.clone());
+                self.saved.truncate(MOST_SAVED);
+            }
+            Step::Drop { product } => self.saved.retain(|p| p != product),
             Step::Empty {} => {
                 self.cart.clear();
                 self.coupon.clear();
+                self.points = false;
             }
         }
     }

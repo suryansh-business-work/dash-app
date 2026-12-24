@@ -115,7 +115,8 @@ order on the shop page at `/p/:org`, as a guest or with an account, once the org
 - **Emails** about orders, returns and refunds are `notices`, written in the same transaction as what they tell about, only when
   the shop turned them on. One also says that the courier comes today, another that the courier could not hand the parcel over. Back-in-stock emails go out within 15 minutes after a product is back.
 - **Loyalty points** (off until the shop turns them on) are earned once an order is delivered and paid, and taken back with a refund. Every change
-  is an entry with its balance.
+  is an entry with its balance. In the shop's app the customer uses them at the checkout by themselves, by the shop's own rules (the fewest at once, the most of an order in percent);
+  on the shop page they ask the shop. In test mode none are used.
 
 - **Accounts** (off until the shop turns them on): a shopper signs in with a code of six digits from an email, or with a password.
   The code counts 10 minutes and five tries, at most five are sent to an address in an hour, and the answer is the same
@@ -250,7 +251,7 @@ At the door that number needs no other code.
 | `GET deals` | The sections and tabs of the deals page: `{ off, count }`, at least so many percent off; 0 for all. `GET products?sale=20` lists one. |
 | `GET home`, `GET products`, `GET suggest?q=` | Sections of the first page, or its usual rows; products by category, collection, brand, type, filters, price, sale, stock and search, with counts and an order, or by `slugs`; suggestions. |
 | `GET products/:slug`, `GET products/:slug/reviews` | A product with its variants, related products and the facts of schema.org; its reviews and stars. |
-| `POST delivery`, `POST cart` | Does the shop deliver there and for how much; the sums of a cart with a coupon, and what is missing for free delivery. |
+| `POST delivery`, `POST cart` | Does the shop deliver there and for how much; the sums of a cart with a coupon, and what is missing for free delivery. `points: true` pays with the points of whoever is signed in, as far as the shop allows it; `pointsMost` says how many that are. `POST orders` takes the same. |
 | `POST orders` | Places an order with the browser's own random `key`, paid online, on delivery or afterwards. `pay: true` in the answer: it waits for its online payment. |
 | `POST orders/pay`, `orders/pay/state`, `orders/pay/stop` | Opens the page to pay an own order on; how the payment stands (`back: true` asks the gateway first); does not pay, which cancels the order. All take `{ proof }`. |
 | `POST phone`, `phone/state` | `{ key, phone }` sends a code; `{ key, id }` says whether it was typed in, and on which page. |
@@ -269,9 +270,12 @@ At the door that number needs no other code.
 | `POST account/redeem` | A gift card becomes store credit. |
 | `GET gift-cards`, `POST gift-cards` | Amounts and designs; orders a card. |
 | `POST gift-cards/pay`, `gift-cards/pay/state` | `{ key }` of the purchase: opens the page to pay it on; how the payment stands. |
-| `GET me/screens/{home\|products\|products/{category}\|product/{slug}\|cart\|checkout\|checkout/{rate}\|addresses\|orders\|orders/{page}\|order/{number}\|return/{number}}` | The screens of the shop's phone app as server-driven UI; their buttons call the routes above. The profile screen comes from the Customers portal. |
+| `GET me/screens/{home\|products\|products/{category}\|product/{slug}\|cart\|checkout\|checkout/{rate}\|addresses\|orders\|orders/{page}\|order/{number}\|again/{number}\|returns\|returns/{page}\|return/{number}\|saved}` | The screens of the shop's phone app as server-driven UI; their buttons call the routes above. The profile screen comes from the Customers portal. |
 | `GET me/products` | The app's list of products: `q`, `category`, `sort`, `page`, `pageSize`. |
-| `POST me/cart` | One step of the app's cart: `{ add: { variant } }`, `{ set: { variant, quantity } }`, `{ coupon: { code } }` or `{ empty: {} }`. |
+| `POST me/cart` | One step of the app's cart: `{ add: { variant } }`, `{ set: { variant, quantity } }`, `{ coupon: { code } }`, `{ points: { on } }` (pay with points), `{ join: { lines: [{ variant, quantity }] } }`, `{ empty: {} }`; `{ save: { product } }` and `{ drop: { product } }` keep a product for later or let it go. |
+| `POST me/again` | `{ order }` puts what can still be bought of an own order in the cart. `route` in the answer: the cart, or the screen that says what is missing. |
+| `GET me/orders/:number/invoice.pdf` | The invoice of an own order as a file. It prints Western letters only; another text is a 422 that says so. |
+| `POST me/orders/:number/photo` | A photo for a return of an own order (multipart, part `file`). The answer, or its `id`, goes in `photos` of the return. |
 | `GET sellers/:slug` | A seller's page: name, logo, about, website, since, stars and products. |
 | `POST cart/keep`, `cart/restore`, `cart/stop` | Keeps a cart for a reminder; the two links of the reminder. |
 

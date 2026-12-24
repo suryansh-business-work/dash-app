@@ -3,17 +3,18 @@
 use super::{Shop, rows, word};
 use crate::collections::with_below;
 use crate::notices::shop_name;
-use crate::products::Detail;
+use crate::products::{Detail, MODULE};
 use crate::store::account::signed;
 use crate::store::{Answer, active, catalogue};
+use crate::tx::Stored;
 use crate::util::{int, opt, s, yes};
-use crate::{credit, money, orders};
+use crate::{bags, credit, money, orders};
 use axum::Json;
 use axum::extract::{Path, Query, State};
 use axum::http::HeaderMap;
 use dashapp_sdui::ui::{
     badge, banner, button, card, column, empty, filter, grid, key_values, kpi, list as rows_of,
-    row, search, section, select, submit, text,
+    row, search, section, select, submit, text, text_field,
 };
 use dashapp_sdui::{Action, Badge, ListItem, Node, Screen, list_page, pairs, signal, tone};
 use mongodb::bson::{Bson, doc};
@@ -116,10 +117,18 @@ pub async fn home(shop: &Shop<'_>) -> ApiResult<Screen> {
         figures.push(kpi("Store credit", shown, None));
     }
     if shop.settings.loyalty.on {
-        figures.push(kpi("Points", int(v, "points").to_string(), None));
+        let points = int(v, "points");
+        let worth = points.saturating_mul(shop.settings.loyalty.point_value);
+        let worth = format!("Worth {}", money::shown(worth, &shop.currency));
+        figures.push(kpi("Points", points.to_string(), Some(worth)));
     }
     if !figures.is_empty() {
         parts.push(row(figures));
+    }
+    let kept = bags::in_app(shop.records, shop.org, shop.who.id()).await?;
+    if !kept.saved.is_empty() {
+        let open = vec![Action::navigate("saved")];
+        parts.push(button("Saved products", "secondary", open));
     }
     let coming = coming(shop).await?;
     if !coming.is_empty() {
@@ -196,13 +205,7 @@ pub async fn list(
 ) -> Answer {
     let (settings, who) = signed(&st, &h, &org).await?;
     let records = &st.records;
-    let shop = Shop {
-        records,
-        org: &org,
-        settings,
-        who,
-        currency: records.currency(&org),
-    };
+    let shop = Shop::new(&st, &org, settings, who);
     let mut filter = catalogue::on_sale(&org);
     filter.extend(catalogue::and(catalogue::search(&q.q)));
     if !q.category.is_empty() {
@@ -218,7 +221,7 @@ pub async fn list(
         _ => doc! { "values.featured": -1, "values.sold": -1, "createdAt": -1 },
     };
     sort.insert("_id", 1);
-    let coll = records.coll(crate::products::MODULE);
+    let coll = records.coll(MODULE);
     let total = coll.count_documents(filter.clone()).await?;
     let (page, size) = (q.page.clamp(1, 1000), q.page_size.clamp(1, MOST));
     let mut found = coll
@@ -229,7 +232,7 @@ pub async fn list(
         .await?;
     let mut items = Vec::new();
     while found.advance().await? {
-        let p = crate::tx::Stored::new(found.deserialize_current()?);
+        let p = Stored::new(found.deserialize_current()?);
         items.push(item(&shop, &catalogue::card(&p, &HashMap::new())?));
     }
     let page = list_page(items, total, page.unsigned_abs(), size.unsigned_abs());
@@ -248,6 +251,63 @@ fn item(shop: &Shop<'_>, p: &Value) -> ListItem {
         on_click: vec![Action::navigate(format!("product/{}", word(p, "slug")))],
         ..ListItem::default()
     }
+}
+
+/// The products the shopper kept for later, as far as they are still on sale.
+pub async fn saved(shop: &Shop<'_>) -> ApiResult<Screen> {
+    let kept = bags::in_app(shop.records, shop.org, shop.who.id()).await?;
+    let mut filter = catalogue::on_sale(shop.org);
+    filter.insert("_id", doc! { "$in": &kept.saved });
+    let mut found = shop.records.coll(MODULE).find(filter).await?;
+    let mut there = Vec::new();
+    while found.advance().await? {
+        there.push(Stored::new(found.deserialize_current()?));
+    }
+    // The latest first, as they were kept.
+    there.sort_by_key(|p| kept.saved.iter().position(|id| id == p.id()));
+    let mut tiles = Vec::new();
+    for p in &there {
+        tiles.push(tile(shop, &catalogue::card(p, &HashMap::new())?));
+    }
+    let root = if tiles.is_empty() {
+        let find = vec![Action::navigate("products")];
+        column([
+            empty("Nothing saved", "What you save for later waits here."),
+            button("Find a product", "primary", find),
+        ])
+    } else {
+        column([grid(150, tiles)])
+    };
+    Ok(Screen::new("shop-saved", "Saved products", root).form("cart", &[]))
+}
+
+/// Keeps the product for later, or lets it go.
+fn keep(shop: &Shop<'_>, kept: bool, id: &str) -> Node {
+    let (label, step) = if kept {
+        ("Saved. Remove it", json!({ "drop": { "product": id } }))
+    } else {
+        ("Save for later", json!({ "save": { "product": id } }))
+    };
+    let press = vec![shop.cart(&step, vec![Action::Reload])];
+    button(label, "text", press).set("busy", "cart.busy")
+}
+
+/// Asks for one email when the chosen variant is back.
+fn tell_me(shop: &Shop<'_>) -> Node {
+    let body = json!({ "variant": signal("cart.variant"), "email": signal("alert.email") });
+    let done = vec![Action::toast(
+        "You get an email when it is back.",
+        tone::SUCCESS,
+    )];
+    let ask = Action::send("POST", shop.url("alerts"), body, "alert", done);
+    let label = "Tell me when it is back";
+    card(
+        Some("Sold out?"),
+        [
+            text_field("alert.email", "Email", "alert.errors", "email").set("inputType", "email"),
+            button(label, "secondary", vec![ask]).set("busy", "alert.busy"),
+        ],
+    )
 }
 
 /// How a variant is chosen: what it is, its price, and whether it is there.
@@ -312,6 +372,12 @@ pub async fn product(shop: &Shop<'_>, slug: &str) -> ApiResult<Screen> {
     } else {
         parts.push(banner("Sold out at the moment.", tone::WARNING));
     }
+    if shop.settings.page.alerts && on.iter().any(|x| x["soldOut"] == true) {
+        parts.push(tell_me(shop));
+    }
+    let kept = bags::in_app(shop.records, shop.org, shop.who.id()).await?;
+    let kept = kept.saved.iter().any(|id| id == p.id());
+    parts.push(keep(shop, kept, p.id()));
     if let Some(about) = opt(v, "description") {
         parts.push(section("About it", [text(about, "body")]));
     }
@@ -342,5 +408,8 @@ pub async fn product(shop: &Shop<'_>, slug: &str) -> ApiResult<Screen> {
     }
     let variant = first.map_or(Value::Null, |x| x["id"].clone());
     let screen = Screen::new("shop-product", s(v, "name"), column(parts));
-    Ok(screen.form("cart", &[("variant", variant)]))
+    let email = s(shop.who.values(), "email");
+    Ok(screen
+        .form("cart", &[("variant", variant)])
+        .form("alert", &[("email", json!(email))]))
 }

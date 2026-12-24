@@ -1,10 +1,11 @@
 //! What happens by itself, every five minutes: holds that ran out, reminders, offers to the waiting list, events with too
-//! few people, visits that are over, and repeating events that need new dates.
+//! few people, refunds the gateway did not make, visits that are over, and repeating events that need new dates.
 
 use crate::asks;
-use crate::bookings::{self, captured};
+use crate::bookings;
 use crate::cx::{CLOCK, Cx, DAY, HOUR, Read, Rec, iso, now};
 use crate::events;
+use crate::online;
 use crate::series;
 use crate::setup::Setup;
 use mongodb::bson::{Bson, doc};
@@ -38,6 +39,9 @@ async fn of_org(cx: Cx<'_>) -> ApiResult<()> {
     {
         let id = b.id.clone();
         done("booking", &id, bookings::tick(cx, &setup, b).await);
+    }
+    for b in cx.find(bookings::MODULE, online::open(), doc! {}).await? {
+        done("refund", &b.id, online::tick(cx, &setup, &b.id).await);
     }
     let open = doc! { "values.status": "published", "$or": [
         { "values.startsAt": { "$lte": iso(now() + DAY) } },
@@ -92,7 +96,7 @@ pub async fn heard(records: &Records, ev: &Envelope) -> Result<(), String> {
         who: &who,
     };
     let done = match ev.kind.as_str() {
-        PAID => captured(cx, &crate::cx::values(ev.data["values"].clone())).await,
+        PAID | online::PAGES | online::REFUNDS => online::heard(cx, ev).await,
         asks::ANSWERED => asks::answered(cx, ev).await,
         k if crate::salon::VISITS.contains(&k) => crate::salon::heard(records, ev).await,
         crate::chat::ASKED => crate::chat::asked(records, ev).await,

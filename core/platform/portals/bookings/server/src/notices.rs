@@ -245,7 +245,12 @@ pub fn about(
         lines,
         rows: facts(setup, b),
         link: Some((
-            "See, move or cancel it",
+            if kind == "pending" && setup.settings.pay_online && b.owed() > 0 && !b.detail.wait_team
+            {
+                "Pay, see or cancel it"
+            } else {
+                "See, move or cancel it"
+            },
             page(tx.cx.org, &format!("/my#{key}")),
         )),
         booking: b.rec.id.clone(),

@@ -340,6 +340,10 @@ impl Extension for Ecomm {
         store::router()
     }
 
+    fn public_uploads(self: Arc<Self>) -> axum::Router<portal_engine::http::AppState> {
+        store::uploads()
+    }
+
     fn root_routes(self: Arc<Self>) -> axum::Router<portal_engine::http::AppState> {
         store::head::router()
     }

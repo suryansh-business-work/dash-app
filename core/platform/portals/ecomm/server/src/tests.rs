@@ -3,6 +3,7 @@
 
 mod accounts;
 mod app;
+mod app_more;
 mod bank;
 mod catalogue;
 mod desk;
