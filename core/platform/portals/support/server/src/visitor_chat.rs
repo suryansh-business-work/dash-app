@@ -595,6 +595,40 @@ pub async fn name_visitor(
     save(records, org, "chats", &chat, set, by).await
 }
 
+/// CRM tells people apart by at least this many digits of a number.
+const PHONE_DIGITS: usize = 8;
+
+/// Passes the visitor to CRM as a customer, once: CRM hears `customerAt` on the chat and adds the contact it does not
+/// have yet.
+pub async fn keep_customer(
+    records: &Records,
+    org: &str,
+    id: &str,
+    by: &str,
+) -> ApiResult<RecordView> {
+    let chat = live(records, org, "chats", id).await?;
+    if text(&chat.values, "customerAt").is_some() {
+        return Ok(chat);
+    }
+    let phone = text(&chat.values, "phone").unwrap_or_default();
+    let digits = phone.chars().filter(char::is_ascii_digit).count();
+    if text(&chat.values, "email").is_none() && digits < PHONE_DIGITS {
+        return Err(refuse("Write down the visitor's email or phone first."));
+    }
+    let set = obj(json!({ "customerAt": iso(now_ms()) }));
+    save(records, org, "chats", &chat, set, by).await
+}
+
+async fn customer_route(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Path((org, id)): Path<(String, String)>,
+) -> ApiResult<Json<Value>> {
+    let (email, _) = person(&state, &headers, &org).await?;
+    let chat = keep_customer(&state.records, &org, &id, &email).await?;
+    Ok(Json(chat_answer(&state.records, &org, chat).await?))
+}
+
 async fn visitor_route(
     State(state): State<AppState>,
     headers: HeaderMap,
@@ -610,6 +644,7 @@ pub fn router() -> Router<AppState> {
     Router::new()
         .route("/o/{org}/support/chats/{id}/typing", post(agent_typing))
         .route("/o/{org}/support/chats/{id}/visitor", put(visitor_route))
+        .route("/o/{org}/support/chats/{id}/customer", post(customer_route))
 }
 
 #[cfg(test)]

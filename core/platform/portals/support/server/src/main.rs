@@ -71,9 +71,9 @@ use portal_engine::extension::{BoxFuture, Draft, Extension, WriteKind};
 use portal_engine::links::PublicPage;
 use portal_engine::mcp::McpTool;
 use portal_engine::reactions::source_ref;
-use portal_engine::records::Records;
+use portal_engine::records::{Actor, Records};
 use portal_engine::schedule::Schedule;
-use serde_json::{Map, Value};
+use serde_json::{Map, Value, json};
 use std::process::ExitCode;
 use std::sync::Arc;
 use std::time::Duration;
@@ -122,6 +122,31 @@ async fn finish_ticket(records: &Records, ev: &Envelope) -> Result<(), String> {
     routes::acknowledge(records, &ev.org_id, &made, SYSTEM)
         .await
         .map_err(|e| e.message)
+}
+
+/// A question from the contact page of the shop, which the shop itself does not keep.
+const SHOP_QUESTION: &str = "ecomm.questions.created";
+
+/// Opens the ticket of a shop question, once.
+async fn shop_question(records: &Records, ev: &Envelope) -> ApiResult<()> {
+    let Some(source) = source_ref(ev) else {
+        return Ok(());
+    };
+    let known = records.find_by_source(&ev.org_id, "tickets", &source);
+    if known.await?.is_some() {
+        return Ok(());
+    }
+    let v = &ev.data["values"];
+    let ticket = routes::obj(json!({
+        "subject": v["subject"], "customer": v["name"], "email": v["email"], "phone": v["phone"], "description": v["message"],
+        "channel": "web-form", "category": if v["topic"] == "payment" { "billing" } else { "question" },
+        "priority": "medium", "status": "open",
+    }));
+    let by = Actor::person(SYSTEM);
+    records
+        .create(&ev.org_id, "tickets", &ticket, Some(source), &by)
+        .await?;
+    Ok(())
 }
 
 /// Somebody answered a handed over question in the AI portal: its ticket says so, once, so that nobody answers again.
@@ -208,6 +233,7 @@ impl Extension for Support {
             inbox::EVENT,
             inbox::HEALTH,
             HANDOVER_ANSWERED,
+            SHOP_QUESTION,
             approvals::ANSWERED,
             alerts::SURVEY,
             portal_engine::asks::HEARD,
@@ -265,6 +291,10 @@ impl Extension for Support {
         Box::pin(async move {
             match ev.kind.as_str() {
                 "website.submissions.created" | "ai.assistant-handovers.created" => {
+                    finish_ticket(records, ev).await
+                }
+                SHOP_QUESTION => {
+                    shop_question(records, ev).await.map_err(|e| e.message)?;
                     finish_ticket(records, ev).await
                 }
                 HANDOVER_ANSWERED => handover_answered(records, ev).await.map_err(|e| e.message),

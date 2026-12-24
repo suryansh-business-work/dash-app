@@ -32,6 +32,7 @@ mod pictures;
 mod postcodes;
 mod pricing;
 mod products;
+mod questions;
 mod referrals;
 mod remittances;
 mod returns;

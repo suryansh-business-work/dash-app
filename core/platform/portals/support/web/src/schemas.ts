@@ -155,6 +155,7 @@ export const ruleSchema = y.object({
   event: text().required('Choose when it alerts'),
   channel: text(),
   destination: text().required('Say where it goes'),
+  message: text(2000),
   active: flag,
 });
 

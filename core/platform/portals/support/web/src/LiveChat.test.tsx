@@ -292,6 +292,25 @@ describe('Live chat', () => {
     expect(api.to(NAME)[0]?.body).toEqual({ visitor: 'Neha Rao', email: 'neha@example.com', phone: '' });
   });
 
+  it('passes a visitor with an email to CRM, once', async () => {
+    const KEEP = `POST ${API}/chats/h1/customer`;
+    const api = mockApi({
+      [`GET ${M('chats')}`]: page([]),
+      [`GET ${API}/chats/h1`]: answer({ unread: 0, email: 'neha@example.com' }),
+      [KEEP]: answer({ unread: 0, email: 'neha@example.com', customerAt: '2026-12-24T10:00:00Z' }),
+    });
+    const first = inbox('/o/acme?chat=h1');
+    await userEvent.click(await screen.findByRole('button', { name: 'Add to CRM' }));
+    expect(await screen.findByText(/Sent to CRM as a customer/)).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Add to CRM' })).not.toBeInTheDocument();
+    expect(api.to(KEEP)).toHaveLength(1);
+    first.unmount();
+    api.set(`GET ${API}/chats/h1`, answer({ unread: 0, email: null, phone: null }));
+    inbox('/o/acme?chat=h1');
+    expect(await screen.findByRole('button', { name: 'Visitor' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Add to CRM' })).not.toBeInTheDocument();
+  });
+
   it('shows how the visitor rated the chat', async () => {
     const api = mockApi({ [`GET ${M('chats')}`]: page([]), [`GET ${API}/chats/h1`]: answer({ unread: 0, status: 'closed', rating: 2, feedback: 'Slow' }) });
     const first = inbox('/o/acme?chat=h1');

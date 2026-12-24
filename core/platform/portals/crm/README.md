@@ -258,6 +258,7 @@ MCP: `crm_caller_lookup`, `crm_browser_calling` (the token left out), `crm_call_
 - **Forms of Marketing's website campaigns** (`marketing.website-leads.created` and `.updated`) become leads with the
   source `website`, unless a lead has the address. What was written shows under the lead's form responses, until
   Marketing removes it (`.deleted`); the lead stays.
+- **Visitors passed on from live chat** (`support.chats.updated` that sets `customerAt`, "Add to CRM" in Support) become a customer contact, unless a contact already has their email or phone number.
 - **Chats passed on by Marketing** (`marketing.chat-leads.created`) belong to one lead each: the one with the person's email,
   else with their phone, else a new one with the network as its source (`social` when there is none), priority from how keen
   Marketing's AI found them, and the chat's assignee. Network, handle, need and score stay with the chat and show on the

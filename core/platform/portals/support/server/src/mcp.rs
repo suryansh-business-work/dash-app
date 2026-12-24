@@ -879,6 +879,16 @@ fn other_tools() -> Vec<McpTool> {
             },
         ),
         McpTool::write(
+            "support_chat_to_customer",
+            "Add the visitor of a chat to CRM as a customer. The chat needs their email or phone.",
+            |call: ToolCall, a: ChatArgs| async move {
+                let by = &call.actor.email;
+                let chat = visitor_chat::keep_customer(&call.state.records, &call.org, &a.chat, by)
+                    .await?;
+                Ok(record(&chat))
+            },
+        ),
+        McpTool::write(
             "support_publish_question",
             "Publish a question someone asked as an FAQ, with its answer.",
             |call: ToolCall, a: QuestionArgs| async move {

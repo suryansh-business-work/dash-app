@@ -152,6 +152,7 @@ export function Footer() {
         <Stack spacing={0.5} sx={{ alignItems: 'flex-start' }}>
           <Typography variant="h3" component="h2">Help</Typography>
           <To to="/track">Where is my order?</To>
+          <To to="/contact">Contact us</To>
           {facts.dealsOn && <To to="/deals">Deals</To>}
           {facts.giftCardsOn && <To to="/gift-cards">Gift cards</To>}
           {facts.email && <Link href={`mailto:${facts.email}`}>{facts.email}</Link>}

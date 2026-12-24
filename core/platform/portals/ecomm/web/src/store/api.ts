@@ -14,7 +14,7 @@ export type Option = { value: string; label: string };
 export type Facts = {
   name: string; logo: string | null; open: boolean; currency: string; tagline: string; announcement: string; email: string; phone: string; address: string;
   legalName: string; taxNumber: string; whatsapp: string; socialLinks: string[]; categories: Category[]; brands: Group[]; collections: Group[];
-  pages: Array<{ slug: string; title: string; footer: boolean }>; productTypes: Option[]; returnReasons: Option[]; pricesIncludeTax: boolean; minOrder: number;
+  pages: Array<{ slug: string; title: string; footer: boolean }>; productTypes: Option[]; topics: { value: string; label: string }[]; returnReasons: Option[]; pricesIncludeTax: boolean; minOrder: number;
   maxPerLine: number; returnsOn: boolean; returnDays: number; codOn: boolean; payLaterOn: boolean; payNote: string; reviewsOn: boolean; alertsOn: boolean;
   accountsOn: boolean; guestCheckout: boolean; creditOn: boolean; giftCardsOn: boolean; cartsOn: boolean; referralsOn: boolean; subscriptionsOn: boolean;
   /** Something is reduced. */

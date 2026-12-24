@@ -12,7 +12,7 @@ import { useState } from 'react';
 import { isAmount } from '../api.ts';
 import { Field, Row } from '../common.tsx';
 import { newKey, post, useStore, type GiftOffer } from './api.ts';
-import { Filled, Quantity, useForm } from './forms.tsx';
+import { Filled, Quantity, Trap, useForm } from './forms.tsx';
 import { onColour } from './Occasion.tsx';
 import { useTitle } from './head.ts';
 import { Nothing, Shown, Title, To } from './parts.tsx';
@@ -96,9 +96,7 @@ function Buying({ offer, onBought }: Readonly<{ offer: GiftOffer; onBought: (don
               <Filled label="Your name" fill="name" required {...part('fromName')} />
               <Filled label="Your email" fill="email" type="email" required {...part('fromEmail')} />
             </Row>
-            <Box aria-hidden sx={{ position: 'absolute', left: -9999 }}>
-              <label>Website<input tabIndex={-1} autoComplete="off" value={website} onChange={(e) => setWebsite(e.target.value)} /></label>
-            </Box>
+            <Trap value={website} onChange={setWebsite} />
           </Card>
         </Stack>
         <Stack spacing={2}>

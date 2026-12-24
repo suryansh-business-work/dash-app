@@ -177,6 +177,7 @@ export function ChatPane({ id, onChanged }: Readonly<{ id: string; onChanged: ()
           {status === 'closed' && <Button size="small" disabled={busy} onClick={() => setReopening(true)}>Reopen</Button>}
           {!str(v.ticket) && <Button size="small" disabled={busy} onClick={() => void act(() => chatAction(org.slug, id, 'ticket'))}>Make a ticket</Button>}
           <Button size="small" disabled={busy} onClick={() => setNaming(true)}>Visitor</Button>
+          {(str(v.email) || str(v.phone)) && !str(v.customerAt) && <Button size="small" disabled={busy} onClick={() => void act(() => chatAction(org.slug, id, 'customer'))}>Add to CRM</Button>}
           <TranscriptMenu path={chatPath(org.slug, id)} email={str(v.email)} />
         </Stack>
       }
@@ -184,6 +185,7 @@ export function ChatPane({ id, onChanged }: Readonly<{ id: string; onChanged: ()
       <Stack spacing={1}>
         {problem && <Alert severity="error">{problem}</Alert>}
         {str(v.ticket) && <Alert severity="info">Followed up as a ticket{data.ticket ? ` (${str(data.ticket.values.ticketNo)})` : ''}.</Alert>}
+        {str(v.customerAt) && <Alert severity="info">Sent to CRM as a customer on {formatDateTime(str(v.customerAt))}.</Alert>}
         {v.withAi === true && <Alert severity="info">AI is answering this visitor from the FAQs and articles. Pick the chat up, or answer, to take over.</Alert>}
         {num(v.rating) !== null && <Alert severity="info">The visitor rated this chat {num(v.rating)}/5{str(v.feedback) ? `: ${str(v.feedback)}` : ''}.</Alert>}
         {[str(v.email), str(v.phone), str(v.pageUrl)].filter(Boolean).length > 0 && (

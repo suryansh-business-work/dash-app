@@ -3,6 +3,7 @@ import { ApiError, errorMessage, useApi, useDebounced } from '@dashapp/platform-
 import Add from '@mui/icons-material/Add';
 import Remove from '@mui/icons-material/Remove';
 import Alert from '@mui/material/Alert';
+import Box from '@mui/material/Box';
 import IconButton from '@mui/material/IconButton';
 import Stack from '@mui/material/Stack';
 import TextField from '@mui/material/TextField';
@@ -107,4 +108,13 @@ export function useQuote(more: Record<string, unknown> = {}) {
     return () => { current = false; };
   }, [api, body, empty, tick]);
   return { quote: answer?.quote ?? null, error: answer?.error ?? null, fresh: !answer?.error && answer?.body === wanted && answer.tick === tick, reload: () => setTick((n) => n + 1) };
+}
+
+/** A field people never see: whatever fills it in is a robot. */
+export function Trap({ value, onChange }: Readonly<{ value: string; onChange: (value: string) => void }>) {
+  return (
+    <Box aria-hidden sx={{ position: 'absolute', left: -9999 }}>
+      <label>Website<input tabIndex={-1} autoComplete="off" value={value} onChange={(e) => onChange(e.target.value)} /></label>
+    </Box>
+  );
 }

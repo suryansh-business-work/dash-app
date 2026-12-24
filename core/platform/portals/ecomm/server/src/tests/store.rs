@@ -1,6 +1,7 @@
 //! The shop page: everything people do there without signing in.
 
 use super::*;
+use futures::TryStreamExt;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 const KEY: &str = "0123456789abcdef0123456789abcdef";
@@ -826,6 +827,75 @@ async fn what_is_back_is_told_once() {
         w.form("/alerts", ask("MUG", "a@example.com")).await.0,
         NOT_FOUND
     );
+    w.h.drop().await;
+}
+
+#[tokio::test]
+async fn a_question_is_kept_with_its_order() {
+    let w = open_shop().await;
+    w.product("Mug", "MUG", "100", 5).await;
+    let placed = w.sent("/orders", checkout(KEY, &[("MUG", 1)])).await;
+    let number = placed["number"].as_str().unwrap();
+    let orders = w.list("orders").await;
+    let mine = orders[0]["email"].as_str().unwrap();
+    let ask = |email: &str, more: Value| {
+        let mut body =
+            json!({ "name": "Asha", "email": email, "topic": "order", "message": "Where is it?" });
+        for (k, v) in more.as_object().unwrap() {
+            body[k] = v.clone();
+        }
+        body
+    };
+    for (field, wrong) in [
+        ("name", " "),
+        ("email", "asha"),
+        ("topic", "none"),
+        ("message", ""),
+    ] {
+        let (s, b) = w
+            .form("/questions", ask(mine, json!({ field: wrong })))
+            .await;
+        assert_eq!(s, INVALID, "{field}");
+        assert!(b["fields"][field].is_string(), "{b}");
+    }
+    let of = json!({ "orderNumber": number.to_lowercase(), "phone": "+91 98765 43210" });
+    w.sent("/questions", ask(&mine.to_uppercase(), of)).await;
+    w.sent(
+        "/questions",
+        ask("b@example.com", json!({ "orderNumber": number })),
+    )
+    .await;
+    w.sent(
+        "/questions",
+        ask("b@example.com", json!({ "topic": "other" })),
+    )
+    .await;
+    w.sent("/questions", ask(mine, json!({ "website": "x" })))
+        .await;
+    let queue = w.h.records.db.collection::<Document>("_outbox");
+    let told: Vec<Document> = queue
+        .find(doc! { "routingKey": "ecomm.questions.created" })
+        .await
+        .unwrap()
+        .try_collect()
+        .await
+        .unwrap();
+    let values = |d: &Document| -> Value {
+        let body: Value = serde_json::from_str(d.get_str("body").unwrap()).unwrap();
+        body["data"]["values"].clone()
+    };
+    let mut kept: Vec<Value> = told.iter().map(values).collect();
+    kept.sort_by_key(|q| q["subject"].as_str().unwrap().len());
+    let subjects: Vec<&str> = kept
+        .iter()
+        .map(|q| q["subject"].as_str().unwrap())
+        .collect();
+    let about = format!("Where is my order: order {number}");
+    let doubt = format!("{about} (not with this email)");
+    assert_eq!(subjects, ["Something else", &about, &doubt]);
+    assert!(kept[1]["order"].is_string() && kept[2]["order"].is_null());
+    let shop = w.visit("").await.1;
+    assert_eq!(shop["topics"][0]["value"], "order");
     w.h.drop().await;
 }
 

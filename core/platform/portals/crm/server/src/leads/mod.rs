@@ -16,6 +16,7 @@ mod calling_routes;
 mod calling_tests;
 pub mod calls;
 pub mod campaigns;
+pub mod chat_customers;
 pub mod chats;
 pub mod choices;
 #[cfg(test)]

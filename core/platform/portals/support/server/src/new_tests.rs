@@ -669,7 +669,8 @@ async fn a_visitor_chats_with_the_team() {
     let (_, v) = w.chat("close", json!({ "key": key })).await;
     assert_eq!(v["status"], "closed");
     assert_eq!(v["mayReply"], true);
-    let low = json!({ "name": "Low", "event": "low-rating", "channel": "email", "destination": "boss@acme.com", "active": true });
+    let low = json!({ "name": "Low", "event": "low-rating", "channel": "email", "destination": "boss@acme.com", "active": true,
+        "message": "Call {{title}} back today.\n{{detail}}" });
     w.seed("alert-rules", low).await;
     let rate = json!({ "key": key, "rating": 2, "comment": "Slow" });
     let (s, v) = w.chat("rating", rate.clone()).await;
@@ -677,11 +678,16 @@ async fn a_visitor_chats_with_the_team() {
     assert_eq!(v["rating"], 2.0);
     let (s, _) = w.chat("rating", rate).await;
     assert_eq!(s, StatusCode::UNPROCESSABLE_ENTITY);
+    let alerts = w.sent("alert").await;
+    let told = alerts.iter().find(|a| a["to"] == "boss@acme.com").unwrap();
+    let body = told["body"].as_str().unwrap();
     assert!(
-        w.sent("alert")
-            .await
-            .iter()
-            .any(|a| a["to"] == "boss@acme.com")
+        body.starts_with("Call ") && body.contains(" back today.\n"),
+        "{body}"
+    );
+    assert!(
+        !body.contains("{{") && !body.contains("Low rating"),
+        "{body}"
     );
     let (_, v) = w
         .chat("messages", json!({ "key": key, "message": "One more" }))
@@ -782,6 +788,35 @@ async fn the_assistant_answers_until_a_person_is_needed() {
     assert_eq!(v["withAi"], false);
     assert_eq!(w.sent("alert").await.len(), 3);
     assert_ne!(id, third);
+    w.h.drop().await;
+}
+
+#[tokio::test]
+async fn a_visitor_is_passed_to_crm_once() {
+    let w = world().await;
+    let (_, c) = w
+        .post("/chats", json!({ "visitor": "Guest", "message": "Hi" }))
+        .await;
+    let id = c["chat"]["id"].as_str().unwrap();
+    let path = format!("/chats/{id}/customer");
+    let (s, v) = w.post(&path, json!({})).await;
+    assert_eq!(
+        s,
+        StatusCode::UNPROCESSABLE_ENTITY,
+        "nothing to reach them on: {v}"
+    );
+    let who = json!({ "visitor": "Asha", "phone": "+91 98000 12345" });
+    let name = format!("/chats/{id}/visitor");
+    w.call(&w.agent, Method::PUT, &name, Some(who)).await;
+    let (s, first) = w.post(&path, json!({})).await;
+    assert_eq!(s, StatusCode::OK, "{first}");
+    assert!(first["chat"]["values"]["customerAt"].is_string());
+    let mut mcp = w.h.mcp().await;
+    let ask = json!({ "org": ORG, "reason": "Asked by the team", "chat": id });
+    let again = mcp.call("support_chat_to_customer", ask).await.unwrap();
+    assert_eq!(again["version"], first["chat"]["version"], "{again}");
+    w.closed_to_others(Method::POST, &path, Some(json!({})))
+        .await;
     w.h.drop().await;
 }
 

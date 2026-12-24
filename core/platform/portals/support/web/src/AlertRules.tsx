@@ -136,7 +136,7 @@ function RuleDialog({ rule, events, onClose, onDone }: Readonly<{ rule: PortalRe
   const { org } = usePortal();
   const v = rule?.values ?? {};
   const form = useSchemaForm(ruleSchema, {
-    defaultValues: { name: str(v.name), event: str(v.event), channel: str(v.channel) || 'slack', destination: str(v.destination), active: v.active !== false },
+    defaultValues: { name: str(v.name), event: str(v.event), channel: str(v.channel) || 'slack', destination: str(v.destination), message: str(v.message), active: v.active !== false },
     onSubmit: async (typed) => {
       const picked = slack.data?.channels.find((c) => c.id === typed.destination);
       const same = typed.destination === str(v.destination);
@@ -175,6 +175,7 @@ function RuleDialog({ rule, events, onClose, onDone }: Readonly<{ rule: PortalRe
       {kind === 'slack' && known.length > 0
         ? <FormSelect name="destination" label={channel.label} size="small" options={[...kept, ...known]} hint="Picked from your Slack workspace." />
         : <FormText name="destination" label={channel.label} size="small" placeholder={channel.example} hint={channel.help} />}
+      <FormText name="message" label="Own words (optional)" size="small" multiline minRows={2} hint="Said instead of the usual text. {{title}} is what it is about, {{detail}} the rest." />
       <FormSwitch name="active" label="On" />
     </FormDialog>
   );

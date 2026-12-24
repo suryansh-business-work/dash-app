@@ -10,6 +10,7 @@ import { useBag } from './bag.ts';
 import { CartDrawer } from './CartDrawer.tsx';
 import { CartPage } from './CartPage.tsx';
 import { CheckoutPage } from './CheckoutPage.tsx';
+import { ContactPage } from './ContactPage.tsx';
 import { DealsPage } from './DealsPage.tsx';
 import { useKeepCart } from './forms.tsx';
 import { Footer, Header } from './Frame.tsx';
@@ -81,6 +82,7 @@ function Open({ org, api, facts }: Readonly<{ org: string; api: string; facts: F
               <Route path="/account/:part?" element={<AccountPage />} />
               <Route path="/gift-cards" element={<GiftCardPage />} />
               <Route path="/pay" element={<PayPage />} />
+              <Route path="/contact" element={<ContactPage />} />
               <Route path="/track" element={<TrackPage />} />
               <Route path="/saved" element={<SavedPage />} />
               <Route path="/pages/:slug" element={<TextPage />} />

@@ -15,7 +15,7 @@ mod sellers;
 use crate::notices::{SHOPPER, shop_name};
 use crate::settings::Settings;
 use crate::util::{now_iso, opt, s, yes};
-use crate::{alerts, collections, giftcards, menus, money, pictures, products};
+use crate::{alerts, collections, giftcards, menus, money, pictures, products, questions};
 use axum::body::{Body, Bytes};
 use axum::extract::{Path, State};
 use axum::http::{HeaderMap, HeaderValue, header};
@@ -80,6 +80,7 @@ pub fn router() -> Router<AppState> {
         .route("/public/shop/{org}/orders/return", post(mine::send_back))
         .route("/public/shop/{org}/orders/review", post(mine::review))
         .route("/public/shop/{org}/alerts", post(alert))
+        .route("/public/shop/{org}/questions", post(question))
         .route("/public/shop/{org}/account", get(account::me))
         .route("/public/shop/{org}/account/code", post(account::ask))
         .route("/public/shop/{org}/account/verify", post(account::verify))
@@ -263,6 +264,8 @@ async fn facts(State(st): State<AppState>, Path(org): Path<String>, h: HeaderMap
         "testOn": p.test, "dealsOn": cheaper.is_some(), "links": menus::shown(records, &org).await?, "occasion": occasion(records, &org).await?,
     });
     out["onlineOn"] = json!(settings.online.on && !p.test);
+    let topics = questions::TOPICS.map(|(value, label)| json!({ "value": value, "label": label }));
+    out["topics"] = json!(topics);
     out["codCode"] = json!(!settings.online.code.is_empty());
     Ok(Json(out))
 }
@@ -415,6 +418,20 @@ async fn alert(
     if !robot(&mut body) {
         let f: AlertForm = read(body)?;
         alerts::ask(&st.records, &org, &f.variant, &f.email, &shopper()).await?;
+    }
+    Ok(Json(json!({ "ok": true })))
+}
+
+/// A question from the contact page.
+async fn question(
+    State(st): State<AppState>,
+    Path(org): Path<String>,
+    h: HeaderMap,
+    Json(mut body): Json<Value>,
+) -> Answer {
+    opened(&st, &h, &org, FORMS).await?;
+    if !robot(&mut body) {
+        questions::ask(&st.records, &org, &read(body)?, &shopper()).await?;
     }
     Ok(Json(json!({ "ok": true })))
 }

@@ -421,6 +421,7 @@
         { "key": "destination", "label": "Send to", "type": "text", "required": true, "list": true, "search": true, "help": "A Slack channel (#support), an email address or a phone number." },
         { "key": "destinationName", "label": "Channel name", "type": "text", "help": "The Slack channel's name, filled in when the channel is chosen from the workspace." },
         { "key": "active", "label": "On", "type": "boolean", "defaultValue": true, "list": true, "filter": true },
+        { "key": "message", "label": "Own words", "type": "longtext", "maxLength": 2000, "help": "What the alert says instead of the usual text. {{title}} becomes what it is about and {{detail}} the rest." },
         { "key": "note", "label": "Note", "type": "longtext" }
       ]
     },
@@ -449,7 +450,8 @@
         { "key": "ticket", "label": "Ticket", "type": "ref", "module": "tickets", "filter": true },
         { "key": "withAi", "label": "AI is answering", "type": "boolean", "filter": true },
         { "key": "visitorReadAt", "label": "Visitor read it", "type": "datetime" },
-        { "key": "agentReadAt", "label": "Agent read it", "type": "datetime" }
+        { "key": "agentReadAt", "label": "Agent read it", "type": "datetime" },
+        { "key": "customerAt", "label": "Sent to CRM as a customer", "type": "datetime" }
       ]
     },
     {

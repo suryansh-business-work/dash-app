@@ -1436,6 +1436,17 @@ pub fn alert_message(event: &str, title: &str, detail: &str) -> (String, String)
     (subject, body)
 }
 
+/// An alert in a rule's own words; `{{title}}` and `{{detail}}` are what the usual text says.
+pub fn own_words(words: &str, title: &str, detail: &str) -> String {
+    // In one pass, so that what a customer wrote is never read as a placeholder.
+    words
+        .trim()
+        .split("{{title}}")
+        .map(|part| part.replace("{{detail}}", detail.trim()))
+        .collect::<Vec<_>>()
+        .join(title)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

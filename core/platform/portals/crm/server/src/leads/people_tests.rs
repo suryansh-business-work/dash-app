@@ -325,3 +325,46 @@ async fn known_people_are_reached_by_mcp_tools() {
     assert!(err.contains("two letters"), "{err}");
     w.h.drop().await;
 }
+
+#[tokio::test]
+async fn a_chat_visitor_support_passes_on_becomes_one_contact() {
+    let w = world(true).await;
+    let at = "2026-12-24T10:00:00Z";
+    let hear = |changed: &str, values: Value| {
+        let data = json!({ "id": "h1", "title": "Asha", "values": values, "changed": [changed], "source": null });
+        let kind = "support.chats.updated";
+        w.h.send(Envelope::new(
+            kind,
+            "support",
+            ORG,
+            "agent@acme.com",
+            0,
+            data,
+        ))
+    };
+    let asha = json!({ "visitor": "Asha", "email": "Asha@x.in", "phone": "+91 98765 43210", "chatNo": "CH-1", "customerAt": at });
+    hear("lastMessage", asha.clone()).await;
+    hear("customerAt", asha.clone()).await;
+    hear("customerAt", asha).await;
+    // The same number written another way, and a visitor nobody could reach.
+    let same = json!({ "visitor": "Asha R", "phone": "098765 43210", "customerAt": at });
+    hear("customerAt", same).await;
+    hear(
+        "customerAt",
+        json!({ "visitor": "Guest", "customerAt": at }),
+    )
+    .await;
+    let page = w.raw_ok(&w.member, Method::GET, "/m/contacts", None).await;
+    let items = page["items"].as_array().unwrap();
+    assert_eq!(items.len(), 1, "{page}");
+    let v = &items[0]["values"];
+    assert_eq!(
+        json!([v["name"], v["email"], v["type"], v["notes"]]),
+        json!(["Asha", "asha@x.in", "customer", "From live chat CH-1"])
+    );
+    let ravi = json!({ "visitor": "Ravi", "phone": "+91 98765 40000", "customerAt": at });
+    hear("customerAt", ravi).await;
+    let page = w.raw_ok(&w.member, Method::GET, "/m/contacts", None).await;
+    assert_eq!(page["items"].as_array().unwrap().len(), 2, "{page}");
+    w.h.drop().await;
+}

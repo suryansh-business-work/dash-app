@@ -33,7 +33,7 @@ page, once it is turned on in Settings; with live chat, My tickets and urgent he
 | `problems` | Report a Problem submissions (`RPT-000001`), device details and screenshots. |
 | `mailboxes` | Support mailboxes and their rule: reply template, ticket or problem, reply time, word rules, and whether it reads the connected inbox. |
 | `outbox` | Every message Support wants sent: automatic replies, agent replies, updates, alerts. |
-| `alert-rules` | Which event alerts which Slack channel, email, WhatsApp or SMS destination. |
+| `alert-rules` | Which event alerts which Slack channel, email, WhatsApp or SMS destination, in the usual text or in the rule's own words (`message`, with `{{title}}` and `{{detail}}`). |
 | `chats`, `chat-messages` | Live chat sessions (`CH-XXXXXX`) and their messages. |
 | `sos-alerts` | Urgent alerts (`SOS-XXXXXX`): how to reach the person, where they are, who took it and how it ended. |
 | `settings` | One record: first-reply hours by priority, reopen window and its time zone, the Report a Problem form, learning rules, what the help page also offers (live chat, My tickets, urgent help), the first line of a chat, and switches that start off: WhatsApp updates to customers, the AI check of callback reasons, AI answering chats first, the public help page. |
@@ -61,6 +61,7 @@ page, once it is turned on in Settings; with live chat, My tickets and urgent he
 | `POST callbacks`, `callbacks/:id/outcome` | New request; `contacted` or `close` with minutes and conclusion. |
 | `POST callbacks/check` | AI says whether a callback reason is clear, and what to ask when it is not. |
 | `POST chats`, `GET chats/:id`, `POST chats/:id/{messages,claim,close,reopen,read,ticket}` | The live chat inbox: the first agent message picks the chat up, a visitor reopens a closed chat within the window, a chat becomes a ticket. |
+| `POST chats/:id/customer` | "Add to CRM": writes `customerAt` on the chat, once; CRM hears it and adds the visitor as a customer contact. Needs an email or a phone. |
 | `POST chats/:id/typing`, `PUT chats/:id/visitor` | Shows the visitor that an agent is typing; writes down who the visitor is (name, email, phone), which joins the chat to that customer's history. |
 | `POST sos`, `sos/:id/{acknowledge,resolve,ticket}` | Logs an urgent alert from a call, takes it (the person is told), writes how it ended, makes a ticket from it. |
 | `GET alert-rules/results`, `POST alert-rules/:id/test` | How the last message of each alert rule went, and a test message. |
@@ -159,7 +160,7 @@ also need a person's yes.
 | `support_open_ticket`, `support_reply_to_ticket`, `support_set_ticket_status`, `support_triage_ticket`, `support_reopen_ticket`, `support_change_tickets`*, `support_rating_link`, `support_email_transcript`*, `support_link_payment`, `support_ask_approval`, `support_withdraw_approval` | Working on tickets. |
 | `support_raise_urgent_alert`, `support_take_urgent_alert`, `support_resolve_urgent_alert`, `support_urgent_alert_to_ticket` | Urgent alerts. |
 | `support_request_callback`, `support_check_callback_reason`, `support_record_call` | Callbacks. |
-| `support_get_chat`, `support_reply_to_chat`, `support_close_chat`, `support_chat_to_ticket`, `support_name_chat_visitor` | Live chat. |
+| `support_get_chat`, `support_reply_to_chat`, `support_close_chat`, `support_chat_to_ticket`, `support_name_chat_visitor`, `support_chat_to_customer` | Live chat. |
 | `support_set_mail_words`, `support_list_inboxes`, `support_read_inbox`*, `support_alert_results`, `support_slack_channels`, `support_test_alert`* | Word rules of a mailbox and the connected inbox it reads (owners and admins), alert rules. |
 | `support_ask_playbook` | An answer from the playbook, with the entries it is from. |
 | `support_publish_learning`, `support_delete_learning`* | Learnings. |
@@ -180,7 +181,7 @@ takes it. `support.chat-typing` says that a visitor is typing.
 
 ## Events
 
-- Listens to `website.submissions.created` (contact and other forms): the reaction opens a ticket, the extension
+- Listens to `ecomm.questions.created` (the contact page of the shop) and `website.submissions.created` (contact and other forms): the reaction opens a ticket, the extension
   numbers it and puts the message in its thread.
 - Listens to `ai.assistant-handovers.created`: a question the AI assistant could not answer becomes a ticket (category
   `question`, channel `app`) of the person who asked. When an admin answers it in the AI portal (`.updated`), the ticket says so.

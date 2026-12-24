@@ -162,7 +162,7 @@ export type ChatDetail = { chat: PortalRecord; messages: PortalRecord[]; ticket?
 export const chatPath = (org: string, chat: string) => `${supportApi(org)}/chats/${id(chat)}`;
 export const sendChatMessage = (org: string, chat: string, body: string, attachments: FileValue[]) =>
   request<ChatDetail>(`${chatPath(org, chat)}/messages`, { method: 'POST', body: { body, role: 'agent', attachments } });
-export const chatAction = (org: string, chat: string, action: 'claim' | 'close' | 'read' | 'ticket') =>
+export const chatAction = (org: string, chat: string, action: 'claim' | 'close' | 'read' | 'ticket' | 'customer') =>
   request<ChatDetail>(`${chatPath(org, chat)}/${action}`, { method: 'POST', body: {} });
 /** Shows the visitor that an agent is typing. */
 export const sayTyping = (org: string, chat: string) => request<null>(`${chatPath(org, chat)}/typing`, { method: 'POST', body: {} });

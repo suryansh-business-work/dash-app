@@ -209,7 +209,11 @@ pub async fn alert(
         if flag(&rule.values, "active") == Some(false) {
             continue;
         }
-        let (subject, body) = rules::alert_message(event, title, detail);
+        let (subject, usual) = rules::alert_message(event, title, detail);
+        let body = match text(&rule.values, "message") {
+            Some(words) => rules::own_words(&words, title, detail),
+            None => usual,
+        };
         let mut v = json!({
             "subject": subject, "kind": "alert", "event": event, "body": body,
             "channel": text(&rule.values, "channel").unwrap_or_else(|| "slack".into()),
