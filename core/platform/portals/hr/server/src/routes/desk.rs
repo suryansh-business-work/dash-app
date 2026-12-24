@@ -10,6 +10,7 @@ use axum::http::HeaderMap;
 use portal_engine::calendar::add_days;
 use portal_engine::error::ApiResult;
 use portal_engine::http::AppState;
+use portal_engine::pdf::unprintable;
 use portal_engine::records::{Actor, RecordView, Records};
 use serde::Deserialize;
 use serde_json::{Map, Value, json};
@@ -247,7 +248,9 @@ pub struct SettingsBody {
 }
 
 /// The settings a save may change.
-const KEYS: [&str; 25] = [
+const KEYS: [&str; 27] = [
+    "payslipAddress",
+    "payslipContact",
     "emailPayslips",
     "codePrefix",
     "codeDigits",
@@ -402,6 +405,14 @@ pub async fn put_settings(
                 }
             }
             Err(_) => c.fail("salaryTemplate", "The salary template could not be read"),
+        }
+    }
+    for (key, longest) in [("payslipAddress", 400), ("payslipContact", 160)] {
+        let said = patch.get(key).and_then(Value::as_str).unwrap_or_default();
+        if said.chars().count() > longest {
+            c.fail(key, format!("Keep it under {longest} characters"));
+        } else if let Some(letter) = unprintable(said) {
+            c.fail(key, format!("A payslip cannot print “{letter}” yet"));
         }
     }
     if let Some(p) = patch.get("codePrefix").and_then(Value::as_str) {

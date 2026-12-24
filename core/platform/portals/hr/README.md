@@ -136,7 +136,7 @@ Hourly, on one replica at a time (`portal_engine::schedule`), in every organizat
 | Papers to sign | `GET` and `POST legal` (`employees`, `papers`, `message`), `GET employees/{id}/legal`<br>`POST legal/{id}/withdraw`: takes back one that HR asked and nobody answered |
 | Letters | `GET letters`; `POST letter-templates`, `PUT` and `DELETE letter-templates/{id}`<br>`POST letters/draft` (`employee`, `template`), `POST letters/preview` (PDF), `POST letters` (`share`, `email`): a PDF on the person's documents |
 | Reports | `GET reports`, `GET reports/{id}?from&to&department` (the first 50 rows; `format=csv` for all). Salaries are in none |
-| Payroll lines | `POST payroll/lines/{id}/units`: the time worked, instead of the attendance<br>`GET payroll/lines/{id}/payslip` (the payslip as a PDF, marked "Draft, not released" until it is)<br>`POST payroll/lines/{id}/adjustments`<br>`DELETE payroll/lines/{id}/adjustments/{index}`<br>`POST payroll/lines/{id}/{hold, unhold}` |
+| Payroll lines | `POST payroll/lines/{id}/units`: the time worked, instead of the attendance<br>`GET payroll/lines/{id}/payslip` (the payslip as a PDF, marked "Draft, not released" until it is; with the logo of the organization when it is a PNG or a JPEG, the settings `payslipAddress` and `payslipContact`, and the person's tax ID and social security number)<br>`POST payroll/lines/{id}/adjustments`<br>`DELETE payroll/lines/{id}/adjustments/{index}`<br>`POST payroll/lines/{id}/{hold, unhold}` |
 
 Nobody in HR decides about themselves: their own bank change or account, pay, leave, leave balance and salary line (adjustments, hold) answer 403 and wait for another owner or admin. When the organization has no other owner or admin, they may.
 

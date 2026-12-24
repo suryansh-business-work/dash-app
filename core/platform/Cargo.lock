@@ -3242,6 +3242,7 @@ dependencies = [
  "base64 0.23.1",
  "calamine",
  "csv",
+ "flate2",
  "futures",
  "hmac 0.13.0",
  "http-body-util",

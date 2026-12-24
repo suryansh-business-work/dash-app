@@ -39,6 +39,7 @@ function settingsValues(rec: Rec) {
     weeklyOffDays: picked('weeklyOffDays'), staffPolicies: picked('staffPolicies'),
     hoursPerDay: n('hoursPerDay'), country: text(rec, 'country'), timeZone: text(rec, 'timeZone'),
     leaveYearStartMonth: text(rec, 'leaveYearStartMonth') || '1', backdateDays: n('backdateDays', 30), trackingStartYear: n('trackingStartYear'),
+    payslipAddress: text(rec, 'payslipAddress'), payslipContact: text(rec, 'payslipContact'),
     payTiming: text(rec, 'payTiming') || 'same-month', payDay: n('payDay', 30), draftLeadDays: n('draftLeadDays', 5), runFromDay: n('runFromDay'),
     autoDraft: rec.values.autoDraft === true, managerDecides: rec.values.managerDecides === true, emailPayslips: rec.values.emailPayslips === true,
     targetReminders: rec.values.targetReminders !== false, targetRemindBefore: n('targetRemindBefore', 3), targetRemindAfter: n('targetRemindAfter', 3),
@@ -139,6 +140,14 @@ function SettingsForm({ org, settings, onSaved }: Readonly<{ org: string; settin
           <Typography variant="body2" color="text.secondary">
             Pay types, deductions and income tax are in <Link component={RouterLink} to={sectionPath(org, 'pay-rules')}>Payroll rules</Link>.
           </Typography>
+        </Stack>
+      </Card>
+
+      <Card title="On every payslip">
+        <Stack spacing={1.5}>
+          <Typography variant="body2" color="text.secondary">The organization’s logo and name stand on top, then these. The person’s tax ID and social security number are printed when their record has them. A logo prints when it is a PNG or a JPEG.</Typography>
+          <FormText name="payslipAddress" label="Company address" multiline minRows={3} />
+          <FormText name="payslipContact" label="HR contact" hint="Who to ask about a payslip: an email, a phone number or both." />
         </Stack>
       </Card>
 

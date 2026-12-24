@@ -685,6 +685,8 @@
         { "key": "hoursPerDay", "label": "Hours a day", "type": "number", "help": "What the time tracker expects of people without hours of their own." },
         { "key": "runFromDay", "label": "Payroll opens on day", "type": "number", "help": "The day of the month from which its payroll can be prepared. Empty: at any time." },
         { "key": "emailPayslips", "label": "Email payslips when a run is released", "type": "boolean", "defaultValue": false, "help": "Everyone gets theirs as a PDF. Off: HR sends them from the run." },
+        { "key": "payslipAddress", "label": "Address on payslips", "type": "longtext", "help": "Printed under the organization's name." },
+        { "key": "payslipContact", "label": "HR contact on payslips", "type": "text", "help": "Who to ask about a payslip: an email, a phone number or both." },
         { "key": "staffPolicies", "label": "Policies everyone accepts", "type": "multiselect", "optionList": "legal-policy-categories", "help": "Legal's policies of these categories wait for everyone on the Employee portal when they must be accepted. Others wait only for the people who were asked." }
       ]
     }

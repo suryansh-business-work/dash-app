@@ -404,7 +404,9 @@
         { "key": "targetReminders", "label": "Reminders to report on targets", "type": "boolean" },
         { "key": "targetRemindBefore", "label": "Reminders start (days before the due day)", "type": "number" },
         { "key": "targetRemindAfter", "label": "Reminders stop (days after the due day)", "type": "number" },
-        { "key": "staffPolicies", "label": "Policy categories everyone accepts", "type": "tags" }
+        { "key": "staffPolicies", "label": "Policy categories everyone accepts", "type": "tags" },
+        { "key": "payslipAddress", "label": "Address on payslips", "type": "longtext" },
+        { "key": "payslipContact", "label": "HR contact on payslips", "type": "text" }
       ]
     },
     {
@@ -827,7 +829,8 @@
       "module": "work-rules",
       "set": { "name": "$title", "weeklyOffDays": "$values.weeklyOffDays", "leaveYearStartMonth": "$values.leaveYearStartMonth", "backdateDays": "$values.backdateDays",
         "timeZone": "$values.timeZone", "payTiming": "$values.payTiming", "payDay": "$values.payDay", "targetReminders": "$values.targetReminders",
-        "targetRemindBefore": "$values.targetRemindBefore", "targetRemindAfter": "$values.targetRemindAfter", "staffPolicies": "$values.staffPolicies" }
+        "targetRemindBefore": "$values.targetRemindBefore", "targetRemindAfter": "$values.targetRemindAfter", "staffPolicies": "$values.staffPolicies",
+        "payslipAddress": "$values.payslipAddress", "payslipContact": "$values.payslipContact" }
     },
     {
       "on": "hr.settings.updated",
@@ -835,7 +838,8 @@
       "module": "work-rules",
       "set": { "name": "$title", "weeklyOffDays": "$values.weeklyOffDays", "leaveYearStartMonth": "$values.leaveYearStartMonth", "backdateDays": "$values.backdateDays",
         "timeZone": "$values.timeZone", "payTiming": "$values.payTiming", "payDay": "$values.payDay", "targetReminders": "$values.targetReminders",
-        "targetRemindBefore": "$values.targetRemindBefore", "targetRemindAfter": "$values.targetRemindAfter", "staffPolicies": "$values.staffPolicies" }
+        "targetRemindBefore": "$values.targetRemindBefore", "targetRemindAfter": "$values.targetRemindAfter", "staffPolicies": "$values.staffPolicies",
+        "payslipAddress": "$values.payslipAddress", "payslipContact": "$values.payslipContact" }
     },
     {
       "on": "finance.expenses.updated",

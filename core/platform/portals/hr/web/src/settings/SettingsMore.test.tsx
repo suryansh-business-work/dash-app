@@ -70,7 +70,7 @@ describe('HR settings, more', () => {
     expect(api.to(`PUT ${HR}/settings`)[0]!.body).toEqual({
       values: {
         codePrefix: 'HR', codeDigits: 3, nextCode: 7, defaultNoticeDays: 45, probationMonths: 3, hoursPerDay: 7.5, country: 'gb', runFromDay: 25,
-        weeklyOffDays: ['sun'], leaveYearStartMonth: '4', backdateDays: 10, trackingStartYear: 2024, payTiming: 'next-month', payDay: 5, draftLeadDays: 3, autoDraft: false, managerDecides: true, emailPayslips: false,
+        weeklyOffDays: ['sun'], leaveYearStartMonth: '4', backdateDays: 10, trackingStartYear: 2024, payTiming: 'next-month', payDay: 5, draftLeadDays: 3, autoDraft: false, managerDecides: true, emailPayslips: false, payslipAddress: '', payslipContact: '',
         timeZone: 'Europe/London', staffPolicies: [], targetReminders: true, targetRemindBefore: 5, targetRemindAfter: 0,
         salaryTemplate: JSON.stringify([{ label: 'Basic', kind: 'earning', amount: 25000 }]),
       },

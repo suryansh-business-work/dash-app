@@ -60,7 +60,7 @@ creates it. The portal does not start without it; `PORTAL_DEV=1` uses a developm
 | `GET me/people/{email}/photo` | A colleague's photo |
 | `GET`, `PUT me/notices/settings` | Which kinds of notices come by the bell and by email. Notices about the bank account always come |
 | `GET me/notices` | My notices and how many are unread; the bell in the header of every page shows them |
-| `GET me/payslips/{id}/pdf` | My payslip as a PDF, never cached. Somebody else's is 404, also for owners; 422 when a name has letters the PDF cannot print (Print works then) |
+| `GET me/payslips/{id}/pdf` | My payslip as a PDF, never cached, with the organization's logo, HR's address and contact from its settings, and the last characters of my tax ID and social security number. Somebody else's is 404, also for owners; 422 when a name has letters the PDF cannot print (Print works then) |
 | `POST me/notices/read`, `POST me/notices/{id}/read` | Mark all or one as read |
 | `POST me/leave/preview` | The working days a request would take, what is left after it and why it would be refused |
 | `POST me/leave` | Apply for leave |
