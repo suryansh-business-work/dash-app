@@ -9,7 +9,7 @@ import { TeamChat } from './TeamChat.tsx';
 
 const SEND = `POST ${CHAT}/threads/c-1/messages`;
 const note = { id: 'v1', name: 'voice-note.webm', mime: 'audio/webm', size: 900, voice: { seconds: 12, peaks: [5, 60, 100, 20] } };
-const page = (messages = [message()]) => ({ thread: thread(), messages, pinned: [], more: false });
+const page = (messages = [message()]) => ({ thread: thread(), messages, pinned: [], more: false, marks: [] });
 const base = (over = {}) => ({
   [`GET ${CHAT}`]: overview(), [`GET ${CHAT}/calls`]: { items: [], ice: [] }, [`POST ${CHAT}/threads/c-1/read`]: { read: true },
   [`GET ${CHAT}/threads/c-1/messages`]: page(), ...over,

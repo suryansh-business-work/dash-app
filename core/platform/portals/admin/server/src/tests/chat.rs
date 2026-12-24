@@ -2,6 +2,7 @@
 //! and change, unread counts, and calls rung and signalled through the server.
 
 use super::*;
+use mongodb::bson::DateTime;
 
 impl World {
     async fn chat(
@@ -758,5 +759,57 @@ async fn messages_are_forwarded_and_taken_back_together() {
     );
     let (s, v) = post(&w.admin, "/messages/take-back".into(), both).await;
     assert_eq!((s, v["takenBack"].as_i64()), (StatusCode::OK, Some(2)));
+    w.h.drop().await;
+}
+
+#[tokio::test]
+async fn the_writer_sees_who_got_and_read_a_message() {
+    let w = world().await;
+    let us = w
+        .chat_ok(
+            &w.owner,
+            Method::POST,
+            "/direct",
+            Some(json!({ "email": "member@acme.com" })),
+        )
+        .await;
+    let id = us["id"].as_str().unwrap().to_owned();
+    let at = format!("/threads/{id}/messages");
+    let sent = w
+        .chat_ok(
+            &w.owner,
+            Method::POST,
+            &at,
+            Some(json!({ "text": "Are you there?" })),
+        )
+        .await;
+    let when = sent["at"].as_str().unwrap();
+    let marks = async || w.chat_ok(&w.owner, Method::GET, &at, None).await["marks"].clone();
+    let after = |v: &Value| {
+        let of = |s: &str| DateTime::parse_rfc3339_str(s).unwrap();
+        v.as_str().is_some_and(|v| of(v) >= of(when))
+    };
+    assert_eq!(marks().await, json!([]), "sent only");
+
+    // It reached a page of theirs; asked again nothing is new.
+    let got = w.chat_ok(&w.member, Method::POST, "/received", None).await;
+    assert_eq!(got["conversations"], 1);
+    let got = w.chat_ok(&w.member, Method::POST, "/received", None).await;
+    assert_eq!(got["conversations"], 0);
+    let m = marks().await;
+    assert_eq!(m[0]["email"], "member@acme.com");
+    assert!(after(&m[0]["gotAt"]) && m[0]["readAt"].is_null(), "{m}");
+
+    let mut heard = w.h.records.live.subscribe();
+    let read = format!("/threads/{id}/read");
+    w.chat_ok(&w.member, Method::POST, &read, None).await;
+    let told = heard.try_recv().unwrap();
+    assert_eq!(told.data["type"], "mark");
+    assert_eq!(told.data["mark"]["email"], "member@acme.com");
+    // Reading again tells nobody.
+    w.chat_ok(&w.member, Method::POST, &read, None).await;
+    assert!(heard.try_recv().is_err());
+    let m = marks().await;
+    assert!(after(&m[0]["readAt"]) && after(&m[0]["gotAt"]), "{m}");
     w.h.drop().await;
 }

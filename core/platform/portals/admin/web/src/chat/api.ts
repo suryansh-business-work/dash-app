@@ -17,7 +17,9 @@ export type Message = {
   forwardedFrom: string | null;
 };
 export type Overview = { me: string; manages: boolean; people: Person[]; threads: Thread[] };
-export type ThreadPage = { thread: Thread; messages: Message[]; pinned: Message[]; more: boolean };
+/** Until when a conversation reached someone, and until when they read it. */
+export type Mark = { email: string; readAt: string | null; gotAt: string | null };
+export type ThreadPage = { thread: Thread; messages: Message[]; pinned: Message[]; more: boolean; marks: Mark[] };
 export type Call = {
   id: string; thread: string; by: string; video: boolean; people: string[]; joined: string[]; declined: string[];
   status: 'ringing' | 'live' | 'ended' | 'missed' | 'declined'; startedAt: string; answeredAt: string | null; endedAt: string | null; durationMs: number;
@@ -25,7 +27,7 @@ export type Call = {
 export type CallList = { items: Call[]; ice: RTCIceServer[] };
 
 /** What the live stream says of a thread (`admin.chat`). */
-export type ChatEvent = { type: 'thread' | 'message' | 'changed' | 'typing'; thread: string; by?: string; message?: Message };
+export type ChatEvent = { type: 'thread' | 'message' | 'changed' | 'typing' | 'mark'; thread: string; by?: string; message?: Message; mark?: Mark };
 /** What the live stream says of a call (`admin.call`). */
 export type CallEvent =
   | { type: 'ring' | 'joined' | 'declined' | 'left'; call: Call; email?: string }

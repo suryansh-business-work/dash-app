@@ -11,7 +11,7 @@ const SEND = `POST ${CHAT}/threads/c-1/messages`;
 const file = (id: string, name: string, mime: string, size = 2048) => ({ id, name, mime, size, voice: null });
 const base = (over = {}) => ({
   [`GET ${CHAT}`]: overview(), [`GET ${CHAT}/calls`]: { items: [], ice: [] }, [`POST ${CHAT}/threads/c-1/read`]: { read: true },
-  [`GET ${CHAT}/threads/c-1/messages`]: { thread: thread(), messages: [message()], pinned: [], more: false }, ...over,
+  [`GET ${CHAT}/threads/c-1/messages`]: { thread: thread(), messages: [message()], pinned: [], more: false, marks: [] }, ...over,
 });
 const open = async () => {
   renderPage(<TeamChat title="Team chat" />, { definition, session: owner });
@@ -26,7 +26,7 @@ beforeEach(() => { stubEventSource(); });
 describe('files in team chat', () => {
   it('shows photos and videos in the message and other files as links', async () => {
     const files = [file('f1', 'desk.png', 'image/png'), file('f2', 'tour.mp4', 'video/mp4'), file('f3', 'plan.pdf', 'application/pdf')];
-    mockApi(base({ [`GET ${CHAT}/threads/c-1/messages`]: { thread: thread(), messages: [message({ text: '', files }), message({ id: 'm2', text: 'Nice', replyTo: 'm1' })], pinned: [message({ text: '', files })], more: false } }));
+    mockApi(base({ [`GET ${CHAT}/threads/c-1/messages`]: { thread: thread(), messages: [message({ text: '', files }), message({ id: 'm2', text: 'Nice', replyTo: 'm1' })], pinned: [message({ text: '', files })], more: false, marks: [] } }));
     await open();
     expect(await screen.findByRole('img', { name: 'desk.png' })).toHaveAttribute('src', `${CHAT}/files/f1`);
     expect(screen.getByLabelText('tour.mp4')).toHaveAttribute('src', `${CHAT}/files/f2`);

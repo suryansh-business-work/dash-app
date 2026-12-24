@@ -16,7 +16,7 @@ const gone = message({ id: 'm3', deletedAt: '2026-12-20T12:00:00Z', text: '' });
 const base = (messages = [message(), mine, gone], over = {}) => ({
   [`GET ${CHAT}`]: overview({ threads: [thread(), direct, thread({ id: 'c-2', name: 'old', archived: true })] }),
   [`GET ${CHAT}/calls`]: { items: [], ice: [] }, [`POST ${CHAT}/threads/c-1/read`]: { read: true },
-  [`GET ${CHAT}/threads/c-1/messages`]: { thread: thread(), messages, pinned: [], more: false }, ...over,
+  [`GET ${CHAT}/threads/c-1/messages`]: { thread: thread(), messages, pinned: [], more: false, marks: [] }, ...over,
 });
 const open = async () => {
   renderPage(<TeamChat title="Team chat" />, { definition, session: owner });

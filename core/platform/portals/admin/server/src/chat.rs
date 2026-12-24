@@ -243,6 +243,90 @@ async fn read_marks(db: &Database, org: &str, me: &str) -> ApiResult<HashMap<Str
         .collect())
 }
 
+/// How far the others of the thread are: until when they read it, and until when it reached them.
+async fn marks_of(db: &Database, org: &str, t: &Document, me: &str) -> ApiResult<Vec<Value>> {
+    let mut others = strings(t, "members");
+    others.retain(|m| m != me);
+    let id = t.get_str("_id").unwrap_or_default();
+    let rows = coll(db, READS)
+        .find(doc! { "orgId": org, "thread": id, "email": { "$in": others } })
+        .await?
+        .gather()
+        .await?;
+    Ok(rows.iter().map(mark_json).collect())
+}
+
+fn mark_json(r: &Document) -> Value {
+    let read = r.get_datetime("at").ok().copied();
+    // What was read has arrived.
+    let got = r.get_datetime("got").ok().copied().max(read);
+    json!({ "email": r.get_str("email").unwrap_or_default(), "readAt": iso(read), "gotAt": iso(got) })
+}
+
+/// Everything written to `me` until now has reached a page of theirs; the writers see it.
+pub async fn received(records: &Records, org: &str, me: &Me) -> ApiResult<Value> {
+    let db = &records.db;
+    let mine = doc! { "orgId": org, "members": &me.email };
+    let rows = coll(db, READS)
+        .find(doc! { "orgId": org, "email": &me.email })
+        .await?
+        .gather()
+        .await?;
+    let until = |id: &str| {
+        let row = rows.iter().find(|r| r.get_str("thread") == Ok(id))?;
+        let time = |k: &str| row.get_datetime(k).ok().copied();
+        time("got").max(time("at"))
+    };
+    let mut new = 0;
+    for t in coll(db, THREADS).find(mine).await?.gather().await? {
+        let id = t.get_str("_id").unwrap_or_default();
+        if t.get_datetime("lastAt").ok().copied() > until(id) {
+            stamp(records, org, me, &t, &["got"]).await?;
+            new += 1;
+        }
+    }
+    Ok(json!({ "conversations": new }))
+}
+
+/// Writes the time into these marks of `me` for the thread and tells its people.
+async fn stamp(
+    records: &Records,
+    org: &str,
+    me: &Me,
+    t: &Document,
+    marks: &[&str],
+) -> ApiResult<()> {
+    let row = put_marks(
+        records,
+        org,
+        me,
+        t.get_str("_id").unwrap_or_default(),
+        marks,
+    )
+    .await?;
+    tell(records, org, t, "mark", json!({ "mark": mark_json(&row) })).await
+}
+
+async fn put_marks(
+    records: &Records,
+    org: &str,
+    me: &Me,
+    id: &str,
+    marks: &[&str],
+) -> ApiResult<Document> {
+    let mut set = doc! { "orgId": org, "email": &me.email, "thread": id };
+    let now = DateTime::now();
+    set.extend(marks.iter().map(|m| ((*m).to_owned(), Bson::DateTime(now))));
+    coll(&records.db, READS)
+        .update_one(
+            doc! { "_id": format!("{org}|{}|{id}", me.email) },
+            doc! { "$set": &set },
+        )
+        .upsert(true)
+        .await?;
+    Ok(set)
+}
+
 /// The threads `me` reads: their channels, the public ones, their direct messages; newest first, with unread counts.
 pub async fn threads(records: &Records, org: &str, me: &Me) -> ApiResult<Value> {
     let db = &records.db;
@@ -588,7 +672,8 @@ pub async fn messages(
         .await?;
     Ok(
         json!({ "thread": thread_json(&t, &me.email, 0), "messages": rows.iter().map(message_json).collect::<Vec<_>>(),
-        "pinned": pinned.iter().map(message_json).collect::<Vec<_>>(), "more": more }),
+        "pinned": pinned.iter().map(message_json).collect::<Vec<_>>(), "more": more,
+        "marks": marks_of(&records.db, org, &t, &me.email).await? }),
     )
 }
 
@@ -716,7 +801,7 @@ async fn keep(
             doc! { "$set": { "lastAt": now, "lastText": in_short(&row) } },
         )
         .await?;
-    read(records, org, me, id).await?;
+    put_marks(records, org, me, id, &["at", "got"]).await?;
     let out = message_json(&row);
     tell(records, org, t, "message", json!({ "message": out })).await?;
     Ok(out)
@@ -938,12 +1023,13 @@ pub async fn pin(records: &Records, org: &str, me: &Me, mid: &str) -> ApiResult<
 
 /// Marks everything of the thread as read by `me`.
 pub async fn read(records: &Records, org: &str, me: &Me, id: &str) -> ApiResult<Value> {
-    thread(&records.db, org, id, &me.email).await?;
-    let key = format!("{org}|{}|{id}", me.email);
-    coll(&records.db, READS)
-        .update_one(doc! { "_id": key }, doc! { "$set": { "orgId": org, "email": &me.email, "thread": id, "at": DateTime::now() } })
-        .upsert(true)
-        .await?;
+    let t = thread(&records.db, org, id, &me.email).await?;
+    let before = read_marks(&records.db, org, &me.email).await?;
+    if t.get_datetime("lastAt").ok() > before.get(id) && joined(&t, &me.email) {
+        stamp(records, org, me, &t, &["at", "got"]).await?;
+    } else {
+        put_marks(records, org, me, id, &["at", "got"]).await?;
+    }
     Ok(json!({ "read": true }))
 }
 
@@ -1170,6 +1256,15 @@ async fn mark(
     Ok(Json(read(&s.records, &org, &me, &id).await?))
 }
 
+async fn arrived(
+    State(s): State<AppState>,
+    h: HeaderMap,
+    Path(org): Org,
+) -> ApiResult<Json<Value>> {
+    let me = me(&s, &h, &org).await?;
+    Ok(Json(received(&s.records, &org, &me).await?))
+}
+
 async fn types(
     State(s): State<AppState>,
     h: HeaderMap,
@@ -1269,6 +1364,7 @@ pub fn router() -> Router<AppState> {
     Router::new()
         .route("/o/{org}/admin/chat", get(list))
         .route("/o/{org}/admin/chat/search", get(found))
+        .route("/o/{org}/admin/chat/received", post(arrived))
         .route("/o/{org}/admin/chat/channels", post(new_channel))
         .route("/o/{org}/admin/chat/channels/{id}", put(change_channel))
         .route("/o/{org}/admin/chat/channels/{id}/archive", put(archived))

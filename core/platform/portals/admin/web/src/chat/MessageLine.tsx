@@ -9,9 +9,10 @@ import MenuItem from '@mui/material/MenuItem';
 import Stack from '@mui/material/Stack';
 import Typography from '@mui/material/Typography';
 import { useState } from 'react';
-import { inShort, type Message, messageApi, nameOf, type Person, post, REACTIONS } from './api.ts';
+import { inShort, type Mark, type Message, messageApi, nameOf, type Person, post, REACTIONS } from './api.ts';
 import { MessageFiles } from './Files.tsx';
 import { copyWords } from './Selection.tsx';
+import { Ticks } from './Ticks.tsx';
 
 /** What the conversation around a message does with it. */
 export type LineActions = {
@@ -32,10 +33,13 @@ type Props = Readonly<{
   /** `null` while messages are not being chosen. */
   chosen: boolean | null;
   on: LineActions;
+  /** Who else is in the conversation, and how far they are. */
+  others: string[];
+  marks: Mark[];
 }>;
 
 /** What is done less often, behind one button. */
-function More({ m, me, manages, people, on, act }: Omit<Props, 'all' | 'chosen'> & { act: (path: string) => void }) {
+function More({ m, me, manages, people, on, act }: Omit<Props, 'all' | 'chosen' | 'others' | 'marks'> & { act: (path: string) => void }) {
   const { org } = usePortal();
   const confirm = useConfirm();
   const [at, setAt] = useState<HTMLElement | null>(null);
@@ -59,7 +63,7 @@ function More({ m, me, manages, people, on, act }: Omit<Props, 'all' | 'chosen'>
   );
 }
 
-export function MessageLine({ m, me, manages, people, all, chosen, on }: Props) {
+export function MessageLine({ m, me, manages, people, all, chosen, on, others, marks }: Props) {
   const { org } = usePortal();
   const [picking, setPicking] = useState(false);
   const act = (path: string, body: unknown = {}) => void post(messageApi(org.slug, m.id, path), body).catch((e: unknown) => notifyError(errorMessage(e)));
@@ -72,6 +76,7 @@ export function MessageLine({ m, me, manages, people, all, chosen, on }: Props) 
       <Box sx={{ flex: 1, minWidth: 0 }}>
         <Typography variant="caption" color="text.secondary">
           {who} · {formatDateTime(m.at)}{m.pinnedAt ? ' · pinned' : ''}
+          {m.from === me && !m.deletedAt && <Ticks m={m} others={others} marks={marks} people={people} />}
         </Typography>
         {m.forwardedFrom && <Typography variant="caption" color="text.secondary" sx={{ display: 'block', fontStyle: 'italic' }}>{t('Forwarded, first written by {{who}}', { who: nameOf(people, m.forwardedFrom) })}</Typography>}
         {answered && <Typography variant="caption" sx={{ display: 'block', pl: 1, borderLeft: 2, borderColor: 'divider' }}>{nameOf(people, answered.from)}: {inShort(answered).slice(0, 80) || 'taken back'}</Typography>}

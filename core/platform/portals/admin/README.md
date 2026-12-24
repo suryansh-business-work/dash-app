@@ -226,6 +226,10 @@ The people of the organization (members of it; the DashApp team looks in but doe
   conversations (a person: the direct one), with their files and `forwardedFrom`, who wrote them first; every place is
   checked before anything is written. `POST messages/take-back { messages }` takes them all back or, when one is not the
   caller's to take back, none.
+- **Delivered and seen**: a page of the conversation carries `marks`, for each other person until when it reached them
+  (`gotAt`) and until when they read it (`readAt`); the web shows it under one's own messages as sent, delivered or seen
+  (in a channel: by how many). An open Team chat page says `POST received` when something new came; opening the
+  conversation says `POST threads/{id}/read`. Both go live to the others as `mark`.
 - **Live**: every change goes at once to the pages of the conversation's people as `admin.chat` on the engine's live
   stream, and who is writing (`POST threads/{id}/typing`). Who is here comes from the live board (seen in the last five
   minutes).

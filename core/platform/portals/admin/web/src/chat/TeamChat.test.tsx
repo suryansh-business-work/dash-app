@@ -10,7 +10,7 @@ import { TeamChat } from './TeamChat.tsx';
 const PAGE = `GET ${CHAT}/threads/c-1/messages`;
 const SEND = `POST ${CHAT}/threads/c-1/messages`;
 const READ = `POST ${CHAT}/threads/c-1/read`;
-const page = (messages = [message()], extra = {}) => ({ thread: thread(), messages, pinned: [], more: false, ...extra });
+const page = (messages = [message()], extra = {}) => ({ thread: thread(), messages, pinned: [], more: false, marks: [], ...extra });
 const base = (over = {}) => ({
   [`GET ${CHAT}`]: overview(), [`GET ${CHAT}/calls`]: { items: [], ice: [] }, [PAGE]: page(), [READ]: { read: true },
   [`POST ${CHAT}/threads/c-1/typing`]: { told: true }, ...over,

@@ -13,7 +13,7 @@ import Stack from '@mui/material/Stack';
 import TextField from '@mui/material/TextField';
 import Typography from '@mui/material/Typography';
 import { useEffect, useRef, useState } from 'react';
-import { type ChatEvent, chatApi, inShort, type Message, messageApi, nameOf, type Overview, type Person, post, type Thread, threadApi, type ThreadPage, titleOf } from './api.ts';
+import { type ChatEvent, chatApi, inShort, type Mark, type Message, messageApi, nameOf, type Overview, type Person, post, type Thread, threadApi, type ThreadPage, titleOf } from './api.ts';
 import { useCalls } from './Call.tsx';
 import { Composer } from './Composer.tsx';
 import { MessageLine } from './MessageLine.tsx';
@@ -108,7 +108,16 @@ function Conversation({ data, thread, typing, onChanged, onCall }: Readonly<{ da
   useEffect(() => {
     if (last && thread.joined) void post(threadApi(org.slug, thread.id, '/read')).then(() => changed.current(), Boolean);
   }, [last, thread.joined, thread.id, org.slug]);
-  useOrgStream({ 'admin.chat': (d) => { if ((d as ChatEvent).thread === thread.id && (d as ChatEvent).type !== 'typing') page.reload(); } });
+  // Marks only grow, so those that came live are added to those of the page.
+  const [heard, setHeard] = useState<Mark[]>([]);
+  useOrgStream({
+    'admin.chat': (d) => {
+      const e = d as ChatEvent;
+      if (e.thread !== thread.id || e.type === 'typing') return;
+      if (e.type === 'mark') setHeard((all) => [...all.filter((k) => k.email !== e.mark!.email), e.mark!]);
+      else page.reload();
+    },
+  });
   const member = async (action: string) => {
     await post(chatApi(org.slug, `/channels/${encodeURIComponent(thread.id)}/members`), { action }).catch((e: unknown) => notifyError(errorMessage(e)));
     onChanged();
@@ -119,6 +128,8 @@ function Conversation({ data, thread, typing, onChanged, onCall }: Readonly<{ da
   };
   const mayChange = thread.kind === 'channel' && (data.manages || thread.createdBy === data.me);
   const messages = page.data?.messages ?? [];
+  const marks = [...(page.data?.marks ?? []), ...heard];
+  const others = thread.members.filter((x) => x !== data.me);
   const picked = messages.filter((m) => !m.deletedAt && chosen?.includes(m.id));
   const choose = (m: Message) => {
     const had = chosen ?? [];
@@ -155,7 +166,7 @@ function Conversation({ data, thread, typing, onChanged, onCall }: Readonly<{ da
         {page.data && messages.length === 0 && <Typography variant="body2" color="text.secondary">No message yet. Say hello.</Typography>}
         <Box component="ul" sx={{ p: 0, m: 0, maxHeight: 480, overflowY: 'auto' }} aria-label="Messages">
           {messages.map((m) => (
-            <MessageLine key={m.id} m={m} me={data.me} manages={data.manages} people={data.people} all={messages} chosen={chosen && chosen.includes(m.id)} on={actions} />
+            <MessageLine key={m.id} m={m} me={data.me} manages={data.manages} people={data.people} all={messages} chosen={chosen && chosen.includes(m.id)} on={actions} others={others} marks={marks} />
           ))}
         </Box>
         {typing && <Typography variant="caption" color="text.secondary">{nameOf(data.people, typing)} is writing…</Typography>}
@@ -204,10 +215,15 @@ export function TeamChat({ title }: Readonly<{ title: string }>) {
         if (e.by !== data?.me) setTyping({ thread: e.thread, by: e.by! });
         return;
       }
+      // How far others are changes nothing in the list.
+      if (e.type === 'mark') return;
       if (e.type === 'message') setTyping(null);
       overview.reload();
     },
   }, { onResync: overview.reload });
+  // What is listed here has arrived: the writers see it as delivered.
+  const newest = data?.threads.map((x) => x.lastAt ?? '').sort().at(-1);
+  useEffect(() => { if (newest) void post(chatApi(org.slug, '/received')).catch(Boolean); }, [newest, org.slug]);
   const direct = async (email: string) => {
     try {
       const t = await post<Thread>(chatApi(org.slug, '/direct'), { email });
