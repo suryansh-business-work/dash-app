@@ -1,5 +1,5 @@
 import { ColorModeProvider } from '@dashapp/platform-ui';
-import { render, screen, waitFor } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
 import { SduiScreen, type Fetcher } from './render.tsx';
@@ -65,7 +65,7 @@ describe('SduiScreen', () => {
 
   it('lists a source with its filter, opens an item and loads more', async () => {
     const page = (p: number, status: string) => ({
-      items: [{ id: `${status}${p}`, title: `Item ${status || 'all'} ${p}`, subtitle: 'Sub', badge: { text: 'Open', tone: 'info' }, trailing: '₹1', onClick: [{ type: 'navigate', route: `x/${p}` }] }],
+      items: [{ id: `${status}${p}`, title: `Item ${status || 'all'} ${p}`, image: p === 1 ? '/api/files/mug' : 'ftp://x/mug', subtitle: 'Sub', badge: { text: 'Open', tone: 'info' }, trailing: '₹1', onClick: [{ type: 'navigate', route: `x/${p}` }] }],
       total: 2, page: p, pageSize: 1,
     });
     const root = { type: 'list', id: 'l', source: { url: '/api/o/acme/client/lists/tickets', params: { status: '$signal:st' } }, pageSize: 1, empty: 'None', refreshOn: ['ticket.*'],
@@ -80,6 +80,11 @@ describe('SduiScreen', () => {
     expect(await screen.findByText('Item all 1')).toBeInTheDocument();
     await userEvent.click(screen.getByRole('button', { name: /Load more/ }));
     expect(await screen.findByText('Item all 2')).toBeInTheDocument();
+    const pictures = document.querySelectorAll('li img');
+    expect(pictures).toHaveLength(1);
+    expect(pictures[0]).toHaveAttribute('src', '/api/files/mug');
+    fireEvent.error(pictures[0]!);
+    expect(document.querySelector('li img')).toBeNull();
     await userEvent.click(screen.getByText('Item all 2'));
     expect(navigate).toHaveBeenCalledWith('x/2');
     const filters = screen.getAllByRole('combobox');

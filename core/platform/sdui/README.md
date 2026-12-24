@@ -57,7 +57,7 @@ nothing, so an older app keeps working when the server adds a component.
 
 Tones: `neutral`, `accent`, `info`, `success`, `warning`, `error`.
 
-A list item: `{ id, title, subtitle?, meta?, badge? { text, tone }, progress?, trailing?, onClick? }`.
+A list item: `{ id, title, image?, subtitle?, meta?, badge? { text, tone }, progress?, trailing?, onClick? }`.
 
 ## Signals, templates and conditions
 

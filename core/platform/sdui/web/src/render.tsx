@@ -201,13 +201,15 @@ function BadgeNode({ node }: NodeProps) {
 }
 
 /** A picture in a frame that keeps its place while it loads, and says what it would have shown when it does not come. */
+const PICTURE_URL = /^(https:\/\/|\/api\/)/;
+
 function ImageNode({ node }: NodeProps) {
   const url = str(node.url);
   return <Picture key={url} url={url} node={node} />;
 }
 
 function Picture({ url, node }: NodeProps & Readonly<{ url: string }>) {
-  const [failed, setFailed] = useState(!/^(https:\/\/|\/api\/)/.test(url));
+  const [failed, setFailed] = useState(!PICTURE_URL.test(url));
   const ratio = num(node.ratio);
   const alt = str(node.alt);
   return (
@@ -549,6 +551,16 @@ function ListNode({ node }: NodeProps) {
   );
 }
 
+/** The small picture of a row; its place stays when it does not come. */
+function Thumb({ url }: Readonly<{ url: string }>) {
+  const [failed, setFailed] = useState(!PICTURE_URL.test(url));
+  return (
+    <Box component="span" sx={{ width: 48, height: 48, flexShrink: 0, borderRadius: 1, overflow: 'hidden', bgcolor: tokens.raised }}>
+      {!failed && <Box component="img" src={url} alt="" loading="lazy" referrerPolicy="no-referrer" onError={() => setFailed(true)} sx={{ display: 'block', width: '100%', height: '100%', objectFit: 'cover' }} />}
+    </Box>
+  );
+}
+
 /** One row of a list: a button when it opens something, so only text is in it. */
 function ListRow({ item }: Readonly<{ item: ListItem }>) {
   const { run } = useSdui();
@@ -559,6 +571,7 @@ function ListRow({ item }: Readonly<{ item: ListItem }>) {
       {...(opens ? { component: 'button', type: 'button', onClick: () => void run(item.onClick) } : {})}
       sx={{ all: 'unset', boxSizing: 'border-box', display: 'flex', gap: 1.5, alignItems: 'center', width: '100%', minHeight: 56, px: 2, py: 1.5, '&:focus-visible': { outline: `2px solid ${tokens.focus}`, outlineOffset: -2 }, ...(opens && { cursor: 'pointer', '&:hover': { bgcolor: tokens.hover } }) }}
     >
+      {item.image && <Thumb key={item.image} url={item.image} />}
       <Box component="span" sx={{ flexGrow: 1, minWidth: 0, ...WRAP, '& > *': { display: 'block' } }}>
         <Typography component="span" variant="body2" sx={{ fontWeight: 600 }}>{item.title}</Typography>
         {item.subtitle && <Typography component="span" variant="caption" color="text.secondary">{item.subtitle}</Typography>}

@@ -67,6 +67,8 @@ export type Badge = { text: string; tone: Tone };
 export type ListItem = {
   id: string;
   title: string;
+  /** A small picture before the title; it only decorates. */
+  image?: string;
   subtitle?: string;
   meta?: string[];
   badge?: Badge;

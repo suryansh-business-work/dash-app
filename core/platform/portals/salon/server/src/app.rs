@@ -454,6 +454,7 @@ async fn clients(
         .skip(usize::try_from((page - 1) * size).unwrap_or(usize::MAX))
         .take(usize::try_from(size).unwrap_or(50));
     let shown = shown.map(|c| ListItem {
+        image: None,
         id: c.id.clone(),
         title: c.s("name").to_owned(),
         subtitle: Some(c.s("phone").to_owned()),

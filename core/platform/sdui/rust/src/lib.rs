@@ -400,6 +400,9 @@ impl Condition {
 pub struct ListItem {
     pub id: String,
     pub title: String,
+    /// A small picture before the title, with an address like that of [`ui::image`]. It only decorates.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub image: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub subtitle: Option<String>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]

@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
@@ -121,6 +122,22 @@ internal fun ImageNode(
             picture?.let { Image(it, null, Modifier.fillMaxSize(), contentScale = scale) }
             if (failed) Label(alt, p.textMuted, Modifier.padding(16.dp))
         }
+    }
+}
+
+private val THUMB = 48.dp
+
+/** The small picture of a list's row. It keeps its place, and says nothing: the row's title does. */
+@Composable
+internal fun Thumb(
+    url: String,
+    pictures: Pictures,
+    modifier: Modifier = Modifier,
+) = key(url, pictures) {
+    var picture by remember { mutableStateOf(pictures.kept(url)) }
+    LaunchedEffect(Unit) { if (picture == null) picture = pictures.load(url) }
+    Box(modifier.size(THUMB).clip(RoundedCornerShape(4.dp)).background(LocalDashPalette.current.raised).testTag("thumb:$url")) {
+        picture?.let { Image(it, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop) }
     }
 }
 

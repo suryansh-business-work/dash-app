@@ -140,6 +140,8 @@ data class Badge(
 data class ListItem(
     val id: String,
     val title: String,
+    /** A small picture before the title; it only decorates. */
+    val image: String? = null,
     val subtitle: String? = null,
     val meta: List<String> = emptyList(),
     val badge: Badge? = null,

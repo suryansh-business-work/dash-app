@@ -186,7 +186,7 @@ class ScreenHostTest {
                 "/api/lists/tickets?page=1&pageSize=1",
                 body = """{"items":[{"id":"t1","title":"Logo size","subtitle":"T-0001","meta":["High","today"],"badge":{"text":"In queue","tone":"info"},"progress":0.3,"trailing":"₹10","onClick":[{"type":"navigate","route":"ticket/t1"}]}],"total":2,"page":1,"pageSize":1}""",
             )
-            server.json("/api/lists/tickets?page=2&pageSize=1", body = """{"items":[{"id":"t2","title":"Invoice copy"}],"total":2,"page":2,"pageSize":1}""")
+            server.json("/api/lists/tickets?page=2&pageSize=1", body = """{"items":[{"id":"t2","title":"Invoice copy","image":"/api/files/paper"}],"total":2,"page":2,"pageSize":1}""")
             server.json("/api/lists/tickets?page=1&pageSize=1&q=zzz", body = """{"items":[],"total":0}""")
             server.json("/api/lists/tickets?page=1&pageSize=1&status=open", body = """{"items":[{"id":"t3","title":"Only open"}],"total":1}""")
             val env = FakeEnv()
@@ -196,6 +196,7 @@ class ScreenHostTest {
             onNodeWithText("High · today").assertExists()
             onNodeWithText("Load more").performClick()
             waitForText("Invoice copy")
+            onAllNodesWithTag("thumb:/api/files/paper", useUnmergedTree = true).assertCountEquals(1)
             onNodeWithTag("item:t1").performScrollTo().performClick()
             waitUntil(timeoutMillis = 5_000) { env.log == listOf("navigate ticket/t1") }
 
