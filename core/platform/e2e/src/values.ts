@@ -47,6 +47,9 @@ const SPECIAL: Readonly<Record<string, (n: number, module: Module) => unknown>> 
     if (channel === 'email') return `person${n}@customer.example`;
     return channel === 'slack' ? '#support' : '+919876543213';
   },
+  // Who gets the notes of a meeting depends on the channel too: email, Slack, WhatsApp.
+  'meeting-rules.recipients': (n) => [[`person${n}@customer.example`], ['#sales'], ['+919876543213']][(n - 1) % 3],
+  'meeting-rules.atTime': () => '18:30',
   // A Slack answer needs a message there to answer, and nobody writes from the mailbox of another person.
   'slack-messages.thread': () => undefined,
   'messages.sendAs': () => undefined,
@@ -106,7 +109,7 @@ const SPECIAL: Readonly<Record<string, (n: number, module: Module) => unknown>> 
   'plans.stages': (_n, module) => (module.fields.find((f) => f.key === 'stages')!.type === 'longtext' ? 'On booking | 20 | booking\nWithin 45 days | 30 | days 45\nOn possession | 50 | possession' : KEEP),
 };
 /** Fields a form lets out by itself while the portal's server wants them, or another one in their place (a video: its file or its link). */
-const WANTED: ReadonlySet<string> = new Set(['videos.url']);
+const WANTED: ReadonlySet<string> = new Set(['meeting-rules.recipients', 'videos.url']);
 export const mustFill = (module: Module, field: Field): boolean => !!field.required || WANTED.has(`${module.id}.${field.key}`);
 /** A long text that holds JSON for the portal's own screens, as its help says: left out. */
 const isJson = (field: Field) => field.type === 'longtext' && /\bJSON\b/.test(field.help ?? '');
