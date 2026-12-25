@@ -180,15 +180,15 @@ describe('Shell', () => {
       return <Shell definition={counted} session={session} org={acme} section={section}><button onClick={() => setSection('deals')}>Next page</button></Shell>;
     }
     renderPage(<Pages />);
-    const link = await screen.findByRole('link', { name: 'Deals, 3 waiting' });
-    expect(link).toHaveTextContent('Deals3');
+    const link = await screen.findByRole('link', { name: 'Deals 3 waiting' });
+    expect(link).toHaveTextContent('Deals33 waiting');
     expect(screen.getByRole('link', { name: 'Quotes' })).toBeInTheDocument();
     deals = 1200;
     await userEvent.click(screen.getByRole('button', { name: 'Next page' }));
-    expect(await screen.findByRole('link', { name: 'Deals, 1200 waiting' })).toHaveTextContent('999+');
+    expect(await screen.findByRole('link', { name: 'Deals 1200 waiting' })).toHaveTextContent('999+');
     expect(api.to(asked)).toHaveLength(2);
     await userEvent.click(screen.getByRole('button', { name: 'Collapse menu to icons' }));
-    expect(screen.getByRole('link', { name: 'Deals, 1200 waiting' })).toHaveTextContent('99+');
+    expect(screen.getByRole('link', { name: 'Deals 1200 waiting' })).toHaveTextContent('99+');
   });
 
   it('starts in the saved icon mode and ignores a broken saved value', () => {

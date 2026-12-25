@@ -33,7 +33,7 @@ import { t } from '../i18n/texts.ts';
 import { canManage, sectionPath } from '../context.ts';
 import { useScrollStop } from '../kit/ScrollBox.tsx';
 import { HeaderJobs } from '../jobs/HeaderJobs.tsx';
-import { TOUCH, tokens } from '../theme.ts';
+import { hiddenText, TOUCH, tokens } from '../theme.ts';
 import { GlobalSearch } from '../search/GlobalSearch.tsx';
 import { Tours } from '../tours/Tours.tsx';
 import { toursOf } from '../tours/tours.ts';
@@ -216,11 +216,12 @@ export function NavList({ sections, org, active, mode, closed, waiting = {}, onT
           const hidden = !needle && full && group !== null && closed.includes(group) && !selected;
           const Icon = sectionIcon(section);
           const count = waiting[section.id] ?? 0;
-          const name = count > 0 ? t('{{page}}, {{count}} waiting', { page: section.label, count }) : section.label;
+          const waits = count > 0 ? t('{{count}} waiting', { count }) : '';
+          const name = `${section.label} ${waits}`.trim();
           const link = (
             <ListItemButton
               component={RouterLink} to={sectionPath(org, section.id)} selected={selected} onClick={onNavigate}
-              aria-current={selected ? 'page' : undefined} aria-label={full && count === 0 ? undefined : name}
+              aria-current={selected ? 'page' : undefined} aria-label={full ? undefined : name}
               sx={{ borderRadius: 1, mb: 0.25, py: 0.25, justifyContent: full ? 'flex-start' : 'center', ...selectedSx }}
             >
               <ListItemIcon sx={{ minWidth: full ? 34 : 0, color: 'inherit', '& svg': { fontSize: 20 } }}>
@@ -228,6 +229,7 @@ export function NavList({ sections, org, active, mode, closed, waiting = {}, onT
               </ListItemIcon>
               {full && <ListItemText primary={section.label} slotProps={{ primary: { noWrap: true, variant: 'body2', sx: { fontWeight: selected ? 600 : 500 } } }} />}
               {full && count > 0 && <Chip size="small" label={count > 999 ? '999+' : count} aria-hidden sx={{ ml: 1, height: 20, fontVariantNumeric: 'tabular-nums' }} />}
+              {full && waits && <Box component="span" sx={hiddenText}>{waits}</Box>}
             </ListItemButton>
           );
           return (
