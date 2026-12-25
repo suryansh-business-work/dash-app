@@ -1,9 +1,13 @@
 /** Calls dashboard: each carrier's calls in a window (placed from the portal or by the AI agent) and the AI's speed. */
-import { Card, formatMoney, KeyValues, SectionHeader, Stat, useApi, usePortal, orgCurrency } from '@dashapp/platform-ui';
+import { canManage, Card, errorMessage, formatMoney, KeyValues, SectionHeader, Stat, useApi, usePortal, orgCurrency } from '@dashapp/platform-ui';
+import Alert from '@mui/material/Alert';
 import Box from '@mui/material/Box';
+import FormControlLabel from '@mui/material/FormControlLabel';
 import Stack from '@mui/material/Stack';
+import Switch from '@mui/material/Switch';
+import Typography from '@mui/material/Typography';
 import { useState } from 'react';
-import { callStatsPath, type CallStats, type ProviderStats } from './api.ts';
+import { callStatsPath, callWordsPath, saveCallWords, type CallStats, type ProviderStats } from './api.ts';
 import { count, DaysPicker, duration, Empty, Loading, ms, Problem } from './common.tsx';
 
 /** Answered ÷ placed as a whole percent; null when nothing was placed. */
@@ -25,6 +29,42 @@ function Carrier({ p }: Readonly<{ p: ProviderStats }>) {
           ['Average per answered call', p.avg_cost_per_call === null ? '—' : formatMoney(p.avg_cost_per_call, currency)],
         ]}
       />
+    </Card>
+  );
+}
+
+/** Whether every recorded call from now on becomes text and a summary by itself; owners and admins choose. */
+function WrittenDown() {
+  const { org, session } = usePortal();
+  const { data, error, reload } = useApi<{ automatic: boolean }>(callWordsPath(org.slug));
+  const [busy, setBusy] = useState(false);
+  const [problem, setProblem] = useState<string | null>(null);
+  const choose = async (on: boolean) => {
+    setBusy(true);
+    setProblem(null);
+    try {
+      await saveCallWords(org.slug, on);
+      reload();
+    } catch (e) {
+      setProblem(errorMessage(e));
+    }
+    setBusy(false);
+  };
+  return (
+    <Card title="What was said">
+      {error && <Problem error={error} retry={reload} />}
+      {data && (
+        <Stack spacing={0.5}>
+          <FormControlLabel
+            control={<Switch checked={data.automatic} disabled={busy || !canManage(session, org)} onChange={(_, on) => void choose(on)} />}
+            label="Write down every recorded call"
+          />
+          <Typography variant="body2" color="text.secondary">
+            Each recorded call from now on gets a transcript, a summary and the mood of the other person. It uses the transcription connection and AI credit. Any call can also be written down by hand in All calls.
+          </Typography>
+          {problem && <Alert severity="error">{problem}</Alert>}
+        </Stack>
+      )}
     </Card>
   );
 }
@@ -65,6 +105,7 @@ export function CallsDashboard({ title }: Readonly<{ title: string }>) {
               <Empty>No AI call turns in this period.</Empty>
             )}
           </Card>
+          <WrittenDown />
         </>
       )}
     </Stack>

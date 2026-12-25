@@ -121,6 +121,11 @@ export const personPath = (org: string, email: string, channel: string) =>
 export const otpPath = (org: string, start: string, end: string, today: string) =>
   `${orgApi(org)}/otp/analytics?start=${enc(start)}&end=${enc(end)}&today=${enc(today)}`;
 export const callStatsPath = (org: string, days: number) => `${orgApi(org)}/calls/stats?days=${days}`;
+/** Whether every recorded call is turned into text and a summary by itself. */
+export const callWordsPath = (org: string) => `${orgApi(org)}/calls/words`;
+export const saveCallWords = (org: string, automatic: boolean) => request<{ automatic: boolean }>(callWordsPath(org), { method: 'PUT', body: { automatic } });
+/** The recording of one call as text, with a summary, the mood and the outcome. */
+export const writeDownCall = (org: string, id: string) => request<PortalRecord>(`${orgApi(org)}/calls/${enc(id)}/words`, { method: 'POST', body: {} });
 export const slackSummaryPath = (org: string) => `${orgApi(org)}/slack/summary`;
 
 /** Every record of a module that matches `filters`, in the module's own order (at most 100: these lists are short). */

@@ -2,8 +2,9 @@
 //! as the routes, so opt-outs, pauses and limits hold here too.
 
 use crate::{
-    campaigns, catalogue, compose, design, domains, inbound, library, logs, mailboxes, notices,
-    otp, outbox, preferences, routes, rules, scenarios, slack, traffic, versions, whatsapp,
+    call_words, campaigns, catalogue, compose, design, domains, inbound, library, logs, mailboxes,
+    notices, otp, outbox, preferences, routes, rules, scenarios, slack, traffic, versions,
+    whatsapp,
 };
 use portal_engine::error::{ApiError, ApiResult};
 use portal_engine::mcp::schemars::{self, JsonSchema};
@@ -190,6 +191,13 @@ struct CampaignAct {
 struct VersionsArgs {
     /// The email template's id.
     template_id: String,
+}
+
+#[derive(Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+struct CallArgs {
+    /// The id of the calls record.
+    call_id: String,
 }
 
 #[derive(Deserialize, JsonSchema)]
@@ -875,6 +883,15 @@ fn writes() -> Vec<McpTool> {
             "Checks one of the sending domains now instead of waiting for the daily check.",
             |call: ToolCall, a: domains::One| async move {
                 domains::check_now(&call.state.records, &call.org, &a).await
+            },
+        ),
+        McpTool::write(
+            "write_down_call",
+            "Turns the recording of a call into a transcript, and writes its summary, mood and outcome with AI. It uses the organization's transcription connection and AI credit.",
+            |call: ToolCall, a: CallArgs| async move {
+                let r = &call.state.records;
+                let c = call_words::write_down(r, &call.org, &a.call_id, &call.actor).await?;
+                Ok::<_, ApiError>(json!({ "call": c }))
             },
         ),
         McpTool::write(

@@ -1,6 +1,6 @@
 import { formatMoney } from '@dashapp/platform-ui';
-import { mockApi, renderPage } from '@dashapp/platform-ui/testing';
-import { screen } from '@testing-library/react';
+import { mockApi, renderPage, sessionAs } from '@dashapp/platform-ui/testing';
+import { screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it } from 'vitest';
 import { answerRate, CallsDashboard } from './CallsDashboard.tsx';
@@ -8,6 +8,7 @@ import { duration } from './common.tsx';
 import { API, definition, forbidden, member } from './fixtures.ts';
 
 const PATH = `${API}/calls/stats`;
+const WORDS = `${API}/calls/words`;
 const carrier = { provider: 'Vobiz', calls: 4, answered: 3, failed: 1, ai_calls: 2, talk_seconds: 185, cost: 6, currency: 'INR', costed_calls: 3, avg_cost_per_call: 2 };
 const stats = {
   days: 30, from: '2026-11-12T00:00:00Z', to: '2026-12-12T00:00:00Z', providers: [carrier],
@@ -17,7 +18,7 @@ const none = { ...stats, providers: [], aiLatency: { turns: 0, avg_stt_ms: null,
 
 describe('Calls dashboard', () => {
   it("shows each carrier's calls and the AI agent's speed", async () => {
-    const api = mockApi({ [`GET ${PATH}`]: stats });
+    const api = mockApi({ [`GET ${PATH}`]: stats, [`GET ${WORDS}`]: { automatic: false } });
     renderPage(<CallsDashboard title="Calls dashboard" />, { definition, session: member });
     expect(await screen.findByRole('heading', { name: 'Vobiz' })).toBeInTheDocument();
     expect(screen.getByText('3 (75%)')).toBeInTheDocument();
@@ -56,6 +57,25 @@ describe('Calls dashboard', () => {
     mockApi({ [`GET ${PATH}`]: forbidden });
     renderPage(<CallsDashboard title="Calls dashboard" />, { definition, session: member });
     expect(await screen.findByText('You do not have access to this organization in this portal.')).toBeInTheDocument();
+  });
+
+  it('lets an admin have every recorded call written down', async () => {
+    const api = mockApi({ [`GET ${PATH}`]: none, [`GET ${WORDS}`]: { automatic: false }, [`PUT ${WORDS}`]: { status: 500, body: { error: 'Try again.' } } });
+    renderPage(<CallsDashboard title="Calls dashboard" />, { definition, session: sessionAs('communications', 'admin') });
+    const choice = await screen.findByRole('switch', { name: 'Write down every recorded call' });
+    await userEvent.click(choice);
+    expect(await screen.findByText('Try again.')).toBeInTheDocument();
+    api.set(`PUT ${WORDS}`, { automatic: true });
+    api.set(`GET ${WORDS}`, { automatic: true });
+    await userEvent.click(choice);
+    await waitFor(() => expect(choice).toBeChecked());
+    expect(api.to(`PUT ${WORDS}`).at(-1)?.body).toEqual({ automatic: true });
+  });
+
+  it('shows a member the choice without letting them change it', async () => {
+    mockApi({ [`GET ${PATH}`]: none, [`GET ${WORDS}`]: { automatic: true } });
+    renderPage(<CallsDashboard title="Calls dashboard" />, { definition, session: member });
+    expect(await screen.findByRole('switch', { name: 'Write down every recorded call' })).toBeDisabled();
   });
 
   it('works out the answer rate and the talk time', () => {

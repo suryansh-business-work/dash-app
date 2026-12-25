@@ -7,6 +7,9 @@
 //! the other portals publish become emails here too (`notices`).
 
 mod asks;
+mod call_words;
+#[cfg(test)]
+mod call_words_tests;
 mod campaigns;
 #[cfg(test)]
 mod campaigns_tests;
@@ -97,6 +100,7 @@ impl Extension for Communications {
             .merge(connected::router())
             .merge(versions::router())
             .merge(domains::router())
+            .merge(call_words::router())
             .merge(warmup::routes::router())
     }
 
@@ -316,12 +320,19 @@ impl Extension for Communications {
             workspaces,
             warmup::schedule(),
             domains::schedule(),
+            call_words::schedule(),
         ]
+    }
+
+    /// Calls ask Integrations for the text of a recording.
+    fn lookups(&self) -> bool {
+        true
     }
 
     fn ai_prompts(&self) -> Vec<portal_engine::ai::PromptDef> {
         let mut all = library::prompts();
         all.extend(warmup::prompts());
+        all.extend(call_words::prompts());
         all
     }
 

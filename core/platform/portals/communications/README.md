@@ -301,6 +301,8 @@ The logs, dashboards, rules and ready-made templates (`desk.rs`):
 
 | Route | Does |
 | --- | --- |
+| `GET calls/words`, `PUT calls/words` | Whether every recorded call is written down by itself (`{ automatic }`; owners and admins change it). |
+| `POST calls/{id}/words` | The recording of a call as text, with a summary, the mood and the outcome by AI; a transcript that is there already is kept (`call_words.rs`). |
 | `GET logs/{module}` | A page of `messages`, `slack-messages`, `otp-logs`, `calls` or `call-events`: `q`, `f.<field>`, `eq.<text field>`, `from`, `to`, `sort`, `dir`, `page`, `pageSize`, with the count of each status. |
 | `POST logs/{module}/delete` | Owners and admins: `{ ids }` or `{ before, channel }`, at most 200 a call; answers `{ deleted, kept, remaining }`. |
 | `POST messages/retry` | `{ ids }`: queues failed, skipped and cancelled messages again, and says why one cannot go. |
@@ -333,7 +335,7 @@ unsubscribe of mail apps (opened in a browser, it shows the page instead).
 
 Reads: `search_message_log`, `get_message_delivery`, `get_messaging_dashboard`, `get_email_deliverability`,
 `get_email_template_usage`, `preview_email`, `get_sending_rules`, `list_starter_templates`, `get_person_preferences`,
-`get_preference_summary`, `get_otp_analytics`, `get_call_statistics`, `test_call_routing`, `get_slack_summary`, `get_slack_workspace`,
+`get_preference_summary`, `get_otp_analytics`, `get_call_statistics`, `write_down_call`, `test_call_routing`, `get_slack_summary`, `get_slack_workspace`,
 `read_slack_channel`, `check_message`, `list_whatsapp_accounts`, `list_whatsapp_scenarios`, `preview_whatsapp_scenario`, `list_inboxes`,
 `list_provider_templates`, `get_code_rules`, `get_notice_rules`, `preview_notice`, `list_campaigns`, `get_campaign`, `check_campaign`.
 
@@ -361,6 +363,10 @@ One file per custom page with a `*.test.tsx` next to it; `schemas.ts` holds the 
 server uses), `api.ts` and `deskApi.ts` the calls, `LogTable.tsx` the table every log page shares, and
 `MessageFields.tsx` the fields of a message that New message and Campaigns share. Run the tests with `npx vitest run --root portals/communications/web` from
 `core/platform`.
+
+## What was said in a call
+
+A recorded call becomes a transcript through the organization's transcription connection (the `transcript` lookup of Integrations), and the AI (prompt `communications.call-summary`) writes its summary, mood and outcome. Somebody presses the button in the call, or owners and admins switch it on under Calls dashboard for every recorded call from then on: a few calls every two minutes, each tried once by itself; a failure is a line in the call's log. There is no live transcript: none of the connected carriers sends the words of an ordinary call while it goes on.
 
 ## Incoming calls and workflow lines
 
