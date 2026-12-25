@@ -679,6 +679,30 @@ async fn the_nearest_leads_are_measured_by_road() {
 }
 
 #[tokio::test]
+async fn a_typed_address_becomes_a_point_on_the_map() {
+    let w = world(true).await;
+    let spot = json!({ "items": [{ "name": "12 Baner Road", "lat": 18.55, "lng": 73.78 }], "provider": "HERE" });
+    let ask = Some(json!({ "address": " 12 Baner Road " }));
+    let ((s, v), asked) = serve(
+        &LINE,
+        &w.h,
+        ORG,
+        w.call(&w.member, Method::POST, "/places/find", ask),
+        |_| Ok(spot.clone()),
+    )
+    .await;
+    assert_eq!((s, &v), (StatusCode::OK, &spot));
+    assert_eq!(
+        (&asked[0]["kind"], &asked[0]["args"]["address"]),
+        (&json!("maps.geocode"), &json!("12 Baner Road"))
+    );
+    let short = Some(json!({ "address": "ab" }));
+    let (s, _) = w.call(&w.member, Method::POST, "/places/find", short).await;
+    assert_eq!(s, StatusCode::BAD_REQUEST);
+    w.h.drop().await;
+}
+
+#[tokio::test]
 async fn an_ai_call_runs_the_steps_of_its_workflow_while_it_talks() {
     let w = world(true).await;
     let id = w.lead("Blue Cafe", "+91 98765 43210", json!({})).await;

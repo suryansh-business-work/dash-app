@@ -18,6 +18,7 @@ mod mcp;
 mod mcp_people;
 mod modes;
 mod outside;
+mod own_fields;
 mod portals;
 mod revoked;
 mod search;

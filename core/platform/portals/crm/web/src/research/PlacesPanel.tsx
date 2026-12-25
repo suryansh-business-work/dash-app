@@ -2,7 +2,7 @@
  * Map search: say a kind of business, put a circle on the map or draw an area, and see who is there with rating,
  * phone and website. The picked ones become leads or companies; what the CRM has already is marked and not offered.
  */
-import { errorMessage, FormDialog, FormSelect, FormText, moduleApi, notifySuccess, request, sectionPath, StatusChip, useApi, usePortal, useSchemaForm } from '@dashapp/platform-ui';
+import { errorMessage, FormDialog, FormSelect, FormText, moduleApi, notifyError, notifySuccess, request, sectionPath, StatusChip, useApi, usePortal, useSchemaForm } from '@dashapp/platform-ui';
 import Alert from '@mui/material/Alert';
 import Button from '@mui/material/Button';
 import Card from '@mui/material/Card';
@@ -24,7 +24,8 @@ import { locate, RADIUS } from '../leads/Nearby.tsx';
 import { placesPath, type Place as Town } from '../leads/api.ts';
 import { placeLeadsSchema } from '../schemas.ts';
 import type { Pin, Point } from './AreaMap.tsx';
-import { addPlaces, findPlaces, type FoundPlace } from './api.ts';
+import { pinLink } from '../leads/FindAddress.tsx';
+import { addMissing, addPlaces, findPlaces, type FoundPlace } from './api.ts';
 
 const AreaMap = lazy(() => import('./AreaMap.tsx'));
 const START = { lat: 22.6, lng: 79.5, zoom: 5 }; // India
@@ -34,6 +35,9 @@ const keyOf = (p: FoundPlace) => p.url ?? `${p.title}|${p.address ?? ''}`;
 
 function PlaceRow({ place, org, picked, onPick }: Readonly<{ place: FoundPlace; org: string; picked: boolean; onPick: () => void }>) {
   const about = [place.category, place.rating ? `${place.rating} ★ from ${place.ratingCount ?? 0} reviews` : null, place.phoneNumber].filter(Boolean).join(' · ');
+  const fill = (lead: string) => addMissing(org, lead, {
+    category: place.category ?? '', website: place.website ?? '', mapLink: pinLink(place), phones: place.phoneNumber ? [place.phoneNumber] : [],
+  }).then(notifySuccess, (e: unknown) => notifyError(errorMessage(e)));
   return (
     <Card variant="outlined" component="li" sx={{ listStyle: 'none' }}>
       <CardContent sx={{ display: 'flex', gap: 1, alignItems: 'flex-start', p: 1.5, '&:last-child': { pb: 1.5 } }}>
@@ -49,6 +53,7 @@ function PlaceRow({ place, org, picked, onPick }: Readonly<{ place: FoundPlace; 
             {place.url && <Link href={place.url} target="_blank" rel="noopener noreferrer" variant="body2">On the map</Link>}
             {place.website && <Link href={place.website} target="_blank" rel="noopener noreferrer" variant="body2">Website</Link>}
             {place.known && <Link component={RouterLink} to={`${sectionPath(org, place.known.module)}/${encodeURIComponent(place.known.id)}`} variant="body2">{`Open ${place.known.name}`}</Link>}
+            {place.known?.module === 'leads' && <Link component="button" type="button" variant="body2" onClick={() => void fill(place.known!.id)}>Add missing details</Link>}
           </Stack>
         </Stack>
       </CardContent>

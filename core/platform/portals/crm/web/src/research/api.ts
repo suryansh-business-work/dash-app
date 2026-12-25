@@ -95,6 +95,12 @@ export const saveCandidates = (org: string, candidates: CandidateInput[]) => req
 export const approveCandidates = (org: string, ids: string[], allowUnqualified: boolean, note: string) =>
   request<Approval>(`${base(org)}/approve`, { method: 'POST', body: { ids, allowUnqualified, note } });
 export const rejectCandidates = (org: string, ids: string[], note: string) => request<Rejection>(`${base(org)}/reject`, { method: 'POST', body: { ids, note } });
+export type Details = { company?: string; category?: string; website?: string; mapLink?: string; phones?: string[] };
+/** Puts what was found into the lead it is already, only where the lead has nothing; answers what to tell the person. */
+export async function addMissing(org: string, lead: string, from: { candidate: string } | Details): Promise<string> {
+  const r = await request<{ name: string; filled: string[] }>(`${base(org)}/merge`, { method: 'POST', body: { lead, ...from } });
+  return r.filled.length ? `Added to ${r.name}: ${r.filled.join(', ')}.` : `${r.name} has all of this already.`;
+}
 export const checkDuplicates = (org: string, input: { phones: string[]; emails: string[]; website: string; socialProfile: string }) =>
   request<{ duplicates: Duplicate[]; queued: Array<{ id: string; name: string }>; isDuplicate: boolean }>(`${base(org)}/check-duplicates`, { method: 'POST', body: input });
 export type FoundPlace = {

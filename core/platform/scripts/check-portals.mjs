@@ -135,7 +135,8 @@ function checkModule(portal, module) {
     if (!owner || owner.type !== 'email' || !owner.required) fail(where, 'owner must be a required email field');
   }
   if (module.writes !== undefined && !['api', 'extension'].includes(module.writes)) fail(where, 'writes must be "api" or "extension"');
-  for (const k of Object.keys(module)) if (!['id', 'name', 'singular', 'description', 'titleField', 'boardField', 'unique', 'defaultSort', 'fields', 'owner', 'writes'].includes(k)) fail(where, `unknown property ${k}`);
+  if (module.ownFields !== undefined && typeof module.ownFields !== 'boolean') fail(where, 'ownFields must be true or false');
+  for (const k of Object.keys(module)) if (!['id', 'name', 'singular', 'description', 'titleField', 'boardField', 'unique', 'defaultSort', 'fields', 'owner', 'writes', 'ownFields'].includes(k)) fail(where, `unknown property ${k}`);
 }
 
 /** Gives every field with an `optionList` that list's options after its own, as the engine does. */

@@ -4,7 +4,7 @@ import { act, fireEvent, screen, waitFor, within } from '@testing-library/react'
 import { useLocation } from 'react-router-dom';
 import type { ReactElement } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { CRM, definition, member, pick, stages } from '../fixtures.ts';
+import { CRM, definition, member, owner, pick, stages } from '../fixtures.ts';
 import type { LeadPage, LeadRow } from './api.ts';
 import { LeadList } from './LeadList.tsx';
 import { RADAR_MS } from './Nearby.tsx';
@@ -55,6 +55,34 @@ afterEach(() => {
 });
 
 describe('Leads table, page tools', () => {
+  it('tags, lists and deletes the leads that are ticked', async () => {
+    const api = mockApi({
+      ...common,
+      [`GET ${CRM}/leads`]: page([row('l1', 'Blue Cafe'), row('l2', 'Red Studio')]),
+      [`GET ${CRM}/audience/lists`]: { items: [] },
+      [`POST ${CRM}/audience/bulk`]: { changed: 1, failed: 1 },
+      [`POST ${CRM}/audience/bulk-delete`]: { deleted: 1 },
+    });
+    renderPage(<LeadList title="Leads" onOpen={vi.fn()} onEdit={vi.fn()} onNew={vi.fn()} />, { session: owner, definition, path: BASE });
+    await userEvent.click(await screen.findByRole('checkbox', { name: 'Select Blue Cafe' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Tags and lists' }));
+    let dialog = await screen.findByRole('dialog', { name: 'Edit leads' });
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+    await userEvent.click(screen.getByRole('button', { name: 'Tags and lists' }));
+    dialog = await screen.findByRole('dialog', { name: 'Edit leads' });
+    await userEvent.type(within(dialog).getByLabelText('Add tags'), 'vip');
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Apply' }));
+    expect(await screen.findByText('Changed 1 leads. 1 could not be changed.')).toBeInTheDocument();
+    expect(api.to(`POST ${CRM}/audience/bulk`)[0]!.body).toMatchObject({ ids: ['l1'], edit: { addTags: ['vip'] } });
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+    await userEvent.click(within(screen.getByRole('region', { name: 'Selection' })).getByRole('button', { name: 'Delete' }));
+    dialog = await screen.findByRole('dialog');
+    expect(dialog).toHaveTextContent('Delete 1 leads?');
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Delete' }));
+    await waitFor(() => expect(api.to(`POST ${CRM}/audience/bulk-delete`)[0]!.body).toEqual({ ids: ['l1'] }));
+  });
+
   it('opens services, downloads the template and the export, and runs Import and Fill with AI over the list', async () => {
     const hrefs: string[] = [];
     vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(function (this: HTMLAnchorElement) { hrefs.push(this.href); });

@@ -145,9 +145,11 @@ export type ComposeOptions = {
   to: string[];
   subject: string;
 };
+/** An email connection of Integrations an email may go through; `reason` says why there is no list. */
+export type EmailSenders = { senders: Array<{ id: string; name: string; account: string; isDefault: boolean }>; reason: string | null };
 export type Rendered = { subject: string; html: string; errors: string[]; attachments: unknown[] };
 export type EmailMode = 'template' | 'text' | 'rich';
-export type SendEmail = { to: string; contactName?: string; mode: EmailMode; template?: string; values?: Record<string, string>; subject: string; body: string; provider?: string; cc?: string; files?: string[]; answers?: string };
+export type SendEmail = { to: string; contactName?: string; mode: EmailMode; template?: string; values?: Record<string, string>; subject: string; body: string; provider?: string; cc?: string; files?: string[]; answers?: string; draft?: string };
 /** The emails that belong together, oldest first, and whom an answer goes to. */
 export type Conversation = { subject: string; to: string; contactName: string; cc: string; messages: CommLog[] };
 
@@ -170,6 +172,7 @@ export const campaignsPath = (org: string, id: string, q: { channel?: string; pa
   return `${lead(org, id)}/campaigns${s ? `?${s}` : ''}`;
 };
 export const notesPath = (org: string, id: string) => `${lead(org, id)}/notes`;
+export const sendersPath = (org: string) => `${crmPath(org)}/email-senders`;
 export const composePath = (org: string, id: string) => `${lead(org, id)}/compose`;
 
 export const addNote = (org: string, id: string, input: NoteInput) => request<Note>(notesPath(org, id), { method: 'POST', body: input });
@@ -199,6 +202,18 @@ export const renderEmail = (org: string, id: string, template: string, values: R
   request<Rendered>(`${composePath(org, id)}/preview`, { method: 'POST', body: { template, values }, signal });
 export const sendEmail = (org: string, id: string, email: SendEmail) =>
   request<{ ok: boolean; message: string; log: CommLog }>(`${lead(org, id)}/email`, { method: 'POST', body: email });
+
+/** A version of a first email the AI wrote in one tone. */
+export type ColdEmail = {
+  id: string; tone: string; offer: string; brief: string; subject: string; body: string; by: string; createdAt: string; updatedAt: string; sentAt: string | null;
+};
+export type ColdEmails = { items: ColdEmail[]; tones: string[] };
+export const coldPath = (org: string, id: string) => `${lead(org, id)}/cold-emails`;
+const cold = (org: string, id: string, draft: string) => `${coldPath(org, id)}/${enc(draft)}`;
+export const writeCold = (org: string, id: string, ask: { offer: string; brief: string; tones: string[] }) => request<ColdEmails>(coldPath(org, id), { method: 'POST', body: ask });
+export const saveCold = (org: string, id: string, draft: string, words: { subject: string; body: string }) => request<ColdEmail>(cold(org, id, draft), { method: 'PUT', body: words });
+export const rewriteCold = (org: string, id: string, draft: string, wish: string) => request<ColdEmail>(`${cold(org, id, draft)}/rewrite`, { method: 'POST', body: { wish } });
+export const removeCold = (org: string, id: string, draft: string) => request<void>(cold(org, id, draft), { method: 'DELETE' });
 
 /** What an email is told of the files that go with it. */
 export const idsOf = (files: readonly FileValue[]) => files.map((f) => f.id);

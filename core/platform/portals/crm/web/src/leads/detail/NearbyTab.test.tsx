@@ -2,7 +2,7 @@ import { mockApi, renderPage } from '@dashapp/platform-ui/testing';
 import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 import { CRM, definition, member } from '../../fixtures.ts';
-import { NearbyTab, offset, type NearbyAnswer, type NearbyLead } from './NearbyTab.tsx';
+import { NearbyTab, type NearbyAnswer, type NearbyLead } from './NearbyTab.tsx';
 
 const near = (over: Partial<NearbyLead> = {}): NearbyLead => ({
   id: 'l2', name: 'Near Bakery', company: '', leadType: 'business', leadTypeLabel: 'Business', stage: 'new', city: 'Pune', area: 'Baner',
@@ -26,8 +26,7 @@ describe('Nearby tab', () => {
     expect(screen.getByText('Within 5 km')).toBeInTheDocument();
     expect(screen.getByText('≈ 2.5 km')).toBeInTheDocument();
     expect(screen.getByText('Baner, Pune')).toBeInTheDocument();
-    expect(screen.getByRole('img', { name: 'Map of the leads within 5 km of Blue Cafe' })).toBeInTheDocument();
-    expect(screen.getByText('Near Bakery · 1.12 km')).toBeInTheDocument();
+    expect(await screen.findByRole('application', { name: 'Map of the leads within 5 km of Blue Cafe' })).toBeInTheDocument();
     expect(screen.getByText(/Straight-line distances from Blue Cafe\./)).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Shortlist Near Bakery' }));
     await waitFor(() => expect(api.to(`PUT ${CRM}/leads/l1/nearby/l2`)).toHaveLength(1));
@@ -37,6 +36,23 @@ describe('Nearby tab', () => {
     Object.assign(URL, { createObjectURL: made, revokeObjectURL: vi.fn() });
     fireEvent.click(screen.getByRole('button', { name: 'Download CSV' }));
     expect(made).toHaveBeenCalled();
+  });
+
+  it('opens the card of a lead from its point on the street map', async () => {
+    const bare = near({ id: 'l4', name: 'Bare Shop', leadTypeLabel: '', stage: '', city: '', area: '', phone: '', email: '', lat: 18.54 });
+    const api = show({ [GET]: answer({ items: [near(), bare] }), [`PUT ${CRM}/leads/l1/nearby/l2`]: { shortlisted: true, count: 2 } });
+    const map = await screen.findByRole('application', { name: /Map of the leads/ });
+    expect(screen.getByText('No type')).toBeInTheDocument();
+    const pins = await waitFor(() => { const all = [...map.querySelectorAll('path.leaflet-interactive')]; expect(all).toHaveLength(2); return all; });
+    fireEvent.click(map, { clientX: 5, clientY: 5 });
+    fireEvent.click(pins[0]!);
+    expect(await screen.findByText('Business · new · 1.12 km')).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Open lead' })).toHaveAttribute('href', '/o/acme/leads/l2');
+    api.set(GET, answer({ items: [near({ shortlisted: true }), bare] }));
+    fireEvent.click(screen.getByRole('button', { name: 'Add to the shortlist' }));
+    expect(await screen.findByRole('button', { name: 'Take off the shortlist' })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Close' }));
+    expect(screen.queryByRole('link', { name: 'Open lead' })).not.toBeInTheDocument();
   });
 
   it('asks again with another radius, a type and the shortlist only', async () => {
@@ -90,11 +106,5 @@ describe('Nearby tab', () => {
   it('shows a problem it can retry', async () => {
     show({ [GET]: { status: 500, body: { error: 'Broken' } } });
     expect(await screen.findByText('Broken')).toBeInTheDocument();
-  });
-
-  it('measures kilometres east and north', () => {
-    const o = offset({ lat: 0, lng: 0 }, { lat: 1, lng: 1 });
-    expect(Math.round(o.x)).toBe(111);
-    expect(Math.round(o.y)).toBe(111);
   });
 });

@@ -4,6 +4,7 @@
 
 pub mod candidate;
 pub mod discovery;
+pub mod merge;
 pub mod places;
 pub mod repeat;
 pub mod service;
@@ -53,6 +54,7 @@ pub fn router(crm: Arc<Crm>) -> Router<AppState> {
         .route("/o/{org}/crm/research/reject", post(reject))
         .route("/o/{org}/crm/research/check-duplicates", post(duplicates))
         .route("/o/{org}/crm/research/places", post(find_places))
+        .route("/o/{org}/crm/research/merge", post(add_missing))
         .route(
             "/o/{org}/crm/research/discoveries",
             get(discoveries).post(discover),
@@ -228,6 +230,16 @@ async fn duplicates(
     Ok(Json(
         service::check_duplicates(&state.records, &org, &b).await?,
     ))
+}
+
+async fn add_missing(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Path(org): Path<String>,
+    Json(b): Json<merge::Merge>,
+) -> Res {
+    let w = who(&state, &headers, &org).await?;
+    Ok(Json(merge::merge(&state.records, &org, b, &w.email).await?))
 }
 
 async fn find_places(
@@ -760,6 +772,14 @@ pub fn mcp_tools(crm: Arc<Crm>) -> Vec<McpTool> {
                     let outside = Outside::when(a.run_external_checks, &crm, &call.state.records, &call.org).await;
                     service::verify(&call.state.records, &call.org, &a.candidate_id, &a.decisions, Via::Mcp, &call.actor.email, outside.as_ref()).await
                 }
+            },
+        ),
+        McpTool::write(
+            "crm_add_missing_details",
+            "Puts what was found about a business into the lead it is already: only where the lead has nothing yet, and \
+             new phones and emails as contacts. Give the lead with a `candidate` of the review queue, or with the details.",
+            |call: ToolCall, a: merge::Merge| async move {
+                merge::merge(&call.state.records, &call.org, a, &call.actor.email).await
             },
         ),
         McpTool::write(

@@ -64,6 +64,7 @@ pub fn allowed(portal: &str, kind: &str) -> bool {
                     | "call.route"
                     | "call.end"
                     | "maps.distance"
+                    | "maps.geocode"
                     | "vobiz.browser-token"
                     | "vobiz.presence"
                     | "voice-agent.call"

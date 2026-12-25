@@ -181,6 +181,23 @@ pub async fn roads(
     Ok(json!({ "items": items.collect::<Vec<_>>(), "provider": said["provider"] }))
 }
 
+/// The places a typed address may mean, the likeliest first: the one picked becomes a lead's map link.
+pub async fn find_address(
+    records: &Records,
+    org: &str,
+    address: &str,
+    by: &str,
+) -> ApiResult<Value> {
+    let address = address.trim();
+    if !(3..=300).contains(&address.chars().count()) {
+        return Err(ApiError::bad_request(
+            "Type an address of 3 to 300 characters",
+        ));
+    }
+    let args = json!({ "address": address });
+    Ok(LINE.ask(records, org, "maps.geocode", "", args, by).await?)
+}
+
 /// Puts lead `other` on the shortlist of lead `id`, or takes it off.
 pub async fn shortlist(
     records: &Records,

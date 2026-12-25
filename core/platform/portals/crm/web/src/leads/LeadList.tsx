@@ -7,7 +7,7 @@
  */
 import {
   DataTable, sectionPath, useStaffSearch, EmailStatusBadge, EmailStatusProvider, formatDate, JobsDrawer, notifyError, notifySuccess, ScoreQuickView, SectionHeader, StatusChip,
-  useApi, useConfirm, usePortal, type DataColumn, type FetchRows,
+  useApi, useConfirm, usePortal, type BulkAction, type DataColumn, type FetchRows,
 } from '@dashapp/platform-ui';
 import AutoFixHigh from '@mui/icons-material/AutoFixHigh';
 import Description from '@mui/icons-material/Description';
@@ -33,6 +33,8 @@ import { FileImport, FillWithAi, useImportFields } from './import/ImportPage.tsx
 import { distanceText } from './model.ts';
 import { useEmailStatusStore } from './useEmailStatusStore.ts';
 import { knownLabel } from './detail/KnownPeople.tsx';
+import { bulkDelete, bulkEdit, listsPath, type AudienceList } from './audience/api.ts';
+import { BulkEditDialog, changedText } from './audience/BulkEditDialog.tsx';
 import { NearbyChip, NearbyDialog, resultText, type NearSearch } from './Nearby.tsx';
 
 const str = (v: unknown) => (typeof v === 'string' ? v : '');
@@ -88,6 +90,21 @@ function ToolDialog({ tool, onClose }: Readonly<{ tool: 'import' | 'ai'; onClose
   );
 }
 
+/** Tags, a list and the campaign flag for the leads ticked in the table. */
+function EditTicked({ ids, onClose, onSaved }: Readonly<{ ids: string[]; onClose: () => void; onSaved: () => void }>) {
+  const { org } = usePortal();
+  const lists = useApi<{ items: AudienceList[] }>(listsPath(org.slug));
+  return (
+    <BulkEditDialog
+      lists={lists.data?.items ?? []} onClose={onClose}
+      onSubmit={async (edit) => {
+        notifySuccess(changedText(await bulkEdit(org.slug, { ids }, edit)));
+        onSaved();
+      }}
+    />
+  );
+}
+
 /** Starts a download of `href` (the template or the export). */
 function download(href: string) {
   const a = document.createElement('a');
@@ -99,7 +116,9 @@ function download(href: string) {
 }
 
 export function LeadList({ title, onOpen, onEdit, onNew }: Readonly<{ title: string; onOpen: (id: string) => void; onEdit: (id: string) => void; onNew: () => void }>) {
-  const { org, definition } = usePortal();
+  const { org, definition, session } = usePortal();
+  const manager = session.user.admin || org.role === 'owner' || org.role === 'admin';
+  const [ticked, setTicked] = useState<string[] | null>(null);
   const navigate = useNavigate();
   const meta = useApi<FormMeta>(metaPath(org.slug));
   const staff = useStaffSearch('', { limit: 50 });
@@ -156,6 +175,16 @@ export function LeadList({ title, onOpen, onEdit, onNew }: Readonly<{ title: str
       notifyError(e instanceof Error ? e.message : 'The job could not start');
     }
   };
+
+  const bulkActions: BulkAction<LeadRow>[] = [
+    { id: 'edit', label: 'Tags and lists', scopes: ['rows'], keepSelection: true, run: (s) => setTicked(s.kind === 'rows' ? s.ids : null) },
+    ...(manager ? [{
+      id: 'delete', label: 'Delete', scopes: ['rows'] as const, destructive: true, confirm: (n: number) => `Delete ${n} leads? They go to the bin and can be restored.`,
+      run: async (s: Parameters<BulkAction<LeadRow>['run']>[0]) => {
+        if (s.kind === 'rows') notifySuccess(`Deleted ${(await bulkDelete(org.slug, { ids: s.ids })).deleted} leads.`);
+      },
+    }] : []),
+  ];
 
   const columns: DataColumn<LeadRow>[] = [
     {
@@ -264,6 +293,7 @@ export function LeadList({ title, onOpen, onEdit, onNew }: Readonly<{ title: str
           getRowId={(r) => r.id}
           rowLabel={(r) => str(r.values.name)}
           onRowClick={(r) => onOpen(r.id)}
+          bulkActions={bulkActions}
           rowTone={(r) => (r.quality && r.quality.score < LOW_QUALITY ? 'bad' : undefined)}
           defaultSort={{ field: 'nextFollowUp', dir: 'asc' }}
           searchPlaceholder="Search name, city, phone or email"
@@ -282,6 +312,7 @@ export function LeadList({ title, onOpen, onEdit, onNew }: Readonly<{ title: str
             </Stack>
           )}
         />
+        {ticked && <EditTicked ids={ticked} onClose={() => setTicked(null)} onSaved={() => { setTicked(null); refetch.current?.(); }} />}
         <NearbyDialog open={nearOpen} initial={near} onClose={() => setNearOpen(false)} onSearch={(n) => setNear(n)} />
       </Stack>
     </EmailStatusProvider>

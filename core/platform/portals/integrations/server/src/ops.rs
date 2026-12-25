@@ -171,6 +171,9 @@ pub async fn run(
     if kind == webmail::ACCOUNTS {
         return webmail::accounts(records, org, portal).await;
     }
+    if kind == webmail::SENDERS {
+        return webmail::senders(records, org, portal).await;
+    }
     if kind == calendar::ACCOUNTS {
         return calendar::accounts(records, org, portal).await;
     }
@@ -346,6 +349,7 @@ async fn work(
         }
         "analytics.track" => crate::analytics::track(ctx, conn, args).await,
         "maps.distance" => crate::maps::distance(ctx, conn, args).await,
+        "maps.geocode" => crate::maps::geocode(ctx, conn, args).await,
         _ if crate::google_business::KINDS.contains(&kind) => {
             crate::google_business::work(ctx, conn, kind, args).await
         }

@@ -1,8 +1,9 @@
 /**
  * The candidate drawer: score, outcome, duplicates, facts, sources, the breakdown, the evidence, what is still
- * missing, the checks that could not run, and the decision. Reject and Add to CRM while it is new.
+ * missing, the checks that could not run, and the decision. Reject and Add to CRM while it is new; a lead that is in
+ * the CRM already can get the details it lacks.
  */
-import { DetailDrawer, formatDateTime, Loading, PanelSection, ScoreRing, StatusChip } from '@dashapp/platform-ui';
+import { DetailDrawer, errorMessage, formatDateTime, Loading, notifyError, notifySuccess, PanelSection, ScoreRing, StatusChip } from '@dashapp/platform-ui';
 import Alert from '@mui/material/Alert';
 import Button from '@mui/material/Button';
 import Chip from '@mui/material/Chip';
@@ -11,7 +12,7 @@ import Stack from '@mui/material/Stack';
 import Typography from '@mui/material/Typography';
 import { useEffect, useState } from 'react';
 import { bandTone, QualificationChip } from '../common.tsx';
-import { getCandidate, SOURCE_LABEL, STATUS, type CandidateDetail } from './api.ts';
+import { addMissing, getCandidate, SOURCE_LABEL, STATUS, type CandidateDetail } from './api.ts';
 
 const VIA: Record<string, string> = { manual: 'Manual', mcp: 'MCP', ai: 'AI', system: 'System' };
 const ITEM_TONE = { verified: 'good', failed: 'bad', pending: 'warn' } as const;
@@ -25,12 +26,13 @@ function Fact({ label, children }: Readonly<{ label: string; children: React.Rea
   );
 }
 
-export function CandidateDrawer({ org, id, onClose, onApprove, onReject, leadHref, reloadKey }: Readonly<{
+export function CandidateDrawer({ org, id, onClose, onApprove, onReject, onMerged, leadHref, reloadKey }: Readonly<{
   org: string;
   id: string | null;
   onClose: () => void;
   onApprove: (id: string) => void;
   onReject: (id: string) => void;
+  onMerged: () => void;
   leadHref: (id: string) => string;
   reloadKey: number;
 }>) {
@@ -49,6 +51,7 @@ export function CandidateDrawer({ org, id, onClose, onApprove, onReject, leadHre
 
   const c = data?.candidate;
   const isNew = c?.status === 'new';
+  const merge = (lead: string) => addMissing(org, lead, { candidate: id! }).then((said) => { notifySuccess(said); onMerged(); }, (e: unknown) => notifyError(errorMessage(e)));
   return (
     <DetailDrawer
       open={Boolean(id)}
@@ -77,7 +80,10 @@ export function CandidateDrawer({ org, id, onClose, onApprove, onReject, leadHre
             <Alert severity="warning">
               <Typography variant="body2" sx={{ fontWeight: 600 }}>{`Already in the CRM as ${data.duplicates.length} leads`}</Typography>
               {data.duplicates.map((d) => (
-                <div key={d.id}><Link href={leadHref(d.id)}>{d.name || d.id}</Link>{` · ${d.matched}`}</div>
+                <Stack key={d.id} direction="row" spacing={1} sx={{ alignItems: 'center', flexWrap: 'wrap' }}>
+                  <span><Link href={leadHref(d.id)}>{d.name || d.id}</Link>{` · ${d.matched}`}</span>
+                  <Button size="small" color="inherit" aria-label={`Add missing details to ${d.name || d.id}`} onClick={() => void merge(d.id)}>Add missing details</Button>
+                </Stack>
               ))}
             </Alert>
           )}

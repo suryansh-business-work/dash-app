@@ -321,6 +321,46 @@ async fn a_page_shows_everything_that_happened() {
 }
 
 #[tokio::test]
+async fn a_file_fills_the_fields_an_organization_added() {
+    let c = Crew::new(false, false).await;
+    let fields = json!([
+        { "label": "Contract no.", "type": "text" },
+        { "label": "Size", "type": "select", "radio": true, "options": [{ "label": "Small" }, { "label": "Large" }] },
+        { "label": "Papers", "type": "file" },
+    ]);
+    for module in ["companies", "contacts", "deals"] {
+        let path = format!("/own-fields/{module}");
+        let body = json!({ "fields": fields, "version": 0 });
+        c.raw_ok(&c.owner, Method::PUT, &path, Some(body)).await;
+    }
+    let shown = c
+        .ok(&c.member, Method::GET, "/import/contacts", None)
+        .await
+        .to_string();
+    assert!(
+        shown.contains("ownContractNo") && !shown.contains("ownPapers"),
+        "{shown}"
+    );
+    let rows =
+        json!([{ "name": "Asha", "company": "Blue", "ownContractNo": "C-7", "ownSize": "Large" }]);
+    let body = json!({ "rows": rows });
+    let r = c
+        .ok(&c.member, Method::POST, "/import/contacts", Some(body))
+        .await;
+    assert_eq!(r["inserted"], 1, "{r}");
+    let list = c
+        .raw_ok(
+            &c.member,
+            Method::GET,
+            "/m/contacts?f.ownSize=large&q=C-7",
+            None,
+        )
+        .await;
+    assert_eq!(list["items"][0]["values"]["name"], "Asha", "{list}");
+    c.h.drop().await;
+}
+
+#[tokio::test]
 async fn files_of_companies_contacts_and_deals_are_imported() {
     let c = Crew::new(false, false).await;
     let send = async |module: &str, rows: Value| {

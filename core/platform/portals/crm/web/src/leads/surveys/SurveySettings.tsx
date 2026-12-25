@@ -78,18 +78,19 @@ function QuestionRow({ index, count, onMove, onRemove, dragged, onDrag, onDrop }
   );
 }
 
-function SurveyEditor({ survey, onClose, onSaved }: Readonly<{ survey: Survey | null; onClose: () => void; onSaved: () => void }>) {
+/** The editor of a survey, of a new one, or of a new one that starts as a copy. */
+function SurveyEditor({ survey, copy = false, onClose, onSaved }: Readonly<{ survey: Survey | null; copy?: boolean; onClose: () => void; onSaved: () => void }>) {
   const types = useOfferedLeadTypes(survey?.category);
   const { org } = usePortal();
   const start: Omit<Survey, 'id' | 'sections' | 'createdAt' | 'updatedAt'> = survey ?? { title: '', description: '', category: '', subCategory: '', active: true, cover: '', progress: true, questions: [blankQuestion()] };
   const form = useSchemaForm(surveySchema, {
     defaultValues: {
-      title: start.title, description: start.description, category: start.category, subCategory: start.subCategory, active: start.active, cover: start.cover ?? '',
+      title: copy ? `Copy of ${start.title}` : start.title, description: start.description, category: start.category, subCategory: start.subCategory, active: start.active && !copy, cover: start.cover ?? '',
       progress: start.progress ?? false, thanksTitle: start.thanksTitle ?? '', thanksButton: start.thanksButton ?? '', thanksLink: start.thanksLink ?? '',
       questions: start.questions.map(typed),
     },
     onSubmit: async (values) => {
-      await saveSurvey(org.slug, values, survey?.id);
+      await saveSurvey(org.slug, values, copy ? undefined : survey?.id);
       notifySuccess('Survey saved.');
       onSaved();
     },
@@ -106,7 +107,7 @@ function SurveyEditor({ survey, onClose, onSaved }: Readonly<{ survey: Survey | 
   };
   return (
     <>
-      <FormDialog title={survey ? 'Edit survey' : 'New survey'} maxWidth="md" form={form} onClose={onClose}>
+      <FormDialog title={survey && !copy ? 'Edit survey' : 'New survey'} maxWidth="md" form={form} onClose={onClose}>
         <FormText name="title" label="Title" required />
         <FormText name="description" label="Description (optional)" multiline minRows={2} />
         <FormText name="cover" label="Cover picture address (optional)" hint="A wide picture above the survey, for example a public link from Uploads." />
@@ -143,7 +144,7 @@ export function SurveySettings({ title }: Readonly<{ title: string }>) {
   const { org } = usePortal();
   const confirm = useConfirm();
   const data = useApi<{ surveys: Survey[] }>(surveysPath(org.slug));
-  const [editing, setEditing] = useState<Survey | 'new' | null>(null);
+  const [editing, setEditing] = useState<{ survey: Survey | null; copy?: boolean } | null>(null);
   const types = useLeadTypes();
   const typeLabel = (v: string) => (v ? labelOf(types, v) : 'Every type');
 
@@ -154,7 +155,7 @@ export function SurveySettings({ title }: Readonly<{ title: string }>) {
 
   return (
     <Stack spacing={2}>
-      <SectionHeader title={title} description="Surveys to fill for a lead or send as a public link, picked by lead type and category." actions={<Button variant="contained" color="inherit" onClick={() => setEditing('new')}>New survey</Button>} />
+      <SectionHeader title={title} description="Surveys to fill for a lead or send as a public link, picked by lead type and category." actions={<Button variant="contained" color="inherit" onClick={() => setEditing({ survey: null })}>New survey</Button>} />
       {data.loading && !data.data && <Loading />}
       {data.error && !data.data && <Problem error={data.error} retry={data.reload} />}
       {data.data && data.data.surveys.length === 0 && <Empty>No surveys yet. Create one to use it on leads.</Empty>}
@@ -165,12 +166,13 @@ export function SurveySettings({ title }: Readonly<{ title: string }>) {
               {typeLabel(s.category)}{s.subCategory ? ` / ${s.subCategory}` : ''} · {s.questions.filter((q) => q.type !== 'SECTION').length} questions in {s.sections.length} step{s.sections.length === 1 ? '' : 's'}
             </Typography>
             <Button size="small" color="inherit" component={Link} to={`${sectionPath(org.slug, 'survey-results')}/${s.id}`}>Share and results</Button>
-            <Button size="small" color="inherit" onClick={() => setEditing(s)}>Edit</Button>
+            <Button size="small" color="inherit" onClick={() => setEditing({ survey: s })}>Edit</Button>
+            <Button size="small" color="inherit" onClick={() => setEditing({ survey: s, copy: true })}>Duplicate</Button>
             <Button size="small" color="error" onClick={() => void remove(s)}>Delete</Button>
           </Stack>
         </Card>
       ))}
-      {editing && <SurveyEditor survey={editing === 'new' ? null : editing} onClose={() => setEditing(null)} onSaved={() => { setEditing(null); data.reload(); }} />}
+      {editing && <SurveyEditor {...editing} onClose={() => setEditing(null)} onSaved={() => { setEditing(null); data.reload(); }} />}
     </Stack>
   );
 }

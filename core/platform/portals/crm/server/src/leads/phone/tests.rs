@@ -635,3 +635,402 @@ async fn empty_pages_say_what_belongs_there() {
         assert!(page.contains(said), "{page}");
     }
 }
+
+/// A line of the phone's lists: its title and what it opens.
+fn lines(found: &Value) -> Vec<(String, Value)> {
+    found["items"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|i| {
+            (
+                i["title"].as_str().unwrap().to_owned(),
+                i["onClick"].clone(),
+            )
+        })
+        .collect()
+}
+
+#[tokio::test]
+async fn a_call_ends_with_a_note_a_stage_and_a_reminder() {
+    let w = world(false).await;
+    let sam = &w.member;
+    let id = w.lead(json!({})).await;
+    let page = w.screen(sam, &format!("lead/{id}")).await;
+    let call = pressed(&page, "Call");
+    assert_eq!(
+        call[1],
+        json!({ "type": "navigate", "route": format!("lead/{id}/call") }),
+        "{call:?}"
+    );
+    let form = w.screen(sam, &format!("lead/{id}/call")).await;
+    let mut all = vec![];
+    holding(&form, "options", &mut all);
+    let stages = all.iter().find(|n| n["field"] == "pipelineStage").unwrap();
+    let stage = stages["options"][1]["value"].as_str().unwrap().to_owned();
+    let typed = json!({ "call.note": "Wants a hall", "call.stage": stage, "call.todo": "Send the prices", "call.day": "" });
+    let (status, e) = w.press(sam, &form, "Save", typed.clone()).await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
+    assert!(e["fields"]["dueAt"].is_string(), "{e}");
+    let mut good = typed;
+    good["call.day"] = json!(add_days(&today(), 2));
+    w.pressed_ok(sam, &form, "Save", good).await;
+    let v = w
+        .ok(sam, Method::GET, &format!("/leads/{id}/view"), None)
+        .await;
+    assert_eq!(v["lead"]["values"]["pipelineStage"], stage.as_str());
+    let page = words(&w.screen(sam, &format!("lead/{id}")).await);
+    assert!(page.contains("Send the prices") && page.contains("Wants a hall"));
+}
+
+#[tokio::test]
+async fn one_search_and_the_dial_pad_find_people_by_name_and_number() {
+    let w = world(false).await;
+    let sam = &w.member;
+    let id = w.lead(json!({})).await;
+    w.screen(sam, "search").await;
+    w.screen(sam, "dial").await;
+    let get = |path: &'static str| w.ok(sam, Method::GET, path, None);
+    let found = lines(&get("/phone/lists/search?q=blue").await);
+    assert_eq!(found[0].0, "Blue Cafe");
+    assert_eq!(found[0].1[0]["route"], format!("lead/{id}"));
+    let found = lines(&get("/phone/lists/search?q=contacts").await);
+    assert_eq!(found[0].1[0]["route"], "records/contacts");
+    assert_eq!(
+        lines(&get("/phone/lists/search?q=dial").await)[0].1[0]["route"],
+        "dial"
+    );
+    assert_eq!(get("/phone/lists/search?q=").await["total"], 0);
+
+    // The number is called whoever has it, and the lead it belongs to stands under it.
+    let found = lines(&get("/phone/lists/dial?q=98765").await);
+    assert_eq!(
+        (found[0].0.as_str(), found[1].0.as_str()),
+        ("Call 98765", "Blue Cafe")
+    );
+    assert_eq!(found[1].1[0]["url"], "tel:+919876543210");
+    assert_eq!(found[1].1[1]["route"], format!("lead/{id}/call"));
+    let found = lines(&get("/phone/lists/dial?q=70000%2011111").await);
+    assert_eq!(found[1].1[0]["route"], "lead-new/7000011111");
+    let form = w.screen(sam, "lead-new/7000011111").await;
+    assert_eq!(form["state"]["lead.phone"], "7000011111");
+    assert_eq!(lines(&get("/phone/lists/dial?q=blue").await).len(), 1);
+    assert_eq!(get("/phone/lists/dial").await["total"], 0);
+    let form = w.screen(sam, &format!("lead/{id}/call")).await;
+    w.pressed_ok(sam, &form, "Save", json!({})).await;
+    let last = get("/phone/lists/dial").await;
+    assert!(
+        last["items"][0]["subtitle"]
+            .as_str()
+            .unwrap()
+            .starts_with("You called")
+    );
+    assert_eq!(
+        last["items"][0]["onClick"][1]["route"],
+        format!("lead/{id}/call")
+    );
+    assert_eq!(get("/phone/lists/dial?page=1").await["total"], 0);
+}
+
+#[tokio::test]
+async fn many_leads_are_ticked_changed_and_pasted_in() {
+    let w = world(false).await;
+    let sam = &w.member;
+    let one = w.lead(json!({})).await;
+    let two = w
+        .lead(
+            json!({ "name": "Green Hall", "contacts": [{ "name": "Bo", "phone": "91111 22222" }] }),
+        )
+        .await;
+    let found = w
+        .pressed_ok(
+            sam,
+            &w.screen(sam, "leads-many").await,
+            "Find",
+            json!({ "find.q": "green" }),
+        )
+        .await;
+    assert_eq!(found["route"], "leads-many/green");
+    assert!(!words(&w.screen(sam, "leads-many/green").await).contains("Blue Cafe"));
+    assert!(words(&w.screen(sam, "leads-many/nobody").await).contains("No lead matches"));
+    let page = w.screen(sam, "leads-many").await;
+    let (status, _) = w
+        .press(sam, &page, "Change", json!({ "many.priority": "high" }))
+        .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+    let tick = format!("tick.{two}");
+    let (status, _) = w
+        .press(sam, &page, "Change", json!({ (tick.as_str()): true }))
+        .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+    let typed = json!({ (tick.as_str()): true, "many.priority": "high", "many.assignee": "sam@acme.com",
+        "many.addTags": "hall, big", "many.score": "yes" });
+    let done = w.pressed_ok(sam, &page, "Change", typed).await;
+    assert_eq!(done["said"], "1 lead changed");
+    let of = async |id: &str| {
+        w.ok(sam, Method::GET, &format!("/leads/{id}/view"), None)
+            .await["lead"]["values"]
+            .clone()
+    };
+    let (a, b) = (of(&one).await, of(&two).await);
+    assert_eq!(
+        (&b["priority"], &b["assignee"], &b["tags"]),
+        (
+            &json!("high"),
+            &json!("sam@acme.com"),
+            &json!(["hall", "big"])
+        )
+    );
+    assert_ne!(a["priority"], "high");
+
+    let form = w.screen(sam, "leads-import").await;
+    let rows =
+        "Name\tPhone\tCity\nRed Hall\t92222 33333\tPune\nBlue Cafe\t98765 43210\tKanpur\n\t90000\t";
+    let done = w
+        .pressed_ok(sam, &form, "Import", json!({ "import.text": rows }))
+        .await;
+    assert_eq!(
+        (&done["inserted"], &done["updated"], &done["failed"]),
+        (&json!(1), &json!(1), &json!(1)),
+        "{done}"
+    );
+    assert!(
+        done["said"]
+            .as_str()
+            .unwrap()
+            .starts_with("1 added, 1 filled in, 1 not.")
+    );
+    assert_eq!(of(&one).await["city"], "Kanpur");
+    let (status, e) = w
+        .press(
+            sam,
+            &form,
+            "Import",
+            json!({ "import.text": "Name,City\n" }),
+        )
+        .await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{e}");
+
+    // The list is narrowed by who, what kind, how good and how new.
+    for (q, n) in [
+        ("owner=sam@acme.com", 1),
+        ("added=1", 3),
+        ("score=none", 0),
+        ("type=nothing", 0),
+        ("source=referral", 0),
+    ] {
+        let found = w
+            .ok(sam, Method::GET, &format!("/phone/lists/leads?{q}"), None)
+            .await;
+        assert_eq!(found["total"], n, "{q}");
+    }
+    let good = w
+        .ok(sam, Method::GET, "/phone/lists/leads?score=49", None)
+        .await["total"]
+        .as_u64()
+        .unwrap();
+    let low = w
+        .ok(sam, Method::GET, "/phone/lists/leads?score=low", None)
+        .await["total"]
+        .as_u64()
+        .unwrap();
+    assert_eq!(good + low, 3);
+}
+
+#[tokio::test]
+async fn the_assistant_answers_about_a_lead_and_about_everything() {
+    let w = world(true).await;
+    let sam = &w.member;
+    let id = w.lead(json!({})).await;
+    let due = format!("{}T10:00:00+05:30", add_days(&today(), 1));
+    let answer = json!({ "reply": "Call Asha tomorrow.", "actions": [
+        { "type": "CREATE_REMINDER", "title": "Call Asha", "dueAt": due, "notes": "" },
+        { "type": "CREATE_REMINDER", "title": "Visit them", "dueAt": due, "notes": "" },
+        { "type": "EMAIL_DRAFT", "to": "", "subject": "Hello", "body": "Hi" },
+    ] })
+    .to_string();
+    let form = w.screen(sam, &format!("lead/{id}/ask")).await;
+    let ask = w.pressed_ok(sam, &form, "Ask", json!({ "ask.message": "What next?" }));
+    let (_, _) = tokio::join!(ask, w.h.ai_reply(ORG, Ok(&answer), 1));
+    let page = w.screen(sam, &format!("lead/{id}/ask")).await;
+    assert!(
+        words(&page).contains("Call Asha tomorrow.") && words(&page).contains("Email draft: Hello")
+    );
+    // The first proposal is done, the next one left out; a draft without an address can only be left out.
+    w.pressed_ok(sam, &page, "Do it", json!({})).await;
+    let (status, _) = w.press(sam, &page, "Do it", json!({})).await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+    let page = w.screen(sam, &format!("lead/{id}/ask")).await;
+    w.pressed_ok(sam, &page, "No thanks", json!({})).await;
+    let page = w.screen(sam, &format!("lead/{id}/ask")).await;
+    assert!(words(&page).contains("Done") && words(&page).contains("Left out"));
+    let all = w.ok(sam, Method::GET, "/reminders", None).await;
+    assert_eq!(all["items"].as_array().unwrap().len(), 1);
+    assert_eq!(all["items"][0]["title"], "Call Asha");
+    w.pressed_ok(sam, &page, "Start over", json!({})).await;
+
+    let form = w.screen(sam, "ask").await;
+    let ask = w.pressed_ok(
+        sam,
+        &form,
+        "Ask",
+        json!({ "ask.message": "Which cafe in Lucknow?" }),
+    );
+    let answer = json!({ "reply": "Blue Cafe." }).to_string();
+    let (_, _) = tokio::join!(ask, w.h.ai_reply(ORG, Ok(&answer), 1));
+    let deal = ["Deal: Hall".to_owned()];
+    let told = crate::leads::desk::context(&w.h.records, ORG, "Which cafe?", &deal);
+    let told = told.await.unwrap();
+    assert!(
+        told.contains("- Blue Cafe; type: business") && told.contains("- Deal: Hall"),
+        "{told}"
+    );
+    assert!(
+        told.contains("LEADS (1 in all)") && told.contains("- Call Asha; due"),
+        "{told}"
+    );
+    let page = w.screen(sam, "ask").await;
+    assert!(words(&page).contains("Which cafe in Lucknow?") && words(&page).contains("Blue Cafe."));
+    // A conversation is its person's own.
+    assert!(!words(&w.screen(&w.owner, "ask").await).contains("Which cafe"));
+    w.pressed_ok(sam, &page, "Start over", json!({})).await;
+    assert!(words(&w.screen(sam, "ask").await).contains("Nothing asked yet"));
+    let (status, _) = w
+        .press(sam, &form, "Ask", json!({ "ask.message": " " }))
+        .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+}
+
+#[tokio::test]
+async fn the_other_sides_of_a_lead_open_on_the_phone() {
+    let w = world(false).await;
+    let sam = &w.member;
+    let id = w.lead(json!({ "website": "https://bluecafe.in" })).await;
+    let near = w
+        .lead(
+            json!({ "name": "Tea House", "contacts": [{ "name": "Jo", "phone": "93333 44444" }] }),
+        )
+        .await;
+    let page = w.screen(sam, &format!("lead/{id}")).await;
+    for (to, name) in [
+        ("quality", "Lead quality"),
+        ("ask", "Ask AI"),
+        ("whatsapp", "WhatsApp chat"),
+        ("files", "Pictures"),
+        ("surveys", "Surveys"),
+        ("social", "Social chats and forms"),
+        ("website", "Website"),
+        ("nearby", "Nearby"),
+    ] {
+        assert_eq!(pressed(&page, name)[0]["route"], format!("lead/{id}/{to}"));
+        w.screen(sam, &format!("lead/{id}/{to}")).await;
+    }
+    let quality = w.screen(sam, &format!("lead/{id}/quality")).await;
+    w.pressed_ok(sam, &quality, "Recalculate", json!({})).await;
+    assert!(words(&w.screen(sam, &format!("lead/{id}/quality")).await).contains("points"));
+
+    let beside = w.screen(sam, &format!("lead/{id}/nearby/10")).await;
+    if words(&beside).contains("Tea House") {
+        w.pressed_ok(sam, &beside, "Shortlist", json!({})).await;
+        assert!(
+            words(&w.screen(sam, &format!("lead/{id}/nearby")).await)
+                .contains("Take off the shortlist")
+        );
+    } else {
+        panic!("{near} is in the same city: {beside}");
+    }
+    let (status, _) = w
+        .call(
+            sam,
+            Method::GET,
+            &format!("/screens/lead/{id}/nearby/99"),
+            None,
+        )
+        .await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+
+    // A picture needs one to be taken first.
+    let files = w.screen(sam, &format!("lead/{id}/files")).await;
+    let (status, e) = w.press(sam, &files, "Add", json!({})).await;
+    assert_eq!(
+        (status, &e["fields"]["fileId"]),
+        (
+            StatusCode::UNPROCESSABLE_ENTITY,
+            &json!("Take a picture first")
+        )
+    );
+
+    let survey = json!({ "title": "How was it?", "active": true, "questions": [{ "type": "TEXT", "label": "What did you like?" }] });
+    w.ok(&w.owner, Method::POST, "/surveys", Some(survey)).await;
+    let page = w.screen(sam, &format!("lead/{id}/surveys")).await;
+    let made = w
+        .pressed_ok(sam, &page, "Send on WhatsApp", json!({}))
+        .await;
+    let share = made["whatsapp"].as_str().unwrap();
+    assert!(
+        share.starts_with("https://wa.me/919876543210?text=How+was+it"),
+        "{share}"
+    );
+    let page = w.screen(sam, &format!("lead/{id}/surveys")).await;
+    assert!(words(&page).contains("Waiting for the answer"));
+    w.pressed_ok(sam, &page, "Take the link back", json!({}))
+        .await;
+    assert!(words(&w.screen(sam, &format!("lead/{id}/surveys")).await).contains("Taken back"));
+    for gone in ["social/none", "website/none", "whatsapp/none/en"] {
+        let (status, _) = w
+            .call(
+                sam,
+                Method::GET,
+                &format!("/screens/lead/{id}/{gone}"),
+                None,
+            )
+            .await;
+        assert_eq!(status, StatusCode::NOT_FOUND, "{gone}");
+    }
+}
+
+#[tokio::test]
+async fn bulk_sends_are_followed_started_and_paused() {
+    let w = world(false).await;
+    let sam = &w.member;
+    w.lead(json!({})).await;
+    assert!(words(&w.screen(sam, "sends").await).contains("No bulk send yet"));
+    let values = json!({ "name": "Diwali", "channel": "whatsapp", "message": "Hello {{name}}", "audienceType": "business" });
+    let url = format!("/api/o/{ORG}/m/broadcasts");
+    let (status, made) =
+        w.h.call(
+            Method::POST,
+            &url,
+            Some(json!({ "values": values })),
+            Some(sam),
+        )
+        .await;
+    assert!(status.is_success(), "{made}");
+    let id = made["id"].as_str().unwrap();
+    let all = w.screen(sam, "sends").await;
+    assert!(words(&all).contains("Not sent yet"));
+    assert_eq!(pressed(&all, "Follow it")[0]["route"], format!("send/{id}"));
+    let page = w.screen(sam, &format!("send/{id}")).await;
+    w.pressed_ok(sam, &page, "Start sending", json!({})).await;
+    let page = w.screen(sam, &format!("send/{id}")).await;
+    assert!(
+        words(&page).contains("Going out") && words(&page).contains("of 1 done"),
+        "{page}"
+    );
+    w.pressed_ok(sam, &page, "Pause", json!({})).await;
+    let page = w.screen(sam, &format!("send/{id}")).await;
+    w.pressed_ok(sam, &page, "Go on", json!({})).await;
+    let page = w.screen(sam, &format!("send/{id}")).await;
+    w.pressed_ok(sam, &page, "Cancel it", json!({})).await;
+    assert!(words(&w.screen(sam, &format!("send/{id}")).await).contains("Cancelled"));
+    w.pressed_ok(
+        sam,
+        &w.screen(sam, "sends").await,
+        "Pause everything",
+        json!({}),
+    )
+    .await;
+    let all = w.screen(sam, "sends").await;
+    assert!(words(&all).contains("All bulk sends are paused."));
+    w.pressed_ok(sam, &all, "Let them go on", json!({})).await;
+}

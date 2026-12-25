@@ -23,8 +23,10 @@ pub mod chats;
 pub mod choices;
 #[cfg(test)]
 mod choices_tests;
+pub mod cold;
 pub mod comms;
 pub mod conversations;
+pub mod desk;
 pub mod detail;
 mod detail_mcp;
 mod detail_routes;
@@ -148,6 +150,8 @@ pub fn ai_prompts() -> Vec<PromptDef> {
     list.extend(messages::prompts());
     list.extend(social::prompts());
     list.extend(ai::prompts());
+    list.extend(desk::prompts());
+    list.extend(cold::prompts());
     list.extend(reports::prompts());
     list.extend(audience::prompts());
     list.extend(broadcasts::prompts());

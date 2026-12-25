@@ -431,6 +431,7 @@ async fn queue_drawer_approve_and_reject() {
         a["outcomes"][0]["message"],
         "Already in the CRM: Late Cafe Lead (email)."
     );
+    merges(&w, &late, a["outcomes"][0]["lead"].as_str().unwrap()).await;
 
     // Rejecting.
     let (_, r) = w
@@ -1203,4 +1204,56 @@ async fn at_most_twenty_repeats() {
             "An organization keeps at most 20 repeating researches. Delete one first."
         )
     );
+}
+
+/// What was found about a lead that is in the CRM fills what it lacks, and nothing else.
+async fn merges(w: &World, candidate: &str, lead: &str) {
+    let post = |body: Value| w.call(&w.member, Method::POST, "/research/merge", Some(body));
+    let (s, v) = post(json!({ "lead": lead, "candidate": candidate })).await;
+    assert_eq!(s, StatusCode::OK, "{v}");
+    assert_eq!(v["name"], "Late Cafe Lead");
+    let (_, d) = w
+        .call(
+            &w.member,
+            Method::GET,
+            &format!("/research/candidates/{candidate}"),
+            None,
+        )
+        .await;
+    assert_eq!(d["decision"]["lead"], lead, "{d}");
+    let found = json!({ "lead": lead, "website": "https://late.example", "mapLink": "https://www.google.com/maps?q=26.8,80.9",
+        "phones": ["+91 90000 22222", "bad", "+91 90000 33333"], "emails": ["LATE@cafe.in", "two@cafe.in", "three@cafe.in"] });
+    let (s, v) = post(found.clone()).await;
+    assert_eq!(s, StatusCode::OK, "{v}");
+    let filled = v["filled"].as_array().unwrap();
+    for part in ["map link", "phone", "email"] {
+        assert!(filled.contains(&json!(part)), "{part}: {v}");
+    }
+    let saved = w.h.records.get(ORG, "leads", lead).await.unwrap().unwrap();
+    let contacts = crate::leads::model::contacts_of(&saved.values);
+    let pairs: Vec<_> = contacts
+        .iter()
+        .map(|c| (c.phone.as_str(), c.email.as_str()))
+        .collect();
+    assert_eq!(
+        pairs,
+        [
+            ("+91 90000 22222", "late@cafe.in"),
+            ("+91 90000 33333", "two@cafe.in"),
+            ("", "three@cafe.in")
+        ]
+    );
+    let (_, v) = post(found).await;
+    assert_eq!(v["filled"], json!([]));
+    let (_, r) = w
+        .call(
+            &w.member,
+            Method::POST,
+            "/research/candidates",
+            Some(json!({ "candidates": [cand("Else", "else@cafe.in")] })),
+        )
+        .await;
+    let other = r["saved"][0]["id"].as_str().unwrap();
+    let (s, _) = post(json!({ "lead": lead, "candidate": other })).await;
+    assert_eq!(s, StatusCode::BAD_REQUEST);
 }

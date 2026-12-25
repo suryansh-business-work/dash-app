@@ -49,6 +49,7 @@ pub mod media;
 pub mod modes;
 pub mod money;
 pub mod net;
+pub mod own_fields;
 pub mod payslip;
 pub mod pdf;
 pub mod presence;

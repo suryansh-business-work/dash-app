@@ -77,7 +77,7 @@ pub async fn setup(records: &Records, org: &str, by: &str) -> ApiResult<Value> {
 }
 
 /// Integrations answers this fast or the window goes on without it.
-const SOON: Duration = Duration::from_secs(8);
+pub const SOON: Duration = Duration::from_secs(8);
 
 /// The call connections of Integrations this portal may use, with their numbers. Without an answer the list is empty
 /// and says why: calls then go through the default one.

@@ -4,7 +4,7 @@
 //! `POST leads/{id}/notes`, `PUT leads/{id}/notes/{note}`, `POST leads/{id}/calls`, `POST leads/{id}/note-taker`,
 //! `POST reminders`, `PUT reminders/{id}`.
 
-use super::{Page, joined, s, stage_tone};
+use super::{Page, desk_writes, joined, s, stage_tone};
 use crate::leads::calling::{self, DeviceCall};
 use crate::leads::detail::text_to_html;
 use crate::leads::meetings::{self, NoteTaker};
@@ -13,14 +13,14 @@ use crate::leads::notes::{self, NoteInput};
 use crate::leads::reminders::{self, ReminderInput};
 use crate::leads::table::{self, Filter};
 use crate::leads::{service, settings};
-use crate::rules::CustomField;
+use crate::rules::{CustomField, text as value};
 use crate::store;
 use axum::extract::{Path, Query, State};
 use axum::http::{HeaderMap, StatusCode};
 use axum::routing::{get, post, put};
 use axum::{Json, Router};
 use dashapp_sdui::{Action, Badge, ListItem, list_page};
-use portal_engine::calendar::day_label;
+use portal_engine::calendar::{add_days, day_label};
 use portal_engine::error::ApiResult;
 use portal_engine::http::AppState;
 use portal_engine::kit::invalid;
@@ -42,11 +42,12 @@ pub fn router() -> Router<AppState> {
         .route(&at("leads/{id}/notes/{note}"), put(change_note))
         .route(&at("leads/{id}/calls"), post(add_call))
         .route(&at("leads/{id}/note-taker"), post(note_taker))
+        .merge(desk_writes::router())
         .route(&at("reminders"), post(add_reminder))
         .route(&at("reminders/{id}"), put(change_reminder))
 }
 
-fn page_of(q: &Texts) -> u64 {
+pub fn page_of(q: &Texts) -> u64 {
     q.get("page").and_then(|p| p.parse().ok()).unwrap_or(0)
 }
 
@@ -79,7 +80,23 @@ async fn leads(
     let mut filters = vec![
         is("pipelineStage", "eq", given("stage")),
         is("priority", "eq", given("priority")),
+        is("leadType", "eq", given("type")),
+        is("leadSource", "eq", given("source")),
+        is("assignee", "eq", given("owner")),
     ];
+    match given("score") {
+        "" => {}
+        "none" => filters.push(is("score", "empty", "")),
+        "low" => filters.push(is("score", "lte", "48.99")),
+        least => filters.push(is("score", "gte", least)),
+    }
+    if let Ok(days) = given("added").parse::<i64>() {
+        filters.push(is(
+            "createdAt",
+            "gte",
+            &add_days(&now[..10], 1 - days.clamp(1, 366)),
+        ));
+    }
     match given("show") {
         "mine" => filters.push(is("assignee", "eq", &p.who.email)),
         "late" => filters.push(is("nextFollowUp", "lte", &now[..10])),
@@ -317,6 +334,12 @@ struct CallForm {
     minutes: String,
     note: String,
     client_call_id: String,
+    /// The stage the lead moves to; empty leaves it where it is.
+    stage: String,
+    /// What to be reminded of; empty makes no reminder.
+    todo: String,
+    day: String,
+    time: String,
 }
 
 async fn add_call(
@@ -340,6 +363,14 @@ async fn add_call(
     let contact = contacts_of(&lead.values)
         .into_iter()
         .find(|c| c.phone == form.number);
+    let todo = form.todo.trim().to_owned();
+    let due = if todo.is_empty() {
+        String::new()
+    } else if form.day.trim().is_empty() {
+        return Err(invalid("dueAt", "Pick the day of the reminder"));
+    } else {
+        instant(&p, &form.day, &form.time, "dueAt").await?
+    };
     let call = DeviceCall {
         client_call_id: form.client_call_id,
         number: form.number,
@@ -354,9 +385,23 @@ async fn add_call(
         contact_name: contact.map(|c| c.name).unwrap_or_default(),
         note: form.note,
     };
-    Ok(Json(
-        calling::log_device(p.records, &org, &call, &p.who.email).await?,
-    ))
+    let saved = calling::log_device(p.records, &org, &call, &p.who.email).await?;
+    // The call is one call however often the form is sent, so what follows can be put right and sent again.
+    let stage = form.stage.trim();
+    if !stage.is_empty() && value(&lead.values, "pipelineStage").as_deref() != Some(stage) {
+        service::set_status(p.records, &org, &call.lead, stage, None, None, &p.who.email).await?;
+    }
+    if !todo.is_empty() {
+        let input = ReminderInput {
+            due_at: Some(due),
+            title: Some(todo),
+            lead: Some(call.lead.clone()),
+            assigned_to: Some(p.who.email.clone()),
+            ..Default::default()
+        };
+        reminders::create(p.records, &org, &input, &p.who.email).await?;
+    }
+    Ok(Json(saved))
 }
 
 #[derive(Deserialize, Default)]
@@ -373,7 +418,7 @@ struct AskForm {
 }
 
 /// The instant a form's day and time say; empty when no day was given.
-async fn instant(p: &Page<'_>, day: &str, time: &str, field: &str) -> ApiResult<String> {
+pub async fn instant(p: &Page<'_>, day: &str, time: &str, field: &str) -> ApiResult<String> {
     if day.trim().is_empty() {
         return Ok(String::new());
     }

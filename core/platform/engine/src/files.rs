@@ -532,10 +532,10 @@ pub async fn upload(
     mut multipart: Multipart,
 ) -> ApiResult<Response> {
     let (user, _) = s.org(&headers, &org).await?;
+    let def = s.records.def_for(&org);
     let field = match (q.get("module"), q.get("field")) {
         (Some(m), Some(f)) => Some(
-            s.records
-                .module(m)?
+            crate::records::module_of(&def, m)?
                 .field(f)
                 .filter(|f| f.kind == crate::def::FieldType::File)
                 .ok_or_else(|| ApiError::bad_request(format!("{f} is not a file field.")))?,
@@ -604,7 +604,7 @@ pub async fn member_may_read(
         Some(false) => true,
         None => false,
     };
-    for m in &records.def.modules {
+    for m in &records.def_for(org).modules {
         for f in m
             .fields
             .iter()

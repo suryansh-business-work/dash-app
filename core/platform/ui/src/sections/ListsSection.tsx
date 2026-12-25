@@ -10,7 +10,7 @@ import TextField from '@mui/material/TextField';
 import Typography from '@mui/material/Typography';
 import { useState } from 'react';
 import { t, tn } from '../i18n/texts.ts';
-import { ApiError, orgApi, request, useApi } from '../api.ts';
+import { newerOf, orgApi, request, useApi } from '../api.ts';
 import { usePortal } from '../context.ts';
 import { notifySuccess } from '../feedback/notify.tsx';
 import { formatRelative } from '../format.ts';
@@ -18,6 +18,7 @@ import { RepeatingRows } from '../forms/RepeatingRows.tsx';
 import { Card } from '../kit/display.tsx';
 import { FormDialog } from '../kit/FormDialog.tsx';
 import type { OrgList, OrgListOption } from '../types.ts';
+import { OwnFieldsCards } from './OwnFields.tsx';
 import { SectionHeader } from './SectionHeader.tsx';
 
 const OPTIONS_MAX = 100;
@@ -38,7 +39,7 @@ function ListDialog({ list, onSaved, onClose }: Readonly<{ list: OrgList; onSave
       await request<OrgList>(`${orgApi(org.slug)}/lists/${encodeURIComponent(list.id)}`, { method: 'PUT', body: { options, version: current.version } });
     } catch (error) {
       // Someone else saved it meanwhile: show theirs, so that saving again does not undo it unseen.
-      const latest = error instanceof ApiError && error.status === 409 ? (error.body as { current?: OrgList }).current : undefined;
+      const latest = newerOf<OrgList>(error);
       if (latest) {
         setCurrent(latest);
         setRows(latest.options);
@@ -72,7 +73,7 @@ function ListDialog({ list, onSaved, onClose }: Readonly<{ list: OrgList; onSave
 
 /** The portal's lists an organization makes its own (lead types, expense categories, …), for its owners and admins. */
 export function ListsSection({ title }: Readonly<{ title: string }>) {
-  const { org, reload: reloadSession } = usePortal();
+  const { org, definition, reload: reloadSession } = usePortal();
   const { data, error, reload } = useApi<{ items: OrgList[] }>(`${orgApi(org.slug)}/lists`);
   const [editing, setEditing] = useState<OrgList | null>(null);
 
@@ -103,6 +104,7 @@ export function ListsSection({ title }: Readonly<{ title: string }>) {
           {list.updatedAt && <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mt: 1 }}>{t('Changed {{time}} by {{person}}', { time: formatRelative(list.updatedAt), person: String(list.updatedBy) })}</Typography>}
         </Card>
       ))}
+      {definition.modules.some((module) => module.ownFields) && <OwnFieldsCards />}
       {editing && <ListDialog list={editing} onSaved={saved} onClose={() => setEditing(null)} />}
     </Stack>
   );

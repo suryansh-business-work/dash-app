@@ -45,6 +45,12 @@ describe('the definition as an organization uses it', () => {
     expect(field(d, 'value').currency).toBe('USD');
   });
 
+  it('adds the organization\'s own fields after the module\'s, in its currency', () => {
+    const fields: Field[] = [{ key: 'ownBudget', label: 'Budget', type: 'currency', currency: 'INR' }];
+    const d = withSetup(withLists, { ...setup, fields: { [withLists.modules[0]!.id]: fields } });
+    expect(d.modules[0]!.fields.at(-1)).toEqual({ ...fields[0], currency: 'AED' });
+  });
+
   it('shows amounts in the currency in use', () => {
     expect(orgCurrency()).toBe('INR');
     expect(moneyLabel('Amount ({currency})')).toBe(`Amount (${currencySymbol('INR')})`);

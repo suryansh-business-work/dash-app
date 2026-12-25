@@ -952,7 +952,9 @@ impl Records {
         if current.version != version {
             return Ok(Outcome::Conflict(current));
         }
-        let mut values = normalize(module, input).map_err(ApiError::invalid)?;
+        let mut input = input.clone();
+        crate::own_fields::keep(module, &mut input, &current.values);
+        let mut values = normalize(module, &input).map_err(ApiError::invalid)?;
         self.check_links(org, module, &mut values, Some(&current.values))
             .await?;
         self.check_unique(org, module, &values, Some(id)).await?;

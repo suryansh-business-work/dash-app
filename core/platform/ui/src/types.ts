@@ -44,6 +44,8 @@ export type Field = {
   multiple?: boolean;
   /** Shown on the portal's own pages only: left out of the engine's MCP tools, workflows and file events. */
   private?: boolean;
+  /** select: every choice shows at once (only fields an organization adds itself have it). */
+  radio?: boolean;
 };
 
 /** A stored file, as a `file` field holds it (a list of them when the field is `multiple`). */
@@ -69,6 +71,8 @@ export type Module = {
   owner?: string;
   /** `extension`: only the portal's own actions change these records; the generic screens show them read-only. */
   writes?: 'api' | 'extension';
+  /** Organizations may add fields of their own to it. */
+  ownFields?: boolean;
 };
 
 export type ValueFormat = 'number' | 'currency' | 'percent';
@@ -127,7 +131,8 @@ export type PortalDefinition = {
 
 export type OrgRole = 'owner' | 'admin' | 'member';
 /** What an organization changed: the lists it made its own, by id, and its currency. */
-export type OrgSetup = { lists: Record<string, FieldOption[]>; currency: string };
+/** What an organization made its own: lists, currency, and the fields it added, by module. */
+export type OrgSetup = { lists: Record<string, FieldOption[]>; currency: string; fields?: Record<string, Field[]> };
 /** A language people can choose: its code (`hi`), and its name in English and in itself. */
 export type Language = { code: string; name: string; nativeName: string; rtl: boolean };
 /**
@@ -226,6 +231,9 @@ export type OrgList = {
   id: string; name: string; description: string; options: OrgListOption[]; fields: Array<{ module: string; field: string }>;
   version: number; updatedAt: string | null; updatedBy: string | null;
 };
+/** A field an organization added to a module, in its editor: `key` is '' until it is saved. */
+export type OwnField = Pick<Field, 'key' | 'label' | 'type'> & Partial<Pick<Field, 'help' | 'options' | 'radio' | 'multiple' | 'list'>> & { hidden?: boolean; used?: number };
+export type OwnFields = { module: string; name: string; fields: OwnField[]; version: number; updatedAt: string | null; updatedBy: string | null };
 export type Member = { email: string; role: OrgRole; portals: string[] };
 export type EventRow = { id: string; type: string; source: string; actor: string; occurredAt: string; title: string; data: unknown };
 export type EventPage = { items: EventRow[]; total: number; page: number; pageSize: number };

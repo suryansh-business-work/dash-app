@@ -388,10 +388,11 @@ pub async fn delete(
     store::coll(&records.db, store::EVIDENCE)
         .delete_one(doc! { "_id": format!("{org}:{id}") })
         .await?;
-    // The lead's images, website pages, Ask AI conversations, survey entries, AI tags and list places go with it.
+    // The lead's images, website pages, Ask AI conversations, email drafts, survey entries, AI tags and list places go with it.
     crate::leads::media::forget(records, org, id).await?;
     crate::leads::website::forget(records, org, id).await?;
     crate::leads::ai::forget(records, org, id).await?;
+    crate::leads::cold::forget(records, org, id).await?;
     crate::leads::chats::forget(records, org, id).await?;
     crate::leads::surveys::forget(records, org, id).await?;
     crate::leads::audience::forget(records, org, id).await?;

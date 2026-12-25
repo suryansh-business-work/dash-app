@@ -16,8 +16,10 @@ use reqwest::Method;
 use serde_json::{Value, json};
 
 pub const ACCOUNTS: &str = "webmail.accounts";
-pub const KINDS: [&str; 5] = [
+pub const SENDERS: &str = "webmail.senders";
+pub const KINDS: [&str; 6] = [
     ACCOUNTS,
+    SENDERS,
     "webmail.threads",
     "webmail.thread",
     "webmail.file",
@@ -57,6 +59,32 @@ pub async fn accounts(records: &Records, org: &str, portal: &str) -> Result<Valu
         })
         .collect();
     Ok(json!({ "accounts": shown }))
+}
+
+/// The email connections a person may send one email through: the ones that work and are shared with the asking portal
+/// and with Communications, which sends it. `by` is who connected a mailbox of a person; other connections have none.
+pub async fn senders(records: &Records, org: &str, portal: &str) -> Result<Value, String> {
+    let all = store::oldest_first(&records.db, doc! { "org": org, "slot": "email" }).await?;
+    let works = |d: &&Document| {
+        [portal, "communications"]
+            .iter()
+            .all(|p| dispatch::usable(d, p, p, "email").is_ok())
+    };
+    let shown: Vec<Value> = all
+        .iter()
+        .filter(works)
+        .map(|d| {
+            let s = |k: &str| d.get_str(k).unwrap_or_default();
+            let account = d.get_document("account").ok();
+            let account = account.and_then(|a| a.get_str("name").ok());
+            let personal = ["gmail", "microsoft365"].contains(&s("provider"));
+            json!({
+                "id": s("_id"), "name": s("name"), "account": account.unwrap_or_default(),
+                "by": personal.then(|| s("createdBy")), "isDefault": d.get_bool("isDefault").unwrap_or(false),
+            })
+        })
+        .collect();
+    Ok(json!({ "senders": shown }))
 }
 
 struct Post<'a> {

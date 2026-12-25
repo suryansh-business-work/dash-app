@@ -107,7 +107,7 @@ pub fn estimate_tokens(text: &str) -> u64 {
     (((chars / 4.0 + words / 0.75) / 2.0).ceil() as u64).max(1)
 }
 
-fn clip(s: &str, n: usize) -> String {
+pub(crate) fn clip(s: &str, n: usize) -> String {
     let s = s.trim();
     if s.chars().count() <= n {
         s.to_owned()
@@ -535,7 +535,7 @@ fn message_view(m: &Value) -> Value {
     m.clone()
 }
 
-async fn thread_doc(
+pub(crate) async fn thread_doc(
     records: &Records,
     org: &str,
     lead: &str,
@@ -546,7 +546,7 @@ async fn thread_doc(
         .await?)
 }
 
-fn messages_of(d: Option<&Document>) -> Vec<Value> {
+pub(crate) fn messages_of(d: Option<&Document>) -> Vec<Value> {
     d.and_then(|d| d.get_array("messages").ok())
         .map(|a| {
             a.iter()
@@ -564,7 +564,7 @@ pub async fn thread(records: &Records, org: &str, lead: &str, user: &str) -> Api
     Ok(json!({ "lead": lead, "messages": messages }))
 }
 
-async fn save_messages(
+pub(crate) async fn save_messages(
     records: &Records,
     org: &str,
     lead: &str,
@@ -586,7 +586,7 @@ async fn save_messages(
     Ok(())
 }
 
-fn history_text(messages: &[Value]) -> String {
+pub(crate) fn history_text(messages: &[Value]) -> String {
     let start = messages.len().saturating_sub(HISTORY_TURNS);
     let lines: Vec<String> = messages[start..]
         .iter()
@@ -609,14 +609,8 @@ fn history_text(messages: &[Value]) -> String {
     }
 }
 
-/// Asks the assistant; saves the question and the answer with its proposals.
-pub async fn ask(
-    records: &Records,
-    org: &str,
-    lead: &str,
-    user: &str,
-    message: &str,
-) -> ApiResult<Value> {
+/// The question, when there is one and it is not too long.
+pub(crate) fn question(message: &str) -> ApiResult<&str> {
     let q = message.trim();
     if q.is_empty() {
         return Err(ApiError::bad_request("A message is required"));
@@ -626,6 +620,18 @@ pub async fn ask(
             "Keep the message under {MAX_QUESTION_CHARS} characters"
         )));
     }
+    Ok(q)
+}
+
+/// Asks the assistant; saves the question and the answer with its proposals.
+pub async fn ask(
+    records: &Records,
+    org: &str,
+    lead: &str,
+    user: &str,
+    message: &str,
+) -> ApiResult<Value> {
+    let q = question(message)?;
     let (ctx, stats) = context(records, org, lead).await?;
     let d = thread_doc(records, org, lead, user).await?;
     let mut messages = messages_of(d.as_ref());

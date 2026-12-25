@@ -14,12 +14,69 @@ fn integrations(asked: &Value) -> Result<Value, String> {
     match asked["kind"].as_str().unwrap() {
         "webmail.accounts" => Ok(json!({ "accounts": [
             { "id": "g1", "name": "Shop", "by": "owner@acme.com" }, { "id": "g2", "name": "Sam", "by": "sam@acme.com" } ] })),
+        "webmail.senders" => Ok(json!({ "senders": [
+            { "id": "ses", "name": "Shop mail", "account": "", "by": null, "isDefault": true },
+            { "id": "g1", "name": "Shop", "account": "shop@acme.com", "by": "owner@acme.com", "isDefault": false },
+            { "id": "g2", "name": "Sam", "account": "sam@acme.com", "by": "sam@acme.com", "isDefault": false } ] })),
         "webmail.threads" => Ok(json!({ "items": [args], "next": "" })),
         "webmail.thread" => Ok(talk),
         "webmail.file" if args["file"] == "bad" => Ok(json!({ "data": "???" })),
         "webmail.file" => Ok(json!({ "data": "SGVsbG8=" })),
         _ => Err("This mailbox may only be read.".into()),
     }
+}
+
+#[tokio::test]
+async fn an_email_goes_through_the_connection_picked() {
+    let w = Crew::new(true, true).await;
+    let contacts = json!([{ "name": "Asha", "role": "Owner", "phone": "+91 98765 43210", "whatsapp": "", "email": "asha@blue.example" }]);
+    let lead = json!({ "name": "Blue Cafe", "category": "Cafe", "city": "Lucknow", "leadType": "creator", "contacts": contacts });
+    let lead = w.create(lead, json!({})).await;
+    let work = async {
+        let ids = |v: &Value| -> Vec<Value> {
+            let all = v["senders"].as_array().unwrap().iter();
+            all.map(|b| b["id"].clone()).collect()
+        };
+        let v = w.ok(&w.owner, Method::GET, "/email-senders", None).await;
+        assert_eq!(ids(&v), ["ses", "g1", "g2"]);
+        let v = w.ok(&w.member, Method::GET, "/email-senders", None).await;
+        assert_eq!(ids(&v), ["ses", "g2"]);
+        let path = format!("/leads/{lead}/email");
+        let mail = |provider: &str| {
+            Some(
+                json!({ "to": "asha@blue.example", "mode": "text", "subject": "Hi", "body": "Hello", "provider": provider }),
+            )
+        };
+        let (s, e) = w.call(&w.member, Method::POST, &path, mail("g1")).await;
+        assert_eq!(s, StatusCode::UNPROCESSABLE_ENTITY);
+        assert!(e["fields"]["provider"].is_string(), "{e}");
+        let v = w.ok(&w.member, Method::POST, &path, mail("g2")).await;
+        assert_eq!(v["log"]["providerName"], "Sam");
+        let v = w.ok(&w.member, Method::POST, &path, mail("default")).await;
+        assert_eq!(v["log"]["providerName"], "Default email connection");
+    };
+    serve(&LINE, &w.h, ORG, work, integrations).await;
+    let sent =
+        w.h.records
+            .all(ORG, "broadcast-messages", &serde_json::Map::new())
+            .await
+            .unwrap();
+    let through: Vec<_> = sent
+        .iter()
+        .filter_map(|m| m.values.get("connection"))
+        .filter(|c| !c.is_null())
+        .collect();
+    assert_eq!(through, ["g2"]);
+    let v = w.ok(&w.member, Method::GET, "/email-senders", None);
+    let ((), _) = serve(
+        &LINE,
+        &w.h,
+        ORG,
+        async { assert!(v.await["reason"].is_string()) },
+        |_| Err("Integrations is away.".into()),
+    )
+    .await;
+    w.h.drop().await;
 }
 
 #[tokio::test]

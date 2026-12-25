@@ -281,7 +281,7 @@ pub(crate) fn changes(
 
 /// The record a file hangs on, if any.
 pub(crate) async fn place_of(records: &Records, org: &str, id: &str) -> Result<Place, Error> {
-    for m in &records.def.modules {
+    for m in &records.def_for(org).modules {
         for f in m.fields.iter().filter(|f| f.kind == FieldType::File) {
             let path = format!("values.{}.id", f.key);
             let held = records

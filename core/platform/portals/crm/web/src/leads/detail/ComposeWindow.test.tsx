@@ -31,6 +31,26 @@ function compose(contactName?: string) {
 }
 
 describe('email compose', () => {
+  it('sends through the mailbox that is picked', async () => {
+    const api = mockApi({
+      [`GET ${L}/compose`]: options({ providers: [{ id: 'default', name: 'Default email connection', isDefault: true }] }),
+      [`GET ${CRM}/email-senders`]: { reason: null, senders: [
+        { id: 'ses', name: 'Shop mail', account: '', isDefault: true }, { id: 'g2', name: 'Sam', account: 'sam@acme.com', isDefault: false }, { id: 'g3', name: 'hi@acme.com', account: 'hi@acme.com', isDefault: false },
+      ] },
+      [`POST ${L}/email`]: { ok: true, message: '', log: {} },
+    });
+    const { onSent } = compose();
+    await screen.findByRole('combobox', { name: 'Send through' });
+    await waitFor(() => expect(api.to(`GET ${CRM}/email-senders`)).toHaveLength(1));
+    await pick('Send through', 'hi@acme.com');
+    await pick('Send through', 'Sam (sam@acme.com)');
+    fireEvent.click(screen.getByRole('button', { name: 'Simple Text' }));
+    fireEvent.change(screen.getByLabelText('Message'), { target: { value: 'Hello' } });
+    fireEvent.click(screen.getByRole('button', { name: /^Send/ }));
+    await waitFor(() => expect(onSent).toHaveBeenCalled());
+    expect(api.to(`POST ${L}/email`)[0]!.body).toMatchObject({ provider: 'g2', body: 'Hello' });
+  });
+
   it('previews a template as its values change, drops stale previews and shows render problems', async () => {
     let release: () => void = () => undefined;
     const gate = new Promise<void>((r) => { release = r; });

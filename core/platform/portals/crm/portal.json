@@ -405,6 +405,7 @@
         "field": "name",
         "dir": "asc"
       },
+      "ownFields": true,
       "fields": [
         {
           "key": "name",
@@ -587,6 +588,7 @@
         "field": "expectedClose",
         "dir": "asc"
       },
+      "ownFields": true,
       "fields": [
         {
           "key": "name",
@@ -845,6 +847,7 @@
         "field": "name",
         "dir": "asc"
       },
+      "ownFields": true,
       "fields": [
         {
           "key": "name",
@@ -1661,6 +1664,7 @@
         { "key": "replyTo", "label": "Answers go to", "type": "email" },
         { "key": "inReplyTo", "label": "Message it answers", "type": "text" },
         { "key": "references", "label": "Messages before it", "type": "longtext" },
+        { "key": "connection", "label": "Sent through", "type": "text", "help": "The email connection of Integrations it goes out through; empty: the default one." },
         { "key": "template", "label": "WhatsApp template", "type": "text", "help": "The approved template a WhatsApp chat message uses." },
         { "key": "templateLanguage", "label": "Template language", "type": "text", "pattern": "^[a-z]{2,3}([_-][A-Za-z]{2,4})?$", "patternMessage": "A language code, for example en or en_US." },
         { "key": "variables", "label": "Template values", "type": "longtext", "help": "The values of the template's placeholders, as a JSON list." },

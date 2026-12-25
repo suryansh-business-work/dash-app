@@ -128,8 +128,14 @@ describe('the pages of a contact and a deal', () => {
     type(/^Value/, '10');
     await answer('Save');
     await waitFor(() => expect(api.to(`POST ${M}/deals`)[0]?.body).toMatchObject({ values: { name: 'Dinner', person: 'p1', account: 'account1' } }));
+    expect(screen.getByRole('button', { name: 'SMS' })).toBeDisabled();
     await click('Blue Ltd');
     await waitFor(() => expect(here()).toBe('/companies/account1'));
+  });
+
+  it('sends an SMS to a contact with a number', async () => {
+    open(salesPage('contacts'), 'contacts/p1', { [`GET ${CRM}/contacts/p1/page`]: answerOf({ record: rec('p1', { name: 'Asha', phone: '+91 1' }) }) });
+    expect(await screen.findByRole('button', { name: 'SMS' })).toBeEnabled();
   });
 
   it('shows what a deal is worth and who it is with', async () => {

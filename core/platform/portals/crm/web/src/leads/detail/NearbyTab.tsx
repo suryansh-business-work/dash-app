@@ -1,11 +1,11 @@
 /**
  * The lead page's Nearby tab: the other leads of the CRM around this lead, nearest first, by straight-line distance
- * between the two map points (a pin, else an area's or a city's centre: then the distance is approximate). A small
- * map shows them around the lead inside the radius; a member keeps a shortlist and downloads the list as CSV. The
+ * between the two map points (a pin, else an area's or a city's centre: then the distance is approximate). A street
+ * map shows them around the lead inside the radius, coloured by type, with a card on a click; a member keeps a shortlist and downloads the list as CSV. The
  * nearest ones are measured by road when somebody asks: the maps connection of Integrations may charge for it.
  */
 import {
-  DataTable, downloadBlob, Empty, errorMessage, exportFileName, Form, FormSelect, FormSwitch, Loading, notifyError, Problem, request, sectionPath, Stat, StatusChip,
+  Card, DataTable, downloadBlob, Empty, errorMessage, exportFileName, Form, FormSelect, FormSwitch, Loading, notifyError, Problem, request, sectionPath, Stat, StatusChip,
   toCsv, useApi, usePortal, useSchemaForm, y, type DataColumn,
 } from '@dashapp/platform-ui';
 import Box from '@mui/material/Box';
@@ -13,10 +13,13 @@ import Button from '@mui/material/Button';
 import Link from '@mui/material/Link';
 import Stack from '@mui/material/Stack';
 import Typography from '@mui/material/Typography';
-import { useEffect, useState } from 'react';
+import { lazy, Suspense, useEffect, useMemo, useState } from 'react';
 import { Link as RouterLink } from 'react-router-dom';
 import { crmPath } from '../../api.ts';
 import { useLeadTypes } from '../../common.tsx';
+import type { PinTone, Point } from '../../research/AreaMap.tsx';
+
+const AreaMap = lazy(() => import('../../research/AreaMap.tsx'));
 
 export type NearbyLead = {
   id: string; name: string; company: string; leadType: string; leadTypeLabel: string; stage: string; city: string; area: string;
@@ -47,30 +50,49 @@ export const nearbyPath = (org: string, id: string, ask: Ask) => {
 const roadsPath = (org: string, id: string) => `${crmPath(org)}/leads/${enc(id)}/nearby/roads`;
 const keepPath = (org: string, id: string, other: string) => `${crmPath(org)}/leads/${enc(id)}/nearby/${enc(other)}`;
 
-/** Kilometres east and north of the centre (good enough inside 50 km). */
-export function offset(centre: { lat: number; lng: number }, p: { lat: number; lng: number }): { x: number; y: number } {
-  return { x: (p.lng - centre.lng) * 111.32 * Math.cos((centre.lat * Math.PI) / 180), y: (p.lat - centre.lat) * 110.574 };
-}
+/** One colour per lead type, in the order the types first appear; more types than colours share them. */
+const TONES: readonly PinTone[] = ['warning', 'info', 'success', 'secondary', 'error'];
+const NONE: readonly Point[] = [];
 
-const SIZE = 240;
-const HALF = SIZE / 2;
-
-/** The lead in the middle, the radius as a ring and every lead found as a dot; shortlisted ones are filled. */
-function PointsMap({ answer }: Readonly<{ answer: NearbyAnswer & { centre: NonNullable<NearbyAnswer['centre']> } }>) {
-  const scale = (HALF - 10) / answer.radiusKm;
+/** The streets around the lead with every lead found on them, coloured by type; a click opens the lead's card. */
+function StreetMap({ answer, leadsPath, onKeep }: Readonly<{
+  answer: NearbyAnswer & { centre: NonNullable<NearbyAnswer['centre']> }; leadsPath: string; onKeep: (l: NearbyLead) => void;
+}>) {
+  const { centre, items, radiusKm } = answer;
+  const [open, setOpen] = useState<string | null>(null);
+  const { lat, lng } = centre;
+  const look = useMemo(() => ({ lat, lng, zoom: Math.round(13.5 - Math.log2(radiusKm)) }), [lat, lng, radiusKm]);
+  const kinds = useMemo(() => [...new Set(items.map((l) => l.leadTypeLabel))], [items]);
+  const toneOf = (kind: string) => TONES[kinds.indexOf(kind) % TONES.length]!;
+  const pins = items.map((l) => ({ key: l.id, name: `${l.name} · ${km(l)}`, lat: l.lat, lng: l.lng, picked: l.shortlisted || l.id === open, tone: toneOf(l.leadTypeLabel) }));
+  const shown = items.find((l) => l.id === open);
   return (
-    <Box component="svg" role="img" aria-label={`Map of the leads within ${answer.radiusKm} km of ${answer.centre.name}`} viewBox={`0 0 ${SIZE} ${SIZE}`} sx={{ width: SIZE, height: SIZE, flexShrink: 0, bgcolor: 'action.hover', borderRadius: 1 }}>
-      <circle cx={HALF} cy={HALF} r={HALF - 10} fill="none" stroke="currentColor" strokeOpacity={0.3} strokeDasharray="4 4" />
-      {answer.items.map((l) => {
-        const o = offset(answer.centre, l);
-        return (
-          <Box component="circle" key={l.id} cx={HALF + o.x * scale} cy={HALF - o.y * scale} r={5} stroke="currentColor" fill="currentColor" fillOpacity={l.shortlisted ? 1 : 0} strokeWidth={2} sx={{ color: 'primary.main' }}>
-            <title>{`${l.name} · ${l.distanceKm} km`}</title>
-          </Box>
-        );
-      })}
-      <Box component="circle" cx={HALF} cy={HALF} r={6} fill="currentColor" sx={{ color: 'error.main' }}><title>{answer.centre.name}</title></Box>
-    </Box>
+    <Stack spacing={1}>
+      <Suspense fallback={<Loading />}>
+        <AreaMap label={`Map of the leads within ${radiusKm} km of ${centre.name}`} look={look} middle={centre} radiusKm={radiusKm} corners={NONE} pins={pins} onPin={setOpen} />
+      </Suspense>
+      <Stack direction="row" spacing={2} useFlexGap sx={{ flexWrap: 'wrap' }}>
+        {kinds.map((kind) => (
+          <Stack key={kind} direction="row" spacing={0.75} sx={{ alignItems: 'center' }}>
+            <Box sx={{ width: 12, height: 12, borderRadius: '50%', bgcolor: `${toneOf(kind)}.main` }} />
+            <Typography variant="body2">{kind || 'No type'}</Typography>
+          </Stack>
+        ))}
+        <Typography variant="body2" color="text.secondary">Shortlisted leads are filled.</Typography>
+      </Stack>
+      {shown && (
+        <Card title={shown.name} action={<Button size="small" color="inherit" onClick={() => setOpen(null)}>Close</Button>}>
+          <Stack spacing={0.5}>
+            <Typography variant="body2">{[shown.leadTypeLabel, shown.stage, km(shown)].filter(Boolean).join(' · ')}</Typography>
+            <Typography variant="body2" color="text.secondary">{[shown.area, shown.city, shown.phone, shown.email].filter(Boolean).join(' · ')}</Typography>
+            <Stack direction="row" spacing={1}>
+              <Button size="small" component={RouterLink} to={`${leadsPath}/${shown.id}`}>Open lead</Button>
+              <Button size="small" color="inherit" onClick={() => onKeep(shown)}>{shown.shortlisted ? 'Take off the shortlist' : 'Add to the shortlist'}</Button>
+            </Stack>
+          </Stack>
+        </Card>
+      )}
+    </Stack>
   );
 }
 
@@ -139,18 +161,14 @@ export function NearbyTab({ leadId }: Readonly<{ leadId: string }>) {
           <Stat label="Shortlisted" value={d.shortlisted ?? 0} />
           <Stat label="Leads with no place" value={d.unlocated} />
         </Box>
-        <Stack direction={{ xs: 'column', md: 'row' }} spacing={2} sx={{ alignItems: 'flex-start' }}>
-          <PointsMap answer={{ ...d, centre }} />
-          <Stack spacing={1}>
-            <Typography variant="body2" color="text.secondary">
-              Straight-line distances from {centre.name}{centre.precision === 'pin' ? '' : ' (its place is only an area or a city)'}. ≈ marks a distance from an area or a city, not a pin. Measure by road asks the Google Maps or Mapbox connection in Integrations for the 24 nearest, by car without traffic, and may cost money.
-            </Typography>
-            {d.truncated && <StatusChip label={`Only the nearest ${d.items.length} are listed`} tone="warn" />}
-            <Stack direction="row" spacing={1} useFlexGap sx={{ flexWrap: 'wrap' }}>
-              <Button variant="outlined" disabled={d.items.length === 0 || measuring} onClick={() => void measure()}>{measuring ? 'Measuring…' : 'Measure by road'}</Button>
-              <Button variant="outlined" disabled={d.items.length === 0} onClick={download}>Download CSV</Button>
-            </Stack>
-          </Stack>
+        <StreetMap answer={{ ...d, centre }} leadsPath={sectionPath(org.slug, 'leads')} onKeep={(l) => void keep(l)} />
+        <Typography variant="body2" color="text.secondary">
+          Straight-line distances from {centre.name}{centre.precision === 'pin' ? '' : ' (its place is only an area or a city)'}. ≈ marks a distance from an area or a city, not a pin. Measure by road asks the Google Maps or Mapbox connection in Integrations for the 24 nearest, by car without traffic, and may cost money.
+        </Typography>
+        {d.truncated && <StatusChip label={`Only the nearest ${d.items.length} are listed`} tone="warn" />}
+        <Stack direction="row" spacing={1} useFlexGap sx={{ flexWrap: 'wrap' }}>
+          <Button variant="outlined" disabled={d.items.length === 0 || measuring} onClick={() => void measure()}>{measuring ? 'Measuring…' : 'Measure by road'}</Button>
+          <Button variant="outlined" disabled={d.items.length === 0} onClick={download}>Download CSV</Button>
         </Stack>
         <DataTable<NearbyLead> tableId="crm-lead-nearby" ariaLabel="Nearby leads" columns={columns} rows={d.items} getRowId={(l) => l.id} searchable={false} emptyText="No leads with a place inside this radius." />
       </Stack>

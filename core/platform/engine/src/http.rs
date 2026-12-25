@@ -199,6 +199,7 @@ pub fn router(state: AppState) -> Router {
         .merge(crate::boards::routes())
         .merge(crate::media::routes())
         .merge(crate::setup::routes())
+        .merge(crate::own_fields::routes())
         .merge(crate::screen_errors::routes())
         .merge(crate::usage::routes())
         .merge(crate::search::routes(state.clone()))

@@ -71,6 +71,7 @@ core/platform/
 - `defaultSort.field` a field key, `createdAt` or `updatedAt`.
 - `owner` a required `email` field naming whose record it is: plain members see and change only their own records
   (and only their own records' files); owners, admins and platform admins see all.
+- `ownFields`: `true` lets every organization add fields of its own to the module ("An organization's own fields").
 - `writes`: `"api"` (default) or `"extension"`. With `"extension"` the module's records follow rules only the portal's
   extension knows (decisions made once, money, payslips, signed documents, logs, outboxes): the generic module API
   (`POST`, `PUT`, `DELETE`, restore) and the MCP write tools answer 403 "… are changed only through this portal's own
@@ -190,6 +191,19 @@ another currency keeps its own. Amounts are not converted. A portal that starts 
 | --- | --- |
 | Extension | `records.def_for(org)`; `records.choices(org, module, field)` (code and label, hidden ones included) to check and name; `records.offered(…)` for forms; `records.currency(org)`; `money::money(amount, &currency)` for text such as `₹12,34,567` |
 | Web | `useChoices(module, field)` → `{ options, label(value), offered(current?), initial(preferred) }`; `formatValue(amount, 'currency')`; `moneyLabel('Amount ({currency})')` |
+
+## An organization's own fields
+
+A module with `"ownFields": true` takes up to 20 fields that owners and admins add themselves, under the lists of the
+`lists` section (`engine/src/own_fields.rs`, collection `_own_fields`; `GET /o/:org/own-fields`,
+`PUT /o/:org/own-fields/:module` `{ fields, version }`). They belong to `records.def_for(org)`, so forms, tables, filters,
+search, sheets, MCP, events and the change log need nothing more.
+
+- Kinds: every field type but `ref`; a `select` may show as buttons (`radio`). They are never required: records also
+  come from other portals, files and apps that do not know them.
+- The key (`ownContractNo`) comes from the name and never changes; neither does the kind. A field or choice that records
+  use is hidden, not removed.
+- An update that does not name one of them keeps its value, so an older page or app loses nothing.
 
 ## An organization's brand
 

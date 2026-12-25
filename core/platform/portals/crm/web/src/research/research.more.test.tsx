@@ -36,7 +36,7 @@ const job = (over: Partial<Job> = {}): Job => ({
 const list = (over: Partial<DiscoveryList> = {}): DiscoveryList => ({ jobs: [], total: 0, configured: true, cities: ['Pune'], defaults: {}, ...over });
 const leadHref = (id: string) => `/o/acme/leads/${id}`;
 const drawer = (id: string | null, over: Partial<Parameters<typeof CandidateDrawer>[0]> = {}) => {
-  const props = { org: 'acme', id, onClose: vi.fn(), onApprove: vi.fn(), onReject: vi.fn(), leadHref, reloadKey: 0, ...over };
+  const props = { org: 'acme', id, onClose: vi.fn(), onApprove: vi.fn(), onReject: vi.fn(), onMerged: vi.fn(), leadHref, reloadKey: 0, ...over };
   return { props, ...renderPage(<CandidateDrawer {...props} />, { session: member, definition }) };
 };
 
@@ -62,7 +62,7 @@ describe('Candidate drawer', () => {
   });
 
   it('shows every fact, source, the breakdown, the evidence, the skipped checks and the decision', async () => {
-    mockApi({
+    const api = mockApi({
       [`GET ${R}/candidates/c1`]: detail({
         candidate: row({ classification: 'Hot', category: '', city: 'Pune' }),
         facts: {
@@ -95,10 +95,18 @@ describe('Candidate drawer', () => {
         decision: { by: 'sam@acme.com', at: null, note: 'Looks fine', lead: null },
       }),
     });
-    drawer('c1');
+    const { props } = drawer('c1');
     expect(await screen.findByText('Already in the CRM as 2 leads')).toBeInTheDocument();
     expect(screen.getByRole('link', { name: 'Blue Cafe' })).toHaveAttribute('href', '/o/acme/leads/l1');
     expect(screen.getByRole('link', { name: 'l2' })).toHaveAttribute('href', '/o/acme/leads/l2');
+    api.set(`POST ${R}/merge`, { status: 400, body: { error: 'Shares nothing' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Add missing details to l2' }));
+    expect(await screen.findByText('Shares nothing')).toBeInTheDocument();
+    expect(props.onMerged).not.toHaveBeenCalled();
+    api.set(`POST ${R}/merge`, { lead: 'l1', name: 'Blue Cafe', filled: [] });
+    fireEvent.click(screen.getByRole('button', { name: 'Add missing details to Blue Cafe' }));
+    await waitFor(() => expect(props.onMerged).toHaveBeenCalled());
+    expect(api.to(`POST ${R}/merge`).at(-1)!.body).toEqual({ lead: 'l1', candidate: 'c1' });
     expect(screen.getAllByText('Pune').length).toBeGreaterThan(1);
     expect(screen.getByText('1 MG Road')).toBeInTheDocument();
     expect(screen.getByText('111')).toBeInTheDocument();

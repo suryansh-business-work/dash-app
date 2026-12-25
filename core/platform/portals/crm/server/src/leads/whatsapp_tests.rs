@@ -329,3 +329,69 @@ async fn another_organization_sees_nothing() {
     );
     w.h.drop().await;
 }
+
+#[tokio::test]
+async fn the_phone_reads_the_chat_and_answers_it() {
+    let w = world(false).await;
+    let sam = &w.member;
+    let lead = w.lead(json!({})).await;
+    let url = format!("/phone/leads/{lead}/whatsapp");
+    let read = || w.ok(sam, Method::GET, &url, None);
+    assert_eq!(read().await, json!({ "messages": [], "canSend": false }));
+    let (status, _) = w
+        .call(sam, Method::POST, &url, Some(json!({ "body": "Hi" })))
+        .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+
+    w.h.send(template("t1", "table_ready", "approved", 2)).await;
+    let page = w
+        .ok(
+            sam,
+            Method::GET,
+            &format!("/screens/lead/{lead}/whatsapp"),
+            None,
+        )
+        .await;
+    assert!(page.to_string().contains("table_ready"), "{page}");
+    let form = w
+        .ok(
+            sam,
+            Method::GET,
+            &format!("/screens/lead/{lead}/whatsapp/table_ready/en"),
+            None,
+        )
+        .await;
+    let typed = json!({ "template.v0": "Asha", "template.v1": "8 pm" });
+    let (_, to, body) = dashapp_sdui::testing::submit(&form, "Send", &typed);
+    let (status, v) = w.h.call(Method::POST, &to, Some(body), Some(sam)).await;
+    assert!(status.is_success(), "{v}");
+
+    w.h.send(said("m1", "919876543210", "Is the hall free?", &ago(1)))
+        .await;
+    let got = read().await;
+    assert_eq!(got["canSend"], true);
+    let bodies: Vec<&str> = got["messages"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter_map(|m| m["body"].as_str())
+        .collect();
+    assert!(
+        bodies.contains(&"Is the hall free?")
+            && bodies.contains(&"Hi Asha, your table is booked for 8 pm."),
+        "{bodies:?}"
+    );
+    w.ok(sam, Method::POST, &url, Some(json!({ "body": "It is." })))
+        .await;
+    let got = read().await;
+    let last = got["messages"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|m| m["body"] == "It is.")
+        .unwrap();
+    assert_eq!(
+        (&last["mine"], &last["role"]),
+        (&json!(true), &json!("team"))
+    );
+}

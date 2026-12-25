@@ -271,7 +271,8 @@ answer one by itself), `attachments` (`name`, `type`, `size`; not their content)
 
 With **yes, and sort it** (Gmail and Microsoft 365) the sign-in also asks to change mail (`gmail.modify`, `Mail.ReadWrite`), and
 the CRM's Mail page can star, archive and bin it. The page asks `webmail.accounts`, `webmail.threads`, `webmail.thread`,
-`webmail.file` and `webmail.change` (`webmail.rs`); with only **yes** it reads. Nothing of it is kept here.
+`webmail.file` and `webmail.change` (`webmail.rs`); with only **yes** it reads. `webmail.senders` lists the email
+connections one email may go through; a message names the one picked in `connection`. Nothing of it is kept here.
 
 Nothing in the mailbox is changed, and no mail is kept here. Mails that were there before, that the mailbox sent itself, and
 drafts, spam and trash are not told. An SMTP connection is read over IMAP
@@ -415,6 +416,7 @@ values `{ kind, status: "completed" | "failed", data, error }`. Each request is 
 | `sonarqube.quality` (`reads.rs`) | `{ project, branch? }` | `{ gate, conditions, measures, issues, analysedAt }`: the quality gate, measures (bugs, vulnerabilities, hotspots, smells, coverage, duplication, debt, lines) and the 100 worst open issues |
 | `stt.transcribe` (`media.rs`) | `{ url (https, at most 25 MB), language?, prompt? }` | `{ text, language, seconds, segments: [{ start, end, text, speaker? }] (ms), vtt, provider, model }`: a timed transcript and its WebVTT. OpenAI `whisper-1`, Deepgram (speakers named), ElevenLabs or, when nothing else can, Sarvam `saaras:v4` (at most 30 seconds) |
 | `maps.distance` (`maps.rs`) | `{ from: { lat, lng }, to: [{ lat, lng }] (1 to 24) }` | `{ items: [{ meters, seconds } or null where no road leads], provider }` by car without traffic, in the order asked: Google Maps (the server key, Routes API) or Mapbox (Matrix API) |
+| `maps.geocode` (`maps.rs`) | `{ address }` (3 to 300 characters) | `{ items: [{ name, lat, lng }] (up to 5, the likeliest first), provider }`: Google Maps (the server key, Geocoding API), Leaflet's address search, Mapbox, MapTiler, HERE or TomTom |
 
 **Call recordings** (`recordings.rs`): when a calling connection has "Record calls" on, `calls.costs` also looks for the
 recording of each finished call (after 2 and 10 minutes, an hour and a day) at Twilio, Plivo, Vobiz or Exotel, and writes
@@ -422,7 +424,7 @@ recording of each finished call (after 2 and 10 minutes, an hour and a day) at T
 hears the sound, fetched from the carrier with the connection's keys each time. Nothing is stored here, and a connection that is
 switched off or removed ends its links.
 
-**Who may ask what** (`requests_in::allowed`): AI asks `calendar.*` (the note taker joins the meetings of the connected calendars); Marketing asks `social.pages` and `social.choose-page`, `tts.speak` and `image.generate` (reel voiceovers and pictures) and `drive.*` (its Google Drive page); Customers `googlebusiness.*` (reviews of its places); Website, Tech, Support and Admin `stt.transcribe` (captions, the transcription studio, calls, recorded team calls); Tech asks `dns.*`, `slack.channels`, `appstore.*` and `googleplay.*` (`requests_in::STORE_WORK`); Communications `slack.channels` and `vobiz.*`; the CRM `maps.distance` and its calling kinds; Finance, Support and Tests `slack.channels`; Tests and Mobile Apps `github.workflow-dispatch` (end to end and stress runs; builds and releases of apps);
+**Who may ask what** (`requests_in::allowed`): AI asks `calendar.*` (the note taker joins the meetings of the connected calendars); Marketing asks `social.pages` and `social.choose-page`, `tts.speak` and `image.generate` (reel voiceovers and pictures) and `drive.*` (its Google Drive page); Customers `googlebusiness.*` (reviews of its places); Website, Tech, Support and Admin `stt.transcribe` (captions, the transcription studio, calls, recorded team calls); Tech asks `dns.*`, `slack.channels`, `appstore.*` and `googleplay.*` (`requests_in::STORE_WORK`); Communications `slack.channels` and `vobiz.*`; the CRM `maps.distance`, `maps.geocode` and its calling kinds; Finance, Support and Tests `slack.channels`; Tests and Mobile Apps `github.workflow-dispatch` (end to end and stress runs; builds and releases of apps);
 Intel `slack.channels`, `gmail.search`, `slack.history`, `github.*` and `mcp.*`; Analytics `analytics.ga-report`, `applestats.reviews`, `playstats.reviews` and `sonarqube.quality`; every portal `storage.upload` and `analytics.track`. Any other request is
 answered `failed` ("<portal> may not ask for this kind of work.") and nothing reaches the provider. The connection is looked up in the
 organization of the event only. An answer never holds a key: one that contains a secret of its connection is withheld and answered as a failure.

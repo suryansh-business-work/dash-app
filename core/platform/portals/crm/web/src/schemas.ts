@@ -302,6 +302,11 @@ const copies = () => y.string().default('').test('emails', 'Enter email addresse
 const mailFiles = () => y.array(y.mixed<FileValue>().required()).default([]).max(10, 'An email takes at most 10 files');
 export const answerSchema = y.object({ cc: copies(), text: plain().required('Write the message'), files: mailFiles() });
 
+export const coldEmailsSchema = y.object({
+  offer: plain().required('Say what you offer').max(2000, 'Use at most 2,000 characters'),
+  brief: plain().required('Say what the email should do').max(2000, 'Use at most 2,000 characters'),
+  tones: y.array(y.string().required()).default([]).min(1, 'Pick at least one tone').max(4, 'Pick at most 4 tones'),
+});
 export const composeSchema = y.object({
   provider: y.string().default('default'),
   to: rules.email().required('Enter a valid email address'),

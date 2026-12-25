@@ -24,6 +24,7 @@ import { CirclePhotoField } from '../shared/CirclePhoto.tsx';
 import { stagesFor, type GroupId } from '../api.ts';
 import { checkDuplicates, createLead, formPath, metaPath, serviceTitles, updateLead, type Contact, type DuplicateMatch, type FormMeta, type Service, type SocialLink } from './api.ts';
 import { DynamicFieldsRenderer } from './DynamicFields.tsx';
+import { FindAddress } from './FindAddress.tsx';
 import { blankContact, carryOver, errorLabel, formOf, groupOn, leadSchema, newLead, OTHER_SERVICE, toPayload, valuesOf } from './model.ts';
 
 /** The Services Offered catalogue titles for a lead type and category. */
@@ -205,6 +206,7 @@ function EditorForm({ meta, id, sectionPath, onCancel, onSaved, onCreated }: Lea
           <FormAutocomplete name="city" label="City" freeSolo options={words(meta.cities)} />
           <FormAutocomplete name="area" label="Area" freeSolo options={words(areas)} hint={areas.length ? 'An area from the location list puts the lead on the map more exactly.' : undefined} />
           <FormText name="mapLink" label="Map link" hint="A Google Maps link puts the lead on the map for Nearby." />
+          <FindAddress start={[v.area, v.city].map((x) => x.trim()).filter(Boolean).join(', ')} onPick={(link) => form.setValue('mapLink', link, { shouldDirty: true, shouldValidate: true })} />
         </Box>
       ),
     },

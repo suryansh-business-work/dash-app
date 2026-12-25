@@ -117,6 +117,9 @@ pub struct Field {
     /// and file events leave it out.
     #[serde(default)]
     pub private: bool,
+    /// Added by the organization itself (`own_fields`), never by a definition.
+    #[serde(skip)]
+    pub own: Option<std::sync::Arc<crate::own_fields::OwnField>>,
     #[serde(skip)]
     pub compiled: Option<Regex>,
 }
@@ -182,6 +185,9 @@ pub struct Module {
     /// (they call `Records` directly); the generic module API and the MCP write tools answer 403.
     #[serde(default)]
     pub writes: Writes,
+    /// Organizations may add fields of their own (`own_fields`).
+    #[serde(default)]
+    pub own_fields: bool,
 }
 
 /// Who writes a module's records (`"writes"` in the definition; default `api`).
@@ -522,13 +528,19 @@ impl PortalDef {
         self.option_lists = lists;
     }
 
-    /// The definition as one organization made it: its own lists (by id, the rest as defined) and its currency.
+    /// The definition as one organization made it: its own lists (by id, the rest as defined), the fields it added
+    /// and its currency.
     pub fn for_org(
         &self,
         lists: &std::collections::HashMap<String, Vec<FieldOption>>,
+        fields: &crate::own_fields::ByModule,
         currency: Option<&str>,
     ) -> Self {
         let mut def = self.clone();
+        for m in &mut def.modules {
+            let own = fields.get(&m.id).into_iter().flatten();
+            m.fields.extend(own.map(crate::own_fields::OwnField::field));
+        }
         for f in def.modules.iter_mut().flat_map(|m| &mut m.fields) {
             if let Some(own) = f.option_list.as_ref().and_then(|id| lists.get(id)) {
                 f.options.truncate(f.own_options);

@@ -3,12 +3,16 @@
 //! sends. Everything reads and writes through the functions the web pages use.
 //!
 //! `GET /api/o/{org}/crm/screens/{route}`: `home`, `leads`, `lead/{id}`, `lead/{id}/edit|call|email|note`,
-//! `lead/{id}/note/{note}`, `lead-new`, `reminders`, `reminder/{id}`, `reminder-new[/{lead}]`, `calendar[/{month}]`,
+//! `lead/{id}/quality|ask|whatsapp|files|surveys|social|website|nearby`, `lead/{id}/note/{note}`, `lead-new[/{phone}]`,
+//! `leads-many[/{words}]`, `leads-import`, `search`, `dial`, `ask`, `sends`, `send/{id}`, `reminders`, `reminder/{id}`, `reminder-new[/{lead}]`, `calendar[/{month}]`,
 //! `meeting/{id}`, `meeting-new/{lead}`, `dashboard[/{days}]`, `more`, `records/{module}`, `record/{module}/{id}[/edit]`,
 //! `record-new/{module}`. A route starting with `notetaker` is the AI portal's (the app asks it there).
 
+mod desk;
+mod desk_writes;
 mod lead;
 mod lead_forms;
+mod lead_more;
 mod meeting;
 mod records;
 #[cfg(test)]
@@ -94,12 +98,33 @@ async fn screen(
         ["home"] => p.home().await?,
         ["leads"] => p.leads().await?,
         ["lead", id] => p.lead(id).await?,
-        ["lead", id, "edit"] => p.lead_form(Some(id)).await?,
+        ["lead", id, "edit"] => p.lead_form(Some(id), "").await?,
         ["lead", id, "call"] => p.call_form(id).await?,
         ["lead", id, "email"] => p.email_form(id).await?,
         ["lead", id, "note"] => p.note_form(id, None).await?,
         ["lead", id, "note", note] => p.note_form(id, Some(note)).await?,
-        ["lead-new"] => p.lead_form(None).await?,
+        ["lead", id, "quality"] => p.lead_quality(id).await?,
+        ["lead", id, "ask"] => p.lead_ask(id).await?,
+        ["lead", id, "whatsapp"] => p.lead_whatsapp(id).await?,
+        ["lead", id, "whatsapp", name, language] => p.whatsapp_template(id, name, language).await?,
+        ["lead", id, "files"] => p.lead_files(id).await?,
+        ["lead", id, "surveys"] => p.lead_surveys(id).await?,
+        ["lead", id, "social"] => p.lead_social(id).await?,
+        ["lead", id, "social", chat] => p.lead_social_chat(id, chat).await?,
+        ["lead", id, "website"] => p.lead_website(id).await?,
+        ["lead", id, "website", page] => p.lead_website_page(id, page).await?,
+        ["lead", id, "nearby"] => p.lead_nearby(id, "5").await?,
+        ["lead", id, "nearby", km] => p.lead_nearby(id, km).await?,
+        ["lead-new"] => p.lead_form(None, "").await?,
+        ["lead-new", phone] => p.lead_form(None, phone).await?,
+        ["leads-many"] => p.many("").await?,
+        ["leads-many", words] => p.many(words).await?,
+        ["leads-import"] => p.import_form(),
+        ["search"] => p.search(),
+        ["dial"] => p.dial(),
+        ["ask"] => p.ask_all().await?,
+        ["sends"] => p.sends().await?,
+        ["send", id] => p.send_page(id).await?,
         ["reminders"] => p.reminders().await?,
         ["reminder", id] => p.reminder_form(Some(id), None).await?,
         ["reminder-new"] => p.reminder_form(None, None).await?,

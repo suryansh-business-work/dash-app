@@ -571,6 +571,35 @@ async fn patch(
     )
 }
 
+/// What was found about a candidate.
+pub(super) async fn found(records: &Records, org: &str, id: &str) -> ApiResult<Clean> {
+    let c = get(records, org, id).await?;
+    Ok(clean_of(&c, &side(records, org, id).await?))
+}
+
+/// A candidate whose details went into a lead: it needs no decision any more.
+pub(super) async fn merged(
+    records: &Records,
+    org: &str,
+    id: &str,
+    lead: &str,
+    filled: &[&str],
+    by: &str,
+) -> ApiResult<()> {
+    let c = get(records, org, id).await?;
+    let note = if filled.is_empty() {
+        "The lead had every detail already.".to_owned()
+    } else {
+        format!("Added to the lead: {}.", filled.join(", "))
+    };
+    let now = store::now_iso();
+    let changes = obj(
+        json!({ "status": "duplicate", "lead": lead, "decidedBy": by, "decidedAt": now, "decisionNote": note }),
+    );
+    patch(records, org, &c, changes, by).await?;
+    Ok(())
+}
+
 /// Records evidence on a candidate (the lead evidence rules) and rescores it.
 pub async fn verify(
     records: &Records,

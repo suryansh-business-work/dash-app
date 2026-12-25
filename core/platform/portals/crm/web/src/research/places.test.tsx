@@ -50,6 +50,13 @@ describe('map search', () => {
     expect(rows[1]).toHaveTextContent('Already a lead');
     expect(screen.getByRole('link', { name: 'Open Known Cafe' })).toHaveAttribute('href', '/o/acme/leads/l1');
     expect(screen.getByLabelText('Pick Known')).toBeDisabled();
+    api.set(`POST ${AT}/merge`, { lead: 'l1', name: 'Known Cafe', filled: ['website', 'map link'] });
+    await click('Add missing details');
+    await toasted('Added to Known Cafe: website, map link.');
+    expect(api.to(`POST ${AT}/merge`)[0]!.body).toEqual({ lead: 'l1', category: '', website: '', mapLink: 'https://www.google.com/maps?q=26.85,80.95', phones: [] });
+    api.set(`POST ${AT}/merge`, { status: 409, body: { error: 'The lead just changed' } });
+    await click('Add missing details');
+    await toasted('The lead just changed');
 
     // A click on a point of the map picks its place, and again lets it go.
     const pin = [...map.querySelectorAll('path.leaflet-interactive')].at(-1)!;

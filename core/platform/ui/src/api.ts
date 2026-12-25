@@ -17,6 +17,12 @@ export class ApiError extends Error {
   }
 }
 
+/** The newer version of what was being saved, when somebody else saved it meanwhile (a 409 answer carries it). */
+export function newerOf<T>(error: unknown): T | null {
+  if (!(error instanceof ApiError) || error.status !== 409) return null;
+  return (error.body as { current?: T } | null)?.current ?? null;
+}
+
 /** Adds `return=<current page>` to the sign-in URL unless it already names one. */
 export function loginUrl(login: string, current: string): string {
   const url = new URL(login, current);
