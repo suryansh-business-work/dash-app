@@ -20,7 +20,7 @@ describe('get the app', () => {
     expect(screen.getByText('No file for Android yet.')).toBeInTheDocument();
     expect(screen.getAllByText(/^For /).map((e) => e.textContent)).toEqual(['For the team', 'For customers']);
     expect(screen.getByRole('link', { name: 'App Store' })).toHaveAttribute('href', 'https://apple.test/casa');
-    await click('Get Casa Riders for Android');
+    await click('Get it: Casa Riders for Android');
     expect(await screen.findByRole('link', { name: 'Download the file' })).toHaveAttribute('href', 'https://mobile.test/file/x');
     expect(api.to(`POST ${API}/builds/b2/link/apk`)).toHaveLength(1);
     await answer('Close');

@@ -64,6 +64,9 @@ const SPECIAL: Readonly<Record<string, (n: number, module: Module) => unknown>> 
   'videos.url': (n) => `https://www.youtube.com/watch?v=sample0000${n}`,
   // A visit is five minutes or longer, and the pages of Bookings tell times where they happen.
   'services.duration': () => 60,
+  // The SHA-256 fingerprint of a signing certificate, and a team at Apple.
+  'apps.androidCert': (n) => Array.from({ length: 32 }, () => `A${n % 10}`).join(':'),
+  'apps.iosTeam': (n) => `A1B2C3D4E${n % 10}`,
   // Salon: a branch closes after it opens, and a service takes minutes, not seconds.
   'branches.opens': () => '10:00',
   'branches.closes': () => '20:00',

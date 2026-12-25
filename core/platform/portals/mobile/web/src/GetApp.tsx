@@ -22,7 +22,7 @@ function AppCard({ app, build, onGet }: Readonly<{ app: PortalRecord; build?: Po
           <Typography variant="body2">{isTeam(app) ? 'For the team' : 'For customers'}</Typography>
           <Typography variant="body2" color="text.secondary">{build ? `Version ${text(build, 'versionName')} for Android, ${moment(build.createdAt)}` : 'No file for Android yet.'}</Typography>
         </AppFace>
-        {build && <Button variant="contained" aria-label={`Get ${text(app, 'name')} for Android`} onClick={() => onGet(build)}>Get it</Button>}
+        {build && <Button variant="contained" aria-label={`Get it: ${text(app, 'name')} for Android`} onClick={() => onGet(build)}>Get it</Button>}
       </Stack>
     </Card>
   );
