@@ -8,7 +8,8 @@ import Stack from '@mui/material/Stack';
 import Typography from '@mui/material/Typography';
 import { useState } from 'react';
 import type { EventBooking, EventPage, Waiting } from '../api.ts';
-import { act, Choice, free, Line, Lines, longDay, money, people, send, span, useDesk, when } from '../common.tsx';
+import { DeclineRequest } from '../bookings/BookingDialogs.tsx';
+import { act, Choice, free, Line, Lines, longDay, money, people, ratings, send, span, stars, useDesk, when } from '../common.tsx';
 
 type Values = {
   title: string; status: string; startsAt: string; endsAt: string; timeZone: string; seats: number; booked: number; waiting: number; interested: number; attended: number; minGuests?: number; closesAt: string;
@@ -61,7 +62,7 @@ function SaidToAll({ e, zone }: Readonly<{ e: EventPage; zone: string }>) {
   );
 }
 
-function Comers({ list }: Readonly<{ list: EventBooking[] }>) {
+function Comers({ list, onAccept, onDecline }: Readonly<{ list: EventBooking[]; onAccept: (b: EventBooking) => void; onDecline: (b: EventBooking) => void }>) {
   const { open } = useDesk('events');
   return (
     <Lines title="Who booked" empty="Nobody has booked yet.">
@@ -69,7 +70,17 @@ function Comers({ list }: Readonly<{ list: EventBooking[] }>) {
         <Line
           key={b.id} main={<Link component="button" onClick={() => open('bookings', `/${b.id}`)}>{b.name}</Link>}
           detail={[b.number, people(b.guests), b.ticketType, free(b.price), b.email, b.phone, b.attended > 0 && `${b.attended} came`].filter(Boolean).join(' · ')}
-          end={<><Choice value={b.status} /><Choice field="payment" value={b.payment} /></>}
+          end={(
+            <>
+              <Choice value={b.status} /><Choice field="payment" value={b.payment} />
+              {b.waitTeam && b.status === 'pending' && (
+                <>
+                  <Button color="inherit" variant="outlined" aria-label={`Accept ${b.name}`} onClick={() => onAccept(b)}>Accept</Button>
+                  <Button color="inherit" aria-label={`Decline ${b.name}`} onClick={() => onDecline(b)}>Decline</Button>
+                </>
+              )}
+            </>
+          )}
         />
       ))}
     </Lines>
@@ -110,6 +121,7 @@ function About({ e }: Readonly<{ e: EventPage }>) {
           ['Category', v.category && category.label(v.category)], ['Place', e.place], ['Led by', e.leader], ['Room', e.room], ['Booking closes', when(v.closesAt, v.timeZone)],
           ['People it needs', e.plan.minGuests > 0 && e.plan.minGuests], ['Costs', e.plan.cost > 0 && money(e.plan.cost)], ['Not paid for by bookings yet', e.plan.cost > e.worth && money(e.plan.cost - e.worth)], ['Interested', v.interested], ['On the booking page', e.plan.public ? <Link key="page" href={e.page} target="_blank" rel="noopener noreferrer">{e.page}</Link> : 'No'],
           ['Who finds it', e.plan.public && e.plan.unlisted && 'Only people with the link'],
+          ['Approval', e.plan.approval && 'You approve each booking'],
           ['Repeats', v.series && <Link key="series" component="button" onClick={() => open('series', `/${v.series}`)}>See all dates</Link>],
           ['Why it was cancelled', v.status === 'cancelled' && [v.cancelReason && reason.label(v.cancelReason), v.cancelNote].filter(Boolean).join('. ')],
         ]} />
@@ -125,14 +137,14 @@ export function EventView({ id }: Readonly<{ id: string }>) {
   const state = useApi<EventPage>(api(`events/${id}`));
   const [after, setAfter] = useState<EventPage | null>(null);
   const [asking, setAsking] = useState<'copy' | 'off' | 'write' | null>(null);
+  const [declining, setDeclining] = useState('');
   const e = after ?? state.data;
   if (!e) return <DetailPage backTo={home} backLabel="Events" hero={null} loading={!state.error} error={state.error} onRetry={state.reload} />;
   const v = e.record.values as unknown as Values;
   const step = (name: string, done: string) => void act(async () => setAfter(await send<EventPage>('POST', api(`events/${id}/${name}`))), done);
-  const leave = (w: Waiting) => void act(async () => {
-    await send('POST', api(`waitlist/${w.id}/leave`));
-    setAfter(await request<EventPage>(api(`events/${id}`)));
-  }, `${w.name} is off the list.`);
+  const again = async () => setAfter(await request<EventPage>(api(`events/${id}`)));
+  const leave = (w: Waiting) => void act(async () => { await send('POST', api(`waitlist/${w.id}/leave`)); await again(); }, `${w.name} is off the list.`);
+  const accept = (b: EventBooking) => void act(async () => { await send('POST', api(`bookings/${b.id}/confirm`)); await again(); }, `${b.name} is accepted.`);
   const complete = async () => {
     if (await confirm({ title: 'Close this event?', message: 'People who were not checked in count as not come. You can still change each one.', confirmLabel: 'Close' })) step('complete', 'The event is closed.');
   };
@@ -169,17 +181,19 @@ export function EventView({ id }: Readonly<{ id: string }>) {
                 <StatTile label="Waiting" value={waiting} />
                 <StatTile label="Price" value={free(e.plan.price)} hint={e.plan.types.length > 1 ? 'The lowest one' : undefined} />
                 <StatTile label="Worth" value={money(e.worth)} />
+                {e.rating.count > 0 && <StatTile label="Rating" value={stars(e.rating)} hint={ratings(e.rating.count)} />}
               </>
             )}
           />
         )}
         tabs={[
-          { value: 'people', label: 'Who booked', count: e.bookings.length, content: <Comers list={e.bookings} /> },
+          { value: 'people', label: 'Who booked', count: e.bookings.length, content: <Comers list={e.bookings} onAccept={accept} onDecline={(b) => setDeclining(b.id)} /> },
           ...(e.plan.types.length > 0 ? [{ value: 'tickets', label: 'Tickets', count: e.plan.types.length, content: <Tickets e={e} /> }] : []),
           { value: 'waiting', label: 'Waiting list', count: waiting, content: <Waitlist list={e.waitlist} zone={v.timeZone} onLeave={leave} /> },
           { value: 'said', label: 'Messages', count: e.said.length, content: <SaidToAll e={e} zone={v.timeZone} /> }, { value: 'about', label: 'About', content: <About e={e} /> },
         ]}
       />
+      {declining && <DeclineRequest id={declining} onClose={() => setDeclining('')} onDone={() => void again()} />}
       {asking === 'copy' && <CopyEvent id={id} onClose={() => setAsking(null)} />}
       {asking === 'write' && <WriteAll e={e} onClose={() => setAsking(null)} onDone={setAfter} />}
       {asking === 'off' && <CallOff e={e} onClose={() => setAsking(null)} onDone={setAfter} />}

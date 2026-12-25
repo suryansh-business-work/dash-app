@@ -8,6 +8,7 @@ use crate::hours::{self, Hours};
 use crate::setup::{Settings, Setup};
 use crate::slots::Crew;
 use crate::staff::{self, NewBooking, NewSeries, Span, Step};
+use crate::visits::{self, Asked};
 use crate::{bookings, door, meetings, public, series};
 use mongodb::bson::{Document, doc};
 use portal_engine::error::{ApiError, ApiResult};
@@ -148,6 +149,26 @@ struct Pay {
     reference: String,
     #[serde(default)]
     note: String,
+}
+
+#[derive(Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+struct No {
+    /// The booking's id.
+    id: String,
+    /// What the visitor is told.
+    #[serde(default)]
+    note: String,
+}
+
+#[derive(Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+struct FoundUpi {
+    /// The booking's id.
+    id: String,
+    /// What arrived; leave it out when it is what was to be paid.
+    #[serde(default)]
+    amount: f64,
 }
 
 #[derive(Deserialize, JsonSchema)]
@@ -391,6 +412,22 @@ pub fn tools() -> Vec<McpTool> {
         })
         .confirmed(),
         McpTool::write("confirm_booking", "Confirm a booking that waits for the team, or one that waits for money without it.", |c: ToolCall, a: One| async move { step(&c, &a.id, "confirm", Step::default()).await }),
+        McpTool::write("decline_booking", "Say no to somebody who asked for a place at an event or service that the team accepts people for. They are told, their place is free again and what they paid goes back.", |c: ToolCall, a: No| async move {
+            step(&c, &a.id, "decline", Step { note: a.note, ..Step::default() }).await
+        })
+        .confirmed(),
+        McpTool::write("confirm_upi_payment", "The UPI payment a guest gave a reference for is in the bank account: count it. Only after somebody looked there; the reference alone proves nothing.", |c: ToolCall, a: FoundUpi| async move {
+            step(&c, &a.id, "upi-confirm", Step { amount: a.amount, ..Step::default() }).await
+        })
+        .confirmed(),
+        McpTool::write("reject_upi_payment", "The UPI payment a guest gave a reference for is not in the bank account. They are told and can pay again.", |c: ToolCall, a: No| async move {
+            step(&c, &a.id, "upi-reject", Step { note: a.note, ..Step::default() }).await
+        })
+        .confirmed(),
+        McpTool::read("booking_insights", "How often the pages of events and services were opened and how many booked there, for each day and page, with the average rating.", |c: ToolCall, a: Asked| async move {
+            let cx = cx(&c);
+            visits::report(cx, &Setup::load(cx).await?, &a).await
+        }),
         McpTool::write("record_booking_payment", "Write down money received for a booking. Finance hears of it.", |c: ToolCall, a: Pay| async move { pay(&c, "pay", a).await }),
         McpTool::write("record_booking_refund", "Write down money given back for a booking (owners and admins, others after a yes to ask_booking_refund).", |c: ToolCall, a: Pay| async move { pay(&c, "refund", a).await }).confirmed(),
         McpTool::write("ask_booking_refund", "Ask owners and admins whether money may be given back for a booking. The request waits in the approvals of the Admin portal.", |c: ToolCall, a: AskBack| async move {
@@ -402,7 +439,7 @@ pub fn tools() -> Vec<McpTool> {
         })
         .confirmed(),
         McpTool::write("message_visitor", "Write to the visitor of a booking.", |c: ToolCall, a: Say| async move { step(&c, &a.id, "say", Step { text: a.text, ..Step::default() }).await }),
-        McpTool::write("edit_booking", "Change the name, phone, link to join, names of the people or the team's note of a booking.", |c: ToolCall, a: Change| async move {
+        McpTool::write("edit_booking", "Change the name, phone, link to join, names of the people, who else gets the invite, or the team's note of a booking.", |c: ToolCall, a: Change| async move {
             let cx = cx(&c);
             let setup = Setup::load(cx).await?;
             let b = bookings::edit(cx, &setup, &a.id, &a.changes).await?;

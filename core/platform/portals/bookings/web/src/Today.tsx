@@ -17,7 +17,7 @@ function Visits({ title, empty, list, at = when }: Readonly<{ title: string; emp
       {list.map((b) => (
         <Line
           key={b.id} main={<Link component="button" onClick={() => go(`/${b.id}`)}>{b.name}</Link>}
-          detail={[at(b.startsAt, b.timeZone), b.what, people(b.guests), b.with && `with ${b.with}`, b.refundDue > 0 && `${money(b.refundDue)} to give back`].filter(Boolean).join(' · ')}
+          detail={[at(b.startsAt, b.timeZone), b.what, people(b.guests), b.with && `with ${b.with}`, b.upiReference && `UPI ${b.upiReference}`, b.refundDue > 0 && `${money(b.refundDue)} to give back`].filter(Boolean).join(' · ')}
           end={<Choice value={b.status} />}
         />
       ))}
@@ -72,6 +72,7 @@ function Board({ d }: Readonly<{ d: Facts }>) {
         <Visits title="Coming today" empty="Nobody is booked today." list={d.visits} at={clock} />
         <Events title="Events today" empty="No event today." list={d.events} tell={(e) => `${clock(e.startsAt, e.timeZone)} · ${e.booked} of ${e.seats} booked · ${e.attended} came`} />
         <Visits title="Waiting for an answer or a payment" empty="Nothing waits." list={d.pending} />
+        {d.upi.length > 0 && <Visits title="UPI payments to check" empty="" list={d.upi} />}
         <Visits title="Money to give back" empty="Nothing to give back." list={d.refunds} />
         <Events title="Too few people so far" empty="Every event has the people it needs." list={d.atRisk} tell={(e) => `${e.booked} of ${e.minGuests} needed (${e.missing} more), decided ${when(e.closesAt, e.timeZone)}${e.held > 0 ? ` · ${money(e.held)} would go back` : ''}${e.shortfall > 0 ? ` · ${money(e.shortfall)} short of its costs` : ''}`} />
         <Fullness load={d.load} />

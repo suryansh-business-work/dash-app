@@ -3,6 +3,8 @@
 
 use crate::cx::{Cx, HOUR, Read, Rec, bad, bson_of, read, text};
 use crate::hours::{self, Hours};
+use crate::price::Tax;
+use crate::upi;
 use crate::zone::{Zone, zone};
 use mongodb::bson::{Document, doc};
 use portal_engine::calendar::{day_name, weekday};
@@ -56,6 +58,14 @@ pub struct Settings {
     pub pay_online: bool,
     /// How long a place is kept for somebody who still has to pay.
     pub hold_minutes: i64,
+    /// After how many minutes somebody who stopped before paying is asked once; 0: never.
+    pub nudge_minutes: i64,
+    /// How many hours after the end people are asked how it was; 0: never.
+    pub rating_hours: i64,
+    /// The UPI ID people may pay to, such as name@bank; empty: no payment by UPI here.
+    pub upi_id: String,
+    /// The tax on every price.
+    pub tax: Tax,
     /// How long a freed place is offered to the first one waiting.
     pub offer_hours: i64,
     /// Hours before the start at which people are reminded.
@@ -92,6 +102,10 @@ impl Default for Settings {
             pay_link: none(),
             pay_online: true,
             hold_minutes: 60,
+            nudge_minutes: 0,
+            rating_hours: 0,
+            upi_id: none(),
+            tax: Tax::default(),
             offer_hours: 12,
             reminders: vec![24, 2],
             whatsapp: false,
@@ -158,6 +172,14 @@ impl Settings {
             return Err(bad("shape", "Choose one of the options."));
         }
         within("holdMinutes", self.hold_minutes, 5, 10_080)?;
+        let most = self.hold_minutes - 1;
+        within("nudgeMinutes", self.nudge_minutes, 0, most)?;
+        within("ratingHours", self.rating_hours, 0, 168)?;
+        self.upi_id = self.upi_id.trim().to_owned();
+        if !(self.upi_id.is_empty() || upi::is_id(&self.upi_id)) {
+            return Err(bad("upiId", "Enter a UPI ID like name@bank."));
+        }
+        self.tax.check()?;
         within("offerHours", self.offer_hours, 1, 168)?;
         within("seriesDays", self.series_days, 7, 365)?;
         self.reminders.sort_unstable_by(|a, b| b.cmp(a));
@@ -410,28 +432,9 @@ impl Setup {
     }
 }
 
-/// The questions of a service or event: the text, and whether an answer is needed.
-pub fn questions(v: &crate::cx::Values) -> Vec<(String, bool)> {
-    let lines = v
-        .s("questions")
-        .lines()
-        .map(str::trim)
-        .filter(|l| !l.is_empty());
-    lines
-        .map(|l| {
-            (
-                l.trim_end_matches('*').trim_end().to_owned(),
-                l.ends_with('*'),
-            )
-        })
-        .collect()
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::cx::values;
-    use serde_json::json;
 
     #[test]
     fn gives_back_what_was_agreed() {
@@ -465,18 +468,6 @@ mod tests {
             [
                 "All money back until 2 days before the start.",
                 "You can cancel or move until 1 hour before the start."
-            ]
-        );
-    }
-
-    #[test]
-    fn reads_questions() {
-        let v = values(json!({ "questions": "Any injuries?*\n\n How did you find us? " }));
-        assert_eq!(
-            questions(&v),
-            [
-                ("Any injuries?".into(), true),
-                ("How did you find us?".into(), false)
             ]
         );
     }

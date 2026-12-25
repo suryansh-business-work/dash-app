@@ -172,9 +172,12 @@ describe('one booking', () => {
 
   it('a request is confirmed at once, and a failure is told', async () => {
     const { api } = show(booking({ status: 'pending' }, { waitTeam: true }), { [at('confirm')]: { status: 409, body: { error: 'Somebody was faster.' } } });
-    await press('Confirm');
+    await press('Accept');
     expect(await screen.findByText('Somebody was faster.')).toBeInTheDocument();
-    expect(api.to(at('confirm'))).toHaveLength(1);
+    api.set(at('confirm'), booking());
+    click('Accept');
+    expect(await screen.findByText('The request is accepted.')).toBeInTheDocument();
+    expect(api.to(at('confirm'))).toHaveLength(2);
   });
 
   it('is marked as done or not come once it began, and sent again', async () => {
@@ -256,7 +259,7 @@ describe('what the team does with a booking', () => {
   });
 
   it('writes down money that came and money given back', async () => {
-    const payments = [{ id: 'y1', number: 'PAY-1', kind: 'payment' as const, amount: 30, method: 'cash', reference: 'R1', note: '', at: from(-1) }, { id: 'y2', number: 'PAY-2', kind: 'refund' as const, amount: 3, method: 'cash', reference: '', note: 'Late', at: from(-1) }];
+    const payments = [{ id: 'y1', number: 'PAY-1', kind: 'payment' as const, amount: 30, method: 'cash', reference: 'R1', note: '', tax: 0, at: from(-1) }, { id: 'y2', number: 'PAY-2', kind: 'refund' as const, amount: 3, method: 'cash', reference: '', note: 'Late', tax: 0, at: from(-1) }];
     const kept = booking({ paid: 30, discount: 5, coupon: 'FIVE' }, { kept: 30, rule: 'Weekend', payments });
     const { api } = show(kept, { [at('pay')]: kept, [at('refund')]: kept });
     await press('Money', 'tab');
@@ -306,7 +309,7 @@ describe('what the team does with a booking', () => {
     fireEvent.change(ask.getByLabelText(/^Note of the team/), { target: { value: 'VIP' } });
     fireEvent.change(ask.getByLabelText('Name on ticket 2'), { target: { value: 'Olaf' } });
     fireEvent.click(ask.getByRole('button', { name: 'Save' }));
-    await waitFor(() => expect(api.to(`PUT ${B}`)[0]?.body).toEqual({ name: 'Ida Moe', phone: '', teamNote: 'VIP', link: '', names: ['Ida Moe', 'Olaf'] }));
+    await waitFor(() => expect(api.to(`PUT ${B}`)[0]?.body).toEqual({ name: 'Ida Moe', phone: '', teamNote: 'VIP', link: '', invites: [], names: ['Ida Moe', 'Olaf'] }));
     expect(await screen.findByText('VIP')).toBeInTheDocument();
   });
 

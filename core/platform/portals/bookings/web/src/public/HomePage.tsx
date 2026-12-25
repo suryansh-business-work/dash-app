@@ -52,7 +52,7 @@ const Tiles = ({ label, children }: Readonly<{ label: string; children: ReactNod
 );
 
 function Services() {
-  const { facts, money } = useVisit();
+  const { facts, listed } = useVisit();
   const known = [...facts.serviceCategories, { value: '', label: 'More' }];
   const of = (s: Service) => (known.some((c) => c.value === s.category) ? s.category : '');
   const groups = known.map((c) => ({ ...c, services: facts.services.filter((s) => of(s) === c.value) })).filter((g) => g.services.length > 0);
@@ -61,7 +61,7 @@ function Services() {
       {groups.map((g) => (
         <div key={g.value}>
           {groups.length > 1 && <Typography sx={{ fontWeight: 600, mb: 1 }}>{g.label}</Typography>}
-          <Tiles label={g.label}>{g.services.map((s) => <Tile key={s.id} to={`/s/${s.id}`} name={s.name} image={s.image} facts={serviceFacts(s, money)} text={s.description} call="Choose a time" />)}</Tiles>
+          <Tiles label={g.label}>{g.services.map((s) => <Tile key={s.id} to={`/s/${s.id}`} name={s.name} image={s.image} facts={serviceFacts(s, listed)} text={s.description} call="Choose a time" />)}</Tiles>
         </div>
       ))}
     </Block>
@@ -82,7 +82,7 @@ function Pick({ label, value, options, onChange }: Readonly<{ label: string; val
 const ALL = { q: '', category: '', place: '', from: '', until: '' };
 
 function Events() {
-  const { api, facts, money, placeOf } = useVisit();
+  const { api, facts, listed, placeOf } = useVisit();
   const [filter, setFilter] = useState(ALL);
   const [page, setPage] = useState(1);
   const set = (change: Partial<typeof ALL>) => { setFilter({ ...filter, ...change }); setPage(1); };
@@ -108,7 +108,7 @@ function Events() {
       {data?.total === 0 && <Note text="No event fits. Try other words or days." />}
       {data && data.total > 0 && (
         <Tiles label="Events">
-          {data.events.map((e) => <Tile key={e.id} to={`/e/${e.id}`} name={e.title} image={e.image} facts={[when(e.startsAt, e.timeZone), ...eventFacts(e, placeOf(e.place)?.name, money)]} text={e.description} call="See it" />)}
+          {data.events.map((e) => <Tile key={e.id} to={`/e/${e.id}`} name={e.title} image={e.image} facts={[when(e.startsAt, e.timeZone), ...eventFacts(e, placeOf(e.place)?.name, listed)]} text={e.description} call="See it" />)}
         </Tiles>
       )}
       {pages > 1 && (

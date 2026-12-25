@@ -12,16 +12,20 @@ mod door;
 mod events;
 mod guard;
 mod hours;
+mod invites;
 mod lengths;
 mod me;
 mod meetings;
 mod notices;
+mod nudge;
 mod online;
 mod outcome;
 mod partner;
 mod price;
 mod proof;
 mod public;
+mod questions;
+mod ratings;
 mod salon;
 mod screens;
 mod series;
@@ -33,6 +37,8 @@ mod tests;
 mod ticket;
 mod tools;
 mod types;
+mod upi;
+mod visits;
 mod zone;
 
 use mongodb::IndexModel;
@@ -98,6 +104,9 @@ async fn indexes(records: &Records) -> Result<(), mongodb::error::Error> {
         "detail.backs.requests",
         "detail.backs.status",
         "detail.idem",
+        "detail.invites.keys",
+        "detail.claims.reference",
+        "values.upiReference",
     ] {
         add(bookings::MODULE, doc! { "orgId": 1, key: 1 }, plain()).await?;
     }
@@ -114,6 +123,15 @@ async fn indexes(records: &Records) -> Result<(), mongodb::error::Error> {
     )
     .await?;
     add("waitlist", doc! { "orgId": 1, "values.event": 1 }, plain()).await?;
+    add(
+        ratings::MODULE,
+        doc! { "orgId": 1, "values.booking": 1 },
+        plain(),
+    )
+    .await?;
+    add(visits::COLL, doc! { "orgId": 1, "day": 1 }, plain()).await?;
+    // A little more than a year, to compare a month with the same one before.
+    add(visits::COLL, doc! { "at": 1 }, gone(400 * 86_400)).await?;
     add(
         outcome::MODULE,
         doc! { "orgId": 1, "values.booking": 1 },

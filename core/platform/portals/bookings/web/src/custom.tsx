@@ -6,11 +6,12 @@ import { CheckIn } from './CheckIn.tsx';
 import { EventsPage } from './events/EventsPage.tsx';
 import { SeriesSection } from './events/SeriesSection.tsx';
 import { MeetingsSection } from './meetings/Meetings.tsx';
+import { InsightsPage } from './InsightsPage.tsx';
 import { SettingsSection } from './setup/SettingsPage.tsx';
 import { PlacesSection, ResourcesSection, ServicesSection } from './setup/SetupPages.tsx';
 import { Today } from './Today.tsx';
 
 export const custom: CustomSections = {
   today: Today, calendar: CalendarPage, bookings: BookingsPage, events: EventsPage, series: SeriesSection, 'check-in': CheckIn, notetaker: MeetingsSection, services: ServicesSection, resources: ResourcesSection, places: PlacesSection,
-  settings: SettingsSection,
+  settings: SettingsSection, insights: InsightsPage,
 };

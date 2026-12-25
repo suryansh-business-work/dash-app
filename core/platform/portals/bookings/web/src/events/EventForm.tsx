@@ -6,12 +6,23 @@ import {
 import Button from '@mui/material/Button';
 import Stack from '@mui/material/Stack';
 import Typography from '@mui/material/Typography';
-import type { Plan, Rule, TicketType } from '../api.ts';
+import type { Plan, Question, Rule, TicketType } from '../api.ts';
 import { Side, useOptions } from '../common.tsx';
 
 const WEEK = [['mon', 'Monday'], ['tue', 'Tuesday'], ['wed', 'Wednesday'], ['thu', 'Thursday'], ['fri', 'Friday'], ['sat', 'Saturday'], ['sun', 'Sunday']].map(([value, label]) => ({ value: value!, label: label! }));
 const PAYMENT = [{ value: 'none', label: 'No payment' }, { value: 'at-visit', label: 'Pay at the visit' }, { value: 'before', label: 'Pay before, or the place goes back' }];
 const EVERY = [{ value: '', label: 'Only once' }, { value: 'day', label: 'Every day' }, { value: 'week', label: 'Every week' }, { value: 'month', label: 'Every month' }];
+
+const KINDS = [{ value: 'text', label: 'A short text' }, { value: 'long', label: 'A long text' }, { value: 'choice', label: 'One of some choices' }, { value: 'tick', label: 'A box to tick' }];
+/** What stands on the lines of a text, without the empty ones. */
+const linesOf = (text: string): string[] => text.split('\n').map((l) => l.trim()).filter(Boolean);
+
+type AskRow = Omit<Question, 'options'> & { options: string };
+/** The questions as rows of the form. The plain lines of an older event become rows too. */
+export const askRows = (plan: Pick<Plan, 'questions' | 'asks'>): AskRow[] => [
+  ...linesOf(plan.questions).map((l) => ({ text: l.replace(/\s*\*+$/, ''), kind: 'text', options: '', needed: l.endsWith('*') })),
+  ...plan.asks.map((a) => ({ ...a, options: a.options.join('\n') })),
+];
 
 export const eventSchema = y.object({
   title: rules.text(200).required('Give it a title.'),
@@ -34,7 +45,12 @@ export const eventSchema = y.object({
   payment: y.string().required(),
   closesHours: rules.whole(0, 2160),
   policy: y.string().default(''),
-  questions: rules.text(1000), prepare: rules.text(2000),
+  asks: y.array(y.object({
+    text: rules.text(300).required('Write the question.'), kind: y.string().required(), needed: y.boolean().required(),
+    options: y.string().default('').when('kind', { is: 'choice', then: (s) => s.test('some', msg('Write at least 2 choices, one on each line.'), (typed) => linesOf(typed).length > 1) }),
+  })).required(),
+  prepare: rules.text(2000),
+  approval: y.boolean().required(),
   public: y.boolean().required(),
   unlisted: y.boolean().required(),
   linkName: y.string().trim().default('').matches(/^([a-z0-9][a-z0-9-]{1,58}[a-z0-9])?$/, msg('Use 3 to 60 small letters, digits and hyphens, such as launch-party.')),
@@ -46,7 +62,7 @@ export const eventSchema = y.object({
 
 const NEW = {
   title: '', category: '', description: '', start: '', minutes: 60, place: '', leader: '', room: '', link: '', seats: 10, minGuests: 0, maxGuests: 4, price: 0, cost: 0, payment: 'at-visit', closesHours: 0, policy: '',
-  questions: '', prepare: '', public: true, unlisted: false, linkName: '', types: [] as TicketType[],
+  prepare: '', public: true, approval: false, unlisted: false, linkName: '', types: [] as TicketType[],
 };
 
 type Props = Readonly<{
@@ -69,19 +85,20 @@ export function EventForm({ plan, picture, repeats = false, many = false, submit
   const leaders = useOptions('resources', { kind: 'person', active: 'true' });
   const rooms = useOptions('resources', { kind: 'room', active: 'true' });
   const policies = useOptions('policies');
-  const { image: _, ...known } = plan ?? { ...NEW, image: '' };
+  const { image: _, questions, asks, ...known } = plan ?? { ...NEW, image: '', questions: '', asks: [] };
   const text = (n: number) => String(n);
   const form = useSchemaForm(eventSchema, {
     defaultValues: {
       ...known, minutes: text(known.minutes), seats: text(known.seats), minGuests: text(known.minGuests), maxGuests: text(known.maxGuests), price: text(known.price), cost: text(known.cost), closesHours: text(known.closesHours),
-      types: known.types.map((t) => ({ ...t, price: text(t.price), seats: text(t.seats) })), picture: picture ? [picture] : [], every: '', interval: '1', weekdays: [] as string[], until: '',
+      types: known.types.map((t) => ({ ...t, price: text(t.price), seats: text(t.seats) })), asks: askRows({ questions, asks }), picture: picture ? [picture] : [], every: '', interval: '1', weekdays: [] as string[], until: '',
     },
-    onSubmit: async ({ picture: files, every, interval, weekdays, until, linkName, ...rest }) => {
+    onSubmit: async ({ picture: files, every, interval, weekdays, until, linkName, asks: rows, ...rest }) => {
       const rule = every ? { every, interval, weekdays: every === 'week' ? weekdays : [], until } : null;
-      await onSave({ ...rest, cost: rest.cost ?? 0, linkName: every ? '' : linkName, image: files[0]?.id ?? '' }, rule);
+      const asked = rows.map((a) => ({ ...a, options: a.kind === 'choice' ? linesOf(a.options) : [] }));
+      await onSave({ ...rest, cost: rest.cost ?? 0, questions: '', asks: asked, linkName: every ? '' : linkName, image: files[0]?.id ?? '' }, rule);
     },
   });
-  const [every, online, types, shown] = form.watch(['every', 'link', 'types', 'public']);
+  const [every, online, types, shown, rows] = form.watch(['every', 'link', 'types', 'public', 'asks']);
   return (
     <Form form={form} label={submit}>
       <Card title="What">
@@ -146,11 +163,26 @@ export function EventForm({ plan, picture, repeats = false, many = false, submit
           )}
         </FormRows>
       </Card>
+      <Card title="Questions on the booking form">
+        <Typography variant="body2" color="text.secondary" sx={{ mb: 1.5 }}>Name, phone and a note are always asked.</Typography>
+        <FormRows<AskRow> name="asks" label="Question" addLabel="Add a question" newRow={() => ({ text: '', kind: 'text', options: '', needed: false })} max={30} reorderable>
+          {(nameOf, i) => (
+            <Stack spacing={2}>
+              <Side>
+                <FormText name={nameOf('text')} label="Question" required />
+                <FormSelect name={nameOf('kind')} label="Answer" options={KINDS} />
+              </Side>
+              {rows[i]?.kind === 'choice' && <FormText name={nameOf('options')} label="Choices" multiline minRows={2} required hint="One on each line." />}
+              <FormSwitch name={nameOf('needed')} label="An answer is needed" />
+            </Stack>
+          )}
+        </FormRows>
+      </Card>
       <Card title="For the people who come">
         <Stack spacing={2}>
-          <FormText name="questions" label="Questions to ask" multiline minRows={2} hint="One question on each line. End a line with * when the answer is needed." />
           <FormText name="prepare" label="Good to know" multiline minRows={2} hint="Goes into the confirmation and the reminder." />
           <FormSwitch name="public" label="On the booking page" />
+          <FormSwitch name="approval" label="You approve each booking" hint="People send a request and hear from you. Their places are kept until you say yes or no." />
           {shown && <FormSwitch name="unlisted" label="Only for people with the link" hint="No list shows it. Whoever has the link can open and book it." />}
           {shown && !many && !every && <FormText name="linkName" label="Name in the link" hint="Such as launch-party. Empty: the usual link. A new name ends the old link." />}
         </Stack>

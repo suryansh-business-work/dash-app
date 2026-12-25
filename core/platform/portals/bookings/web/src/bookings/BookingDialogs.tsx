@@ -1,8 +1,10 @@
 /** What the team does with one booking, each in a dialog of its own. */
 import { FormDialog, FormMoney, FormPhone, FormSelect, FormText, notifySuccess, rules, useChoices, useSchemaForm, y, type InferType } from '@dashapp/platform-ui';
 import type { AnySchema } from '@dashapp/platform-ui';
+import { useState } from 'react';
 import type { Booking } from '../api.ts';
-import { money, send, useDesk, useOptions } from '../common.tsx';
+import { emails, money, send, useDesk, useOptions } from '../common.tsx';
+import { FormInvites } from '../FormInvites.tsx';
 import { FormSlots } from '../SlotPicker.tsx';
 import { usePeople, useTickets } from './NewBooking.tsx';
 
@@ -33,6 +35,47 @@ export function CancelBooking(props: DialogProps) {
       <FormSelect name="reason" label="Reason" none="No reason" options={reasons} />
       <FormText name="note" label="What the visitor is told" multiline minRows={2} />
       {b.kept > 0 && <FormMoney name="refund" label="Give back" disabled={!boss} hint={boss ? `They paid ${money(b.kept)}. Their rules give ${money(b.back)} back.` : 'All of it. Owners and admins can choose another amount.'} />}
+    </FormDialog>
+  );
+}
+
+/** Says no to a request, from the booking or from the list of its event. */
+export function DeclineRequest({ id, onClose, onDone }: Omit<DialogProps, 'b'> & Readonly<{ id: string }>) {
+  const { api } = useDesk();
+  const form = useSchemaForm(y.object({ note: rules.text(1000) }), {
+    defaultValues: { note: '' },
+    onSubmit: async (body) => {
+      onDone(await send<Booking>('POST', api(`bookings/${id}/decline`), body));
+      notifySuccess('The request is declined.');
+      onClose();
+    },
+  });
+  return (
+    <FormDialog title="Decline this request?" description="They get a message, the places are free again, and what they paid goes back." submitLabel="Decline" busyLabel="Declining…" danger form={form} onClose={onClose}>
+      <FormText name="note" label="What the visitor is told" multiline minRows={2} />
+    </FormDialog>
+  );
+}
+
+/** The money of a UPI payment was found in the bank account. */
+export function ConfirmUpi(props: DialogProps) {
+  const { b, onClose } = props;
+  // Kept, because the answer shows no waiting payment any more.
+  const [claim] = useState(() => b.claims.find((c) => c.status === 'waiting')!);
+  const schema = y.object({ amount: rules.money().required('Enter an amount.').moreThan(0, 'Enter an amount above 0.') });
+  const form = useStep(props, 'upi-confirm', 'The payment is confirmed.', schema, { amount: String(claim.amount) });
+  return (
+    <FormDialog title="Did the money arrive?" description={`Look for the reference ${claim.reference} in your bank account first. The visitor typed it; it proves nothing by itself.`} submitLabel="It arrived" busyLabel="Confirming…" form={form} onClose={onClose}>
+      <FormMoney name="amount" label="Amount that arrived" required />
+    </FormDialog>
+  );
+}
+
+export function RejectUpi(props: DialogProps) {
+  const form = useStep(props, 'upi-reject', 'The visitor is told.', y.object({ note: rules.text(500) }), { note: '' });
+  return (
+    <FormDialog title="Is the payment not there?" description="The visitor gets a message and can give another reference." submitLabel="Not found" busyLabel="Sending…" danger form={form} onClose={props.onClose}>
+      <FormText name="note" label="What the visitor is told" multiline minRows={2} />
     </FormDialog>
   );
 }
@@ -123,10 +166,10 @@ export function EditBooking(props: DialogProps) {
   const { b, onClose } = props;
   const v = b.record.values as { name: string; phone?: string; teamNote?: string };
   const schema = y.object({
-    name: rules.text(200).required('Who is it for?'), phone: rules.phone(), teamNote: rules.text(4000), names: y.array(y.object({ name: rules.text(200) })).required(), link: rules.url(),
+    name: rules.text(200).required('Who is it for?'), phone: rules.phone(), teamNote: rules.text(4000), names: y.array(y.object({ name: rules.text(200) })).required(), link: rules.url(), invites: rules.text(4000),
   });
-  const form = useStep(props, '', 'Saved.', schema, { name: v.name, phone: v.phone ?? '', teamNote: v.teamNote ?? '', link: b.link, names: b.guests.map((g) => ({ name: g.name })) },
-    ({ names, ...rest }) => ({ ...rest, names: names.map((n: { name: string }) => n.name) }));
+  const form = useStep(props, '', 'Saved.', schema, { name: v.name, phone: v.phone ?? '', teamNote: v.teamNote ?? '', link: b.link, invites: b.invites.join('\n'), names: b.guests.map((g) => ({ name: g.name })) },
+    ({ names, invites, ...rest }) => ({ ...rest, ...(b.invitesMost > 0 && { invites: emails(invites) }), names: names.map((n: { name: string }) => n.name) }));
   return (
     <FormDialog title="Change the booking" form={form} onClose={onClose}>
       <FormText name="name" label="Name" required />
@@ -134,6 +177,7 @@ export function EditBooking(props: DialogProps) {
       <FormText name="link" label="Link to join online" type="url" hint="With a new link they get a message." />
       <FormText name="teamNote" label="Note of the team" multiline minRows={2} hint="Visitors never see it." />
       {b.guests.length > 1 && b.guests.map((g, i) => <FormText key={g.code} name={`names.${i}.name`} label={`Name on ticket ${i + 1}`} />)}
+      {b.invitesMost > 0 && <FormInvites most={b.invitesMost} />}
     </FormDialog>
   );
 }

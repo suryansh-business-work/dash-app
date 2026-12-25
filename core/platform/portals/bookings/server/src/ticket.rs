@@ -5,6 +5,8 @@
 
 use crate::bookings::Booking;
 use crate::cx::{DAY, Read, iso};
+use crate::notices;
+use crate::price;
 use crate::setup::Setup;
 use portal_engine::error::ApiResult;
 use portal_engine::pdf::{Pdf, or_print};
@@ -238,12 +240,30 @@ pub fn spaced(code: &str) -> String {
     parts.join(" ")
 }
 
+/// The price with the tax in it and the tax number of the organization; empty without tax.
+fn tax_line(setup: &Setup, b: &Booking) -> String {
+    let taxed = notices::taxed(setup, b);
+    if taxed.is_empty() {
+        return taxed;
+    }
+    let price = setup.money(b.rec.v.cents("price"));
+    let number = match setup.settings.tax.number.as_str() {
+        "" => String::new(),
+        n => format!(" {} number: {n}.", price::word(&setup.currency)),
+    };
+    format!(
+        "Price for the booking {price}, {} {taxed}.{number}",
+        price::word(&setup.currency)
+    )
+}
+
 /// One page for each person of a booking.
 pub fn pdf(setup: &Setup, b: &Booking) -> ApiResult<Vec<u8>> {
     let v = &b.rec.v;
     let zone = setup.zone_of(v.s("place"));
     let place = setup.place(v.s("place"));
     let total = b.detail.guests.len();
+    let tax = tax_line(setup, b);
     let mut pdf = Pdf::new();
     for (i, g) in b.detail.guests.iter().enumerate() {
         if i > 0 {
@@ -278,7 +298,11 @@ pub fn pdf(setup: &Setup, b: &Booking) -> ApiResult<Vec<u8>> {
         )];
         // The booking is paid once, so its price is on the first page only.
         if i == 0 && v.cents("price") > 0 {
-            under.push(format!("Price: {}", setup.money(v.cents("price"))));
+            under.push(if tax.is_empty() {
+                format!("Price: {}", setup.money(v.cents("price")))
+            } else {
+                tax.clone()
+            });
             let fee = crate::notices::fee_in_price(setup, b);
             if !fee.is_empty() {
                 under.push(format!("Cleaning fee: {fee}"));

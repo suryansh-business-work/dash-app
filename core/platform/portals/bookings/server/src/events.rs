@@ -6,6 +6,7 @@ use crate::change;
 use crate::cx::{Cx, DAY, HOUR, MINUTE, Read, Rec, Tx, amount, bad, iso, now, taken, values};
 use crate::door;
 use crate::notices::{Letter, new_key, page};
+use crate::questions::{self, Question};
 use crate::setup::Setup;
 use crate::slots::{self, Busy};
 use crate::types::{self, Room, TicketType, Waits};
@@ -87,6 +88,12 @@ pub struct Plan {
     /// One question on each line; a * at its end asks for an answer.
     #[serde(default)]
     pub questions: String,
+    /// Questions of a kind, after the lines above.
+    #[serde(default)]
+    pub asks: Vec<Question>,
+    /// The team accepts each person before their place is sure.
+    #[serde(default)]
+    pub approval: bool,
     /// Good to know before it.
     #[serde(default)]
     pub prepare: String,
@@ -145,6 +152,7 @@ impl Plan {
     pub fn ready(&self, old: &[TicketType]) -> ApiResult<Self> {
         Ok(Self {
             types: types::ready(&self.types, self.seats, old)?,
+            asks: questions::ready(&self.asks)?,
             ..self.clone()
         })
     }
@@ -208,7 +216,7 @@ impl Plan {
             "minGuests": Some(self.min_guests).filter(|n| *n > 0), "maxGuests": self.max_guests, "price": types::from_price(&self.types).unwrap_or(self.price), "cost": Some(self.cost).filter(|n| *n > 0.0),
             "payment": self.payment, "closesAt": iso(start - self.closes_hours * HOUR), "policy": some(&self.policy),
             "questions": some(&self.questions), "prepare": some(&self.prepare), "public": self.public,
-            "unlisted": self.unlisted, "linkName": some(&self.link_name),
+            "unlisted": self.unlisted, "approval": self.approval, "linkName": some(&self.link_name),
         })))
     }
 }

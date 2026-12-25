@@ -8,6 +8,7 @@ import { useEffect, useState } from 'react';
 import { BrowserRouter, Route, Link as RouterLink, Routes, useLocation } from 'react-router-dom';
 import { StopPage } from './Follow.tsx';
 import { HomePage } from './HomePage.tsx';
+import { InvitePage } from './InvitePage.tsx';
 import { EventPage, ServicePage } from './ItemPages.tsx';
 import { MyBooking } from './MyBooking.tsx';
 import { useVisit, VisitContext, type Facts, type Shown } from './page.ts';
@@ -19,7 +20,8 @@ export const textOn = (colour: string): string => (getContrastRatio(colour, '#ff
 function Frame() {
   const { api, facts } = useVisit();
   const { pathname } = useLocation();
-  useEffect(() => window.scrollTo(0, 0), [pathname]);
+  // Newer browsers answer a promise, which is no way to end an effect.
+  useEffect(() => { void window.scrollTo(0, 0); }, [pathname]);
   const corner = facts.shape === 'round' ? '12px' : '2px';
   const colour = facts.colour;
   const contacts = [
@@ -48,6 +50,7 @@ function Frame() {
           <Route path="/s/:id" element={<ServicePage />} />
           <Route path="/e/:id" element={<EventPage />} />
           <Route path="/my" element={<MyBooking />} />
+          <Route path="/invite" element={<InvitePage />} />
           <Route path="/stop" element={<StopPage />} />
           <Route path="*" element={<Note text="There is nothing at this address." />} />
         </Routes>

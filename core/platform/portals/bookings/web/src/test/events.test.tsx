@@ -79,7 +79,7 @@ describe('the form of an event', () => {
 
 describe('changing an event', () => {
   const edit = (e: EventPage, routes: Record<string, unknown> = {}) => open(EventsPage, 'events/e1/edit', { [`GET ${E}`]: e, [`PUT ${E}`]: e, ...routes });
-  const booked = (...status: string[]) => status.map((s, i) => ({ ...row({ id: `b${i}`, status: s }), email: 'ida@example.com', phone: '', price: 15, people: [] }));
+  const booked = (...status: string[]) => status.map((s, i) => ({ ...row({ id: `b${i}`, status: s }), email: 'ida@example.com', phone: '', price: 15, people: [], waitTeam: false }));
 
   it('keeps the picture and asks before people are told of a new time', async () => {
     const { api } = edit(event({ image: { id: 'f1', name: 'yoga.png', mime: 'image/png', size: 10 } }, { bookings: booked('confirmed', 'confirmed', 'cancelled'), plan: plan({ image: 'f1' }) }));
@@ -127,7 +127,7 @@ describe('changing an event', () => {
 
 describe('one event', () => {
   const people = [
-    { ...row({ id: 'b1', name: 'Ida Moe', attended: 1 }), email: 'ida@example.com', phone: '', price: 15, people: [] }, { ...row({ id: 'b2', name: 'Olaf', guests: 2 }), email: 'olaf@example.com', phone: '+47 1', price: 0, people: [] },
+    { ...row({ id: 'b1', name: 'Ida Moe', attended: 1 }), email: 'ida@example.com', phone: '', price: 15, people: [], waitTeam: false }, { ...row({ id: 'b2', name: 'Olaf', guests: 2 }), email: 'olaf@example.com', phone: '+47 1', price: 0, people: [], waitTeam: false },
   ];
   const waitlist = [
     { id: 'w1', name: 'Zoe', email: 'zoe@example.com', guests: 1, ticketType: '', status: 'offered', offeredUntil: from(5) }, { id: 'w2', name: 'Max', email: 'max@example.com', guests: 2, ticketType: '', status: 'waiting', offeredUntil: '' },
@@ -211,7 +211,7 @@ describe('one event', () => {
 
   it('writes one message to everybody who booked, and keeps what was sent', async () => {
     const said = [{ at: from(-2), by: 'asha@acme.com', text: 'Bring a mat.', to: 1 }, { at: from(-1), by: 'ben@acme.com', text: 'We start late.', to: 2 }];
-    const booked = [{ ...row({ id: 'b2', status: 'confirmed' }), email: 'ida@example.com', phone: '', price: 15, people: [] }];
+    const booked = [{ ...row({ id: 'b2', status: 'confirmed' }), email: 'ida@example.com', phone: '', price: 15, people: [], waitTeam: false }];
     const { api, unmount } = show(event({}, { bookings: booked }), { [at('say')]: event({}, { bookings: booked, said }) }, 'member');
     await press('Write to everybody');
     fireEvent.click((await dialog()).getByRole('button', { name: 'Send' }));

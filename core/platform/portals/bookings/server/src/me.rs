@@ -10,8 +10,10 @@ use crate::proof;
 use crate::public::{
     Answer, KEY, LOOK, WRITE, calendar_file, enter, my_json, on_page, tickets_pdf, visitor,
 };
+use crate::ratings;
 use crate::setup::Setup;
 use crate::types;
+use crate::upi;
 use axum::extract::{Path, State};
 use axum::http::HeaderMap;
 use axum::response::Response;
@@ -37,6 +39,9 @@ pub fn router() -> Router<AppState> {
         .route(&at("/bookings/{id}/cancel"), post(cancel))
         .route(&at("/bookings/{id}/move"), post(move_mine))
         .route(&at("/bookings/{id}/pay"), post(pay))
+        .route(&at("/bookings/{id}/upi"), post(paid_by_upi))
+        .route(&at("/bookings/{id}/rate"), post(rate))
+        .route(&at("/bookings/{id}/invites"), post(invite))
         .route(&at("/bookings/{id}/tickets.pdf"), get(tickets))
         .route(&at("/bookings/{id}/calendar.ics"), get(calendar))
 }
@@ -202,6 +207,8 @@ struct Order {
     email: String,
     note: String,
     answers: Vec<String>,
+    /// Addresses of others who get the invite, with spaces or commas between them.
+    invites: String,
     accepted: bool,
     /// One attempt to book has one of these, however often it is sent.
     attempt: String,
@@ -270,6 +277,7 @@ async fn book(
         phone: me.phone.clone(),
         note: o.note,
         answers: o.answers,
+        invites: vec![o.invites],
         with: o.with,
         service: o.service,
         channel: "online",
@@ -402,6 +410,10 @@ struct Change {
     event: String,
     #[serde(rename = "ticketType")]
     ticket_type: String,
+    reference: String,
+    stars: Value,
+    comment: String,
+    invites: String,
 }
 
 async fn cancel(
@@ -438,6 +450,56 @@ async fn pay(
     Ok(Json(
         json!({ "route": format!("pay/{id}"), "status": page["status"], "url": page["url"] }),
     ))
+}
+
+/// They paid by UPI and give the reference of their bank.
+async fn paid_by_upi(
+    State(st): State<AppState>,
+    Path((org, id)): Path<(String, String)>,
+    h: HeaderMap,
+    Json(c): Json<Change>,
+) -> Answer {
+    let who = visitor();
+    let (cx, setup) = enter(&st, &h, &org, &who, WRITE).await?;
+    let me = signed_in(&st, &h, &org).await?;
+    mine(cx, &me, &id).await?;
+    let b = upi::claim(cx, &setup, &id, &c.reference).await?;
+    told(cx, &setup, &b).await
+}
+
+async fn rate(
+    State(st): State<AppState>,
+    Path((org, id)): Path<(String, String)>,
+    h: HeaderMap,
+    Json(c): Json<Change>,
+) -> Answer {
+    let who = visitor();
+    let (cx, setup) = enter(&st, &h, &org, &who, WRITE).await?;
+    let me = signed_in(&st, &h, &org).await?;
+    let b = mine(cx, &me, &id).await?;
+    ratings::rate(cx, &b, number("stars", &c.stars, 0)?, &c.comment).await?;
+    told(cx, &setup, &b).await
+}
+
+/// Changes who gets the invite.
+async fn invite(
+    State(st): State<AppState>,
+    Path((org, id)): Path<(String, String)>,
+    h: HeaderMap,
+    Json(c): Json<Change>,
+) -> Answer {
+    let who = visitor();
+    let (cx, setup) = enter(&st, &h, &org, &who, WRITE).await?;
+    let me = signed_in(&st, &h, &org).await?;
+    if !mine(cx, &me, &id).await?.live() {
+        return Err(taken("This booking is over or cancelled."));
+    }
+    let e = bookings::Edit {
+        invites: Some(vec![c.invites]),
+        ..bookings::Edit::default()
+    };
+    let b = bookings::edit(cx, &setup, &id, &e).await?;
+    told(cx, &setup, &b).await
 }
 
 async fn move_mine(

@@ -90,7 +90,9 @@ fn shown(setup: &Setup, b: &Booking, page: Option<Value>) -> Value {
 /// The visitor may pay: something is owed, the team does not have to say yes first, and the place is still held.
 pub fn payable(b: &Booking) -> bool {
     let hold = b.rec.v.at("holdUntil");
-    b.live() && b.owed() > 0 && !b.detail.wait_team && (hold == 0 || hold > now())
+    let open = b.live() && b.owed() > 0 && !b.detail.wait_team;
+    // While the team looks for a payment by UPI, nobody pays a second time.
+    open && b.claim().is_none() && (hold == 0 || hold > now())
 }
 
 /// Opens a page for what is owed, or answers the one that is open. Without a gateway it says `failed`, and the
@@ -223,7 +225,7 @@ pub fn extra(b: &Booking, before: i64, m: &Money) -> i64 {
     if b.rec.v.s("status") == "cancelled" {
         // It came after the booking was cancelled: all of it goes back.
         m.cents
-    } else if m.online {
+    } else if m.online || b.detail.claims.iter().any(|c| c.reference == m.reference) {
         (m.cents - (b.rec.v.cents("price") - before).max(0)).max(0)
     } else {
         0

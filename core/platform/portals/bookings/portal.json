@@ -904,6 +904,13 @@
           "maxLength": 1000
         },
         {
+          "key": "approval",
+          "label": "The team accepts each person",
+          "type": "boolean",
+          "defaultValue": false,
+          "filter": true
+        },
+        {
           "key": "prepare",
           "label": "Good to know",
           "type": "longtext",
@@ -1290,6 +1297,17 @@
           "search": true
         },
         {
+          "key": "tax",
+          "label": "Tax in the price",
+          "type": "currency",
+          "currency": "INR"
+        },
+        {
+          "key": "taxRate",
+          "label": "Tax rate (%)",
+          "type": "number"
+        },
+        {
           "key": "paid",
           "label": "Paid",
           "type": "currency",
@@ -1343,6 +1361,13 @@
           "key": "holdUntil",
           "label": "Held until",
           "type": "datetime"
+        },
+        {
+          "key": "upiReference",
+          "label": "UPI reference to check",
+          "type": "text",
+          "search": true,
+          "help": "What the guest says they paid with. It counts once the team has found the money."
         },
         {
           "key": "channel",
@@ -1530,6 +1555,78 @@
           "label": "Decided",
           "type": "datetime",
           "list": true
+        }
+      ]
+    },
+    {
+      "id": "ratings",
+      "name": "Ratings",
+      "singular": "Rating",
+      "description": "What people thought of a visit or an event: 1 to 5 stars and a few words.",
+      "titleField": "what",
+      "defaultSort": {
+        "field": "createdAt",
+        "dir": "desc"
+      },
+      "writes": "extension",
+      "fields": [
+        {
+          "key": "what",
+          "label": "Booked",
+          "type": "text",
+          "required": true,
+          "list": true,
+          "search": true
+        },
+        {
+          "key": "stars",
+          "label": "Stars",
+          "type": "number",
+          "required": true,
+          "list": true
+        },
+        {
+          "key": "comment",
+          "label": "Comment",
+          "type": "longtext",
+          "maxLength": 2000,
+          "list": true,
+          "search": true
+        },
+        {
+          "key": "name",
+          "label": "Name",
+          "type": "text",
+          "list": true,
+          "search": true
+        },
+        {
+          "key": "booking",
+          "label": "Booking",
+          "type": "ref",
+          "module": "bookings"
+        },
+        {
+          "key": "service",
+          "label": "Service",
+          "type": "ref",
+          "module": "services",
+          "filter": true
+        },
+        {
+          "key": "event",
+          "label": "Event",
+          "type": "ref",
+          "module": "events",
+          "filter": true
+        },
+        {
+          "key": "resource",
+          "label": "With",
+          "type": "ref",
+          "module": "resources",
+          "list": true,
+          "filter": true
         }
       ]
     },
@@ -1882,6 +1979,12 @@
           "list": true
         },
         {
+          "key": "tax",
+          "label": "Tax in it",
+          "type": "currency",
+          "currency": "INR"
+        },
+        {
           "key": "reference",
           "label": "Reference",
           "type": "text",
@@ -1994,6 +2097,18 @@
             {
               "value": "message",
               "label": "Answer"
+            },
+            {
+              "value": "nudge",
+              "label": "Not paid yet"
+            },
+            {
+              "value": "invite",
+              "label": "Invited"
+            },
+            {
+              "value": "rating",
+              "label": "How it was"
             },
             {
               "value": "team",
@@ -2421,10 +2536,23 @@
       "group": "Bookings"
     },
     {
+      "id": "insights",
+      "label": "Visits and bookings",
+      "kind": "custom",
+      "group": "Bookings"
+    },
+    {
       "id": "outcomes",
       "label": "Results",
       "kind": "module",
       "module": "outcomes",
+      "group": "People"
+    },
+    {
+      "id": "ratings",
+      "label": "Ratings",
+      "kind": "module",
+      "module": "ratings",
       "group": "People"
     },
     {

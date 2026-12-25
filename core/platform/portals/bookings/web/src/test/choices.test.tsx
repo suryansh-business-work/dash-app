@@ -11,7 +11,7 @@ const E = `${API}/events/e1`;
 const regular: TicketType = { id: 't1', name: 'Regular', note: '', price: 15, seats: 8, on: true };
 const vip: TicketType = { id: 't2', name: 'VIP', note: 'Front row', price: 50, seats: 2, on: false };
 const typed = event({}, {
-  plan: plan({ types: [regular, vip] }), sold: { t1: 3 }, bookings: [{ ...row({ id: 'b1', ticketType: 'Regular' }), email: 'ida@example.com', phone: '', price: 15, people: [] }],
+  plan: plan({ types: [regular, vip] }), sold: { t1: 3 }, bookings: [{ ...row({ id: 'b1', ticketType: 'Regular' }), email: 'ida@example.com', phone: '', price: 15, people: [], waitTeam: false }],
   waitlist: [{ id: 'w1', name: 'Max', email: 'max@example.com', guests: 1, ticketType: 'VIP', status: 'waiting', offeredUntil: '' }],
 });
 const who = () => { type(/^Name/, 'Ida Moe'); type(/^Email/, 'ida@example.com'); };

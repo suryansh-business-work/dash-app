@@ -4,17 +4,20 @@
 use crate::asks::Request;
 use crate::change;
 use crate::cx::{
-    Cx, DAY, HOUR, MINUTE, Read, Rec, Tx, Values, amount, bad, code, iso, now, taken, text, values,
+    Cx, DAY, HOUR, MINUTE, Read, Rec, Tx, amount, bad, bson_of, code, iso, now, taken, text, values,
 };
 use crate::events;
+use crate::invites::{self, Invite};
 use crate::lengths;
 use crate::notices::{self, about, note};
 use crate::online;
 use crate::partner::Partner;
 use crate::price::{self, Quote};
-use crate::setup::{Policy, Setup, questions};
+use crate::questions;
+use crate::setup::{Policy, Setup};
 use crate::slots::{self, Busy, Crew, Plan};
 use crate::types::{self, TicketType};
+use crate::upi::Claim;
 use mongodb::bson::{Document, doc};
 use portal_engine::error::{ApiError, ApiResult};
 use portal_engine::links::token_hash;
@@ -88,6 +91,18 @@ pub struct Detail {
     /// What was paid on a page of the payment gateway, and what goes back the same way.
     pub online: Vec<online::Paid>,
     pub backs: Vec<online::Back>,
+    /// Payments by UPI the guest says they made.
+    pub claims: Vec<Claim>,
+    /// Others who get the invite, and how many of them may whatever the number of people.
+    pub invites: Vec<Invite>,
+    pub alone: i64,
+    /// How many were invited since it was booked.
+    pub invited: i64,
+    /// Since when its place is held for the money, and when they were asked whether they still want to pay.
+    pub held: String,
+    pub nudged: String,
+    /// When they were asked how it was.
+    pub asked: String,
     pub log: Vec<Entry>,
 }
 
@@ -143,6 +158,13 @@ impl Booking {
     pub fn set(&mut self, key: &str, v: impl Into<Value>) {
         self.rec.v.insert(key.into(), v.into());
     }
+    /// The tax in the money that is in: its part of the price, and none in what goes beyond.
+    fn taxed(&self) -> i64 {
+        let v = &self.rec.v;
+        let price = v.cents("price").max(1);
+        let money = (v.cents("paid") - v.cents("refunded")).clamp(0, price);
+        (v.cents("tax") * money + price / 2) / price
+    }
     /// The payment state its sums say.
     fn settle(&mut self) {
         let (price, paid, back) = (
@@ -162,6 +184,27 @@ impl Booking {
     pub async fn save(&mut self, tx: &mut Tx<'_>) -> ApiResult<()> {
         self.rec = tx.save(MODULE, &self.rec, Some(&self.detail)).await?;
         Ok(())
+    }
+    /// Keeps its place for the usual time from now, for the money it waits for.
+    pub fn hold(&mut self, setup: &Setup) {
+        let waits = self.rec.v.s("status") == "pending" && self.detail.wait_pay;
+        // While a payment by UPI is looked for, the place is kept.
+        if !waits || self.claim().is_some() {
+            return;
+        }
+        let until = now() + setup.settings.hold_minutes * MINUTE;
+        self.set("holdUntil", iso(until.min(self.rec.v.at("startsAt"))));
+        self.detail.held = iso(now());
+    }
+    /// Its event wants the team to accept each person, or not: `yes` they did already.
+    fn accept(&mut self, setup: &Setup, approval: bool, yes: bool) {
+        let waited = self.detail.wait_team;
+        self.detail.wait_team = approval && !yes;
+        if self.detail.wait_team {
+            self.set("status", "pending");
+        } else if !self.sure() && waited {
+            self.hold(setup);
+        }
     }
     /// Confirms it once neither money nor the team is waited for. Answers whether it just became sure.
     fn sure(&mut self) -> bool {
@@ -196,6 +239,8 @@ pub struct Ask {
     pub phone: String,
     pub note: String,
     pub answers: Vec<String>,
+    /// Addresses of others who get the invite.
+    pub invites: Vec<String>,
     pub coupon: String,
     /// Id of the person they want.
     pub with: String,
@@ -220,19 +265,6 @@ struct Thing {
     end: i64,
     crew: Vec<String>,
     ticket: Option<TicketType>,
-}
-
-fn answers(of: &Values, given: &[String], team: bool) -> ApiResult<Vec<Answer>> {
-    let mut out = Vec::new();
-    for (i, (question, needed)) in questions(of).into_iter().enumerate() {
-        let field = format!("answers.{i}");
-        let answer = text(&field, given.get(i).map_or("", String::as_str), 1000)?;
-        if needed && answer.is_empty() && !team {
-            return Err(bad(&field, "Please answer this."));
-        }
-        out.push(Answer { question, answer });
-    }
-    Ok(out)
 }
 
 /// Finds the place: checks and takes the guards, so that of two who want the same only one gets it.
@@ -405,7 +437,14 @@ pub async fn quote(cx: Cx<'_>, setup: &Setup, ask: &Ask) -> ApiResult<Quote> {
     )
     .await)?;
     let off = off.as_ref().map(|(c, off)| (*off, c.v.s("code")));
-    Ok(price::quote(&of.v, each, rule, people, off))
+    Ok(price::quote(
+        &setup.settings.tax,
+        &of.v,
+        each,
+        rule,
+        people,
+        off,
+    ))
 }
 
 impl Ask {
@@ -496,7 +535,7 @@ async fn booked(
     )
     .await?;
     let cut = off.as_ref().map(|(c, off)| (*off, c.v.s("code")));
-    let q = price::quote(of, got.each, got.rule, ask.guests, cut);
+    let q = price::quote(&setup.settings.tax, of, got.each, got.rule, ask.guests, cut);
     let event = plan.is_none();
     let wait_pay = q.now > 0 && !ask.team;
     let wait_team = of.on("approval") && !ask.team;
@@ -518,10 +557,16 @@ async fn booked(
         }
     });
     let ticket = got.ticket.unwrap_or_default();
+    let alone = plan.map_or(0, |p| invites::alone(&p.service.v));
+    let invited = invites::clean(&ask.invites, &ask.email, alone.max(ask.guests - 1))?;
+    let invited = invited.into_iter().map(|email| Invite {
+        email,
+        ..Invite::default()
+    });
     let mut detail = Detail {
         guests: guests.collect(),
         ticket: ticket.id.clone(),
-        answers: answers(of, &ask.answers, ask.team)?,
+        answers: questions::answers(questions::of(&got.of)?, &ask.answers, ask.team)?,
         policy: setup.policy(of.s("policy")),
         idem: ask.idem.clone(),
         partner: ask.partner.clone(),
@@ -533,6 +578,9 @@ async fn booked(
         accepted: if ask.team { String::new() } else { iso(now()) },
         prepare: of.s("prepare").to_owned(),
         rule: q.rule.clone(),
+        invites: invited.collect(),
+        alone,
+        held: if wait_pay { iso(now()) } else { String::new() },
         ..Detail::default()
     };
     let who = if ask.team {
@@ -556,7 +604,7 @@ async fn booked(
         "resource": got.crew.first().filter(|id| !id.starts_with("service:")), "place": some(place),
         "name": ask.name, "email": ask.email, "phone": some(&ask.phone), "guests": ask.guests,
         "status": if wait_pay || wait_team { "pending" } else { "confirmed" },
-        "price": amount(q.total), "discount": amount(q.discount), "coupon": some(&q.coupon), "paid": 0, "refunded": 0,
+        "price": amount(q.total), "discount": amount(q.discount), "coupon": some(&q.coupon), "tax": amount(q.tax), "taxRate": q.rate, "paid": 0, "refunded": 0,
         "payment": if q.total == 0 { "free" } else { "unpaid" }, "channel": ask.channel, "note": some(&ask.note), "link": some(of.s("link")),
     }));
     if wait_pay {
@@ -585,6 +633,7 @@ async fn booked(
         .and_then(|(_, url)| url.split_once('#'))
         .map_or("", |(_, k)| k)
         .to_owned();
+    invites::tell(tx, setup, &mut b, false).await?;
     keep_keys(tx, &b).await?;
     letter.send(tx, setup, &ask.email, &ask.phone).await?;
     let news = if wait_team {
@@ -599,7 +648,9 @@ async fn booked(
 /// Keeps new private links of a booking without a new version of it.
 async fn keep_keys(tx: &mut Tx<'_>, b: &Booking) -> ApiResult<()> {
     let filter = doc! { "_id": &b.rec.id, "orgId": tx.cx.org };
-    let set: Document = doc! { "$set": { "detail.keys": &b.detail.keys } };
+    let invites = bson_of(&b.detail.invites)?;
+    let set: Document =
+        doc! { "$set": { "detail.keys": &b.detail.keys, "detail.invites": invites } };
     tx.set(MODULE, filter, set, false).await?;
     Ok(())
 }
@@ -645,6 +696,27 @@ pub struct Off<'a> {
 }
 
 pub async fn cancel(cx: Cx<'_>, setup: &Setup, id: &str, off: Off<'_>) -> ApiResult<Booking> {
+    call_off(cx, setup, id, off, false).await
+}
+
+/// The team says no to a request: its place is free again, and all money goes back.
+pub async fn decline(cx: Cx<'_>, setup: &Setup, id: &str, why: &str) -> ApiResult<Booking> {
+    let off = Off {
+        by: By::Team,
+        reason: "",
+        note: why,
+        back: None,
+    };
+    call_off(cx, setup, id, off, true).await
+}
+
+async fn call_off(
+    cx: Cx<'_>,
+    setup: &Setup,
+    id: &str,
+    off: Off<'_>,
+    declined: bool,
+) -> ApiResult<Booking> {
     let reasons = cx.r.choices(cx.org, MODULE, "cancelReason");
     if !off.reason.is_empty() && !reasons.iter().any(|(v, _)| v == off.reason) {
         return Err(bad("reason", "Choose one of the options."));
@@ -654,6 +726,9 @@ pub async fn cancel(cx: Cx<'_>, setup: &Setup, id: &str, off: Off<'_>) -> ApiRes
         let mut b = Booking::within(tx, id).await?;
         if !b.live() {
             return Err(over());
+        }
+        if declined && !b.detail.wait_team {
+            return Err(taken("This booking does not wait for your answer."));
         }
         let (start, kept) = (b.rec.v.at("startsAt"), b.kept());
         if off.by == By::Visitor && !b.detail.policy.open(start, now()) {
@@ -674,10 +749,17 @@ pub async fn cancel(cx: Cx<'_>, setup: &Setup, id: &str, off: Off<'_>) -> ApiRes
         b.set("refundDue", amount(due + b.flying()));
         b.set("holdUntil", Value::Null);
         let by = who(tx, &b, off.by);
-        note(&mut b.detail, &by, "Cancelled");
+        let what = if declined {
+            "Not accepted"
+        } else {
+            "Cancelled"
+        };
+        note(&mut b.detail, &by, what);
         online::send_back(tx, setup, &mut b, due).await?;
         let mut lines = vec![said.clone()];
-        if off.by != By::Visitor {
+        if declined {
+            lines.insert(0, "We cannot accept your request.".into());
+        } else if off.by != By::Visitor {
             let why = reasons
                 .iter()
                 .find(|(v, _)| v == off.reason)
@@ -690,7 +772,14 @@ pub async fn cancel(cx: Cx<'_>, setup: &Setup, id: &str, off: Off<'_>) -> ApiRes
         } else if kept > 0 {
             lines.push("Under the cancellation rules nothing is given back.".into());
         }
-        let letter = about(tx, setup, &mut b, "cancelled", lines);
+        if b.claim().is_some() {
+            lines.push("If your UPI payment reached us, we give it back.".into());
+        }
+        let mut letter = about(tx, setup, &mut b, "cancelled", lines);
+        if declined {
+            letter.subject = format!("Not accepted: {}", b.rec.v.s("what"));
+        }
+        invites::tell(tx, setup, &mut b, false).await?;
         b.save(tx).await?;
         letter
             .send(tx, setup, b.rec.v.s("email"), b.rec.v.s("phone"))
@@ -786,12 +875,18 @@ pub async fn move_to(cx: Cx<'_>, setup: &Setup, id: &str, to: &To, by: By) -> Ap
         let name = who(tx, &b, by);
         note(&mut b.detail, &name, format!("Moved from {from}"));
         let letter = about(tx, setup, &mut b, "moved", vec![format!("It was: {from}.")]);
+        invites::tell(tx, setup, &mut b, true).await?;
         b.save(tx).await?;
         letter
             .send(tx, setup, b.rec.v.s("email"), b.rec.v.s("phone"))
             .await?;
         if by == By::Visitor {
-            notices::team(tx, setup, &b, "Moved", vec![format!("It was: {from}.")]).await?;
+            let news = if b.detail.wait_team {
+                "Please confirm"
+            } else {
+                "Moved"
+            };
+            notices::team(tx, setup, &b, news, vec![format!("It was: {from}.")]).await?;
         }
         Ok(b)
     })
@@ -855,6 +950,12 @@ async fn to_event(
     ] {
         b.set(key, of.v.get(from).cloned().unwrap_or_default());
     }
+    // Who was accepted for one date of a series is for the others too.
+    let series = tx.rec(events::MODULE, &old).await?.v.s("series").to_owned();
+    let same = !series.is_empty() && series == of.v.s("series");
+    let yes = !b.detail.wait_team && (same || by == By::Team);
+    b.set("startsAt", iso(seat.start));
+    b.accept(setup, of.v.on("approval"), yes);
     b.set("event", of.id.clone());
     b.set("ticketType", Some(ticket.name).filter(|n| !n.is_empty()));
     b.detail.ticket = ticket.id;
@@ -898,6 +999,7 @@ pub async fn follow(cx: Cx<'_>, setup: &Setup, id: &str, event: &Rec) -> ApiResu
             "If that does not suit you, cancel and get all your money back.".into(),
         ];
         let letter = about(tx, setup, &mut b, "moved", lines);
+        invites::tell(tx, setup, &mut b, true).await?;
         b.save(tx).await?;
         letter
             .send(tx, setup, b.rec.v.s("email"), b.rec.v.s("phone"))
@@ -916,15 +1018,15 @@ pub async fn confirm(cx: Cx<'_>, setup: &Setup, id: &str) -> ApiResult<Booking> 
         b.detail.wait_team = false;
         if !waited {
             b.detail.wait_pay = false;
-        } else if b.detail.wait_pay {
+        } else {
             // From now on it waits for the money only.
-            let hold = now() + setup.settings.hold_minutes * MINUTE;
-            b.set("holdUntil", iso(hold.min(b.rec.v.at("startsAt"))));
+            b.hold(setup);
         }
         let by = tx.cx.who.email.clone();
         note(&mut b.detail, &by, "Confirmed by the team");
         let kind = if b.sure() { "booked" } else { "pending" };
         let letter = about(tx, setup, &mut b, kind, Vec::new());
+        invites::tell(tx, setup, &mut b, false).await?;
         b.save(tx).await?;
         letter
             .send(tx, setup, b.rec.v.s("email"), b.rec.v.s("phone"))
@@ -1019,7 +1121,9 @@ pub async fn count(tx: &mut Tx<'_>, setup: &Setup, b: &mut Booking, m: &Money) -
     }
     note(&mut b.detail, &by, format!("{word} {sum}"));
     let before = b.rec.v.cents(key);
+    let taxed = b.taxed();
     b.set(key, amount(before + m.cents));
+    let tax = (b.taxed() - taxed).abs();
     if m.refund {
         b.set("refundDue", amount((was - m.cents).max(0)));
         b.detail.ask.close(tx).await?;
@@ -1047,12 +1151,13 @@ pub async fn count(tx: &mut Tx<'_>, setup: &Setup, b: &mut Booking, m: &Money) -
     b.settle();
     let kind = if b.sure() { "booked" } else { "payment" };
     let letter = about(tx, setup, b, kind, lines);
+    invites::tell(tx, setup, b, false).await?;
     b.save(tx).await?;
     let v = &b.rec.v;
     let row = values(json!({
         "number": format!("{}-{}", if m.refund { "RF" } else { "PY" }, code(7)), "kind": if m.refund { "refund" } else { "payment" },
         "booking": id, "bookingNumber": v.s("number"), "customerName": v.s("name"), "email": v.s("email"),
-        "method": Some(&m.method).filter(|x| !x.is_empty()), "amount": amount(m.cents), "reference": m.reference, "note": m.note,
+        "method": Some(&m.method).filter(|x| !x.is_empty()), "amount": amount(m.cents), "tax": amount(tax), "reference": m.reference, "note": m.note,
     }));
     tx.new_rec("payments", &row, &json!({})).await?;
     letter.send(tx, setup, v.s("email"), v.s("phone")).await?;
@@ -1071,6 +1176,8 @@ pub struct Edit {
     pub team_note: Option<String>,
     /// Names of the people who come, the first is whoever booked.
     pub names: Option<Vec<String>>,
+    /// Addresses of others who get the invite.
+    pub invites: Option<Vec<String>>,
 }
 
 pub async fn edit(cx: Cx<'_>, setup: &Setup, id: &str, e: &Edit) -> ApiResult<Booking> {
@@ -1098,6 +1205,9 @@ pub async fn edit(cx: Cx<'_>, setup: &Setup, id: &str, e: &Edit) -> ApiResult<Bo
             };
             g.name = n;
         }
+        if let Some(given) = &e.invites {
+            invites::change(tx, setup, &mut b, given).await?;
+        }
         // Only people whose place is sure have a link to lose.
         let told = b.link() != joined && !b.link().is_empty() && b.rec.v.s("status") == "confirmed";
         let lines = vec![
@@ -1105,6 +1215,7 @@ pub async fn edit(cx: Cx<'_>, setup: &Setup, id: &str, e: &Edit) -> ApiResult<Bo
             format!("Join here: {}", b.link()),
         ];
         let letter = told.then(|| about(tx, setup, &mut b, "message", lines));
+        invites::tell(tx, setup, &mut b, told).await?;
         b.save(tx).await?;
         if let Some(l) = letter {
             l.send(tx, setup, b.rec.v.s("email"), b.rec.v.s("phone"))

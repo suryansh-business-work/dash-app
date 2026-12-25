@@ -5,7 +5,8 @@ import {
 import Button from '@mui/material/Button';
 import Stack from '@mui/material/Stack';
 import type { Booking, Crew, EventPage, Quote } from '../api.ts';
-import { free, length, lengthOptions, money, Page, send, Side, useDesk, useOptions } from '../common.tsx';
+import { emails, free, length, lengthOptions, money, Page, send, Side, useDesk, useOptions } from '../common.tsx';
+import { FormInvites } from '../FormInvites.tsx';
 import { Price, useQuote } from '../quote.tsx';
 import { FormSlots } from '../SlotPicker.tsx';
 
@@ -24,6 +25,7 @@ export const newBookingSchema = y.object({
   phone: rules.phone(),
   note: rules.text(2000),
   coupon: rules.text(40),
+  invites: rules.text(4000),
 });
 
 /** The people of a service somebody may ask for. */
@@ -55,9 +57,10 @@ export function NewBooking() {
   const events = useOptions('events', { status: 'published' });
   const book = (wish: object, overlapOk = false) => send<Booking>('POST', api('book'), { ...wish, overlapOk });
   const form = useSchemaForm(newBookingSchema, {
-    defaultValues: { kind: 'service', service: '', start: '', event: '', ticketType: '', minutes: '', with: '', guests: '1', name: '', email: '', phone: '', note: '', coupon: '' },
-    onSubmit: async ({ kind, service, start, event, ticketType: ticket, minutes: long, with: person, ...rest }) => {
-      const wish = kind === 'event' ? { event, ticketType: ticket, ...rest } : { service, start, minutes: Number(long), with: person, ...rest };
+    defaultValues: { kind: 'service', service: '', start: '', event: '', ticketType: '', minutes: '', with: '', guests: '1', name: '', email: '', phone: '', note: '', coupon: '', invites: '' },
+    onSubmit: async ({ kind, service, start, event, ticketType: ticket, minutes: long, with: person, invites, ...rest }) => {
+      const who = { ...rest, invites: emails(invites) };
+      const wish = kind === 'event' ? { event, ticketType: ticket, ...who } : { service, start, minutes: Number(long), with: person, ...who };
       let made: Booking;
       try {
         made = await book(wish);
@@ -109,6 +112,7 @@ export function NewBooking() {
               <FormText name="coupon" label="Coupon" hint={answer?.coupon} />
             </Side>
             <FormText name="note" label="Note" multiline minRows={2} hint="The visitor can read it." />
+            <FormInvites />
             <Price answer={answer} money={money} />
           </Stack>
         </Card>
