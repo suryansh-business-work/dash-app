@@ -153,6 +153,10 @@ data class Brand(
     /** Such as `#aa3300`; empty for DashApp's own colours. */
     val color: String = "",
     val version: String = "1.0.0",
+    /** The links that only this app opens start with it: `<scheme>://orders`. */
+    val scheme: String = "dashapp",
+    /** The business's own address whose `/app/…` links open the app; empty for none. */
+    val linkHost: String = "",
 ) {
     /** The one app with the restaurants of many businesses ([Market]). */
     val market: Boolean get() = kind == Kind.Food && org.isBlank()
@@ -171,6 +175,9 @@ object Config {
 
     /** The meeting note taker, whose screens the CRM app shows too. */
     const val AI_URL = "https://ai.dashapp.cloud"
+
+    /** Has the pop-ups a business shows in its app. */
+    const val MARKETING_URL = "https://marketing.dashapp.cloud"
 
     /** Knows the versions of the apps. */
     const val MOBILE_URL = "https://mobile.dashapp.cloud"

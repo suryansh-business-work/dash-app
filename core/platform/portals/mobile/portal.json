@@ -99,6 +99,30 @@
         {"key": "updateNote", "label": "What to say about the update", "type": "longtext", "maxLength": 500},
         {"key": "playUrl", "label": "Link in Google Play", "type": "url"},
         {"key": "appStoreUrl", "label": "Link in the App Store", "type": "url"},
+        {
+          "key": "linkHost",
+          "label": "Address for links",
+          "type": "text",
+          "help": "An address of your own, such as shop.acme.in. Its links /app/orders then open the app, in builds made after this. It must hand out two files: ask support.",
+          "pattern": "^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?(\\.[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?)+$",
+          "patternMessage": "Use an address such as shop.acme.in, without https:// and without a path."
+        },
+        {
+          "key": "androidCert",
+          "label": "Android fingerprint for links",
+          "type": "text",
+          "help": "The SHA-256 of the key the app is signed with: Google Play Console, App integrity. Up to three, with a comma between.",
+          "pattern": "^([0-9A-Fa-f]{2}:){31}[0-9A-Fa-f]{2}(, ?([0-9A-Fa-f]{2}:){31}[0-9A-Fa-f]{2}){0,2}$",
+          "patternMessage": "Use the SHA-256 fingerprint: 32 pairs of letters and numbers with a colon between."
+        },
+        {
+          "key": "iosTeam",
+          "label": "Apple team ID for links",
+          "type": "text",
+          "help": "Ten letters and numbers, from the Membership page of the Apple developer account.",
+          "pattern": "^[A-Z0-9]{10}$",
+          "patternMessage": "Use the ten letters and numbers of the team, such as A1B2C3D4E5."
+        },
         {"key": "privacyUrl", "label": "Privacy policy", "type": "url"},
         {"key": "supportEmail", "label": "Email for help", "type": "email"},
         {"key": "devices", "label": "Phones in the last 30 days", "type": "number", "list": true, "help": "Kept by itself."},
@@ -306,6 +330,13 @@
   "sections": [
     {"id": "overview", "label": "Overview", "kind": "overview"},
     {"id": "studio", "label": "Build and release", "kind": "custom", "group": "Apps", "module": "builds", "paths": ["mobile"]},
+    {
+      "id": "get",
+      "label": "Get the app",
+      "kind": "custom",
+      "group": "Apps",
+      "paths": ["mobile/studio", "POST mobile/builds/{id}/link/{kind}"]
+    },
     {"id": "apps", "label": "Apps", "kind": "module", "group": "Apps", "module": "apps"},
     {"id": "devices", "label": "Phones", "kind": "module", "group": "Apps", "module": "devices"},
     {"id": "builds", "label": "Builds", "kind": "module", "group": "Records", "module": "builds"},

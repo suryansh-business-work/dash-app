@@ -23,6 +23,8 @@ SHAPES = {
     "APP_ORG": r"[a-z0-9][a-z0-9-]{0,62}",
     "APP_CODE": r"[A-Za-z0-9]{0,40}",
     "APP_COLOR": r"(#[0-9a-fA-F]{6})?",
+    "APP_SCHEME": r"dashapp-[a-z0-9-]{1,110}",
+    "APP_LINK_HOST": r"([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?(\.[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?)+)?",
     "APP_VERSION_NAME": r"\d{1,4}(\.\d{1,4}){1,2}",
     "APP_BUILD_NUMBER": r"[1-9]\d{0,8}",
     # A name goes through files and command lines: no line breaks, quotes, backslashes or dollar signs.
@@ -38,6 +40,8 @@ def settings(work):
         "APP_ORG": app["org"],
         "APP_CODE": app["code"],
         "APP_COLOR": app.get("color") or "",
+        "APP_SCHEME": app.get("scheme") or f"dashapp-{app['org']}-{app['code']}".lower(),
+        "APP_LINK_HOST": app.get("linkHost") or "",
         "APP_VERSION_NAME": work["version"],
         "APP_BUILD_NUMBER": str(int(work["number"])),
         "APP_NAME": re.sub(r"\s+", " ", re.sub(r"[\"'\\$`<>&]", " ", app["name"])).strip(),

@@ -45,13 +45,32 @@ only to the app's portal and the others of its kind in this table, never to anot
 A customer's top bar has a bell with the number of new messages (`GET /api/public/customers/{org}/me/inbox/count`, asked at
 every page, every minute, and when a screen emits `inbox.read`) that opens `inbox`; the account menu has "Help".
 
+## What the app does around the screens
+
+- **Links** (`Links.kt`). `<APP_SCHEME>://order/o1` opens the page `order/o1`, and with `APP_LINK_HOST` so does
+  `https://<host>/app/order/o1`. A link only names a page: words, numbers and ids with a `/` between them, never the app's own
+  pages; what is behind `?` is dropped. Signed out, the page waits for the sign-in. The files the address must have are in
+  [`portals/mobile`](../portals/mobile/README.md). A rider's Android app has only its scheme: a build takes one manifest more.
+- **Offline** (`Offline.kt`). When a request gets no answer a bar says so, until one does. Customers' apps keep the last 12
+  screens (`GET …/screens/…` only, at most 60,000 letters each) and show them then. All of it is forgotten at sign-out, when the
+  session ends and at every sign-in. The team's apps keep nothing.
+- **Screens that keep up** (`Fresh.kt`). A screen without `refresh` of its own loads itself again every 30 seconds, without
+  a spinner, but never one with a field, a choice, a chat or the camera. A `list` in it keeps its rows: it loads again when its
+  own node changes or on `refreshOn`.
+- **Pop-ups** (`Popups.kt`). A customer's app shows the pop-up of the Marketing portal once it opens. Closed on one phone, it
+  stays closed on all: the Customers portal gives the customer one name for this (`GET …/me/visitor`), which leads to nobody.
+  A button to a link of the app opens the page here. Messages for an audience are not asked for.
+- **Report this problem** (`Troubles.kt`). When the server breaks down on a step (500 and up), the message has this button. It
+  tells the Mobile Apps portal the method, the path without ids, the status and the screen, like a crash.
+
 ## Layout
 
 | Path | What it is |
 | --- | --- |
-| `composeApp/src/commonMain` | `Config.kt` (kinds, tabs, URLs, the secure store), `Platform.kt` (what a phone gives the app), `Api.kt` (HTTP client and its headers), `CustomerSignIn.kt` (the customer's code steps), `Market.kt` and `MarketScreen.kt` (the restaurants of many businesses), `AppModel.kt` (state of every app), `Crashes.kt` (what broke, until it is sent), `Riding.kt` (a rider's place and what waits for a network), `App.kt` (which page is shown, in the chosen theme), `Shell.kt` (the one shell of all kinds: top bar, organization switcher, tabs, `ScreenHost`), `Bell.kt` (new messages of a customer), `SettingsScreen.kt`, `SignInScreens.kt` |
+| `composeApp/src/commonMain` | `Config.kt` (kinds, tabs, URLs, the secure store), `Platform.kt` (what a phone gives the app), `Api.kt` (HTTP client and its headers), `CustomerSignIn.kt` (the customer's code steps), `Market.kt` and `MarketScreen.kt` (the restaurants of many businesses), `AppModel.kt` (state of every app), `Crashes.kt` (what broke, until it is sent), `Riding.kt` (a rider's place and what waits for a network), `Links.kt`, `Offline.kt`, `Fresh.kt`, `Popups.kt`, `Troubles.kt` (above), `App.kt` (which page is shown, in the chosen theme), `Shell.kt` (the one shell of all kinds: top bar, organization switcher, tabs, `ScreenHost`), `Bell.kt` (new messages of a customer), `SettingsScreen.kt`, `SignInScreens.kt` |
 | `composeApp/src/androidMain` | `MainActivity`, the Keystore-encrypted store, `LastWords.kt` (hears a crash); the brand from `BuildConfig` |
 | `composeApp/src/rider` | The manifest of rider apps: only they ask where the phone is |
+| `composeApp/src/links` | The manifest of apps with an address for links (`APP_LINK_HOST`) |
 | `composeApp/src/iosMain` | `MainViewController`, the Keychain store, `LastWords.kt` (hears a crash); the brand from `Info.plist` |
 | `composeApp/src/commonTest`, `jvmTest` | Unit tests (Ktor's `MockEngine`) and Compose UI tests on the JVM |
 | `iosApp/` | The Xcode project; `Configuration/Config.xcconfig` holds the defaults |
@@ -116,7 +135,8 @@ xcodebuild -project iosApp/iosApp.xcodeproj -scheme iosApp \
 ```
 
 The values may be environment variables too: `APP_KIND`, `APP_ID`, `APP_NAME`, `APP_ORG`, `APP_CODE` (which app of the
-portal it is), `APP_COLOR`, `APP_VERSION_NAME`, `APP_BUILD_NUMBER`.
+portal it is), `APP_COLOR`, `APP_VERSION_NAME`, `APP_BUILD_NUMBER`, and for links `APP_SCHEME` and `APP_LINK_HOST`. On an iPhone
+an address needs `CODE_SIGN_ENTITLEMENTS=Configuration/Links.entitlements` too.
 
 ## Builds and releases
 

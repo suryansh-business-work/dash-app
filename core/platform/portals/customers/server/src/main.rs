@@ -30,6 +30,7 @@ mod tests;
 #[cfg(test)]
 mod tests_inbox;
 mod tools;
+mod visitor;
 mod wishes;
 
 use crate::kit::{Get, invalid};
@@ -186,6 +187,7 @@ impl Extension for Customers {
         public::router()
             .merge(inbox::router())
             .merge(reviews::links::router())
+            .merge(visitor::router())
     }
 
     fn public_uploads(self: Arc<Self>) -> axum::Router<AppState> {

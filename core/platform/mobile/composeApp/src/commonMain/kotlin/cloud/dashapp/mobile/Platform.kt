@@ -30,6 +30,9 @@ interface Platform {
     /** Where [Crashes] are kept: a store that has written when it returns, also while the app is ending. */
     val crashes: SecureStore get() = store
 
+    /** Where the last seen screens of a customer are kept ([LastSeen]): the app's own storage, which no other app reads. */
+    val screens: SecureStore get() = store
+
     /** Calls [told] with an error nobody caught, just before it ends the app. */
     fun onCrash(told: (Throwable) -> Unit) = Unit
 

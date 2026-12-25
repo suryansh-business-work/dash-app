@@ -100,6 +100,9 @@ for: `profile` (points, vouchers, rewards), `profile/edit`, `profile/feedback`, 
 `GET /api/public/customers/{org}/reviews/{code}`, `POST …/count` `{what: scans | stars | google}` and `POST …/private`
 `{stars, text, name, contact}`. A link that is not in use answers 404.
 
+`GET me/visitor` answers `{visitor}` (`server/src/visitor.rs`): who the customer is to Marketing's pop-ups, the same text on all their
+phones, so a pop-up closed on one stays closed on the others. It is a fingerprint; Marketing learns no id, phone or name.
+
 ### Inbox
 
 `server/src/inbox.rs`: what the organization told a customer, in every customer app: `inbox` (with categories: orders, visits,

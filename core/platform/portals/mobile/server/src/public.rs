@@ -3,7 +3,7 @@
 
 use crate::builds::{self, Word, store_id};
 use crate::kit::{Get, find, locked, missing, must, now_ms, patch, refused, stamp, vals};
-use crate::{machine, releases, version};
+use crate::{links, machine, releases, version};
 use axum::body::Bytes;
 use axum::extract::{Path, State};
 use axum::http::HeaderMap;
@@ -67,6 +67,14 @@ pub fn update(app: &impl Get, have: &str) -> &'static str {
     }
 }
 
+/// The app in use whose builds carry `code`.
+pub async fn app_of(records: &Records, org: &str, code: &str) -> ApiResult<RecordView> {
+    let wanted = json!({ "code": code, "active": { "$ne": false } });
+    let app = find(records, org, "apps", wanted).await?.into_iter().next();
+    app.filter(|a| !a.s("code").is_empty())
+        .ok_or_else(|| missing("This app"))
+}
+
 async fn hello(
     State(st): St,
     h: HeaderMap,
@@ -75,18 +83,7 @@ async fn hello(
 ) -> Answer {
     open(&st, &h, &org, HELLO).await?;
     let records = &st.records;
-    let app = find(
-        records,
-        &org,
-        "apps",
-        json!({ "code": code, "active": { "$ne": false } }),
-    )
-    .await?;
-    let app = app
-        .into_iter()
-        .next()
-        .filter(|a| !a.s("code").is_empty())
-        .ok_or_else(|| missing("This app"))?;
+    let app = app_of(records, &org, &code).await?;
     let platform = if p.platform == "ios" {
         "ios"
     } else {
@@ -187,7 +184,10 @@ async fn asked(State(st): St, h: HeaderMap, Path((org, what, id)): Work) -> Answ
     };
     Ok(Json(json!({
         "platform": r.s("platform"), "id": store_id, "version": build.s("versionName"), "number": build.f("number"),
-        "app": { "org": org, "code": app.s("code"), "name": app.s("name"), "kind": app.s("kind"), "color": app.s("color") },
+        "app": {
+            "org": org, "code": app.s("code"), "name": app.s("name"), "kind": app.s("kind"), "color": app.s("color"),
+            "scheme": links::scheme(&org, &app), "linkHost": app.s("linkHost"),
+        },
         "track": r.s("track"), "percent": r.f("percent"), "note": r.s("note"),
     })))
 }

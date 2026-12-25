@@ -23,6 +23,8 @@ use serde::Deserialize;
 use serde_json::{Value, json};
 
 const CALLS: (&str, Limit) = ("mobile.crashes", Limit::per_minute(5, 60));
+/// What a person did and the server failed at, told because they pressed "Report this problem".
+const STEP: &str = "ActionFailed";
 const BODY: usize = 64 * 1024;
 /// Errors of one call, lines of one stack, and letters of one line.
 const MOST: usize = 5;
@@ -112,10 +114,10 @@ fn route(text: &str) -> String {
 
 /// An error as the Logs portal takes it. What it has no field for stands on the first line of the stack.
 fn passed_on(org: &str, app: &impl Get, t: &Told, e: &Broken) -> Value {
-    let what = if e.fatal {
-        "ended the app"
-    } else {
-        "a screen did not open"
+    let what = match (e.fatal, e.name.as_str()) {
+        (true, _) => "ended the app",
+        (_, STEP) => "a step failed and somebody reported it",
+        _ => "a screen did not open",
     };
     let head = [
         format!("{} ({org}), {} app", app.s("name"), app.s("kind")),

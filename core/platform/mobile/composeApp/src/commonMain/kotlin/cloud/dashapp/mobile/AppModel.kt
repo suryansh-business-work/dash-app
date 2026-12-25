@@ -71,12 +71,20 @@ class AppModel(
 
     private val crashes = Crashes(platform.crashes).also { kept -> platform.onCrash { kept.crashed(it, route) } }
 
-    private val watched = crashes.watching(api)
+    private val reach = Reach(crashes.watching(api))
 
-    private val outbox = Outbox(watched, store)
+    /** True while the server cannot be reached. */
+    val offline: StateFlow<Boolean> = reach.offline
+
+    private val troubles = Troubles(reach)
+
+    private val outbox = Outbox(Fresh(troubles), store)
+
+    /** What a customer saw last, for when there is no connection. What the staff sees is about others: never kept. */
+    private val lastSeen: LastSeen? = if (kind.staff) null else LastSeen(troubles, platform.screens)
 
     /** What screens talk to: a rider's app keeps the steps of a stop when there is no connection. */
-    val client: SduiClient = if (kind == Kind.Rider) outbox else watched
+    val client: SduiClient = if (kind == Kind.Rider) outbox else Fresh(lastSeen ?: troubles)
 
     /** What a rider's app does by itself; nothing in the other apps. */
     val riding: Riding? = if (kind == Kind.Rider) Riding(platform, api, outbox) else null
@@ -87,6 +95,9 @@ class AppModel(
     /** The page of restaurants, in the one app with those of many businesses; nothing in the others. */
     val market: Market? =
         if (brand.market) Market(api, store, customer, show = { phaseFlow.value = it }, open = ::openCustomer) else null
+
+    /** The page a link asked for, until somebody is signed in. */
+    private var wanted: String? = null
 
     private val updateFlow = MutableStateFlow(Hello())
 
@@ -110,6 +121,7 @@ class AppModel(
         } else {
             val org = store[SecureStore.ORG]
             if (store[SecureStore.SESSION] == null || org.isNullOrEmpty()) {
+                lastSeen?.forget()
                 phaseFlow.value = if (market == null) Phase.SignedOut() else Phase.Market
             } else {
                 openCustomer(org)
@@ -191,6 +203,24 @@ class AppModel(
         if (brand.code.isNotEmpty()) crashes.send { api.crashes(Crashes.report(it, device(), brand.version, platform)) }
     }
 
+    /** The step that just failed at the server, once, when it can be reported. */
+    fun trouble(): Trouble? = troubles.taken().takeIf { brand.code.isNotEmpty() }
+
+    /** Tells DashApp of a [trouble]; answers what to say to the person. */
+    suspend fun report(trouble: Trouble): String {
+        val status =
+            try {
+                api.crashes(Crashes.report(listOf(trouble.broken(route)), device(), brand.version, platform))
+            } catch (e: CancellationException) {
+                throw e
+            } catch (
+                @Suppress("TooGenericExceptionCaught", "SwallowedException") e: Exception,
+            ) {
+                0
+            }
+        return if (status in REPORTED) "Thank you. The problem was reported." else "The report could not be sent. Try again later."
+    }
+
     /** Says hello to the Mobile Apps portal: it counts the versions in use, and says when this one is too old. */
     suspend fun hello() {
         if (brand.code.isEmpty()) return
@@ -237,6 +267,7 @@ class AppModel(
         store[SecureStore.ORG] = org.slug
         stack.value = listOf(HOME)
         phaseFlow.value = Phase.Ready(org.slug, org.name, session)
+        openWanted()
     }
 
     private fun openCustomer(
@@ -245,9 +276,27 @@ class AppModel(
     ) {
         stack.value = listOfNotNull(HOME, route)
         phaseFlow.value = Phase.Ready(org, brand.name)
+        openWanted()
     }
 
-    private fun entered(org: String) = market?.signedIn(org) ?: openCustomer(org)
+    /** The phone opened the app with the link [url]. Its page opens now, or once somebody has signed in; never without. */
+    fun linkOpened(url: String) {
+        wanted = Links.route(url, brand) ?: return
+        openWanted()
+    }
+
+    private fun openWanted() {
+        val route = wanted
+        if (route == null || phaseFlow.value !is Phase.Ready) return
+        wanted = null
+        navigate(route)
+    }
+
+    /** Somebody signed in with a code: what is kept may be another person's, or of another business. */
+    private fun entered(org: String) {
+        lastSeen?.forget()
+        market?.signedIn(org) ?: openCustomer(org)
+    }
 
     /** True when a restaurant is open behind the page of restaurants. */
     val hasRestaurant: Boolean get() = market != null && store[SecureStore.SESSION] != null
@@ -331,6 +380,7 @@ class AppModel(
             store[SecureStore.TOKEN] = null
             store[SecureStore.ORG] = null
         } else {
+            lastSeen?.forget()
             customer.signedOut(message)
         }
         stack.value = listOf(HOME)
@@ -355,6 +405,7 @@ class AppModel(
         const val SETTINGS = "app:settings"
         const val ENDED = "Your sign-in has ended. Sign in again."
         private const val UNAUTHORIZED = 401
+        private val REPORTED = 200..299
         private val EMAIL = Regex("^[^@\\s]+@[^@\\s]+\\.[^@\\s]+$")
     }
 }

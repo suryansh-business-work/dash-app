@@ -17,8 +17,10 @@ import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.NavigationBarItemDefaults
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.SnackbarResult
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
@@ -39,7 +41,9 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import cloud.dashapp.sdui.SignalBus
+import cloud.dashapp.sdui.Tone
 import cloud.dashapp.sdui.compose.LocalDashPalette
+import cloud.dashapp.sdui.compose.Pictures
 import cloud.dashapp.sdui.compose.ScreenEnvironment
 import cloud.dashapp.sdui.compose.ScreenHost
 import kotlinx.coroutines.CoroutineScope
@@ -60,7 +64,8 @@ internal fun Shell(
     // The portals push no signals here: screens listen only to the events their own actions emit.
     val bus = remember(ready.org) { SignalBus() }
     var reloads by remember { mutableIntStateOf(0) }
-    val inbox = remember(model, ready) { if (model.kind.staff) null else Inbox(model.api) }
+    val inbox = remember(model, ready) { if (model.kind.staff) null else Inbox(model.client) }
+    val popups = remember(model, ready) { if (model.kind.staff) null else Popups(model.api, platform.system) }
     val signOut: () -> Unit = { launcher.launch { model.signOut() } }
 
     model.riding?.let { riding ->
@@ -74,6 +79,11 @@ internal fun Shell(
     inbox?.let { InboxRounds(it, ready.org, route, bus) }
     val env = remember(model, snackbar, launcher) { environment(model, snackbar, launcher) }
 
+    popups?.let { p ->
+        val pictures = remember(p) { Pictures(model.api) }
+        PopupCard(p, ready.org, pictures) { Links.follow(it, model.brand, model::navigate, platform::openUrl) }
+    }
+
     Scaffold(
         modifier = Modifier.safeDrawingPadding(),
         snackbarHost = { SnackbarHost(snackbar) },
@@ -86,6 +96,7 @@ internal fun Shell(
     ) { padding ->
         Column(Modifier.padding(padding)) {
             NewVersion(model) { platform.openUrl(it) }
+            OfflineBar(model)
             if (route == AppModel.SETTINGS) {
                 SettingsScreen(model, onSignOut = signOut, modifier = Modifier.weight(1f))
             } else {
@@ -128,9 +139,21 @@ private fun environment(
             text: String,
             tone: String,
         ) {
-            launcher.launch { snackbar.showSnackbar(text) }
+            val trouble = if (tone == Tone.ERROR) model.trouble() else null
+            launcher.launch { if (trouble == null) snackbar.showSnackbar(text) else report(model, snackbar, text, trouble) }
         }
     }
+
+/** Says that a step failed, with a way to tell DashApp of it. */
+private suspend fun report(
+    model: AppModel,
+    snackbar: SnackbarHostState,
+    text: String,
+    trouble: Trouble,
+) {
+    val pressed = snackbar.showSnackbar(text, actionLabel = "Report this problem", duration = SnackbarDuration.Long)
+    if (pressed == SnackbarResult.ActionPerformed) snackbar.showSnackbar(model.report(trouble))
+}
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable

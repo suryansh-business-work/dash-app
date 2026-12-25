@@ -6,6 +6,7 @@
 mod builds;
 mod crashes;
 mod desk;
+mod links;
 mod machine;
 mod public;
 mod releases;
@@ -39,6 +40,8 @@ const INDEXES: &[(&str, &str)] = &[
     ("devices", "values.device"),
     ("devices", "values.app"),
 ];
+/// DashApp's own address, which is of every business: links there cannot open the app of one.
+const OURS: &str = "dashapp.cloud";
 const DAY_MS: i64 = 86_400_000;
 
 /// `1.2` and `1.2.0` are the same version.
@@ -72,6 +75,13 @@ async fn guard(records: &Records, d: &mut Draft) -> ApiResult<()> {
     }
     if !matches!(d.kind, WriteKind::Create | WriteKind::Update) {
         return Ok(());
+    }
+    let host = d.text("linkHost");
+    if host == OURS || host.ends_with(&format!(".{OURS}")) {
+        return Err(invalid(
+            "linkHost",
+            "Use an address of your own business, such as shop.acme.in.",
+        ));
     }
     let was = |key: &str| d.current.as_ref().and_then(|c| c.values.get(key)).cloned();
     let code = was("code").unwrap_or_else(|| json!(random_code(12)));
@@ -169,7 +179,9 @@ impl Extension for Mobile {
     }
 
     fn public_routes(self: Arc<Self>) -> axum::Router<AppState> {
-        public::router().merge(crashes::router())
+        public::router()
+            .merge(crashes::router())
+            .merge(links::router())
     }
 
     fn public_uploads(self: Arc<Self>) -> axum::Router<AppState> {
