@@ -207,9 +207,12 @@ export function isolationTests(t: Together): void {
   test('those calls were good ones: the owner of the records gets another answer', async () => {
     test.setTimeout(300_000);
     expect(refusals.length).toBeGreaterThan(100);
-    // Many at once: a few wait long for portals that do not run here.
-    for (let i = 0; i < refusals.length; i += 40) {
-      await Promise.all(refusals.slice(i, i + 40).map(async ({ what, said, asOwner }) => expect.soft(await asOwner(), what).not.toEqual(said)));
-    }
+    const again = async (some: typeof refusals) => {
+      await Promise.all(some.map(async ({ what, said, asOwner }) => expect.soft(await asOwner(), what).not.toEqual(said)));
+    };
+    // These wait long for portals that do not run here, so they wait together.
+    const slow = ({ what }: { what: string }) => /customers: .*(suggest|google|\/read|draft_review)/.test(what);
+    for (const one of refusals.filter((r) => !slow(r))) await again([one]);
+    await again(refusals.filter(slow));
   });
 }
