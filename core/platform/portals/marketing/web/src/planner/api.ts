@@ -12,6 +12,8 @@ export type PlannerSettings = {
   approvalRequired: boolean;
   parameters: string[];
   minScore: number;
+  /** A post is checked by itself after it was saved here. */
+  autoCheck: boolean;
   times: Slot[];
   labels: string[];
   /** A label's colour, like `#1565c0`; one without has the plain look. */
@@ -95,6 +97,13 @@ export type BulkAnswer = { done: number; failed: number; results: Array<{ id: st
 export const bulkPosts = (org: string, body: BulkInput) => post<BulkAnswer>(`${base(org)}/bulk`, body);
 export const checkPosts = (org: string, ids: string[]) => post<BulkAnswer>(`${base(org)}/check`, { ids });
 export const analysePost = (org: string, id: string) => post<Analysis>(`${one(org, id)}/analysis`, {});
+
+export type Average = { name: string; average: number; posts: number };
+export type QualityFigures = {
+  checked: number; average: number | null; low: number; minScore: number; byParameter: Average[]; byNetwork: Average[]; unchecked: number; checkNext: string[];
+  improveFirst: Array<{ id: string; title: string; network: string; score: number; scheduledAt: string | null; weakest: { name: string; reason: string } | null }>;
+};
+export const qualityPath = (org: string) => `${base(org)}/quality`;
 
 // ---- AI ----
 export type Caption = { network: string; text: string; hashtags: string[] };

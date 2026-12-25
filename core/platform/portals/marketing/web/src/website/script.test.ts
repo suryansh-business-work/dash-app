@@ -214,3 +214,85 @@ test('something broken is reported and leaves the page alone', async () => {
   expect(box()).toBeNull();
   expect(kinds()).toEqual(['error']);
 });
+
+test('a visitor sees it a set number of times, and not again once they did what it asks', async () => {
+  const again = item({ againHours: 0.001, maxViews: 2 });
+  await load(again);
+  expect(box()).not.toBeNull();
+  sessionStorage.clear();
+  await tag().refresh();
+  expect(box()).not.toBeNull();
+  sessionStorage.clear();
+  await tag().refresh();
+  expect(box()).toBeNull();
+  await vi.advanceTimersByTimeAsync(10_000);
+  items = [item({ id: 'c2', againHours: 0.001, onceDone: true })];
+  await tag().refresh();
+  document.querySelector('a')?.click();
+  sessionStorage.clear();
+  await vi.advanceTimersByTimeAsync(10_000);
+  await tag().refresh();
+  expect(box()).toBeNull();
+});
+
+test('a banner goes into its place, and is not there without one', async () => {
+  await load(item({ kind: 'banner', place: 'dash-banner' }));
+  expect(box()).toBeNull();
+  const place = document.createElement('div');
+  place.id = 'dash-banner';
+  document.body.append(place);
+  items = [item({ kind: 'banner', place: 'dash-banner', variants: [{ ...variant, video: 'https://x.example/a.mp4' }] }), item({ id: 'no', kind: 'banner', place: 'elsewhere' })];
+  await tag().refresh();
+  expect(place.querySelector('[role="region"]')?.textContent).toContain('Half price');
+  expect(place.querySelector('video')).toMatchObject({ muted: true, controls: true, autoplay: true, src: 'https://x.example/a.mp4' });
+  expect(document.querySelectorAll('[data-dash-campaign]')).toHaveLength(1);
+});
+
+test('a bar at the bottom counts down and goes when the time is over', async () => {
+  await load(item({ kind: 'bottom', until: new Date(Date.now() + 86_402_000).toISOString() }));
+  expect(box()?.style.position).toBe('fixed');
+  const time = document.querySelector('[role="timer"]');
+  expect(time?.textContent).toBe('1 day 00:00:02');
+  await vi.advanceTimersByTimeAsync(3000);
+  expect(time?.textContent).toBe('23:59:59');
+  await vi.advanceTimersByTimeAsync(86_400_000);
+  expect(box()).toBeNull();
+});
+
+test('a full page takes the focus and counts as one of a visit', async () => {
+  await load(item({ kind: 'page' }), item({ id: 'less' }));
+  expect(document.querySelectorAll('[data-dash-campaign]')).toHaveLength(1);
+  expect(document.querySelector('[role="dialog"]')?.getAttribute('aria-modal')).toBe('true');
+  press('Close');
+  expect(box()).toBeNull();
+});
+
+test('a look lights the page, throws confetti once and changes the logo until it is over', async () => {
+  const animate = vi.fn();
+  Object.defineProperty(Element.prototype, 'animate', { value: animate, configurable: true });
+  const logo = document.createElement('img');
+  logo.setAttribute('src', '/logo.png');
+  logo.dataset['dashLogo'] = '';
+  document.body.append(logo);
+  const effects = () => document.querySelectorAll('[data-dash-effect]');
+  await load(item({ kind: 'look', accent: '#f9a825', effect: 'lights', logo: 'https://x.example/festive.png' }));
+  expect(effects()[0]?.children).toHaveLength(24);
+  expect(logo.getAttribute('src')).toBe('https://x.example/festive.png');
+  items = [item({ kind: 'look', accent: '#f9a825', effect: 'confetti' })];
+  await tag().refresh();
+  expect(logo.getAttribute('src')).toBe('/logo.png');
+  expect(effects()[0]?.children).toHaveLength(60);
+  expect(effects()[0]?.getAttribute('aria-hidden')).toBe('true');
+  await vi.advanceTimersByTimeAsync(5000);
+  expect(effects()).toHaveLength(0);
+  await tag().refresh();
+  expect(effects()).toHaveLength(0);
+  Reflect.deleteProperty(Element.prototype, 'animate');
+});
+
+test('people who asked for less movement get none', async () => {
+  vi.stubGlobal('matchMedia', () => ({ matches: true }));
+  await load(item({ kind: 'look', accent: '#f9a825', effect: 'confetti' }), item({ id: 'v', variants: [{ ...variant, video: 'https://x.example/a.mp4' }] }));
+  expect(document.querySelectorAll('[data-dash-effect]')).toHaveLength(0);
+  expect(document.querySelector('video')?.autoplay).toBe(false);
+});

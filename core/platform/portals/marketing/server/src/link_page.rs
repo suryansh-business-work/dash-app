@@ -23,7 +23,7 @@ pub struct Page {
 }
 
 /// The words of an HTML text, without its codes and double spaces, at most `most` characters.
-fn plain(s: &str, most: usize) -> String {
+pub fn plain(s: &str, most: usize) -> String {
     let mut s = s.to_owned();
     for (code, is) in [
         ("&lt;", "<"),

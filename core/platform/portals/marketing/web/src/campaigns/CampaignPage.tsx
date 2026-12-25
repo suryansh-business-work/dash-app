@@ -1,6 +1,6 @@
 /** One campaign: the message as a person gets it, who it reaches, launching and steering it, and how it went. */
 import {
-  canManage, Card, formatDateTime, FunnelChart, HtmlPreview, KeyValues, SectionHeader, Stat, UrlTabs,
+  canManage, Card, formatDateTime, FunnelChart, HtmlPreview, KeyValues, SectionHeader, Stat, TrendChart, UrlTabs,
   useApi, useConfirm, usePolling, usePortal, type ConfirmOptions,
 } from '@dashapp/platform-ui';
 import Alert from '@mui/material/Alert';
@@ -63,7 +63,9 @@ export function CampaignPage({ id, onBack, onEdit, onOpen }: Props) {
   const failed = counts.failed ?? 0;
   const launched = Boolean(str(v.launchedAt));
   const draft = !launched && status !== 'pending-approval';
-  const problems = Object.values(preview.data?.problems ?? {});
+  const checks = preview.data?.checks ?? [];
+  const warnings = checks.filter((c) => c.level === 'warning');
+  const problems = [...Object.values(preview.data?.problems ?? {}), ...checks.filter((c) => c.level === 'error').map((c) => c.text)];
 
   const run = async (work: () => Promise<unknown>, done: string) => {
     await start(work, done);
@@ -109,6 +111,12 @@ export function CampaignPage({ id, onBack, onEdit, onOpen }: Props) {
       {quietNow && <Alert severity="info">These are quiet hours, so messages wait until they are over.</Alert>}
       {status === 'scheduled' && <Alert severity="info">Goes out {formatDateTime(str(v.scheduledAt))}.</Alert>}
       {!launched && problems.length > 0 && <Alert severity="warning">Before it can go out: {problems.join('. ')}.</Alert>}
+      {!launched && warnings.length > 0 && (
+        <Alert severity="info">
+          Worth a look before it goes out:
+          <Box component="ul" sx={{ m: 0, pl: 2.5 }}>{warnings.map((c) => <li key={c.text}>{c.text}</li>)}</Box>
+        </Alert>
+      )}
       {v.channel === 'whatsapp' && <CostCard key={status} campaign={id} />}
       {ours ? (
         <UrlTabs
@@ -165,13 +173,14 @@ function Facts({ detail }: Readonly<{ detail: Detail }>) {
 const Quiet = ({ children }: Readonly<{ children: string }>) => <Typography variant="body2" color="text.secondary">{children}</Typography>;
 
 function Results({ detail }: Readonly<{ detail: Detail }>) {
-  const { counts: n, links, buttons, devices, machineOpens, leftOut, failures } = detail;
+  const { counts: n, links, buttons, machineOpens, leftOut, failures } = detail;
   const stage = (key: string, label: string) => ({ key, label, count: n[key]! });
   return (
     <Stack spacing={2}>
-      <Box sx={{ display: 'grid', gap: 2, gridTemplateColumns: { xs: '1fr 1fr', md: 'repeat(4, 1fr)' } }}>
+      <Box sx={{ display: 'grid', gap: 2, gridTemplateColumns: { xs: '1fr 1fr', md: 'repeat(5, 1fr)' } }}>
         <Stat label="Waiting" value={n.waiting} />
         <Stat label="Not reached" value={n.failed} hint={`${n.skipped} left out`} />
+        <Stat label="Replied" value={n.replied} hint="Wrote back by email or on WhatsApp" />
         <Stat label="Unsubscribed" value={n.unsubscribed} />
         <Stat label="Opened by machines" value={machineOpens} hint="Mail apps that load pictures by themselves; not counted as people" />
       </Box>
@@ -188,15 +197,40 @@ function Results({ detail }: Readonly<{ detail: Detail }>) {
             <Typography key={b.url} variant="body2" sx={{ overflowWrap: 'anywhere' }}>Button “{b.text}”, {b.url}: {b.clicks === null ? 'not counted, it opens no short link of yours' : plural(b.clicks, 'click', 'clicks')}</Typography>
           ))}
         </Card>
-        <Card title="Devices">
-          {devices.length === 0 && <Quiet>Nobody opened it yet.</Quiet>}
-          {devices.map((d) => <Typography key={d.device} variant="body2">{d.device}: {d.count}</Typography>)}
-        </Card>
         <Reasons title="Why people were left out" items={leftOut} />
         <Reasons title="Why messages failed" items={failures} />
       </Box>
+      <Moments detail={detail} />
       <Facts detail={detail} />
     </Stack>
+  );
+}
+
+const WHERE: Array<[string, string]> = [['device', 'Devices'], ['os', 'Systems'], ['browser', 'Browsers'], ['country', 'Countries']];
+const seriesOf = (all: Array<{ opens: number; clicks: number }>) => [{ key: 'opens', label: 'Opens', data: all.map((x) => x.opens) }, { key: 'clicks', label: 'Clicks', data: all.map((x) => x.clicks) }];
+const hour = (h: number) => `${String(h % 24).padStart(2, '0')}:00`;
+
+/** When people opened the message and pressed its links, and where they were. */
+function Moments({ detail }: Readonly<{ detail: Detail }>) {
+  const { facts, days, hours } = detail;
+  if (days.length === 0) return <Card title="When and where"><Quiet>Nobody opened it yet.</Quiet></Card>;
+  const busy = hours.map((h) => h.opens + h.clicks);
+  const best = busy.indexOf(Math.max(...busy));
+  return (
+    <>
+      <Card title="Opens and clicks by day">
+        <TrendChart title="Opens and clicks by day" labels={days.map((d) => d.day)} series={seriesOf(days)} />
+      </Card>
+      <Card title="Opens and clicks by hour">
+        <Quiet>{`Most of them between ${hour(best)} and ${hour(best + 1)}.`}</Quiet>
+        <TrendChart title="Opens and clicks by hour" labels={hours.map((_, h) => hour(h))} series={seriesOf(hours)} />
+      </Card>
+      <Box sx={{ display: 'grid', gap: 2, gridTemplateColumns: { xs: '1fr', sm: '1fr 1fr', md: 'repeat(4, 1fr)' } }}>
+        {WHERE.map(([key, title]) => (
+          <Card key={key} title={title}>{facts[key]!.map((f) => <Typography key={f.value} variant="body2" sx={{ overflowWrap: 'anywhere' }}>{f.value === 'unknown' ? 'Not known' : f.value}: {f.count}</Typography>)}</Card>
+        ))}
+      </Box>
+    </>
   );
 }
 

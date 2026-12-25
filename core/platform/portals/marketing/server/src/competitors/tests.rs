@@ -474,7 +474,7 @@ async fn ai_suggests_and_a_suggestion_becomes_a_task() {
     }
     w.figures(&id, json!({ "network": "instagram", "followers": 100 }))
         .await;
-    let answer = json!({ "summary": " Strong on photos. ", "strengths": ["a", " ", "b", "c", "d", "e"], "weaknesses": [], "opportunities": ["x"], "suggestions": [
+    let answer = json!({ "summary": " Strong on photos. ", "profile": { "tone": " Warm. " }, "strengths": ["a", " ", "b", "c", "d", "e"], "weaknesses": [], "opportunities": ["x"], "suggestions": [
         { "area": "Social", "title": "Post twice a week", "reason": "They post daily.", "steps": ["Plan", "Post"], "impact": "HIGH", "effort": "tiny" },
         { "area": "magic", "title": "post twice a WEEK", "reason": "", "steps": [], "impact": "low", "effort": "low" },
         { "area": "magic", "title": "Ask for reviews", "reason": "", "steps": [], "impact": "odd", "effort": "low" },
@@ -486,6 +486,7 @@ async fn ai_suggests_and_a_suggestion_becomes_a_task() {
     );
     assert_eq!(d["analyses"][0]["summary"], "Strong on photos.");
     assert_eq!(d["analyses"][0]["strengths"], json!(["a", "b", "c", "d"]));
+    assert_eq!(d["analyses"][0]["profile"]["tone"], "Warm.");
     let all = d["suggestions"].as_array().unwrap();
     assert_eq!(all.len(), 2, "{all:?}");
     let s = all
@@ -605,6 +606,9 @@ async fn an_ai_client_can_do_it_too() {
         w.h.ai_reply(ORG, Ok(&answer), 5)
     );
     r.unwrap();
+    // It has no website to open.
+    let r = mcp.call("check_competitor_website", with(one.clone(), why.clone()));
+    assert!(r.await.is_err());
     let l = mcp
         .call("list_competitor_suggestions", with(json!({}), json!({})))
         .await

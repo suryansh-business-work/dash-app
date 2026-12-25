@@ -3,6 +3,9 @@
 //! to them alone.
 
 use crate::common::{RUNS, Viewer, refuse, viewer};
+use crate::social::chats::{Chat, Message};
+use crate::social::cut;
+use crate::store::{self, Row};
 use crate::util::{DAY_MS, day_key, day_start, instant, now_ms, parse_instant, text};
 use axum::extract::{Path, State};
 use axum::http::HeaderMap;
@@ -23,15 +26,19 @@ pub const READS: &str = "_alert_reads";
 const DAYS: i64 = 7;
 /// Alerts of one kind that are shown.
 const PER_KIND: usize = 40;
+const MOST: i64 = 40;
 
 /// The kinds, their names, and whether only owners and admins get them.
-const KINDS: [(&str, &str, bool); 9] = [
+const KINDS: [(&str, &str, bool); 12] = [
     ("post-failed", "Posts that were not published", false),
     ("post-published", "Posts that were published", false),
     ("approval", "Waiting for your approval", true),
     ("account", "Social accounts with a problem", false),
     ("campaign-failed", "Campaigns that failed", false),
     ("inbox", "New in the social inbox", false),
+    ("chat", "New direct messages", false),
+    ("handover", "Chats AI left to people", false),
+    ("post-removed", "Posts deleted at their network", false),
     ("web-lead", "New leads from the website", false),
     ("task", "Your tasks that are due", false),
     ("run-failed", "Automation runs that failed", true),
@@ -166,6 +173,47 @@ async fn feed(records: &Records, org: &str, who: &Viewer, off: &[String]) -> Api
                 let only = Some(("status", "published"));
                 f.module(kind, "posts", only, "post", &say).await?;
             }
+            "post-removed" => {
+                let say = |r: &RecordView| Some((changed(r), said(r, "title"), said(r, "network")));
+                let only = Some(("status", "removed"));
+                f.module(kind, "posts", only, "post", &say).await?;
+            }
+            "chat" => {
+                // One alert a chat, as new as its last message, until somebody read or answered it.
+                let waits = doc! { "data.unread": { "$gt": 0 }, "data.status": "open", "data.lastIn": { "$gte": f.since } };
+                let chats = store::some::<Chat>(
+                    records,
+                    org,
+                    waits,
+                    doc! { "data.lastIn": -1, "_id": 1 },
+                    0,
+                    MOST,
+                )
+                .await?;
+                let found = chats
+                    .iter()
+                    .map(|c| chat(kind, c, cut(&c.data.last_text, 200), c.data.last_in));
+                f.push(found.collect());
+            }
+            "handover" => {
+                let left = doc! { "data.decided": { "$regex": "^Left to people" }, "data.at": { "$gte": f.since } };
+                let order = doc! { "data.at": -1, "_id": 1 };
+                let left = store::some::<Message>(records, org, left, order, 0, MOST).await?;
+                let ids: Vec<&str> = left.iter().map(|m| m.data.chat.as_str()).collect();
+                let chats =
+                    store::find::<Chat>(records, org, doc! { "_id": { "$in": ids } }).await?;
+                // Only the newest of a chat, and only while nobody of the team answered.
+                let mut told = std::collections::HashSet::new();
+                let found = left.iter().filter_map(|m| {
+                    let c = chats.iter().find(|c| c.id == m.data.chat)?;
+                    let open = c.data.last_out < m.data.at && c.data.status == "open";
+                    let why = m.data.decided.as_deref().unwrap_or_default();
+                    (open && told.insert(c.id.clone()))
+                        .then(|| chat(kind, c, cut(why, 200), m.data.at))
+                });
+                let found = found.collect();
+                f.push(found);
+            }
             "approval" => {
                 let say = |r: &RecordView| {
                     let at = parse_instant(&r.created_at)?;
@@ -263,9 +311,29 @@ async fn feed(records: &Records, org: &str, who: &Viewer, off: &[String]) -> Api
     Ok(f.out)
 }
 
+fn encoded(id: &str) -> String {
+    url::form_urlencoded::byte_serialize(id.as_bytes()).collect()
+}
+
+/// The alert of a chat, which opens it.
+fn chat(kind: &'static str, c: &Row<Chat>, detail: String, at: i64) -> Alert {
+    Alert {
+        kind,
+        id: c.id.clone(),
+        title: c.data.title(),
+        detail,
+        at,
+        section: "chats",
+        query: format!("?chat={}", encoded(&c.id)),
+    }
+}
+
 struct Seen {
     at: i64,
     off: Vec<String>,
+    /// Until when the bell keeps quiet.
+    muted: i64,
+    sound: bool,
 }
 
 impl Seen {
@@ -289,6 +357,8 @@ async fn seen(records: &Records, org: &str, email: &str) -> ApiResult<Seen> {
     let off = d.get_array("off").map(Vec::as_slice).unwrap_or_default();
     Ok(Seen {
         at: d.get_i64("seenAt").unwrap_or(0),
+        muted: d.get_i64("mutedUntil").unwrap_or(0),
+        sound: d.get_bool("sound").unwrap_or(false),
         off: off
             .iter()
             .filter_map(|k| k.as_str().map(str::to_owned))
@@ -317,7 +387,10 @@ async fn list(records: &Records, org: &str, who: &Viewer) -> ApiResult<Value> {
         })
         .collect();
     let new = alerts.iter().filter(|a| s.unseen(a)).count();
-    Ok(json!({ "items": items, "new": new, "kinds": kinds, "days": DAYS }))
+    let muted = Some(s.muted).filter(|m| *m > now_ms()).map(instant);
+    Ok(json!({
+        "items": items, "new": new, "kinds": kinds, "days": DAYS, "mutedUntil": muted, "sound": s.sound,
+    }))
 }
 
 #[derive(Deserialize, Default)]
@@ -327,10 +400,15 @@ struct Change {
     seen_at: Option<String>,
     /// The kinds they do not want.
     off: Option<Vec<String>>,
+    /// Hours the bell keeps quiet from now, 1 to 168; 0 ends it.
+    mute_hours: Option<i64>,
+    /// A sound for something new.
+    sound: Option<bool>,
 }
 
 async fn change(records: &Records, org: &str, who: &Viewer, c: Change) -> ApiResult<Value> {
-    let mut update = doc! { "$set": { "orgId": org, "person": &who.email } };
+    let mut set = doc! { "orgId": org, "person": &who.email };
+    let mut update = Document::new();
     if let Some(at) = &c.seen_at {
         let at = parse_instant(at).ok_or_else(|| refuse("Give the day and time."))?;
         update.insert("$max", doc! { "seenAt": at.min(now_ms()) });
@@ -339,11 +417,18 @@ async fn change(records: &Records, org: &str, who: &Viewer, c: Change) -> ApiRes
         if off.iter().any(|o| !KINDS.iter().any(|(k, _, _)| k == o)) {
             return Err(refuse("Pick kinds from the list."));
         }
-        update.insert(
-            "$set",
-            doc! { "orgId": org, "person": &who.email, "off": off },
-        );
+        set.insert("off", off);
     }
+    if let Some(hours) = c.mute_hours {
+        if !(0..=168).contains(&hours) {
+            return Err(refuse("Mute for 1 to 168 hours, or 0 to end it."));
+        }
+        set.insert("mutedUntil", now_ms() + hours * 3_600_000);
+    }
+    if let Some(on) = c.sound {
+        set.insert("sound", on);
+    }
+    update.insert("$set", set);
     records
         .db
         .collection::<Document>(READS)
@@ -396,7 +481,7 @@ pub fn tools() -> Vec<McpTool> {
     vec![
         McpTool::read(
             "list_marketing_alerts",
-            "What happened in marketing in the last 7 days that needs somebody: failed posts and campaigns, approvals, accounts with a problem, new messages and website leads, due tasks.",
+            "What happened in marketing in the last 7 days that needs somebody: failed or deleted posts, failed campaigns, approvals, accounts with a problem, new messages and chats, chats AI left to people, website leads, due tasks.",
             |c: ToolCall, _: Nothing| async move {
                 list(&c.state.records, &c.org, &caller(&c)).await
             },
@@ -408,7 +493,7 @@ pub fn tools() -> Vec<McpTool> {
             |c: ToolCall, a: SeenArgs| async move {
                 let seen = Change {
                     seen_at: Some(a.seen_until),
-                    off: None,
+                    ..Change::default()
                 };
                 change(&c.state.records, &c.org, &caller(&c), seen).await
             },
@@ -527,6 +612,75 @@ mod tests {
             )
             .await;
         }
+        w.h.drop().await;
+    }
+
+    #[tokio::test]
+    async fn chats_ring_until_somebody_answers_and_the_bell_can_rest() {
+        let w = world().await;
+        let now = now_ms();
+        let records = &w.h.records;
+        for (person, unread, last_out, status) in [
+            ("p1", 1, 0, "open"),
+            ("p2", 0, now, "open"),
+            ("p3", 2, 0, "done"),
+        ] {
+            let c = Chat {
+                connection: "ig".into(),
+                name: "Asha".into(),
+                last_text: "Are you open?".into(),
+                last_in: now - 5000,
+                last_out,
+                unread,
+                status: status.into(),
+                ..Chat::default()
+            };
+            let id = format!("ig:{person}");
+            store::once(records, ORG, &id, c, "x").await.unwrap();
+            for n in 0..2 {
+                let m = Message {
+                    chat: store::key(ORG, &id),
+                    at: now - 6000 + n,
+                    decided: Some("Left to people: they ask for a price.".into()),
+                    ..Message::default()
+                };
+                store::once(records, ORG, &format!("{person}{n}"), m, "x")
+                    .await
+                    .unwrap();
+            }
+        }
+        let gone = json!({ "title": "Old offer", "network": "x", "status": "removed" });
+        w.seed("posts", gone).await;
+        let v = w.ok(&w.member, Method::GET, PATH, None).await;
+        let count = |kind: &str| kinds(&v).iter().filter(|k| **k == kind).count();
+        assert_eq!(
+            (count("chat"), count("handover"), count("post-removed")),
+            (1, 1, 1),
+            "{v}"
+        );
+        let all = v["items"].as_array().unwrap();
+        let chat = all.iter().find(|a| a["kind"] == "chat").unwrap();
+        assert_eq!(
+            (&chat["section"], &chat["query"], &chat["detail"]),
+            (
+                &json!("chats"),
+                &json!("?chat=acme%3Aig%3Ap1"),
+                &json!("Are you open?")
+            )
+        );
+        assert_eq!(
+            (&v["mutedUntil"], &v["sound"]),
+            (&Value::Null, &json!(false))
+        );
+        let rest = json!({ "muteHours": 8, "sound": true });
+        let v = w.ok(&w.member, Method::PUT, PATH, Some(rest)).await;
+        assert!(v["mutedUntil"].is_string() && v["sound"] == true, "{v}");
+        let end = Some(json!({ "muteHours": 0 }));
+        let v = w.ok(&w.member, Method::PUT, PATH, end).await;
+        assert!(v["mutedUntil"].is_null() && v["sound"] == true, "{v}");
+        let long = Some(json!({ "muteHours": 169 }));
+        let bad = S::UNPROCESSABLE_ENTITY;
+        w.refused(&w.member, Method::PUT, PATH, long, bad).await;
         w.h.drop().await;
     }
 

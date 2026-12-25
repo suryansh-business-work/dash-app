@@ -54,6 +54,9 @@ struct HandArgs {
     /// Contact ids who do not get it.
     #[serde(default)]
     leave_out_contacts: Vec<String>,
+    /// The key of the organization's own kind of email it is, from get_email_kinds_and_footer; empty for none.
+    #[serde(default)]
+    email_kind: String,
 }
 
 #[derive(Deserialize, JsonSchema)]
@@ -102,7 +105,7 @@ struct ActionArgs {
 #[serde(deny_unknown_fields)]
 struct RecipientArgs {
     campaign_id: String,
-    /// all, waiting, reached, delivered, opened, not-opened, clicked, converted (bought something or became a lead), unsubscribed, failed, skipped or cancelled.
+    /// all, waiting, reached, delivered, opened, not-opened, clicked, replied (wrote back), converted (bought something or became a lead), unsubscribed, failed, skipped or cancelled.
     which: String,
     #[serde(default)]
     search: String,
@@ -321,12 +324,13 @@ fn writes() -> Vec<McpTool> {
     vec![
         McpTool::write(
             "set_campaign_people",
-            "Chooses by hand which audience lists and contacts a campaign leaves out, and which contacts it adds. Replaces the earlier choice; only before the launch.",
+            "Chooses by hand which audience lists and contacts a campaign leaves out, which contacts it adds, and what kind of email it is. Replaces the earlier choice; only before the launch.",
             |c: ToolCall, a: HandArgs| async move {
                 let hand = ByHand {
                     exclude: a.exclude_audiences,
                     include: a.add_contacts,
                     leave_out: a.leave_out_contacts,
+                    kind: a.email_kind,
                 };
                 campaigns::set_hand(&c.state.records, &c.org, &a.campaign_id, hand, &c.actor.email).await?;
                 campaigns::audience_check(&c.state.records, &c.org, &a.campaign_id, "", "", 1).await

@@ -147,7 +147,7 @@ pub async fn run(records: &Records, org: &str, now: i64) -> ApiResult<()> {
 pub use queue::decided;
 
 /// Changes some values of a record, whoever else changes it at the same moment; nothing when it is gone.
-async fn keep(
+pub async fn keep(
     records: &Records,
     org: &str,
     module: &str,
@@ -174,7 +174,7 @@ fn at(v: &Value) -> i64 {
         .unwrap_or_else(crate::util::now_ms)
 }
 
-fn cut(s: &str, max: usize) -> String {
+pub fn cut(s: &str, max: usize) -> String {
     let s = s.trim();
     if s.chars().count() <= max {
         return s.to_owned();

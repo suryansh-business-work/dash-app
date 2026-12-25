@@ -4,11 +4,12 @@
 //! and clicks of the tracking addresses, move each record on, so `marketing.campaign-recipients.created` and
 //! `.updated` tell other portals who got which campaign and what they did with it.
 
-use crate::api_audiences::{clock, marks, resolve};
+use crate::api_audiences::{clock, definition_of, marks, resolve};
 use crate::api_public::signing_key;
 use crate::campaigns::{self, ByHand, CAPPED, Person, Settings, Wrap};
-use crate::common::{RunStep, every, live, log_run, refuse, save};
-use crate::util::{DAY_MS, MINUTE_MS, instant, int, now_ms, parse_instant, text};
+use crate::common::{RunStep, live, log_run, refuse, save};
+use crate::mail_rules;
+use crate::util::{DAY_MS, MINUTE_MS, email_key, instant, int, now_ms, parse_instant, text};
 use futures::TryStreamExt;
 use mongodb::bson::{Bson, Document, doc};
 use portal_engine::error::{ApiError, ApiResult};
@@ -168,7 +169,13 @@ pub async fn people(
     let list = live(records, org, "audiences", &audience)
         .await
         .map_err(|_| refuse("The audience no longer exists. Pick another one."))?;
-    let contacts = every(records, org, "contacts").await?;
+    // A list deleted since then excludes nobody.
+    let mut without = Vec::new();
+    for id in &hand.exclude {
+        without.extend(live(records, org, "audiences", id).await);
+    }
+    let lists = without.iter().chain([&list]).map(definition_of);
+    let contacts = crate::facts::contacts(records, org, &lists.collect::<Vec<_>>()).await?;
     let c = clock(Some(s.offset));
     let m = marks(records, org, &list.id).await?;
     let mut inside: HashSet<String> = resolve(&list, &contacts, &m, c)
@@ -177,23 +184,28 @@ pub async fn people(
         .collect();
     inside.extend(hand.include.iter().cloned());
     let mut excluded = HashSet::new();
-    for id in &hand.exclude {
-        // A list deleted since then excludes nobody.
-        if let Ok(list) = live(records, org, "audiences", id).await {
-            let m = marks(records, org, &list.id).await?;
-            excluded.extend(
-                resolve(&list, &contacts, &m, c)
-                    .into_iter()
-                    .map(|c| c.id.clone()),
-            );
-        }
+    for list in &without {
+        let m = marks(records, org, &list.id).await?;
+        let theirs = resolve(list, &contacts, &m, c).into_iter();
+        excluded.extend(theirs.map(|c| c.id.clone()));
     }
     let recent = recent(records, org, &s, now).await?;
+    let stops = crate::do_not_contact::stops(records, org).await?;
+    let kind = if channel == "email" { &hand.kind } else { "" };
+    let left = mail_rules::left(records, org, kind).await?;
+    let gone = |c: &RecordView| {
+        !left.is_empty() && text(&c.values, "email").is_some_and(|e| left.contains(&email_key(&e)))
+    };
     let about = contacts.iter().filter(|c| inside.contains(&c.id)).collect();
     Ok(
-        campaigns::reach(&channel, about, &excluded, &hand, &recent, s.cap)
+        campaigns::reach(&channel, about, &excluded, &hand, &recent, s.cap, &stops)
             .into_iter()
-            .map(|(c, why)| (c.clone(), why))
+            .map(|(c, why)| {
+                (
+                    c.clone(),
+                    why.or_else(|| gone(c).then_some(mail_rules::OUT)),
+                )
+            })
             .collect(),
     )
 }
@@ -372,6 +384,11 @@ pub async fn compose(
         if recipient.is_some() {
             unsubscribe.push_str(&format!("&r={id}"));
         }
+        let kind = by_hand(records, org, &campaign.id).await?.kind;
+        if !kind.is_empty() {
+            unsubscribe.push_str(&format!("&k={kind}"));
+        }
+        let legal = mail_rules::lines(&mail_rules::load(records, org).await?.legal);
         task.insert("toEmail".into(), json!(email));
         task.insert(
             "subject".into(),
@@ -385,6 +402,7 @@ pub async fn compose(
                 preheader: &get("preheader"),
                 track: recipient.is_some().then_some(&track as _),
                 unsubscribe: &unsubscribe,
+                legal: &legal,
                 pixel: recipient.is_some().then_some(pixel.as_str()),
             },
         )
@@ -449,12 +467,20 @@ async fn stopped(
     if let Some(why) = campaigns::unreachable(&contact.values, channel) {
         return Ok(Some(why));
     }
+    let listed = crate::do_not_contact::holds(records, org, &contact.values, channel).await?;
+    if listed.is_some() {
+        return Ok(listed);
+    }
+    let hand = by_hand(records, org, campaign).await?;
+    let email = text(&contact.values, "email").unwrap_or_default();
+    if channel == "email" && mail_rules::has_left(records, org, &hand.kind, &email).await? {
+        return Ok(Some(mail_rules::OUT));
+    }
     if s.cap > 0 {
         let got = recent(records, org, s, now)
             .await?
             .get(&contact.id)
             .copied();
-        let hand = by_hand(records, org, campaign).await?;
         if campaigns::over_cap(got, s.cap) && !hand.include.contains(&contact.id) {
             return Ok(Some(CAPPED));
         }
@@ -966,6 +992,52 @@ pub async fn record(
         for k in [first, "openedAt", "sentAt", "deliveredAt"] {
             if text(v, k).is_none() {
                 v.insert(k.into(), json!(at));
+            }
+        }
+        if campaigns::moves(&text(v, "status").unwrap_or_default(), "delivered") {
+            v.insert("status".into(), json!("delivered"));
+        }
+        true
+    })
+    .await?;
+    Ok(())
+}
+
+/// How long after a message an answer still counts for its campaign.
+const ANSWER_DAYS: i64 = 30;
+
+/// The person wrote back: the newest campaign that reached this address on this channel before then has a reply
+/// (`repliedAt`), or a STOP (`unsubscribedAt`). An answer proves the message was seen.
+pub async fn answered(
+    records: &Records,
+    org: &str,
+    channel: &str,
+    address: Document,
+    what: &str,
+    at: i64,
+) -> ApiResult<()> {
+    let mut f = doc! {
+        "orgId": org, "deletedAt": Bson::Null, "values.channel": channel,
+        "values.status": { "$in": ["queued", "sent", "delivered"] },
+        "values.queuedAt": { "$gte": instant(at - ANSWER_DAYS * DAY_MS), "$lte": instant(at) },
+    };
+    f.extend(address);
+    let coll = records.coll(RECIPIENTS);
+    let newest = coll.find_one(f).sort(doc! { "values.queuedAt": -1 });
+    let Some(d) = newest.await? else {
+        return Ok(());
+    };
+    let when = instant(at);
+    touch(records, org, &RecordView::from_doc(&d).id, |v| {
+        if text(v, what).is_some() {
+            return false;
+        }
+        if int(v, "opens").unwrap_or(0) == 0 {
+            v.insert("opens".into(), json!(1));
+        }
+        for k in [what, "openedAt", "sentAt", "deliveredAt"] {
+            if text(v, k).is_none() {
+                v.insert(k.into(), json!(when));
             }
         }
         if campaigns::moves(&text(v, "status").unwrap_or_default(), "delivered") {

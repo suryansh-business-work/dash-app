@@ -1,7 +1,7 @@
 //! Website campaigns end to end: writing them, what a visitor's browser gets and reports, the leads, the test of
 //! versions, the switch for everything, and what people did after a click on a short link.
 
-use super::{LEADS, PEOPLE, STATS, VERSIONS, WebCampaign};
+use super::{LEADS, PEOPLE, STATS, Span, VERSIONS, WebCampaign};
 use crate::common::CLICKS;
 use crate::journeys::JOURNEYS;
 use crate::store;
@@ -94,6 +94,110 @@ fn dates_decide_the_state() {
         Some(at("2026-12-20T00:00:00Z"))
     );
     assert_eq!(c.state(at("2024-06-01T00:00:00Z")), "scheduled");
+}
+
+#[test]
+fn every_kind_keeps_what_it_can_show() {
+    let of = |more: Value| {
+        serde_json::from_value::<WebCampaign>(popup(more))
+            .unwrap()
+            .tidy()
+    };
+    let wrong = |c: &WebCampaign| c.problems().iter().map(|(k, _)| *k).collect::<Vec<_>>();
+    let says = json!([{ "weight": 1, "title": "Sale", "video": "https://x.example/a.mp4" }]);
+    let ends = "2027-01-02T00:00:00Z";
+    let page = of(
+        json!({ "kind": "page", "variants": says, "countdown": true, "endsAt": ends, "effect": "lights", "place": "x" }),
+    );
+    assert_eq!(wrong(&page), Vec::<&str>::new());
+    assert_eq!((page.effect.as_str(), page.place.as_str()), ("", ""));
+    assert_eq!(page.variants[0].video, "https://x.example/a.mp4");
+    // A bar has no room for a video, and a countdown needs an end.
+    let bar = of(json!({ "kind": "bottom", "variants": says, "countdown": true }));
+    assert_eq!(wrong(&bar), ["countdown"]);
+    assert_eq!(bar.variants[0].video, "");
+    let first = of(json!({ "kind": "banner" }));
+    let second = of(json!({ "kind": "banner", "place": "top-of-shop" }));
+    assert_eq!(first.place, "dash-banner");
+    assert_ne!(first.slot(), second.slot());
+    assert!(!first.over() && page.over());
+    assert_eq!(
+        wrong(&of(json!({ "kind": "banner", "place": "#a b" }))),
+        ["place"]
+    );
+    let look = of(
+        json!({ "kind": "look", "accent": "#c2185b", "effect": "snow", "logo": "http://x.example/a.png" }),
+    );
+    assert_eq!(wrong(&look), ["effect", "logo"]);
+    let video = json!([{ "weight": 1, "title": "Sale", "video": "/a.mp4" }]);
+    assert_eq!(wrong(&of(json!({ "variants": video }))), ["variants"]);
+}
+
+#[test]
+fn a_festival_that_moves_shows_on_each_of_its_dates() {
+    let at = |s: &str| parse_instant(s).unwrap();
+    let span = |a: &str, b: &str| Span {
+        starts_at: a.into(),
+        ends_at: b.into(),
+    };
+    let mut c = WebCampaign {
+        name: "Diwali".into(),
+        status: "on".into(),
+        starts_at: "2026-11-01T00:00:00Z".into(),
+        ends_at: "2026-11-09T00:00:00Z".into(),
+        dates: vec![
+            span("2028-10-10T00:00:00Z", "2028-10-18T00:00:00Z"),
+            span("2027-10-22T00:00:00Z", "2027-10-30T00:00:00Z"),
+        ],
+        ..WebCampaign::default()
+    };
+    for (now, state, year) in [
+        ("2026-10-01T00:00:00Z", "scheduled", "2026"),
+        ("2026-11-05T00:00:00Z", "live", "2026"),
+        ("2027-01-01T00:00:00Z", "scheduled", "2027"),
+        ("2027-10-25T00:00:00Z", "live", "2027"),
+        ("2028-10-12T00:00:00Z", "live", "2028"),
+        ("2029-01-01T00:00:00Z", "ended", "2028"),
+    ] {
+        assert_eq!(c.state(at(now)), state, "{now}");
+        assert!(
+            instant(c.days(at(now)).0.unwrap()).starts_with(year),
+            "{now}"
+        );
+    }
+    let wrong = |c: &WebCampaign| c.problems().iter().any(|(k, _)| *k == "dates");
+    assert!(!wrong(&c));
+    c.yearly = true;
+    assert!(wrong(&c));
+    c.yearly = false;
+    c.dates
+        .push(span("2030-01-02T00:00:00Z", "2030-01-01T00:00:00Z"));
+    assert!(wrong(&c));
+    c.dates.truncate(1);
+    c.ends_at = String::new();
+    c.max_views = 101;
+    assert!(wrong(&c) && c.problems().iter().any(|(k, _)| *k == "maxViews"));
+}
+
+#[tokio::test]
+async fn visitors_get_the_time_that_is_left_and_one_banner_a_place() {
+    let w = world().await;
+    let end = instant((now_ms() / 1000 + 3600) * 1000);
+    w.web_on(json!({ "name": "Shop", "kind": "banner", "endsAt": end, "countdown": true }))
+        .await;
+    w.web_on(json!({ "name": "Home", "kind": "banner", "place": "home-top" }))
+        .await;
+    let v = w.shown().await;
+    let all = v["items"].as_array().unwrap();
+    let at = |place: &str| all.iter().find(|i| i["place"] == place).unwrap();
+    assert_eq!(at("dash-banner")["until"], json!(end));
+    assert_eq!(at("home-top")["until"], Value::Null);
+    let visit = json!({ "page": "/", "device": "desktop" });
+    let v = w
+        .ok(&w.member, Method::POST, "/web-visit", Some(visit))
+        .await;
+    assert_eq!(v["shows"].as_array().unwrap().len(), 2, "{v}");
+    w.h.drop().await;
 }
 
 #[tokio::test]

@@ -108,8 +108,8 @@ export const enroll = (org: string, id: string, body: EnrollInput) =>
   request<EnrollResult>(`${sequencesPath(org)}/${enc(id)}/enroll`, { method: 'POST', body: { ...body, tz: tzOffset() } });
 export const enrollmentAction = (org: string, id: string, action: 'pause' | 'resume' | 'remove') =>
   request<unknown>(`${orgApi(org)}/enrollments/${enc(id)}/${action}`, { method: 'POST', body: {} });
-export const completeTask = (org: string, id: string, note: string) =>
-  request<{ task: PortalRecord }>(`${orgApi(org)}/tasks/${enc(id)}/complete`, { method: 'POST', body: { note } });
+export const completeTask = (org: string, id: string, note: string, skipped = false) =>
+  request<{ task: PortalRecord }>(`${orgApi(org)}/tasks/${enc(id)}/complete`, { method: 'POST', body: { note, ...(skipped && { skipped }) } });
 
 // ---- Coupons ----
 export type Quote = { code: string; original: number; discount: number; total: number; discountPct: number };
@@ -156,7 +156,7 @@ export type PreferenceSummary = {
   fullyOptedOut: number;
   byCategory: Array<{ category: string; label: string; optOuts: number; optIns: number }>;
   bySource: Array<{ source: string; optOuts: number; optIns: number }>;
-  log: Array<{ at: string; email: string; name: string; category: string; action: string; via: string; by: string; reason: string | null }>;
+  log: Array<{ at: string; email: string; name: string; category: string; /** The name of one of the organization's own kinds. */ label?: string | null; action: string; via: string; by: string; reason: string | null }>;
 };
 export const preferencesPath = (org: string, days: number) => `${orgApi(org)}/preferences/summary?days=${days}`;
 export const setPreference = (org: string, body: { email: string; category: string; enabled: boolean; reason?: string }) =>

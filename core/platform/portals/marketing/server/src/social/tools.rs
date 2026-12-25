@@ -54,6 +54,12 @@ args! {
         /// hide, unhide or delete.
         action: String,
     }
+    PageArgs {
+        /// The connection, from list_social_accounts.
+        account: String,
+        /// The Page's id, from list_account_pages.
+        page: String,
+    }
     ReadArgs {
         /// Up to 20 `inbox` records; none for the newest open ones AI did not read.
         #[serde(default)]
@@ -102,6 +108,10 @@ args! {
         /// What the team wants to say, in a few words.
         #[serde(default)]
         hint: String,
+        /// English, Hindi, Hinglish, Bengali, Gujarati, Kannada, Malayalam, Marathi, Punjabi, Tamil, Telugu, Arabic
+        /// or Spanish; empty: the one in the settings, else the person's own.
+        #[serde(default)]
+        language: String,
     }
     MentionArgs {
         /// mention, tagged or empty for both.
@@ -249,6 +259,23 @@ fn writes() -> Vec<McpTool> {
                 api::sync(&c.state.records, &c.org, &a.account, &who(&c)).await
             },
         ),
+        McpTool::read(
+            "list_account_pages",
+            "The Facebook or LinkedIn Pages the sign-in of a connected account may post as, and which one is chosen.",
+            |c: ToolCall, a: AccountId| async move {
+                let (records, by) = (&c.state.records, &c.actor.email);
+                super::accounts::pages(records, &c.org, &a.account, by).await
+            },
+        ),
+        McpTool::write(
+            "choose_account_page",
+            "The connected account posts as another Page of its sign-in from now on, everywhere in the organization.",
+            |c: ToolCall, a: PageArgs| async move {
+                let (records, by) = (&c.state.records, &c.actor.email);
+                super::accounts::choose(records, &c.org, &a.account, &a.page, by).await
+            },
+        )
+        .confirmed(),
         McpTool::write(
             "reply_to_comment",
             "Answers a comment at its network, under the post or in a direct message to its author.",
@@ -325,7 +352,7 @@ fn writes() -> Vec<McpTool> {
         .confirmed(),
         McpTool::write(
             "update_chat",
-            "Marks a chat read, closes or opens it, gives it to somebody, sets how good a lead it is or stops automatic messages. Sends nothing.",
+            "Marks a chat read, closes or opens it, gives it to somebody, sets how good a lead it is stops automatic messages, or pauses AI in it and lets it go on. Sends nothing.",
             |c: ToolCall, a: ChangeArgs| async move {
                 chats::update(&c.state.records, &c.org, &a.chat_id, &a.change).await
             },
@@ -335,7 +362,7 @@ fn writes() -> Vec<McpTool> {
             "AI reads a chat and gives two or three answers to choose from, and how good a lead the person is. Sends nothing.",
             |c: ToolCall, a: DraftArgs| async move {
                 let (records, by) = (&c.state.records, &c.actor.email);
-                chats::draft(records, &c.org, &a.chat_id, &a.hint, by).await
+                chats::draft(records, &c.org, &a.chat_id, &a.hint, &a.language, by).await
             },
         ),
         McpTool::write(

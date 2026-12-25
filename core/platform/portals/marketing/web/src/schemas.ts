@@ -29,6 +29,10 @@ export const themeSchema = y.object({
   logo: media(), logoAlt: rules.text(120).when('logo', ([logo], plain) => (logo ? plain.required('Say what the logo says') : plain)), logoWidth: rules.whole(40, 560), logoAlign: y.string().required(),
   background: colourOf().required(), paper: colourOf().required(), ink: colourOf().required(), accent: colourOf().required(), font: y.string().required(), round: rules.whole(0, 24), footer: rules.text(600),
 });
+export const mailRulesSchema = y.object({
+  kinds: y.array().default([]).of(y.object({ key: y.string().default(''), label: rules.text(40).required('Give it a name') })),
+  legal: y.object({ company: rules.text(300), address: rules.text(300), contact: rules.text(300), privacy: media(), website: media() }),
+});
 export const ownFieldsSchema = y.object({
   items: y.array().default([]).of(y.object({
     label: rules.text(60).required('Give it a name').matches(/^[^:]*$/, 'Leave out the :'),
@@ -42,6 +46,7 @@ export const campaignSchema = y.object({
   channel: y.string().required(),
   audience: y.string().required('Pick the audience it goes to'),
   exclude: y.array().of(y.string().required()).default([]),
+  kind: y.string().default(''),
   subject: only('email', rules.text(200).required('Write a subject')),
   preheader: rules.textOrNull(200),
   bodyMode: y.string(),
@@ -74,6 +79,10 @@ export const priceSchema = y.object({ price: y.number().min(0, 'Enter a price fr
 export const testSchema = y.object({ to: y.string().default('') });
 export const approvalRulesSchema = y.object({ replies: y.boolean().required() });
 export const submitSchema = y.object({ reviewer: rules.email(), note: rules.text(1000) });
+export const blockedSchema = y.object({
+  addresses: y.string().default('').test('any', 'Write or paste at least one address', (v) => v.trim() !== ''), why: y.string().required(), note: rules.text(500), fromFile: y.boolean().default(false),
+});
+export const blockedNoteSchema = y.object({ note: rules.text(500) });
 export const keepSchema = y.object({ name: rules.text(120).required('Give the list a name') });
 
 const when = (action: string, checked: Text) => whenIs('action', action, checked);
@@ -102,11 +111,16 @@ export const webCampaignSchema = y.object({
   name: rules.text(120).required('Give it a name'), kind: y.string().required(), startsAt: y.string().default(''),
   endsAt: y.string().default('').test('after', 'It has to end after it starts', (v, { parent }) => !v || !parent.startsAt || v > parent.startsAt)
     .test('yearly', 'A yearly one needs a start and an end within a year', needsStart),
-  yearly: y.boolean().default(false), pages: pagesText(), exceptPages: pagesText(), device: y.string().required(), trigger: y.string().required(),
+  yearly: y.boolean().default(false),
+  dates: y.array().default([]).when('yearly', ([yearly], plain) => (yearly ? plain : plain.of(y.object({
+    startsAt: y.string().default('').required('Pick a day and time'),
+    endsAt: y.string().default('').required('Pick a day and time').test('later', 'It has to end after it starts', (v, { parent }) => !v || !parent.startsAt || v > parent.startsAt),
+  })))).test('first', 'Give the first start and end above too', (v, { parent }) => parent.yearly || v.length === 0 || Boolean(parent.startsAt && parent.endsAt)),
+  pages: pagesText(), exceptPages: pagesText(), device: y.string().required(), trigger: y.string().required(),
   triggerValue: y.number().default(0).when('trigger', ([t]) => ({ delay: rules.whole(1, 600), scroll: rules.whole(1, 100) })[t as string] ?? y.number().default(0)),
-  againHours: rules.whole(0, 8760), priority: rules.whole(0, 100),
+  againHours: rules.whole(0, 8760), maxViews: rules.whole(0, 100), onceDone: y.boolean().default(false), priority: rules.whole(0, 100),
   variants: y.array().default([]).of(y.object({
-    id: y.string().default(''), weight: rules.whole(1, 100), text: rules.text(600), buttonLabel: rules.text(40), image: media(),
+    id: y.string().default(''), weight: rules.whole(1, 100), text: rules.text(600), buttonLabel: rules.text(40), image: media(), video: media(),
     title: rules.text(120).test('said', 'Each version needs a title or a text', (v, ctx) => Boolean(v || ctx.parent.text) || campaignOf(ctx).kind === 'look'),
     buttonLink: rules.text(2000).test('link', 'Use an https:// address or a path like /sale', (v) => !v || /^(https?:\/\/\S+|\/\S*)$/.test(v))
       .test('both', 'A button needs a label and a link', (v, ctx) => campaignOf(ctx).form.on || Boolean(v) === Boolean(ctx.parent.buttonLabel)),
@@ -116,7 +130,9 @@ export const webCampaignSchema = y.object({
     on: y.boolean().default(false), askName: y.boolean().default(false), askPhone: y.boolean().default(false), askMessage: y.boolean().default(false),
     consent: rules.text(400).when('on', ([on], plain) => (on ? plain.required('Say what people agree to') : plain)), thanks: rules.text(300),
   }),
-  accent: colour(), winner: y.string().default(''),
+  accent: colour(), winner: y.string().default(''), effect: y.string().default(''), logo: media(),
+  countdown: y.boolean().default(false).test('end', 'A countdown needs the day it ends', (v, { parent }) => !v || Boolean(parent.endsAt)),
+  place: rules.text(60).when('kind', ([kind], plain) => (kind === 'banner' ? plain.required('Say where it goes').matches(/^[a-z][\w-]*$/i, 'Letters, digits, - and _, with a letter first') : plain)),
 });
 export const safetySchema = y.object({
   off: y.boolean().default(false), maxPerVisit: rules.whole(1, 5),
@@ -191,6 +207,10 @@ export const sequenceSchema = y.object({
   dailyLimit: rules.whole(1, 500, limit), quietStart: rules.whole(0, 23), quietEnd: rules.whole(0, 23), stopOnReply: y.boolean().default(true),
 });
 export const enrollSchema = y.object({ audience: y.string().default(''), stage: y.string().required(), city: rules.text(120) });
+/** Work at a network by hand: what, where, and how. */
+export const toDoSchema = y.object({
+  title: rules.text(200).required('Say what is to do'), steps: rules.text(5000), link: rules.url(), channel: y.string().default(''), assignee: rules.text(200).required('Pick who does it'), due: y.string().default(''),
+});
 export const noteSchema = y.object({ note: rules.text(500) });
 
 // ---- Audiences ----
@@ -261,7 +281,10 @@ export const automationSchema = y.object({
   daily: rules.whole(1, 500), gap: rules.whole(1, 168), maxAge: rules.whole(1, 168), delay: rules.whole(0, 240),
   quietFrom: rules.whole(0, 23), quietTo: rules.whole(0, 23), offset: rules.whole(-840, 840),
   hold: fewWords().max(40, 'Use at most 40 words'), stop: fewWords().max(40, 'Use at most 40 words'), guidelines: rules.text(2000),
-  followAfter: rules.whole(1, 20, 'Wait 1 to 20 hours'), followText: message(1000).when('followUp', ([on], s) => (on ? s.required('Write what it says') : s)),
+  chatHours: y.string().required(), chatFrom: rules.whole(0, 23),
+  chatTo: rules.whole(0, 23).test('other', 'Pick another hour than the first', (v, { parent }) => parent.chatHours === 'always' || Number(v) !== Number(parent.chatFrom)),
+  tone: rules.text(200), language: y.string().default(''), knowledge: rules.text(6000), assistantLine: rules.text(200), pauseChats: y.boolean().default(true),
+  closeAfter: rules.whole(0, 90), followAfter: rules.whole(1, 20, 'Wait 1 to 20 hours'), followText: message(1000).when('followUp', ([on], s) => (on ? s.required('Write what it says') : s)),
 });
 
 const shift = 'Enter a whole number other than 0, within one year.';
@@ -287,7 +310,7 @@ export const bulkSchemas = {
 };
 export const reasonSchema = y.object({ reason: rules.text(500) });
 export const plannerSchema = y.object({
-  approvalRequired: y.boolean().default(false), voice: rules.text(1000), minScore: rules.whole(0, 100), parameters: y.string().default(''), labels: y.string().default(''), labelColors: y.mixed<Record<string, string>>().default({}),
+  approvalRequired: y.boolean().default(false), voice: rules.text(1000), minScore: rules.whole(0, 100), autoCheck: y.boolean().default(false), parameters: y.string().default(''), labels: y.string().default(''), labelColors: y.mixed<Record<string, string>>().default({}),
   goals: y.mixed<Record<string, string>>().required().test('whole', 'Enter whole numbers from 0 to 100', (goals) => Object.values(goals).every((g) => /^(100|\d{0,2})$/.test(String(g).trim()))),
   times: y.array().of(y.object({ weekday: rules.whole(1, 7), time: y.string().required('Pick a time'), network: y.string().default('') })).default([]),
   hashtagGroups: y.array().of(y.object({ name: rules.text(60).required('Name the group'), tags: rules.text(2000).required('Write the hashtags') })).default([]),
@@ -382,6 +405,8 @@ export const findSchema = y.object({
   area: rules.text(120),
   owner: rules.email(),
 });
+/** Who is looked for, for AI to judge found people by. */
+export const judgeSchema = y.object({ about: rules.text(2000).required('Say who you look for and why you write') });
 export const foundEditSchema = y.object({
   name: rules.text(120).required('Write a name'), email: rules.email(), phone: rules.text(40), company: rules.text(120), city: rules.text(120), website: rules.text(500), owner: rules.email(),
 });

@@ -21,7 +21,7 @@ import { messageSchema, placeSchema } from '../schemas.ts';
 import { PersonPanel } from './PersonPanel.tsx';
 import { Emojis } from './Emojis.tsx';
 import {
-  changeChat, chatPath, decideAction, draftReplies, personName, sendMessage, social, when, type Action, type ChatChange, type Drafts, type Message, type Saved, type Thread,
+  changeChat, chatPath, decideAction, draftReplies, LANGUAGES, personName, sendMessage, social, when, type Action, type ChatChange, type Drafts, type Message, type Saved, type Thread,
 } from './api.ts';
 
 const LEADS: Record<string, string> = { hot: 'Hot', warm: 'Warm', cold: 'Cold' };
@@ -102,6 +102,9 @@ function Head({ thread: { chat, account }, busy, onBack, onPerson, change }: Rea
           {Object.entries(LEADS).map(([value, label]) => <MenuItem key={value} value={value}>{label}</MenuItem>)}
         </TextField>
       </Box>
+      {chat.paused
+        ? <Alert severity="info" action={<Button color="inherit" size="small" disabled={busy} onClick={() => change({ ai: true }, 'AI may answer here again.')}>Let AI answer again</Button>}>AI is paused in this chat. {chat.paused}</Alert>
+        : <div><Button size="small" disabled={busy} onClick={() => change({ ai: false }, 'AI is paused in this chat.')}>Pause AI in this chat</Button></div>}
       <FormControlLabel control={<Switch checked={chat.stopped} disabled={busy} onChange={(_, stopped) => change({ stopped }, stopped ? 'This person gets no automatic messages.' : 'Automatic messages are allowed again.')} />} label="No automatic messages to this person" />
     </Stack>
   );
@@ -159,6 +162,7 @@ function Composer({ thread: { chat, limit }, onSent }: Readonly<{ thread: Thread
   const { org } = usePortal();
   const saved = useApi<{ replies: Saved[] }>(social(org.slug, 'replies'));
   const [menu, setMenu] = useState<HTMLElement | null>(null);
+  const [language, setLanguage] = useState('');
   const [placing, setPlacing] = useState(false);
   const [drafts, setDrafts] = useState<Drafts | null>(null);
   const [busy, run] = useRun();
@@ -180,7 +184,7 @@ function Composer({ thread: { chat, limit }, onSent }: Readonly<{ thread: Thread
     put(text.slice(0, at) + emoji + text.slice(at));
   };
   const suggest = () => run(async () => {
-    setDrafts(await draftReplies(org.slug, chat.id, text.trim()));
+    setDrafts(await draftReplies(org.slug, chat.id, text.trim(), language));
     onSent();
   });
   const replies = saved.data?.replies ?? [];
@@ -199,6 +203,10 @@ function Composer({ thread: { chat, limit }, onSent }: Readonly<{ thread: Thread
       <Stack direction="row" spacing={1} sx={{ flexWrap: 'wrap', rowGap: 1 }}>
         <FormSubmit>Send</FormSubmit>
         <Button onClick={suggest} disabled={busy}>{busy ? 'Reading the chat…' : 'Suggest replies'}</Button>
+        <TextField select size="small" label="Suggest in" value={language} onChange={(e) => setLanguage(e.target.value)} sx={{ minWidth: 150 }} slotProps={{ select: { displayEmpty: true }, inputLabel: { shrink: true } }}>
+          <MenuItem value="">Their language</MenuItem>
+          {LANGUAGES.map((l) => <MenuItem key={l} value={l}>{l}</MenuItem>)}
+        </TextField>
         <Button onClick={(e) => setMenu(e.currentTarget)} aria-haspopup="menu">Saved replies</Button>
         <Button onClick={() => setPlacing(true)}>Add a location</Button>
         <Emojis onPick={insert} />

@@ -90,6 +90,9 @@ async fn check_ready(
     if !problems.is_empty() {
         return Err(fields(&problems));
     }
+    if let Some(stop) = crate::checks::stops(&c.values) {
+        return Err(fields(&[stop]));
+    }
     if text(&c.values, "channel").as_deref() == Some("whatsapp") {
         let name = text(&c.values, "template").unwrap_or_default();
         let params = text(&c.values, "params").unwrap_or_default();
@@ -449,6 +452,12 @@ pub async fn set_hand(
             .await
             .map_err(|_| refuse("One of the lists to leave out no longer exists."))?;
     }
+    if !hand.kind.is_empty() {
+        let rules = crate::mail_rules::load(records, org).await?;
+        if rules.label(&hand.kind).is_none() {
+            return Err(fields(&[("kind", "Pick a kind from the list")]));
+        }
+    }
     // Leaving somebody out wins over adding them.
     let out = hand.leave_out.clone();
     hand.include.retain(|c| !out.contains(c));
@@ -496,6 +505,7 @@ pub async fn preview(
         "contact": person, "name": text(&values, "name"), "to": m.get("toEmail").or(m.get("toPhone")), "channel": m["kind"],
         "subject": m["subject"], "mediaUrl": m.get("mediaUrl"), "preheader": campaigns::fill(&text(&c.values, "preheader").unwrap_or_default(), &who, false),
         "body": m["body"], "problems": if launched(&c) { Map::new() } else { problems },
+        "checks": if launched(&c) { Vec::new() } else { crate::checks::of(&c.values) },
         "fields": own_fields::all(&own),
     }))
 }
@@ -581,6 +591,43 @@ async fn visits(records: &Records, filter: Document) -> ApiResult<Vec<Document>>
         .await?)
 }
 
+/// Where and on what people opened a message or pressed its links: the ten most common of each.
+fn facts(seen: &[&Document]) -> Value {
+    let mut out = Map::new();
+    for key in ["device", "os", "browser", "country"] {
+        let mut n: BTreeMap<&str, usize> = BTreeMap::new();
+        for e in seen {
+            let known = e.get_str(key).ok().filter(|v| !v.is_empty());
+            *n.entry(known.unwrap_or("unknown")).or_default() += 1;
+        }
+        let mut n: Vec<(&str, usize)> = n.into_iter().collect();
+        n.sort_by(|a, b| b.1.cmp(&a.1).then(a.0.cmp(b.0)));
+        let top = n.iter().take(10);
+        let top = top.map(|(v, n)| json!({ "value": v, "count": n }));
+        out.insert(key.into(), top.collect());
+    }
+    Value::Object(out)
+}
+
+/// Opens and clicks of each day somebody did one, and of the 24 hours, on the organization's clock.
+fn moments(seen: &[&Document], offset: i64) -> (Vec<Value>, Vec<Value>) {
+    let mut days: BTreeMap<String, [usize; 2]> = BTreeMap::new();
+    let mut hours = [[0_usize; 2]; 24];
+    for e in seen {
+        let at = e.get_i64("at").unwrap_or(0);
+        let what = usize::from(e.get_str("kind") == Ok("click"));
+        days.entry(day_key(at, offset)).or_default()[what] += 1;
+        hours[(hour_of(at, offset) as usize) % 24][what] += 1;
+    }
+    let days = days
+        .iter()
+        .map(|(d, [o, c])| json!({ "day": d, "opens": o, "clicks": c }));
+    let hours = hours
+        .iter()
+        .map(|[o, c]| json!({ "opens": o, "clicks": c }));
+    (days.collect(), hours.collect())
+}
+
 /// A campaign with its funnel, links, devices and why people were left out or not reached.
 pub async fn detail(records: &Records, org: &str, origin: &str, id: &str) -> ApiResult<Value> {
     let c = live(records, org, "campaigns", id).await?;
@@ -607,11 +654,7 @@ pub async fn detail(records: &Records, org: &str, origin: &str, id: &str) -> Api
         .filter(|e| e.get_bool("machine") != Ok(true))
         .collect();
     let mut per_link: BTreeMap<i64, (usize, Vec<&str>)> = BTreeMap::new();
-    let mut devices: BTreeMap<&str, usize> = BTreeMap::new();
     for e in &people_seen {
-        *devices
-            .entry(e.get_str("device").unwrap_or("unknown"))
-            .or_default() += 1;
         if let Ok(n) = e.get_i64("link") {
             let entry = per_link.entry(n).or_default();
             entry.0 += 1;
@@ -639,9 +682,10 @@ pub async fn detail(records: &Records, org: &str, origin: &str, id: &str) -> Api
     records.with_refs(org, module, &mut items).await?;
     let [c] = items;
     let s = engine::settings(records, org).await?;
+    let (days, hours) = moments(&people_seen, s.offset);
     Ok(json!({
         "campaign": c.json(), "counts": counts, "leftOut": why("skipped"), "failures": why("failed"), "links": links, "buttons": fixed,
-        "devices": devices.into_iter().map(|(d, n)| json!({ "device": d, "count": n })).collect::<Vec<_>>(),
+        "facts": facts(&people_seen), "days": days, "hours": hours,
         "machineOpens": seen.len() - people_seen.len(),
         "quietNow": is(&c, &["active"]) && s.quiet(now_ms()),
     }))
@@ -653,7 +697,7 @@ fn person_row(r: &RecordView) -> Value {
         "id": r.id, "contact": text(v, "contact"), "name": text(v, "title"), "email": text(v, "email"), "phone": text(v, "phone"),
         "status": text(v, "status"), "reason": text(v, "reason"), "sentAt": text(v, "sentAt"), "deliveredAt": text(v, "deliveredAt"),
         "openedAt": text(v, "openedAt"), "clickedAt": text(v, "clickedAt"), "unsubscribedAt": text(v, "unsubscribedAt"),
-        "opens": int(v, "opens").unwrap_or(0), "clicks": int(v, "clicks").unwrap_or(0),
+        "repliedAt": text(v, "repliedAt"), "opens": int(v, "opens").unwrap_or(0), "clicks": int(v, "clicks").unwrap_or(0),
         "conversions": int(v, "conversions").unwrap_or(0), "revenue": num(v, "revenue").unwrap_or(0.0),
     })
 }
@@ -801,6 +845,7 @@ async fn timeline(records: &Records, org: &str, id: &str) -> ApiResult<Value> {
         ("queuedAt", "queued"),
         ("sentAt", "sent"),
         ("deliveredAt", "delivered"),
+        ("repliedAt", "replied"),
         ("unsubscribedAt", "unsubscribed"),
     ] {
         if let Some(at) = text(v, key) {
@@ -1248,6 +1293,7 @@ async fn csv_route(
                 "opens",
                 "clickedAt",
                 "clicks",
+                "repliedAt",
                 "unsubscribedAt",
                 "conversions",
                 "revenue",
@@ -1268,6 +1314,7 @@ async fn csv_route(
         "Opens",
         "First clicked at",
         "Clicks",
+        "Replied at",
         "Unsubscribed at",
         "Results",
         "Revenue",

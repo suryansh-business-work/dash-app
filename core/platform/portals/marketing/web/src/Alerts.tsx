@@ -16,28 +16,53 @@ import { Link } from 'react-router-dom';
 import { Empty, Loading, Problem, useRun } from './common.tsx';
 
 type Alert = { id: string; kind: string; title: string; detail: string; at: string; section: string; query: string; new: boolean };
-export type AlertsAnswer = { items: Alert[]; new: number; days: number; kinds: Array<{ id: string; label: string; on: boolean }> };
+export type AlertsAnswer = { items: Alert[]; new: number; days: number; kinds: Array<{ id: string; label: string; on: boolean }>; mutedUntil: string | null; sound: boolean };
 
 const NAMES: Record<string, string> = {
   'post-failed': 'Not published', 'post-published': 'Published', approval: 'Needs your approval', account: 'Account problem', 'campaign-failed': 'Campaign failed',
-  inbox: 'New message', 'web-lead': 'New lead', task: 'Task due', 'run-failed': 'Automation failed',
+  'post-removed': 'Deleted at the network', chat: 'New direct message', handover: 'Needs a person', inbox: 'New message', 'web-lead': 'New lead', task: 'Task due', 'run-failed': 'Automation failed',
 };
 const alertsPath = (org: string) => `${orgApi(org)}/alerts`;
 const pageOf = (org: string, a: Alert) => `${sectionPath(org, a.section)}${a.query}`;
 /** Seen up to the newest alert the person was shown: one that came since then stays new. */
 const markSeen = (org: string, a: AlertsAnswer) => request(alertsPath(org), { method: 'PUT', body: { seenAt: a.items[0]!.at } });
+const MUTES: Array<[number, string]> = [[1, 'Quiet for an hour'], [8, 'For 8 hours'], [24, 'For a day']];
 const BAD = new Set(['post-failed', 'account', 'campaign-failed', 'run-failed']);
+
+/** A short, quiet tone; browsers allow it once the person has clicked something on the page. */
+function chime() {
+  const audio = new AudioContext();
+  const tone = audio.createOscillator();
+  const volume = audio.createGain();
+  tone.frequency.value = 880;
+  volume.gain.value = 0.05;
+  tone.connect(volume).connect(audio.destination);
+  tone.onended = () => void audio.close();
+  tone.start();
+  tone.stop(audio.currentTime + 0.25);
+}
+
+/** Rings when an alert is newer than the ones heard of before, if the person wants a sound and the bell is not resting. */
+export function ringer() {
+  let last: string | null = null;
+  return (a: AlertsAnswer) => {
+    const newest = a.items.find((i) => i.new)?.at ?? '';
+    if (last !== null && newest > last && a.sound && !a.mutedUntil) chime();
+    if (last === null || newest > last) last = newest;
+  };
+}
 
 /** The bell in the header: the latest alerts on every page. */
 export function AlertsBell() {
   const { org } = usePortal();
+  const [heard] = useState(ringer);
   return (
     <NoticeBell<AlertsAnswer>
       name="Alerts"
       icon={CampaignIcon}
       path={alertsPath(org.slug)}
-      read={(a) => ({
-        unread: a.new,
+      read={(a) => (heard(a), {
+        unread: a.mutedUntil ? 0 : a.new,
         items: a.items.map((i) => ({ id: i.id, title: i.title, detail: [NAMES[i.kind], i.detail].filter(Boolean).join(': '), at: i.at, unread: i.new, href: pageOf(org.slug, i) })),
       })}
       onSeen={(a) => markSeen(org.slug, a)}
@@ -59,6 +84,7 @@ export function Alerts({ title }: Readonly<{ title: string }>) {
     await run(work);
     noticesChanged();
   };
+  const put = (body: object) => save(() => request(alertsPath(org.slug), { method: 'PUT', body }));
   const toggle = (id: string, on: boolean) => {
     const off = a.kinds.filter((k) => (k.id === id ? !on : !k.on)).map((k) => k.id);
     return save(() => request(alertsPath(org.slug), { method: 'PUT', body: { off } }));
@@ -91,6 +117,13 @@ export function Alerts({ title }: Readonly<{ title: string }>) {
         </Stack>
       </Card>
       <Card title="What you want to hear about">
+        <Stack direction="row" sx={{ gap: 1, flexWrap: 'wrap', alignItems: 'center', mb: 1 }}>
+          <Typography variant="body2" sx={{ flexGrow: 1 }}>{a.mutedUntil ? `The bell is quiet until ${formatDateTime(a.mutedUntil)}.` : 'The bell shows new alerts.'}</Typography>
+          {a.mutedUntil
+            ? <Button disabled={busy} onClick={() => void put({ muteHours: 0 })}>Show them again</Button>
+            : MUTES.map(([hours, label]) => <Button key={hours} disabled={busy} onClick={() => void put({ muteHours: hours })}>{label}</Button>)}
+        </Stack>
+        <FormControlLabel sx={{ display: 'flex', mb: 1 }} disabled={busy} control={<Switch checked={a.sound} onChange={(e) => void put({ sound: e.target.checked })} />} label="Play a sound for something new" />
         <Typography variant="body2" color="text.secondary" sx={{ mb: 1 }}>Only for you. Others keep their own choice.</Typography>
         {a.kinds.map((k) => (
           <FormControlLabel key={k.id} sx={{ display: 'flex' }} disabled={busy} control={<Switch checked={k.on} onChange={(e) => void toggle(k.id, e.target.checked)} />} label={k.label} />

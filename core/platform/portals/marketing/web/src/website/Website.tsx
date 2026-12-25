@@ -1,4 +1,4 @@
-/** Website campaigns: top bars, pop-ups and corner cards, the seasonal looks, their leads, and the script with its safety switch. */
+/** Website campaigns: bars, pop-ups, cards, banners and full pages, the seasonal looks, their leads, and the script with its safety switch. */
 import { DataTable, EventCalendar, SectionHeader, UrlTabs, useApi, useParam, usePortal, type CalEvent, type DataColumn } from '@dashapp/platform-ui';
 import Button from '@mui/material/Button';
 import Stack from '@mui/material/Stack';
@@ -71,7 +71,7 @@ export function Website({ title }: Readonly<{ title: string }>) {
     <Stack spacing={2}>
       <SectionHeader
         title={title}
-        description="Top bars, pop-ups, corner cards and seasonal looks on your own website. One script shows them and counts what people do."
+        description="Bars, pop-ups, corner cards, banners, full pages and seasonal looks on your own website. One script shows them and counts what people do."
         actions={(
           <Stack direction="row" spacing={1} useFlexGap sx={{ flexWrap: 'wrap' }}>
             <Button color="inherit" variant="outlined" onClick={() => setAdding('look')}>New seasonal look</Button>

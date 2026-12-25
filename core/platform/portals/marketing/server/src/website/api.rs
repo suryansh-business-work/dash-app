@@ -279,7 +279,7 @@ struct LeadArgs {
 struct SafetyArgs {
     /// True takes everything off the website; the reason is shown to the team.
     off: bool,
-    /// Pop-ups and corner cards one visit gets at most, 1 to 5.
+    /// Pop-ups, corner cards and full pages one visit gets at most, 1 to 5.
     max_per_visit: i64,
 }
 
@@ -287,7 +287,7 @@ pub fn tools() -> Vec<McpTool> {
     vec![
         McpTool::read(
             "list_web_campaigns",
-            "The top bars, pop-ups, corner cards and seasonal looks of the website, with their state and figures.",
+            "The bars, pop-ups, corner cards, banners, full pages and seasonal looks of the website, with their state and figures.",
             |c: ToolCall, _: Nothing| async move { list(&c.state.records, &c.org).await },
         ),
         McpTool::read(

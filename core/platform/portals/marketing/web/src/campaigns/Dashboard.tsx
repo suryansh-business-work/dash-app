@@ -26,19 +26,37 @@ export const change = (now: number, was: number, unit = ''): string => {
   return d === 0 ? 'Same as the days before' : `${d > 0 ? '+' : ''}${d}${unit} from the days before`;
 };
 
+/** What is wrong with two dates of one's own, as the server says it. */
+export function datesProblem(from: string, to: string): string | null {
+  if (!from || !to) return 'Pick both dates';
+  if (from > to) return 'The first date comes after the last one';
+  return addDays(from, 365) < to ? 'Pick at most 366 days' : null;
+}
+
 export function Dashboard({ onOpen }: Readonly<{ onOpen: (id: string) => void }>) {
   const { org } = usePortal();
   const [days, setDays] = useState(30);
-  const to = today();
-  const board = useApi<Data>(dashboardPath(org.slug, addDays(to, 1 - days), to));
+  const [own, setOwn] = useState({ from: addDays(today(), -29), to: today() });
+  // Zero days stand for dates of one's own.
+  const from = days ? addDays(today(), 1 - days) : own.from;
+  const to = days ? today() : own.to;
+  const problem = datesProblem(from, to);
+  const board = useApi<Data>(problem ? null : dashboardPath(org.slug, from, to));
   const d = board.data;
   const period = (
     <TextField select label="Period" value={days} onChange={(e) => setDays(Number(e.target.value))} size="small" sx={{ width: 180 }}>
       {[7, 30, 90].map((n) => <MenuItem key={n} value={n}>Last {n} days</MenuItem>)}
+      <MenuItem value={0}>Own dates</MenuItem>
     </TextField>
   );
   return (
     <Stack spacing={2}>
+      {days === 0 && (
+        <Stack direction="row" sx={{ gap: 1, flexWrap: 'wrap', alignItems: 'flex-start' }}>
+          <TextField type="date" label="From" value={own.from} onChange={(e) => setOwn({ ...own, from: e.target.value })} size="small" error={Boolean(problem)} helperText={problem} slotProps={{ inputLabel: { shrink: true } }} />
+          <TextField type="date" label="To" value={own.to} onChange={(e) => setOwn({ ...own, to: e.target.value })} size="small" error={Boolean(problem)} slotProps={{ inputLabel: { shrink: true } }} />
+        </Stack>
+      )}
       {board.error && <Problem error={board.error} retry={board.reload} />}
       {!d && board.loading && <Loading />}
       {d ? <DashboardGrid dashboardId="marketing-campaigns" title={period} widgets={widgetsOf(d, onOpen)} exportName="Campaigns" /> : period}

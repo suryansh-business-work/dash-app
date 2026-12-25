@@ -4,6 +4,7 @@
 
 use crate::common::{conflict, every, fields, live, manager, refuse, tell, viewer};
 use crate::competitors::{self, CONNECT};
+use crate::first_message::{self, Outreach};
 use crate::links::normalize_domain;
 use crate::store::{self, Kept, Row};
 use crate::util::{email_key, text};
@@ -26,6 +27,8 @@ use std::collections::{BTreeMap, BTreeSet};
 use url::Url;
 
 pub const FOUND: &str = "_found_contacts";
+/// Instagram profiles a web search knows.
+const INSTAGRAM: &str = "instagram";
 /// People of the social inbox as a source beside the searches.
 const COMMENTS: &str = "comments";
 const PAGE: u64 = 25;
@@ -46,7 +49,7 @@ pub struct Found {
     pub about: String,
     /// Where it was found.
     pub url: String,
-    /// places, web or comments.
+    /// places, web, instagram or comments.
     pub source: String,
     /// What was searched for.
     pub search: String,
@@ -58,6 +61,8 @@ pub struct Found {
     pub note: String,
     /// The contact it became or was tied to.
     pub contact: String,
+    /// How well it fits, and who wrote to it when.
+    pub outreach: Outreach,
 }
 
 impl Kept for Found {
@@ -114,7 +119,7 @@ fn dial(s: &str) -> String {
 #[schemars(crate = "portal_engine::mcp::schemars")]
 #[serde(default, deny_unknown_fields)]
 struct Search {
-    /// places (businesses on the map), web (pages), or comments (people who wrote under your posts and look
+    /// places (businesses on the map), web (pages), instagram (profiles a web search knows), or comments (people who wrote under your posts and look
     /// interested).
     source: String,
     /// What to look for, e.g. "yoga studios"; not needed for comments.
@@ -132,7 +137,7 @@ async fn search(records: &Records, org: &str, i: &Search, by: &str) -> ApiResult
         o => o,
     };
     let mut bad = Vec::new();
-    if ![PLACES, WEB, COMMENTS].contains(&i.source.as_str()) {
+    if ![PLACES, WEB, INSTAGRAM, COMMENTS].contains(&i.source.as_str()) {
         bad.push(("source", "Pick where to look"));
     }
     if i.source != COMMENTS && (what.is_empty() || what.chars().count() > 120) {
@@ -151,12 +156,29 @@ async fn search(records: &Records, org: &str, i: &Search, by: &str) -> ApiResult
     let all = if i.source == COMMENTS {
         commenters(records, org).await?
     } else {
-        if !records.lookups().available(org).await.contains(&i.source) {
+        let insta = i.source == INSTAGRAM;
+        let kind = if insta { WEB } else { &i.source };
+        if !records
+            .lookups()
+            .available(org)
+            .await
+            .iter()
+            .any(|k| k == kind)
+        {
             return Err(refuse(CONNECT));
         }
-        let got = competitors::search(records, org, &i.source, &query, 20, by).await;
+        let asked = if insta {
+            format!("site:instagram.com {query}")
+        } else {
+            query.clone()
+        };
+        let got = competitors::search(records, org, kind, &asked, 20, by).await;
         let got = got.map_err(refuse)?;
-        got.iter().map(|p| business(p, &i.source, area)).collect()
+        let mut all: Vec<Found> = got.iter().map(|p| business(p, kind, area)).collect();
+        if insta {
+            all.retain_mut(profile);
+        }
+        all
     };
     let mut seen = BTreeSet::new();
     for f in store::find::<Found>(records, org, doc! {}).await? {
@@ -214,12 +236,27 @@ fn business(p: &Map<String, Value>, source: &str, area: &str) -> Found {
     f
 }
 
+/// Turns a page about an Instagram profile into the profile; false for any other page.
+fn profile(f: &mut Found) -> bool {
+    let Some(handle) = first_message::instagram(&f.url) else {
+        return false;
+    };
+    f.handle = handle;
+    f.network = INSTAGRAM.into();
+    f.source = INSTAGRAM.into();
+    f.website.clear();
+    f.company.clear();
+    true
+}
+
 /// People AI or a colleague marked as interested in the social inbox.
 async fn commenters(records: &Records, org: &str) -> ApiResult<Vec<Found>> {
     let items = every(records, org, "inbox").await?;
     Ok(items
         .iter()
         .filter(|i| i.values.get("lead") == Some(&json!(true)))
+        // Somebody the network does not name cannot become a contact.
+        .filter(|i| !social::comments::nameless(&text(&i.values, "author").unwrap_or_default()))
         .map(|i| {
             let t = |k: &str| text(&i.values, k).unwrap_or_default();
             let name = match t("author") {
@@ -247,18 +284,22 @@ async fn commenters(records: &Records, org: &str) -> ApiResult<Vec<Found>> {
 struct Ask {
     /// new, added or left; new when left out.
     status: String,
-    /// places, web or comments; empty for all.
+    /// places, web, instagram or comments; empty for all.
     source: String,
     /// The email address of who looks after it, or "none".
     owner: String,
     /// A part of the name, email, phone or website.
     q: String,
+    /// due: only the waiting ones whose reminder is due.
+    view: String,
+    /// fit: the ones that fit best first; the newest first when left out.
+    sort: String,
     /// 25 a page, from 1.
     page: Option<u64>,
 }
 
 /// A search as plain words: its signs mean nothing.
-fn literal(s: &str) -> String {
+pub fn literal(s: &str) -> String {
     let mut out = String::new();
     for c in s.chars().take(100) {
         if c.is_ascii_punctuation() {
@@ -285,7 +326,11 @@ async fn list(records: &Records, org: &str, q: &Ask) -> ApiResult<Value> {
     } else {
         &q.status
     };
-    let mut filter = doc! { "data.status": status };
+    let mut filter = if q.view == "due" {
+        first_message::due()
+    } else {
+        doc! { "data.status": status }
+    };
     if !q.source.is_empty() {
         filter.insert("data.source", &q.source);
     }
@@ -308,7 +353,11 @@ async fn list(records: &Records, org: &str, q: &Ask) -> ApiResult<Value> {
     }
     let page = q.page.unwrap_or(1).clamp(1, 10_000);
     let total = store::count::<Found>(records, org, filter.clone()).await?;
-    let sort = doc! { "at": -1, "_id": 1 };
+    let sort = if q.sort == "fit" {
+        doc! { "data.outreach.fit": -1, "at": -1, "_id": 1 }
+    } else {
+        doc! { "at": -1, "_id": 1 }
+    };
     let skip = (page - 1) * PAGE;
     let rows = store::some::<Found>(records, org, filter, sort, skip, 25).await?;
     let mut items = Vec::new();
@@ -324,6 +373,8 @@ async fn list(records: &Records, org: &str, q: &Ask) -> ApiResult<Value> {
         let n = store::count::<Found>(records, org, doc! { "data.status": s }).await?;
         counts.insert(s, n);
     }
+    let late = store::count::<Found>(records, org, first_message::due()).await?;
+    counts.insert("due", late);
     Ok(json!({ "items": items, "total": total, "page": page, "pageSize": PAGE, "counts": counts }))
 }
 
@@ -375,7 +426,8 @@ async fn edit(records: &Records, org: &str, id: &str, c: Change) -> ApiResult<Va
     Ok(store::put(records, &row).await?.json())
 }
 
-async fn waiting(records: &Records, org: &str, id: &str) -> ApiResult<Row<Found>> {
+/// Somebody nobody decided on yet.
+pub async fn waiting(records: &Records, org: &str, id: &str) -> ApiResult<Row<Found>> {
     let row = store::get::<Found>(records, org, id).await?;
     if row.data.status == "new" {
         Ok(row)

@@ -13,7 +13,7 @@ vi.setConfig({ testTimeout: 30_000 });
 const LIST = `${API}/found-contacts`;
 const found = (more: Partial<FoundContact>): FoundContact => ({
   id: 'f1', name: 'Blue Lotus Yoga', email: '', phone: '+49 30 123', company: 'Blue Lotus', city: 'Berlin', handle: '', network: '', website: 'https://bluelotus.example', about: 'Yoga studio · Main St 1',
-  url: 'https://maps.example/1', source: 'places', search: 'yoga studios Berlin', owner: '', status: 'new', note: '', contact: '', same: null, ...more,
+  url: 'https://maps.example/1', source: 'places', search: 'yoga studios Berlin', owner: '', status: 'new', note: '', contact: '', same: null, outreach: { fit: null, why: '', first: '', reminder: '', written: [], due: 0 }, ...more,
 });
 const blue = found({});
 const red = found({
@@ -269,6 +269,60 @@ describe('Found contacts', () => {
     api.set(`POST ${LIST}/search`, { status: 422, body: { error: 'Check the form', fields: { owner: 'Give an email address' } } });
     await userEvent.click(within(card).getByRole('button', { name: 'Search' }));
     expect(await within(card).findByText('Give an email address')).toBeInTheDocument();
+  });
+
+  it('has AI judge people, and keeps who wrote to them and when a reminder is due', async () => {
+    const at = Date.parse('2026-12-20T10:00:00Z');
+    const judged = { fit: 82, why: 'They teach yoga.', first: 'Hello Blue Lotus', reminder: 'Did you see it?', written: [], due: 0 };
+    const by = 'sam@acme.com';
+    const once = { ...judged, written: [{ at, by }], due: at };
+    const people = [
+      found({ outreach: judged }), found({ id: 'f7', name: 'Wrote once', outreach: once }),
+      found({ id: 'f8', name: 'Wrote thrice', url: '', outreach: { ...once, written: [{ at, by }, { at, by }, { at, by }], due: 0 } }),
+      found({ id: 'f9', name: 'Wrote enough', outreach: { ...once, written: [{ at, by }, { at, by }, { at, by }], due: 0 } }),
+    ];
+    const api = open(owner, { [`GET ${LIST}`]: answered({ items: people }), [`POST ${LIST}/judge`]: { done: 1 }, [`POST ${LIST}/f1/written`]: { status: 422, body: { error: 'You wrote to 20 people' } } });
+    const write = vi.fn(() => Promise.resolve());
+    vi.stubGlobal('navigator', { ...navigator, clipboard: { writeText: write } });
+    expect(await screen.findAllByText('Fits 82 of 100.')).toHaveLength(4);
+    expect(screen.getByText(/^sam@acme.com wrote 1 time, last .* Reminder due /)).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'I wrote to Wrote enough' })).toBeNull();
+    expect(screen.queryByRole('link', { name: 'Open where Wrote thrice was found' })).toBeNull();
+    await userEvent.click(screen.getByRole('button', { name: 'Copy the first message' }));
+    await waitFor(() => expect(write).toHaveBeenCalledWith('Hello Blue Lotus'));
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Copy the reminder' })).toBeEnabled());
+    await userEvent.click(screen.getByRole('button', { name: 'I wrote to Blue Lotus Yoga' }));
+    expect(await screen.findByText('You wrote to 20 people')).toBeInTheDocument();
+    api.set(`POST ${LIST}/f1/written`, people[1]);
+    await waitFor(() => expect(screen.getByRole('button', { name: 'I wrote to Blue Lotus Yoga' })).toBeEnabled());
+    await userEvent.click(screen.getByRole('button', { name: 'I wrote to Blue Lotus Yoga' }));
+    expect(await screen.findByText('Noted that you wrote to Blue Lotus Yoga.')).toBeInTheDocument();
+
+    await userEvent.click(await screen.findByRole('checkbox', { name: 'Choose Blue Lotus Yoga' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Judge with AI' }));
+    await userEvent.click(within(await screen.findByRole('dialog', { name: 'Judge with AI' })).getByRole('button', { name: 'Cancel' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    await userEvent.click(screen.getByRole('button', { name: 'Judge with AI' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Judge with AI' });
+    await userEvent.type(within(dialog).getByLabelText('Who you look for, and why you write'), 'Studios');
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Judge' }));
+    expect(await screen.findByText('AI looked at 1 person.')).toBeInTheDocument();
+    expect(api.to(`POST ${LIST}/judge`)[0]?.body).toEqual({ ids: ['f1'], about: 'Studios' });
+    // The best fits come first now.
+    await waitFor(() => expect(lastAsk(api).get('sort')).toBe('fit'));
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    await userEvent.click(screen.getByRole('tab', { name: /^Reminder due/ }));
+    await waitFor(() => expect(lastAsk(api).get('view')).toBe('due'));
+    expect(lastAsk(api).get('status')).toBeNull();
+    await choose('Order', 'Newest first');
+    await waitFor(() => expect(lastAsk(api).get('sort')).toBeNull());
+    vi.unstubAllGlobals();
+  });
+
+  it('judges ten people at most', async () => {
+    open(owner, { [`GET ${LIST}`]: answered({ items: Array.from({ length: 11 }, (_, n) => found({ id: `n${n}`, name: `Studio ${n}` })) }) });
+    await userEvent.click(await screen.findByRole('checkbox', { name: 'Choose everybody on this page' }));
+    expect(screen.getByRole('button', { name: 'Judge with AI' })).toBeDisabled();
   });
 
   it('starts with the comments when no search is connected', async () => {

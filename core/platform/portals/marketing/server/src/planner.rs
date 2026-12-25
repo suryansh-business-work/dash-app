@@ -382,6 +382,8 @@ pub struct Planner {
     pub parameters: Vec<String>,
     /// Posts that score lower are marked.
     pub min_score: i64,
+    /// A post is checked by itself after somebody saved it in the composer.
+    pub auto_check: bool,
     pub times: Vec<Slot>,
     pub labels: Vec<String>,
     /// The colour of a label, like `#1565c0`; one without has the plain look.
@@ -408,6 +410,7 @@ impl Default for Planner {
             .map(str::to_owned)
             .to_vec(),
             min_score: 70,
+            auto_check: false,
             times: Vec::new(),
             labels: Vec::new(),
             label_colors: BTreeMap::new(),

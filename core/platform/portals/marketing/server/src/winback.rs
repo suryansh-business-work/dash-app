@@ -8,6 +8,8 @@
 //! Nobody comes on a list here who asked not to get offers, in this portal or in the Customers portal.
 
 use crate::common::{every, fields, live, refuse, viewer};
+use crate::do_not_contact::{self, Stops};
+use crate::missing::Said;
 use crate::store::{self, Kept, Row};
 use crate::util::{DAY_MS, email_key, flag, instant, int, list, now_ms, num, parse_instant, text};
 use crate::{api_audiences, audiences, contacts};
@@ -37,6 +39,8 @@ const LONGEST: i64 = 365;
 /// The window when nobody chose one.
 const USUAL: i64 = 90;
 const MOST: usize = 100;
+/// Customers who become contacts at a time.
+const BRING: usize = 500;
 const OUTCOMES: [&str; 5] = [
     "reached",
     "no-answer",
@@ -53,7 +57,7 @@ pub fn bindings() -> [String; 1] {
 // ---- What other portals tell ----
 
 /// The digits a phone number is told by, as the Customers portal does it.
-fn phone_key(phone: &str) -> Option<String> {
+pub fn phone_key(phone: &str) -> Option<String> {
     let digits: String = phone.chars().filter(char::is_ascii_digit).collect();
     (digits.len() >= 7).then(|| digits[digits.len().saturating_sub(10)..].to_owned())
 }
@@ -233,7 +237,7 @@ fn newest(seen: &HashMap<&str, i64>, keys: &[String]) -> Option<i64> {
 
 /// The contacts and the customers other portals tell of: the same email address, or the same phone number, is the
 /// same person.
-fn people(all: &[RecordView], heard: &[Document]) -> Vec<Person> {
+fn people(all: &[RecordView], heard: &[Document], stops: &Stops) -> Vec<Person> {
     let of = |d: &Document, k: &str| d.get_str(k).unwrap_or_default().to_owned();
     let seen: HashMap<&str, i64> = heard
         .iter()
@@ -309,11 +313,34 @@ fn people(all: &[RecordView], heard: &[Document]) -> Vec<Person> {
     for p in &mut out {
         // Our own messages move a contact's last activity too, so it counts only when no other portal saw them.
         p.last = p.last.or(p.noted);
+        let on_list = |channel: &str, k: &str, address: &str| {
+            let v = crate::campaign_engine::set(vec![(k, json!(address))]);
+            do_not_contact::held(stops, &v, channel)
+        };
+        p.quiet |= on_list("whatsapp", "phone", &p.phone).is_some();
+        p.held = p
+            .held
+            .or(on_list("email", "email", &p.email).map(|_| NO_OFFERS));
         if p.held.is_none() && p.email.is_empty() && p.phone.is_empty() {
             p.held = Some(NO_WAY);
         }
     }
     out
+}
+
+/// What other portals tell of their customers' addresses and phone numbers.
+pub async fn told(records: &Records, org: &str) -> ApiResult<Vec<Said>> {
+    let coll = records.db.collection::<Document>(HEARD);
+    let customers = doc! { "orgId": org, "kind": "customer" };
+    let all: Vec<Document> = coll.find(customers).await?.try_collect().await?;
+    let get = |d: &Document, k: &str| d.get_str(k).unwrap_or_default().to_owned();
+    let said = all.iter().map(|d| Said {
+        email: get(d, "email"),
+        phone: get(d, "phone"),
+        from: "customer",
+        ..Said::default()
+    });
+    Ok(said.collect())
 }
 
 async fn everybody(records: &Records, org: &str) -> ApiResult<Vec<Person>> {
@@ -324,7 +351,52 @@ async fn everybody(records: &Records, org: &str) -> ApiResult<Vec<Person>> {
         .await?
         .try_collect()
         .await?;
-    Ok(people(&all, &heard))
+    let stops = do_not_contact::stops(records, org).await?;
+    Ok(people(&all, &heard, &stops))
+}
+
+/// What an audience filter may ask about a contact as a customer.
+pub struct Facts {
+    pub customer: bool,
+    pub last: Option<i64>,
+    pub visits: i64,
+    pub spent: f64,
+}
+
+/// What is known of every contact as a customer, by contact.
+pub async fn facts(records: &Records, org: &str) -> ApiResult<HashMap<String, Facts>> {
+    let all = everybody(records, org).await?.into_iter();
+    let of = |p: Person| {
+        let f = Facts {
+            customer: p.customer,
+            last: p.last.filter(|_| p.customer),
+            visits: p.visits,
+            spent: p.spent,
+        };
+        Some((p.contact?, f))
+    };
+    Ok(all.filter_map(of).collect())
+}
+
+/// Makes contacts of the customers other portals tell of who are none yet, so that audiences find them. Somebody who
+/// asked not to get offers, or cannot be reached, is left out. `left` are the ones for the next time.
+async fn bring(records: &Records, org: &str, by: &str) -> ApiResult<Value> {
+    let fresh = everybody(records, org).await?.into_iter();
+    let fresh: Vec<Person> = fresh.filter(|p| p.contact.is_none()).collect();
+    let (held, free): (Vec<Person>, Vec<Person>) =
+        fresh.into_iter().partition(|p| p.held.is_some());
+    let (mut made, mut no) = (0, held.len());
+    for p in free.iter().take(BRING) {
+        let there = contacts::known(records, org, &p.email, &p.phone, "").await?;
+        if there.is_some() || said_no_before(records, org, p).await? {
+            no += 1;
+            continue;
+        }
+        contact_of(records, org, p, by).await?;
+        made += 1;
+    }
+    let left = free.len().saturating_sub(BRING);
+    Ok(json!({ "made": made, "leftOut": no, "left": left }))
 }
 
 #[derive(Debug, Default, Deserialize, JsonSchema)]
@@ -580,6 +652,7 @@ pub fn router() -> Router<AppState> {
     Router::new()
         .route("/o/{org}/winback", get(desk_route))
         .route("/o/{org}/winback/audience", post(send_route))
+        .route("/o/{org}/winback/contacts", post(bring_route))
         .route(
             "/o/{org}/winback/{id}/calls",
             get(log_route).post(write_route),
@@ -606,6 +679,11 @@ async fn send_route(
     Ok(Json(send(&st.records, &org, &i, &who.email).await?))
 }
 
+async fn bring_route(State(st): State<AppState>, h: HeaderMap, Path(org): Path<String>) -> Res {
+    let who = viewer(&st, &h, &org).await?;
+    Ok(Json(bring(&st.records, &org, &who.email).await?))
+}
+
 async fn log_route(
     State(st): State<AppState>,
     h: HeaderMap,
@@ -627,6 +705,10 @@ async fn write_route(
 
 #[derive(Deserialize, JsonSchema)]
 #[schemars(crate = "portal_engine::mcp::schemars")]
+struct Nothing {}
+
+#[derive(Deserialize, JsonSchema)]
+#[schemars(crate = "portal_engine::mcp::schemars")]
 #[serde(deny_unknown_fields)]
 struct CallArgs {
     /// From list_inactive_customers.
@@ -640,6 +722,13 @@ pub fn tools() -> Vec<McpTool> {
             "list_inactive_customers",
             "Customers nobody has seen for 1 to 365 days, or who were never called: when they were last seen, what they spent and the last call. `held` says why somebody may not come on a list.",
             |c: ToolCall, a: Ask| async move { desk(&c.state.records, &c.org, &a, now_ms()).await },
+        ),
+        McpTool::write(
+            "add_customers_as_contacts",
+            "Makes contacts of the customers other portals tell of who are none yet, 500 at a time, so that audiences and campaigns find them. Who asked not to get offers is left out.",
+            |c: ToolCall, _: Nothing| async move {
+                bring(&c.state.records, &c.org, &c.actor.email).await
+            },
         ),
         McpTool::write(
             "log_customer_call",

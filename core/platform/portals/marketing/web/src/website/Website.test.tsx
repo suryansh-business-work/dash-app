@@ -66,6 +66,12 @@ describe('the list', () => {
     await choose('Devices', 'Phones', box);
     type('Starts', '2026-12-20T10:00');
     type('Ends', '2026-12-19T10:00');
+    await userEvent.click(within(box).getByLabelText('The same days every year'));
+    await press('Add dates');
+    type('From', '2027-11-02T10:00');
+    type('Until', '2027-11-01T10:00');
+    type('Times one visitor sees it', '3');
+    await userEvent.click(within(box).getByLabelText('Not again for people who sent the form'));
     type('Show on these pages', '/shop/*\n/sale');
     type('Hours until it comes back', '24');
     type('What people agree to', 'Send me offers');
@@ -84,7 +90,8 @@ describe('the list', () => {
     fireEvent.change(within(box).getByLabelText('Text colour'), { target: { value: '#ffffff' } });
     fireEvent.change(within(box).getAllByLabelText('Picture address')[1]!, { target: { value: 'https://x.example/a.png' } });
     await press('Save');
-    expect(await within(box).findByText('It has to end after it starts')).toBeInTheDocument();
+    expect(await within(box).findAllByText('It has to end after it starts')).toHaveLength(2);
+    type('Until', '2027-11-05T10:00');
     expect(within(box).getByText('Each version needs a title or a text')).toBeInTheDocument();
     type('Ends', '2026-12-25T10:00');
     fireEvent.change(within(box).getAllByLabelText('Text')[1]!, { target: { value: 'Last days' } });
@@ -96,7 +103,7 @@ describe('the list', () => {
     expect(await screen.findByRole('heading', { level: 1, name: 'New one' })).toBeInTheDocument();
     const { campaign } = api.to(`POST ${API}`).at(-1)!.body as { campaign: Record<string, unknown> };
     expect(campaign).toMatchObject({
-      kind: 'popup', device: 'mobile', trigger: 'scroll', triggerValue: 40, againHours: 24, yearly: true, pages: ['/shop/*', '/sale'],
+      kind: 'popup', device: 'mobile', trigger: 'scroll', triggerValue: 40, againHours: 24, yearly: false, maxViews: 3, onceDone: true, dates: [{ startsAt: new Date('2027-11-02T10:00').toISOString(), endsAt: new Date('2027-11-05T10:00').toISOString() }], pages: ['/shop/*', '/sale'],
       startsAt: new Date('2026-12-20T10:00').toISOString(), form: { on: true, askName: false, askPhone: true, askMessage: true, consent: 'Send me offers', thanks: 'Thank you' },
       variants: [{ title: 'Half price' }, { weight: 30, background: '#0b3d2e', color: '#ffffff', image: 'https://x.example/a.png' }],
     });
@@ -120,7 +127,7 @@ describe('the list', () => {
     fireEvent.change(within(form).getByLabelText('Button'), { target: { value: '' } });
     expect(within(form).getByLabelText('Name')).toHaveValue('Festival');
     expect(within(form).getByRole('img', { name: 'Preview: empty' })).toBeInTheDocument();
-    for (const [start, name] of [['Newsletter sign-up', 'Newsletter sign-up'], ['Offer before they leave', 'Offer before they leave'], ['Announcement bar', 'Announcement'], ['Call me back', 'Call me back'], ['Season of the year', 'Season'], ['Nothing', '']]) {
+    for (const [start, name] of [['Newsletter sign-up', 'Newsletter sign-up'], ['Offer before they leave', 'Offer before they leave'], ['Announcement bar', 'Announcement'], ['Last days of an offer', 'Last days'], ['Call me back', 'Call me back'], ['Season of the year', 'Season'], ['Nothing', '']]) {
       await choose('Start from', start!, form);
       expect(within(form).getByLabelText('Name')).toHaveValue(name);
     }
@@ -216,12 +223,67 @@ describe('one campaign', () => {
     expect(await screen.findByRole('tab', { name: /Seasonal looks/ })).toBeInTheDocument();
   }, 60_000);
 
+  it('changes the times of a campaign that has several', async () => {
+    const times = { startsAt: '2027-11-02T10:00:00.000Z', endsAt: '2027-11-05T10:00:00.000Z' };
+    const c = web({ state: 'draft', status: 'draft', startsAt: '2026-12-20T10:00:00.000Z', endsAt: '2026-12-26T10:00:00.000Z', dates: [times] });
+    const api = mockApi({ [`GET ${API}/w1`]: webDetail(c), [`PUT ${API}/w1`]: c });
+    show(owner, '/o/acme?web=w1');
+    const sent = async () => {
+      await press('Save');
+      await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+      return (api.to(`PUT ${API}/w1`).at(-1)!.body as { campaign: Record<string, unknown> }).campaign;
+    };
+    await press('Edit');
+    expect(within(await screen.findByRole('dialog')).getByLabelText('Until')).not.toHaveValue('');
+    expect((await sent()).dates).toEqual([times]);
+    await press('Edit');
+    await userEvent.click(await screen.findByLabelText('The same days every year'));
+    // A yearly one has no more dates of its own.
+    expect((await sent()).dates).toEqual([]);
+  }, 20_000);
+
+  it('writes a banner with a video and the time that is left', async () => {
+    const api = mockApi({ [`GET ${API}`]: { items: [] }, [`GET ${API}/w9`]: webDetail(web({ id: 'w9' })), [`POST ${API}`]: web({ id: 'w9' }) });
+    show(owner);
+    await press('New campaign');
+    const box = await screen.findByRole('dialog', { name: 'New website campaign' });
+    await choose('What it is', 'Banner inside a page', box);
+    const type = (label: string, value: string) => fireEvent.change(within(box).getByLabelText(label), { target: { value } });
+    type('Name', 'Diwali');
+    type('Title', 'Festival prices');
+    type('Video address', 'https://x.example/a.mp4');
+    type('Where it goes', '');
+    await userEvent.click(within(box).getByLabelText('Show the time that is left until it ends'));
+    await press('Save');
+    expect(await within(box).findByText('Say where it goes')).toBeInTheDocument();
+    expect(within(box).getByText('A countdown needs the day it ends')).toBeInTheDocument();
+    expect(within(box).getByRole('img', { name: 'Preview: Festival prices' })).toHaveTextContent('▶ VideoFestival prices2 days 03:04:05');
+    type('Where it goes', 'top-of-shop');
+    expect(await within(box).findByText(/<div id="top-of-shop">/)).toBeInTheDocument();
+    type('Ends', '2027-12-19T10:00');
+    await press('Save');
+    await waitFor(() => expect(api.to(`POST ${API}`)).toHaveLength(1));
+    expect((api.to(`POST ${API}`)[0]!.body as { campaign: object }).campaign).toMatchObject({ kind: 'banner', place: 'top-of-shop', countdown: true, variants: [{ video: 'https://x.example/a.mp4' }] });
+  }, 20_000);
+
+  it('tells where a banner goes, and what a look does on the page', async () => {
+    const api = mockApi({ [`GET ${API}/w1`]: webDetail(web({ kind: 'banner', place: 'dash-banner', countdown: true })) });
+    const first = show(owner, '/o/acme?web=w1&selectedtab=setup');
+    expect(await screen.findByText('In the element dash-banner of the page')).toBeInTheDocument();
+    expect(screen.getByText('It shows the time that is left')).toBeInTheDocument();
+    first.unmount();
+    api.set(`GET ${API}/w1`, webDetail(web({ kind: 'look', accent: '#f9a825', effect: 'lights', countdown: true })));
+    show(owner, '/o/acme?web=w1&selectedtab=setup');
+    expect(await screen.findByText('Lights along the top')).toBeInTheDocument();
+  }, 20_000);
+
   it('says when nothing is ahead, and how a form and a look appear', async () => {
     const form = { on: true, askName: true, askPhone: false, askMessage: false, consent: 'Send me offers', thanks: '' };
-    const c = web({ variants: two, form, againHours: 0, pages: ['/a'], trigger: 'scroll', triggerValue: 50 });
+    const c = web({ variants: two, form, againHours: 0, maxViews: 1, onceDone: true, dates: [{ startsAt: '2027-11-02T10:00:00Z', endsAt: '2027-11-05T10:00:00Z' }], pages: ['/a'], trigger: 'scroll', triggerValue: 50 });
     const api = mockApi({ [`GET ${API}/w1`]: webDetail(c), [`GET ${API}/w2`]: webDetail(look) });
     const first = show(owner, '/o/acme?web=w1&selectedtab=setup');
     expect(await screen.findByText('Never again after it was closed')).toBeInTheDocument();
+    for (const text of ['At most 1 time for one visitor', 'Not again for people who did what it asks', /^Also from /]) expect(screen.getByText(text)).toBeInTheDocument();
     expect(screen.getAllByText('Your name')).toHaveLength(2);
     expect(screen.getByText('After some of the page was scrolled: 50%')).toBeInTheDocument();
     await tab(/^Results/);

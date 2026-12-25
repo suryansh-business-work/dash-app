@@ -2,7 +2,8 @@
 //! `channels` module, which gets the real figures: follower growth, reports and reminders read them there.
 
 use super::{SYSTEM, at, cut, keep, plain, web};
-use crate::common::{every, live, opt, s};
+use crate::common::{every, fields, live, opt, refuse, s};
+use crate::reels::made::LINE;
 use crate::store::{self, Kept, Row, key};
 use crate::util::{day_key, instant, parse_instant};
 use mongodb::bson::doc;
@@ -228,6 +229,58 @@ async fn channel(
     let by = Actor::person(SYSTEM);
     let made = records.create(org, "channels", &set, None, &by).await?;
     Ok(Some(made.id))
+}
+
+// ---- Pages ----
+
+/// A connection at Facebook or LinkedIn, whose sign-in may reach several Pages.
+async fn with_pages(records: &Records, org: &str, connection: &str) -> ApiResult<Row<Account>> {
+    let row = of(records, org, connection).await?;
+    if ["facebook", "linkedin"].contains(&row.data.network.as_str()) {
+        Ok(row)
+    } else {
+        Err(refuse(
+            "Only a Facebook or LinkedIn connection has Pages to choose from.",
+        ))
+    }
+}
+
+/// The Pages the connection may post as: `{ pages: [{ id, name, chosen }] }`. Integrations asks the network.
+pub async fn pages(records: &Records, org: &str, connection: &str, by: &str) -> ApiResult<Value> {
+    with_pages(records, org, connection).await?;
+    let ask = LINE.ask(records, org, "social.pages", connection, json!({}), by);
+    Ok(ask.await?)
+}
+
+/// The connection posts as another Page from now on, and that Page is read as an account of its own.
+pub async fn choose(
+    records: &Records,
+    org: &str,
+    connection: &str,
+    page: &str,
+    by: &str,
+) -> ApiResult<Value> {
+    let page = page.trim();
+    if page.is_empty() || page.len() > 100 {
+        return Err(fields(&[("page", "Pick a Page")]));
+    }
+    let row = with_pages(records, org, connection).await?;
+    let args = json!({ "page": page });
+    let ask = LINE.ask(records, org, "social.choose-page", connection, args, by);
+    let said = ask.await?;
+    let name = s(&said["name"]);
+    let with = |a: &mut Account| {
+        if a.name != name {
+            // The figures and the record of the Page before are not this one's.
+            a.name.clone_from(&name);
+            a.handle.clear();
+            a.url.clear();
+            a.picture.clear();
+            (a.followers, a.posts, a.synced, a.channel) = (None, None, None, None);
+        }
+    };
+    let row = store::change::<Account>(records, org, &row.id, with).await?;
+    Ok(row.json())
 }
 
 // ---- Posts ----

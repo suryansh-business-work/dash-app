@@ -8,7 +8,8 @@ use crate::planner;
 use crate::util::{instant, now_ms, text};
 use axum::extract::{Path, State};
 use axum::http::HeaderMap;
-use axum::{Json, Router, routing::post};
+use axum::routing::{get, post};
+use axum::{Json, Router};
 use futures::TryStreamExt;
 use mongodb::bson::{Document, doc};
 use portal_engine::ai::{AiAsk, PromptDef};
@@ -18,6 +19,7 @@ use portal_engine::mcp::schemars::JsonSchema;
 use portal_engine::records::{RecordView, Records};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
+use std::collections::BTreeMap;
 
 /// The last quality check of each post.
 pub const CHECKS: &str = "_post_checks";
@@ -32,6 +34,7 @@ pub fn router() -> Router<AppState> {
         .route("/o/{org}/planner/captions", post(captions_route))
         .route("/o/{org}/planner/ideas", post(ideas_route))
         .route("/o/{org}/planner/check", post(check_route))
+        .route("/o/{org}/planner/quality", get(quality_route))
         .route("/o/{org}/planner/posts/{id}/analysis", post(analysis_route))
 }
 
@@ -494,6 +497,101 @@ async fn check_route(
     Ok(Json(
         check_many(&st.records, &org, &i.ids, &who.email).await?,
     ))
+}
+
+/// The average with one digit after the point, or null of nothing.
+#[allow(clippy::cast_precision_loss)]
+fn average(all: &[f64]) -> Value {
+    if all.is_empty() {
+        return Value::Null;
+    }
+    json!((all.iter().sum::<f64>() / all.len() as f64 * 10.0).round() / 10.0)
+}
+
+/// One line per name with its average, the lowest first.
+fn averages(of: BTreeMap<String, Vec<f64>>) -> Vec<Value> {
+    let mut out: Vec<(String, Vec<f64>)> = of.into_iter().collect();
+    let mean = |v: &[f64]| average(v).as_f64().unwrap_or(0.0);
+    out.sort_by(|a, b| mean(&a.1).total_cmp(&mean(&b.1)));
+    out.iter()
+        .map(|(name, v)| json!({ "name": name, "average": average(v), "posts": v.len() }))
+        .collect()
+}
+
+/// How good the posts are that are not out yet: the average, by what the AI looks at and by network, and the ones to
+/// improve first. A check from before the last change of its post does not count.
+pub async fn quality(records: &Records, org: &str) -> ApiResult<Value> {
+    let s = planner_settings(records, org).await?;
+    let checks = kept_reports(records, org, CHECKS, None).await?;
+    let (mut scores, mut unchecked) = (Vec::new(), Vec::new());
+    let (mut by_point, mut by_network) = (BTreeMap::new(), BTreeMap::new());
+    let mut first = Vec::new();
+    for p in every(records, org, "posts").await? {
+        let status = text(&p.values, "status").unwrap_or_default();
+        let planned = matches!(
+            status.as_str(),
+            "draft" | "pending-approval" | "scheduled" | "queued"
+        );
+        if !planned || text(&p.values, "text").is_none() {
+            continue;
+        }
+        let mark = planner::content_mark(&p.values);
+        let check = checks
+            .iter()
+            .find(|c| c["post"] == p.id.as_str() && c["mark"] == mark.as_str());
+        let Some(score) = check.and_then(|c| c["report"]["score"].as_f64()) else {
+            unchecked.push(p.id);
+            continue;
+        };
+        let network = text(&p.values, "network").unwrap_or_default();
+        scores.push(score);
+        by_network
+            .entry(network.clone())
+            .or_insert_with(Vec::new)
+            .push(score);
+        let points: Vec<(&str, f64, &str)> = check
+            .and_then(|c| c["report"]["points"].as_array())
+            .into_iter()
+            .flatten()
+            .filter_map(|x| {
+                let reason = x["reason"].as_str().unwrap_or_default();
+                Some((x["parameter"].as_str()?, x["score"].as_f64()?, reason))
+            })
+            .collect();
+        for (name, score, _) in &points {
+            by_point
+                .entry((*name).to_owned())
+                .or_insert_with(Vec::new)
+                .push(*score);
+        }
+        #[allow(clippy::cast_precision_loss)]
+        if score < s.min_score as f64 {
+            let worst = points.iter().min_by(|a, b| a.1.total_cmp(&b.1));
+            first.push((
+                score,
+                json!({ "id": p.id, "title": text(&p.values, "title"), "network": network, "score": score,
+                    "scheduledAt": text(&p.values, "scheduledAt"),
+                    "weakest": worst.map(|w| json!({ "name": w.0, "reason": w.2 })) }),
+            ));
+        }
+    }
+    let low = first.len();
+    first.sort_by(|a, b| a.0.total_cmp(&b.0));
+    let first: Vec<Value> = first.into_iter().take(10).map(|(_, v)| v).collect();
+    Ok(json!({
+        "checked": scores.len(), "average": average(&scores), "low": low, "minScore": s.min_score,
+        "byParameter": averages(by_point), "byNetwork": averages(by_network), "improveFirst": first,
+        "unchecked": unchecked.len(), "checkNext": unchecked.iter().take(MAX_CHECKS).collect::<Vec<_>>(),
+    }))
+}
+
+async fn quality_route(
+    State(st): State<AppState>,
+    h: HeaderMap,
+    Path(org): Path<String>,
+) -> ApiResult<Json<Value>> {
+    viewer(&st, &h, &org).await?;
+    Ok(Json(quality(&st.records, &org).await?))
 }
 
 #[derive(Debug, Serialize, Deserialize, JsonSchema)]

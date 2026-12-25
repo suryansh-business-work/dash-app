@@ -47,6 +47,22 @@ export function staysOut(rule: NetworkRule, d: Draft): string[] {
   return out;
 }
 
+/** The narrowest and widest picture a network shows whole, as width by height; a network that is not here takes any. */
+const SHAPES: Record<string, { from: number; to: number; say: string }> = {
+  instagram: { from: 0.8, to: 1.91, say: '4:5 to 1.91:1' },
+  threads: { from: 0.1, to: 10, say: '1:10 to 10:1' },
+};
+const SMALLEST = 320;
+
+/** What does not fit about a picture's shape and size, or nothing. A story and a reel fill a phone. */
+export function shapeProblem(network: string, format: string, width: number, height: number): string | null {
+  const ratio = width / height;
+  if (width < SMALLEST) return `It is only ${width} pixels wide; use at least ${SMALLEST}, better 1080.`;
+  if (format === 'story' || format === 'reel') return Math.abs(ratio - 9 / 16) > 0.03 ? 'A story fits best at 9:16, like 1080 by 1920. This one gets bars or is cut.' : null;
+  const s = SHAPES[network];
+  return s && (ratio < s.from - 0.005 || ratio > s.to + 0.005) ? `This network takes pictures from ${s.say}. This one is ${width} by ${height}: crop it first.` : null;
+}
+
 /** Every address of a post in order, each once. */
 export const mediaOf = (first: string, more: string): string[] => [...new Set([first, ...more.split('\n')].map((m) => m.trim()).filter(Boolean))];
 

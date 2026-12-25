@@ -556,6 +556,23 @@ async fn sequences_enroll_send_within_limits_and_wait_for_dm_tasks() {
         .await;
     assert_eq!(s, StatusCode::UNPROCESSABLE_ENTITY);
     assert_eq!(err["error"], "Keep the note under 500 characters.");
+    // A sequence waits for it, so it cannot be left out; other work can.
+    let skip = json!({ "note": "Too old", "skipped": true });
+    let path = format!("/tasks/{}/complete", dm.id);
+    let (s, _) = w
+        .call(&w.member, Method::POST, &path, Some(skip.clone()))
+        .await;
+    assert_eq!(s, StatusCode::UNPROCESSABLE_ENTITY);
+    let by_hand = json!({ "title": "Add to the highlight", "kind": "social", "status": "open" });
+    let id = w.seed("tasks", by_hand).await;
+    let path = format!("/tasks/{id}/complete");
+    let (s, left) = w.call(&w.member, Method::POST, &path, Some(skip)).await;
+    assert_eq!(s, StatusCode::OK, "{left}");
+    let v = &left["task"]["values"];
+    assert_eq!(
+        (&v["status"], &v["note"]),
+        (&json!("skipped"), &json!("Too old"))
+    );
     let (s, _) = w
         .call(
             &w.member,

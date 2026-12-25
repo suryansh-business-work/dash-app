@@ -16,6 +16,7 @@ import { Enrollments } from './Enrollments.tsx';
 import { Found } from './Found.tsx';
 import { Inbox } from './Inbox.tsx';
 import { Links } from './Links.tsx';
+import { DoNotContact } from './DoNotContact.tsx';
 import { Drive } from './media/Drive.tsx';
 import { Media } from './media/Media.tsx';
 import { Reels } from './reels/Reels.tsx';
@@ -42,6 +43,7 @@ export const custom: CustomSections = {
   approvals: Approvals,
   tasks: Tasks,
   audiences: Audiences,
+  'do-not-contact': DoNotContact,
   preferences: Preferences,
   sequences: Sequences,
   agents: Agents,

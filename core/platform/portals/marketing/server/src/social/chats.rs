@@ -54,14 +54,27 @@ pub struct Chat {
     pub lead_reason: String,
     /// The person wants no automatic messages.
     pub stopped: bool,
+    /// Why AI does not answer here; empty: it may.
+    pub paused: String,
     /// What AI made of the chat, and when.
     pub judged: Option<Judgement>,
     pub judged_at: i64,
+    /// The verdicts before and now, oldest first.
+    pub moods: Vec<Mood>,
     /// The contact this person is, and when they were passed on to the CRM.
     pub contact: Option<String>,
     pub passed_on: i64,
     /// The message of ours that got a follow-up, or was looked at for one (its moment).
     pub followed: i64,
+}
+
+/// One of AI's verdicts, to see where a chat is going.
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Mood {
+    pub at: i64,
+    pub mood: String,
+    pub score: i64,
 }
 
 impl Kept for Chat {
@@ -149,6 +162,7 @@ pub async fn on_message(records: &Records, org: &str, v: &Value) -> ApiResult<()
         connection,
         ..Message::default()
     };
+    let wrote = (!m.out).then_some(m.at);
     let words = (!m.out).then(|| m.text.clone());
     keep_message(records, org, m).await?;
     let names = ["name", "handle", "picture"].map(|k| opt(&v[k]).map(|x| cut(&x, 2000)));
@@ -165,7 +179,10 @@ pub async fn on_message(records: &Records, org: &str, v: &Value) -> ApiResult<()
         }
         c.stopped |= stops;
     };
-    store::change::<Chat>(records, org, &id, with).await?;
+    let chat = store::change::<Chat>(records, org, &id, with).await?.data;
+    if let Some(at) = wrote {
+        crate::replies::direct(records, org, chat.contact, &chat.handle, at).await?;
+    }
     work_out(records, org, &id).await
 }
 
@@ -551,6 +568,8 @@ pub struct Change {
     pub lead: Option<String>,
     /// No automatic messages to this person.
     pub stopped: Option<bool>,
+    /// May AI answer here by itself? No pauses it, yes lets it go on.
+    pub ai: Option<bool>,
 }
 
 pub async fn update(records: &Records, org: &str, id: &str, i: &Change) -> ApiResult<Value> {
@@ -582,6 +601,11 @@ pub async fn update(records: &Records, org: &str, id: &str, i: &Change) -> ApiRe
             c.lead_reason.clear();
         }
         c.stopped = i.stopped.unwrap_or(c.stopped);
+        match i.ai {
+            Some(true) => c.paused.clear(),
+            Some(false) => "Switched off for this chat.".clone_into(&mut c.paused),
+            None => {}
+        }
     };
     store::change::<Chat>(records, org, id, with).await?;
     work_out(records, org, id).await?;
@@ -636,15 +660,19 @@ pub async fn draft(
     org: &str,
     id: &str,
     hint: &str,
+    language: &str,
     by: &str,
 ) -> ApiResult<Value> {
+    if !language.is_empty() && !automation::LANGUAGES.contains(&language) {
+        return Err(fields(&[("language", "Pick a language of the list")]));
+    }
     let chat = store::get::<Chat>(records, org, id).await?.data;
     let max = limit(&chat.network);
     let hint = cut(hint, 500);
     let s = automation::load(records, org).await?;
     let a = ask_as(records, org, "comment-rules", "chat-replies", by)
         .await?
-        .var("guidelines", super::triage::guidelines(&s))
+        .var("guidelines", s.voice(language))
         .var("network", chat.network.clone())
         .var("person", chat.title())
         .var("chat", people::transcript(records, org, id, 12).await?)

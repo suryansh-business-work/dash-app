@@ -1,6 +1,6 @@
 /** Found contacts: people and businesses somebody found, waiting for a yes, a no or a name to look after them. */
 import {
-  Card, Form, FormDialog, FormSelect, FormSubmit, FormSwitch, FormTags, FormText, KeyValues, notifySuccess, notifyWarning, SectionHeader, useApi, useDebounced, usePortal, useSchemaForm,
+  Card, Form, formatDateTime, FormDialog, FormSelect, FormSubmit, FormSwitch, FormTags, FormText, KeyValues, notifySuccess, notifyWarning, SectionHeader, useApi, useDebounced, usePortal, useSchemaForm,
 } from '@dashapp/platform-ui';
 import Box from '@mui/material/Box';
 import Button from '@mui/material/Button';
@@ -16,16 +16,18 @@ import TextField from '@mui/material/TextField';
 import Typography from '@mui/material/Typography';
 import { useState } from 'react';
 import {
-  decideFound, editFound, findContacts, foundPath, readWebsite, type DecideAnswer, type FoundContact, type FoundList,
+  decideFound, editFound, findContacts, foundPath, judgeFound, readWebsite, wroteTo, type DecideAnswer, type FoundContact, type FoundList,
 } from './foundApi.ts';
 import { Empty, FormRecord, Loading, plural, Problem, Status, useRun } from './common.tsx';
-import { decideSchema, findSchema, foundEditSchema } from './schemas.ts';
+import { MissingDetails } from './MissingDetails.tsx';
+import { decideSchema, findSchema, foundEditSchema, judgeSchema } from './schemas.ts';
 
-const SOURCES: Array<[string, string]> = [['places', 'Businesses on the map'], ['web', 'Pages of the web'], ['comments', 'People who commented on your posts']];
+const SOURCES: Array<[string, string]> = [['places', 'Businesses on the map'], ['web', 'Pages of the web'], ['instagram', 'Instagram profiles'], ['comments', 'People who commented on your posts']];
 const FROM: Record<string, string> = Object.fromEntries(SOURCES);
-const TABS: Array<[string, string]> = [['new', 'Waiting'], ['added', 'Added'], ['left', 'Left out']];
+const TABS: Array<[string, string]> = [['new', 'Waiting'], ['due', 'Reminder due'], ['added', 'Added'], ['left', 'Left out']];
 const EMPTY: Record<string, string> = {
   new: 'Nobody waits for a decision. Search above to find people and businesses.',
+  due: 'Nobody needs a reminder today.',
   added: 'Nobody was added yet. People you say yes to appear here.',
   left: 'Nobody was left out.',
 };
@@ -45,6 +47,8 @@ export function said(a: DecideAnswer): void {
 export function Found({ title }: Readonly<{ title: string }>) {
   const { org, session } = usePortal();
   const [status, setStatus] = useState('new');
+  const [sort, setSort] = useState('');
+  const [judging, setJudging] = useState(false);
   const [source, setSource] = useState('');
   const [owner, setOwner] = useState('');
   const [typed, setTyped] = useState('');
@@ -54,7 +58,7 @@ export function Found({ title }: Readonly<{ title: string }>) {
   const [editing, setEditing] = useState<FoundContact | null>(null);
   const [busy, run] = useRun();
   const q = useDebounced(typed);
-  const list = useApi<FoundList>(foundPath(org.slug, { status, source, owner, q, page }));
+  const list = useApi<FoundList>(foundPath(org.slug, { status: status === 'due' ? '' : status, view: status === 'due' ? 'due' : '', source, owner, q, page, sort }));
   const data = list.data;
   const reload = () => {
     setTicked([]);
@@ -78,6 +82,9 @@ export function Found({ title }: Readonly<{ title: string }>) {
     });
     if (done) reload();
   };
+  const wrote = async (c: FoundContact) => {
+    if (await run(() => wroteTo(org.slug, c.id), `Noted that you wrote to ${c.name}.`)) reload();
+  };
   const items = data?.items ?? [];
   const pages = data ? Math.max(1, Math.ceil(data.total / data.pageSize)) : 1;
   const pick = status !== 'added';
@@ -86,10 +93,11 @@ export function Found({ title }: Readonly<{ title: string }>) {
     <Stack spacing={3}>
       <SectionHeader title={title} description="Businesses, pages and commenters somebody found. Say yes to make them contacts, or no to leave them out; a no is remembered, so the next search does not bring them back." />
       {data && data.manager && <SearchCard connected={data.connected} onDone={reload} />}
+      <MissingDetails />
       <Tabs value={status} onChange={(_, value: string) => filter(setStatus)(value)} aria-label="Found contacts">
         {TABS.map(([key, label]) => <Tab key={key} value={key} label={count(key) === undefined ? label : `${label} (${count(key)})`} />)}
       </Tabs>
-      <Box sx={{ display: 'grid', gap: 2, gridTemplateColumns: { xs: '1fr', md: '1fr 1fr 2fr' } }}>
+      <Box sx={{ display: 'grid', gap: 2, gridTemplateColumns: { xs: '1fr', md: '1fr 1fr 1fr 2fr' } }}>
         <TextField select label="Found by" value={source} onChange={(e) => filter(setSource)(e.target.value)} size="small">
           <MenuItem value="">Anywhere</MenuItem>
           {SOURCES.map(([value, label]) => <MenuItem key={value} value={value}>{label}</MenuItem>)}
@@ -98,6 +106,10 @@ export function Found({ title }: Readonly<{ title: string }>) {
           <MenuItem value="">Anybody</MenuItem>
           <MenuItem value="none">Nobody</MenuItem>
           <MenuItem value={session.user.email}>Me</MenuItem>
+        </TextField>
+        <TextField select label="Order" value={sort} onChange={(e) => filter(setSort)(e.target.value)} size="small" slotProps={{ select: { displayEmpty: true }, inputLabel: { shrink: true } }}>
+          <MenuItem value="">Newest first</MenuItem>
+          <MenuItem value="fit">Best fit first</MenuItem>
         </TextField>
         <TextField label="Search" value={typed} onChange={(e) => filter(setTyped)(e.target.value)} size="small" placeholder="Name, email, phone or website" />
       </Box>
@@ -110,11 +122,12 @@ export function Found({ title }: Readonly<{ title: string }>) {
             label="Choose everybody on this page"
             control={<Checkbox checked={items.every((c) => ticked.includes(c.id))} onChange={(e) => setTicked(e.target.checked ? items.map((c) => c.id) : [])} />}
           />
-          {ticked.length > 0 && status === 'new' && (
+          {ticked.length > 0 && status !== 'left' && (
             <>
               <Button variant="contained" onClick={() => setDeciding({ action: 'add', ids: ticked })}>Add {plural(ticked.length, 'person', 'people')}</Button>
               <Button onClick={() => setDeciding({ action: 'leave', ids: ticked })}>Leave out</Button>
               <Button onClick={() => setDeciding({ action: 'owner', ids: ticked })}>Give to someone</Button>
+              <Button disabled={ticked.length > 10} title={ticked.length > 10 ? 'At most 10 at once' : undefined} onClick={() => setJudging(true)}>Judge with AI</Button>
             </>
           )}
           {ticked.length > 0 && status === 'left' && <Button variant="contained" disabled={busy} onClick={() => void restore(ticked)}>Bring {plural(ticked.length, 'person', 'people')} back</Button>}
@@ -138,6 +151,7 @@ export function Found({ title }: Readonly<{ title: string }>) {
                 ['Found by', `${FROM[c.source] ?? c.source}${c.search ? `: ${c.search}` : ''}`], ['Looked after by', c.owner || 'Nobody'], ['Why it was left out', c.note],
               ].filter(([, value]) => value) as Array<[string, string]>}
             />
+            <FirstMessage contact={c} busy={busy} onCopy={(text) => void run(() => navigator.clipboard.writeText(text), 'Copied.')} onWrote={() => void wrote(c)} />
             {c.same && <Alert severity="info">{c.same.name} is a contact already. Saying yes ties this person to them, so nobody is added twice.</Alert>}
             <Stack direction="row" spacing={1} useFlexGap sx={{ flexWrap: 'wrap' }}>
               {c.status === 'new' && (
@@ -170,6 +184,17 @@ export function Found({ title }: Readonly<{ title: string }>) {
           }}
         />
       )}
+      {judging && (
+        <JudgeDialog
+          ids={ticked}
+          onClose={() => setJudging(false)}
+          onDone={() => {
+            setJudging(false);
+            setSort('fit');
+            reload();
+          }}
+        />
+      )}
       {editing && (
         <EditDialog
           contact={editing}
@@ -181,6 +206,50 @@ export function Found({ title }: Readonly<{ title: string }>) {
         />
       )}
     </Stack>
+  );
+}
+
+/** What AI thinks of them and drafted, who wrote to them, and the button that notes it. Nothing is sent from here. */
+function FirstMessage({ contact: c, busy, onCopy, onWrote }: Readonly<{ contact: FoundContact; busy: boolean; onCopy: (text: string) => void; onWrote: () => void }>) {
+  const { fit, why, first, reminder, written, due } = c.outreach;
+  const last = written.at(-1);
+  const words = last ? reminder : first;
+  const over = written.length > 2;
+  const when = (ms: number) => formatDateTime(new Date(ms).toISOString());
+  return (
+    <Stack spacing={1}>
+      {fit !== null && <Typography variant="body2"><strong>Fits {fit} of 100.</strong> {why}</Typography>}
+      {last && <Typography variant="body2" color="text.secondary">{last.by} wrote {plural(written.length, 'time', 'times')}, last {when(last.at)}.{due > 0 ? ` Reminder due ${when(due)}.` : ''}</Typography>}
+      {c.status === 'new' && !over && words && (
+        <Paper variant="outlined" sx={{ p: 1.5 }}>
+          <Typography variant="body2" sx={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>{words}</Typography>
+          <Button size="small" disabled={busy} onClick={() => onCopy(words)}>{last ? 'Copy the reminder' : 'Copy the first message'}</Button>
+        </Paper>
+      )}
+      {c.status === 'new' && c.url && (
+        <Stack direction="row" spacing={1} useFlexGap sx={{ flexWrap: 'wrap' }}>
+          <Button size="small" href={c.url} target="_blank" rel="noreferrer" aria-label={`Open where ${c.name} was found`}>Open the page</Button>
+          {!over && <Button size="small" disabled={busy} aria-label={`I wrote to ${c.name}`} onClick={onWrote}>I wrote to them</Button>}
+        </Stack>
+      )}
+    </Stack>
+  );
+}
+
+function JudgeDialog({ ids, onClose, onDone }: Readonly<{ ids: string[]; onClose: () => void; onDone: () => void }>) {
+  const { org } = usePortal();
+  const form = useSchemaForm(judgeSchema, {
+    defaultValues: { about: '' },
+    onSubmit: async ({ about }) => {
+      const { done } = await judgeFound(org.slug, ids, about);
+      notifySuccess(`AI looked at ${plural(done, 'person', 'people')}.`);
+      onDone();
+    },
+  });
+  return (
+    <FormDialog title="Judge with AI" description="AI says how well each fits and drafts a first message and a reminder. You send them yourself, in the app of the network." submitLabel="Judge" onClose={onClose} form={form}>
+      <FormText name="about" label="Who you look for, and why you write" multiline minRows={3} />
+    </FormDialog>
   );
 }
 
@@ -203,8 +272,8 @@ function SearchCard({ connected, onDone }: Readonly<{ connected: string[]; onDon
           <FormSelect
             name="source"
             label="Where to look"
-            options={SOURCES.map(([value, label]) => ({ value, label, disabled: !connected.includes(value) && value !== 'comments' }))}
-            hint="Businesses on the map and pages of the web need a places or web search, connected in the Integrations portal."
+            options={SOURCES.map(([value, label]) => ({ value, label, disabled: !connected.includes(value === 'instagram' ? 'web' : value) && value !== 'comments' }))}
+            hint="Businesses on the map, pages of the web and Instagram need a places or web search, connected in the Integrations portal."
           />
           {looksUp && <FormText name="what" label="What to look for" hint="A few words, for example: yoga studios." />}
           {looksUp && <FormText name="area" label="City or area" />}

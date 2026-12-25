@@ -1,15 +1,17 @@
 //! Competitors: who they are, their figures over time (by hand, or from the organization's own places and web search in
-//! the Integrations portal), how the organization does next to them, and what to do about it. No page of a competitor
-//! is ever opened from here; a search provider answers questions about it.
+//! the Integrations portal), how the organization does next to them, and what to do about it. The first page of a
+//! competitor's website is opened only when a manager asks for a check (`site.rs`); a search provider answers the rest.
 
 mod advice;
 mod api;
 mod find;
 mod score;
+mod site;
 
 pub use advice::{ANALYSES, SUGGESTIONS, prompts};
 pub use api::{router, tools};
 pub use find::{CANDIDATES, CONNECT, ask as search, run};
+pub use site::SITES;
 
 use crate::common::{SNAPSHOTS, every, fields, settings};
 use crate::links::normalize_domain;
@@ -275,7 +277,7 @@ async fn forget(records: &Records, org: &str, id: &str) -> ApiResult<Value> {
     for coll in [FIGURES, PAGES] {
         store::remove(records, org, coll, doc! { "competitor": id }).await?;
     }
-    for coll in [ANALYSES, SUGGESTIONS] {
+    for coll in [ANALYSES, SUGGESTIONS, SITES] {
         store::remove(records, org, coll, doc! { "data.competitor": id }).await?;
     }
     store::remove(records, org, Competitor::COLL, doc! { "_id": id }).await?;
@@ -753,7 +755,12 @@ pub async fn detail(records: &Records, org: &str, id: &str) -> ApiResult<Value> 
         })
         .collect();
     let of = doc! { "data.competitor": id };
+    let ours = all
+        .iter()
+        .find(|x| x.row.data.own)
+        .map(|x| x.row.id.as_str());
     Ok(json!({
+        "site": site::view(records, org, id, ours).await?,
         "competitor": all.iter().find(|x| x.row.id == id).map(Standing::json),
         "average": mean, "own": own, "figures": figures, "pages": pages,
         "analyses": advice::analyses(records, org, id).await?,

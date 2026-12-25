@@ -266,7 +266,7 @@ And each portal hears these through the engine, but not those it sends itself:
 | `bookings.waitlist.*` | Waiting list | Communications |
 | `bookings.interests.*` | Interested people |  |
 | `bookings.coupons.*` | Coupons |  |
-| `bookings.payments.*` | Payments and refunds |  |
+| `bookings.payments.*` | Payments and refunds | Finance |
 | `bookings.notices.*` | Messages | Communications, Customers |
 | `bookings.approval-requests.asked` | Approval requests | Admin |
 | `bookings.approval-requests.closed` | Approval requests | Admin |
@@ -780,6 +780,7 @@ And each portal hears these through the engine, but not those it sends itself:
 | `finance.alert-messages.*` | Messages | Communications |
 | `finance.profit-scenarios.*` | Profit scenarios |  |
 | `finance.payee-wallets.snapshot` | Payee wallets | Client |
+| `finance.payout-accounts.updated` | Payout accounts |  |
 | `finance.withdrawal-requests.updated` | Withdrawal requests | Client |
 
 | Hears | From | What | Then |
@@ -817,12 +818,14 @@ And each portal hears these through the engine, but not those it sends itself:
 | `finance.budgets.*` | Finance | Budgets | own code |
 | `finance.settings.*` | Finance | Finance settings | own code |
 | `finance.alert-rules.*` | Finance | Alert settings | own code |
+| `bookings.payments.created` | Bookings | Payments and refunds | own code |
 | `client.invoices.created`, `.updated` | Client | Invoices | own code |
 | `client.payments.created`, `.updated` | Client | Payments | own code |
 | `ecomm.orders.created`, `.updated`, `.deleted`, `.restored` | Ecomm | Orders | own code |
 | `ecomm.payments.created` | Ecomm | Payments and refunds | own code |
 | `ecomm.returns.created`, `.updated` | Ecomm | Returns | own code |
 | `ecomm.vendor-payouts.created` | Ecomm | Vendor payouts | own code |
+| `integrations.checkouts.updated` | Integrations | Checkouts | own code |
 | `integrations.payments.updated` | Integrations | Payments | own code |
 | `integrations.refunds.updated` | Integrations | Refunds | own code |
 | `integrations.payouts.updated` | Integrations | Payouts | own code |
@@ -945,12 +948,12 @@ And each portal hears these through the engine, but not those it sends itself:
 | `integrations.shipments.*` | Parcels | Ecomm |
 | `integrations.account-checks.updated` | Account checks | Finance |
 | `integrations.ai-answers.created` | AI answers | Admin, Analytics, AI, CRM, Marketing, Website, Communications, Finance, Legal, Support, Tech, Ecomm, Workflows, Agents, Intel, Localization, Laundry, Customers |
-| `integrations.checkouts.updated` | Checkouts | Ecomm, Bookings, Laundry, Counter POS, Dine |
+| `integrations.checkouts.updated` | Checkouts | Finance, Ecomm, Bookings, Laundry, Counter POS, Dine |
 | `integrations.connection-answers.created` | Connection answers | Admin, AI, CRM, Marketing, Website, Finance, Support, Tech, Ecomm, Tests, Customers, Mobile Apps |
 | `integrations.inbound-calls.created` | Inbound calls | CRM |
 | `integrations.inbound-calls.updated` | Inbound calls | CRM |
-| `integrations.inbound-emails.created` | Inbound emails | AI, CRM, Support |
-| `integrations.inbound-messages.created` | Inbound messages | AI, CRM, Agents |
+| `integrations.inbound-emails.created` | Inbound emails | AI, CRM, Marketing, Support |
+| `integrations.inbound-messages.created` | Inbound messages | AI, CRM, Marketing, Agents |
 | `integrations.lookup-answers.created` | Lookup answers | CRM, Marketing, Communications, Support, Bookings |
 | `integrations.numbers.*` | Numbers | AI, Agents |
 | `integrations.numbers.created` | Numbers | AI, Agents |
@@ -1233,6 +1236,8 @@ And each portal hears these through the engine, but not those it sends itself:
 | `integrations.connection-answers.created` | Integrations | Connection answers | own code |
 | `reel-render.exports.updated` | reel-render | Exports | own code |
 | `customers.customers.*` | Customers | Customers | own code |
+| `integrations.inbound-messages.created` | Integrations | Inbound messages | own code |
+| `integrations.inbound-emails.created` | Integrations | Inbound emails | own code |
 | `integrations.lookup-answers.created` | Integrations | Lookup answers | own code |
 
 ## MCP

@@ -39,13 +39,17 @@ export type Detail = {
   links: Array<{ url: string; clicks: number; people: number }>;
   /** Link buttons of the WhatsApp template that open the same address for everybody; no clicks: nobody counts them. */
   buttons: Array<{ text: string; url: string; clicks: number | null }>;
-  devices: Array<{ device: string; count: number }>;
+  /** Where and on what it was opened or pressed: device, system, browser and country, the most common first. */
+  facts: Record<string, Array<{ value: string; count: number }>>;
+  days: Array<{ day: string; opens: number; clicks: number }>;
+  /** The 24 hours of the day on the organization's clock. */
+  hours: Array<{ opens: number; clicks: number }>;
   machineOpens: number;
   quietNow: boolean;
 };
 export const detailPath = (org: string, id: string) => `${one(org, id)}/detail`;
 
-export type Hand = { exclude: string[]; include: string[]; leaveOut: string[] };
+export type Hand = { exclude: string[]; include: string[]; leaveOut: string[]; /** The own kind of email it is, by key. */ kind?: string };
 export type Reached = { id: string; name: string | null; email: string | null; phone: string | null; company: string | null; reason: string | null; added: boolean };
 export type AudienceCheck = { reached: number; leftOut: number; reasons: Reason[]; items: Reached[]; total: number; page: number; pageSize: number; hand: Hand };
 export const peoplePath = (org: string, id: string, show: string, q: string, page: number) => `${one(org, id)}/people?show=${show}${query(q, page)}`;
@@ -60,6 +64,8 @@ export type Preview = {
   body: string;
   mediaUrl: string | null;
   problems: Record<string, string>;
+  /** Errors stop the launch; warnings only say what may cost readers. */
+  checks: Array<{ level: 'error' | 'warning'; field: string; text: string }>;
   fields: Array<{ key: string; label: string }>;
 };
 export const previewPath = (org: string, id: string, contact: string) => `${one(org, id)}/preview${contact ? `?contact=${enc(contact)}` : ''}`;
@@ -76,6 +82,7 @@ export type Person = {
   openedAt: string | null;
   clickedAt: string | null;
   unsubscribedAt: string | null;
+  repliedAt: string | null;
   opens: number;
   clicks: number;
   conversions: number;

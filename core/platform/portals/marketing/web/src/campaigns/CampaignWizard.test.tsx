@@ -64,7 +64,7 @@ describe('CampaignWizard', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Save campaign' }));
     await waitFor(() => expect(onDone).toHaveBeenCalledWith('c1'));
     expect(api.to(`POST ${API}/m/campaigns`)).toHaveLength(1);
-    expect(api.to(`PUT ${API}/campaigns/c1/people`).at(-1)?.body).toEqual({ exclude: ['a2'], include: [], leaveOut: [] });
+    expect(api.to(`PUT ${API}/campaigns/c1/people`).at(-1)?.body).toEqual({ exclude: ['a2'], include: [], leaveOut: [], kind: '' });
   });
 
   it('changes a formatted email and its lists', async () => {
@@ -114,6 +114,39 @@ describe('CampaignWizard', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Save campaign' }));
     await waitFor(() => expect(onDone).toHaveBeenCalledWith('c1'));
     expect(api.to(`POST ${API}/m/campaigns`)[0]?.body).toMatchObject({ values: { channel: 'whatsapp', template: 'winter_offer', params: 'Dear {{name}}', mediaUrl: 'https://acme.com/a.jpg', buttonLinks: 'https://acme.com/buy', body: null, subject: null, bodyMode: null, scheduledAt: null } });
+  });
+
+  it('lets AI write the email, and says which kind it is', async () => {
+    const api = mockApi({
+      [`GET ${API}/m/audiences`]: lists, [`GET ${API}/mail-rules`]: { kinds: [{ key: 'news', label: 'Newsletter' }], legal: {} },
+      [`POST ${API}/campaigns/draft`]: { status: 409, body: { error: 'AI is off' } }, [`POST ${API}/m/campaigns`]: saved, [`PUT ${API}/campaigns/c1/people`]: hand,
+    });
+    show();
+    await userEvent.type(await screen.findByLabelText('Name'), 'Winter');
+    await userEvent.type(screen.getByLabelText('Goal (optional)'), 'Ten orders');
+    await next();
+    await pick('Goes to', 'Buyers (12 people)');
+    await pick('Kind of email', 'Newsletter');
+    await next();
+    await userEvent.click(screen.getByRole('button', { name: 'Write with AI' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Close AI' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Write with AI' }));
+    const about = screen.getByLabelText('What the email should do');
+    expect(about).toHaveValue('Ten orders');
+    await userEvent.type(about, ' this week');
+    await userEvent.click(screen.getByRole('button', { name: 'Write it' }));
+    expect(await screen.findByText('AI is off')).toBeInTheDocument();
+    api.set(`POST ${API}/campaigns/draft`, { subject: 'Warm up', preheader: 'Soup', body: 'Hello {{first_name}}' });
+    await pick('Format', 'HTML');
+    await userEvent.click(screen.getByRole('button', { name: 'Write it' }));
+    expect(await screen.findByRole('textbox', { name: 'Message' })).toHaveValue('Hello {{first_name}}');
+    expect(screen.getByLabelText('Subject')).toHaveValue('Warm up');
+    expect(screen.queryByRole('button', { name: 'Write it' })).toBeNull();
+    expect(api.to(`POST ${API}/campaigns/draft`)[0]?.body).toEqual({ campaign: 'Winter', about: 'Ten orders this week', now: '' });
+    await next();
+    await userEvent.click(screen.getByRole('button', { name: 'Save campaign' }));
+    await waitFor(() => expect(onDone).toHaveBeenCalledWith('c1'));
+    expect(api.to(`PUT ${API}/campaigns/c1/people`)[0]?.body).toEqual({ exclude: [], include: [], leaveOut: [], kind: 'news' });
   });
 
   it('says when there is no audience, and when it cannot load', async () => {

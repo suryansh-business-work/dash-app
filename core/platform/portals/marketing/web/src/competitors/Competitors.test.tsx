@@ -116,6 +116,8 @@ describe('one competitor', () => {
     expect(await screen.findByText(/No figures yet/)).toBeInTheDocument();
     await tab(/^Pages/);
     expect(await screen.findByText('Add its website first.')).toBeInTheDocument();
+    await tab(/^Website/);
+    expect(await screen.findByText('Add its website first.')).toBeInTheDocument();
     await tab(/^AI analysis/);
     expect(await screen.findByText(/No analysis yet/)).toBeInTheDocument();
     await tab(/^Suggestions/);
@@ -166,6 +168,39 @@ describe('one competitor', () => {
     await userEvent.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Delete' }));
     expect(await screen.findByRole('tab', { name: 'Comparison' })).toBeInTheDocument();
   }, 30_000);
+
+  it('checks its website next to ours', async () => {
+    const check = { key: 'title', label: 'Title', ok: true, own: null, advice: 'Give the page a title.' };
+    const site = { url: 'https://blue.example.com/', at: '2026-12-11T10:00:00Z', score: 92, own: null, checks: [check] };
+    const api = mockApi({ [`GET ${API}/c1`]: detail({ site: null }), [`POST ${API}/c1/website`]: { status: 422, body: { error: 'Not reached' } } });
+    show(owner, '/o/acme?competitor=c1&selectedtab=website');
+    expect(await screen.findByText(/was not checked yet/)).toBeInTheDocument();
+    await press('Check the website');
+    await dismiss('Not reached');
+    api.set(`POST ${API}/c1/website`, detail({ site }));
+    api.set(`GET ${API}/c1`, detail({ site }));
+    await press('Check the website');
+    expect(await screen.findByText('Blue Cafe: yes')).toBeInTheDocument();
+    expect(screen.getByText(/Check your own website too/)).toBeInTheDocument();
+    api.set(`GET ${API}/c1`, detail({ site: { ...site, own: 50, checks: [{ ...check, ok: false, own: true }] } }));
+    await press('Check again');
+    expect(await screen.findByText('Blue Cafe: no')).toBeInTheDocument();
+    expect(screen.getByText('You: yes')).toBeInTheDocument();
+    expect(screen.getByText(/Your own website: 50 of 100/)).toBeInTheDocument();
+  }, 20_000);
+
+  it('shows how it presents itself, and our own website alone', async () => {
+    const analysis = { ...detail().analyses[0]!, profile: { positioning: '', audience: '', prices: '', tone: 'Warm words', offers: '' } };
+    const site = { url: 'https://acme.example/', at: '2026-12-11T10:00:00Z', score: 50, own: null, checks: [] };
+    mockApi({ [`GET ${API}/me`]: detail({ competitor: us, analyses: [analysis], site }) });
+    show(member, '/o/acme?competitor=me&selectedtab=website');
+    expect(await screen.findByText('50 of 100')).toBeInTheDocument();
+    expect(screen.queryByText(/your own website/i)).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Check again' })).not.toBeInTheDocument();
+    await tab(/^AI analysis/);
+    expect(await screen.findByText('Warm words')).toBeInTheDocument();
+    expect(screen.queryByText('Prices')).not.toBeInTheDocument();
+  });
 
   it('writes figures down', async () => {
     const api = mockApi({

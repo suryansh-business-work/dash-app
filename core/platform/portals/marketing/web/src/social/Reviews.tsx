@@ -9,7 +9,7 @@ import type { ReactNode } from 'react';
 import { Link as RouterLink } from 'react-router-dom';
 import { addDays, Empty, Loading, networkName, plural, Problem, today, useRun } from '../common.tsx';
 import { periodSchema } from '../schemas.ts';
-import { accountName, messagesFile, removeReview, reviewsPath, social, when, writeReview, type Accounts, type Period, type Remark, type Review } from './api.ts';
+import { accountName, messagesFile, type FileKind, removeReview, reviewsPath, social, when, writeReview, type Accounts, type Period, type Remark, type Review } from './api.ts';
 
 const dayOf = (ms: number) => formatDate(new Date(ms).toISOString());
 /** Whole days on the viewer's clock, in milliseconds. */
@@ -31,7 +31,7 @@ export function Reviews() {
       list.reload();
     },
   });
-  const download = form.handleSubmit((v) => run(async () => downloadBlob(await requestFile(messagesFile(org.slug, times(v))), `messages-${v.from}-${v.to}.csv`)));
+  const download = (kind: FileKind) => form.handleSubmit((v) => run(async () => downloadBlob(await requestFile(messagesFile(org.slug, times(v), kind)), `messages-${v.from}-${v.to}.${kind}`)))();
   const remove = async (r: Review) => {
     if (await confirm({ title: 'Remove this review?', message: 'The messages stay.', confirmLabel: 'Remove', destructive: true })) await run(() => removeReview(org.slug, r.id), 'Review removed.').then(list.reload);
   };
@@ -46,7 +46,9 @@ export function Reviews() {
           </Box>
           <Stack direction="row" sx={{ gap: 1, flexWrap: 'wrap' }}>
             <FormSubmit>Review with AI</FormSubmit>
-            <Button disabled={busy} onClick={() => void download()}>Download the messages</Button>
+            <Button disabled={busy} onClick={() => void download('csv')}>Download the messages</Button>
+            <Button disabled={busy} onClick={() => void download('txt')}>As text</Button>
+            <Button disabled={busy} onClick={() => void download('json')}>As JSON</Button>
           </Stack>
         </Form>
       </Card>

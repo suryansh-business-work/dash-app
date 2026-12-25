@@ -3,6 +3,7 @@
 //! out, the sending limits, and how a message's status may move.
 
 use crate::api_public::escape;
+use crate::do_not_contact::{self, Stops};
 use crate::links::{Utm, tagged};
 use crate::own_fields::{self, OwnFields};
 use crate::util::{email_key, flag, list, text};
@@ -238,6 +239,8 @@ pub struct Wrap<'a> {
     /// The address each tracked link goes through, by number; None keeps the message's own links.
     pub track: Option<&'a (dyn Fn(usize) -> String + Send + Sync)>,
     pub unsubscribe: &'a str,
+    /// The legal lines under every email, as HTML.
+    pub legal: &'a str,
     pub pixel: Option<&'a str>,
 }
 
@@ -255,6 +258,7 @@ pub fn render_email(mode: &str, body: &str, who: &Person, wrap: &Wrap) -> String
         escape(who.get("organization").map_or("us", String::as_str)),
         escape(wrap.unsubscribe)
     );
+    foot.push_str(wrap.legal);
     if let Some(p) = wrap.pixel {
         foot.push_str(&format!(
             "<img src=\"{}\" width=\"1\" height=\"1\" alt=\"\">",
@@ -426,6 +430,8 @@ pub struct ByHand {
     pub include: Vec<String>,
     /// Contacts who do not get it.
     pub leave_out: Vec<String>,
+    /// The organization's own kind of email this is, by key; empty for none (`crate::mail_rules`).
+    pub kind: String,
 }
 
 /// Why a contact cannot be reached on a channel, whatever the campaign.
@@ -459,6 +465,7 @@ pub fn reach<'a>(
     hand: &ByHand,
     recent: &HashMap<String, i64>,
     cap: i64,
+    stops: &Stops,
 ) -> Vec<(&'a RecordView, Option<&'static str>)> {
     let mut seen: HashSet<String> = HashSet::new();
     people
@@ -479,6 +486,8 @@ pub fn reach<'a>(
             } else if !forced && excluded.contains(&c.id) {
                 Some("In an excluded list")
             } else if let Some(why) = unreachable(&c.values, channel) {
+                Some(why)
+            } else if let Some(why) = do_not_contact::held(stops, &c.values, channel) {
                 Some(why)
             } else if seen.contains(&address) {
                 Some("Same address as another person")
@@ -632,7 +641,7 @@ pub fn moves(from: &str, to: &str) -> bool {
 }
 
 /// Groups of a campaign's people, for lists and counts ("opened" and so on are people, not statuses).
-pub const GROUPS: [&str; 12] = [
+pub const GROUPS: [&str; 13] = [
     "all",
     "waiting",
     "reached",
@@ -640,6 +649,7 @@ pub const GROUPS: [&str; 12] = [
     "opened",
     "not-opened",
     "clicked",
+    "replied",
     "converted",
     "unsubscribed",
     "failed",
@@ -658,6 +668,7 @@ pub fn in_group(values: &Map<String, Value>, which: &str) -> bool {
         "opened" => has("openedAt"),
         "not-opened" => reached && !has("openedAt"),
         "clicked" => has("clickedAt"),
+        "replied" => has("repliedAt"),
         "converted" => has("convertedAt"),
         "unsubscribed" => has("unsubscribedAt"),
         other => status == other,
@@ -750,6 +761,7 @@ mod tests {
                 preheader: "For {{city}} & you",
                 track: Some(&track),
                 unsubscribe: "https://m.example/u?e=1&t=2",
+                legal: "",
                 pixel: Some("https://m.example/o"),
             },
         );
@@ -765,6 +777,7 @@ mod tests {
                 preheader: " ",
                 track: None,
                 unsubscribe: "https://m.example/u",
+                legal: "",
                 pixel: None,
             },
         );
@@ -850,6 +863,7 @@ mod tests {
             exclude: vec![],
             include: vec!["f".into(), "d".into()],
             leave_out: vec!["e".into()],
+            kind: String::new(),
         };
         let excluded: HashSet<String> = ["f".to_owned(), "g".to_owned()].into();
         let recent = HashMap::from([("h".to_owned(), 2), ("f".to_owned(), 9)]);
@@ -861,6 +875,7 @@ mod tests {
                 &hand,
                 &recent,
                 cap,
+                &Stops::new(),
             )
             .into_iter()
             .map(|(_, w)| w)

@@ -1,6 +1,6 @@
 /** Win back: customers nobody has seen for a while, how the calls with them went, and a list for the ones picked. */
 import {
-  formatDate, formatDateTime, formatMoney, FormDialog, FormSelect, FormText, KeyValues, notifySuccess, SectionHeader, useApi, useDebounced, usePortal, useSchemaForm,
+  formatDate, formatDateTime, formatMoney, FormDialog, FormSelect, FormText, KeyValues, notifySuccess, SectionHeader, useApi, useConfirm, useDebounced, usePortal, useSchemaForm,
 } from '@dashapp/platform-ui';
 import Box from '@mui/material/Box';
 import Button from '@mui/material/Button';
@@ -14,10 +14,10 @@ import Switch from '@mui/material/Switch';
 import TextField from '@mui/material/TextField';
 import Typography from '@mui/material/Typography';
 import { useState } from 'react';
-import { choices, Empty, FormRecord, Loading, plural, Problem } from './common.tsx';
+import { choices, Empty, FormRecord, Loading, plural, Problem, useRun } from './common.tsx';
 import { said } from './Found.tsx';
 import { callSchema, onListSchema } from './schemas.ts';
-import { callsPath, deskPath, putOnList, writeCall, type CallNote, type Desk, type Inactive } from './winbackApi.ts';
+import { bringCustomers, callsPath, deskPath, putOnList, writeCall, type CallNote, type Desk, type Inactive } from './winbackApi.ts';
 
 const OUTCOMES: Record<string, string> = { reached: 'Reached', 'no-answer': 'No answer', 'call-back': 'Call back later', 'not-interested': 'Not interested', note: 'Note, no call' };
 const LONGEST = 365;
@@ -31,6 +31,8 @@ export function Winback({ title }: Readonly<{ title: string }>) {
   const [ticked, setTicked] = useState<string[]>([]);
   const [calling, setCalling] = useState<Inactive | null>(null);
   const [adding, setAdding] = useState(false);
+  const [busy, run] = useRun();
+  const confirm = useConfirm();
   const { days, q } = useDebounced(typed);
   const window = Number(days);
   const fits = Number.isInteger(window) && window >= 1 && window <= LONGEST;
@@ -41,11 +43,21 @@ export function Winback({ title }: Readonly<{ title: string }>) {
     setPage(1);
     setTicked([]);
   };
+  const bring = async () => {
+    if (!(await confirm({ title: 'Make contacts of all customers?', message: 'Customers other portals know become contacts here, so audiences can filter them by what they bought and when they came by. Who asked not to get offers is left out.', confirmLabel: 'Make contacts' }))) return;
+    const done = await run(async () => {
+      const a = await bringCustomers(org.slug);
+      const rest = a.left > 0 ? ` ${a.left} more wait: press it again.` : '';
+      notifySuccess(`${plural(a.made, 'new contact', 'new contacts')}, ${a.leftOut} left out.${rest}`);
+    });
+    if (done) desk.reload();
+  };
   const free = d?.items.filter((p) => !p.held).map((p) => p.id) ?? [];
   const tick = (id: string, on: boolean) => setTicked(on ? [...ticked, id] : ticked.filter((x) => x !== id));
   return (
     <Stack spacing={2}>
-      <SectionHeader title={title} description="Customers who did not buy, book or come by for a while. Call them, write down how it went, and put the ones you pick on an audience list." />
+      <SectionHeader title={title} description="Customers who did not buy, book or come by for a while. Call them, write down how it went, and put the ones you pick on an audience list."
+        actions={<Button disabled={busy} onClick={() => void bring()}>Make contacts of all customers</Button>} />
       <Box sx={{ display: 'grid', gap: 2, gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 180px), 1fr))', alignItems: 'start' }}>
         <TextField
           label="Not seen for (days)" type="number" value={typed.days} onChange={(e) => { setTyped({ ...typed, days: e.target.value }); again(); }}

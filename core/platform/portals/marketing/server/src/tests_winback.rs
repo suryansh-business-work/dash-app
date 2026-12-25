@@ -18,7 +18,7 @@ fn ago(days: i64) -> String {
 
 impl World {
     /// Another portal tells something, `days` ago.
-    async fn tells(&self, kind: &str, days: i64, data: Value) {
+    pub async fn tells(&self, kind: &str, days: i64, data: Value) {
         let mut ev = Envelope::new(kind, "elsewhere", ORG, "somebody", 1, data);
         ev.occurred_at = ago(days);
         self.h.send(ev).await;
@@ -134,6 +134,90 @@ async fn customers_nobody_saw_for_a_while_are_on_the_desk() {
     let path = "/api/o/other/winback?everyone=true&days=1";
     let theirs = w.h.call(Method::GET, path, None, Some(&eve)).await.1;
     assert_eq!(theirs["total"], 0);
+    w.h.drop().await;
+}
+
+#[tokio::test]
+async fn customers_and_what_people_did_are_an_audience() {
+    let w = world().await;
+    let asha = json!({ "name": "Asha", "email": "asha@example.com", "more": "size: XL\npet: Dog" });
+    let asha = w.seed("contacts", asha).await;
+    let ben = json!({ "name": "Ben", "email": "ben@example.com" });
+    let ben = w.seed("contacts", ben).await;
+    let c = json!({ "name": "Spring", "channel": "email", "status": "completed" });
+    let c = w.seed("campaigns", c).await;
+    for (who, what) in [(&asha, "openedAt"), (&ben, "sentAt")] {
+        let r = json!({ "title": "x", "campaign": c, "channel": "email", "contact": who, "status": "sent", what: ago(3) });
+        w.seed("campaign-recipients", r).await;
+    }
+    for (id, v) in [
+        (
+            "1",
+            json!({ "name": "Asha", "email": "Asha@example.com", "lastSeen": ago(20), "visits": 3, "spent": 90 }),
+        ),
+        (
+            "2",
+            json!({ "name": "Fay", "email": "fay@example.com", "lastSeen": ago(5), "visits": 1, "spent": 10 }),
+        ),
+        (
+            "3",
+            json!({ "name": "Gil", "email": "gil@example.com", "marketing": false }),
+        ),
+        ("4", json!({ "name": "Nobody" })),
+    ] {
+        w.customer(id, v).await;
+    }
+    let count = async |field: &str, op: &str, value: &str, pair: Value| {
+        let rule = json!({ "field": field, "op": op, "value": value, "values": pair });
+        let ask = json!({ "rules": [{ "match": "all", "rules": [rule] }] });
+        let v = w
+            .ok(&w.member, Method::POST, "/audiences/preview", Some(ask))
+            .await;
+        v["counts"]["total"].as_i64().unwrap()
+    };
+    assert_eq!(count("customer", "is_true", "", json!([])).await, 1);
+    let made = w
+        .ok(&w.member, Method::POST, "/winback/contacts", None)
+        .await;
+    assert_eq!(made, json!({ "made": 1, "leftOut": 2, "left": 0 }));
+    let made = w
+        .ok(&w.member, Method::POST, "/winback/contacts", None)
+        .await;
+    assert_eq!(made["made"], 0);
+    for (field, op, value, pair, n) in [
+        ("customer", "is_true", "", json!([]), 2),
+        ("customer", "is_false", "", json!([]), 1),
+        ("customerSeen", "last_days", "10", json!([]), 1),
+        ("customerSeen", "never", "", json!([]), 1),
+        ("visits", "gte", "2", json!([]), 1),
+        ("spent", "between", "", json!(["5", "50"]), 1),
+        ("campaignOpened", "last_days", "7", json!([]), 1),
+        ("campaignSent", "ever", "", json!([]), 1),
+        ("campaignClicked", "never", "", json!([]), 3),
+        ("campaignReplied", "not_last_days", "7", json!([]), 3),
+        ("own:pet", "contains", "dog", json!([]), 1),
+        ("own:pet", "not_set", "", json!([]), 2),
+    ] {
+        assert_eq!(count(field, op, value, pair).await, n, "{field} {op}");
+    }
+    // A campaign asks the same of its list and of the lists it leaves out.
+    let of = |name: &str, field: &str| {
+        json!({ "name": name, "kind": "segment", "mode": "live", "match": "all",
+        "rules": json!([{ "match": "all", "rules": [{ "field": field, "op": "is_true" }] }]).to_string() })
+    };
+    let buyers = w.seed("audiences", of("Buyers", "customer")).await;
+    let c = w.email(&buyers).await;
+    let people = format!("/campaigns/{c}/people");
+    let all = w.ok(&w.member, Method::GET, &people, None).await;
+    assert_eq!(all["reached"], 2);
+    let mut mcp = w.h.mcp().await;
+    let more = mcp
+        .call(
+            "add_customers_as_contacts",
+            json!({ "org": ORG, "reason": "Reach them" }),
+        )
+        .await;
+    assert_eq!(more.unwrap()["made"], 0);
     w.h.drop().await;
 }
 

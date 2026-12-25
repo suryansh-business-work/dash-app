@@ -9,6 +9,7 @@ import { HOURS, Loading, Problem } from '../common.tsx';
 import { sendingSchema } from '../schemas.ts';
 import { DefaultMedia } from '../WhatsApp.tsx';
 import { EmailLook, OwnFields } from './EmailLook.tsx';
+import { MailRules } from './MailRules.tsx';
 import { addresses, saveSettings, settingsPath, type Settings } from './api.ts';
 
 /** The clocks in use, as minutes ahead of UTC. */
@@ -44,6 +45,7 @@ export function CampaignSettings() {
       <Rules key={settings.data.version} settings={settings.data} reload={settings.reload} />
       <DefaultMedia />
       <OwnFields />
+      <MailRules />
       <EmailLook />
     </Stack>
   );

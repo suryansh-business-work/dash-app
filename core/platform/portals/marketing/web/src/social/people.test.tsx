@@ -23,6 +23,11 @@ const open = async (d: unknown, routes: Record<string, unknown> = {}, with_: Par
 const press = async (name: string | RegExp, scope?: HTMLElement) => userEvent.click(await (scope ? within(scope) : screen).findByRole('button', { name }));
 
 describe('The person', () => {
+  it.each([['negative', 'The mood got worse. Let a person answer soon.'], ['neutral', 'The mood stayed the same.']] as const)('shows where the mood goes: %s', async (mood, text) => {
+    await open(person({ chat: chat({ judged, judgedAt: AT, moods: [{ at: 1, mood: 'neutral', score: 40 }, { at: AT, mood, score: 20 }] }) }));
+    expect(await screen.findByText(text)).toBeInTheDocument();
+  });
+
   it('is judged by AI and becomes a contact and a lead', async () => {
     const api = await open({ status: 500, body: { error: 'Not now' } }, {
       [`POST ${C}/c1/judge`]: person(), [`POST ${C}/c1/contact`]: { status: 422, body: { error: 'Check', fields: { email: 'Give an email or a phone number' } } },
@@ -38,11 +43,13 @@ describe('The person', () => {
     expect(within(d).getByLabelText('Name')).toHaveValue('Asha');
     await press('Cancel', d);
     await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Make a contact' })).toBeNull());
-    api.set(`GET ${C}/c1/details`, person({ chat: chat({ judged, judgedAt: AT }) }));
+    api.set(`GET ${C}/c1/details`, person({ chat: chat({ judged, judgedAt: AT, moods: [{ at: AT - 1000, mood: 'neutral', score: 40 }, { at: AT, mood: 'positive', score: 82 }] }) }));
     await press('Read the chat');
     expect(await screen.findByText('AI read the chat.')).toBeInTheDocument();
     expect(await screen.findByText('Asks for a table')).toBeInTheDocument();
     expect(screen.getByText('Happy')).toBeInTheDocument();
+    expect(screen.getByText('The mood got better.')).toBeInTheDocument();
+    expect(screen.getByText(/Neutral, score 40$/)).toBeInTheDocument();
     await press('Make a contact');
     d = await screen.findByRole('dialog', { name: 'Make a contact' });
     await userEvent.clear(within(d).getByLabelText('Name'));
@@ -168,11 +175,15 @@ describe('Reviews', () => {
 
   it('give the messages of the days as a file', async () => {
     const saved = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => undefined);
-    const api = mockApi({ [`GET ${C}/reviews`]: { reviews: [] }, [`GET ${C}/messages.csv`]: () => new Response('at,text') });
+    const api = mockApi({ [`GET ${C}/reviews`]: { reviews: [] }, [`GET ${C}/messages.csv`]: () => new Response('at,text'), [`GET ${C}/messages.txt`]: () => new Response('text'), [`GET ${C}/messages.json`]: () => new Response('{}') });
     show();
     await press('Download the messages');
     await waitFor(() => expect(saved).toHaveBeenCalledTimes(1));
     expect(Object.keys(Object.fromEntries(api.to(`GET ${C}/messages.csv`)[0]!.query))).toEqual(['from', 'to', 'account']);
+    await press('As text');
+    await waitFor(() => expect(saved).toHaveBeenCalledTimes(2));
+    await press('As JSON');
+    await waitFor(() => expect(saved).toHaveBeenCalledTimes(3));
   });
 
   it('are of at most three months, in the right order', async () => {

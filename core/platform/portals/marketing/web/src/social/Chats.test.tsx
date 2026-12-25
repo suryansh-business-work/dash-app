@@ -129,6 +129,20 @@ describe('One chat', () => {
     expect(sent()).toEqual(expect.arrayContaining([{ lead: 'warm' }, { status: 'done' }, { status: 'open' }, { stopped: false }, { stopped: true }, { assignee: '' }, { assignee: 'sam@acme.com' }]));
   });
 
+  it('pauses AI in one chat and lets it go on', async () => {
+    let now = chat();
+    const api = mockApi({ [`GET ${C}`]: listed(some), [`GET ${C}/c1`]: () => thread({ chat: now }), [`POST ${C}/c1`]: () => now });
+    show('/o/acme/chats?chat=c1');
+    await screen.findByRole('button', { name: 'Pause AI in this chat' });
+    now = chat({ paused: 'Left to people: A complaint' });
+    await press('Pause AI in this chat');
+    expect(await screen.findByText('AI is paused in this chat. Left to people: A complaint')).toBeInTheDocument();
+    now = chat();
+    await press('Let AI answer again');
+    expect(await screen.findByText('AI may answer here again.')).toBeInTheDocument();
+    expect(api.to(`POST ${C}/c1`).map((c) => c.body)).toEqual([{ ai: false }, { ai: true }]);
+  });
+
   it('writes an answer with help: a suggestion, a saved reply, a place and a picture', async () => {
     const api = mockApi({
       [`GET ${C}`]: listed(some), [`GET ${C}/c1`]: thread({ limit: 60 }), [`GET ${SOCIAL}/replies`]: { replies: [] },
@@ -139,7 +153,9 @@ describe('One chat', () => {
     const box = await screen.findByRole('textbox', { name: 'Your message' });
     await press('Send');
     expect(await screen.findByText('Write the message first.')).toBeInTheDocument();
+    await pick('Suggest in', 'Hinglish');
     await press('Suggest replies');
+    await waitFor(() => expect(api.to(`POST ${C}/c1/draft`)[0]?.body).toEqual({ hint: '', language: 'Hinglish' }));
     const group = await screen.findByRole('group', { name: 'Suggested replies' });
     await userEvent.click(within(group).getByRole('button', { name: 'Come by!' }));
     expect(box).toHaveValue('Come by!');

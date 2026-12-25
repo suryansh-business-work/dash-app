@@ -1,7 +1,7 @@
 /** How one version of a campaign looks on the website, near enough to judge it. */
 import Box from '@mui/material/Box';
 import Typography from '@mui/material/Typography';
-import type { CampaignInput, Variant } from './api.ts';
+import { isBar, type CampaignInput, type Variant } from './api.ts';
 
 /** Black or white, whichever is read more easily on a colour. The website's script decides the same way. */
 export function ink(colour: string): string {
@@ -13,8 +13,8 @@ export function ink(colour: string): string {
 const field = { border: '1px solid #767676', borderRadius: 1, px: 1, py: 0.75, mt: 1, bgcolor: '#ffffff', color: '#595959', fontSize: 13 };
 
 export function Preview({ campaign: c, variant: v }: Readonly<{ campaign: CampaignInput; variant: Variant }>) {
-  const bar = c.kind === 'bar' || c.kind === 'look';
-  const plain = c.kind === 'bar' ? '#111111' : '#ffffff';
+  const bar = isBar(c.kind);
+  const plain = c.kind === 'bar' || c.kind === 'bottom' ? '#111111' : '#ffffff';
   const back = v.background || (c.kind === 'look' ? c.accent : plain);
   const front = v.color || ink(back);
   const label = v.buttonLabel || (c.form.on ? 'Send' : '');
@@ -28,8 +28,10 @@ export function Preview({ campaign: c, variant: v }: Readonly<{ campaign: Campai
       }}
     >
       {v.image && <Box component="img" src={v.image} alt="" sx={{ width: bar ? 'auto' : '100%', height: bar ? 32 : 'auto', borderRadius: 1, mb: bar ? 0 : 1.5 }} />}
+      {v.video && <Typography component="p" sx={{ fontSize: 13 }}>▶ Video</Typography>}
       <Typography component="p" sx={{ fontWeight: 600, fontSize: bar ? 16 : 20 }}>{v.title}</Typography>
       <Typography component="p">{v.text}</Typography>
+      {c.countdown && <Typography component="p" sx={{ fontWeight: 700, fontSize: bar ? 16 : 22 }}>2 days 03:04:05</Typography>}
       {c.form.on && (
         <>
           {c.form.askName && <Box sx={field}>Your name</Box>}

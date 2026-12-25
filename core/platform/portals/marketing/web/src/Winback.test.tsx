@@ -89,6 +89,25 @@ describe('Win back', () => {
     expect(await screen.findByText('No log')).toBeInTheDocument();
   });
 
+  it('makes contacts of all customers', async () => {
+    const api = show({ [`POST ${W}/contacts`]: { status: 500, body: { error: 'Not now' } } });
+    const go = async (answer: string) => {
+      await press('Make contacts of all customers');
+      await press(answer, await screen.findByRole('dialog'));
+      await gone();
+    };
+    await go('Cancel');
+    expect(api.to(`POST ${W}/contacts`)).toHaveLength(0);
+    await go('Make contacts');
+    expect(await screen.findByText('Not now')).toBeInTheDocument();
+    api.set(`POST ${W}/contacts`, { made: 500, leftOut: 2, left: 30 });
+    await go('Make contacts');
+    expect(await screen.findByText('500 new contacts, 2 left out. 30 more wait: press it again.')).toBeInTheDocument();
+    api.set(`POST ${W}/contacts`, { made: 1, leftOut: 0, left: 0 });
+    await go('Make contacts');
+    expect(await screen.findByText('1 new contact, 0 left out.')).toBeInTheDocument();
+  });
+
   it('puts the ones picked on a list', async () => {
     const answer = { done: 1, failed: 1, results: [{ id: 'a', ok: true, result: '' }, { id: 'c', ok: false, error: 'Asked not to get offers.' }] };
     const api = show({ [`POST ${W}/audience`]: answer });

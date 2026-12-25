@@ -21,9 +21,9 @@ export type CommentInfo = {
 };
 
 export type Automation = {
-  read: boolean; answer: boolean; rules: boolean; accounts: string[]; approve: boolean; sentiments: string[]; hide: boolean; answerChats: boolean; followUp: boolean; followAfter: number; followText: string;
+  read: boolean; answer: boolean; rules: boolean; accounts: string[]; approve: boolean; sentiments: string[]; hide: boolean; answerChats: boolean; followUp: boolean; followAfter: number; followText: string; /** Days; 0 closes none. */ closeAfter: number;
   daily: number; gap: number; maxAge: number; delay: number; quietOn: boolean; quietFrom: number; quietTo: number; offset: number;
-  hold: string[]; stop: string[]; guidelines: string; late: boolean; since: number; version: number;
+  hold: string[]; stop: string[]; guidelines: string; /** always, between or outside chatFrom and chatTo. */ chatHours: string; chatFrom: number; chatTo: number; tone: string; language: string; knowledge: string; assistantLine: string; pauseChats: boolean; late: boolean; since: number; version: number;
 };
 export type AutomationView = { settings: Automation; accounts: Account[]; canManage: boolean; reading: { error: string; at: number } };
 export type RuleInput = { name: string; on: boolean; trigger: string; words: string[]; exact: boolean; action: string; text: string; accounts: string[]; approve: boolean };
@@ -33,9 +33,11 @@ export type Saved = SavedInput & { id: string; rev: number };
 
 export type Chat = {
   id: string; connection: string; network: string; name: string; handle: string; picture: string; lastText: string; lastAt: number; unread: number;
-  waiting: number | null; status: string; assignee: string | null; lead: string | null; leadReason: string; stopped: boolean;
-  judged: Judgement | null; judgedAt: number; passedOn: number;
+  waiting: number | null; status: string; assignee: string | null; lead: string | null; leadReason: string; stopped: boolean; /** Why AI does not answer here; empty: it may. */ paused: string;
+  judged: Judgement | null; judgedAt: number; moods?: Mood[]; passedOn: number;
 };
+/** What AI thought of a chat before and now, oldest first. */
+export type Mood = { at: number; mood: Judgement['mood']; score: number };
 export type Judgement = { score: number; mood: 'positive' | 'neutral' | 'negative'; reason: string; need: string; name: string; email: string; phone: string; company: string; city: string };
 export type TrackedLink = {
   link: string; url: string; sentAt: number; by: string; clicks: number;
@@ -63,7 +65,7 @@ export type ChatOverview = {
   all: ChatCounts; accounts: Array<ChatCounts & { connection: string; network: string; name: string; ready: boolean }>;
   replyMinutes: number | null; replies: number; longest: Chat[];
 };
-export type ChatChange = { read?: boolean; status?: string; assignee?: string; lead?: string; stopped?: boolean };
+export type ChatChange = { read?: boolean; status?: string; assignee?: string; lead?: string; stopped?: boolean; ai?: boolean };
 export type Drafts = { replies: string[]; lead: string; reason: string };
 
 export type Mention = { id: string; network: string; kind: string; text: string; author: string; url: string; picture: string; likes: number | null; comments: number | null; at: number; done: boolean };
@@ -73,6 +75,9 @@ export type Hashtag = { id: string; tag: string; connection: string; state: stri
 const enc = encodeURIComponent;
 const post = <T>(path: string, body: unknown = {}) => request<T>(path, { method: 'POST', body });
 export const social = (org: string, part: string) => `${orgApi(org)}/social/${part}`;
+export type NetworkPage = { id: string; name: string; chosen: boolean };
+export const pagesOf = (org: string, id: string) => social(org, `accounts/${enc(id)}/pages`);
+export const choosePage = (org: string, id: string, page: string) => post<Account>(pagesOf(org, id), { page });
 export const syncAccount = (org: string, id: string) => post<unknown>(social(org, `accounts/${enc(id)}/sync`));
 export const accountPosts = (org: string, id: string) => social(org, `accounts/${enc(id)}/posts`);
 export const saveAutomation = (org: string, body: Automation) => request<AutomationView>(social(org, 'automation'), { method: 'PUT', body });
@@ -95,7 +100,9 @@ export const chatsPath = (org: string) => `${orgApi(org)}/chats`;
 export const chatPath = (org: string, id: string) => `${chatsPath(org)}/${enc(id)}`;
 export const changeChat = (org: string, id: string, body: ChatChange) => post<Chat>(chatPath(org, id), body);
 export const sendMessage = (org: string, id: string, body: { text: string; picture: string; track: boolean }) => post<Action>(`${chatPath(org, id)}/send`, body);
-export const draftReplies = (org: string, id: string, hint: string) => post<Drafts>(`${chatPath(org, id)}/draft`, { hint });
+export const draftReplies = (org: string, id: string, hint: string, language: string) => post<Drafts>(`${chatPath(org, id)}/draft`, { hint, language });
+/** What AI writes direct messages in, as the server knows them. */
+export const LANGUAGES = ['English', 'Hindi', 'Hinglish', 'Bengali', 'Gujarati', 'Kannada', 'Malayalam', 'Marathi', 'Punjabi', 'Tamil', 'Telugu', 'Arabic', 'Spanish'];
 export const readAllChats = (org: string) => post<{ read: number }>(`${chatsPath(org)}/read-all`);
 
 export const personPath = (org: string, id: string) => `${chatPath(org, id)}/details`;
@@ -104,8 +111,9 @@ export const keepPerson = (org: string, id: string, body: PersonInput) => post<C
 export const reviewsPath = (org: string) => `${chatsPath(org)}/reviews`;
 export const writeReview = (org: string, body: Period) => post<Review>(reviewsPath(org), body);
 export const removeReview = (org: string, id: string) => request<unknown>(`${reviewsPath(org)}/${enc(id)}`, { method: 'DELETE' });
-export const messagesFile = (org: string, { from, to, account }: Period) =>
-  `${chatsPath(org)}/messages.csv?${new URLSearchParams({ from: String(from), to: String(to), account }).toString()}`;
+export type FileKind = 'csv' | 'txt' | 'json';
+export const messagesFile = (org: string, { from, to, account }: Period, kind: FileKind) =>
+  `${chatsPath(org)}/messages.${kind}?${new URLSearchParams({ from: String(from), to: String(to), account }).toString()}`;
 
 export const mentionsPath = (org: string) => `${orgApi(org)}/mentions`;
 export const markMention = (org: string, id: string, done: boolean) => post<Mention>(`${mentionsPath(org)}/${enc(id)}`, { done });

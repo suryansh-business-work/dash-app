@@ -4,6 +4,7 @@ import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it } from 'vitest';
 import { API, definition, member } from './fixtures.ts';
+import { choose } from './planner/fixtures.ts';
 import { Tasks } from './Tasks.tsx';
 
 const page = (items: unknown[]) => ({ items, total: items.length, page: 1, pageSize: 100 });
@@ -59,6 +60,56 @@ describe('Tasks', () => {
     await userEvent.click(screen.getByRole('checkbox', { name: 'One' }));
     expect(screen.queryByRole('button', { name: /^Mark \d/ })).toBeNull();
   }, 20_000);
+
+  it('skips one, unless a sequence waits for it', async () => {
+    const api = mockApi({
+      [`GET ${API}/m/tasks`]: page([record({ title: 'Highlight', kind: 'social', status: 'open', assignee: 'sam@acme.com', channel: 'ch1' }, { id: 't1', refs: { channel: { id: 'ch1', title: 'Acme shop', deleted: false } } }), task('t2', 'Write to Asha', { kind: 'dm', enrollment: 'e1' })]),
+      [`POST ${API}/tasks/t1/complete`]: { task: {} },
+    });
+    show();
+    expect(await screen.findByText('On Acme shop')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Skip Write to Asha' })).toBeNull();
+    await userEvent.click(screen.getByRole('button', { name: 'Skip Highlight' }));
+    const dialog = screen.getByRole('dialog', { name: 'Skip it' });
+    await userEvent.type(within(dialog).getByLabelText('Note (optional)'), 'Too old');
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Skip' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(api.to(`POST ${API}/tasks/t1/complete`)[0]?.body).toEqual({ note: 'Too old', skipped: true });
+  });
+
+  it('adds work to do in the app of a network, with its steps', async () => {
+    const api = mockApi({ [`GET ${API}/m/tasks`]: page([]), [`GET ${API}/m/channels`]: page([record({ name: 'Acme shop' }, { id: 'ch1' })]), [`GET ${API}/staff`]: { items: [] }, [`POST ${API}/m/tasks`]: record({}) });
+    show();
+    const open = async () => {
+      await userEvent.click(await screen.findByRole('button', { name: 'New social to-do' }));
+      return screen.findByRole('dialog', { name: 'New social to-do' });
+    };
+    let dialog = await open();
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    dialog = await open();
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Add it' }));
+    expect(await screen.findByText('The to-do was added.')).toBeInTheDocument();
+    const sent = () => (api.to(`POST ${API}/m/tasks`).at(-1)!.body as { values: Record<string, unknown> }).values;
+    expect(sent()).toMatchObject({ title: 'Add a story to a highlight', kind: 'social', status: 'open', assignee: 'sam@acme.com', link: null, channel: null, dueDate: null });
+    expect(sent().body).toContain('Press Highlight');
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+
+    dialog = await open();
+    await choose('What it is', 'Pin a post to the profile', dialog);
+    expect(within(dialog).getByLabelText('Title')).toHaveValue('Pin a post to the profile');
+    await choose('What it is', 'Something else', dialog);
+    expect(within(dialog).getByLabelText('Title')).toHaveValue('');
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Add it' }));
+    expect(await within(dialog).findByText('Say what is to do')).toBeInTheDocument();
+    await userEvent.type(within(dialog).getByLabelText('Title'), 'Reply to the poll');
+    await userEvent.type(within(dialog).getByLabelText('Link (optional)'), 'https://i.g/1');
+    await userEvent.type(within(dialog).getByLabelText('Due day (optional)'), '2027-01-05');
+    await choose('Account', 'Acme shop', dialog);
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Add it' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(sent()).toMatchObject({ title: 'Reply to the poll', body: null, link: 'https://i.g/1', channel: 'ch1', dueDate: '2027-01-05' });
+  }, 30_000);
 
   it('says when nothing waits, and has every task under its own tab', async () => {
     mockApi({ [`GET ${API}/m/tasks`]: page([]) });

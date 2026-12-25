@@ -28,7 +28,13 @@ export type Board = {
   refreshedAt: string | null;
 };
 export type Figure = { network: string; day: string } & Omit<Facts, 'growth'>;
-export type Analysis = { id: string; createdAt: string; summary: string; strengths: string[]; weaknesses: string[]; opportunities: string[]; score: number | null };
+export type Profile = { positioning: string; audience: string; prices: string; tone: string; offers: string };
+/** The checks of a website; `own` is the same of ours, null while ours was not checked. */
+export type Site = {
+  url: string; at: string; score: number; own: number | null;
+  checks: Array<{ key: string; label: string; ok: boolean; own: boolean | null; advice: string }>;
+};
+export type Analysis = { id: string; createdAt: string; summary: string; strengths: string[]; weaknesses: string[]; opportunities: string[]; profile?: Profile; score: number | null };
 export type Suggestion = {
   id: string; createdAt: string; competitor: string; competitorName: string; area: string; title: string; reason: string; steps: string[];
   impact: string; effort: string; status: string; assignee: string; task: string; taskStatus?: string | null;
@@ -36,7 +42,7 @@ export type Suggestion = {
 export type Detail = {
   competitor: Competitor; average: Scores; own: Scores | null; figures: Figure[];
   pages: Array<{ link: string; title: string; snippet: string; firstSeen: string | null }>;
-  analyses: Analysis[]; suggestions: Suggestion[]; steps?: Array<{ label: string; ok: boolean; detail: string }>;
+  analyses: Analysis[]; suggestions: Suggestion[]; site?: Site | null; steps?: Array<{ label: string; ok: boolean; detail: string }>;
 };
 export type Setup = { weights: Record<Part, number>; auto: boolean; refreshDays: number; what: string; area: string; connected: string[] };
 export type Candidate = { id: string; name: string; website: string; place: string; category: string; rating: number | null; reviews: number | null; url: string };
@@ -56,6 +62,7 @@ export const removeCompetitor = (org: string, id: string) => post<unknown>(`${co
 export const saveFigures = (org: string, id: string, body: FiguresInput) => post<Detail>(`${competitorPath(org, id)}/figures`, body);
 export const refreshCompetitor = (org: string, id: string) => post<Detail>(`${competitorPath(org, id)}/refresh`);
 export const analyseCompetitor = (org: string, id: string) => post<Detail>(`${competitorPath(org, id)}/analyse`);
+export const checkWebsite = (org: string, id: string) => post<Detail>(`${competitorPath(org, id)}/website`);
 export const saveSetup = (org: string, { weights, auto, refreshDays, what, area }: Setup) =>
   request<Setup>(setupPath(org), { method: 'PUT', body: { weights, auto, refreshDays, what, area } });
 export const discover = (org: string, body: { what: string; area: string }) => post<Candidates>(candidatesPath(org), body);

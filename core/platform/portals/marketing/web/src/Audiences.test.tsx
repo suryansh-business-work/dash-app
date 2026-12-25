@@ -249,7 +249,7 @@ describe('GroupsEditor', () => {
     expect(await screen.findByRole('option', { name: 'does not contain' })).toBeInTheDocument();
     await userEvent.keyboard('{Escape}');
     await userEvent.click(screen.getByLabelText('Group 1 filter 1 field'));
-    expect(screen.getAllByRole('option')).toHaveLength(17);
+    expect(screen.getAllByRole('option')).toHaveLength(25);
   });
 });
 
@@ -459,5 +459,23 @@ describe('GroupsEditor, empty values', () => {
     expect(shown()[0]!.rules[0]).toEqual({ field: 'name', op: 'contains' });
     await choose('Group 1 filter 2 values', 'Lost');
     expect(shown()[0]!.rules[1]!.values).toEqual(['lost']);
+  });
+});
+
+describe('own contact fields', () => {
+  it('can be filtered, and one taken off the list keeps its name', async () => {
+    mockApi({ [`GET ${API}/contact-fields`]: { items: [{ key: 'size', label: 'Shoe size' }] } });
+    const seen: Group[][] = [];
+    function Held() {
+      const [groups, setGroups] = useState<Group[]>([{ match: 'all', rules: [{ field: 'own:gone', op: 'set', value: '', values: [] }] }]);
+      seen.push(groups);
+      return <GroupsEditor groups={groups} onChange={setGroups} />;
+    }
+    renderPage(<Held />, { definition, session: member });
+    expect(screen.getByText('gone')).toBeInTheDocument();
+    await userEvent.click(screen.getByLabelText(/1 field$/));
+    await userEvent.click(await screen.findByRole('option', { name: 'Shoe size' }));
+    expect(seen.at(-1)![0]!.rules[0]).toMatchObject({ field: 'own:size', op: 'contains' });
+    expect(await screen.findByText('Shoe size')).toBeInTheDocument();
   });
 });

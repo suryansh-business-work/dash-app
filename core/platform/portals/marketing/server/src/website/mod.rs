@@ -1,10 +1,10 @@
-//! Website campaigns: top bars, pop-ups, corner cards and seasonal looks on the organization's own website. One script
+//! Website campaigns: bars, pop-ups, corner cards, banners inside a page, full pages and seasonal looks on the organization's own website. One script
 //! tag shows what is live; people's answers come back as counters and leads. The rules of a campaign are here; what the
 //! website calls is in `public.rs`, the figures and leads in `results.rs`.
 
 mod api;
 mod public;
-mod results;
+pub mod results;
 mod simulate;
 #[cfg(test)]
 mod tests;
@@ -30,7 +30,12 @@ pub const CAMPAIGNS: &str = "_web_campaigns";
 pub const VERSIONS: &str = "_web_versions";
 const KEEP_VERSIONS: usize = 10;
 const MAX_CAMPAIGNS: usize = 200;
-const KINDS: [&str; 4] = ["bar", "popup", "card", "look"];
+const KINDS: [&str; 7] = ["bar", "bottom", "popup", "card", "banner", "page", "look"];
+/// The ones that may ask something in a form.
+const ASKS: [&str; 4] = ["popup", "card", "banner", "page"];
+/// What a seasonal look may do on the page besides its colour.
+const EFFECTS: [&str; 3] = ["", "lights", "confetti"];
+const MOST_DATES: usize = 30;
 const LETTERS: [&str; 4] = ["a", "b", "c", "d"];
 
 /// One version of the message of a campaign. With more than one, each visitor keeps seeing the same.
@@ -49,6 +54,8 @@ pub struct Variant {
     pub button_link: String,
     /// The https address of a picture.
     pub image: String,
+    /// The https address of a video (mp4 or webm); it plays without sound until somebody turns it on. Not in bars.
+    pub video: String,
     /// Background and text colours as #rrggbb; the script's own when empty.
     pub background: String,
     pub color: String,
@@ -70,12 +77,34 @@ pub struct Form {
     pub thanks: String,
 }
 
+/// One more time a campaign shows, as ISO 8601 instants.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[schemars(crate = "portal_engine::mcp::schemars")]
+#[serde(default, deny_unknown_fields, rename_all = "camelCase")]
+pub struct Span {
+    pub starts_at: String,
+    pub ends_at: String,
+}
+
+impl Span {
+    /// Its start and end, when it has both and in this order.
+    fn window(&self) -> Option<(i64, i64)> {
+        let (start, end) = (
+            parse_instant(&self.starts_at)?,
+            parse_instant(&self.ends_at)?,
+        );
+        (end > start).then_some((start, end))
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[schemars(crate = "portal_engine::mcp::schemars")]
 #[serde(default, deny_unknown_fields, rename_all = "camelCase")]
 pub struct WebCampaign {
     pub name: String,
-    /// bar (top of the page), popup, card (corner) or look (a seasonal look: an accent colour and a ribbon).
+    /// bar (top of the page), bottom (a bar that stays at the bottom of the window), popup, card (corner), banner (inside
+    /// the page, where `place` says), page (covers the whole window) or look (a seasonal look: an accent colour and a
+    /// ribbon).
     pub kind: String,
     /// draft, waiting (for approval), on, paused or ended; changed with start, pause and stop only.
     pub status: String,
@@ -84,6 +113,8 @@ pub struct WebCampaign {
     pub ends_at: String,
     /// The same days every year.
     pub yearly: bool,
+    /// More times it shows, for a festival that moves; the first one is above. Not for a yearly one.
+    pub dates: Vec<Span>,
     /// Paths it shows on ("/", "/shop/*"); every page when empty.
     pub pages: Vec<String>,
     /// Paths it never shows on.
@@ -95,10 +126,22 @@ pub struct WebCampaign {
     pub trigger_value: i64,
     /// Hours until somebody who closed it sees it again; 0 is never again.
     pub again_hours: i64,
+    /// How often one visitor sees it at most, up to 100; 0 is no limit.
+    pub max_views: i64,
+    /// Whoever pressed the button or sent the form does not see it again.
+    pub once_done: bool,
     /// Of several for the same place the highest shows, 0 to 100.
     pub priority: i64,
     pub variants: Vec<Variant>,
     pub form: Form,
+    /// Shows the time that is left until it ends; it needs an end.
+    pub countdown: bool,
+    /// The id of the element of the website a banner goes into, like dash-banner.
+    pub place: String,
+    /// Of a seasonal look: lights along the top, confetti once, or nothing when empty.
+    pub effect: String,
+    /// Of a seasonal look: the https address of a logo instead of the one marked data-dash-logo on the website.
+    pub logo: String,
     /// The accent colour of a seasonal look, as #rrggbb.
     pub accent: String,
     /// The version everybody sees since the test was decided.
@@ -114,15 +157,22 @@ impl Default for WebCampaign {
             starts_at: String::new(),
             ends_at: String::new(),
             yearly: false,
+            dates: Vec::new(),
             pages: Vec::new(),
             except_pages: Vec::new(),
             device: "any".into(),
             trigger: "load".into(),
             trigger_value: 0,
             again_hours: 168,
+            max_views: 0,
+            once_done: false,
             priority: 50,
             variants: Vec::new(),
             form: Form::default(),
+            countdown: false,
+            place: String::new(),
+            effect: String::new(),
+            logo: String::new(),
             accent: String::new(),
             winner: String::new(),
         }
@@ -163,6 +213,20 @@ pub fn web_link(l: &str) -> bool {
         && (path || url::Url::parse(l).is_ok_and(|u| matches!(u.scheme(), "http" | "https")))
 }
 
+/// Nothing, or an address a browser loads on every website.
+fn secure(l: &str) -> bool {
+    l.is_empty() || (l.starts_with("https://") && web_link(l))
+}
+
+/// The id of an element: a letter first, then letters, digits, - and _.
+fn element(id: &str) -> bool {
+    id.len() <= 60
+        && id.starts_with(|c: char| c.is_ascii_alphabetic())
+        && id
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_'))
+}
+
 fn longer(s: &str, max: usize) -> bool {
     s.chars().count() > max
 }
@@ -186,9 +250,8 @@ impl Variant {
         if !self.button_link.is_empty() && !web_link(&self.button_link) {
             return Some("The button goes to https://… or to a path like /sale");
         }
-        if !self.image.is_empty() && !(self.image.starts_with("https://") && web_link(&self.image))
-        {
-            return Some("The picture needs an https:// address");
+        if !secure(&self.image) || !secure(&self.video) {
+            return Some("The picture and the video need an https:// address");
         }
         let colours = [&self.background, &self.color];
         if colours.iter().any(|c| !c.is_empty() && !hex(c)) {
@@ -203,12 +266,17 @@ impl WebCampaign {
         (parse_instant(&self.starts_at), parse_instant(&self.ends_at))
     }
 
-    /// Its days at `now`: for a yearly one those it is in, or else the next ones.
+    /// Its days at `now`: with several times or a yearly one those it is in, or else the next ones.
     fn days(&self, now: i64) -> (Option<i64>, Option<i64>) {
         let (Some(start), Some(end)) = self.window() else {
             return self.window();
         };
         if !self.yearly {
+            let more = self.dates.iter().filter_map(Span::window);
+            let mut all: Vec<(i64, i64)> = more.chain([(start, end)]).collect();
+            all.sort_unstable();
+            let next = all.iter().find(|(_, e)| *e >= now).or(all.last());
+            let (start, end) = next.copied().unwrap_or((start, end));
             return (Some(start), Some(end));
         }
         let civil = |ms: i64| parse_date(&instant(ms)[..10]).unwrap_or((1970, 1, 1));
@@ -254,10 +322,19 @@ impl WebCampaign {
         if self.kind == "look" {
             self.variants.truncate(1);
             self.trigger = "load".into();
+        } else {
+            (self.effect, self.logo) = (String::new(), String::new());
         }
-        if !["popup", "card"].contains(&self.kind.as_str()) {
+        if !ASKS.contains(&self.kind.as_str()) {
             self.form = Form::default();
+            self.variants.iter_mut().for_each(|v| v.video.clear());
         }
+        self.logo = self.logo.trim().into();
+        self.place = match (self.kind.as_str(), self.place.trim()) {
+            ("banner", "") => "dash-banner".into(),
+            ("banner", given) => given.into(),
+            _ => String::new(),
+        };
         let mut used: Vec<String> = Vec::new();
         for v in &mut self.variants {
             for t in [
@@ -266,6 +343,7 @@ impl WebCampaign {
                 &mut v.button_label,
                 &mut v.button_link,
                 &mut v.image,
+                &mut v.video,
             ] {
                 *t = t.trim().into();
             }
@@ -315,6 +393,13 @@ impl WebCampaign {
                 "A yearly one needs a start and an end within a year",
             ));
         }
+        if self.dates.len() > MOST_DATES || self.dates.iter().any(|d| d.window().is_none()) {
+            let m = "Give up to 30 more dates, each with a start and a later end";
+            out.push(("dates", m));
+        } else if !self.dates.is_empty() && (self.yearly || length.is_none()) {
+            let m = "More dates need a first start and end, and no yearly one has them";
+            out.push(("dates", m));
+        }
         for (key, pages) in [("pages", &self.pages), ("exceptPages", &self.except_pages)] {
             if pages.len() > 30 || pages.iter().any(|p| !pattern(p)) {
                 let m = "Write up to 30 paths like /sale or /shop/*, one per line";
@@ -335,6 +420,9 @@ impl WebCampaign {
         if !(0..=8760).contains(&self.again_hours) {
             out.push(("againHours", "Give 0 to 8,760 hours"));
         }
+        if !(0..=100).contains(&self.max_views) {
+            out.push(("maxViews", "Give a number from 0 to 100"));
+        }
         if !(0..=100).contains(&self.priority) {
             out.push(("priority", "Give a number from 0 to 100"));
         }
@@ -351,16 +439,43 @@ impl WebCampaign {
             let m = "Say what people agree to in up to 400 characters, and thank them in up to 300";
             out.push(("form", m));
         }
+        if self.countdown && end.is_none() {
+            out.push(("countdown", "A countdown needs the day it ends"));
+        }
+        if self.kind == "banner" && !element(&self.place) {
+            let m = "Write the id of an element of the website, like dash-banner";
+            out.push(("place", m));
+        }
+        if !EFFECTS.contains(&self.effect.as_str()) {
+            out.push(("effect", "Pick the effect"));
+        }
+        if !secure(&self.logo) {
+            out.push(("logo", "The logo needs an https:// address"));
+        }
         if self.kind == "look" && !hex(&self.accent) {
             out.push(("accent", "Pick the accent colour, like #c2185b"));
         }
         out
     }
 
+    /// Where it shows: one campaign a place. Banners with places of their own do not get in each other's way.
+    pub fn slot(&self) -> String {
+        if self.kind == "banner" {
+            format!("banner {}", self.place)
+        } else {
+            self.kind.clone()
+        }
+    }
+
+    /// Whether it comes over the page; one visit gets only some of these.
+    pub fn over(&self) -> bool {
+        ["popup", "card", "page"].contains(&self.kind.as_str())
+    }
+
     /// Whether the two can be on one page at one time, so that only the one with the higher priority shows.
     fn meets(&self, other: &Self, now: i64) -> bool {
         let open = |c: &Self| ["live", "scheduled"].contains(&c.state(now));
-        if self.kind != other.kind || !open(self) || !open(other) {
+        if self.slot() != other.slot() || !open(self) || !open(other) {
             return false;
         }
         let ((s1, e1), (s2, e2)) = (self.days(now), other.days(now));

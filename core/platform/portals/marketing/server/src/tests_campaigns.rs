@@ -304,7 +304,15 @@ async fn an_email_campaign_goes_out_and_hears_back() {
     assert_eq!(d["leftOut"].as_array().unwrap().len(), 2);
     assert_eq!(d["links"][0]["clicks"], 1);
     assert_eq!(d["links"][1]["clicks"], 0);
-    assert_eq!(d["devices"][0]["device"], "mobile");
+    let phone = json!({ "value": "mobile", "count": d["facts"]["device"][0]["count"] });
+    assert_eq!(d["facts"]["device"][0], phone);
+    let sum = |list: &str, what: &str| -> i64 {
+        let all = d[list].as_array().unwrap().iter();
+        all.map(|x| x[what].as_i64().unwrap()).sum()
+    };
+    assert_eq!(d["hours"].as_array().unwrap().len(), 24);
+    assert_eq!((sum("hours", "clicks"), sum("days", "clicks")), (1, 1));
+    assert_eq!(sum("hours", "opens"), sum("days", "opens"));
     assert_eq!(d["campaign"]["refs"]["audience"]["title"], "Everyone");
 
     let list_of = |which: &str| format!("{base}/recipients?which={which}");
