@@ -28,7 +28,7 @@ export type EventCard = {
   left: number; maxGuests: number; price: number; payment: string; open: boolean; interested: number; types: TicketKind[];
 };
 export type EventList = { total: number; pageSize: number; events: EventCard[] };
-export type EventFacts = EventCard & { status: string; approval: boolean; questions: Ask[]; policy: Policy; prepare: string; otherDates?: Array<{ id: string; startsAt: string }> };
+export type EventFacts = EventCard & { status: string; approval: boolean; questions: Ask[]; policy: Policy; prepare: string; /** Empty: as the booking page. */ colour: string; look: string; imageCredit: string; otherDates?: Array<{ id: string; startsAt: string }> };
 export type Offer = { event: string; name: string; phone: string; guests: number; ticketType: string; until: string };
 export type Mine = {
   number: string; kind: 'service' | 'event'; what: string; service: string; event: string; ticketType: string; startsAt: string; endsAt: string; timeZone: string; place: string; with: string | null; name: string; email: string; phone: string;
@@ -39,9 +39,14 @@ export type Mine = {
   tax: number; taxName: string; taxRate: number | null;
   /** Paying by UPI: the text of the QR code (empty when it cannot be used now), and what became of the reference they gave. */
   upi: { code: string; id: string; amount: number; waiting: string | null; rejected: { reference: string; note: string } | null };
-  canRate: boolean; rating: Rating | null; invites: string[]; invitesMost: number;
+  /** Its event has a group chat. */
+  chat: boolean; canRate: boolean; rating: Rating | null; invites: string[]; invitesMost: number;
   talk: Array<{ at: string; from: 'visitor' | 'team'; name: string; text: string }>;
 };
+
+/** The group chat of an event, without what the team took away; `name` is how the others see this person. */
+export type GroupMessage = { id: string; name: string; text: string; team: boolean; at: string; mine: boolean; reported: boolean };
+export type Group = { messages: GroupMessage[]; muted: boolean; open: boolean; name: string };
 
 /** What a guest sees who was invited to a booking. */
 export type Invite = {
@@ -51,7 +56,7 @@ export type Invite = {
 
 /** An address somebody showed to be theirs; kept until the page closes. */
 export type Shown = { email: string; proof: string };
-export type Visit = { org: string; api: string; facts: Facts; shown: Shown | null; show: (shown: Shown) => void };
+export type Visit = { org: string; api: string; facts: Facts; shown: Shown | null; show: (shown: Shown) => void; worn: Worn | null; wear: (worn: Worn) => void };
 export const VisitContext = createContext<Visit | null>(null);
 
 export function useVisit() {
@@ -83,6 +88,9 @@ async function answer(path: string, key: string, body?: unknown): Promise<Respon
   const said = await response.json().catch(() => null) as { error?: string; fields?: Record<string, string> } | null;
   throw new ApiError(response.status, said?.error ?? 'This did not work. Try again in a moment.', said?.fields, said);
 }
+
+/** The look of one page: an event may have a colour and a background of its own. */
+export type Worn = { path: string; colour: string; look: string };
 
 /** Where another site is opened; its own object so that tests can watch it. */
 export const browser = { leave: (url: string): void => window.location.assign(url) };

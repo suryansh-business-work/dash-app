@@ -8,8 +8,10 @@ mod bookings;
 mod chat;
 mod clock;
 mod cx;
+mod days;
 mod door;
 mod events;
+mod group;
 mod guard;
 mod hours;
 mod invites;
@@ -32,6 +34,7 @@ mod series;
 mod setup;
 mod slots;
 mod staff;
+mod stock;
 #[cfg(test)]
 mod tests;
 mod ticket;
@@ -151,6 +154,15 @@ async fn indexes(records: &Records) -> Result<(), mongodb::error::Error> {
         plain(),
     )
     .await?;
+    add(days::COLL, doc! { "orgId": 1, "until": 1 }, plain()).await?;
+    add(days::COLL, doc! { "until": 1 }, gone(400 * 86_400)).await?;
+    add(
+        group::COLL,
+        doc! { "orgId": 1, "event": 1, "at": -1 },
+        plain(),
+    )
+    .await?;
+    add(group::COLL, doc! { "at": 1 }, gone(400 * 86_400)).await?;
     meetings::indexes(&records.db).await?;
     add(proof::COLL, doc! { "orgId": 1, "proof": 1 }, plain()).await?;
     add(proof::COLL, doc! { "orgId": 1, "email": 1 }, plain()).await?;
@@ -187,6 +199,11 @@ impl Extension for Bookings {
 
     /// The people who book sign in to the phone app at the Customers portal.
     fn customers(&self) -> bool {
+        true
+    }
+
+    /// Photos for events are looked for through Integrations.
+    fn lookups(&self) -> bool {
         true
     }
 

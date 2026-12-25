@@ -14,8 +14,9 @@ import { useLocation } from 'react-router-dom';
 import { emails, longDay, people, Side, span, when } from '../common.tsx';
 import { FormInvites } from '../FormInvites.tsx';
 import { FormSlots } from '../SlotPicker.tsx';
+import { GroupChat } from './GroupChat.tsx';
 import { browser, fileWithKey, useKept, useVisit, withKey, type EventList, type Mine } from './page.ts';
-import { Block, Note, PlaceText, Rules, Title, Words } from './parts.tsx';
+import { Block, JoinLink, Note, PlaceText, Rules, Title, Words } from './parts.tsx';
 
 /** What every part of the page gets: the booking, and a way to change it (`/my/<step>`). */
 type Part = Readonly<{ b: Mine; change: (step: string, body: object) => Promise<Mine> }>;
@@ -223,7 +224,7 @@ function Pay({ b, change }: Part) {
   );
 }
 
-function Open({ b, change, file }: Part & Readonly<{ file: (path: string, name: string) => void }>) {
+function Open({ b, change, file, secret }: Part & Readonly<{ secret: string; file: (path: string, name: string) => void }>) {
   const { placeOf } = useVisit();
   const [asking, setAsking] = useState<'cancel' | 'move' | null>(null);
   const place = placeOf(b.place);
@@ -234,7 +235,7 @@ function Open({ b, change, file }: Part & Readonly<{ file: (path: string, name: 
       <Title sub={`${longDay(b.startsAt, b.timeZone)}, ${span(b.startsAt, b.endsAt, b.timeZone)} (${b.timeZone})`}>{b.what}</Title>
       <Status b={b} />
       <Block title={`Booking ${b.number}`}>
-        <KeyValues items={[['Name', b.name], ['Ticket', b.ticketType], ['People', people(b.guests.length)], ['With', b.with], ['Join online', b.link && <Link key="link" href={b.link} target="_blank" rel="noopener noreferrer">{b.link}</Link>]]} />
+        <KeyValues items={[['Name', b.name], ['Ticket', b.ticketType], ['People', people(b.guests.length)], ['With', b.with], ['Join online', b.link && <JoinLink key="link" href={b.link} path="my/join" secret={secret} />]]} />
         <Stack direction="row" sx={{ gap: 1, flexWrap: 'wrap' }}>
           {sure && <Button color="inherit" variant="outlined" onClick={() => file('my/tickets', `${b.number}.pdf`)}>Tickets as PDF</Button>}
           {b.status !== 'cancelled' && <Button color="inherit" variant="outlined" onClick={() => file('my/calendar', `${b.number}.ics`)}>Add to my calendar</Button>}
@@ -250,6 +251,7 @@ function Open({ b, change, file }: Part & Readonly<{ file: (path: string, name: 
       {b.prepare && <Block title="Good to know"><Words>{b.prepare}</Words></Block>}
       {place && <Block title="Where"><PlaceText place={place} full /></Block>}
       <Block title="Moving and cancelling"><Rules policy={b.policy} /></Block>
+      {b.chat && <GroupChat secret={secret} zone={b.timeZone} />}
       <Talk b={b} change={change} />
       {asking === 'cancel' && <Cancel b={b} change={change} onClose={close} />}
       {asking === 'move' && <Move b={b} change={change} onClose={close} />}
@@ -276,7 +278,7 @@ export function MyBooking() {
     <>
       {paid && b.owed > 0 && b.status === 'pending' && <Alert severity="info" action={<Button color="inherit" onClick={load}>Check again</Button>}>If you have paid, it takes a moment until we hear of it.</Alert>}
       <Open
-        key={b.number} b={b} change={change}
+        key={b.number} b={b} change={change} secret={key}
         file={(path, name) => void fileWithKey(`${api}/${path}`, key).then((blob) => downloadBlob(blob, name), (error: unknown) => notifyError(errorMessage(error)))}
       />
     </>

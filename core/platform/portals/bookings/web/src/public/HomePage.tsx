@@ -79,6 +79,19 @@ function Pick({ label, value, options, onChange }: Readonly<{ label: string; val
   );
 }
 
+/** Keeps the coming events in somebody's own calendar, which reads them again by itself. */
+function Subscribe() {
+  const { api } = useVisit();
+  const feed = `webcal://${window.location.host}${api}/events.ics`;
+  return (
+    <Stack direction="row" sx={{ gap: 1, flexWrap: 'wrap', alignItems: 'center' }}>
+      <Typography variant="body2">Have all coming events in your own calendar, always up to date:</Typography>
+      <Button color="inherit" variant="outlined" href={feed}>Apple or Outlook</Button>
+      <Button color="inherit" variant="outlined" href={`https://calendar.google.com/calendar/r?cid=${encodeURIComponent(feed)}`} target="_blank" rel="noopener noreferrer">Google Calendar</Button>
+    </Stack>
+  );
+}
+
 const ALL = { q: '', category: '', place: '', from: '', until: '' };
 
 function Events() {
@@ -118,6 +131,7 @@ function Events() {
           <Button color="inherit" variant="outlined" disabled={page >= pages} onClick={() => setPage(page + 1)}>Later</Button>
         </Stack>
       )}
+      {data && <Subscribe />}
     </Block>
   );
 }

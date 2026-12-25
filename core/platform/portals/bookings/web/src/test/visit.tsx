@@ -23,12 +23,12 @@ export const card = (change: Partial<EventCard> = {}): EventCard => ({
   id: 'e1', title: 'Yoga', category: '', description: 'Bring a mat.', image: null, startsAt: from(48), endsAt: from(49), closesAt: from(46), timeZone: 'UTC', place: 'p1', leader: null, room: null, left: 5, maxGuests: 3, price: 15,
   payment: 'at-visit', open: true, interested: 0, types: [], ...change,
 });
-export const eventFacts = (change: Partial<EventFacts> = {}): EventFacts => ({ ...card(), status: 'published', approval: false, questions: [], policy, prepare: '', ...change });
+export const eventFacts = (change: Partial<EventFacts> = {}): EventFacts => ({ ...card(), status: 'published', approval: false, questions: [], policy, prepare: '', colour: '', look: '', imageCredit: '', ...change });
 export const events = (...all: EventCard[]) => ({ total: all.length, pageSize: 24, events: all });
 export const mine = (change: Partial<Mine> = {}): Mine => ({
   number: 'BK-1', kind: 'service', what: 'Haircut', service: 's1', event: '', ticketType: '', startsAt: from(48), endsAt: from(49), timeZone: 'UTC', place: 'p1', with: 'Ben', name: 'Ida Moe', email: 'ida@example.com', phone: '',
   guests: [{ name: 'Ida Moe', code: 'AAAA2222BBBB3333', qr: ['101', '010', '101'], came: false }], status: 'confirmed', price: 40, discount: 0, fee: 0, paid: 0, refunded: 0, refundDue: 0, payment: 'unpaid', owed: 0, holdUntil: '', payNote: '', payLink: null,
-  waitTeam: false, canCancel: true, back: 0, canMove: true, policy, prepare: '', link: '', cancelNote: '', payPage: { on: false, status: 'none', url: '' }, tax: 0, taxName: 'Tax', taxRate: null, upi: { code: '', id: '', amount: 0, waiting: null, rejected: null }, canRate: false, rating: null, invites: [], invitesMost: 0,
+  waitTeam: false, canCancel: true, back: 0, canMove: true, policy, prepare: '', link: '', cancelNote: '', payPage: { on: false, status: 'none', url: '' }, tax: 0, taxName: 'Tax', taxRate: null, upi: { code: '', id: '', amount: 0, waiting: null, rejected: null }, chat: false, canRate: false, rating: null, invites: [], invitesMost: 0,
   talk: [], ...change,
 });
 

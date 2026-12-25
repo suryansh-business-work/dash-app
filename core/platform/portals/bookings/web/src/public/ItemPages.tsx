@@ -41,9 +41,11 @@ const Guests = ({ most, value, onChange }: Readonly<{ most: number; value: numbe
   </TextField>
 ) : null);
 
-function Picture({ image }: Readonly<{ image: string | null }>) {
+function Picture({ image, credit = '' }: Readonly<{ image: string | null; credit?: string }>) {
   const { picture } = useVisit();
-  return image && <Box component="img" src={picture(image)} alt="" sx={{ width: '100%', maxHeight: 360, objectFit: 'cover', borderRadius: 'var(--corner)' }} />;
+  if (!image) return null;
+  const shown = <Box component="img" src={picture(image)} alt="" sx={{ width: '100%', maxHeight: 360, objectFit: 'cover', borderRadius: 'var(--corner)' }} />;
+  return credit ? <Box component="figure" sx={{ m: 0 }}>{shown}<Typography component="figcaption" variant="caption" color="text.secondary">Photo: {credit}</Typography></Box> : shown;
 }
 
 const ANYBODY: Person = { id: '', name: 'Whoever is free', title: '', bio: '', photo: null };
@@ -182,12 +184,14 @@ function BookEvent({ e, offer }: Readonly<{ e: EventFacts; offer?: KeptPlace }>)
 const CLOSED: Readonly<Record<string, string>> = { cancelled: 'This event was cancelled.', completed: 'This event is over.' };
 
 export function EventPage() {
-  const { api, facts, listed, placeOf } = useVisit();
+  const { api, facts, listed, placeOf, wear } = useVisit();
   const { id } = useParams();
-  const key = useLocation().hash.slice(1);
+  const { hash, pathname } = useLocation();
+  const key = hash.slice(1);
   const offer = useOffer(key);
   const { data: e, error } = useApi<EventFacts>(`${api}/events/${id}`);
   useSeen('event', e?.id);
+  useEffect(() => { if (e) wear({ path: pathname, colour: e.colour, look: e.look }); }, [e, pathname, wear]);
   if (error) return <Note text="This event is not on the page any more." />;
   if (!e || (key && offer === undefined)) return <Loading />;
   const place = placeOf(e.place);
@@ -196,7 +200,7 @@ export function EventPage() {
     <>
       <Title sub={`${longDay(e.startsAt, e.timeZone)}, ${span(e.startsAt, e.endsAt, e.timeZone)}`}>{e.title}</Title>
       <FactLine of={[category, ...eventFacts(e, place?.name, listed), e.room, e.interested > 0 && `${people(e.interested)} interested`]} />
-      <Picture image={e.image} />
+      <Picture image={e.image} credit={e.imageCredit} />
       <Words>{e.description}</Words>
       {e.prepare && <Block title="Good to know"><Words>{e.prepare}</Words></Block>}
       {offer === null && <Alert severity="warning">This place was not taken in time and went to somebody else.</Alert>}

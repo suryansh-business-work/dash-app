@@ -11,19 +11,27 @@ import { HomePage } from './HomePage.tsx';
 import { InvitePage } from './InvitePage.tsx';
 import { EventPage, ServicePage } from './ItemPages.tsx';
 import { MyBooking } from './MyBooking.tsx';
-import { useVisit, VisitContext, type Facts, type Shown } from './page.ts';
+import { useVisit, VisitContext, type Facts, type Shown, type Worn } from './page.ts';
 import { Note } from './parts.tsx';
 
 /** Black or white, whichever is easier to read on `colour`. */
 export const textOn = (colour: string): string => (getContrastRatio(colour, '#ffffff') >= getContrastRatio(colour, '#000000') ? '#ffffff' : '#000000');
 
+/** The colours of the page that is open: those of its event, or else of the organization. */
+function useLook(): { colour: string; look: Facts['look'] } {
+  const { facts, worn } = useVisit();
+  const { pathname } = useLocation();
+  const own = worn?.path === pathname ? worn : null;
+  return { colour: own?.colour || facts.colour, look: (own?.look || facts.look) as Facts['look'] };
+}
+
 function Frame() {
   const { api, facts } = useVisit();
   const { pathname } = useLocation();
+  const { colour, look } = useLook();
   // Newer browsers answer a promise, which is no way to end an effect.
   useEffect(() => { void window.scrollTo(0, 0); }, [pathname]);
   const corner = facts.shape === 'round' ? '12px' : '2px';
-  const colour = facts.colour;
   const contacts = [
     facts.email && <Link key="email" href={`mailto:${facts.email}`}>{facts.email}</Link>, facts.phone && <Link key="phone" href={`tel:${facts.phone}`}>{facts.phone}</Link>,
     facts.website && <Link key="website" href={facts.website} target="_blank" rel="noopener noreferrer">Website</Link>, facts.privacyUrl && <Link key="privacy" href={facts.privacyUrl} target="_blank" rel="noopener noreferrer">Privacy</Link>,
@@ -42,7 +50,7 @@ function Frame() {
           {facts.logo && <img src={`${api}/logo`} alt="" style={{ maxHeight: 40, maxWidth: 120 }} />}
           <Typography component="span" sx={{ fontWeight: 700, overflowWrap: 'anywhere' }}>{facts.name}</Typography>
         </Link>
-        {facts.look === 'auto' && <ThemeToggle />}
+        {look === 'auto' && <ThemeToggle />}
       </Box>
       <Box component="main" sx={{ flexGrow: 1, width: '100%', maxWidth: 960, mx: 'auto', px: 2, py: 2, display: 'flex', flexDirection: 'column', gap: 2.5 }}>
         <Routes>
@@ -60,16 +68,21 @@ function Frame() {
   );
 }
 
-function Open({ org, api, facts }: Readonly<{ org: string; api: string; facts: Facts }>) {
-  const [shown, show] = useState<Shown | null>(null);
+/** Light or dark is chosen once when the frame is made, so another choice makes a new one. */
+function Dressed() {
+  const { look } = useLook();
   return (
-    <ColorModeProvider initial={facts.look === 'auto' ? undefined : facts.look}>
-      <ConfirmProvider>
-        <VisitContext.Provider value={{ org, api, facts, shown, show }}><BrowserRouter basename={`/p/${org}`}><Frame /></BrowserRouter></VisitContext.Provider>
-      </ConfirmProvider>
+    <ColorModeProvider key={look} initial={look === 'auto' ? undefined : look}>
+      <ConfirmProvider><Frame /></ConfirmProvider>
       <ToastHost />
     </ColorModeProvider>
   );
+}
+
+function Open({ org, api, facts }: Readonly<{ org: string; api: string; facts: Facts }>) {
+  const [shown, show] = useState<Shown | null>(null);
+  const [worn, wear] = useState<Worn | null>(null);
+  return <VisitContext.Provider value={{ org, api, facts, shown, show, worn, wear }}><BrowserRouter basename={`/p/${org}`}><Dressed /></BrowserRouter></VisitContext.Provider>;
 }
 
 export function BookingApp({ org }: Readonly<{ org: string }>) {

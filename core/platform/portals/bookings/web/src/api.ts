@@ -20,7 +20,16 @@ export type Today = {
   lastWeek: number; weekBefore: number; load: Load[];
 };
 export type CalendarEvent = Pick<EventRow, 'id' | 'title' | 'startsAt' | 'endsAt' | 'timeZone' | 'seats' | 'booked'> & { status: string };
-export type Calendar = { timeZone: string; closed: string[]; visits: BookingRow[]; events: CalendarEvent[] };
+export type Calendar = { timeZone: string; closed: string[]; visits: BookingRow[]; events: CalendarEvent[]; blocks: Block[];
+  /** The free times of the service that was asked about, by day; only days that can be booked already. */
+  free: Array<{ day: string; times: string[] }>;
+};
+/** A time that is closed for visitors. */
+export type Block = { id: string; thing: string; name: string; note: string; by: string; timeZone: string; startsAt: string; endsAt: string };
+export type DayPage = {
+  day: string; timeZone: string; holiday: boolean; slots: Array<{ start: string; end: string; left: number }>; things: Array<{ id: string; name: string }>;
+  hours: Array<{ owner: string; name: string; spans: Span[]; special: boolean; note: string | null }>; blocks: Block[];
+};
 
 export type Slot = { start: string; end: string; day: string; time: string; left: number; price: number; rule: string };
 export type Slots = { from: string; until: string; timeZone: string; slots: Slot[] };
@@ -60,6 +69,14 @@ export type Plan = {
   unlisted: boolean;
   /** The last part of its link, or empty. */
   linkName: string;
+  /** The colour of its page, or empty for that of the booking page. */
+  colour: string;
+  /** Light, dark or as the visitor's device; empty for that of the booking page. */
+  look: string;
+  /** People who booked can write to each other. */
+  chat: boolean;
+  /** Who made the picture, or empty. */
+  imageCredit: string;
 };
 export type EventBooking = BookingRow & { email: string; phone: string; price: number; people: Array<{ name: string; came: string }>; waitTeam: boolean };
 export type Waiting = { id: string; name: string; email: string; guests: number; ticketType: string; status: string; offeredUntil: string };
@@ -93,6 +110,12 @@ export type Insights = {
   total: { views: number; bookings: number }; rating: Average;
 };
 export type LetIn = { booking: string; number: string; what: string; ticketType: string; name: string; came: number; of: number; startsAt: string; timeZone: string; unpaid: number };
+/** A booking of somebody at the door who has no ticket; `to` says where a code can go, without showing the address. */
+export type Found = { id: string; number: string; name: string; what: string; startsAt: string; timeZone: string; of: number; came: number; to: string[] };
+/** The group chat of an event as the team sees it; `booking` is empty for a notice, `removed` says who took it away. */
+export type TeamGroup = { messages: Array<{ id: string; name: string; by: string; text: string; team: boolean; at: string; booking: string; reports: number; removed: string }> };
+/** A free photo of a stock service. */
+export type Photo = { url: string; thumb: string; title: string; author: string; source: string };
 
 /** The online meetings a note taker was sent to (`../../server/src/meetings.rs`). */
 export type About = { module: 'bookings' | 'events'; id: string; label: string };

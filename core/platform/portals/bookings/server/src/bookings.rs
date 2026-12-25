@@ -35,6 +35,8 @@ pub struct Guest {
     pub code: String,
     /// When they came; empty when they did not (yet).
     pub came: String,
+    /// They were counted when they opened the link to join.
+    pub online: bool,
 }
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
@@ -57,6 +59,8 @@ pub struct Answer {
 #[serde(default, rename_all = "camelCase")]
 pub struct Detail {
     pub guests: Vec<Guest>,
+    /// They get no messages about notices in the group chat of the event.
+    pub muted: bool,
     /// Id of the ticket type of the event, when it has several.
     pub ticket: String,
     pub answers: Vec<Answer>,
@@ -554,6 +558,7 @@ async fn booked(
             name: name.to_owned(),
             code: code(16),
             came: String::new(),
+            online: false,
         }
     });
     let ticket = got.ticket.unwrap_or_default();
@@ -1323,8 +1328,7 @@ pub async fn finish(cx: Cx<'_>, id: &str, came: Option<bool>) -> ApiResult<Booki
             return Err(over());
         }
         let event = b.rec.v.s("event").to_owned();
-        let counted =
-            !event.is_empty() && tx.rec(events::MODULE, &event).await?.v.n("attended") > 0;
+        let counted = !event.is_empty() && events::counted(&tx.rec(events::MODULE, &event).await?)?;
         let came = came.unwrap_or(!counted || b.rec.v.n("attended") > 0);
         b.set("status", if came { "completed" } else { "no-show" });
         let by = tx.cx.who.email.clone();

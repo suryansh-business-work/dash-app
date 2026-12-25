@@ -287,6 +287,7 @@ And each portal hears these through the engine, but not those it sends itself:
 | `ai.meeting-notes.created` | AI | Meeting notes | own code |
 | `ai.meeting-requests.answered` | AI | Meeting requests | own code |
 | `customers.sign-ins.created`, `.updated` | Customers | App sign-ins | own code |
+| `integrations.lookup-answers.created` | Integrations | Lookup answers | own code |
 
 ## Client
 
@@ -936,7 +937,7 @@ And each portal hears these through the engine, but not those it sends itself:
 | `integrations.inbound-calls.updated` | Inbound calls | CRM |
 | `integrations.inbound-emails.created` | Inbound emails | AI, CRM, Support |
 | `integrations.inbound-messages.created` | Inbound messages | AI, CRM, Agents |
-| `integrations.lookup-answers.created` | Lookup answers | CRM, Marketing, Support |
+| `integrations.lookup-answers.created` | Lookup answers | CRM, Marketing, Support, Bookings |
 | `integrations.numbers.*` | Numbers | AI, Agents |
 | `integrations.numbers.created` | Numbers | AI, Agents |
 | `integrations.numbers.deleted` | Numbers | AI, Agents |

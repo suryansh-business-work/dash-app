@@ -12,6 +12,7 @@ use crate::slots::{self, Busy};
 use crate::types::{self, Room, TicketType, Waits};
 use futures::{StreamExt, stream};
 use mongodb::bson::{Bson, doc};
+use portal_engine::brand::{contrast, is_hex_color};
 use portal_engine::error::{ApiError, ApiResult};
 use portal_engine::links::token_hash;
 use portal_engine::values::is_email;
@@ -46,6 +47,9 @@ pub struct Plan {
     /// Id of an uploaded picture.
     #[serde(default)]
     pub image: String,
+    /// Who made the picture, as it is said under it.
+    #[serde(default)]
+    pub image_credit: String,
     /// When it starts there, such as 2027-03-28T18:30.
     pub start: String,
     /// How long it takes.
@@ -109,6 +113,15 @@ pub struct Plan {
     /// Kinds of tickets, each with its own price and number. None: everybody pays the price above.
     #[serde(default)]
     pub types: Vec<TicketType>,
+    /// The colour of its page, such as #0b63ce; empty: the organization's. It must be seen well on the background.
+    #[serde(default)]
+    pub colour: String,
+    /// The background of its page: auto (as the visitor's device), light or dark; empty: the organization's.
+    #[serde(default)]
+    pub look: String,
+    /// People who booked can write to each other, and see each other's first names.
+    #[serde(default)]
+    pub chat: bool,
 }
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
@@ -125,6 +138,8 @@ pub struct Detail {
     pub said: Vec<Said>,
     /// How many people have booked each ticket type.
     pub sold: BTreeMap<String, i64>,
+    /// How many of those who came were counted by opening the link to join, not by the team.
+    pub joined: i64,
 }
 
 impl Detail {
@@ -207,18 +222,50 @@ impl Plan {
         if room > 0 && self.seats > room {
             return Err(bad("seats", format!("This room is for {room} people.")));
         }
+        dress(&self.colour, &self.look)?;
+        crate::cx::text("imageCredit", &self.image_credit, 200)?;
         let some = |t: &str| Some(t.trim().to_owned()).filter(|t| !t.is_empty());
         Ok(values(json!({
             "title": self.title, "category": some(&self.category), "description": some(&self.description),
-            "image": some(&self.image).map(|id| json!({ "id": id })), "startsAt": iso(start),
+            "image": some(&self.image).map(|id| json!({ "id": id })), "imageCredit": some(&self.image_credit).filter(|_| !self.image.is_empty()), "startsAt": iso(start),
             "endsAt": iso(start + self.minutes * MINUTE), "timeZone": zone.name, "place": some(&self.place),
             "leader": some(&self.leader), "room": some(&self.room), "link": some(&self.link), "seats": self.seats,
             "minGuests": Some(self.min_guests).filter(|n| *n > 0), "maxGuests": self.max_guests, "price": types::from_price(&self.types).unwrap_or(self.price), "cost": Some(self.cost).filter(|n| *n > 0.0),
             "payment": self.payment, "closesAt": iso(start - self.closes_hours * HOUR), "policy": some(&self.policy),
             "questions": some(&self.questions), "prepare": some(&self.prepare), "public": self.public,
             "unlisted": self.unlisted, "approval": self.approval, "linkName": some(&self.link_name),
+            "colour": some(&self.colour), "look": some(&self.look), "chat": self.chat,
         })))
     }
+}
+
+/// The backgrounds of a page: light and dark.
+const PAPER: [&str; 2] = ["#ffffff", "#121212"];
+/// How much a button must stand out from the background (WCAG 1.4.11).
+const SEEN: f64 = 3.0;
+
+/// Checks the colours of an event's page. With no background of its own the page may be light or dark, so the colour has
+/// to be seen on both. The text on it is black or white, whichever is easier to read.
+fn dress(colour: &str, look: &str) -> ApiResult<()> {
+    let paper = match look {
+        "" | "auto" => &PAPER[..],
+        "light" => &PAPER[..1],
+        "dark" => &PAPER[1..],
+        _ => return Err(bad("look", "Choose one of the options.")),
+    };
+    if colour.is_empty() {
+        return Ok(());
+    }
+    if colour.len() != 7 || !is_hex_color(colour) {
+        return Err(bad("colour", "Use a colour like #0b63ce."));
+    }
+    if paper.iter().any(|p| contrast(colour, p) < SEEN) {
+        return Err(bad(
+            "colour",
+            "This colour is hard to see on the background. Use a stronger one, or choose a light or dark background.",
+        ));
+    }
+    Ok(())
 }
 
 /// Can this be the name of a page? An id of an event is never one.
@@ -1076,6 +1123,12 @@ pub async fn kept(cx: Cx<'_>) -> ApiResult<HashMap<String, Vec<Rec>>> {
 /// How many places an event has left; `kept` is what [`kept`] answers.
 pub fn room(e: &Rec, kept: &HashMap<String, Vec<Rec>>) -> ApiResult<Room> {
     Room::of(e, kept.get(&e.id).map_or(&[], Vec::as_slice))
+}
+
+/// Did the team count who came? Then who was not counted did not come. Opening the link to join tells nothing about the
+/// others, who may have used the one in their email.
+pub fn counted(e: &Rec) -> ApiResult<bool> {
+    Ok(e.v.n("attended") > e.detail::<Detail>()?.joined)
 }
 
 /// Does it take bookings of visitors now, if there is room?

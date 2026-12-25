@@ -299,8 +299,10 @@ impl<'a> Plan<'a> {
                     continue;
                 }
                 let open = |o: &HashMap<String, Vec<(i64, i64)>>| {
-                    o.get(thing)
-                        .is_some_and(|w| w.iter().any(|(a, b)| *a <= start && end <= *b))
+                    let shut = self.setup.shut(thing);
+                    !shut.iter().any(|(a, b)| *a < end && start < *b)
+                        && o.get(thing)
+                            .is_some_and(|w| w.iter().any(|(a, b)| *a <= start && end <= *b))
                 };
                 let mine = busy.iter().filter(|b| b.thing == *thing);
                 let meets: Vec<&Busy> = mine

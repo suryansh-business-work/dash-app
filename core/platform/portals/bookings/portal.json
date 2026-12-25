@@ -765,6 +765,11 @@
           "maxSizeMb": 5
         },
         {
+          "key": "imageCredit",
+          "label": "Who made the picture",
+          "type": "text"
+        },
+        {
           "key": "startsAt",
           "label": "Starts",
           "type": "datetime",
@@ -931,9 +936,40 @@
           "filter": true
         },
         {
+          "key": "chat",
+          "label": "Group chat for people who booked",
+          "type": "boolean",
+          "defaultValue": false
+        },
+        {
           "key": "linkName",
           "label": "Name in the link",
           "type": "text"
+        },
+        {
+          "key": "colour",
+          "label": "Colour of its page",
+          "type": "text",
+          "help": "Empty: the colour of the booking page."
+        },
+        {
+          "key": "look",
+          "label": "Background of its page",
+          "type": "select",
+          "options": [
+            {
+              "value": "auto",
+              "label": "As the visitor's device"
+            },
+            {
+              "value": "light",
+              "label": "Light"
+            },
+            {
+              "value": "dark",
+              "label": "Dark"
+            }
+          ]
         },
         {
           "key": "closed",
@@ -2061,6 +2097,10 @@
             {
               "value": "code",
               "label": "Code to confirm an email"
+            },
+            {
+              "value": "door",
+              "label": "Code at the door"
             },
             {
               "value": "booked",

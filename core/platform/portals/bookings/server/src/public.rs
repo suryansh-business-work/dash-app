@@ -1,14 +1,15 @@
 //! The booking page: what anyone can see and do without an account once an organization opened it. No staff session
 //! counts here. Whoever books shows that an email address is theirs by a code ([`crate::proof`]); a booking is opened
-//! with the private key from a message and nothing else. Nobody learns who else booked: only how many places are left.
+//! with the private key from a message and nothing else. Nobody learns who else booked, only how many places are left;
+//! in a group chat that the team switched on, people who booked see first names.
 
 use crate::bookings::{self, Ask, Booking, By, MODULE, Off, To};
 use crate::cx::{Cx, DAY, Read, Rec, VISITOR, amount, bad, iso, ms_of, now};
 use crate::setup::{Policy, Setup};
 use crate::slots::{Crew, Plan};
 use crate::{
-    door, events, invites, lengths, notices, online, price, proof, questions, ratings, ticket,
-    types, upi, visits,
+    door, events, group, invites, lengths, notices, online, price, proof, questions, ratings,
+    ticket, types, upi, visits,
 };
 use axum::extract::{Path, Query, State};
 use axum::http::{HeaderMap, HeaderValue, StatusCode, header};
@@ -48,6 +49,7 @@ pub fn router() -> Router<AppState> {
         .route(&at("/slots"), get(slots))
         .route(&at("/events"), get(event_list))
         .route(&at("/events/{id}"), get(event_one))
+        .route(&at("/events.ics"), get(event_feed))
         .route(&at("/code"), post(send_code))
         .route(&at("/verify"), post(verify))
         .route(&at("/quote"), post(quote))
@@ -65,11 +67,14 @@ pub fn router() -> Router<AppState> {
         .route(&at("/my/invites"), post(invite))
         .route(&at("/my/upi"), post(paid_by_upi))
         .route(&at("/my/rate"), post(rate))
+        .route(&at("/my/join"), post(join))
+        .route(&at("/invite/join"), post(invited_joins))
         .route(&at("/invite"), get(invited))
         .route(&at("/invite/calendar"), get(invited_calendar))
         .route(&at("/view"), post(view))
         .route(&at("/my/tickets"), get(tickets))
         .route(&at("/my/calendar"), get(calendar))
+        .merge(group::visitors())
         .merge(crate::me::router())
         .merge(crate::screens::router())
 }
@@ -375,6 +380,11 @@ struct Search {
     page: usize,
 }
 
+/// The events that lists show.
+fn listed() -> Document {
+    doc! { "values.public": true, "values.unlisted": { "$ne": true }, "values.status": "published" }
+}
+
 async fn event_list(
     State(st): State<AppState>,
     Path(org): Path<String>,
@@ -384,7 +394,8 @@ async fn event_list(
     const PAGE: usize = 24;
     let who = visitor();
     let (cx, setup) = enter(&st, &h, &org, &who, LOOK).await?;
-    let open = doc! { "values.public": true, "values.unlisted": { "$ne": true }, "values.status": "published", "values.startsAt": { "$gt": iso(now()) } };
+    let mut open = listed();
+    open.insert("values.startsAt", doc! { "$gt": iso(now()) });
     let all = cx
         .find(events::MODULE, open, doc! { "values.startsAt": 1 })
         .await?;
@@ -412,6 +423,28 @@ async fn event_list(
     ))
 }
 
+/// The coming events everybody may see, as a calendar to subscribe to. Unlisted ones and drafts are not in it.
+async fn event_feed(
+    State(st): State<AppState>,
+    Path(org): Path<String>,
+    h: HeaderMap,
+) -> ApiResult<Response> {
+    let who = visitor();
+    let (cx, setup) = enter(&st, &h, &org, &who, LOOK).await?;
+    let mut open = listed();
+    open.insert("values.endsAt", doc! { "$gt": iso(now()) });
+    let all = cx
+        .find(events::MODULE, open, doc! { "values.startsAt": 1 })
+        .await?;
+    let page = |e: &Rec| notices::page(&org, &format!("/e/{}", events::address(e)));
+    let file = ticket::feed(&setup, &all, page);
+    Ok(still(
+        "text/calendar; charset=utf-8",
+        900,
+        file.into_bytes(),
+    ))
+}
+
 async fn event_one(
     State(st): State<AppState>,
     Path((org, id)): Path<(String, String)>,
@@ -427,12 +460,14 @@ async fn event_one(
     out["approval"] = json!(e.v.on("approval"));
     out["policy"] = policy_json(&setup.policy(e.v.s("policy")));
     out["prepare"] = json!(e.v.s("prepare"));
+    out["imageCredit"] = json!(e.v.s("imageCredit"));
+    out["colour"] = json!(e.v.s("colour"));
+    out["look"] = json!(e.v.s("look"));
     if !e.v.s("series").is_empty() {
-        let more = doc! {
-            "values.series": e.v.s("series"), "values.status": "published", "values.public": true, "_id": { "$ne": &e.id },
-            "values.unlisted": { "$ne": true },
-            "values.startsAt": { "$gt": iso(now()) },
-        };
+        let mut more = listed();
+        more.extend(doc! {
+            "values.series": e.v.s("series"), "_id": { "$ne": &e.id }, "values.startsAt": { "$gt": iso(now()) },
+        });
         let more = cx
             .find(events::MODULE, more, doc! { "values.startsAt": 1 })
             .await?;
@@ -635,7 +670,7 @@ async fn follow(
 }
 
 /// The private key of a request: in a header, so it is in no address and no log.
-fn key_of(h: &HeaderMap) -> &str {
+pub fn key_of(h: &HeaderMap) -> &str {
     h.get("x-booking-key")
         .and_then(|v| v.to_str().ok())
         .unwrap_or_default()
@@ -691,7 +726,7 @@ pub async fn my_json(cx: Cx<'_>, setup: &Setup, b: &Booking) -> ApiResult<Value>
         "owed": amount(b.owed()), "holdUntil": v.s("holdUntil"), "payNote": setup.settings.pay_note, "payLink": notices::pay_link(setup, b), "payPage": online::state(cx, setup, b).await?,
         "waitTeam": d.wait_team, "canCancel": open, "back": amount(back), "canMove": open && v.n("moves") < d.policy.moves,
         "policy": policy_json(&d.policy), "prepare": d.prepare, "link": if sure { b.link() } else { "" },
-        "cancelNote": v.s("cancelNote"), "talk": door::talk(cx, &b.rec.id).await?,
+        "cancelNote": v.s("cancelNote"), "chat": group::of(cx, b).await?.is_some(), "talk": door::talk(cx, &b.rec.id).await?,
     });
     if let (Some(all), Value::Object(facts)) = (out.as_object_mut(), facts) {
         all.extend(facts);
@@ -705,6 +740,28 @@ pub fn qr_rows(code: &str) -> Vec<String> {
     rows.iter()
         .map(|r| r.iter().map(|dark| if *dark { '1' } else { '0' }).collect())
         .collect()
+}
+
+/// They open the link to join from their private page: near the time that counts as being there.
+async fn join(State(st): State<AppState>, Path(org): Path<String>, h: HeaderMap) -> Answer {
+    let who = visitor();
+    let (cx, _) = enter(&st, &h, &org, &who, KEY).await?;
+    let b = bookings::by_key(cx, key_of(&h)).await?;
+    let here = door::joined(cx, &b.rec.id, 0).await?;
+    Ok(Json(json!({ "here": here })))
+}
+
+/// The same for somebody who was invited.
+async fn invited_joins(
+    State(st): State<AppState>,
+    Path(org): Path<String>,
+    h: HeaderMap,
+) -> Answer {
+    let who = visitor();
+    let (cx, _) = enter(&st, &h, &org, &who, KEY).await?;
+    let (b, i) = invites::by_key(cx, key_of(&h)).await?;
+    let here = door::joined(cx, &b.rec.id, i + 1).await?;
+    Ok(Json(json!({ "here": here })))
 }
 
 async fn mine(State(st): State<AppState>, Path(org): Path<String>, h: HeaderMap) -> Answer {

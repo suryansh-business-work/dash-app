@@ -10,6 +10,7 @@ import { useState } from 'react';
 import type { EventBooking, EventPage, Waiting } from '../api.ts';
 import { DeclineRequest } from '../bookings/BookingDialogs.tsx';
 import { act, Choice, free, Line, Lines, longDay, money, people, ratings, send, span, stars, useDesk, when } from '../common.tsx';
+import { GroupTab } from './GroupTab.tsx';
 
 type Values = {
   title: string; status: string; startsAt: string; endsAt: string; timeZone: string; seats: number; booked: number; waiting: number; interested: number; attended: number; minGuests?: number; closesAt: string;
@@ -191,6 +192,7 @@ export function EventView({ id }: Readonly<{ id: string }>) {
           ...(e.plan.types.length > 0 ? [{ value: 'tickets', label: 'Tickets', count: e.plan.types.length, content: <Tickets e={e} /> }] : []),
           { value: 'waiting', label: 'Waiting list', count: waiting, content: <Waitlist list={e.waitlist} zone={v.timeZone} onLeave={leave} /> },
           { value: 'said', label: 'Messages', count: e.said.length, content: <SaidToAll e={e} zone={v.timeZone} /> }, { value: 'about', label: 'About', content: <About e={e} /> },
+          ...(e.plan.chat ? [{ value: 'group', label: 'Group chat', content: <GroupTab id={id} zone={v.timeZone} /> }] : []),
         ]}
       />
       {declining && <DeclineRequest id={declining} onClose={() => setDeclining('')} onDone={() => void again()} />}

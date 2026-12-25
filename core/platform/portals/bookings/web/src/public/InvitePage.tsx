@@ -2,14 +2,13 @@
 import { downloadBlob, errorMessage, KeyValues, Loading, notifyError } from '@dashapp/platform-ui';
 import Alert from '@mui/material/Alert';
 import Button from '@mui/material/Button';
-import Link from '@mui/material/Link';
 import Stack from '@mui/material/Stack';
 import Typography from '@mui/material/Typography';
 import { useLocation } from 'react-router-dom';
 import { longDay, span } from '../common.tsx';
 import { inFours, Qr } from './MyBooking.tsx';
 import { fileWithKey, useKept, useVisit, type Invite } from './page.ts';
-import { Block, Note, PlaceText, Title, Words } from './parts.tsx';
+import { Block, JoinLink, Note, PlaceText, Title, Words } from './parts.tsx';
 
 function Stands({ i }: Readonly<{ i: Invite }>) {
   if (i.status === 'cancelled') return <Alert severity="warning">This was cancelled.</Alert>;
@@ -30,7 +29,7 @@ export function InvitePage() {
       <Title sub={`${longDay(i.startsAt, i.timeZone)}, ${span(i.startsAt, i.endsAt, i.timeZone)} (${i.timeZone})`}>{i.what}</Title>
       <Stands i={i} />
       <Block title="Your invite">
-        <KeyValues items={[['Booked by', i.by], ['With', i.with], ['Join online', i.link && <Link key="link" href={i.link} target="_blank" rel="noopener noreferrer">{i.link}</Link>]]} />
+        <KeyValues items={[['Booked by', i.by], ['With', i.with], ['Join online', i.link && <JoinLink key="link" href={i.link} path="invite/join" secret={key} />]]} />
         {i.status !== 'cancelled' && <div><Button color="inherit" variant="outlined" onClick={save}>Add to my calendar</Button></div>}
       </Block>
       {i.ticket && (

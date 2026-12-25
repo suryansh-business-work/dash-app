@@ -7,7 +7,7 @@ import Link from '@mui/material/Link';
 import Stack from '@mui/material/Stack';
 import Typography from '@mui/material/Typography';
 import { useCallback, useEffect, useState, type ReactNode } from 'react';
-import { useVisit, type Place, type Policy } from './page.ts';
+import { useVisit, withKey, type Place, type Policy } from './page.ts';
 
 /** Text written by the business, with its line breaks. */
 export const Words = ({ children }: Readonly<{ children: string }>) => (children ? <Typography sx={{ whiteSpace: 'pre-line', overflowWrap: 'anywhere' }}>{children}</Typography> : null);
@@ -101,6 +101,14 @@ function Code({ email, ticket, again, other }: Readonly<{ email: string; ticket:
       <div role="status">{said}</div>
     </Form>
   );
+}
+
+/** The link to an online visit. Opening it near the time also says that this person is there. */
+export function JoinLink({ href, path, secret }: Readonly<{ href: string; path: 'my/join' | 'invite/join'; secret: string }>) {
+  const { api } = useVisit();
+  // The visit opens all the same when nobody could be told.
+  const here = () => void withKey(`${api}/${path}`, secret, {}).catch(() => undefined);
+  return <Link href={href} target="_blank" rel="noopener noreferrer" onClick={here}>{href}</Link>;
 }
 
 /** Asks for an email address and the code sent to it; then shows what it was needed for. */

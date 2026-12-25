@@ -10,7 +10,9 @@ use crate::series::{self, Rule};
 use crate::setup::{Settings, Setup};
 use crate::slots::{self, Crew};
 use crate::visits::{self, Asked};
-use crate::{asks, door, invites, lengths, meetings, outcome, public, ratings, upi};
+use crate::{
+    asks, days, door, group, invites, lengths, meetings, outcome, public, ratings, stock, upi,
+};
 use axum::extract::{Path, Query, State};
 use axum::http::HeaderMap;
 use axum::response::Response;
@@ -26,7 +28,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use std::collections::HashMap;
 
-type Answer = ApiResult<Json<Value>>;
+pub type Answer = ApiResult<Json<Value>>;
 
 pub fn router() -> Router<AppState> {
     let at = |path: &str| format!("/o/{{org}}/bookings/{path}");
@@ -52,6 +54,9 @@ pub fn router() -> Router<AppState> {
         .route(&at("series/{id}/stop"), post(stop_series))
         .route(&at("waitlist/{id}/leave"), post(unwait))
         .route(&at("check-in"), post(check_in))
+        .route(&at("check-in/find"), get(look_up))
+        .route(&at("check-in/code"), post(send_code))
+        .route(&at("check-in/enter"), post(code_in))
         .route(&at("meetings"), get(meeting_list))
         .route(&at("meetings/{id}"), get(meeting))
         .route(&at("meetings/{id}/actions/{index}"), post(meeting_tick))
@@ -59,33 +64,37 @@ pub fn router() -> Router<AppState> {
             &at("bookings/{id}/meetings"),
             get(booking_meetings).post(send_note_taker),
         )
+        .merge(days::router())
+        .merge(stock::router())
+        .merge(group::router())
 }
 
 /// Who asks, and whether they run the organization.
-struct Desk {
+pub struct Desk {
     who: Actor,
     boss: bool,
 }
 
-async fn desk(st: &AppState, h: &HeaderMap, org: &str) -> ApiResult<Desk> {
-    let (user, access) = st.org(h, org).await?;
-    Ok(Desk {
-        who: Actor::person(&user.email),
-        boss: !limited(&user, &access),
-    })
-}
-
 impl Desk {
-    fn cx<'a>(&'a self, st: &'a AppState, org: &'a str) -> Cx<'a> {
+    fn boss(&self, what: &str) -> ApiResult<()> {
+        boss(self.boss, what)
+    }
+    pub fn cx<'a>(&'a self, st: &'a AppState, org: &'a str) -> Cx<'a> {
         Cx {
             r: &st.records,
             org,
             who: &self.who,
         }
     }
-    fn boss(&self, what: &str) -> ApiResult<()> {
-        boss(self.boss, what)
-    }
+}
+
+/// Lets in whoever works in the organization.
+pub async fn desk(st: &AppState, h: &HeaderMap, org: &str) -> ApiResult<Desk> {
+    let (user, access) = st.org(h, org).await?;
+    Ok(Desk {
+        who: Actor::person(&user.email),
+        boss: !limited(&user, &access),
+    })
 }
 
 pub fn boss(is: bool, what: &str) -> ApiResult<()> {
@@ -225,9 +234,11 @@ pub struct Span {
     pub resource: String,
     /// Only this place (id).
     pub place: String,
+    /// Also the free times of this service (id).
+    pub service: String,
 }
 
-/// Appointments, events and days off between two days.
+/// Appointments, events, days off and closed times between two days, and the free times of one service.
 pub async fn calendar(cx: Cx<'_>, setup: &Setup, s: &Span) -> ApiResult<Value> {
     let days = calendar_days(&s.from, &s.until);
     if !is_date(&s.from) || !is_date(&s.until) || !(1..=62).contains(&days) {
@@ -270,7 +281,7 @@ pub async fn calendar(cx: Cx<'_>, setup: &Setup, s: &Span) -> ApiResult<Value> {
         })
     };
     Ok(json!({
-        "timeZone": zone.name, "closed": closed.collect::<Vec<_>>(),
+        "timeZone": zone.name, "closed": closed.collect::<Vec<_>>(), "blocks": days::shown(cx, from, until, s).await?, "free": days::free(cx, setup, s).await?,
         "visits": visits.iter().map(|b| row(setup, b)).collect::<Vec<_>>(), "events": events.iter().map(card).collect::<Vec<_>>(),
     }))
 }
@@ -928,6 +939,54 @@ async fn check_in(
     door::check_in(cx, &Setup::load(cx).await?, &t.code, &t.event)
         .await
         .map(Json)
+}
+
+#[derive(Deserialize, Default)]
+#[serde(default)]
+struct AtDoor {
+    q: String,
+    event: String,
+}
+
+async fn look_up(
+    State(st): State<AppState>,
+    Path(org): Path<String>,
+    Query(a): Query<AtDoor>,
+    h: HeaderMap,
+) -> Answer {
+    let d = desk(&st, &h, &org).await?;
+    let cx = d.cx(&st, &org);
+    let found = door::look_up(cx, &Setup::load(cx).await?, &a.q, &a.event).await?;
+    Ok(Json(json!({ "bookings": found })))
+}
+
+#[derive(Deserialize)]
+struct Whose {
+    booking: String,
+}
+
+async fn send_code(
+    State(st): State<AppState>,
+    Path(org): Path<String>,
+    h: HeaderMap,
+    Json(b): Json<Whose>,
+) -> Answer {
+    let d = desk(&st, &h, &org).await?;
+    let cx = d.cx(&st, &org);
+    let sent = door::send_code(cx, &Setup::load(cx).await?, &b.booking).await;
+    sent.map(Json)
+}
+
+async fn code_in(
+    State(st): State<AppState>,
+    Path(org): Path<String>,
+    h: HeaderMap,
+    Json(t): Json<door::Told>,
+) -> Answer {
+    let d = desk(&st, &h, &org).await?;
+    let cx = d.cx(&st, &org);
+    let done = door::code_in(cx, &Setup::load(cx).await?, &t).await;
+    done.map(Json)
 }
 
 async fn meeting_list(State(st): State<AppState>, Path(org): Path<String>, h: HeaderMap) -> Answer {

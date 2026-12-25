@@ -43,7 +43,7 @@ export const booking = (values: Record<string, unknown> = {}, change: Partial<Bo
 
 export const plan = (change: Partial<Plan> = {}): Plan => ({
   title: 'Yoga', category: '', description: 'Bring a mat.', image: '', start: '2027-03-01T18:00', minutes: 60, place: 'p1', leader: 'r1', room: 'r2', link: '', seats: 10, minGuests: 0, maxGuests: 4, price: 15, cost: 0, payment: 'at-visit',
-  closesHours: 2, policy: '', questions: '', prepare: '', public: true, unlisted: false, linkName: '', types: [], asks: [], approval: false, ...change,
+  closesHours: 2, policy: '', questions: '', prepare: '', public: true, unlisted: false, linkName: '', types: [], asks: [], approval: false, colour: '', look: '', imageCredit: '', chat: false, ...change,
 });
 export const event = (values: Record<string, unknown> = {}, change: Partial<EventPage> = {}): EventPage => ({
   record: record('e1', {

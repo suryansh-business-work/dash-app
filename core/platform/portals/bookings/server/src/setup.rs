@@ -2,6 +2,7 @@
 //! against (places, people, rooms, hours, holidays, price rules, cancellation rules), read together.
 
 use crate::cx::{Cx, HOUR, Read, Rec, bad, bson_of, read, text};
+use crate::days;
 use crate::hours::{self, Hours};
 use crate::price::Tax;
 use crate::upi;
@@ -222,6 +223,8 @@ pub struct Setup {
     pub places: HashMap<String, Rec>,
     pub resources: HashMap<String, Rec>,
     pub hours: HashMap<String, Hours>,
+    /// Times that are closed for visitors.
+    blocks: days::Blocks,
     pub rules: Vec<Rec>,
     holidays: Vec<Rec>,
     policies: Vec<Rec>,
@@ -316,6 +319,7 @@ impl Setup {
             .find("policies", doc! {}, doc! { "createdAt": 1 })
             .await?;
         let hours = hours::all(cx).await?;
+        let blocks = days::blocks(cx).await?;
         let mut own = settings.time_zone.clone();
         if own.is_empty() {
             let formats = cx.r.db.collection::<Document>(FORMATS);
@@ -341,6 +345,7 @@ impl Setup {
             places,
             resources,
             hours,
+            blocks,
             rules,
             holidays,
             policies,
@@ -365,6 +370,11 @@ impl Setup {
             let days = from <= day && day <= if until.is_empty() { from } else { until };
             days && here("place", place) && here("resource", resource)
         })
+    }
+
+    /// When `thing` is closed for visitors, from now on.
+    pub fn shut(&self, thing: &str) -> &[(i64, i64)] {
+        self.blocks.get(thing).map_or(&[], Vec::as_slice)
     }
 
     /// The hours that count for `owner` at `place`: its own, the place's, or the common ones.

@@ -3,6 +3,7 @@
 
 use crate::bookings::{Booking, Edit, MODULE};
 use crate::cx::{Cx, Read};
+use crate::days::{self, DayHours};
 use crate::events::{self, Plan};
 use crate::hours::{self, Hours};
 use crate::setup::{Settings, Setup};
@@ -293,6 +294,16 @@ struct NewHours {
 
 #[derive(Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
+struct OneDay {
+    /// Id of a place, person or room that has its own hours, or "common".
+    owner: String,
+    /// The day, such as 2027-03-28.
+    day: String,
+    hours: DayHours,
+}
+
+#[derive(Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
 struct NewCrew {
     /// Id of the service.
     service: String,
@@ -380,7 +391,7 @@ pub fn tools() -> Vec<McpTool> {
             let cx = cx(&c);
             staff::today(cx, &Setup::load(cx).await?).await
         }),
-        McpTool::read("bookings_calendar", "Appointments, events and days off between two days, for everybody or for one person, room or place.", |c: ToolCall, a: Span| async move {
+        McpTool::read("bookings_calendar", "Appointments, events, days off and closed times between two days, for everybody or for one person, room or place; with a service also its free times.", |c: ToolCall, a: Span| async move {
             let cx = cx(&c);
             staff::calendar(cx, &Setup::load(cx).await?, &a).await
         }),
@@ -523,6 +534,20 @@ pub fn tools() -> Vec<McpTool> {
             hours::keep(cx, &a.owner, a.hours).await?;
             staff::hours_of(cx, &a.owner).await
         }),
+        McpTool::read("service_day", "One day of a service: its free times, the times that are closed for visitors, and whose hours count that day.", |c: ToolCall, a: days::Asked| async move {
+            let cx = cx(&c);
+            days::day(cx, &Setup::load(cx).await?, &a).await
+        }),
+        McpTool::write("close_time", "Close a time of a service's people and rooms for visitors. Bookings that were made stay, and the team can still book it.", |c: ToolCall, a: days::NewBlock| async move {
+            let cx = cx(&c);
+            days::close(cx, &Setup::load(cx).await?, &a).await?;
+            Ok(json!({ "closed": true }))
+        }),
+        McpTool::write("open_closed_time", "Open a time again that was closed for visitors (id from service_day or bookings_calendar).", |c: ToolCall, a: One| async move {
+            days::open(cx(&c), &a.id).await?;
+            Ok(json!({ "open": true }))
+        }),
+        McpTool::write("set_hours_of_day", "Set the hours of one day for a place, person or room with its own hours, or for everybody.", |c: ToolCall, a: OneDay| async move { days::change(cx(&c), &a.owner, &a.day, a.hours).await }),
         McpTool::read("get_service_crew", "Which people, rooms and equipment a service may take (id of the service).", |c: ToolCall, a: One| async move { staff::json_of(&Crew::of(cx(&c), &a.id).await?) }),
         McpTool::write("set_service_crew", "Set which people, rooms and equipment a service may take; it needs one of each list that is not empty.", |c: ToolCall, a: NewCrew| async move {
             let cx = cx(&c);
