@@ -32,8 +32,13 @@ if [ "${verb:-}" = publish-installers ]; then
   free_mb=$(df -Pm /srv/dashapp-builds | awk 'NR==2 {print $4}')
   [ "${free_mb:-0}" -ge 2500 ] || { echo "only ${free_mb} MB free: an upload needs 2500 MB" >&2; exit 1; }
   stage=$(mktemp -d /srv/dashapp-builds/stage.XXXXXX)
-  trap 'rm -rf "$stage"' EXIT
-  head -c 1500000000 | tar -xf - -C "$stage" --no-same-owner --no-same-permissions
+  trap 'rm -rf "$stage" "$stage.tar"' EXIT
+  # A command that fails without a word (a closed pipe does) is named in the build's log.
+  trap 'echo "publish-installers stopped at line $LINENO with $?" >&2' ERR
+  # Through a file, not a pipe into tar: tar may stop reading before the last bytes arrived, and that failed the upload.
+  head -c 1500000000 > "$stage.tar"
+  tar -xf "$stage.tar" -C "$stage" --no-same-owner --no-same-permissions
+  rm -f "$stage.tar"
   [ -z "$(find "$stage" -mindepth 1 ! -type f)" ] || { echo "only plain files are accepted" >&2; exit 1; }
   [ -z "$(find "$stage" -mindepth 2)" ] || { echo "files must not be in folders" >&2; exit 1; }
   name_ok='^DashApp-Time-Tracker-'"${version//./\.}"'-(win|mac|linux)-(x64|arm64|amd64|x86_64|aarch64)\.(exe|dmg|AppImage|deb)(\.sha256)?$'
@@ -49,11 +54,13 @@ if [ "${verb:-}" = publish-installers ]; then
   install -d -m 0755 "$BUILDS"
   rm -rf "${BUILDS:?}/$version.new"
   install -d -m 0755 "$BUILDS/$version.new"
-  for f in "$stage"/*; do install -m 0644 "$f" "$BUILDS/$version.new/$(basename "$f")"; done
+  chmod 0644 "$stage"/*
+  mv "$stage"/* "$BUILDS/$version.new/"
   rm -rf "${BUILDS:?}/$version"
   mv "$BUILDS/$version.new" "$BUILDS/$version"
   # The five newest versions stay.
-  ls -1 "$BUILDS" | grep -E '^[0-9]+\.[0-9]+\.[0-9]+$' | sort -V | head -n -5 | while read -r old; do rm -rf "${BUILDS:?}/$old"; done
+  mapfile -t versions < <(ls -1 "$BUILDS" | grep -E '^[0-9]+\.[0-9]+\.[0-9]+$' | sort -V)
+  for ((i = 0; i < ${#versions[@]} - 5; i++)); do rm -rf "${BUILDS:?}/${versions[i]}"; done
   echo "published $version:"
   ls -l "$BUILDS/$version"
   exit 0

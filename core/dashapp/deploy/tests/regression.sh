@@ -70,7 +70,7 @@ check "ci-deploy.sh accepts only 'deploy <40-hex sha>'" grep -q '\^\[0-9a-f\]{40
 check "ci-deploy.sh renews certificates without taking anything else" bash -c "grep -q 'renew-certificates \] && \[ -z' ci-deploy.sh"
 # The Time Tracker's installers: the build puts them on the server, the downloads page lists them without anybody adding them.
 check "ci-deploy.sh takes installers only as plain files with the names the build gives them" bash -c "grep -q 'publish-installers' ci-deploy.sh && grep -q 'only plain files are accepted' ci-deploy.sh && grep -q 'DashApp-Time-Tracker-' ci-deploy.sh"
-check "ci-deploy.sh keeps the five newest installer versions" grep -q "head -n -5" ci-deploy.sh
+check "ci-deploy.sh keeps the five newest installer versions" grep -qF 'i < ${#versions[@]} - 5' ci-deploy.sh
 check "portal-tracker reads the installers read-only" bash -c "sed -n '/^  portal-tracker:/,/^  portal-bookings:/p' docker-compose.yml | grep -q '/srv/dashapp-builds/tracker:/builds:ro'"
 check "nginx serves the installers on the tracker host only" bash -c "sed -n '/location \/downloads\/files\//,/^  }/p' nginx/platform.conf | grep -q 'host != tracker.dashapp.cloud'"
 check "the build puts installers on the server with the restricted key" bash -c "grep -q 'publish-installers' ../../../.github/workflows/tracker-app.yml"

@@ -7,36 +7,14 @@ import {
 import { useState } from 'react';
 import { useApi } from '../api.ts';
 import { Page } from '../components/Page.tsx';
+import { AppCard, Host } from '../components/platform/AppCard.tsx';
 import { AppIcon } from '../components/platform/appIcons.tsx';
+import type { AppItem } from '../components/platform/orgApps.ts';
 import type { Catalog } from '../components/platform/shared.tsx';
-import { monoFont } from '../theme.ts';
 
 type View = 'grid' | 'list';
-type Item = { id: string; icon: string; name: string; summary: string; host: string; url: string };
+type Item = AppItem & { host: string };
 const VIEW_KEY = 'portal-apps-view';
-
-function Host({ host }: Readonly<{ host: string }>) {
-  return <Typography variant="caption" color="text.secondary" sx={{ fontFamily: monoFont, fontSize: 13, overflowWrap: 'anywhere' }}>{host}</Typography>;
-}
-
-/** One app as a card that opens the portal in a new tab. */
-function AppCard({ item }: Readonly<{ item: Item }>) {
-  return (
-    <Card variant="outlined" sx={{ height: '100%' }}>
-      <CardActionArea href={item.url} target="_blank" rel="noopener" aria-label={`Open ${item.name} (${item.host})`} sx={{ height: '100%', p: 1.75, display: 'flex', alignItems: 'flex-start', gap: 1.75 }}>
-        <AppIcon icon={item.icon} size={52} />
-        <Stack spacing={0.5} sx={{ minWidth: 0, flexGrow: 1, height: '100%' }}>
-          <Typography variant="body2" sx={{ fontWeight: 700 }}>{item.name}</Typography>
-          <Typography variant="body2" color="text.secondary" sx={{ fontSize: 14, lineHeight: 1.45, display: '-webkit-box', WebkitLineClamp: 3, WebkitBoxOrient: 'vertical', overflow: 'hidden' }}>
-            {item.summary}
-          </Typography>
-          <Box sx={{ flexGrow: 1 }} />
-          <Host host={item.host} />
-        </Stack>
-      </CardActionArea>
-    </Card>
-  );
-}
 
 /** One app as a row of the list view. */
 function AppRow({ item }: Readonly<{ item: Item }>) {
