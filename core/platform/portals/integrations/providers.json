@@ -947,7 +947,7 @@
         }
       ],
       "setup": [
-        "Give the app the bot scopes chat:write, channels:read and channels:join (and groups:read for private channels), install it to the workspace and copy the bot token.",
+        "Give the app the bot scopes chat:write, channels:read and channels:join (groups:read for private channels, chat:write.customize to post under another name), install it to the workspace and copy the bot token.",
         "Public channels are joined under More → Channels and permissions; invite the bot to a private channel with /invite @your-app."
       ]
     },

@@ -1,7 +1,7 @@
 //! Slack: posting alerts that read well, what the bot may do in its workspace, and the channels it can post in.
 
 use crate::Integrations;
-use crate::adapters::{Sent, plain};
+use crate::adapters::{Options, Sent, plain};
 use crate::calls::logged;
 use crate::health::{TESTING, testing};
 use crate::http::{Ctx, json_or_error, truncate};
@@ -31,7 +31,7 @@ pub fn routes(ext: Arc<Integrations>) -> Router<AppState> {
 }
 
 /// The bot scopes this portal uses: `(scope, what it is for, needed to post at all)`.
-const SCOPES: [(&str, &str, bool); 11] = [
+const SCOPES: [(&str, &str, bool); 12] = [
     ("chat:write", "Post messages", true),
     ("channels:read", "List the public channels", false),
     ("channels:join", "Join a public channel", false),
@@ -43,6 +43,11 @@ const SCOPES: [(&str, &str, bool); 11] = [
     (
         "chat:write.public",
         "Post to a public channel without joining it",
+        false,
+    ),
+    (
+        "chat:write.customize",
+        "Post under another name and picture",
         false,
     ),
     (
@@ -72,6 +77,8 @@ const SCOPES: [(&str, &str, bool); 11] = [
         false,
     ),
 ];
+/// Blocks in one message, at most.
+const MOST_BLOCKS: usize = 50;
 /// Pages of channels read at once, 200 each.
 const PAGES: usize = 5;
 /// Slack's own limits for a header and for one section of text.
@@ -189,6 +196,26 @@ pub fn blocks(title: &str, text: &str, link: &str) -> Option<Value> {
     Some(json!(out))
 }
 
+/// A layout somebody wrote: what Slack's Block Kit Builder gives, or only its list of blocks.
+pub fn layout(raw: &str) -> Result<Option<Value>, String> {
+    if raw.trim().is_empty() {
+        return Ok(None);
+    }
+    let given: Value = serde_json::from_str(raw)
+        .map_err(|_| "The layout is not valid JSON. Copy it from Slack's Block Kit Builder.")?;
+    let list = given.get("blocks").unwrap_or(&given);
+    let good = list.as_array().is_some_and(|all| {
+        (1..=MOST_BLOCKS).contains(&all.len()) && all.iter().all(|b| b["type"].is_string())
+    });
+    if good {
+        Ok(Some(list.clone()))
+    } else {
+        Err(format!(
+            "The layout needs 1 to {MOST_BLOCKS} blocks, each with a type."
+        ))
+    }
+}
+
 /// Posts to a channel (the message's, else the connection's default) and links to the posted message.
 pub async fn send(
     ctx: &Ctx,
@@ -196,8 +223,9 @@ pub async fn send(
     to: &str,
     title: &str,
     text: &str,
-    link: &str,
+    options: &Options,
 ) -> Result<Sent, String> {
+    let link = options.link.as_str();
     let channel = Some(to.trim().to_owned())
         .filter(|c| !c.is_empty())
         .unwrap_or_else(|| conn.cfg("default_channel"));
@@ -209,7 +237,10 @@ pub async fn send(
     if whole.is_empty() {
         return Err("Slack messages need text.".into());
     }
-    let laid = blocks(title, text, link).map(|b| b.to_string());
+    let own = options.layout.clone();
+    let laid = own
+        .or_else(|| blocks(title, text, link))
+        .map(|b| b.to_string());
     let mut form = vec![
         ("channel", channel.as_str()),
         ("text", whole.as_str()),
@@ -217,6 +248,20 @@ pub async fn send(
     ];
     if let Some(b) = &laid {
         form.push(("blocks", b));
+    }
+    let icon = if options.icon.starts_with(':') {
+        "icon_emoji"
+    } else {
+        "icon_url"
+    };
+    for (key, value) in [
+        ("thread_ts", &options.thread),
+        ("username", &options.sender),
+        (icon, &options.icon),
+    ] {
+        if !value.is_empty() {
+            form.push((key, value));
+        }
     }
     let posted = call(ctx, conn, "chat.postMessage", &form).await?;
     let (id, ts) = (value_str(&posted["channel"]), value_str(&posted["ts"]));
@@ -430,6 +475,13 @@ mod tests {
     #[test]
     fn lays_an_alert_out() {
         assert_eq!(blocks("", "Just a text", ""), None);
+        assert_eq!(layout(" "), Ok(None));
+        let one = json!([{ "type": "divider" }]);
+        assert_eq!(layout(&one.to_string()), Ok(Some(one.clone())));
+        assert_eq!(layout(&json!({ "blocks": one }).to_string()), Ok(Some(one)));
+        for bad in ["{", "[]", "{}", "[{}]", "[1]"] {
+            assert!(layout(bad).is_err(), "{bad}");
+        }
         assert_eq!(blocks(" ", "Just a text", "not an address"), None);
         let all = blocks(
             "New ticket",

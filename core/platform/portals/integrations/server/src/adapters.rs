@@ -50,6 +50,13 @@ pub struct Options {
     pub unsubscribe: String,
     /// Team chat: what the message is about, opened with a button.
     pub link: String,
+    /// Slack: the moment of the message this one answers in its thread.
+    pub thread: String,
+    /// Slack: the name it is posted under, and its picture (`:bell:` or an https address); empty for the app's own.
+    pub sender: String,
+    pub icon: String,
+    /// Slack: a layout of its own (Block Kit) in place of the title and text.
+    pub layout: Option<serde_json::Value>,
 }
 
 /// A message for team chat as one text: its title, what it says and its link, nothing twice.
@@ -659,7 +666,7 @@ pub async fn send(ctx: &Ctx, conn: &mut Conn, out: &Outbound) -> Result<Sent, St
                 if chat::supported(&conn.provider.id) {
                     chat::send(ctx, conn, to, &plain(subject, body, &options.link)).await
                 } else {
-                    slack::send(ctx, conn, to, subject, body, &options.link).await
+                    slack::send(ctx, conn, to, subject, body, options).await
                 }
             }
             _ => Err("Team chat connections only post messages.".into()),

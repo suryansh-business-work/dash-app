@@ -92,7 +92,9 @@ channel is found by its id, else by its name; purpose, alerts and Active stay as
 Slack is marked archived, but only when the list was whole and the bot may see channels of that kind. The topic of a private
 channel is not kept. What is said in a channel is read from Slack each time and not stored; a private channel only by owners
 and admins, and never a conversation between people. Who posted a message from here may change or delete it in Slack, and
-owners and admins every message of the bot; a deleted one stays deleted in the log whatever is reported later.
+owners and admins every message of the bot; a deleted one stays deleted in the log whatever is reported later. A post may answer in a
+thread (`thread`, Slack's moment of the message), go under a name and picture of its own (`senderName`, `senderIcon`) and have a
+Block Kit layout (`layout`).
 
 ## WhatsApp numbers, approval and scenarios (`whatsapp.rs`, `scenarios.rs`, `ready.rs`)
 

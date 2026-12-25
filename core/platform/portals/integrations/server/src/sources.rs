@@ -277,8 +277,11 @@ pub async fn work(
             want(conn, "slack", "Posting to a channel")?;
             let part = |k: &str| args[k].as_str().unwrap_or_default().trim().to_owned();
             let (to, title) = (part("channel"), part("title"));
-            let sent =
-                crate::slack::send(ctx, conn, &to, &title, &part("text"), &part("link")).await?;
+            let options = crate::adapters::Options {
+                link: part("link"),
+                ..Default::default()
+            };
+            let sent = crate::slack::send(ctx, conn, &to, &title, &part("text"), &options).await?;
             Ok(json!({ "link": sent.link, "reference": sent.reference }))
         }
         "gmail.search" => gmail(ext, conn, args).await,

@@ -132,6 +132,21 @@ export const scenarioSchema = y.object({
 });
 
 export const slackMessageSchema = y.object({ text: rules.text(4000).required('Write a message') });
+const isLayout = (raw: string) => {
+  try {
+    const given = JSON.parse(raw) as { blocks?: unknown } | null;
+    const list = given?.blocks ?? given;
+    return Array.isArray(list) && list.length > 0 && list.length <= 50;
+  } catch {
+    return false;
+  }
+};
+/** A new message: also its look. */
+export const slackPostSchema = slackMessageSchema.shape({
+  senderName: rules.text(80),
+  senderIcon: rules.text(510).matches(/^(:[a-z0-9_+-]{1,60}:|https:\/\/\S{3,500})?$/, 'An emoji such as :bell:, or an https address'),
+  layout: y.string().trim().default('').max(LONG_MAX).test('layout', 'Not a layout of Slack: copy it whole from the Block Kit Builder', (v) => !v || isLayout(v)),
+});
 
 const CLOCK = /^([01]\d|2[0-3]):[0-5]\d$/;
 const clock = (message: string) => y.string().trim().required(message).matches(CLOCK, message);

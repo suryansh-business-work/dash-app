@@ -160,7 +160,7 @@ function Line({ channel, line, onThread, onDone }: Readonly<{ channel: string; l
       </Stack>
       <Typography variant="body2" sx={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>{line.text}</Typography>
       {line.files.length > 0 && <Typography variant="caption" color="text.secondary">Files: {line.files.join(', ')}</Typography>}
-      {onThread && line.replies > 0 && <Button size="small" onClick={onThread}>{count(line.replies)} {line.replies === 1 ? 'reply' : 'replies'}</Button>}
+      {onThread && <Button size="small" onClick={onThread}>{line.replies === 0 ? 'Reply' : `${count(line.replies)} ${line.replies === 1 ? 'reply' : 'replies'}`}</Button>}
     </Paper>
   );
 }
@@ -204,8 +204,8 @@ function Lines({ channel, thread, onThread }: Readonly<{ channel: string; thread
   );
 }
 
-export function SlackTalk({ channel }: Readonly<{ channel: string }>) {
-  const [thread, setThread] = useState('');
+/** The channel as Slack has it, or the thread that is open in it. */
+export function SlackTalk({ channel, thread, setThread }: Readonly<{ channel: string; thread: string; setThread: (ts: string) => void }>) {
   return (
     <Box>
       {thread && <Button onClick={() => setThread('')} sx={{ mb: 1 }}>Back to the channel</Button>}
