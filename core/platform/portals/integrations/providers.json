@@ -2277,6 +2277,14 @@
           "help": "Read out to the caller. Empty: “Sorry, nobody can take your call right now. We will call you back as soon as we can.”"
         },
         {
+          "key": "record_notice",
+          "label": "What they hear first",
+          "secret": false,
+          "required": false,
+          "placeholder": "This call may be recorded.",
+          "help": "Said to the person you call when they pick up, before you are connected. Only calls that are recorded say it. At most 200 characters. English, or Hindi in Hindi letters."
+        },
+        {
           "key": "low_balance",
           "label": "Warn when the credit is below",
           "secret": false,
@@ -2366,6 +2374,14 @@
           "secret": false,
           "required": false,
           "help": "Read out to the caller. Empty: “Sorry, nobody can take your call right now. We will call you back as soon as we can.”"
+        },
+        {
+          "key": "record_notice",
+          "label": "What they hear first",
+          "secret": false,
+          "required": false,
+          "placeholder": "This call may be recorded.",
+          "help": "Said in English to the person you call when they pick up, before you are connected. Only calls that are recorded say it. At most 200 characters."
         },
         {
           "key": "low_balance",
@@ -2519,6 +2535,14 @@
           "secret": false,
           "required": false,
           "help": "Read out to the caller. Empty: “Sorry, nobody can take your call right now. We will call you back as soon as we can.”"
+        },
+        {
+          "key": "record_notice",
+          "label": "What they hear first",
+          "secret": false,
+          "required": false,
+          "placeholder": "This call may be recorded.",
+          "help": "Said in English to the person you call when they pick up, before you are connected. Only calls that are recorded say it. At most 200 characters."
         },
         {
           "key": "low_balance",

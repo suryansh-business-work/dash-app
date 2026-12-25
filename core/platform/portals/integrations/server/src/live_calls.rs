@@ -2,6 +2,7 @@
 //! call through, and hanging up for real.
 //!
 //! - `/voice/answer` connects the customer once the agent picked up; the signed link holds everything (`voice.rs`).
+//! - `/voice/notice/{connection}/{key}` is what somebody hears before they are connected to a recorded call.
 //! - `/voice/browser/{connection}/{key}` is asked when somebody calls from their browser. The carrier names who calls
 //!   (the identity their calling token was made for): only a member who may call gets through, with the number set
 //!   for them.
@@ -39,6 +40,7 @@ pub fn routes(ext: Arc<Integrations>) -> Router<AppState> {
     Router::new()
         .route("/voice/answer", get(answer))
         .route("/voice/browser/{id}/{key}", get(browser).post(browser))
+        .route("/voice/notice/{id}/{key}", get(notice).post(notice))
         .route("/voice/done", get(nothing).post(nothing))
         .layer(axum::Extension(ext))
 }
@@ -67,6 +69,7 @@ async fn answer(
         from: of("from"),
         to: of("to"),
         record: of("rec") == "1",
+        notice: of("say"),
         report_to: of("cb"),
     };
     if !voice::valid(&dial, of("exp").parse().unwrap_or(0), &of("sig")) {
@@ -81,6 +84,24 @@ async fn answer(
         }
     }
     Ok(call_xml(voice::xml(&dial, &reference)))
+}
+
+/// The customer picked up a call that is recorded: what they hear before they are connected.
+async fn notice(
+    State(state): State<AppState>,
+    axum::Extension(ext): Ext,
+    Path((id, key)): Path<(String, String)>,
+) -> ApiResult<Response> {
+    let none = || ApiError::not_found("No such address.");
+    if !voice::notice_valid(&id, &key) {
+        return Err(none());
+    }
+    let found = store::coll(&state.records.db)
+        .find_one(doc! { "_id": &id })
+        .await?
+        .ok_or_else(none)?;
+    let conn = store::open(&ext.vault, &found).map_err(ApiError::bad_request)?;
+    Ok(call_xml(voice::notice_xml(&conn)))
 }
 
 async fn tell(records: &Records, ext: &Integrations, id: &str, said: &Value) -> ApiResult<()> {
@@ -142,6 +163,7 @@ async fn browser(
         from: agent,
         to,
         record: conn.cfg("record_calls") == "yes",
+        notice: voice::notice_url(&conn),
         report_to: String::new(),
     };
     Ok(call_xml(voice::xml(&dial, "")))

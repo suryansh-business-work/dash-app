@@ -712,6 +712,7 @@ async fn calls_are_recorded_when_the_connection_says_so() {
             ..Default::default()
         };
         assert!(crate::voice::valid(&dial, exp, &q["sig"]));
+        assert_eq!(q["say"], "", "nothing is said unless somebody wrote it");
         let xml = crate::voice::xml(&dial, "");
         assert_eq!(xml.contains("<Record recordSession=\"true\""), yes, "{xml}");
     }

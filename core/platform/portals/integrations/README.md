@@ -420,6 +420,10 @@ values `{ kind, status: "completed" | "failed", data, error }`. Each request is 
 | `maps.distance` (`maps.rs`) | `{ from: { lat, lng }, to: [{ lat, lng }] (1 to 24) }` | `{ items: [{ meters, seconds } or null where no road leads], provider }` by car without traffic, in the order asked: Google Maps (the server key, Routes API) or Mapbox (Matrix API) |
 | `maps.geocode` (`maps.rs`) | `{ address }` (3 to 300 characters) | `{ items: [{ name, lat, lng }] (up to 5, the likeliest first), provider }`: Google Maps (the server key, Geocoding API), Leaflet's address search, Mapbox, MapTiler, HERE or TomTom |
 
+**Said before a recorded call.** `record_notice` on a connection of Twilio, Plivo or Vobiz that records is said to the person who is called when
+they pick up, before they are connected (`/api/voice/notice/{connection}/{key}`, signed): Twilio's `<Number url>`, `confirmSound` of the others.
+Twilio also says Hindi. Exotel has nothing like it for a plain call: its notice belongs into a flow at Exotel.
+
 **Call recordings** (`recordings.rs`): when a calling connection has "Record calls" on, `calls.costs` also looks for the
 recording of each finished call (after 2 and 10 minutes, an hour and a day) at Twilio, Plivo, Vobiz or Exotel, and writes
 `recordingUrl` on the delivery. The link is ours (`/api/voice/recording/{delivery}/{key}`, signed for that one call): who has it

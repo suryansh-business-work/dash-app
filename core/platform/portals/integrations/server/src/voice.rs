@@ -3,6 +3,7 @@
 //! connection instead (`live_calls.rs` checks who calls).
 
 use crate::signatures::same;
+use crate::store::Conn;
 use hmac::{Hmac, KeyInit, Mac};
 use sha2::{Digest, Sha256};
 use std::sync::OnceLock;
@@ -16,6 +17,8 @@ static SIGNER: OnceLock<Signer> = OnceLock::new();
 const LIFETIME: i64 = 15 * 60;
 /// How long the customer's phone rings.
 const RING_SECONDS: u32 = 45;
+/// Longer than the longest sentence before a recorded call takes.
+const NOTICE_SECONDS: u32 = 30;
 
 pub fn init(origin: &str, secret: &[u8]) {
     let key = Sha256::new()
@@ -53,13 +56,16 @@ pub struct Dial {
     pub to: String,
     /// The carrier records the talk with the customer.
     pub record: bool,
+    /// Where the carrier fetches what the customer hears when they pick up ([`notice_url`]); empty when nothing is said.
+    pub notice: String,
     /// Where the carrier says what became of the customer's leg; empty when nobody listens.
     pub report_to: String,
 }
 
 fn sign(key: &[u8], d: &Dial, exp: i64) -> String {
     let rec = if d.record { "1" } else { "0" };
-    mac(key, &[&d.from, &d.to, &exp.to_string(), rec, &d.report_to])
+    let exp = exp.to_string();
+    mac(key, &[&d.from, &d.to, &exp, rec, &d.report_to, &d.notice])
 }
 
 /// The link a carrier fetches once the agent picked up.
@@ -72,6 +78,7 @@ pub fn answer_url(d: &Dial) -> Option<String> {
         .append_pair("exp", &exp.to_string())
         .append_pair("rec", if d.record { "1" } else { "0" })
         .append_pair("cb", &d.report_to)
+        .append_pair("say", &d.notice)
         .append_pair("sig", &sign(&s.key, d, exp))
         .finish();
     Some(format!("{}/api/voice/answer?{q}", s.origin))
@@ -125,6 +132,40 @@ pub fn recording_valid(delivery: &str, key: &str) -> bool {
     ours("recording", delivery, key)
 }
 
+/// The longest sentence said before a recorded call.
+const NOTICE_MAX: usize = 200;
+
+/// Where the carrier fetches what the customer hears before a recorded call of this connection; empty when the
+/// calls are not recorded or nothing is to be said.
+pub fn notice_url(conn: &Conn) -> String {
+    if conn.cfg("record_calls") != "yes" || conn.cfg("record_notice").trim().is_empty() {
+        return String::new();
+    }
+    address("voice/notice", "notice", &conn.id).unwrap_or_default()
+}
+
+pub fn notice_valid(connection: &str, key: &str) -> bool {
+    ours("notice", connection, key)
+}
+
+/// The sentence as call XML. Only Twilio speaks Hindi.
+pub fn notice_xml(conn: &Conn) -> String {
+    let said: String = conn
+        .cfg("record_notice")
+        .trim()
+        .chars()
+        .take(NOTICE_MAX)
+        .collect();
+    let hindi = said.chars().any(|c| ('\u{900}'..='\u{97f}').contains(&c));
+    let said = crate::messaging::xml_escape(&said);
+    let spoken = match (conn.provider.id.as_str(), hindi) {
+        ("twilio-voice", true) => format!("<Say language=\"hi-IN\">{said}</Say>"),
+        ("twilio-voice", false) => format!("<Say>{said}</Say>"),
+        _ => format!("<Speak>{said}</Speak>"),
+    };
+    format!("<?xml version=\"1.0\" encoding=\"UTF-8\"?><Response>{spoken}</Response>")
+}
+
 /// Where Truecaller tells who said yes (`truecaller.rs`).
 pub fn truecaller_url(connection: &str) -> Option<String> {
     address("truecaller", "truecaller", connection)
@@ -164,8 +205,15 @@ pub fn xml(d: &Dial, reference: &str) -> String {
             ),
         )
     };
+    // Without a key to press the call goes on by itself once the sentence is said.
+    let notice = if d.notice.is_empty() {
+        String::new()
+    } else {
+        let at = crate::messaging::xml_escape(&d.notice);
+        format!(" confirmSound=\"{at}\" confirmTimeout=\"{NOTICE_SECONDS}\"")
+    };
     format!(
-        "<?xml version=\"1.0\" encoding=\"UTF-8\"?><Response>{record}<Dial callerId=\"{}\" timeout=\"{RING_SECONDS}\" action=\"{action}\" method=\"POST\" redirect=\"false\"{events}><Number>{}</Number></Dial></Response>",
+        "<?xml version=\"1.0\" encoding=\"UTF-8\"?><Response>{record}<Dial callerId=\"{}\" timeout=\"{RING_SECONDS}\" action=\"{action}\" method=\"POST\" redirect=\"false\"{events}{notice}><Number>{}</Number></Dial></Response>",
         digits(&d.from),
         digits(&d.to)
     )
@@ -214,6 +262,10 @@ mod tests {
                 report_to: "https://x.example".into(),
                 ..d.clone()
             },
+            Dial {
+                notice: "https://x.example".into(),
+                ..d.clone()
+            },
         ] {
             assert!(!valid(&other, exp, &q["sig"]), "{other:?}");
         }
@@ -234,10 +286,15 @@ mod tests {
         let x = xml(&d, "");
         assert!(x.contains("<Dial callerId=\"911234567890\" timeout=\"45\" action=\"https://integrations.dashapp.cloud/api/voice/done\" method=\"POST\" redirect=\"false\"><Number>919876543210</Number></Dial>"), "{x}");
         assert!(!x.contains("<Record"));
+        assert!(!x.contains("confirmSound"));
         d.record = true;
+        d.notice = "https://i.example/api/voice/notice/c/k".into();
         d.report_to = "https://i.example/api/inbound/c/t".into();
         let x = xml(&d, "r&1");
         assert!(x.contains("<Record recordSession"));
+        assert!(x.contains(
+            " confirmSound=\"https://i.example/api/voice/notice/c/k\" confirmTimeout=\"30\"><Number>"
+        ));
         assert!(
             x.contains("action=\"https://i.example/api/inbound/c/t?leg=dial&amp;ref=r%261\""),
             "{x}"

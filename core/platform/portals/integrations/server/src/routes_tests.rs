@@ -489,6 +489,69 @@ async fn a_call_is_connected_only_by_its_own_link() {
     h.drop().await;
 }
 
+#[tokio::test]
+async fn who_is_recorded_hears_it_first() {
+    crate::voice::init("https://integrations.dashapp.cloud/", b"k");
+    let (ctx, seen) = mock(vec![(
+        "/2010-04-01/Accounts/AC1/Calls.json",
+        ok(json!({ "sid": "CA1" })),
+    )])
+    .await;
+    let (h, ext) = crate::inbound_tests::harness_with(ctx.clone()).await;
+    let twilio = |record: &str, notice: &str| json!({ "account_sid": "AC1", "auth_token": "t", "from": "+15550001111", "record_calls": record, "record_notice": notice });
+    let conn = async |id: &str| {
+        let d = crate::store::coll(&h.records.db)
+            .find_one(mongodb::bson::doc! { "_id": id })
+            .await
+            .unwrap()
+            .unwrap();
+        crate::store::open(&ext.vault, &d).unwrap()
+    };
+    for (record, notice, says) in [
+        (
+            "yes",
+            "Calls & talks are recorded.",
+            "<Say>Calls &amp; talks are recorded.</Say>",
+        ),
+        (
+            "yes",
+            "यह कॉल रिकॉर्ड होगी।",
+            "<Say language=\"hi-IN\">यह कॉल रिकॉर्ड होगी।</Say>",
+        ),
+        ("yes", " ", ""),
+        ("no", "Recorded.", ""),
+    ] {
+        let name = format!("{record} {notice}");
+        let id = add(&h, "twilio-voice", &name, twilio(record, notice)).await;
+        let mut c = conn(&id).await;
+        let url = crate::voice::notice_url(&c);
+        assert_eq!(url.is_empty(), says.is_empty(), "{name}");
+        let call = crate::adapters::Outbound::Call {
+            to: "+919876543210".into(),
+            agent: "+919876500000".into(),
+        };
+        crate::adapters::send(&ctx, &mut c, &call).await.unwrap();
+        let asked = seen.lock().unwrap().last().unwrap().body.clone();
+        assert_eq!(
+            asked.contains("voice%2Fnotice"),
+            !says.is_empty(),
+            "{asked}"
+        );
+        if says.is_empty() {
+            continue;
+        }
+        let path = url
+            .strip_prefix("https://integrations.dashapp.cloud")
+            .unwrap();
+        let (s, xml) = outside(&h, Method::POST, path, "", None).await;
+        assert_eq!(s, StatusCode::OK);
+        assert!(xml.contains(says), "{xml}");
+        let (s, _) = outside(&h, Method::GET, &format!("{path}0"), "", None).await;
+        assert_eq!(s, StatusCode::NOT_FOUND);
+    }
+    h.drop().await;
+}
+
 fn answer(id: &str, status: &str, response: Option<&str>) -> Envelope {
     let mut data = json!({ "id": id, "status": status });
     if let Some(r) = response {
