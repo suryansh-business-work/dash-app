@@ -28,6 +28,7 @@ export { ScrollBox } from './kit/ScrollBox.tsx';
 export { PickedFiles, type PickedFile } from './kit/PickedFiles.tsx';
 export { Wizard, type WizardStep } from './kit/Wizard.tsx';
 export { FieldInput } from './records/FieldInput.tsx';
+export { QuickAdd } from './records/QuickAdd.tsx';
 export { FileChips } from './records/FileChips.tsx';
 export { fileList, initialFormValues } from './fields.ts';
 export { RecordDialog } from './records/RecordDialog.tsx';

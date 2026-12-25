@@ -771,3 +771,21 @@ async fn a_file_changes_the_records_that_are_here_when_asked() {
     assert_eq!((&v["name"], &v["city"]), (&json!("Cafe"), &json!("Agra")));
     c.h.drop().await;
 }
+
+/// A buyer typed into Real Estate is added to the contacts; one picked from here is there already.
+#[tokio::test]
+async fn a_new_real_estate_buyer_becomes_a_contact() {
+    let c = Crew::new(false, false).await;
+    let link = "https://crm.example.com/o/acme?openRecord=contacts:c1";
+    let picked = json!({ "name": "Asha", "email": "asha@blue.in", "crmRecord": link });
+    c.hear_titled("realstate.buyers.created", "b1", "Asha", picked)
+        .await;
+    let typed = json!({ "name": "Ravi", "phone": "+91 98765 43210" });
+    c.hear_titled("realstate.buyers.created", "b2", "Ravi", typed)
+        .await;
+    let found = c.raw_ok(&c.member, Method::GET, "/m/contacts", None).await;
+    let items = found["items"].as_array().unwrap();
+    assert_eq!(items.len(), 1);
+    assert_eq!(items[0]["values"]["name"], "Ravi");
+    assert_eq!(items[0]["values"]["type"], "prospect");
+}

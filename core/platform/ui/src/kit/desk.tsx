@@ -6,10 +6,11 @@ import TableCell from '@mui/material/TableCell';
 import TableHead from '@mui/material/TableHead';
 import TableRow from '@mui/material/TableRow';
 import TextField from '@mui/material/TextField';
-import type { ReactNode } from 'react';
+import { useEffect, type ReactNode } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { listQuery, moduleApi, orgApi, request, useApi, withQuery } from '../api.ts';
 import { canManage, sectionPath, usePortal } from '../context.ts';
+import { onRecordsChanged } from '../engine/happened.ts';
 import type { FormOption } from '../forms/FormFields.tsx';
 import { dateTimeText } from '../i18n/formats.ts';
 import { useChoices } from '../setup.ts';
@@ -43,7 +44,8 @@ export const send = <T,>(method: 'POST' | 'PUT', path: string, body: unknown = {
 /** Records of a module as choices, named by `label`. */
 export function useOptions(module: string, label = 'name', filters: Query = {}): FormOption[] {
   const { org } = usePortal();
-  const { data } = useApi<RecordPage>(withQuery(moduleApi(org.slug, module), listQuery({ filters, pageSize: 100 })));
+  const { data, reload } = useApi<RecordPage>(withQuery(moduleApi(org.slug, module), listQuery({ filters, pageSize: 100 })));
+  useEffect(() => onRecordsChanged(module, reload), [module, reload]);
   return (data?.items ?? []).map((r) => ({ value: r.id, label: String(r.values[label]) }));
 }
 
@@ -81,12 +83,19 @@ export function dayAfter(day: string, by: number): string {
   return dayOf(at);
 }
 
+const ADD = '+add';
+
 /** A list to choose one record from, outside a form (which project a page shows). */
-export function Picker({ label, value, options, onChange, none }: Readonly<{ label: string; value: string; options: FormOption[]; onChange: (v: string) => void; none?: string }>) {
+export function Picker({ label, value, options, onChange, none, add }: Readonly<{
+  label: string; value: string; options: FormOption[]; onChange: (v: string) => void; none?: string;
+  /** A last entry that makes what is missing. */
+  add?: { label: string; onClick: () => void };
+}>) {
   return (
-    <TextField select size="small" label={label} value={value} onChange={(e) => onChange(e.target.value)} sx={{ minWidth: 220 }}>
+    <TextField select size="small" label={label} value={value} onChange={(e) => (e.target.value === ADD ? add!.onClick() : onChange(e.target.value))} sx={{ minWidth: 220 }}>
       {none !== undefined && <MenuItem value="">{none}</MenuItem>}
       {options.map((o) => <MenuItem key={o.value} value={o.value}>{o.label}</MenuItem>)}
+      {add && <MenuItem value={ADD}>{add.label}</MenuItem>}
     </TextField>
   );
 }

@@ -109,6 +109,21 @@ describe('matching', () => {
     expect(here()).toBe('/matching?unit=u1');
   });
 
+  it('adds a buyer that is not listed and matches them', async () => {
+    const { api } = open(Matching, 'matching', { [`POST ${M}/buyers`]: record('b9', { name: 'Meena' }), [`GET ${API}/match/buyer/b9`]: { buyer: { id: 'b9', name: 'Meena' }, matches: [] } });
+    await screen.findByText('Choose a buyer or a unit.');
+    await pick('Buyer', '+ Add new buyer');
+    const d = await dialog();
+    fireEvent.click(d.getByRole('button', { name: 'Cancel' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+    await pick('Buyer', '+ Add new buyer');
+    const again = await dialog();
+    fireEvent.change(again.getByRole('textbox', { name: /Name/ }), { target: { value: 'Meena' } });
+    fireEvent.click(again.getByRole('button', { name: 'Add' }));
+    await waitFor(() => expect(here()).toBe('/matching?buyer=b9'));
+    expect(api.to(`POST ${M}/buyers`)[0]!.body).toMatchObject({ values: { name: 'Meena', stage: 'new' } });
+  });
+
   it('ranks units for a buyer', async () => {
     const m = { id: 'u1', score: 80, why: ['In budget'], number: 'A-101', project: 'Skyline', projectId: 'p1', tower: 'A', floor: 1, configuration: '2bhk', kind: 'apartment', carpetArea: 800, facing: '', price: 1, status: 'available' };
     open(Matching, 'matching?buyer=b1', { [`GET ${API}/match/buyer/b1`]: { buyer: { id: 'b1', name: 'Asha' }, matches: [m, { ...m, id: 'u2', score: 50 }, { ...m, id: 'u3', score: 10 }] } });

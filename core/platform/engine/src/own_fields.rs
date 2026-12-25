@@ -84,6 +84,7 @@ impl OwnField {
                 .then(|| crate::def::DEFAULT_CURRENCY.to_owned()),
             module: None,
             add_new: false,
+            from_crm: false,
             accept: None,
             max_size_mb: None,
             multiple: self.multiple,

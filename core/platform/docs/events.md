@@ -496,6 +496,7 @@ And each portal hears these through the engine, but not those it sends itself:
 | `communications.messages.created`, `.updated` | Communications | Messages | updates Survey emails; updates Broadcast messages |
 | `salon.clients.created` | Salon | Clients | makes Contacts |
 | `laundry.customers.created` | Laundry | Customers | makes Contacts |
+| `realstate.buyers.created` | Real Estate | Buyers | makes Contacts |
 | `marketing.inbox.*` | Marketing | Social inbox | own code |
 | `website.submissions.*` | Website | Contact submissions | own code |
 | `marketing.campaign-recipients.*` | Marketing | Campaign recipients | own code |
@@ -1278,7 +1279,7 @@ And each portal hears these through the engine, but not those it sends itself:
 | --- | --- | --- |
 | `realstate.projects.*` | Projects |  |
 | `realstate.units.*` | Units |  |
-| `realstate.buyers.*` | Buyers | Customers |
+| `realstate.buyers.*` | Buyers | CRM, Customers |
 | `realstate.visits.*` | Site visits |  |
 | `realstate.charges.*` | Price list |  |
 | `realstate.quotes.*` | Cost sheets |  |

@@ -34,6 +34,8 @@ export type Field = {
   module?: string;
   /** `ref`: the picker offers to make a missing record from its title. */
   addNew?: boolean;
+  /** url: picking a person from the CRM fills the form and keeps here the address of their CRM record. */
+  fromCrm?: boolean;
   /** file: accepted types (`image/*`, `application/pdf`, …); default images, PDF and office documents. */
   accept?: string[];
   /** file: the largest file in MB (default 10, at most 25). */

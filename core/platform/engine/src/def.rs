@@ -106,6 +106,10 @@ pub struct Field {
     /// nothing else).
     #[serde(default)]
     pub add_new: bool,
+    /// `url`: the module's forms offer to pick a person from the CRM, which fills their name, email and phone and keeps
+    /// here the address of the CRM record.
+    #[serde(default)]
+    pub from_crm: bool,
     /// `file`: accepted types (`image/*`, `application/pdf`, …); by default every type in `files::KNOWN_TYPES`.
     pub accept: Option<Vec<String>>,
     /// `file`: the largest file in MB (1–25, default 10).

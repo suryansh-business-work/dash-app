@@ -17,6 +17,7 @@ import { useSchemaForm } from '../forms/useSchemaForm.ts';
 import { formatDateTime } from '../format.ts';
 import { theme } from '../theme.ts';
 import type { Module, PortalRecord, SessionApp } from '../types.ts';
+import { CrmPick } from './CrmPick.tsx';
 import { recordSchema } from './recordSchema.ts';
 import { SourceChip } from './SourceChip.tsx';
 
@@ -74,6 +75,7 @@ export function RecordDialog({ org, module, record, apps, onSaved, onClose, crea
               </Alert>
             )}
             {readOnly && <Alert severity="info" sx={{ mb: 1.5 }}>{t("These records change only through this portal's own actions.")}</Alert>}
+            {!base && !readOnly && <Box sx={{ mb: 2.5 }}><CrmPick module={module} form={form} /></Box>}
             <Box component="fieldset" disabled={readOnly} sx={{ border: 0, m: 0, p: 0, minWidth: 0, display: 'grid', gridTemplateColumns: { xs: 'minmax(0, 1fr)', md: 'repeat(2, minmax(0, 1fr))' }, gap: 2.5, alignItems: 'start', pt: 0.5 }}>
               {module.fields.map((field) => (
                 <Box key={field.key} sx={{ gridColumn: field.type === 'longtext' || field.type === 'file' ? '1 / -1' : undefined, minWidth: 0 }}>
